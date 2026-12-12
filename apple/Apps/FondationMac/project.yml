@@ -1,0 +1,25 @@
+name: FondationMac
+options:
+  bundleIdPrefix: com.ultra
+  deploymentTarget:
+    macOS: "15.0"
+packages:
+  FondationKit:
+    path: ../../Packages/FondationKit
+targets:
+  FondationMac:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources
+    dependencies:
+      - package: FondationKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ultra.fondation.mac
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: "Fondation Ultra"
+        INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsLocalNetworking: YES
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGNING_ALLOWED: NO

@@ -1,0 +1,9 @@
+/target
+.build/
+*.xcodeproj
+/apple/Packages/FondationClientCoreFFI/FondationClientCore.xcframework
+*.xcuserstate
+.DS_Store
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

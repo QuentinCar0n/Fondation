@@ -1,0 +1,13 @@
+[package]
+name = "fondation-pty"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fondation-protocol = { path = "../fondation-protocol" }
+portable-pty.workspace = true
+vte.workspace = true
+parking_lot.workspace = true
+tokio.workspace = true
+thiserror.workspace = true

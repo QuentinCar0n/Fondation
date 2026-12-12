@@ -1,0 +1,27 @@
+[package]
+name = "fondation-client-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["lib", "staticlib", "cdylib"]
+name = "fondation_client_core"
+
+[dependencies]
+fondation-protocol = { path = "../fondation-protocol" }
+fondation-auth = { path = "../fondation-auth" }
+rusqlite.workspace = true
+rmp-serde.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+parking_lot.workspace = true
+thiserror.workspace = true
+uniffi.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

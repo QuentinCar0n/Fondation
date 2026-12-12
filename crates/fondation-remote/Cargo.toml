@@ -1,0 +1,28 @@
+[package]
+name = "fondation-remote"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fondation-protocol = { path = "../fondation-protocol" }
+fondation-auth = { path = "../fondation-auth" }
+fondation-orchestrator = { path = "../fondation-orchestrator" }
+fondation-store = { path = "../fondation-store" }
+fondation-git = { path = "../fondation-git" }
+fondation-pty = { path = "../fondation-pty" }
+fondation-providers = { path = "../fondation-providers" }
+fondation-mcp = { path = "../fondation-mcp" }
+axum.workspace = true
+tower-http.workspace = true
+futures-util.workspace = true
+tokio.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+quinn.workspace = true
+rustls.workspace = true
+rcgen.workspace = true

@@ -1,0 +1,24 @@
+[package]
+name = "fondationd"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "fondationd"
+path = "src/main.rs"
+
+[dependencies]
+fondation-protocol = { path = "../fondation-protocol" }
+fondation-auth = { path = "../fondation-auth" }
+fondation-store = { path = "../fondation-store" }
+fondation-providers = { path = "../fondation-providers" }
+fondation-remote = { path = "../fondation-remote" }
+clap.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+dirs.workspace = true
+tempfile.workspace = true
+serde_json.workspace = true
+uuid.workspace = true

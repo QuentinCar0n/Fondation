@@ -1,0 +1,14 @@
+[package]
+name = "fondation-git"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fondation-protocol = { path = "../fondation-protocol" }
+fondation-auth = { path = "../fondation-auth" }
+gix.workspace = true
+thiserror.workspace = true
+tempfile.workspace = true
+parking_lot.workspace = true
+uuid.workspace = true

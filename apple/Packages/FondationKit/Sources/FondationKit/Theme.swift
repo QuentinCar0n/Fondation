@@ -6,6 +6,7 @@ public enum FondationPalette {
     public static let workingBlue = Color(red: 0.369, green: 0.627, blue: 0.969)
     public static let doneGreen = Color(red: 0.271, green: 0.788, blue: 0.514)
     public static let diffRed = Color(red: 0.898, green: 0.353, blue: 0.369)
+    public static let amber = Color(red: 0.910, green: 0.678, blue: 0.290)
 
     public static func contentBg(_ scheme: ColorScheme) -> Color {
         scheme == .dark
@@ -29,6 +30,12 @@ public enum FondationPalette {
         scheme == .dark
             ? Color(red: 0.118, green: 0.118, blue: 0.110)   // #1E1E1C
             : Color(red: 0.937, green: 0.925, blue: 0.894)   // #EFECE4
+    }
+
+    public static func codeBlock(_ scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color(red: 0.067, green: 0.067, blue: 0.063)
+            : Color(red: 0.950, green: 0.945, blue: 0.928)
     }
 
     public static func hairline(_ scheme: ColorScheme) -> Color {

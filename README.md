@@ -1,43 +1,43 @@
 # Fondation Ultra
 
-Alternative Rust + clients natifs Apple (macOS, iOS, iPadOS, watchOS) à T3 Code : un seul daemon léger (`fondationd`), tous les agents de code (Claude Code, Codex, ACP, Replay), sidebar transparente macOS Liquid Glass et budgets de performance stricts.
+Clone 1-pour-1 de T3 Code écrit en **Rust + Swift 6 natif (macOS, iOS, iPadOS)** : un seul daemon léger (`fondationd`), tous les agents de code (Claude Code, Codex, ACP + Registry, Replay), les **16 toolkits MCP (101 outils)**, WebSocket temps réel + **QUIC 0-RTT**, sidebar transparente macOS Liquid Glass et budgets de performance stricts.
 
-## Architecture
+## Architecture complète
 
 - **`crates/` (11 crates Rust) :**
-  - `fondation-protocol` — Contrats domaine, 18 scopes auth, `RunState`, 24 `TurnItem`, protocole filaire binaire (`rmp-serde` + `zstd`).
-  - `fondation-auth` — Identité Ed25519, DPoP, tickets WS éphémères, appairage QR, store d'assets content-addressed BLAKE3, digest push hooks, écritures atomiques.
-  - `fondation-orchestrator` — Machine à états 100 % pure sans I/O (`decide`).
-  - `fondation-store` — SQLite WAL (EventSink transactionnel, receipts idempotents, outbox, pagination bornée + gaps) + recherche plein texte `tantivy`.
-  - `fondation-git` — Lectures `gix`, checkpoints cachés RAII (`refs/fondation/checkpoints/*`), worktrees lockés, inspection push hooks.
-  - `fondation-pty` — `portable-pty` + parser VT serveur (`vte`) envoyant uniquement les `DirtyRow`.
-  - `fondation-providers` — `ProviderAdapter` + Claude Code (`stream-json`), ACP générique stdio, Replay déterministe (CI/Bench).
-  - `fondation-mcp` — Serveur MCP JSON-RPC 2.0 embarqué (`/mcp`).
-  - `fondation-remote` — Serveur HTTP/WS binaire `axum`, `CommandOutputHub` RAM (jamais en SQLite), configuration QUIC `quinn`.
-  - `fondation-client-core` — Cœur client partagé (cache SQLite + WS binaire + UniFFI XCFramework).
-  - `fondationd` — Binaire unique daemon + CLI (`up`, `pair`, `doctor`, `bench`).
+  - `fondation-protocol` — Contrats domaine complets, 18 scopes auth, `RunState` exhaustif, **28 `TurnItemKind`** (incl. `html_visual`), protocole filaire `rmp-serde` + `zstd` & JSON.
+  - `fondation-auth` — Identité Ed25519 persistante, DPoP, tickets WS éphémères, appairage QR, store d'assets content-addressed BLAKE3, digest push hooks, écritures atomiques.
+  - `fondation-orchestrator` — Machine à états 100 % pure (`decide`) : steer, early-stop, file d'attente (`QueueTurn`), fork, compaction, sous-agents (`DelegateSubagent`), plans approuvables, secrets, usage limits, rollback, handoff inter-providers.
+  - `fondation-store` — SQLite WAL transactionnel (`EventSink`, `command_receipts`, `outbox_effects`, pagination bornée + gaps, réglages, MCP, schedules, workflows, peers, commentaires de revue, fichiers vus, hooks approuvés) + recherche plein texte `tantivy`.
+  - `fondation-git` — Lectures `gix`, checkpoints cachés RAII (`refs/fondation/checkpoints/*`) + rollback, worktrees lockés, push-hooks BLAKE3, explorateur de fichiers sécurisé + `git grep`, intégration GitHub PRs & Issues (`gh`).
+  - `fondation-pty` — `portable-pty` + parser VT serveur (`vte`) avec scrollback, snapshot et `DirtyRow` temps réel.
+  - `fondation-providers` — `ClaudeCliAdapter` (`stream-json` + `--resume` + thinking/tools), `CodexAppServerAdapter`, `AcpStdioAdapter` complet + registre ACP (OpenCode, Gemini, Kiro), `ReplayAdapter` interactif (`/approve`, `/question`, `/plan`, `/html`, `/todo`).
+  - `fondation-mcp` — **16 toolkits MCP (101 outils)** conformes à T3 (`orchestrator`, `thread`, `project`, `worktree`, `pullRequests`, `issues`, `preview`, `previewControls`, `device`, `environment`, `attachment`, `html`, `workflow`, `feedback`, `theme`, `toolSearch`) câblés en direct sur `FondationRuntime`.
+  - `fondation-remote` — Serveur HTTP REST + Binary WS (`/ws`) + JSON WS (`/ws-json`) + **QUIC (`quinn`)** + `/mcp` + `CommandOutputHub` RAM + découverte Tailscale passive (`getifaddrs`) + simulateurs iOS (`xcrun simctl`) + scheduler de fond.
+  - `fondation-client-core` — Cœur client partagé (cache SQLite + WS binaire + environnements sauvegardés + **UniFFI XCFramework** macOS/iOS/iOS Sim).
+  - `fondationd` — Binaire unique daemon + CLI (`up`, `pair`, `doctor`, `service install|uninstall|status`, `thread`, `project`, `diagnostics`, `bench`).
+
 - **`apple/` (Swift 6 / SwiftUI / AppKit / UIKit) :**
-  - `Packages/FondationKit` — Modèles, API/cache premier-frame, thème Sombre/Warm Paper, vues partagées.
-  - `Apps/FondationMac` — App macOS native avec sidebar transparente `NSVisualEffectView`, feuille opaque T3, pop-outs multi-fenêtres et palette `⌘K`.
-  - `Apps/FondationMobile` — App iOS & iPadOS native orientée approbations et suivi flotte.
-- **`docs-spec/`** — Audit complet de `pingdotgg/t3code` (`76e30113`), catalogue des 274 RPC / 86 outils MCP, architecture et plan d'implémentation Jalons 0 → 3.
+  - `Packages/FondationKit` — WebSocket push temps réel `/ws-json` (zéro polling), cache disque premier-frame, **28 renderers `TurnItemRow`** + minimap verticale, **7 surfaces interactives** (`Diff`, `Files`, `Terminal PTY`, `PR & Issues`, `Browser WKWebView`, `Device Simulator`, `Side Chat`), Trousseau Apple (`KeychainVault`), lecture vocale (`AVSpeechSynthesizer`), générateur QR CoreImage.
+  - `Apps/FondationMac` — App macOS native avec sidebar transparente `NSVisualEffectView(material: .sidebar)`, feuille workspace inset arrondie, superviseur automatique `fondationd` + Keep-Awake, popover Environnement/Git, pop-outs multi-fenêtres, palette `⌘K` et fenêtre Réglages (`⌘,`) à 6 onglets.
+  - `Apps/FondationMobile` — App iOS & iPadOS (`NavigationSplitView` iPad / `TabView` Action-First iPhone), approbations haptiques 1-tap, scanner caméra QR `AVFoundation`, toutes les surfaces dans une feuille rapide.
 
 ## Démarrage rapide
 
 ```bash
-# Tests du workspace Rust
+# Tests unitaires & E2E complets (WS binaire/JSON, QUIC, PTY, Git, MCP, Assets)
 cargo test --workspace
 
-# Compiler et lancer les benchmarks (RAM, démarrage, 10 threads, filaire)
-cargo run --release -p fondationd -- bench --threads 10
+# Compiler tout (fondationd release + XCFramework + FondationMac + FondationMobile)
+bash scripts/build-all.sh
 
-# Vérifier l'environnement local (Claude CLI, RAM, ID)
-cargo run --release -p fondationd -- doctor
+# Vérifier l'environnement & lancer les benchmarks
+./target/release/fondationd doctor
+./target/release/fondationd bench --threads 10
 
-# Démarrer le daemon local (+ --share pour QR LAN iPhone)
-cargo run --release -p fondationd -- up
+# Démarrer le daemon local (+ --share pour QR LAN/Tailscale iPhone)
+./target/release/fondationd up --share
 
-# Générer & ouvrir les projets Xcode macOS / iOS
-cd apple/Apps/FondationMac && xcodegen generate && open FondationMac.xcodeproj
-cd apple/Apps/FondationMobile && xcodegen generate && open FondationMobile.xcodeproj
+# Installer en service macOS launchd permanent
+./target/release/fondationd service install --share
 ```

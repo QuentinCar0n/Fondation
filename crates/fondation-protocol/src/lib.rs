@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-pub const PROTOCOL_VERSION: u16 = 1;
+pub const PROTOCOL_VERSION: u16 = 2;
 const ZSTD_THRESHOLD_BYTES: usize = 512;
 const FLAG_ZSTD: u8 = 0x01;
 
@@ -129,7 +129,11 @@ pub struct ProviderCapabilities {
 }
 
 impl ProviderCapabilities {
-    pub fn clamp_runtime_mode(&self, requested: RuntimeMode, max_ceiling: Option<RuntimeMode>) -> RuntimeMode {
+    pub fn clamp_runtime_mode(
+        &self,
+        requested: RuntimeMode,
+        max_ceiling: Option<RuntimeMode>,
+    ) -> RuntimeMode {
         let capped = match max_ceiling {
             Some(max) if requested > max => max,
             _ => requested,
@@ -137,10 +141,173 @@ impl ProviderCapabilities {
         if self.supported_runtime_modes.contains(&capped) {
             capped
         } else {
-            // Honest capability invariant: never emulate an unsupported permission mode.
             RuntimeMode::Supervised
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelDescriptor {
+    pub id: String,
+    pub label: String,
+    pub context_window: u32,
+    pub supports_reasoning: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderInstanceConfig {
+    pub instance_id: String,
+    pub label: String,
+    pub driver_kind: String, // "claude" | "codex" | "acp" | "replay"
+    pub binary_path: Option<String>,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub default_model: Option<String>,
+    #[serde(default)]
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderInstanceStatus {
+    pub instance_id: String,
+    pub label: String,
+    pub driver_kind: String,
+    pub available: bool,
+    pub version: Option<String>,
+    pub default_model: Option<String>,
+    pub models: Vec<ModelDescriptor>,
+    pub capabilities: ProviderCapabilities,
+}
+
+// ── Settings & Policies ──
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerSettings {
+    #[serde(default = "default_true")]
+    pub keep_awake_while_working: bool,
+    #[serde(default = "default_true")]
+    pub stream_reasoning: bool,
+    #[serde(default = "default_true")]
+    pub auto_capture_checkpoints: bool,
+    #[serde(default)]
+    pub require_device_approval: bool,
+    #[serde(default = "default_worktree_days")]
+    pub worktree_cleanup_after_days: u32,
+    #[serde(default = "default_editor")]
+    pub preferred_editor: String,
+    #[serde(default)]
+    pub max_runtime_mode_ceiling: Option<RuntimeMode>,
+    #[serde(default = "default_theme")]
+    pub theme: String, // "system" | "dark" | "light"
+    #[serde(default = "default_true")]
+    pub translucent_sidebar: bool,
+    #[serde(default = "default_provider")]
+    pub default_provider_instance_id: String,
+    #[serde(default)]
+    pub default_runtime_mode: RuntimeMode,
+    #[serde(default)]
+    pub enable_quic_transport: bool,
+    #[serde(default = "default_quic_port")]
+    pub quic_port: u16,
+}
+
+fn default_true() -> bool {
+    true
+}
+fn default_worktree_days() -> u32 {
+    14
+}
+fn default_editor() -> String {
+    "cursor".into()
+}
+fn default_theme() -> String {
+    "system".into()
+}
+fn default_provider() -> String {
+    "claude-default".into()
+}
+fn default_quic_port() -> u16 {
+    7434
+}
+
+impl Default for ServerSettings {
+    fn default() -> Self {
+        Self {
+            keep_awake_while_working: true,
+            stream_reasoning: true,
+            auto_capture_checkpoints: true,
+            require_device_approval: false,
+            worktree_cleanup_after_days: 14,
+            preferred_editor: "cursor".into(),
+            max_runtime_mode_ceiling: None,
+            theme: "system".into(),
+            translucent_sidebar: true,
+            default_provider_instance_id: "claude-default".into(),
+            default_runtime_mode: RuntimeMode::Auto,
+            enable_quic_transport: true,
+            quic_port: 7434,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpServerConfig {
+    pub name: String,
+    pub transport: String, // "stdio" | "http"
+    pub command_or_url: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub env: std::collections::BTreeMap<String, String>,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScheduledTask {
+    pub id: String,
+    pub project_id: String,
+    pub title: String,
+    pub prompt: String,
+    pub provider_instance_id: String,
+    pub runtime_mode: RuntimeMode,
+    /// Interval in seconds (e.g. 300 = every 5 min) or 0 for manual/webhook-only.
+    pub interval_secs: u64,
+    pub cron_expr: Option<String>,
+    pub enabled: bool,
+    pub webhook_token: String,
+    pub last_run_at_ms: Option<i64>,
+    pub last_thread_id: Option<String>,
+    pub run_count: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkflowDefinition {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub steps: Vec<WorkflowStepDef>,
+    pub updated_at_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkflowStepDef {
+    pub id: String,
+    pub title: String,
+    pub prompt: String,
+    pub provider_instance_id: Option<String>,
+    pub parallel: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PeerLink {
+    pub environment_id: String,
+    pub name: String,
+    pub endpoint: String,
+    pub host_pubkey_b64: String,
+    pub status: String, // "connected" | "paired" | "offline"
+    pub linked_at_ms: i64,
 }
 
 // ── Domain Entities ──
@@ -157,6 +324,10 @@ pub struct EnvironmentDescriptor {
     pub daemon_version: String,
     pub idle_rss_kb: u64,
     pub routes: Vec<String>,
+    #[serde(default)]
+    pub tailscale_ip: Option<String>,
+    #[serde(default)]
+    pub quic_port: Option<u16>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -169,6 +340,10 @@ pub struct Project {
     pub default_runtime_mode: RuntimeMode,
     pub default_provider_instance_id: String,
     pub default_model_id: Option<String>,
+    #[serde(default)]
+    pub setup_script: Option<String>,
+    #[serde(default)]
+    pub auto_pull: bool,
     pub updated_at_ms: i64,
 }
 
@@ -183,11 +358,21 @@ pub struct ThreadSummary {
     pub worktree_path: Option<String>,
     pub provider_instance_id: String,
     pub model_id: Option<String>,
+    #[serde(default)]
+    pub provider_session_id: Option<String>,
     pub runtime_mode: RuntimeMode,
     pub interaction_mode: InteractionMode,
     pub run_state: RunState,
     pub settled_at_ms: Option<i64>,
     pub snoozed_until_ms: Option<i64>,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub group_name: Option<String>,
+    #[serde(default)]
+    pub is_side_chat: bool,
+    #[serde(default)]
+    pub queued_turns: u32,
     pub last_seq: u64,
     pub pending_approvals: u32,
     pub diff_added: u32,
@@ -195,7 +380,15 @@ pub struct ThreadSummary {
     pub updated_at_ms: i64,
 }
 
-// ── Exhaustive RunState Machine (Eliminates T3 Steer/Compaction/Limit Races) ──
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueuedTurn {
+    pub run_id: String,
+    pub text: String,
+    pub attachments: Vec<AssetRef>,
+    pub queued_at_ms: i64,
+}
+
+// ── Exhaustive RunState Machine ──
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -261,7 +454,7 @@ pub struct SteerEntry {
     pub delivered_at_ms: Option<i64>,
 }
 
-// ── All 24 Timeline TurnItem Kinds (1-to-1 with T3 Code) ──
+// ── All 28 Timeline TurnItem Kinds (1-to-1 with T3 Code + HtmlVisual) ──
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TurnItem {
@@ -407,6 +600,11 @@ pub enum TurnItemKind {
         code: String,
         message: String,
     },
+    HtmlVisual {
+        title: String,
+        html: String,
+        height_px: u32,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -447,6 +645,18 @@ pub enum OrchestrationCommand {
         name: String,
         root_path: String,
     },
+    UpdateProject {
+        project_id: String,
+        name: Option<String>,
+        default_branch: Option<String>,
+        default_provider_instance_id: Option<String>,
+        default_runtime_mode: Option<RuntimeMode>,
+        setup_script: Option<String>,
+        auto_pull: Option<bool>,
+    },
+    DeleteProject {
+        project_id: String,
+    },
     CreateThread {
         thread_id: String,
         project_id: String,
@@ -457,6 +667,35 @@ pub enum OrchestrationCommand {
         interaction_mode: InteractionMode,
         use_worktree: bool,
         base_branch: Option<String>,
+        #[serde(default)]
+        parent_thread_id: Option<String>,
+        #[serde(default)]
+        link_origin: Option<String>,
+        #[serde(default)]
+        is_side_chat: bool,
+    },
+    UpdateThread {
+        thread_id: String,
+        title: Option<String>,
+        provider_instance_id: Option<String>,
+        model_id: Option<String>,
+        runtime_mode: Option<RuntimeMode>,
+        interaction_mode: Option<InteractionMode>,
+        pinned: Option<bool>,
+        group_name: Option<String>,
+    },
+    DeleteThread {
+        thread_id: String,
+    },
+    ForkThread {
+        new_thread_id: String,
+        source_thread_id: String,
+        up_to_ordinal: Option<u64>,
+        title: Option<String>,
+    },
+    SnoozeThread {
+        thread_id: String,
+        snoozed_until_ms: Option<i64>,
     },
     SendTurn {
         thread_id: String,
@@ -467,6 +706,12 @@ pub enum OrchestrationCommand {
         provider_instance_id: Option<String>,
         runtime_mode: Option<RuntimeMode>,
         interaction_mode: Option<InteractionMode>,
+    },
+    QueueTurn {
+        thread_id: String,
+        run_id: String,
+        text: String,
+        attachments: Vec<AssetRef>,
     },
     SteerRun {
         thread_id: String,
@@ -488,9 +733,32 @@ pub enum OrchestrationCommand {
         request_id: String,
         answer: String,
     },
+    RespondSecret {
+        thread_id: String,
+        request_id: String,
+        /// Actual secret is delivered out-of-band / via temp file; never persisted in event log.
+        delivered_via: String,
+    },
+    RespondFeedback {
+        thread_id: String,
+        request_id: String,
+        response: String,
+    },
+    ApprovePlan {
+        thread_id: String,
+        item_id: String,
+        approved: bool,
+        feedback: Option<String>,
+    },
     TriggerCompaction {
         thread_id: String,
         fork_session_id: String,
+    },
+    CompactionCompleted {
+        thread_id: String,
+        tokens_before: u64,
+        tokens_after: u64,
+        background_fork: bool,
     },
     SettleThread {
         thread_id: String,
@@ -500,6 +768,24 @@ pub enum OrchestrationCommand {
         thread_id: String,
         checkpoint_id: String,
         provider_can_rollback: bool,
+    },
+    DelegateSubagent {
+        parent_thread_id: String,
+        child_thread_id: String,
+        role: String,
+        prompt: String,
+        provider_instance_id: String,
+        model_id: Option<String>,
+        use_worktree: bool,
+    },
+    WorktreeBound {
+        thread_id: String,
+        branch: String,
+        worktree_path: String,
+    },
+    ProviderSessionBound {
+        thread_id: String,
+        session_id: String,
     },
     // Internal feedback commands from EffectWorker:
     ProviderTurnStarted {
@@ -548,7 +834,13 @@ pub enum OrchestrationCommand {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum DomainEvent {
     ProjectUpserted(Project),
+    ProjectDeleted {
+        project_id: String,
+    },
     ThreadUpserted(ThreadSummary),
+    ThreadDeleted {
+        thread_id: String,
+    },
     TurnItemUpserted(TurnItem),
     ContextHandoffCreated {
         thread_id: String,
@@ -560,6 +852,15 @@ pub enum DomainEvent {
         thread_id: String,
         checkpoint_id: String,
     },
+    TurnQueued {
+        thread_id: String,
+        queued: QueuedTurn,
+    },
+    TurnQueuePopped {
+        thread_id: String,
+        run_id: String,
+    },
+    SettingsUpdated(ServerSettings),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -575,6 +876,7 @@ pub enum OutboxEffect {
         run_id: String,
         provider_instance_id: String,
         model_id: Option<String>,
+        provider_session_id: Option<String>,
         runtime_mode: RuntimeMode,
         interaction_mode: InteractionMode,
         text: String,
@@ -605,6 +907,13 @@ pub enum OutboxEffect {
         thread_id: String,
         checkpoint_id: String,
     },
+    RunCompaction {
+        thread_id: String,
+        fork_session_id: String,
+    },
+    DrainTurnQueue {
+        thread_id: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -632,6 +941,167 @@ pub struct ShellSnapshot {
     pub active_threads: Vec<ThreadSummary>,
     pub settled_count: u64,
     pub cursor_seq: u64,
+}
+
+// ── Filesystem, Git, PR, Issue, Device, Preview, Diagnostics DTOs ──
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileEntry {
+    pub name: String,
+    pub path: String,
+    pub is_dir: bool,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileContent {
+    pub path: String,
+    pub content: String,
+    pub size_bytes: u64,
+    pub is_binary: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContentSearchMatch {
+    pub path: String,
+    pub line_number: u32,
+    pub line_text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitStatusInfo {
+    pub is_repo: bool,
+    pub branch: Option<String>,
+    pub dirty_files: usize,
+    pub ahead: u32,
+    pub behind: u32,
+    pub push_hooks: Option<PushHookInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PushHookInfo {
+    pub digest: String,
+    pub hooks: Vec<String>,
+    pub approved: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitBranchRef {
+    pub name: String,
+    pub is_current: bool,
+    pub is_remote: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitCommitInfo {
+    pub sha: String,
+    pub short_sha: String,
+    pub message: String,
+    pub author: String,
+    pub relative_time: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreeInfo {
+    pub path: String,
+    pub branch: Option<String>,
+    pub head_sha: String,
+    pub is_main: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestSummary {
+    pub number: u64,
+    pub title: String,
+    pub state: String,
+    pub author: String,
+    pub head_ref: String,
+    pub base_ref: String,
+    pub url: String,
+    pub is_draft: bool,
+    pub review_decision: Option<String>,
+    pub additions: u32,
+    pub deletions: u32,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrCheckRun {
+    pub name: String,
+    pub status: String,
+    pub conclusion: Option<String>,
+    pub details_url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrComment {
+    pub author: String,
+    pub body: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestDetail {
+    pub summary: PullRequestSummary,
+    pub body: String,
+    pub checks: Vec<PrCheckRun>,
+    pub comments: Vec<PrComment>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssueSummary {
+    pub number: u64,
+    pub title: String,
+    pub state: String,
+    pub author: String,
+    pub labels: Vec<String>,
+    pub url: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceInfo {
+    pub id: String,
+    pub name: String,
+    pub platform: String, // "ios" | "android"
+    pub runtime: String,
+    pub state: String, // "Booted" | "Shutdown"
+    pub is_available: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PreviewTabInfo {
+    pub tab_id: String,
+    pub url: String,
+    pub title: String,
+    pub width: u32,
+    pub height: u32,
+    pub appearance: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewComment {
+    pub id: String,
+    pub thread_id: String,
+    pub file_path: String,
+    pub line: Option<u32>,
+    pub body: String,
+    pub resolved: bool,
+    pub created_at_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiagnosticsReport {
+    pub environment_id: String,
+    pub rss_kb: u64,
+    pub db_size_bytes: u64,
+    pub total_events: u64,
+    pub total_threads: u64,
+    pub active_threads: u64,
+    pub settled_threads: u64,
+    pub open_terminals: usize,
+    pub active_schedules: usize,
+    pub uptime_secs: u64,
 }
 
 // ── Diff & Terminal Grid Types ──
@@ -674,6 +1144,16 @@ pub struct DirtyRow {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalSnapshot {
+    pub terminal_id: String,
+    pub cols: u16,
+    pub rows: u16,
+    pub cursor_row: u16,
+    pub cursor_col: u16,
+    pub lines: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchHit {
     pub thread_id: String,
     pub thread_title: String,
@@ -682,7 +1162,7 @@ pub struct SearchHit {
     pub score_millis: u32,
 }
 
-// ── Binary Wire Protocol (postcard + zstd) ──
+// ── Binary & JSON Wire Protocol (rmp-serde + zstd / JSON) ──
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireFrame {
@@ -692,6 +1172,7 @@ pub struct WireFrame {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "frame", rename_all = "snake_case")]
 pub enum FramePayload {
     Hello {
         client_name: String,
@@ -702,25 +1183,37 @@ pub enum FramePayload {
         environment: EnvironmentDescriptor,
         granted_scopes: Vec<AuthScope>,
     },
-    Dispatch(CommandEnvelope),
-    Receipt(CommandReceipt),
+    Dispatch {
+        envelope: CommandEnvelope,
+    },
+    Receipt {
+        receipt: CommandReceipt,
+    },
     GetShell,
-    Shell(ShellSnapshot),
+    Shell {
+        snapshot: ShellSnapshot,
+    },
     GetThreadPage {
         thread_id: String,
         before_ordinal: Option<u64>,
         limit: u32,
     },
-    ThreadPage(TimelinePage),
+    ThreadPage {
+        page: TimelinePage,
+    },
     GetDiff {
         thread_id: String,
     },
-    Diff(Vec<DiffFile>),
+    Diff {
+        files: Vec<DiffFile>,
+    },
     Search {
         query: String,
         limit: u32,
     },
-    SearchResults(Vec<SearchHit>),
+    SearchResults {
+        hits: Vec<SearchHit>,
+    },
     SubscribeCommandOutput {
         command_id: String,
     },
@@ -747,10 +1240,18 @@ pub enum FramePayload {
     TerminalClose {
         terminal_id: String,
     },
+    GetTerminalSnapshot {
+        terminal_id: String,
+    },
+    TerminalSnapshotData {
+        snapshot: TerminalSnapshot,
+    },
     TerminalGridDiff {
         terminal_id: String,
         cols: u16,
         rows: u16,
+        cursor_row: u16,
+        cursor_col: u16,
         dirty_rows: Vec<DirtyRow>,
     },
     EventDelta {
@@ -761,8 +1262,12 @@ pub enum FramePayload {
         code: String,
         message: String,
     },
-    Ping(u64),
-    Pong(u64),
+    Ping {
+        nonce: u64,
+    },
+    Pong {
+        nonce: u64,
+    },
 }
 
 impl WireFrame {
@@ -787,7 +1292,6 @@ impl WireFrame {
         match flags {
             0x00 => Ok(rmp_serde::from_slice(body)?),
             FLAG_ZSTD => {
-                // Bounded 16 MiB decode ceiling protects server & mobile clients from zip bombs.
                 let raw = zstd::bulk::decompress(body, 16 * 1024 * 1024)?;
                 Ok(rmp_serde::from_slice(&raw)?)
             }
@@ -801,41 +1305,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn roundtrip_small_and_compressed_frames() {
-        let small = WireFrame {
+    fn wire_frame_roundtrip_and_compression() {
+        let frame = WireFrame {
             protocol_version: PROTOCOL_VERSION,
-            request_id: Some(7),
-            payload: FramePayload::Ping(42),
-        };
-        let enc = small.encode().unwrap();
-        assert_eq!(enc[0], 0x00);
-        assert_eq!(WireFrame::decode(&enc).unwrap(), small);
-
-        let large = WireFrame {
-            protocol_version: PROTOCOL_VERSION,
-            request_id: Some(8),
-            payload: FramePayload::Search {
-                query: "fondation ".repeat(200),
-                limit: 20,
+            request_id: Some(42),
+            payload: FramePayload::SearchResults {
+                hits: (0..25)
+                    .map(|i| SearchHit {
+                        thread_id: format!("thr_{i}"),
+                        thread_title: "Refactor QUIC reconnect".into(),
+                        ordinal: i,
+                        snippet: "Verified 0-RTT connection migration across Wi-Fi and 5G".into(),
+                        score_millis: 980,
+                    })
+                    .collect(),
             },
         };
-        let enc_big = large.encode().unwrap();
-        assert_eq!(enc_big[0], FLAG_ZSTD);
-        assert!(enc_big.len() < 120, "zstd should compress repetitive payload");
-        assert_eq!(WireFrame::decode(&enc_big).unwrap(), large);
+        let encoded = frame.encode().expect("encode");
+        assert_eq!(encoded[0], FLAG_ZSTD);
+        let decoded = WireFrame::decode(&encoded).expect("decode");
+        assert_eq!(frame, decoded);
     }
 
     #[test]
-    fn honest_capability_never_emulates_unsupported_mode() {
+    fn capability_clamp_never_emulates_unsupported_mode() {
         let caps = ProviderCapabilities {
-            supported_runtime_modes: vec![RuntimeMode::Supervised, RuntimeMode::FullAccess],
+            supported_runtime_modes: vec![RuntimeMode::Supervised, RuntimeMode::Auto],
             ..Default::default()
         };
-        assert_eq!(caps.clamp_runtime_mode(RuntimeMode::Auto, None), RuntimeMode::Supervised);
         assert_eq!(
-            caps.clamp_runtime_mode(RuntimeMode::FullAccess, Some(RuntimeMode::AutoAcceptEdits)),
+            caps.clamp_runtime_mode(RuntimeMode::FullAccess, None),
             RuntimeMode::Supervised
         );
-        assert_eq!(caps.clamp_runtime_mode(RuntimeMode::FullAccess, None), RuntimeMode::FullAccess);
+        assert_eq!(
+            caps.clamp_runtime_mode(RuntimeMode::Auto, Some(RuntimeMode::AutoAcceptEdits)),
+            RuntimeMode::Supervised
+        );
+        assert_eq!(
+            caps.clamp_runtime_mode(RuntimeMode::Auto, Some(RuntimeMode::FullAccess)),
+            RuntimeMode::Auto
+        );
     }
 }

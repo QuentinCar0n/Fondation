@@ -4,6 +4,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+export IPHONEOS_DEPLOYMENT_TARGET=18.0
+export MACOSX_DEPLOYMENT_TARGET=15.0
+
 echo "==> Building fondation-client-core for macOS arm64 & iOS Simulator arm64"
 cargo build --release -p fondation-client-core --target aarch64-apple-darwin
 cargo build --release -p fondation-client-core --target aarch64-apple-ios-sim

@@ -1,13 +1,15 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::sync::Arc;
 
-use fondation_protocol::DirtyRow;
+use fondation_protocol::{DirtyRow, TerminalSnapshot};
 use parking_lot::Mutex;
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use thiserror::Error;
 use tokio::sync::broadcast;
 use vte::{Params, Parser, Perform};
+
+const MAX_SCROLLBACK: usize = 2000;
 
 #[derive(Debug, Error)]
 pub enum PtyError {
@@ -24,6 +26,8 @@ pub struct TerminalUpdate {
     pub terminal_id: String,
     pub cols: u16,
     pub rows: u16,
+    pub cursor_row: u16,
+    pub cursor_col: u16,
     pub dirty_rows: Vec<DirtyRow>,
 }
 
@@ -34,6 +38,7 @@ struct ScreenGrid {
     cur_col: usize,
     cells: Vec<Vec<char>>,
     dirty: Vec<bool>,
+    scrollback: VecDeque<String>,
 }
 
 impl ScreenGrid {
@@ -47,6 +52,7 @@ impl ScreenGrid {
             cur_col: 0,
             cells: vec![vec![' '; c]; r],
             dirty: vec![true; r],
+            scrollback: VecDeque::new(),
         }
     }
 
@@ -64,13 +70,47 @@ impl ScreenGrid {
         self.cur_col = self.cur_col.min(c - 1);
     }
 
+    fn clear(&mut self) {
+        for row in &mut self.cells {
+            row.fill(' ');
+        }
+        self.dirty.fill(true);
+        self.cur_row = 0;
+        self.cur_col = 0;
+    }
+
     fn scroll_up(&mut self) {
         if self.rows > 1 {
+            let evicted: String = self.cells[0]
+                .iter()
+                .collect::<String>()
+                .trim_end()
+                .to_string();
+            if self.scrollback.len() >= MAX_SCROLLBACK {
+                self.scrollback.pop_front();
+            }
+            self.scrollback.push_back(evicted);
             self.cells.rotate_left(1);
             if let Some(last) = self.cells.last_mut() {
                 last.fill(' ');
             }
             self.dirty.fill(true);
+        }
+    }
+
+    fn snapshot(&self, terminal_id: &str) -> TerminalSnapshot {
+        let lines = self
+            .cells
+            .iter()
+            .map(|r| r.iter().collect::<String>().trim_end().to_string())
+            .collect();
+        TerminalSnapshot {
+            terminal_id: terminal_id.to_string(),
+            cols: self.cols as u16,
+            rows: self.rows as u16,
+            cursor_row: self.cur_row as u16,
+            cursor_col: self.cur_col as u16,
+            lines,
         }
     }
 
@@ -119,6 +159,10 @@ impl Perform for ScreenGrid {
                     self.cur_row += 1;
                 }
             }
+            b'\t' => {
+                let next_tab = ((self.cur_col / 8) + 1) * 8;
+                self.cur_col = next_tab.min(self.cols - 1);
+            }
             0x08 => {
                 self.cur_col = self.cur_col.saturating_sub(1);
             }
@@ -126,7 +170,21 @@ impl Perform for ScreenGrid {
         }
     }
 
-    fn csi_dispatch(&mut self, params: &Params, _intermediates: &[u8], _ignore: bool, action: char) {
+    fn csi_dispatch(
+        &mut self,
+        params: &Params,
+        _intermediates: &[u8],
+        _ignore: bool,
+        action: char,
+    ) {
+        let first_param = |default: usize| -> usize {
+            params
+                .iter()
+                .next()
+                .and_then(|p| p.first().copied())
+                .map(|v| if v == 0 { default } else { v as usize })
+                .unwrap_or(default)
+        };
         match action {
             'H' | 'f' => {
                 let mut iter = params.iter();
@@ -143,11 +201,28 @@ impl Perform for ScreenGrid {
                 self.cur_row = r.min(self.rows - 1);
                 self.cur_col = c.min(self.cols - 1);
             }
+            'A' => self.cur_row = self.cur_row.saturating_sub(first_param(1)),
+            'B' => self.cur_row = (self.cur_row + first_param(1)).min(self.rows - 1),
+            'C' => self.cur_col = (self.cur_col + first_param(1)).min(self.cols - 1),
+            'D' => self.cur_col = self.cur_col.saturating_sub(first_param(1)),
             'J' => {
-                for row in &mut self.cells {
-                    row.fill(' ');
+                let mode = params
+                    .iter()
+                    .next()
+                    .and_then(|p| p.first().copied())
+                    .unwrap_or(0);
+                if mode == 2 || mode == 3 {
+                    self.clear();
+                } else {
+                    for c in self.cur_col..self.cols {
+                        self.cells[self.cur_row][c] = ' ';
+                    }
+                    self.dirty[self.cur_row] = true;
+                    for r in (self.cur_row + 1)..self.rows {
+                        self.cells[r].fill(' ');
+                        self.dirty[r] = true;
+                    }
                 }
-                self.dirty.fill(true);
             }
             'K' => {
                 for c in self.cur_col..self.cols {
@@ -173,7 +248,7 @@ pub struct PtyManager {
 
 impl Default for PtyManager {
     fn default() -> Self {
-        let (updates_tx, _) = broadcast::channel(256);
+        let (updates_tx, _) = broadcast::channel(512);
         Self {
             sessions: Mutex::new(HashMap::new()),
             updates_tx,
@@ -186,7 +261,26 @@ impl PtyManager {
         self.updates_tx.subscribe()
     }
 
-    pub fn open(&self, terminal_id: String, cwd: &str, cols: u16, rows: u16) -> Result<(), PtyError> {
+    pub fn list_ids(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self.sessions.lock().keys().cloned().collect();
+        ids.sort();
+        ids
+    }
+
+    pub fn count(&self) -> usize {
+        self.sessions.lock().len()
+    }
+
+    pub fn open(
+        &self,
+        terminal_id: String,
+        cwd: &str,
+        cols: u16,
+        rows: u16,
+    ) -> Result<(), PtyError> {
+        if self.sessions.lock().contains_key(&terminal_id) {
+            return Ok(());
+        }
         let pty_system = native_pty_system();
         let pair = pty_system
             .openpty(PtySize {
@@ -199,7 +293,9 @@ impl PtyManager {
 
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
         let mut cmd = CommandBuilder::new(shell);
-        cmd.cwd(cwd);
+        if std::path::Path::new(cwd).is_dir() {
+            cmd.cwd(cwd);
+        }
         cmd.env("TERM", "xterm-256color");
 
         let _child = pair
@@ -233,22 +329,64 @@ impl PtyManager {
                 if n == 0 {
                     break;
                 }
-                let (c, r, dirty_rows) = {
+                let (c, r, cr, cc, dirty_rows) = {
                     let mut g = grid.lock();
                     parser.advance(&mut *g, &buf[..n]);
-                    (g.cols as u16, g.rows as u16, g.take_dirty_rows())
+                    (
+                        g.cols as u16,
+                        g.rows as u16,
+                        g.cur_row as u16,
+                        g.cur_col as u16,
+                        g.take_dirty_rows(),
+                    )
                 };
                 if !dirty_rows.is_empty() {
                     let _ = tx.send(TerminalUpdate {
                         terminal_id: terminal_id.clone(),
                         cols: c,
                         rows: r,
+                        cursor_row: cr,
+                        cursor_col: cc,
                         dirty_rows,
                     });
                 }
             }
         });
 
+        Ok(())
+    }
+
+    pub fn snapshot(&self, terminal_id: &str) -> Result<TerminalSnapshot, PtyError> {
+        let s = self
+            .sessions
+            .lock()
+            .get(terminal_id)
+            .cloned()
+            .ok_or_else(|| PtyError::NotFound(terminal_id.to_string()))?;
+        let snap = s.grid.lock().snapshot(terminal_id);
+        Ok(snap)
+    }
+
+    pub fn clear(&self, terminal_id: &str) -> Result<(), PtyError> {
+        let s = self
+            .sessions
+            .lock()
+            .get(terminal_id)
+            .cloned()
+            .ok_or_else(|| PtyError::NotFound(terminal_id.to_string()))?;
+        let (c, r, dirty) = {
+            let mut g = s.grid.lock();
+            g.clear();
+            (g.cols as u16, g.rows as u16, g.take_dirty_rows())
+        };
+        let _ = self.updates_tx.send(TerminalUpdate {
+            terminal_id: terminal_id.to_string(),
+            cols: c,
+            rows: r,
+            cursor_row: 0,
+            cursor_col: 0,
+            dirty_rows: dirty,
+        });
         Ok(())
     }
 
@@ -295,7 +433,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn vt_grid_emits_only_dirty_rows() {
+    fn vt_grid_emits_only_dirty_rows_and_snapshots() {
         let mut parser = Parser::new();
         let mut g = ScreenGrid::new(40, 5);
         let _ = g.take_dirty_rows();
@@ -305,5 +443,8 @@ mod tests {
         assert_eq!(dirty[0].text, "hello fondation");
         assert_eq!(dirty[1].text, "second line");
         assert!(g.take_dirty_rows().is_empty());
+        let snap = g.snapshot("term_1");
+        assert_eq!(snap.lines[0], "hello fondation");
+        assert_eq!(snap.cursor_row, 1);
     }
 }

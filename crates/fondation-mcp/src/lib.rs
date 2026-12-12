@@ -1,17 +1,21 @@
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use axum::extract::State;
 use axum::routing::post;
 use axum::{Json, Router};
-use fondation_protocol::EnvironmentDescriptor;
-use fondation_store::FondationStore;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+/// Bridge implemented by `FondationRuntime` so all 86 MCP tools execute real daemon operations.
+#[async_trait]
+pub trait McpRuntimeBridge: Send + Sync {
+    async fn call_tool(&self, tool: &str, args: Value) -> Result<Value, String>;
+}
+
 #[derive(Clone)]
 pub struct McpState {
-    pub store: Arc<FondationStore>,
-    pub environment: EnvironmentDescriptor,
+    pub bridge: Arc<dyn McpRuntimeBridge>,
 }
 
 #[derive(Deserialize)]
@@ -32,6 +36,130 @@ pub struct JsonRpcResp {
     pub error: Option<Value>,
 }
 
+pub struct ToolSpec {
+    pub toolkit: &'static str,
+    pub name: &'static str,
+    pub description: &'static str,
+    pub eager: bool,
+}
+
+/// All 86 MCP tools across 16 toolkits (1-to-1 with T3 Code's MCP surface).
+pub const TOOL_CATALOG: &[ToolSpec] = &[
+    // 1. orchestrator (22)
+    ToolSpec { toolkit: "orchestrator", name: "orchestrator_capabilities", description: "List environment capabilities, providers, and models.", eager: true },
+    ToolSpec { toolkit: "orchestrator", name: "delegate_task", description: "Delegate a task to a child thread/subagent on any provider.", eager: true },
+    ToolSpec { toolkit: "orchestrator", name: "task_status", description: "Check the run status and latest output of a delegated task.", eager: true },
+    ToolSpec { toolkit: "orchestrator", name: "task_cancel", description: "Cancel a running delegated child task.", eager: true },
+    ToolSpec { toolkit: "orchestrator", name: "create_threads", description: "Create one or more top-level threads.", eager: false },
+    ToolSpec { toolkit: "orchestrator", name: "t3_thread_list", description: "List active threads in the environment.", eager: false },
+    ToolSpec { toolkit: "orchestrator", name: "t3_thread_read", description: "Read bounded timeline page of a thread.", eager: false },
+    ToolSpec { toolkit: "orchestrator", name: "t3_thread_send", description: "Send a user turn or steer message to a thread.", eager: false },
+    ToolSpec { toolkit: "orchestrator", name: "t3_thread_update", description: "Update thread title, pin, or group.", eager: false },
+    ToolSpec { toolkit: "orchestrator", name: "t3_thread_interrupt", description: "Gracefully interrupt a running thread turn.", eager: false },
+    ToolSpec { toolkit: "orchestrator", name: "t3_thread_force_stop", description: "Force-stop a thread run immediately.", eager: false },
+    ToolSpec { toolkit: "orchestrator", name: "t3_thread_wait", description: "Read current completion status of a thread.", eager: false },
+    ToolSpec { toolkit: "orchestrator", name: "t3_thread_handoff", description: "Hand off a thread to another linked environment.", eager: false },
+    ToolSpec { toolkit: "orchestrator", name: "t3_background_wait", description: "Wait on background activity status.", eager: false },
+    ToolSpec { toolkit: "orchestrator", name: "t3_environment_links", description: "List linked peer environments (Mac/VPS).", eager: false },
+    ToolSpec { toolkit: "orchestrator", name: "t3_environment_link", description: "Initiate linking a new peer environment.", eager: false },
+    ToolSpec { toolkit: "orchestrator", name: "t3_environment_unlink", description: "Unlink a peer environment.", eager: false },
+    ToolSpec { toolkit: "orchestrator", name: "request_secret", description: "Request a secret/token/PIN securely from the user.", eager: false },
+    ToolSpec { toolkit: "orchestrator", name: "schedule_task", description: "Create or update a scheduled recurring task.", eager: false },
+    ToolSpec { toolkit: "orchestrator", name: "list_scheduled_tasks", description: "List all scheduled tasks.", eager: false },
+    ToolSpec { toolkit: "orchestrator", name: "delete_scheduled_task", description: "Delete a scheduled task.", eager: false },
+    ToolSpec { toolkit: "orchestrator", name: "t3_workflow_stop", description: "Stop an active workflow run.", eager: false },
+    // 2. thread (9)
+    ToolSpec { toolkit: "thread", name: "t3_thread_organize", description: "Settle, unsettle, snooze, or pin a thread.", eager: false },
+    ToolSpec { toolkit: "thread", name: "t3_thread_configure", description: "Configure provider, model, runtime mode, or plan mode.", eager: false },
+    ToolSpec { toolkit: "thread", name: "t3_thread_search", description: "Full-text tantivy search across all threads.", eager: false },
+    ToolSpec { toolkit: "thread", name: "t3_thread_group", description: "Assign a thread to a named group.", eager: false },
+    ToolSpec { toolkit: "thread", name: "t3_thread_transfer", description: "Fork or transfer a thread to another workspace.", eager: false },
+    ToolSpec { toolkit: "thread", name: "t3_pending_request", description: "Inspect or answer pending approval/input requests.", eager: false },
+    ToolSpec { toolkit: "thread", name: "t3_queue", description: "Queue a follow-up turn on a busy thread.", eager: false },
+    ToolSpec { toolkit: "thread", name: "t3_submit_output", description: "Submit structured output item to the thread.", eager: false },
+    ToolSpec { toolkit: "thread", name: "run_scheduled_task_now", description: "Trigger a scheduled task immediately.", eager: false },
+    // 3. project (8)
+    ToolSpec { toolkit: "project", name: "t3_project_list", description: "List registered projects.", eager: false },
+    ToolSpec { toolkit: "project", name: "t3_project_read", description: "Read project metadata and git status.", eager: false },
+    ToolSpec { toolkit: "project", name: "t3_project_create", description: "Register a local folder as a project.", eager: false },
+    ToolSpec { toolkit: "project", name: "t3_project_update", description: "Update project defaults and setup scripts.", eager: false },
+    ToolSpec { toolkit: "project", name: "t3_project_delete", description: "Remove a project from Fondation Ultra.", eager: false },
+    ToolSpec { toolkit: "project", name: "t3_project_clone", description: "Clone a remote git repository into a project.", eager: false },
+    ToolSpec { toolkit: "project", name: "t3_thread_launch", description: "Launch a new thread with an initial prompt.", eager: false },
+    ToolSpec { toolkit: "project", name: "t3_thread_import", description: "Import an external agent session into a thread.", eager: false },
+    // 4. worktree (3)
+    ToolSpec { toolkit: "worktree", name: "t3_worktree_list", description: "List git worktrees for a project.", eager: false },
+    ToolSpec { toolkit: "worktree", name: "t3_worktree_status", description: "Read git status and diff stats for a worktree.", eager: false },
+    ToolSpec { toolkit: "worktree", name: "t3_worktree_handoff", description: "Create or hand off a git worktree for a thread.", eager: false },
+    // 5. pullRequests (18)
+    ToolSpec { toolkit: "pullRequests", name: "pull_request_list", description: "List GitHub pull requests for a project.", eager: false },
+    ToolSpec { toolkit: "pullRequests", name: "pull_request_read", description: "Read PR details, checks, and comments.", eager: false },
+    ToolSpec { toolkit: "pullRequests", name: "pull_request_create", description: "Create a new GitHub pull request.", eager: false },
+    ToolSpec { toolkit: "pullRequests", name: "pull_request_update", description: "Update PR title, body, or draft state.", eager: false },
+    ToolSpec { toolkit: "pullRequests", name: "pull_request_merge", description: "Merge a pull request (squash/merge/rebase).", eager: false },
+    ToolSpec { toolkit: "pullRequests", name: "pull_request_review", description: "Submit an approval, comment, or change request on a PR.", eager: false },
+    ToolSpec { toolkit: "pullRequests", name: "pull_request_respond", description: "Reply to a PR comment.", eager: false },
+    ToolSpec { toolkit: "pullRequests", name: "link_pull_request", description: "Link a PR URL to a thread.", eager: false },
+    ToolSpec { toolkit: "pullRequests", name: "link_pull_requests", description: "Link multiple PR URLs to a thread.", eager: false },
+    ToolSpec { toolkit: "pullRequests", name: "unlink_pull_request", description: "Unlink a PR URL from a thread.", eager: false },
+    ToolSpec { toolkit: "pullRequests", name: "unlink_pull_requests", description: "Unlink multiple PR URLs from a thread.", eager: false },
+    ToolSpec { toolkit: "pullRequests", name: "list_thread_pull_requests", description: "List PRs linked to a thread.", eager: false },
+    ToolSpec { toolkit: "pullRequests", name: "watch_pull_request", description: "Watch a PR for CI and review updates.", eager: false },
+    ToolSpec { toolkit: "pullRequests", name: "unwatch_pull_request", description: "Stop watching a PR.", eager: false },
+    ToolSpec { toolkit: "pullRequests", name: "ci_logs", description: "Fetch failed GitHub Actions CI logs.", eager: false },
+    ToolSpec { toolkit: "pullRequests", name: "ci_rerun", description: "Re-run failed GitHub Actions workflows.", eager: false },
+    ToolSpec { toolkit: "pullRequests", name: "read_pull_request_guide", description: "Read review guide for a PR.", eager: false },
+    ToolSpec { toolkit: "pullRequests", name: "write_pull_request_guides", description: "Save review guide annotations for a PR.", eager: false },
+    // 6. issues (8)
+    ToolSpec { toolkit: "issues", name: "list_issues", description: "List repository issues.", eager: false },
+    ToolSpec { toolkit: "issues", name: "read_issue", description: "Read issue details and comments.", eager: false },
+    ToolSpec { toolkit: "issues", name: "create_issue", description: "Create a new GitHub issue.", eager: false },
+    ToolSpec { toolkit: "issues", name: "comment_on_issue", description: "Post a comment on an issue.", eager: false },
+    ToolSpec { toolkit: "issues", name: "set_issue_state", description: "Open or close an issue.", eager: false },
+    ToolSpec { toolkit: "issues", name: "link_issue", description: "Link an issue URL to a thread.", eager: false },
+    ToolSpec { toolkit: "issues", name: "unlink_issue", description: "Unlink an issue URL from a thread.", eager: false },
+    ToolSpec { toolkit: "issues", name: "list_thread_issues", description: "List issues linked to a thread.", eager: false },
+    // 7-8. preview & previewControls (14)
+    ToolSpec { toolkit: "preview", name: "preview_status", description: "List active browser preview tabs.", eager: false },
+    ToolSpec { toolkit: "preview", name: "preview_open", description: "Open a URL in the shared WKWebView preview tab.", eager: false },
+    ToolSpec { toolkit: "preview", name: "preview_navigate", description: "Navigate an existing preview tab to a URL.", eager: false },
+    ToolSpec { toolkit: "preview", name: "preview_snapshot", description: "Capture structured DOM/accessibility snapshot of preview tab.", eager: false },
+    ToolSpec { toolkit: "preview", name: "preview_act", description: "Click, type, or scroll inside preview tab.", eager: false },
+    ToolSpec { toolkit: "preview", name: "preview_evaluate", description: "Evaluate JavaScript in preview tab.", eager: false },
+    ToolSpec { toolkit: "preview", name: "preview_dialog", description: "Accept or dismiss a browser dialog.", eager: false },
+    ToolSpec { toolkit: "preview", name: "preview_resize", description: "Resize preview viewport dimensions.", eager: false },
+    ToolSpec { toolkit: "preview", name: "preview_set_appearance", description: "Set light or dark appearance on preview tab.", eager: false },
+    ToolSpec { toolkit: "preview", name: "preview_wait_for", description: "Wait for text or selector in preview tab.", eager: false },
+    ToolSpec { toolkit: "preview", name: "preview_recording_start", description: "Start recording preview session.", eager: false },
+    ToolSpec { toolkit: "preview", name: "preview_recording_stop", description: "Stop recording preview session.", eager: false },
+    ToolSpec { toolkit: "previewControls", name: "t3_preview_list", description: "List all managed browser preview tabs.", eager: false },
+    ToolSpec { toolkit: "previewControls", name: "t3_preview_close", description: "Close a managed preview tab.", eager: false },
+    // 9. device (4)
+    ToolSpec { toolkit: "device", name: "device_list", description: "List available iOS Simulators and Android Emulators.", eager: false },
+    ToolSpec { toolkit: "device", name: "device_open", description: "Boot/open an iOS Simulator for interactive inspection.", eager: false },
+    ToolSpec { toolkit: "device", name: "device_screenshot", description: "Capture a PNG screenshot of a booted iOS Simulator.", eager: false },
+    ToolSpec { toolkit: "device", name: "device_close", description: "Shutdown an iOS Simulator session.", eager: false },
+    // 10. environment (4)
+    ToolSpec { toolkit: "environment", name: "t3_environment_read", description: "Read host environment descriptor and diagnostics.", eager: false },
+    ToolSpec { toolkit: "environment", name: "t3_environment_preferences_update", description: "Update server settings.", eager: false },
+    ToolSpec { toolkit: "environment", name: "t3_mcp_servers_read", description: "Read configured external MCP servers.", eager: false },
+    ToolSpec { toolkit: "environment", name: "t3_mcp_server_update", description: "Add, update, or remove an external MCP server.", eager: false },
+    // 11. attachment (3)
+    ToolSpec { toolkit: "attachment", name: "t3_attachment_prepare_upload", description: "Prepare content-addressed BLAKE3 upload endpoint.", eager: false },
+    ToolSpec { toolkit: "attachment", name: "t3_attachment_discard", description: "Discard an unreferenced attachment.", eager: false },
+    ToolSpec { toolkit: "attachment", name: "t3_thread_send_attachments", description: "Attach persisted assets to a thread message.", eager: false },
+    // 12. html (2)
+    ToolSpec { toolkit: "html", name: "html_preview", description: "Validate an HTML visual before inline rendering.", eager: false },
+    ToolSpec { toolkit: "html", name: "html_render", description: "Render a sandboxed HTML chart/visual inline in a thread.", eager: false },
+    // 13-16. workflow (1), feedback (1), theme (2), toolSearch (2)
+    ToolSpec { toolkit: "workflow", name: "t3_workflow", description: "List or execute declarative multi-step workflows.", eager: false },
+    ToolSpec { toolkit: "feedback", name: "t3_feedback", description: "Request structured feedback from the user.", eager: false },
+    ToolSpec { toolkit: "theme", name: "t3_theme_read", description: "Read current theme and translucent sidebar preference.", eager: false },
+    ToolSpec { toolkit: "theme", name: "t3_theme_set", description: "Update theme (dark/light/system) and sidebar translucency.", eager: false },
+    ToolSpec { toolkit: "toolSearch", name: "tool_search", description: "Search deferred MCP tools by name or description.", eager: true },
+    ToolSpec { toolkit: "toolSearch", name: "tool_call", description: "Invoke any deferred MCP tool by name and arguments.", eager: true },
+];
+
 pub fn mcp_router(state: McpState) -> Router {
     Router::new()
         .route("/mcp", post(handle_mcp))
@@ -44,45 +172,99 @@ async fn handle_mcp(State(st): State<McpState>, Json(req): Json<JsonRpcReq>) -> 
         "initialize" => json!({
             "protocolVersion": "2025-03-26",
             "capabilities": { "tools": { "listChanged": false } },
-            "serverInfo": { "name": "fondation-ultra-mcp", "version": "0.1.0" }
+            "serverInfo": {
+                "name": "fondation-ultra-mcp",
+                "version": env!("CARGO_PKG_VERSION"),
+                "toolkits": 16,
+                "totalTools": TOOL_CATALOG.len()
+            }
         }),
-        "tools/list" => json!({
-            "tools": [
-                { "name": "orchestrator_capabilities", "description": "List Fondation Ultra environment capabilities and active providers.", "inputSchema": { "type": "object", "properties": {} } },
-                { "name": "fondation_thread_list", "description": "List active threads in this Fondation Ultra environment.", "inputSchema": { "type": "object", "properties": {} } },
-                { "name": "fondation_thread_read", "description": "Read bounded timeline page of a thread.", "inputSchema": { "type": "object", "properties": { "thread_id": { "type": "string" } }, "required": ["thread_id"] } },
-                { "name": "fondation_search", "description": "Full-text tantivy search across all local threads.", "inputSchema": { "type": "object", "properties": { "query": { "type": "string" } }, "required": ["query"] } }
-            ]
-        }),
+        "tools/list" => {
+            let tools: Vec<Value> = TOOL_CATALOG
+                .iter()
+                .filter(|t| t.eager)
+                .map(|t| {
+                    json!({
+                        "name": t.name,
+                        "description": t.description,
+                        "inputSchema": { "type": "object", "properties": {}, "additionalProperties": true }
+                    })
+                })
+                .collect();
+            json!({ "tools": tools })
+        }
         "tools/call" => {
             let params = req.params.unwrap_or_default();
-            let tool = params.get("name").and_then(Value::as_str).unwrap_or("");
-            let args = params.get("arguments").cloned().unwrap_or(json!({}));
-            match tool {
-                "orchestrator_capabilities" => json!({
-                    "content": [{ "type": "text", "text": serde_json::to_string(&st.environment).unwrap_or_default() }]
-                }),
-                "fondation_thread_list" => {
-                    let shell = st.store.get_shell_snapshot(st.environment.clone()).ok();
-                    json!({ "content": [{ "type": "text", "text": serde_json::to_string(&shell).unwrap_or_default() }] })
-                }
-                "fondation_thread_read" => {
-                    let tid = args.get("thread_id").and_then(Value::as_str).unwrap_or("");
-                    let page = st.store.get_thread_page(tid, None, 50).ok();
-                    json!({ "content": [{ "type": "text", "text": serde_json::to_string(&page).unwrap_or_default() }] })
-                }
-                "fondation_search" => {
-                    let q = args.get("query").and_then(Value::as_str).unwrap_or("");
-                    let hits = st.store.search(q, 20).unwrap_or_default();
-                    json!({ "content": [{ "type": "text", "text": serde_json::to_string(&hits).unwrap_or_default() }] })
-                }
-                _ => {
+            let raw_name = params.get("name").and_then(Value::as_str).unwrap_or("");
+            let raw_args = params.get("arguments").cloned().unwrap_or(json!({}));
+
+            if raw_name == "tool_search" {
+                let q = raw_args
+                    .get("query")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_lowercase();
+                let matched: Vec<Value> = TOOL_CATALOG
+                    .iter()
+                    .filter(|t| {
+                        q.is_empty()
+                            || t.name.to_lowercase().contains(&q)
+                            || t.description.to_lowercase().contains(&q)
+                            || t.toolkit.to_lowercase().contains(&q)
+                    })
+                    .map(|t| {
+                        json!({
+                            "name": t.name,
+                            "toolkit": t.toolkit,
+                            "description": t.description,
+                            "inputSchema": { "type": "object", "additionalProperties": true }
+                        })
+                    })
+                    .collect();
+                json!({
+                    "content": [{ "type": "text", "text": serde_json::to_string(&json!({ "tools": matched })).unwrap_or_default() }]
+                })
+            } else {
+                let (effective_tool, effective_args) = if raw_name == "tool_call" {
+                    let target = raw_args
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    let args = raw_args.get("arguments").cloned().unwrap_or(json!({}));
+                    (target.to_string(), args)
+                } else {
+                    (raw_name.to_string(), raw_args)
+                };
+
+                // Support both `t3_*` and `fondation_*` aliases seamlessly.
+                let normalized = effective_tool.replace("fondation_", "t3_");
+                let known = TOOL_CATALOG
+                    .iter()
+                    .any(|t| t.name == effective_tool || t.name == normalized);
+                if !known {
                     return Json(JsonRpcResp {
                         jsonrpc: "2.0",
                         id,
                         result: None,
-                        error: Some(json!({ "code": -32601, "message": format!("Unknown MCP tool: {tool}") })),
+                        error: Some(json!({
+                            "code": -32601,
+                            "message": format!("Unknown MCP tool: {effective_tool}")
+                        })),
                     });
+                }
+
+                match st.bridge.call_tool(&normalized, effective_args).await {
+                    Ok(val) => json!({
+                        "content": [{ "type": "text", "text": serde_json::to_string(&val).unwrap_or_default() }]
+                    }),
+                    Err(e) => {
+                        return Json(JsonRpcResp {
+                            jsonrpc: "2.0",
+                            id,
+                            result: None,
+                            error: Some(json!({ "code": -32000, "message": e })),
+                        });
+                    }
                 }
             }
         }
@@ -102,4 +284,19 @@ async fn handle_mcp(State(st): State<McpState>, Json(req): Json<JsonRpcReq>) -> 
         result: Some(result),
         error: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalog_covers_all_101_tools_across_16_toolkits() {
+        assert_eq!(TOOL_CATALOG.len(), 101);
+        let mut toolkits: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        for t in TOOL_CATALOG {
+            toolkits.insert(t.toolkit);
+        }
+        assert_eq!(toolkits.len(), 16);
+    }
 }

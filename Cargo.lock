@@ -943,6 +943,7 @@ dependencies = [
  "fondation-protocol",
  "gix",
  "parking_lot",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "uuid",
@@ -952,11 +953,13 @@ dependencies = [
 name = "fondation-mcp"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "axum",
  "fondation-protocol",
  "fondation-store",
  "serde",
  "serde_json",
+ "uuid",
 ]
 
 [[package]]
@@ -1011,7 +1014,9 @@ dependencies = [
 name = "fondation-remote"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "axum",
+ "base64",
  "fondation-auth",
  "fondation-git",
  "fondation-mcp",
@@ -1027,8 +1032,10 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-tungstenite 0.26.2",
  "tower-http",
  "tracing",
  "uuid",
@@ -1049,6 +1056,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
+ "uuid",
 ]
 
 [[package]]

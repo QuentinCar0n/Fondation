@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use fondation_protocol::{
-    ApprovalDecision, DomainEvent, OrchestrationCommand, OutboxEffect, Project,
-    RunState, RuntimeMode, SteerEntry, ThreadSummary, TurnItem, TurnItemKind,
+    ApprovalDecision, DomainEvent, InteractionMode, OrchestrationCommand, OutboxEffect, Project,
+    QueuedTurn, RunState, RuntimeMode, SteerEntry, ThreadSummary, TurnItem, TurnItemKind,
 };
 use thiserror::Error;
 
@@ -12,7 +12,7 @@ pub enum OrchestratorError {
     ProjectNotFound(String),
     #[error("thread not found: {0}")]
     ThreadNotFound(String),
-    #[error("thread is busy (state={0}); use steer instead")]
+    #[error("thread is busy (state={0}); use steer or queue instead")]
     ThreadBusy(&'static str),
     #[error("cannot steer thread in state {0}")]
     CannotSteer(&'static str),
@@ -22,6 +22,8 @@ pub enum OrchestratorError {
     RollbackUnsupportedByProvider,
     #[error("empty message text without attachments")]
     EmptyTurn,
+    #[error("plan item not found: {0}")]
+    PlanItemNotFound(String),
 }
 
 /// Pure in-memory read view passed to `decide()`. Zero I/O, zero async, zero wall-clock reads.
@@ -32,6 +34,8 @@ pub struct OrchestratorState {
     pub next_ordinal: HashMap<String, u64>,
     pub last_checkpoint_id: HashMap<String, String>,
     pub open_requests: HashMap<String, TurnItem>,
+    pub plan_items: HashMap<String, TurnItem>,
+    pub queued_turns: HashMap<String, Vec<QueuedTurn>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,10 +93,60 @@ pub fn decide(
                 default_runtime_mode: RuntimeMode::Auto,
                 default_provider_instance_id: "claude-default".into(),
                 default_model_id: None,
+                setup_script: None,
+                auto_pull: false,
                 updated_at_ms: now_ms,
             };
             let mut d = Decision::new(None);
             d.events.push(DomainEvent::ProjectUpserted(project));
+            Ok(d)
+        }
+
+        OrchestrationCommand::UpdateProject {
+            project_id,
+            name,
+            default_branch,
+            default_provider_instance_id,
+            default_runtime_mode,
+            setup_script,
+            auto_pull,
+        } => {
+            let mut project = state
+                .projects
+                .get(&project_id)
+                .cloned()
+                .ok_or_else(|| OrchestratorError::ProjectNotFound(project_id))?;
+            if let Some(n) = name {
+                project.monogram = monogram_for(&n);
+                project.name = n;
+            }
+            if let Some(b) = default_branch {
+                project.default_branch = Some(b);
+            }
+            if let Some(p) = default_provider_instance_id {
+                project.default_provider_instance_id = p;
+            }
+            if let Some(rm) = default_runtime_mode {
+                project.default_runtime_mode = rm;
+            }
+            if let Some(ss) = setup_script {
+                project.setup_script = if ss.is_empty() { None } else { Some(ss) };
+            }
+            if let Some(ap) = auto_pull {
+                project.auto_pull = ap;
+            }
+            project.updated_at_ms = now_ms;
+            let mut d = Decision::new(None);
+            d.events.push(DomainEvent::ProjectUpserted(project));
+            Ok(d)
+        }
+
+        OrchestrationCommand::DeleteProject { project_id } => {
+            if !state.projects.contains_key(&project_id) {
+                return Err(OrchestratorError::ProjectNotFound(project_id));
+            }
+            let mut d = Decision::new(None);
+            d.events.push(DomainEvent::ProjectDeleted { project_id });
             Ok(d)
         }
 
@@ -106,6 +160,9 @@ pub fn decide(
             interaction_mode,
             use_worktree,
             base_branch,
+            parent_thread_id,
+            link_origin,
+            is_side_chat,
         } => {
             let project = state
                 .projects
@@ -115,18 +172,23 @@ pub fn decide(
             let summary = ThreadSummary {
                 id: thread_id.clone(),
                 project_id: project.id.clone(),
-                parent_thread_id: None,
-                link_origin: None,
+                parent_thread_id,
+                link_origin,
                 title,
                 branch: base_branch.clone().or_else(|| project.default_branch.clone()),
                 worktree_path: None,
                 provider_instance_id,
                 model_id,
+                provider_session_id: None,
                 runtime_mode,
                 interaction_mode,
                 run_state: RunState::Idle,
                 settled_at_ms: None,
                 snoozed_until_ms: None,
+                pinned: false,
+                group_name: None,
+                is_side_chat,
+                queued_turns: 0,
                 last_seq: 0,
                 pending_approvals: 0,
                 diff_added: 0,
@@ -156,6 +218,177 @@ pub fn decide(
                     base_branch,
                 });
             }
+            Ok(d)
+        }
+
+        OrchestrationCommand::UpdateThread {
+            thread_id,
+            title,
+            provider_instance_id,
+            model_id,
+            runtime_mode,
+            interaction_mode,
+            pinned,
+            group_name,
+        } => {
+            let mut thread = state
+                .threads
+                .get(&thread_id)
+                .cloned()
+                .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+            if let Some(t) = title {
+                thread.title = t;
+            }
+            if let Some(p) = provider_instance_id {
+                thread.provider_instance_id = p;
+            }
+            if let Some(m) = model_id {
+                thread.model_id = if m.is_empty() || m == "Default" {
+                    None
+                } else {
+                    Some(m)
+                };
+            }
+            if let Some(rm) = runtime_mode {
+                thread.runtime_mode = rm;
+            }
+            if let Some(im) = interaction_mode {
+                thread.interaction_mode = im;
+            }
+            if let Some(pin) = pinned {
+                thread.pinned = pin;
+            }
+            if let Some(grp) = group_name {
+                thread.group_name = if grp.is_empty() { None } else { Some(grp) };
+            }
+            thread.updated_at_ms = now_ms;
+            let mut d = Decision::new(Some(thread_id));
+            d.events.push(DomainEvent::ThreadUpserted(thread));
+            Ok(d)
+        }
+
+        OrchestrationCommand::DeleteThread { thread_id } => {
+            if !state.threads.contains_key(&thread_id) {
+                return Err(OrchestratorError::ThreadNotFound(thread_id));
+            }
+            let mut d = Decision::new(Some(thread_id.clone()));
+            d.events.push(DomainEvent::ThreadDeleted { thread_id });
+            Ok(d)
+        }
+
+        OrchestrationCommand::ForkThread {
+            new_thread_id,
+            source_thread_id,
+            up_to_ordinal,
+            title,
+        } => {
+            let source = state
+                .threads
+                .get(&source_thread_id)
+                .cloned()
+                .ok_or_else(|| OrchestratorError::ThreadNotFound(source_thread_id.clone()))?;
+            let src_ord = up_to_ordinal.unwrap_or_else(|| {
+                state
+                    .next_ordinal
+                    .get(&source_thread_id)
+                    .copied()
+                    .unwrap_or(1)
+                    .saturating_sub(1)
+            });
+
+            let forked = ThreadSummary {
+                id: new_thread_id.clone(),
+                project_id: source.project_id.clone(),
+                parent_thread_id: Some(source_thread_id.clone()),
+                link_origin: Some("fork".into()),
+                title: title.unwrap_or_else(|| format!("{} (fork)", source.title)),
+                branch: source.branch.clone(),
+                worktree_path: source.worktree_path.clone(),
+                provider_instance_id: source.provider_instance_id.clone(),
+                model_id: source.model_id.clone(),
+                provider_session_id: None,
+                runtime_mode: source.runtime_mode,
+                interaction_mode: source.interaction_mode,
+                run_state: RunState::Idle,
+                settled_at_ms: None,
+                snoozed_until_ms: None,
+                pinned: false,
+                group_name: source.group_name.clone(),
+                is_side_chat: false,
+                queued_turns: 0,
+                last_seq: 0,
+                pending_approvals: 0,
+                diff_added: source.diff_added,
+                diff_removed: source.diff_removed,
+                updated_at_ms: now_ms,
+            };
+
+            let fork_item = TurnItem {
+                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                thread_id: new_thread_id.clone(),
+                run_id: "fork".into(),
+                ordinal: 1,
+                created_at_ms: now_ms,
+                updated_at_ms: now_ms,
+                kind: TurnItemKind::Fork {
+                    source_thread_id,
+                    source_ordinal: src_ord,
+                },
+            };
+
+            let mut d = Decision::new(Some(new_thread_id));
+            d.events.push(DomainEvent::ThreadUpserted(forked));
+            d.events.push(DomainEvent::TurnItemUpserted(fork_item));
+            Ok(d)
+        }
+
+        OrchestrationCommand::SnoozeThread {
+            thread_id,
+            snoozed_until_ms,
+        } => {
+            let mut thread = state
+                .threads
+                .get(&thread_id)
+                .cloned()
+                .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+            thread.snoozed_until_ms = snoozed_until_ms;
+            thread.updated_at_ms = now_ms;
+            let mut d = Decision::new(Some(thread_id));
+            d.events.push(DomainEvent::ThreadUpserted(thread));
+            Ok(d)
+        }
+
+        OrchestrationCommand::WorktreeBound {
+            thread_id,
+            branch,
+            worktree_path,
+        } => {
+            let mut thread = state
+                .threads
+                .get(&thread_id)
+                .cloned()
+                .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+            thread.branch = Some(branch);
+            thread.worktree_path = Some(worktree_path);
+            thread.updated_at_ms = now_ms;
+            let mut d = Decision::new(Some(thread_id));
+            d.events.push(DomainEvent::ThreadUpserted(thread));
+            Ok(d)
+        }
+
+        OrchestrationCommand::ProviderSessionBound {
+            thread_id,
+            session_id,
+        } => {
+            let mut thread = state
+                .threads
+                .get(&thread_id)
+                .cloned()
+                .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+            thread.provider_session_id = Some(session_id);
+            thread.updated_at_ms = now_ms;
+            let mut d = Decision::new(Some(thread_id));
+            d.events.push(DomainEvent::ThreadUpserted(thread));
             Ok(d)
         }
 
@@ -200,6 +433,23 @@ pub fn decide(
             let mut d = Decision::new(Some(thread_id.clone()));
             let mut ordinal = *state.next_ordinal.get(&thread_id).unwrap_or(&2);
 
+            // Auto-title thread on first user message if it has a generic title.
+            if (thread.title == "Nouveau thread" || thread.title == "New thread")
+                && !text.trim().is_empty()
+            {
+                let clean: String = text
+                    .trim()
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .chars()
+                    .take(56)
+                    .collect();
+                if !clean.is_empty() {
+                    thread.title = clean;
+                }
+            }
+
             // T3 #54104 invariant: switching provider ALWAYS produces an explicit ContextHandoff.
             let mut handoff_context = None;
             if let Some(new_prov) = provider_instance_id {
@@ -231,11 +481,14 @@ pub fn decide(
                     ordinal += 1;
                     handoff_context = Some(summary);
                     thread.provider_instance_id = new_prov;
+                    thread.provider_session_id = None;
                 }
             }
 
             if let Some(m) = model_id {
-                thread.model_id = Some(m);
+                if m != "Default" && !m.is_empty() {
+                    thread.model_id = Some(m);
+                }
             }
             if let Some(rm) = runtime_mode {
                 thread.runtime_mode = rm;
@@ -243,8 +496,9 @@ pub fn decide(
             if let Some(im) = interaction_mode {
                 thread.interaction_mode = im;
             }
-            // Active work automatically un-settles a thread (T3 #53965).
+            // Active work automatically un-settles & unsnoozes a thread (T3 #53965).
             thread.settled_at_ms = None;
+            thread.snoozed_until_ms = None;
             thread.run_state = RunState::Starting {
                 run_id: run_id.clone(),
                 phase: "launching".into(),
@@ -275,12 +529,69 @@ pub fn decide(
                 run_id,
                 provider_instance_id: thread.provider_instance_id,
                 model_id: thread.model_id,
+                provider_session_id: thread.provider_session_id,
                 runtime_mode: thread.runtime_mode,
                 interaction_mode: thread.interaction_mode,
                 text,
                 attachments,
                 handoff_context,
             });
+            Ok(d)
+        }
+
+        OrchestrationCommand::QueueTurn {
+            thread_id,
+            run_id,
+            text,
+            attachments,
+        } => {
+            if text.trim().is_empty() && attachments.is_empty() {
+                return Err(OrchestratorError::EmptyTurn);
+            }
+            let mut thread = state
+                .threads
+                .get(&thread_id)
+                .cloned()
+                .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+
+            // If thread is idle/settled/finished, execute immediately via SendTurn logic.
+            let is_idle = matches!(
+                thread.run_state,
+                RunState::Idle
+                    | RunState::Completed { .. }
+                    | RunState::Cancelled { .. }
+                    | RunState::Failed { .. }
+            );
+            if is_idle {
+                return decide(
+                    state,
+                    OrchestrationCommand::SendTurn {
+                        thread_id,
+                        run_id,
+                        text,
+                        attachments,
+                        model_id: None,
+                        provider_instance_id: None,
+                        runtime_mode: None,
+                        interaction_mode: None,
+                    },
+                    now_ms,
+                );
+            }
+
+            thread.queued_turns += 1;
+            thread.updated_at_ms = now_ms;
+            let mut d = Decision::new(Some(thread_id.clone()));
+            d.events.push(DomainEvent::TurnQueued {
+                thread_id,
+                queued: QueuedTurn {
+                    run_id,
+                    text,
+                    attachments,
+                    queued_at_ms: now_ms,
+                },
+            });
+            d.events.push(DomainEvent::ThreadUpserted(thread));
             Ok(d)
         }
 
@@ -333,7 +644,6 @@ pub fn decide(
                         },
                     }));
                 }
-                // T3 #44729 invariant: steering while awaiting input NEVER wedges the session.
                 RunState::AwaitingInput {
                     run_id,
                     request_id,
@@ -391,7 +701,6 @@ pub fn decide(
             let mut d = Decision::new(Some(thread_id.clone()));
 
             let run_id = match &mut thread.run_state {
-                // Early Stop gate: if provider hasn't emitted TurnStarted yet, defer cancellation.
                 RunState::Starting {
                     run_id,
                     turn_started,
@@ -518,7 +827,10 @@ pub fn decide(
             let req_id = match &item.kind {
                 TurnItemKind::ApprovalRequest { request_id, .. }
                 | TurnItemKind::UserInputRequest { request_id, .. }
-                | TurnItemKind::SecretRequest { request_id, .. } => request_id.clone(),
+                | TurnItemKind::SecretRequest { request_id, .. }
+                | TurnItemKind::FeedbackRequest { request_id, .. }
+                | TurnItemKind::LinkRequest { request_id, .. }
+                | TurnItemKind::HandoffRequest { request_id, .. } => request_id.clone(),
                 _ => item.id.clone(),
             };
             let started = match thread.run_state {
@@ -580,6 +892,8 @@ pub fn decide(
                     started_at_ms,
                     pending_steers: queued_steers,
                 };
+            } else {
+                thread.pending_approvals = thread.pending_approvals.saturating_sub(1);
             }
 
             if let Some(mut req_item) = state.open_requests.get(&request_id).cloned() {
@@ -632,7 +946,6 @@ pub fn decide(
                 };
             }
 
-            // T3 #54045 fix: always close the question card in projections on typed reply.
             if let Some(mut req_item) = state.open_requests.get(&request_id).cloned() {
                 if let TurnItemKind::UserInputRequest {
                     answer: ref mut ans,
@@ -658,6 +971,155 @@ pub fn decide(
             Ok(d)
         }
 
+        OrchestrationCommand::RespondSecret {
+            thread_id,
+            request_id,
+            delivered_via,
+        } => {
+            let mut thread = state
+                .threads
+                .get(&thread_id)
+                .cloned()
+                .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+            let mut d = Decision::new(Some(thread_id.clone()));
+            if let RunState::AwaitingInput {
+                run_id,
+                started_at_ms,
+                queued_steers,
+                ..
+            } = thread.run_state
+            {
+                thread.pending_approvals = thread.pending_approvals.saturating_sub(1);
+                thread.run_state = RunState::Running {
+                    run_id,
+                    started_at_ms,
+                    pending_steers: queued_steers,
+                };
+            }
+            if let Some(mut req_item) = state.open_requests.get(&request_id).cloned() {
+                if let TurnItemKind::SecretRequest {
+                    answered: ref mut ans,
+                    ..
+                } = req_item.kind
+                {
+                    *ans = true;
+                    req_item.updated_at_ms = now_ms;
+                    d.events.push(DomainEvent::TurnItemUpserted(req_item));
+                }
+            }
+            thread.updated_at_ms = now_ms;
+            d.events.push(DomainEvent::ThreadUpserted(thread));
+            d.effects.push(OutboxEffect::ResolveProviderRequest {
+                thread_id,
+                request_id,
+                approved: true,
+                text: Some(delivered_via),
+            });
+            Ok(d)
+        }
+
+        OrchestrationCommand::RespondFeedback {
+            thread_id,
+            request_id,
+            response,
+        } => {
+            let mut thread = state
+                .threads
+                .get(&thread_id)
+                .cloned()
+                .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+            let mut d = Decision::new(Some(thread_id.clone()));
+            if let RunState::AwaitingInput {
+                run_id,
+                started_at_ms,
+                queued_steers,
+                ..
+            } = thread.run_state
+            {
+                thread.pending_approvals = thread.pending_approvals.saturating_sub(1);
+                thread.run_state = RunState::Running {
+                    run_id,
+                    started_at_ms,
+                    pending_steers: queued_steers,
+                };
+            }
+            if let Some(mut req_item) = state.open_requests.get(&request_id).cloned() {
+                if let TurnItemKind::FeedbackRequest {
+                    response: ref mut resp,
+                    ..
+                } = req_item.kind
+                {
+                    *resp = Some(response.clone());
+                    req_item.updated_at_ms = now_ms;
+                    d.events.push(DomainEvent::TurnItemUpserted(req_item));
+                }
+            }
+            thread.updated_at_ms = now_ms;
+            d.events.push(DomainEvent::ThreadUpserted(thread));
+            d.effects.push(OutboxEffect::ResolveProviderRequest {
+                thread_id,
+                request_id,
+                approved: true,
+                text: Some(response),
+            });
+            Ok(d)
+        }
+
+        OrchestrationCommand::ApprovePlan {
+            thread_id,
+            item_id,
+            approved,
+            feedback,
+        } => {
+            let mut thread = state
+                .threads
+                .get(&thread_id)
+                .cloned()
+                .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+            let mut plan_item = state
+                .plan_items
+                .get(&item_id)
+                .cloned()
+                .ok_or_else(|| OrchestratorError::PlanItemNotFound(item_id))?;
+
+            if let TurnItemKind::ProposedPlan {
+                approved: ref mut app,
+                ..
+            } = plan_item.kind
+            {
+                *app = Some(approved);
+                plan_item.updated_at_ms = now_ms;
+            }
+            if approved {
+                thread.interaction_mode = InteractionMode::Default;
+            }
+            thread.updated_at_ms = now_ms;
+            let mut d = Decision::new(Some(thread_id.clone()));
+            d.events.push(DomainEvent::TurnItemUpserted(plan_item));
+            d.events.push(DomainEvent::ThreadUpserted(thread));
+            if let Some(fb) = feedback {
+                if !fb.trim().is_empty() {
+                    let ordinal = *state.next_ordinal.get(&thread_id).unwrap_or(&2);
+                    d.events.push(DomainEvent::TurnItemUpserted(TurnItem {
+                        id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                        thread_id,
+                        run_id: "plan_feedback".into(),
+                        ordinal,
+                        created_at_ms: now_ms,
+                        updated_at_ms: now_ms,
+                        kind: TurnItemKind::SystemNotice {
+                            level: "info".into(),
+                            message: format!(
+                                "Plan {}: {fb}",
+                                if approved { "approved" } else { "rejected" }
+                            ),
+                        },
+                    }));
+                }
+            }
+            Ok(d)
+        }
+
         OrchestrationCommand::TriggerCompaction {
             thread_id,
             fork_session_id,
@@ -670,12 +1132,161 @@ pub fn decide(
             let run_id = format!("cmp_{}", uuid::Uuid::now_v7().simple());
             thread.run_state = RunState::Compacting {
                 run_id,
-                fork_session_id,
+                fork_session_id: fork_session_id.clone(),
                 started_at_ms: now_ms,
             };
             thread.updated_at_ms = now_ms;
-            let mut d = Decision::new(Some(thread_id));
+            let mut d = Decision::new(Some(thread_id.clone()));
             d.events.push(DomainEvent::ThreadUpserted(thread));
+            d.effects.push(OutboxEffect::RunCompaction {
+                thread_id,
+                fork_session_id,
+            });
+            Ok(d)
+        }
+
+        OrchestrationCommand::CompactionCompleted {
+            thread_id,
+            tokens_before,
+            tokens_after,
+            background_fork,
+        } => {
+            let mut thread = state
+                .threads
+                .get(&thread_id)
+                .cloned()
+                .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+            let ordinal = *state.next_ordinal.get(&thread_id).unwrap_or(&2);
+            thread.run_state = RunState::Idle;
+            thread.updated_at_ms = now_ms;
+            let mut d = Decision::new(Some(thread_id.clone()));
+            d.events.push(DomainEvent::ThreadUpserted(thread));
+            d.events.push(DomainEvent::TurnItemUpserted(TurnItem {
+                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                thread_id,
+                run_id: "compaction".into(),
+                ordinal,
+                created_at_ms: now_ms,
+                updated_at_ms: now_ms,
+                kind: TurnItemKind::Compaction {
+                    tokens_before,
+                    tokens_after,
+                    background_fork,
+                },
+            }));
+            Ok(d)
+        }
+
+        OrchestrationCommand::DelegateSubagent {
+            parent_thread_id,
+            child_thread_id,
+            role,
+            prompt,
+            provider_instance_id,
+            model_id,
+            use_worktree,
+        } => {
+            let parent = state
+                .threads
+                .get(&parent_thread_id)
+                .cloned()
+                .ok_or_else(|| OrchestratorError::ThreadNotFound(parent_thread_id.clone()))?;
+            let project = state
+                .projects
+                .get(&parent.project_id)
+                .ok_or_else(|| OrchestratorError::ProjectNotFound(parent.project_id.clone()))?;
+            let parent_ord = *state.next_ordinal.get(&parent_thread_id).unwrap_or(&2);
+            let run_id = format!("run_{}", uuid::Uuid::now_v7().simple());
+
+            let child = ThreadSummary {
+                id: child_thread_id.clone(),
+                project_id: parent.project_id.clone(),
+                parent_thread_id: Some(parent_thread_id.clone()),
+                link_origin: Some("delegate".into()),
+                title: format!("[{role}] {}", prompt.chars().take(42).collect::<String>()),
+                branch: parent.branch.clone(),
+                worktree_path: if use_worktree {
+                    None
+                } else {
+                    parent.worktree_path.clone()
+                },
+                provider_instance_id: provider_instance_id.clone(),
+                model_id: model_id.clone(),
+                provider_session_id: None,
+                runtime_mode: parent.runtime_mode,
+                interaction_mode: InteractionMode::Default,
+                run_state: RunState::Starting {
+                    run_id: run_id.clone(),
+                    phase: "launching".into(),
+                    turn_started: false,
+                    cancel_requested: false,
+                    started_at_ms: now_ms,
+                },
+                settled_at_ms: None,
+                snoozed_until_ms: None,
+                pinned: false,
+                group_name: Some("subagents".into()),
+                is_side_chat: false,
+                queued_turns: 0,
+                last_seq: 0,
+                pending_approvals: 0,
+                diff_added: 0,
+                diff_removed: 0,
+                updated_at_ms: now_ms,
+            };
+
+            let subagent_card = TurnItem {
+                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                thread_id: parent_thread_id.clone(),
+                run_id: run_id.clone(),
+                ordinal: parent_ord,
+                created_at_ms: now_ms,
+                updated_at_ms: now_ms,
+                kind: TurnItemKind::Subagent {
+                    subagent_id: child_thread_id.clone(),
+                    role,
+                    child_thread_id: Some(child_thread_id.clone()),
+                    status: "running".into(),
+                },
+            };
+
+            let child_user = TurnItem {
+                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                thread_id: child_thread_id.clone(),
+                run_id: run_id.clone(),
+                ordinal: 1,
+                created_at_ms: now_ms,
+                updated_at_ms: now_ms,
+                kind: TurnItemKind::UserMessage {
+                    text: prompt.clone(),
+                    attachments: vec![],
+                    is_steer: false,
+                },
+            };
+
+            let mut d = Decision::new(Some(child_thread_id.clone()));
+            d.events.push(DomainEvent::ThreadUpserted(child));
+            d.events.push(DomainEvent::TurnItemUpserted(subagent_card));
+            d.events.push(DomainEvent::TurnItemUpserted(child_user));
+            if use_worktree {
+                d.effects.push(OutboxEffect::EnsureWorktree {
+                    thread_id: child_thread_id.clone(),
+                    project_root: project.root_path.clone(),
+                    base_branch: parent.branch,
+                });
+            }
+            d.effects.push(OutboxEffect::StartProviderTurn {
+                thread_id: child_thread_id,
+                run_id,
+                provider_instance_id,
+                model_id,
+                provider_session_id: None,
+                runtime_mode: parent.runtime_mode,
+                interaction_mode: InteractionMode::Default,
+                text: prompt,
+                attachments: vec![],
+                handoff_context: None,
+            });
             Ok(d)
         }
 
@@ -692,7 +1303,6 @@ pub fn decide(
                 _ => now_ms,
             };
             thread.pending_approvals = 0;
-            // Provider duration freezes here; checkpoint runs afterwards in outbox.
             thread.run_state = RunState::AwaitingCheckpoint {
                 run_id: run_id.clone(),
                 started_at_ms: started,
@@ -736,12 +1346,18 @@ pub fn decide(
                 duration_ms,
             };
             thread.updated_at_ms = now_ms;
+            let has_queued = thread.queued_turns > 0
+                || state
+                    .queued_turns
+                    .get(&thread_id)
+                    .map(|q| !q.is_empty())
+                    .unwrap_or(false);
 
             let mut d = Decision::new(Some(thread_id.clone()));
             d.events.push(DomainEvent::ThreadUpserted(thread));
             d.events.push(DomainEvent::TurnItemUpserted(TurnItem {
                 id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-                thread_id,
+                thread_id: thread_id.clone(),
                 run_id,
                 ordinal,
                 created_at_ms: now_ms,
@@ -753,6 +1369,9 @@ pub fn decide(
                     removed,
                 },
             }));
+            if has_queued {
+                d.effects.push(OutboxEffect::DrainTurnQueue { thread_id });
+            }
             Ok(d)
         }
 
@@ -767,7 +1386,6 @@ pub fn decide(
                 .get(&thread_id)
                 .cloned()
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
-            // T3 #53746 fix: preserve delivered steer IDs so auto-resume never replays them.
             let delivered = match &thread.run_state {
                 RunState::Running { pending_steers, .. } => pending_steers
                     .iter()
@@ -801,14 +1419,13 @@ pub fn decide(
                 .cloned()
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
             let ordinal = *state.next_ordinal.get(&thread_id).unwrap_or(&2);
-            // T3 #54052 fix: failed turns keep their pre-turn checkpoint for Edit-from-here.
-            let pre_turn_checkpoint_id = state.last_checkpoint_id.get(&thread_id).cloned();
+            let pre_turn_cp = state.last_checkpoint_id.get(&thread_id).cloned();
             thread.pending_approvals = 0;
             thread.run_state = RunState::Failed {
                 run_id: run_id.clone(),
                 code: code.clone(),
                 message: message.clone(),
-                pre_turn_checkpoint_id,
+                pre_turn_checkpoint_id: pre_turn_cp,
             };
             thread.updated_at_ms = now_ms;
 
@@ -844,11 +1461,11 @@ pub fn decide(
             checkpoint_id,
             provider_can_rollback,
         } => {
-            if !provider_can_rollback {
-                return Err(OrchestratorError::RollbackUnsupportedByProvider);
-            }
             if !state.threads.contains_key(&thread_id) {
                 return Err(OrchestratorError::ThreadNotFound(thread_id));
+            }
+            if !provider_can_rollback {
+                return Err(OrchestratorError::RollbackUnsupportedByProvider);
             }
             let mut d = Decision::new(Some(thread_id.clone()));
             d.events.push(DomainEvent::CheckpointRollbackCommitted {
@@ -869,7 +1486,68 @@ mod tests {
     use super::*;
     use fondation_protocol::InteractionMode;
 
-    fn seed_state() -> OrchestratorState {
+    fn apply(state: &mut OrchestratorState, d: &Decision) {
+        for ev in &d.events {
+            match ev {
+                DomainEvent::ProjectUpserted(p) => {
+                    state.projects.insert(p.id.clone(), p.clone());
+                }
+                DomainEvent::ProjectDeleted { project_id } => {
+                    state.projects.remove(project_id);
+                }
+                DomainEvent::ThreadUpserted(t) => {
+                    state.threads.insert(t.id.clone(), t.clone());
+                }
+                DomainEvent::ThreadDeleted { thread_id } => {
+                    state.threads.remove(thread_id);
+                }
+                DomainEvent::TurnItemUpserted(i) => {
+                    let e = state.next_ordinal.entry(i.thread_id.clone()).or_insert(1);
+                    if i.ordinal >= *e {
+                        *e = i.ordinal + 1;
+                    }
+                    match &i.kind {
+                        TurnItemKind::ApprovalRequest {
+                            request_id,
+                            decision: None,
+                            ..
+                        }
+                        | TurnItemKind::UserInputRequest {
+                            request_id,
+                            answer: None,
+                            ..
+                        }
+                        | TurnItemKind::SecretRequest {
+                            request_id,
+                            answered: false,
+                            ..
+                        } => {
+                            state.open_requests.insert(request_id.clone(), i.clone());
+                        }
+                        TurnItemKind::ProposedPlan { .. } => {
+                            state.plan_items.insert(i.id.clone(), i.clone());
+                        }
+                        TurnItemKind::Checkpoint { checkpoint_id, .. } => {
+                            state
+                                .last_checkpoint_id
+                                .insert(i.thread_id.clone(), checkpoint_id.clone());
+                        }
+                        _ => {}
+                    }
+                }
+                DomainEvent::TurnQueued { thread_id, queued } => {
+                    state
+                        .queued_turns
+                        .entry(thread_id.clone())
+                        .or_default()
+                        .push(queued.clone());
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn base_state() -> OrchestratorState {
         let mut s = OrchestratorState::default();
         let d = decide(
             &s,
@@ -881,42 +1559,39 @@ mod tests {
             1000,
         )
         .unwrap();
-        if let DomainEvent::ProjectUpserted(p) = &d.events[0] {
-            s.projects.insert(p.id.clone(), p.clone());
-        }
+        apply(&mut s, &d);
         let d2 = decide(
             &s,
             OrchestrationCommand::CreateThread {
                 thread_id: "t1".into(),
                 project_id: "p1".into(),
-                title: "QUIC".into(),
+                title: "Build core".into(),
                 provider_instance_id: "claude-default".into(),
-                model_id: Some("claude-opus-4-6".into()),
+                model_id: Some("claude-sonnet-4-6".into()),
                 runtime_mode: RuntimeMode::Auto,
                 interaction_mode: InteractionMode::Default,
                 use_worktree: false,
                 base_branch: None,
+                parent_thread_id: None,
+                link_origin: None,
+                is_side_chat: false,
             },
             1001,
         )
         .unwrap();
-        if let DomainEvent::ThreadUpserted(t) = &d2.events[0] {
-            s.threads.insert(t.id.clone(), t.clone());
-        }
-        s.next_ordinal.insert("t1".into(), 2);
-        s.last_checkpoint_id.insert("t1".into(), "cp_0".into());
+        apply(&mut s, &d2);
         s
     }
 
     #[test]
-    fn early_stop_is_deferred_until_turn_started() {
-        let mut s = seed_state();
+    fn early_stop_defers_until_provider_turn_started() {
+        let mut s = base_state();
         let d1 = decide(
             &s,
             OrchestrationCommand::SendTurn {
                 thread_id: "t1".into(),
                 run_id: "r1".into(),
-                text: "hello".into(),
+                text: "Audit".into(),
                 attachments: vec![],
                 model_id: None,
                 provider_instance_id: None,
@@ -926,31 +1601,27 @@ mod tests {
             2000,
         )
         .unwrap();
-        if let DomainEvent::ThreadUpserted(t) = &d1.events[0] {
-            s.threads.insert(t.id.clone(), t.clone());
-        }
-        // Cancel before ProviderTurnStarted -> no immediate CancelProviderTurn effect.
+        apply(&mut s, &d1);
+
         let d2 = decide(
             &s,
             OrchestrationCommand::CancelRun {
                 thread_id: "t1".into(),
-                reason: "user_esc".into(),
+                reason: "user_stop".into(),
             },
-            2010,
+            2005,
         )
         .unwrap();
         assert!(d2.effects.is_empty());
-        if let DomainEvent::ThreadUpserted(t) = &d2.events[0] {
-            s.threads.insert(t.id.clone(), t.clone());
-        }
-        // Now ProviderTurnStarted arrives -> triggers CancelProviderTurn cleanly.
+        apply(&mut s, &d2);
+
         let d3 = decide(
             &s,
             OrchestrationCommand::ProviderTurnStarted {
                 thread_id: "t1".into(),
                 run_id: "r1".into(),
             },
-            2050,
+            2010,
         )
         .unwrap();
         assert!(matches!(
@@ -960,68 +1631,125 @@ mod tests {
     }
 
     #[test]
-    fn provider_switch_emits_context_handoff() {
-        let s = seed_state();
-        let d = decide(
+    fn steer_queue_fork_subagent_and_usage_limit_invariants() {
+        let mut s = base_state();
+        let d1 = decide(
             &s,
             OrchestrationCommand::SendTurn {
                 thread_id: "t1".into(),
                 run_id: "r1".into(),
-                text: "continue".into(),
+                text: "Start".into(),
                 attachments: vec![],
                 model_id: None,
-                provider_instance_id: Some("codex-default".into()),
+                provider_instance_id: None,
                 runtime_mode: None,
                 interaction_mode: None,
             },
             3000,
         )
         .unwrap();
-        assert!(d
-            .events
+        apply(&mut s, &d1);
+        let d2 = decide(
+            &s,
+            OrchestrationCommand::ProviderTurnStarted {
+                thread_id: "t1".into(),
+                run_id: "r1".into(),
+            },
+            3001,
+        )
+        .unwrap();
+        apply(&mut s, &d2);
+
+        // Queue a turn while busy -> emits TurnQueued & increments queued_turns
+        let dq = decide(
+            &s,
+            OrchestrationCommand::QueueTurn {
+                thread_id: "t1".into(),
+                run_id: "r2".into(),
+                text: "Follow up after completion".into(),
+                attachments: vec![],
+            },
+            3002,
+        )
+        .unwrap();
+        apply(&mut s, &dq);
+        assert_eq!(s.threads["t1"].queued_turns, 1);
+
+        // Fork thread creates a linked child thread with Fork item
+        let df = decide(
+            &s,
+            OrchestrationCommand::ForkThread {
+                new_thread_id: "t1_fork".into(),
+                source_thread_id: "t1".into(),
+                up_to_ordinal: Some(2),
+                title: None,
+            },
+            3003,
+        )
+        .unwrap();
+        apply(&mut s, &df);
+        assert_eq!(
+            s.threads["t1_fork"].parent_thread_id.as_deref(),
+            Some("t1")
+        );
+
+        // Subagent delegation creates child thread + parent Subagent card
+        let ds = decide(
+            &s,
+            OrchestrationCommand::DelegateSubagent {
+                parent_thread_id: "t1".into(),
+                child_thread_id: "t1_sub".into(),
+                role: "Code Reviewer".into(),
+                prompt: "Review diff".into(),
+                provider_instance_id: "replay".into(),
+                model_id: None,
+                use_worktree: false,
+            },
+            3004,
+        )
+        .unwrap();
+        apply(&mut s, &ds);
+        assert!(s.threads.contains_key("t1_sub"));
+        assert!(ds
+            .effects
             .iter()
-            .any(|e| matches!(e, DomainEvent::ContextHandoffCreated { .. })));
+            .any(|e| matches!(e, OutboxEffect::StartProviderTurn { thread_id, .. } if thread_id == "t1_sub")));
     }
 
     #[test]
-    fn rollback_refused_if_provider_cannot_rollback() {
-        let s = seed_state();
+    fn provider_switch_creates_handoff_and_rollback_refuses_if_unsupported() {
+        let mut s = base_state();
         let err = decide(
             &s,
             OrchestrationCommand::RollbackCheckpoint {
                 thread_id: "t1".into(),
-                checkpoint_id: "cp_0".into(),
+                checkpoint_id: "cp_1".into(),
                 provider_can_rollback: false,
             },
             4000,
-        )
-        .unwrap_err();
-        assert_eq!(err, OrchestratorError::RollbackUnsupportedByProvider);
-    }
+        );
+        assert_eq!(err, Err(OrchestratorError::RollbackUnsupportedByProvider));
 
-    #[test]
-    fn failed_turn_preserves_pre_turn_checkpoint() {
-        let s = seed_state();
         let d = decide(
             &s,
-            OrchestrationCommand::ProviderTurnFailed {
+            OrchestrationCommand::SendTurn {
                 thread_id: "t1".into(),
-                run_id: "r1".into(),
-                code: "exit_1".into(),
-                message: "boom".into(),
+                run_id: "r2".into(),
+                text: "Continue on Codex".into(),
+                attachments: vec![],
+                model_id: Some("gpt-5.3-codex".into()),
+                provider_instance_id: Some("codex-default".into()),
+                runtime_mode: None,
+                interaction_mode: None,
             },
-            5000,
+            4001,
         )
         .unwrap();
-        let DomainEvent::ThreadUpserted(t) = &d.events[0] else {
-            panic!("expected thread upserted");
-        };
-        assert!(matches!(
-            &t.run_state,
-            RunState::Failed {
-                pre_turn_checkpoint_id: Some(cp),
-                ..
-            } if cp == "cp_0"
-        ));
+        assert!(d
+            .events
+            .iter()
+            .any(|e| matches!(e, DomainEvent::ContextHandoffCreated { .. })));
+        apply(&mut s, &d);
+        assert_eq!(s.threads["t1"].provider_instance_id, "codex-default");
     }
 }

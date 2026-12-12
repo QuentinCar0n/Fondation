@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use fondation_auth::PairingPayload;
 use fondation_protocol::{
-    FramePayload, ShellSnapshot, WireFrame, PROTOCOL_VERSION,
+    CommandEnvelope, FramePayload, SearchHit, ShellSnapshot, TimelinePage, WireFrame,
+    PROTOCOL_VERSION,
 };
 use futures_util::{SinkExt, StreamExt};
 use parking_lot::Mutex;
@@ -89,6 +90,39 @@ impl FondationClientCore {
         })
     }
 
+    pub fn save_environment(&self, info: FfiPairingInfo) -> Result<(), ClientCoreError> {
+        let conn = self.cache.lock();
+        conn.execute(
+            "INSERT INTO saved_environments(env_id, endpoint, pubkey, secret) VALUES(?1, ?2, ?3, ?4)
+             ON CONFLICT(env_id) DO UPDATE SET endpoint=excluded.endpoint, pubkey=excluded.pubkey, secret=excluded.secret",
+            params![info.environment_id, info.endpoint, info.host_pubkey_b64, info.secret],
+        )
+        .map_err(|e| ClientCoreError::Cache { msg: e.to_string() })?;
+        Ok(())
+    }
+
+    pub fn list_saved_environments(&self) -> Result<Vec<FfiPairingInfo>, ClientCoreError> {
+        let conn = self.cache.lock();
+        let mut stmt = conn
+            .prepare("SELECT env_id, endpoint, pubkey, secret FROM saved_environments ORDER BY env_id ASC")
+            .map_err(|e| ClientCoreError::Cache { msg: e.to_string() })?;
+        let mut out = Vec::new();
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(FfiPairingInfo {
+                    environment_id: r.get(0)?,
+                    endpoint: r.get(1)?,
+                    host_pubkey_b64: r.get(2)?,
+                    secret: r.get(3)?,
+                })
+            })
+            .map_err(|e| ClientCoreError::Cache { msg: e.to_string() })?;
+        for r in rows {
+            out.push(r.map_err(|e| ClientCoreError::Cache { msg: e.to_string() })?);
+        }
+        Ok(out)
+    }
+
     /// Instant synchronous cached shell read (< 1 ms) so macOS & iOS draw rows on the very first frame.
     pub fn load_cached_shell_json(&self, env_id: String) -> Result<Option<String>, ClientCoreError> {
         let conn = self.cache.lock();
@@ -116,14 +150,102 @@ impl FondationClientCore {
         Ok(())
     }
 
-    /// Binary WebSocket (`postcard+zstd`) roundtrip fetch of ShellSnapshot, cached automatically.
+    /// Binary WebSocket (`rmp+zstd`) roundtrip fetch of ShellSnapshot, cached automatically.
     pub fn fetch_shell_over_ws(&self, ws_url: String) -> Result<String, ClientCoreError> {
+        let snap: ShellSnapshot = match self.ws_rpc(ws_url, FramePayload::GetShell)? {
+            FramePayload::Shell { snapshot } => snapshot,
+            FramePayload::Error { message, .. } => {
+                return Err(ClientCoreError::Network { msg: message })
+            }
+            _ => {
+                return Err(ClientCoreError::Codec {
+                    msg: "unexpected frame for GetShell".into(),
+                })
+            }
+        };
+        let json = serde_json::to_string(&snap).map_err(|e| ClientCoreError::Codec {
+            msg: e.to_string(),
+        })?;
+        self.save_cached_shell_json(snap.environment.environment_id, json.clone())?;
+        Ok(json)
+    }
+
+    pub fn fetch_thread_page_over_ws(
+        &self,
+        ws_url: String,
+        thread_id: String,
+        limit: u32,
+    ) -> Result<String, ClientCoreError> {
+        let page: TimelinePage = match self.ws_rpc(
+            ws_url,
+            FramePayload::GetThreadPage {
+                thread_id,
+                before_ordinal: None,
+                limit,
+            },
+        )? {
+            FramePayload::ThreadPage { page } => page,
+            FramePayload::Error { message, .. } => {
+                return Err(ClientCoreError::Network { msg: message })
+            }
+            _ => {
+                return Err(ClientCoreError::Codec {
+                    msg: "unexpected frame for GetThreadPage".into(),
+                })
+            }
+        };
+        serde_json::to_string(&page).map_err(|e| ClientCoreError::Codec { msg: e.to_string() })
+    }
+
+    pub fn dispatch_json_over_ws(
+        &self,
+        ws_url: String,
+        envelope_json: String,
+    ) -> Result<String, ClientCoreError> {
+        let envelope: CommandEnvelope =
+            serde_json::from_str(&envelope_json).map_err(|e| ClientCoreError::Codec {
+                msg: e.to_string(),
+            })?;
+        match self.ws_rpc(ws_url, FramePayload::Dispatch { envelope })? {
+            FramePayload::Receipt { receipt } => serde_json::to_string(&receipt)
+                .map_err(|e| ClientCoreError::Codec { msg: e.to_string() }),
+            FramePayload::Error { message, .. } => Err(ClientCoreError::Network { msg: message }),
+            _ => Err(ClientCoreError::Codec {
+                msg: "unexpected frame for Dispatch".into(),
+            }),
+        }
+    }
+
+    pub fn search_over_ws(
+        &self,
+        ws_url: String,
+        query: String,
+        limit: u32,
+    ) -> Result<String, ClientCoreError> {
+        let hits: Vec<SearchHit> = match self.ws_rpc(ws_url, FramePayload::Search { query, limit })?
+        {
+            FramePayload::SearchResults { hits } => hits,
+            FramePayload::Error { message, .. } => {
+                return Err(ClientCoreError::Network { msg: message })
+            }
+            _ => {
+                return Err(ClientCoreError::Codec {
+                    msg: "unexpected frame for Search".into(),
+                })
+            }
+        };
+        serde_json::to_string(&hits).map_err(|e| ClientCoreError::Codec { msg: e.to_string() })
+    }
+}
+
+impl FondationClientCore {
+    fn ws_rpc(&self, ws_url: String, payload: FramePayload) -> Result<FramePayload, ClientCoreError> {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(|e| ClientCoreError::Network { msg: e.to_string() })?;
 
-        let snap: ShellSnapshot = rt.block_on(async move {
+        rt.block_on(async move {
             let (mut ws, _) = tokio_tungstenite::connect_async(&ws_url)
                 .await
                 .map_err(|e| ClientCoreError::Network { msg: e.to_string() })?;
@@ -131,7 +253,7 @@ impl FondationClientCore {
             let req = WireFrame {
                 protocol_version: PROTOCOL_VERSION,
                 request_id: Some(1),
-                payload: FramePayload::GetShell,
+                payload,
             }
             .encode()
             .map_err(|e| ClientCoreError::Codec { msg: e.to_string() })?;
@@ -144,22 +266,16 @@ impl FondationClientCore {
                 if let Message::Binary(bin) = msg {
                     let frame = WireFrame::decode(&bin)
                         .map_err(|e| ClientCoreError::Codec { msg: e.to_string() })?;
-                    if let FramePayload::Shell(s) = frame.payload {
+                    if frame.request_id == Some(1) {
                         let _ = ws.close(None).await;
-                        return Ok(s);
+                        return Ok(frame.payload);
                     }
                 }
             }
             Err(ClientCoreError::Network {
-                msg: "socket closed before Shell response".into(),
+                msg: "socket closed before response".into(),
             })
-        })?;
-
-        let json = serde_json::to_string(&snap).map_err(|e| ClientCoreError::Codec {
-            msg: e.to_string(),
-        })?;
-        self.save_cached_shell_json(snap.environment.environment_id, json.clone())?;
-        Ok(json)
+        })
     }
 }
 
@@ -168,15 +284,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cache_roundtrip_is_instant() {
+    fn cache_and_saved_environments_roundtrip_is_instant() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("client.sqlite");
         let core = FondationClientCore::open(db.display().to_string()).unwrap();
         core.save_cached_shell_json("env_1".into(), "{\"ok\":true}".into())
             .unwrap();
         assert_eq!(
-            core.load_cached_shell_json("env_1".into()).unwrap().as_deref(),
+            core.load_cached_shell_json("env_1".into())
+                .unwrap()
+                .as_deref(),
             Some("{\"ok\":true}")
         );
+        core.save_environment(FfiPairingInfo {
+            environment_id: "env_1".into(),
+            endpoint: "http://192.168.1.42:7433".into(),
+            host_pubkey_b64: "pk".into(),
+            secret: "sec".into(),
+        })
+        .unwrap();
+        assert_eq!(core.list_saved_environments().unwrap().len(), 1);
     }
 }

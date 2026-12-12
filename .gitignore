@@ -1,7 +1,7 @@
 /target
 .build/
 *.xcodeproj
-/apple/Packages/FondationClientCoreFFI/FondationClientCore.xcframework
+/apple/Packages/FondationClientCoreFFI/
 *.xcuserstate
 .DS_Store
 *.sqlite

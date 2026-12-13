@@ -534,6 +534,10 @@ struct MobileIssueCandidatesSheet: View {
 // MARK: - Détail (IssueRouteScreen)
 
 struct MobileIssueDetailScreen: View {
+    static func authorLabel(_ author: String) -> String {
+        (author.isEmpty || author == "unknown") ? "Unknown author" : author
+    }
+
     @Bindable var store: FondationStoreViewModel
     let item: AggregatedIssue
     @State private var detail: IssueFullDetail?
@@ -626,7 +630,7 @@ struct MobileIssueDetailScreen: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack(spacing: 6) {
                                     MobileIssueAvatar(login: c.author, size: 18)
-                                    Text(c.author.isEmpty || c.author == "unknown" ? "Unknown author" : c.author).font(.system(size: 12, weight: .medium))
+                                    Text(Self.authorLabel(c.author)).font(.system(size: 12, weight: .medium))
                                     Spacer()
                                     if c.isInternal == true {
                                         Text("Internal note").font(.system(size: 11, weight: .medium)).foregroundStyle(T3M.warning)

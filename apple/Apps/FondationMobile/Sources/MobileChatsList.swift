@@ -254,6 +254,9 @@ struct MobileChatsListScreen: View {
     @State private var renaming: ThreadSummary?
     @State private var renameText = ""
     @State private var customSnooze: [String]?
+    private var customSnoozeShown: Binding<Bool> {
+        Binding(get: { customSnooze != nil }, set: { if !$0 { customSnooze = nil } })
+    }
     @State private var deleting: ThreadSummary?
     @State private var handoff: ThreadSummary?
     /// [ios-threads] T3 "move-workspace" : « Move to project… », feuille ThreadWorkspace mode project.
@@ -466,7 +469,7 @@ struct MobileChatsListScreen: View {
         } message: {
             Text("That snooze time has passed. Choose another time.")
         }
-        .sheet(isPresented: Binding(get: { customSnooze != nil }, set: { if !$0 { customSnooze = nil } })) {
+        .sheet(isPresented: customSnoozeShown) {
             MobileCustomSnoozeSheet { until in
                 if let ids = customSnooze { act(.snooze(until), ids: ids) }
                 customSnooze = nil

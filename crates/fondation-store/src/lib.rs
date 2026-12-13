@@ -1,5 +1,11 @@
+pub mod usage;
+pub mod queue_ops;
+
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use fondation_orchestrator::{Decision, OrchestratorState};
 use fondation_protocol::{
@@ -175,10 +181,18 @@ CREATE TABLE IF NOT EXISTS thread_external_links (
 );
 "#;
 
+/// Search documents are committed (one fsync'd tantivy segment) at most this often; a
+/// background thread flushes what is left, and `search()` flushes before querying.
+const SEARCH_COMMIT_INTERVAL: Duration = Duration::from_secs(1);
+
 pub struct FondationStore {
     db_path: PathBuf,
     conn: Mutex<Connection>,
-    search: Mutex<SearchEngine>,
+    search: Arc<Mutex<SearchEngine>>,
+    /// Last `load_orchestrator_state()` result, kept exact by `commit_decision` for the hot
+    /// events (items, thread/project upserts) and dropped (`None`) for anything else.
+    /// Lock order: `state_cache` before `conn`.
+    state_cache: Mutex<Option<OrchestratorState>>,
 }
 
 struct SearchEngine {
@@ -188,6 +202,8 @@ struct SearchEngine {
     f_title: tantivy::schema::Field,
     f_ordinal: tantivy::schema::Field,
     f_body: tantivy::schema::Field,
+    dirty: bool,
+    last_commit: Instant,
 }
 
 impl SearchEngine {
@@ -213,13 +229,36 @@ impl SearchEngine {
             f_title,
             f_ordinal,
             f_body,
+            dirty: false,
+            last_commit: Instant::now(),
         })
     }
 
     fn index_item(&mut self, title: &str, item: &TurnItem) -> Result<(), StoreError> {
+        if self.add_item(title, item)? {
+            self.dirty = true;
+            if self.last_commit.elapsed() >= SEARCH_COMMIT_INTERVAL {
+                self.flush()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Commits pending documents, if any.
+    fn flush(&mut self) -> Result<(), StoreError> {
+        if self.dirty {
+            self.writer.commit()?;
+            self.dirty = false;
+        }
+        self.last_commit = Instant::now();
+        Ok(())
+    }
+
+    /// Ajoute le document sans commit ; `true` si un document a été ajouté.
+    fn add_item(&mut self, title: &str, item: &TurnItem) -> Result<bool, StoreError> {
         let body = extract_searchable_text(&item.kind);
         if body.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
         self.writer.add_document(doc!(
             self.f_thread_id => item.thread_id.as_str(),
@@ -227,11 +266,11 @@ impl SearchEngine {
             self.f_ordinal => item.ordinal,
             self.f_body => body,
         ))?;
-        self.writer.commit()?;
-        Ok(())
+        Ok(true)
     }
 
-    fn query(&self, q: &str, limit: usize) -> Result<Vec<SearchHit>, StoreError> {
+    fn query(&mut self, q: &str, limit: usize) -> Result<Vec<SearchHit>, StoreError> {
+        self.flush()?;
         let reader = self.index.reader()?;
         let searcher = reader.searcher();
         let parser = QueryParser::for_index(&self.index, vec![self.f_title, self.f_body]);
@@ -291,18 +330,70 @@ fn extract_searchable_text(kind: &TurnItemKind) -> String {
     }
 }
 
+/// Cœur de la troncature, dans une transaction déjà ouverte.
+fn truncate_items_tx(
+    tx: &rusqlite::Transaction<'_>,
+    thread_id: &str,
+    from_ordinal: u64,
+) -> Result<usize, StoreError> {
+    let mut checkpoint_ids = Vec::new();
+    {
+        let mut stmt = tx.prepare(
+            "SELECT payload FROM proj_turn_items WHERE thread_id = ?1 AND ordinal >= ?2",
+        )?;
+        for r in stmt.query_map(params![thread_id, from_ordinal as i64], |r| {
+            r.get::<_, Vec<u8>>(0)
+        })? {
+            if let Ok(item) = rmp_serde::from_slice::<TurnItem>(&r?) {
+                if let TurnItemKind::Checkpoint { checkpoint_id, .. } = item.kind {
+                    checkpoint_ids.push(checkpoint_id);
+                }
+            }
+        }
+    }
+    for cp in &checkpoint_ids {
+        tx.execute(
+            "DELETE FROM checkpoints WHERE checkpoint_id = ?1 AND thread_id = ?2",
+            params![cp, thread_id],
+        )?;
+    }
+    let n = tx.execute(
+        "DELETE FROM proj_turn_items WHERE thread_id = ?1 AND ordinal >= ?2",
+        params![thread_id, from_ordinal as i64],
+    )?;
+    Ok(n)
+}
+
 impl FondationStore {
     pub fn open(data_dir: &Path) -> Result<Self, StoreError> {
         fs::create_dir_all(data_dir)?;
         let db_path = data_dir.join("state.sqlite");
         let conn = Connection::open(&db_path)?;
         conn.execute_batch(SCHEMA_SQL)?;
-        let search = SearchEngine::open(&data_dir.join("search_index"))?;
+        let search = Arc::new(Mutex::new(SearchEngine::open(&data_dir.join("search_index"))?));
+        let weak = Arc::downgrade(&search);
+        let _ = std::thread::Builder::new()
+            .name("fondation-search-flush".into())
+            .spawn(move || loop {
+                std::thread::sleep(SEARCH_COMMIT_INTERVAL);
+                let Some(se) = weak.upgrade() else { break };
+                if let Some(mut g) = se.try_lock() {
+                    if g.dirty && g.last_commit.elapsed() >= SEARCH_COMMIT_INTERVAL {
+                        let _ = g.flush();
+                    }
+                }
+            });
         Ok(Self {
             db_path,
             conn: Mutex::new(conn),
-            search: Mutex::new(search),
+            search,
+            state_cache: Mutex::new(None),
         })
+    }
+
+    /// The data directory this store was opened in.
+    pub fn data_dir(&self) -> &Path {
+        self.db_path.parent().unwrap_or_else(|| Path::new("."))
     }
 
     pub fn get_receipt(&self, idempotency_key: &str) -> Result<Option<CommandReceipt>, StoreError> {
@@ -323,6 +414,17 @@ impl FondationStore {
     }
 
     pub fn load_orchestrator_state(&self) -> Result<OrchestratorState, StoreError> {
+        let mut cache = self.state_cache.lock();
+        if let Some(st) = cache.as_ref() {
+            return Ok(st.clone());
+        }
+        let st = self.load_orchestrator_state_uncached()?;
+        *cache = Some(st.clone());
+        Ok(st)
+    }
+
+    /// Full rebuild from SQLite: every project, thread and turn item is deserialized.
+    fn load_orchestrator_state_uncached(&self) -> Result<OrchestratorState, StoreError> {
         let conn = self.conn.lock();
         let mut state = OrchestratorState::default();
 
@@ -409,6 +511,8 @@ impl FondationStore {
         decision: &Decision,
         now_ms: i64,
     ) -> Result<(CommandReceipt, Vec<(u64, DomainEvent)>), StoreError> {
+        let mut cache = self.state_cache.lock();
+        let mut delta = StateDelta::default();
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
 
@@ -420,6 +524,7 @@ impl FondationStore {
 
         let mut committed = Vec::with_capacity(decision.events.len());
         let mut items_to_index: Vec<(String, TurnItem)> = Vec::new();
+        let mut truncated_threads: Vec<String> = Vec::new();
         let mut title_cache: std::collections::HashMap<String, String> =
             std::collections::HashMap::new();
 
@@ -433,6 +538,7 @@ impl FondationStore {
                 DomainEvent::TurnItemUpserted(_) => "turn_item.upserted",
                 DomainEvent::ContextHandoffCreated { .. } => "context_handoff.created",
                 DomainEvent::CheckpointRollbackCommitted { .. } => "checkpoint.rollback",
+                DomainEvent::ThreadTruncated { .. } => "thread.truncated",
                 DomainEvent::TurnQueued { .. } => "turn.queued",
                 DomainEvent::TurnQueuePopped { .. } => "turn.queue_popped",
                 DomainEvent::SettingsUpdated(_) => "settings.updated",
@@ -450,9 +556,11 @@ impl FondationStore {
                          ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at",
                         params![p.id, rmp_serde::to_vec_named(p)?, p.updated_at_ms],
                     )?;
+                    delta.projects_upserted.push(p.clone());
                 }
                 DomainEvent::ProjectDeleted { project_id } => {
                     tx.execute("DELETE FROM proj_projects WHERE id = ?1", params![project_id])?;
+                    delta.projects_deleted.push(project_id.clone());
                 }
                 DomainEvent::ThreadUpserted(t) => {
                     let mut updated = t.clone();
@@ -470,8 +578,10 @@ impl FondationStore {
                             updated.updated_at_ms
                         ],
                     )?;
+                    delta.threads_upserted.push(updated);
                 }
                 DomainEvent::ThreadDeleted { thread_id } => {
+                    delta.invalidate = true;
                     tx.execute("DELETE FROM proj_threads WHERE id = ?1", params![thread_id])?;
                     tx.execute(
                         "DELETE FROM proj_turn_items WHERE thread_id = ?1",
@@ -483,6 +593,17 @@ impl FondationStore {
                     )?;
                 }
                 DomainEvent::TurnItemUpserted(item) => {
+                    delta.item_threads.insert(item.thread_id.clone());
+                    match &item.kind {
+                        TurnItemKind::ProposedPlan { .. } => delta.plans.push(item.clone()),
+                        // Kinds `load_orchestrator_state` tracks beyond plans: rebuild.
+                        TurnItemKind::Checkpoint { .. }
+                        | TurnItemKind::ApprovalRequest { .. }
+                        | TurnItemKind::UserInputRequest { .. }
+                        | TurnItemKind::SecretRequest { .. }
+                        | TurnItemKind::FeedbackRequest { .. } => delta.invalidate = true,
+                        _ => {}
+                    }
                     tx.execute(
                         "INSERT INTO proj_turn_items(id, thread_id, ordinal, payload, updated_at)
                          VALUES(?1, ?2, ?3, ?4, ?5)
@@ -515,6 +636,12 @@ impl FondationStore {
                             ],
                         )?;
                     }
+                    // Intermediate streaming snapshots are not indexed: the final
+                    // (`streaming: false`) version of the same message is.
+                    if matches!(item.kind, TurnItemKind::AssistantMessage { streaming: true, .. }) {
+                        committed.push((last_seq, ev.clone()));
+                        continue;
+                    }
                     let title = if let Some(t) = title_cache.get(&item.thread_id) {
                         t.clone()
                     } else {
@@ -530,7 +657,16 @@ impl FondationStore {
                     };
                     items_to_index.push((title, item.clone()));
                 }
+                DomainEvent::ThreadTruncated {
+                    thread_id,
+                    from_ordinal,
+                } => {
+                    truncate_items_tx(&tx, thread_id, *from_ordinal)?;
+                    truncated_threads.push(thread_id.clone());
+                    delta.invalidate = true;
+                }
                 DomainEvent::TurnQueued { thread_id, queued } => {
+                    delta.invalidate = true;
                     tx.execute(
                         "INSERT INTO turn_queue(thread_id, run_id, payload, created_at) VALUES(?1, ?2, ?3, ?4)",
                         params![
@@ -542,6 +678,7 @@ impl FondationStore {
                     )?;
                 }
                 DomainEvent::TurnQueuePopped { thread_id, run_id } => {
+                    delta.invalidate = true;
                     tx.execute(
                         "DELETE FROM turn_queue WHERE thread_id = ?1 AND run_id = ?2",
                         params![thread_id, run_id],
@@ -590,13 +727,26 @@ impl FondationStore {
         )?;
 
         tx.commit()?;
+        if delta.invalidate {
+            *cache = None;
+        } else if let Some(st) = cache.as_mut() {
+            if delta.apply(st, &conn).is_err() {
+                *cache = None;
+            }
+        }
         drop(conn);
+        drop(cache);
+
+        for tid in &truncated_threads {
+            let _ = self.reindex_thread_search(tid);
+        }
 
         if !items_to_index.is_empty() {
-            if let Some(mut se) = self.search.try_lock() {
-                for (title, item) in items_to_index {
-                    let _ = se.index_item(&title, &item);
-                }
+            // Blocking lock: adding documents is cheap now that commits are batched, and
+            // `try_lock` silently dropped documents whenever the flusher held the engine.
+            let mut se = self.search.lock();
+            for (title, item) in items_to_index {
+                let _ = se.index_item(&title, &item);
             }
         }
 
@@ -610,6 +760,60 @@ impl FondationStore {
         ))
     }
 
+    /// Supprime de la timeline de `thread_id` tous les éléments d'ordinal `>= from_ordinal`
+    /// (et les checkpoints qu'ils portaient). Idempotent : renvoie le nombre d'éléments retirés,
+    /// 0 si rien ne reste à partir de cet ordinal. Utilisé par "Edit from here".
+    pub fn truncate_items_from(&self, thread_id: &str, from_ordinal: u64) -> Result<usize, StoreError> {
+        let mut cache = self.state_cache.lock();
+        *cache = None;
+        let removed = {
+            let mut conn = self.conn.lock();
+            let tx = conn.transaction()?;
+            let n = truncate_items_tx(&tx, thread_id, from_ordinal)?;
+            tx.commit()?;
+            n
+        };
+        if removed > 0 {
+            let _ = self.reindex_thread_search(thread_id);
+        }
+        Ok(removed)
+    }
+
+    /// Réindexe la recherche plein texte d'un thread (après une troncature, pour que les
+    /// messages retirés ne ressortent plus dans la recherche).
+    fn reindex_thread_search(&self, thread_id: &str) -> Result<(), StoreError> {
+        let (title, items) = {
+            let conn = self.conn.lock();
+            let title = conn
+                .query_row(
+                    "SELECT payload FROM proj_threads WHERE id = ?1",
+                    params![thread_id],
+                    |r| r.get::<_, Vec<u8>>(0),
+                )
+                .optional()?
+                .and_then(|b| rmp_serde::from_slice::<ThreadSummary>(&b).ok())
+                .map(|t| t.title)
+                .unwrap_or_else(|| thread_id.to_string());
+            let mut stmt = conn.prepare(
+                "SELECT payload FROM proj_turn_items WHERE thread_id = ?1 ORDER BY ordinal ASC",
+            )?;
+            let mut items = Vec::new();
+            for r in stmt.query_map(params![thread_id], |r| r.get::<_, Vec<u8>>(0))? {
+                items.push(rmp_serde::from_slice::<TurnItem>(&r?)?);
+            }
+            (title, items)
+        };
+        let mut se = self.search.lock();
+        let term = tantivy::Term::from_field_text(se.f_thread_id, thread_id);
+        se.writer.delete_term(term);
+        for item in &items {
+            se.add_item(&title, item)?;
+        }
+        se.dirty = true;
+        se.flush()?;
+        Ok(())
+    }
+
     /// Copies timeline items from source thread up to `up_to_ordinal` into `target_thread_id` (used on ForkThread).
     pub fn copy_items_for_fork(
         &self,
@@ -617,6 +821,8 @@ impl FondationStore {
         target_thread_id: &str,
         up_to_ordinal: Option<u64>,
     ) -> Result<usize, StoreError> {
+        let mut cache = self.state_cache.lock();
+        *cache = None;
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
         let mut copied = Vec::new();
@@ -659,6 +865,8 @@ impl FondationStore {
     }
 
     pub fn pop_queued_turn(&self, thread_id: &str) -> Result<Option<QueuedTurn>, StoreError> {
+        let mut cache = self.state_cache.lock();
+        *cache = None;
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
         let row: Option<(i64, Vec<u8>)> = tx
@@ -911,6 +1119,42 @@ impl FondationStore {
             "INSERT INTO kv_settings(key, json, updated_at) VALUES('server', ?1, ?2)
              ON CONFLICT(key) DO UPDATE SET json=excluded.json, updated_at=excluded.updated_at",
             params![serde_json::to_string(s)?, now_ms],
+        )?;
+        Ok(())
+    }
+
+    /// Generic client-owned JSON blob (keybindings, UI preferences) stored next to the
+    /// server settings. The key `server` is reserved for `ServerSettings`.
+    pub fn get_kv(&self, key: &str) -> Result<Option<serde_json::Value>, StoreError> {
+        let conn = self.conn.lock();
+        let json: Option<String> = conn
+            .query_row(
+                "SELECT json FROM kv_settings WHERE key = ?1",
+                params![format!("kv:{key}")],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match json {
+            Some(j) => Ok(Some(serde_json::from_str(&j)?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn put_kv(&self, key: &str, value: &serde_json::Value, now_ms: i64) -> Result<(), StoreError> {
+        let conn = self.conn.lock();
+        conn.execute(
+            "INSERT INTO kv_settings(key, json, updated_at) VALUES(?1, ?2, ?3)
+             ON CONFLICT(key) DO UPDATE SET json=excluded.json, updated_at=excluded.updated_at",
+            params![format!("kv:{key}"), serde_json::to_string(value)?, now_ms],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_kv(&self, key: &str) -> Result<(), StoreError> {
+        let conn = self.conn.lock();
+        conn.execute(
+            "DELETE FROM kv_settings WHERE key = ?1",
+            params![format!("kv:{key}")],
         )?;
         Ok(())
     }
@@ -1177,6 +1421,19 @@ impl FondationStore {
         Ok(out)
     }
 
+    /// Every link of one kind across threads, oldest first: (thread_id, url).
+    pub fn list_all_external_links(&self, kind: &str) -> Result<Vec<(String, String)>, StoreError> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT thread_id, url FROM thread_external_links WHERE kind = ?1 ORDER BY created_at ASC",
+        )?;
+        let mut out = Vec::new();
+        for r in stmt.query_map(params![kind], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
     pub fn db_metrics(&self) -> Result<(u64, u64, u64, u64, u64), StoreError> {
         let conn = self.conn.lock();
         let total_events: u64 = conn.query_row("SELECT COUNT(*) FROM events", [], |r| {
@@ -1202,10 +1459,75 @@ impl FondationStore {
         ))
     }
 
+    /// Test hook: full rebuild, bypassing the cache.
+    #[cfg(test)]
+    fn load_orchestrator_state_fresh(&self) -> Result<OrchestratorState, StoreError> {
+        self.load_orchestrator_state_uncached()
+    }
+
+    /// T3 DatabaseStorageStatus: file size, bytes held by free pages, and whether incremental
+    /// auto_vacuum returns them on its own (auto_vacuum = 2).
+    pub fn database_storage(&self) -> Result<(u64, u64, bool), StoreError> {
+        let conn = self.conn.lock();
+        let page_size: i64 = conn.query_row("PRAGMA page_size", [], |r| r.get(0))?;
+        let free_pages: i64 = conn.query_row("PRAGMA freelist_count", [], |r| r.get(0))?;
+        let auto_vacuum: i64 = conn.query_row("PRAGMA auto_vacuum", [], |r| r.get(0))?;
+        let db_size = fs::metadata(&self.db_path).map(|m| m.len()).unwrap_or(0);
+        Ok((db_size, (page_size * free_pages).max(0) as u64, auto_vacuum == 2))
+    }
+
     pub fn reclaim_space(&self) -> Result<(), StoreError> {
         let conn = self.conn.lock();
         conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;")?;
         Ok(())
+    }
+}
+
+/// What one `commit_decision` changed in the orchestrator state, applied to the cache
+/// after the transaction commits.
+#[derive(Default)]
+struct StateDelta {
+    projects_upserted: Vec<Project>,
+    projects_deleted: Vec<String>,
+    threads_upserted: Vec<ThreadSummary>,
+    plans: Vec<TurnItem>,
+    item_threads: HashSet<String>,
+    invalidate: bool,
+}
+
+impl StateDelta {
+    fn apply(self, st: &mut OrchestratorState, conn: &Connection) -> Result<(), StoreError> {
+        for p in self.projects_upserted {
+            st.projects.insert(p.id.clone(), p);
+        }
+        for id in self.projects_deleted {
+            st.projects.remove(&id);
+        }
+        for t in self.threads_upserted {
+            st.threads.insert(t.id.clone(), t);
+        }
+        for item in self.plans {
+            st.plan_items.insert(item.id.clone(), item);
+        }
+        // Exact `MAX(ordinal) + 1` (an upsert of an existing id keeps its first ordinal).
+        for tid in self.item_threads {
+            let max: Option<i64> = conn.query_row(
+                "SELECT MAX(ordinal) FROM proj_turn_items WHERE thread_id = ?1",
+                params![tid],
+                |r| r.get(0),
+            )?;
+            match max {
+                Some(m) => st.next_ordinal.insert(tid, (m as u64) + 1),
+                None => st.next_ordinal.remove(&tid),
+            };
+        }
+        Ok(())
+    }
+}
+
+impl Drop for FondationStore {
+    fn drop(&mut self) {
+        let _ = self.search.lock().flush();
     }
 }
 
@@ -1258,7 +1580,8 @@ mod tests {
         let s2 = store.load_orchestrator_state().unwrap();
         let d3 = decide(
             &s2,
-            OrchestrationCommand::SendTurn {
+            OrchestrationCommand::SendTurn { sender: None,
+                model_options: None,
                 thread_id: "t1".into(),
                 run_id: "r1".into(),
                 text: "Implement quinn 0-RTT mobile reconnect".into(),
@@ -1305,6 +1628,167 @@ mod tests {
         cfg.preferred_editor = "zed".into();
         store.save_settings(&cfg, 104).unwrap();
         assert_eq!(store.get_settings().unwrap().preferred_editor, "zed");
+        assert!(store.get_kv("keybindings").unwrap().is_none());
+        let kb = serde_json::json!([{"command": "sidebar.toggle", "key": "cmd+b"}]);
+        store.put_kv("keybindings", &kb, 105).unwrap();
+        assert_eq!(store.get_kv("keybindings").unwrap(), Some(kb));
+        store.delete_kv("keybindings").unwrap();
+        assert!(store.get_kv("keybindings").unwrap().is_none());
         store.reclaim_space().unwrap();
+    }
+
+    fn item(thread_id: &str, ordinal: u64, kind: TurnItemKind) -> TurnItem {
+        TurnItem {
+            id: format!("itm_{thread_id}_{ordinal}"),
+            thread_id: thread_id.into(),
+            run_id: format!("run_{}", ordinal / 10),
+            ordinal,
+            created_at_ms: ordinal as i64,
+            updated_at_ms: ordinal as i64,
+            kind,
+        }
+    }
+
+    /// Thread `t1` : 1 ThreadCreated, 2 user "alpha", 3 assistant, 4 checkpoint cp_a,
+    /// 5 user "bravo", 6 assistant "zulu", 7 checkpoint cp_b.
+    fn seeded_store(dir: &Path) -> FondationStore {
+        let store = FondationStore::open(dir).unwrap();
+        for (k, cmd) in [
+            (
+                "k1",
+                OrchestrationCommand::CreateProject {
+                    project_id: "p1".into(),
+                    name: "Fondation".into(),
+                    root_path: "/tmp/f".into(),
+                },
+            ),
+            (
+                "k2",
+                OrchestrationCommand::CreateThread {
+                    thread_id: "t1".into(),
+                    project_id: "p1".into(),
+                    title: "Edit".into(),
+                    provider_instance_id: "replay".into(),
+                    model_id: None,
+                    runtime_mode: RuntimeMode::Auto,
+                    interaction_mode: InteractionMode::Default,
+                    use_worktree: false,
+                    base_branch: None,
+                    parent_thread_id: None,
+                    link_origin: None,
+                    is_side_chat: false,
+                },
+            ),
+        ] {
+            let st = store.load_orchestrator_state().unwrap();
+            store.commit_decision(k, &decide(&st, cmd, 100).unwrap(), 100).unwrap();
+        }
+        let user = |t: &str| TurnItemKind::UserMessage {
+            text: t.into(),
+            attachments: vec![],
+            is_steer: false,
+            sender: None,
+        };
+        let asst = |t: &str| TurnItemKind::AssistantMessage {
+            text: t.into(),
+            streaming: false,
+        };
+        let cp = |id: &str| TurnItemKind::Checkpoint {
+            checkpoint_id: id.into(),
+            git_ref: format!("ref_{id}"),
+            added: 1,
+            removed: 0,
+        };
+        let items = vec![
+            item("t1", 2, user("alpha")),
+            item("t1", 3, asst("answer alpha")),
+            item("t1", 4, cp("cp_a")),
+            item("t1", 5, user("bravo")),
+            item("t1", 6, asst("zulu")),
+            item("t1", 7, cp("cp_b")),
+        ];
+        let d = Decision {
+            events: items.into_iter().map(DomainEvent::TurnItemUpserted).collect(),
+            effects: vec![],
+            affected_thread_id: Some("t1".into()),
+        };
+        store.commit_decision("k3", &d, 101).unwrap();
+        store
+    }
+
+    fn ordinals(store: &FondationStore) -> Vec<u64> {
+        store
+            .get_thread_page("t1", None, 200)
+            .unwrap()
+            .items
+            .iter()
+            .map(|i| i.ordinal)
+            .collect()
+    }
+
+    #[test]
+    fn truncate_thread_event_drops_items_checkpoints_and_search_hits() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = seeded_store(dir.path());
+        assert_eq!(ordinals(&store), vec![1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(store.search("zulu", 5).unwrap().len(), 1);
+
+        let st = store.load_orchestrator_state().unwrap();
+        let d = decide(
+            &st,
+            OrchestrationCommand::TruncateThread {
+                thread_id: "t1".into(),
+                from_ordinal: 5,
+            },
+            200,
+        )
+        .unwrap();
+        store.commit_decision("trunc_1", &d, 200).unwrap();
+
+        assert_eq!(ordinals(&store), vec![1, 2, 3, 4]);
+        let st = store.load_orchestrator_state().unwrap();
+        // Le prochain élément reprend juste après le dernier conservé.
+        assert_eq!(st.next_ordinal["t1"], 5);
+        assert_eq!(st.last_checkpoint_id["t1"], "cp_a");
+        assert_eq!(store.get_checkpoint_git_ref("cp_b").unwrap(), None);
+        assert_eq!(store.get_checkpoint_git_ref("cp_a").unwrap().as_deref(), Some("ref_cp_a"));
+        assert!(store.search("zulu", 5).unwrap().is_empty());
+        assert!(store.search("bravo", 5).unwrap().is_empty());
+        assert_eq!(store.search("alpha", 5).unwrap().len(), 2);
+
+        // Un nouveau message reprend l'ordinal libéré sans conflit d'index unique.
+        let send = decide(
+            &st,
+            OrchestrationCommand::SendTurn { sender: None,
+                model_options: None,
+                thread_id: "t1".into(),
+                run_id: "r_new".into(),
+                text: "charlie".into(),
+                attachments: vec![],
+                model_id: None,
+                provider_instance_id: None,
+                runtime_mode: None,
+                interaction_mode: None,
+            },
+            201,
+        )
+        .unwrap();
+        store.commit_decision("send_new", &send, 201).unwrap();
+        assert_eq!(ordinals(&store), vec![1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn truncate_items_from_is_idempotent_and_ignores_out_of_range() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = seeded_store(dir.path());
+        assert_eq!(store.truncate_items_from("t1", 6).unwrap(), 2);
+        assert_eq!(ordinals(&store), vec![1, 2, 3, 4, 5]);
+        // Idempotent : la même troncature ne retire plus rien.
+        assert_eq!(store.truncate_items_from("t1", 6).unwrap(), 0);
+        assert_eq!(ordinals(&store), vec![1, 2, 3, 4, 5]);
+        // Au-delà de la fin, ou thread inconnu : rien à faire.
+        assert_eq!(store.truncate_items_from("t1", 99).unwrap(), 0);
+        assert_eq!(store.truncate_items_from("t_missing", 2).unwrap(), 0);
+        assert_eq!(ordinals(&store), vec![1, 2, 3, 4, 5]);
     }
 }

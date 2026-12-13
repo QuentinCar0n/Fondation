@@ -1,0 +1,953 @@
+import AppKit
+import FondationKit
+import SwiftUI
+
+// ── Threads ──
+
+struct ThreadsSettingsPage: View {
+    @Environment(\.colorScheme) private var scheme
+    @Bindable var store: FondationStoreViewModel
+    @Binding var scopeProject: String
+    @AppStorage(Pref.addProjectBaseDir) private var baseDir = ""
+    @AppStorage(Pref.cloneIntoHostFolders) private var cloneIntoHost = true
+    @AppStorage(Pref.defaultModel) private var defaultModel = ""
+    @AppStorage(Pref.defaultEffort) private var defaultEffort = "medium"
+    @AppStorage(Pref.fallbackModel) private var fallbackModel = ""
+    @AppStorage(Pref.defaultWorkspace) private var defaultWorkspace = "local"
+    @AppStorage(Pref.snoozeOptions) private var snoozeJSON = ""
+    @AppStorage(Pref.resumeAfterLimits) private var resumeAfterLimits = true
+    @AppStorage(Pref.snoozeUntilLimits) private var snoozeUntilLimits = false
+    @AppStorage(Pref.autoSettleMerged) private var autoSettleMerged = true
+    @AppStorage(Pref.autoSettleInactive) private var autoSettleInactive = false
+    @AppStorage(Pref.autoSettleDays) private var autoSettleDays = 7
+    @AppStorage(Pref.keepThreadsWithPR) private var keepThreadsWithPR = true
+    @AppStorage(Pref.textGenerationModel) private var textGenModel = ""
+    @AppStorage(Pref.textGenerationEffort) private var textGenEffort = "low"
+    @AppStorage(Pref.threadTitleInstructions) private var titleInstructions = ""
+    @AppStorage(Pref.responseStreaming) private var responseStreaming = "paragraph"
+
+    private var snooze: [SnoozeOption] { PrefJSON.decode(snoozeJSON, as: [SnoozeOption].self) ?? SnoozeOption.defaults }
+
+    var body: some View {
+        SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
+        SSection("New projects") {
+            SRow("Add project starts in", "Leave empty to use \"~/\" when the Add Project browser opens.") {
+                STextField(placeholder: "~/", text: $baseDir, width: 286)
+                    .accessibilityLabel("Add project base directory")
+                    .contextMenu { Button("Choose Folder…") { chooseFolder() } }
+            }
+            SRow("Clone into host folders", "Clones go to github.com/owner/repo under the folder above, like ghq.") {
+                SSwitch(isOn: $cloneIntoHost, label: "Clone into host folders")
+            }
+        }
+        SSection("New threads") {
+            SRow("Model", "Default model for new threads, selected automatically. Projects can override it.") {
+                HStack(spacing: 6) {
+                    modelMenu(selection: defaultSelection, allowNone: false) { inst, model in
+                        store.serverBinding(\.defaultProviderInstanceId, fallback: "claude-default").wrappedValue = inst
+                        defaultModel = model
+                    }
+                    Menu {
+                        ForEach([("low", "Low"), ("medium", "Medium"), ("high", "High"), ("max", "Max")], id: \.0) { o in
+                            Button { defaultEffort = o.0 } label: { if o.0 == defaultEffort { Label(o.1, systemImage: "checkmark") } else { Text(o.1) } }
+                        }
+                    } label: {
+                        SCompactLabel(text: ["low": "Low", "medium": "Medium", "high": "High", "max": "Max"][defaultEffort] ?? defaultEffort) {
+                            SIcon.view("gauge", size: 16).foregroundStyle(SettingsColors.strong(scheme).opacity(0.8))
+                        }
+                    }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    .accessibilityLabel("Effort")
+                }
+            }
+            SRow("Fallback model", "Used for new threads when the default model's provider is out of usage.") {
+                modelMenu(selection: fallbackModel, allowNone: true) { inst, model in
+                    fallbackModel = inst.isEmpty ? "" : "\(inst)/\(model)"
+                }
+            }
+            SRow("Permissions", "Default permissions for new threads. Projects can override them.") {
+                SPicker(value: store.serverBinding(\.defaultRuntimeMode, fallback: "auto"), options: Self.runtimeModes, width: 160, label: "Default permissions",
+                        icon: ["full_access": "shield-off", "auto": "shield-check", "auto_accept_edits": "file-pen", "supervised": "shield"][store.settings?.defaultRuntimeMode ?? "auto"], details: Self.runtimeModeDetails)
+            }
+            SRow("Workspace", "Where new threads start. Projects and their t3.json can override it.") {
+                SPicker(value: $defaultWorkspace, options: [("local", "Current checkout"), ("worktree", "New worktree")], width: 160, label: "Default workspace")
+            }
+        }
+        SSection("Snooze") {
+            VStack(alignment: .leading, spacing: 0) {
+                SText(text: "Snooze options", size: 14, weight: .medium, lineHeight: 20).foregroundStyle(SettingsColors.strong(scheme))
+                SText(text: "Choices in every snooze menu, listed soonest first. Weekdays mean the next one after today.", size: 12, lineHeight: 18)
+                    .foregroundStyle(SettingsColors.muted(scheme)).padding(.top, 4)
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(snooze.enumerated()), id: \.element.id) { i, opt in snoozeRow(i, opt) }
+                }
+                .padding(.top, 12)
+                HStack {
+                    SText(text: "Menu now: " + (sortedSnooze.map(\.label) + ["Indefinitely"]).joined(separator: " · "), size: 12, lineHeight: 18)
+                        .foregroundStyle(SettingsColors.muted(scheme))
+                    Spacer()
+                    SButton("Add option", systemImage: "plus") {
+                        saveSnooze(snooze + [SnoozeOption(when: "after", amount: 1, unit: "days")])
+                    }
+                }
+                .padding(.top, 12)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+        SSection("Usage limits") {
+            SRow("Resume after usage limits", "Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.") {
+                SSwitch(isOn: $resumeAfterLimits, label: "Resume after usage limits")
+            }
+            SRow("Snooze until limits reset", "Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.") {
+                SSwitch(isOn: $snoozeUntilLimits, label: "Snooze until limits reset")
+            }
+        }
+        SSection("Auto-settle") {
+            SRow("Auto-settle merged threads", "Settle a thread when its pull request merges. Closed pull requests still settle automatically.") {
+                SSwitch(isOn: $autoSettleMerged, label: "Auto-settle merged threads")
+            }
+            SRow("Auto-settle inactive threads", "Sidebar threads with no activity for this long settle automatically.") {
+                SSwitch(isOn: $autoSettleInactive, label: "Auto-settle inactive threads")
+            }
+            if autoSettleInactive {
+                SRow("Days of inactivity before auto-settle", "Any new activity un-settles a thread automatically.") {
+                    SStepper(value: $autoSettleDays, range: 1...90, label: "days of inactivity before auto-settle")
+                }
+            }
+            SRow("Keep threads with a PR", "Inactivity does not settle threads with a pull request. Merge and close still do.") {
+                SSwitch(isOn: $keepThreadsWithPR, label: "Keep threads with a PR")
+            }
+            SAdvanced {
+                SRow("Stream reasoning", "Show the model's reasoning while it thinks. Off: reasoning appears once the turn ends.") {
+                    SSwitch(isOn: store.serverBinding(\.streamReasoning, fallback: true), label: "Stream reasoning")
+                }
+                SRow("Automatic checkpoints", "Capture a hidden Git checkpoint after every turn so it can be rolled back.") {
+                    SSwitch(isOn: store.serverBinding(\.autoCaptureCheckpoints, fallback: true), label: "Automatic checkpoints")
+                }
+                SRow("Permission ceiling", "Highest permission any thread may use, whatever the project or thread asks for.") {
+                    SPicker(value: Binding(
+                        get: { store.settings?.maxRuntimeModeCeiling ?? "" },
+                        set: { v in store.serverBinding(\.maxRuntimeModeCeiling, fallback: nil).wrappedValue = v.isEmpty ? nil : v }
+                    ), options: [("", "No ceiling")] + Self.runtimeModes, width: 200, label: "Permission ceiling")
+                }
+            }
+        }
+        // T3 : section « Text generation » (modèle des titres et textes générés, Advanced ouvert).
+        SSection("Text generation") {
+            SRow("Text generation model", "For thread titles and other generated text. Source control has its own setting. Text generators from Providers also appear here.") {
+                HStack(spacing: 6) {
+                    modelMenu(selection: textGenModel, allowNone: false) { inst, model in
+                        textGenModel = inst.isEmpty ? "" : "\(inst)/\(model)"
+                    }
+                    SPicker(value: $textGenEffort, options: [("low", "low"), ("medium", "medium"), ("high", "high")], width: 80, label: textGenEffort)
+                }
+            }
+            SAdvanced {
+                SStackRow("Thread title instructions", "Appended to the prompt for new and regenerated thread titles.") {
+                    STextArea(placeholder: "Keep titles to a few words. Lead with the main subject.", text: $titleInstructions, height: 80, label: "Thread title instructions")
+                }
+                SRow("Response streaming", responseStreaming == "turn" ? "Text appears once the agent finishes its turn." : "Each paragraph or code block appears as soon as it is complete.") {
+                    SPicker(value: $responseStreaming, options: [("turn", "Wait for the full response"), ("paragraph", "Show finished paragraphs")], width: 224, label: "Response streaming")
+                }
+            }
+        }
+    }
+
+    static let runtimeModes: [(String, String)] = [
+        ("supervised", "Supervised"), ("auto_accept_edits", "Auto-accept edits"), ("auto", "Auto"), ("full_access", "Full access"),
+    ]
+    /// Descriptions T3 (runtimeModeConfig) affichées sous chaque mode.
+    static let runtimeModeDetails: [String: String] = [
+        "supervised": "Ask before commands and file changes.",
+        "auto_accept_edits": "Auto-approve edits, ask before other actions.",
+        "auto": "Supported providers approve routine actions; others still ask.",
+        "full_access": "Allow commands and edits without prompts.",
+    ]
+
+    private var defaultSelection: String {
+        let inst = store.settings?.defaultProviderInstanceId ?? "claude-default"
+        return defaultModel.isEmpty ? inst : "\(inst)/\(defaultModel)"
+    }
+
+    private var sortedSnooze: [SnoozeOption] {
+        snooze.sorted { ($0.targetDate() ?? .distantFuture) < ($1.targetDate() ?? .distantFuture) }
+    }
+
+    private func modelMenu(selection: String, allowNone: Bool, pick: @escaping (String, String) -> Void) -> some View {
+        let label: String = {
+            if selection.isEmpty { return "None" }
+            let parts = selection.split(separator: "/", maxSplits: 1).map(String.init)
+            let p = store.providers.first { $0.instanceId == parts[0] }
+            if parts.count == 2 { return p?.models.first { $0.id == parts[1] }?.label ?? parts[1] }
+            return p.flatMap { pr in pr.models.first { $0.id == pr.defaultModel }?.label ?? pr.label } ?? "Default (\(parts[0]))"
+        }()
+        return Menu {
+            if allowNone { Button("None") { pick("", "") } }
+            ForEach(store.providers) { p in
+                Section(p.label) {
+                    ForEach(p.models) { m in Button(m.label + (p.available ? "" : " (Unavailable)")) { pick(p.instanceId, m.id) } }
+                    if p.models.isEmpty { Button(p.label) { pick(p.instanceId, "") } }
+                }
+            }
+        } label: {
+            SCompactLabel(text: label) {
+                if !selection.isEmpty {
+                    let inst = String(selection.split(separator: "/", maxSplits: 1).first ?? "")
+                    AgentLogo(id: store.providers.first { $0.instanceId == inst }?.driverKind ?? inst, label: label, size: 16)
+                }
+            }
+        }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+    }
+
+    private func snoozeRow(_ i: Int, _ opt: SnoozeOption) -> some View {
+        HStack(spacing: 9) {
+            SPicker(value: Binding(get: { opt.when }, set: { v in update(i) { $0.when = v } }), options: [
+                ("after", "In"), ("today", "Today"), ("tomorrow", "Tomorrow"), ("monday", "Monday"), ("tuesday", "Tuesday"),
+                ("wednesday", "Wednesday"), ("thursday", "Thursday"), ("friday", "Friday"), ("saturday", "Saturday"), ("sunday", "Sunday"),
+            ], width: 144, label: "When")
+            if opt.when == "after" {
+                SStepper(value: Binding(get: { opt.amount }, set: { v in update(i) { $0.amount = v } }), range: 1...99, label: "Amount")
+                SPicker(value: Binding(get: { opt.unit }, set: { v in update(i) { $0.unit = v } }),
+                        options: [("minutes", opt.amount == 1 ? "minute" : "minutes"), ("hours", opt.amount == 1 ? "hour" : "hours"), ("days", opt.amount == 1 ? "day" : "days")],
+                        width: 144, label: "Unit")
+            } else {
+                HStack(spacing: 8) {
+                    if opt.when == "today" || opt.when == "tomorrow" {
+                        Text("at").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    }
+                    STimeField(minutes: Binding(
+                        get: { let p = opt.time.split(separator: ":").compactMap { Int($0) }; return (p.first ?? 9) * 60 + (p.count > 1 ? p[1] : 0) },
+                        set: { m in update(i) { $0.time = String(format: "%02d:%02d", m / 60, m % 60) } }
+                    ))
+                }
+                .padding(.leading, opt.when == "today" || opt.when == "tomorrow" ? -1 : 18)
+            }
+            Spacer(minLength: 8)
+            if let d = opt.targetDate() {
+                HStack(spacing: 4) {
+                    Text(snoozeTitle(opt)).foregroundStyle(SettingsColors.strong(scheme))
+                    Text(snoozeTime(opt, d)).foregroundStyle(SettingsColors.muted(scheme))
+                }
+                .font(SFont.ui(12))
+            }
+            Button { saveSnooze(snooze.enumerated().filter { $0.offset != i }.map(\.element)) } label: {
+                LucideIcon(name: "x", size: 16).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 28, height: 28).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, -1)
+            .accessibilityLabel("Remove snooze option \(i + 1)")
+        }
+    }
+
+    private func snoozeTitle(_ o: SnoozeOption) -> String {
+        switch o.when {
+        case "after": return o.label
+        case "today": return "This evening"
+        case "tomorrow": return "Tomorrow"
+        default: return "Next week"
+        }
+    }
+
+    private func snoozeTime(_ o: SnoozeOption, _ d: Date) -> String {
+        let t = d.formatted(date: .omitted, time: .shortened).replacingOccurrences(of: "\u{202F}", with: " ")
+        if o.when == "after" || o.when == "today" || o.when == "tomorrow" { return t }
+        return d.formatted(.dateTime.weekday(.abbreviated)) + " " + t
+    }
+
+    private func timeDate(_ hm: String) -> Date {
+        let p = hm.split(separator: ":").compactMap { Int($0) }
+        return Calendar.current.date(bySettingHour: p.first ?? 9, minute: p.count > 1 ? p[1] : 0, second: 0, of: Date()) ?? Date()
+    }
+
+    private func update(_ i: Int, _ change: (inout SnoozeOption) -> Void) {
+        var list = snooze
+        guard list.indices.contains(i) else { return }
+        change(&list[i])
+        saveSnooze(list)
+    }
+
+    private func saveSnooze(_ list: [SnoozeOption]) { snoozeJSON = PrefJSON.encode(list) }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        if panel.runModal() == .OK, let url = panel.url {
+            baseDir = (url.path as NSString).abbreviatingWithTildeInPath
+        }
+    }
+}
+
+// ── Browser ──
+
+struct BrowserSettingsPage: View {
+    @Environment(\.colorScheme) private var scheme
+    @Bindable var store: FondationStoreViewModel
+    @Binding var scopeProject: String
+    @AppStorage(Pref.browserAgentAccess) private var agentAccess = true
+    @AppStorage(Pref.browserProfiles) private var profilesJSON = ""
+    @AppStorage(Pref.browserDefaultProfile) private var defaultProfile = "Default"
+    @AppStorage(Pref.openLinksIn) private var openLinksIn = "system"
+    @AppStorage(Pref.autoShowPreview) private var autoShowPreview = true
+    @AppStorage(Pref.searchEngine) private var searchEngine = "duckduckgo"
+    @AppStorage(Pref.browserViewport) private var viewport = "fill"
+    @AppStorage(Pref.browserViewportW) private var viewportW = 1280
+    @AppStorage(Pref.browserViewportH) private var viewportH = 800
+    @AppStorage(Pref.browserZoom) private var zoom = "1"
+    @AppStorage(Pref.browserAppearance) private var browserAppearance = "system"
+    @AppStorage(Pref.recordingFps) private var fps = "30"
+    @AppStorage(Pref.recordKeys) private var recordKeys = true
+    @AppStorage(Pref.recordMouse) private var recordMouse = true
+    @State private var newProfile = ""
+    @State private var addingProfile = false
+    @State private var renaming: String?
+    @State private var renameDraft = ""
+
+    private func renameProfile(_ old: String) {
+        let n = renameDraft.trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty, n == old || !profiles.contains(n) else { NSSound.beep(); return }
+        profilesJSON = PrefJSON.encode(profiles.map { $0 == old ? n : $0 })
+        if defaultProfile == old { defaultProfile = n }
+        renaming = nil
+    }
+
+    private var profiles: [String] { PrefJSON.decode(profilesJSON, as: [String].self) ?? ["Default"] }
+
+    var body: some View {
+        SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
+        SSection("Agent access") {
+            SRow("Agent browser access", "Allow agents to use the shared browser. Projects can override it.") {
+                SSwitch(isOn: $agentAccess, label: "Agent browser access")
+            }
+            .titleExtra { SProvenanceButton(environment: store.shell?.environment.name ?? "This Mac", value: agentAccess ? "On" : "Off", builtIn: "On", isSet: agentAccess != true) }
+        }
+        SSection("Browsing") {
+            SStackRow(title: "Browser profiles", detail: "Profiles separate cookies and logins. Incognito data is cleared when the app closes.", accessory: {
+                Menu {
+                    Button("New profile") { newProfile = ""; addingProfile = true }
+                    Button("Blank profile") {
+                        var n = 1
+                        while profiles.contains("Blank profile \(n)") { n += 1 }
+                        profilesJSON = PrefJSON.encode(profiles + ["Blank profile \(n)"])
+                    }
+                    Section("Import from") {
+                        let found = ["Safari", "Google Chrome", "Arc", "Firefox", "Brave Browser", "Microsoft Edge"]
+                            .filter { FileManager.default.fileExists(atPath: "/Applications/\($0).app") }
+                        if found.isEmpty { Text("No supported browsers found") }
+                        ForEach(found, id: \.self) { b in Button(b) {}.disabled(true) }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        LucideIcon(name: "plus", size: 14)
+                        Text("Add profile").font(SFont.ui(13, .medium))
+                    }
+                    .foregroundStyle(SettingsColors.strong(scheme))
+                    .padding(.horizontal, 10).frame(height: 28).sField()
+                }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("Add profile")
+                    .popover(isPresented: $addingProfile) {
+                        HStack {
+                            STextField(placeholder: "Profile name", text: $newProfile, width: 180) { addProfile() }
+                            SButton("Add", prominent: true) { addProfile() }
+                        }
+                        .padding(12)
+                    }
+            }) {
+                VStack(spacing: 0) {
+                    ForEach(Array(profiles.enumerated()), id: \.element) { i, p in
+                        if i > 0 { Rectangle().fill(SettingsColors.divider(scheme)).frame(height: 1) }
+                        HStack(spacing: 7) {
+                            Text(p).font(SFont.ui(14)).foregroundStyle(SettingsColors.strong(scheme))
+                            if p == defaultProfile {
+                                Text("Default").font(SFont.ui(12, .medium)).foregroundStyle(.white)
+                                    .padding(.horizontal, 4).frame(height: 18)
+                                    .background(RoundedRectangle(cornerRadius: 4).fill(SettingsColors.switchOn))
+                            }
+                            Spacer()
+                            Menu {
+                                Button("Rename \(p)") { renameDraft = p; renaming = p }
+                                Button("Set as default") { defaultProfile = p }.disabled(p == defaultProfile)
+                                Button("Clear cookies and cache") { clearData(p) }
+                                Divider()
+                                Button("Remove profile and data", role: .destructive) {
+                                    profilesJSON = PrefJSON.encode(profiles.filter { $0 != p })
+                                    if defaultProfile == p { defaultProfile = profiles.first { $0 != p } ?? "Default" }
+                                }
+                                .disabled(profiles.count <= 1)
+                            } label: {
+                                LucideIcon(name: "ellipsis-vertical", size: 14).foregroundStyle(SettingsColors.muted(scheme))
+                                    .frame(width: 24, height: 24).contentShape(Rectangle())
+                            }
+                            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                            .accessibilityLabel("\(p) options")
+                            .popover(isPresented: Binding(get: { renaming == p }, set: { if !$0 { renaming = nil } })) {
+                                HStack {
+                                    STextField(placeholder: "Profile name", text: $renameDraft, width: 180) { renameProfile(p) }
+                                    SButton("Rename", prominent: true) { renameProfile(p) }
+                                }
+                                .padding(12)
+                            }
+                        }
+                        .padding(.leading, 12)
+                        .padding(.trailing, 12)
+                        .frame(height: 40)
+                    }
+                }
+                .padding(1)
+                .sBorder(scheme == .dark ? Color.white.opacity(0.048) : Color.black.opacity(0.06), radius: 8)
+                .padding(.top, -4)
+            }
+            SRow("Open links in", "Where links in the chat and terminal open. Hold ⌘ while clicking a link to open it in your default browser either way.") {
+                SPicker(value: $openLinksIn, options: [("system", "Your default browser"), ("app", "Fondation browser")], width: 160, label: "Open links in")
+            }
+            SRow("Auto-show floating preview", "Show the floating preview when an agent opens a browser or device unless the agent says otherwise, and when you close the right panel.") {
+                SSwitch(isOn: $autoShowPreview, label: "Auto-show floating preview")
+            }
+            SRow("Search engine", "What the address bar searches when you type something that isn't a URL.") {
+                SPicker(value: $searchEngine, options: [("duckduckgo", "DuckDuckGo"), ("google", "Google"), ("bing", "Bing"), ("kagi", "Kagi")], width: 160, label: "Search engine")
+            }
+            // T3 desktop : Advanced = viewport, zoom, apparence par défaut (bannière desktop absente, app native).
+            SAdvanced {
+                SRow("Default browser viewport", "Tab size for you and agents. Fill fits the panel; other sizes show the device toolbar.") {
+                    HStack(spacing: 4) {
+                        if viewport != "fill" {
+                            SStepperField(value: $viewportW, label: "Default viewport width")
+                            Text("×").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                            SStepperField(value: $viewportH, label: "Default viewport height")
+                            Button { swap(&viewportW, &viewportH); viewport = "responsive" } label: {
+                                LucideIcon(name: "rotate-cw", size: 14).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 28, height: 28).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain).help("Rotate")
+                            .accessibilityLabel(viewportH >= viewportW ? "Rotate to landscape" : "Rotate to portrait")
+                        }
+                        Menu {
+                            Button("Fill panel") { viewport = "fill" }
+                            Button("Responsive") { viewport = "responsive" }
+                            Section("Standard") {
+                                ForEach(Self.viewportPresets, id: \.id) { p in
+                                    Button("\(p.label)  \(p.w) × \(p.h)") { viewport = p.id; viewportW = p.w; viewportH = p.h }
+                                }
+                            }
+                        } label: {
+                            SDropdownLabel(text: viewportLabel, width: 176)
+                        }
+                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                        .accessibilityLabel("Default browser viewport")
+                    }
+                }
+                SRow("Default browser zoom", "Page zoom applied to new browser tabs.") {
+                    SPicker(value: $zoom, options: Self.zoomLevels.map { ($0, "\(Int((Double($0) ?? 1) * 100 + 0.5))%") }, width: 128, label: "Default browser zoom")
+                }
+                SRow("Default browser appearance", "The color scheme pages are told to prefer. System follows your OS setting.") {
+                    SPicker(value: $browserAppearance, options: [("system", "System"), ("light", "Light"), ("dark", "Dark")], width: 160, label: "Default browser appearance")
+                }
+            }
+        }
+        SSection("Recordings") {
+            SRow("Browser recording frame rate", "Maximum recording rate. 30 fps saves CPU and storage; 60 fps is smoother.") {
+                SPicker(value: $fps, options: [("30", "30 fps"), ("60", "60 fps")], width: 160, label: "Browser recording frame rate")
+            }
+            SRow("Show key presses in recordings", "Show pressed keys and shortcuts in new recordings. Password fields are excluded.") {
+                SSwitch(isOn: $recordKeys, label: "Show key presses in recordings")
+            }
+            SRow("Show mouse presses in recordings", "Highlight mouse presses and held buttons in new recordings.") {
+                SSwitch(isOn: $recordMouse, label: "Show mouse presses in recordings")
+            }
+        }
+    }
+
+    static let zoomLevels = [".25", ".33", ".5", ".67", ".75", ".8", ".9", "1", "1.1", "1.25", "1.5", "1.75", "2", "2.5", "3", "4", "5"]
+    /// Tailles standard du bundle T3 (main-*.js, table bE).
+    static let viewportPresets: [(id: String, label: String, w: Int, h: Int)] = [
+        ("iphone-se", "iPhone SE", 375, 667), ("iphone-xr", "iPhone XR", 414, 896), ("iphone-12-pro", "iPhone 12 Pro", 390, 844),
+        ("iphone-14-pro-max", "iPhone 14 Pro Max", 430, 932), ("pixel-7", "Pixel 7", 412, 915), ("samsung-galaxy-s8-plus", "Samsung Galaxy S8+", 360, 740),
+        ("samsung-galaxy-s20-ultra", "Samsung Galaxy S20 Ultra", 412, 915), ("ipad-mini", "iPad Mini", 768, 1024), ("ipad-air", "iPad Air", 820, 1180),
+        ("ipad-pro", "iPad Pro", 1024, 1366), ("surface-pro-7", "Surface Pro 7", 912, 1368), ("surface-duo", "Surface Duo", 540, 720),
+        ("galaxy-z-fold-5", "Galaxy Z Fold 5", 344, 882), ("asus-zenbook-fold", "Asus Zenbook Fold", 853, 1280),
+        ("samsung-galaxy-a51-71", "Samsung Galaxy A51/71", 412, 914), ("nest-hub", "Nest Hub", 1024, 600),
+    ]
+
+    private var viewportLabel: String {
+        if viewport == "fill" { return "Fill panel" }
+        return Self.viewportPresets.first { $0.id == viewport }?.label ?? "Responsive"
+    }
+
+    private func addProfile() {
+        let n = newProfile.trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty, !profiles.contains(n) else { return }
+        profilesJSON = PrefJSON.encode(profiles + [n])
+        addingProfile = false
+    }
+
+    /// Supprime le dossier de données du profil (WKWebsiteDataStore persistant par profil).
+    private func clearData(_ profile: String) {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            .appendingPathComponent("FondationUltra/BrowserProfiles/\(profile)")
+        try? FileManager.default.removeItem(at: base)
+    }
+}
+
+// ── Devices ──
+
+struct DevicesSettingsPage: View {
+    @Environment(\.colorScheme) private var scheme
+    @Bindable var store: FondationStoreViewModel
+    @Binding var scopeProject: String
+    @AppStorage(Pref.deviceHub) private var hub = true
+    @AppStorage(Pref.agentDeviceAccess) private var agentAccess = false
+    @AppStorage(Pref.deviceSources) private var sourcesJSON = ""
+    @State private var hubInfo = false
+    @State private var agentInfo = false
+    @State private var hubTool = "checking"
+    @State private var agentTool = "checking"
+    @State private var addingSource = false
+    @State private var newSource = ""
+
+    private var sources: [String] { PrefJSON.decode(sourcesJSON, as: [String].self) ?? [] }
+
+    var body: some View {
+        SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
+        SSection("Devices", accessory: {
+            SSmallButton(checkingVersions ? "Checking…" : "Check versions") { Task { await checkVersions() } }
+                .disabled(checkingVersions)
+        }) {
+            SRow("Use devices", "Open simulators and emulators in the Device panel. Hub: \(hubTool)") {
+                SSwitch(isOn: $hub, label: "Device hub")
+                    .help("The Device panel uses xcrun simctl on this Mac. Install Xcode and its iOS runtimes to list simulators.")
+            }
+            .titleExtra { DeviceToolInfoButton(tool: "Device hub", state: hubTool, version: hubVersion) }
+            SRow("Agents can use devices", "New agent sessions can open and drive these devices. agent-device: \(agentTool)") {
+                SSwitch(isOn: $agentAccess, label: "Agent device access")
+                    .help("Agents drive devices through Fondation's device tools (boot, screenshot, shutdown). agent-device adds taps and typing when installed.")
+            }
+            .titleExtra { DeviceToolInfoButton(tool: "Agent device", state: agentTool, version: agentVersion) }
+        }
+        SSection("Device sources", accessory: {
+            SButton("Add source", systemImage: "plus", trailingIcon: "chevron-down") { newSource = ""; addingSource = true }
+                .popover(isPresented: $addingSource) {
+                    HStack {
+                        STextField(placeholder: "ssh://host or https://simlock", text: $newSource, width: 240, mono: true) { addSource() }
+                        SButton("Add", prominent: true) { addSource() }
+                    }
+                    .padding(12)
+                }
+        }) {
+            SRow("Local simulators", "Simulators and emulators installed on this environment's machine. \(store.devices.count) found.") {
+                SButton("Refresh", systemImage: "arrow.clockwise") { Task { await store.refreshDevices() } }
+            }
+            ForEach(store.devices) { d in
+                SRow(d.name, "\(d.platform) · \(d.runtime) · \(d.state)") {
+                    if d.state.lowercased() == "booted" {
+                        SButton("Shut down") { Task { await store.shutdownDevice(d.id) } }
+                    } else {
+                        SButton("Boot") { Task { await store.bootDevice(d.id) } }.disabled(!d.isAvailable)
+                    }
+                }
+            }
+            ForEach(sources, id: \.self) { s in
+                SRow(s, "Remote device source") {
+                    Button { sourcesJSON = PrefJSON.encode(sources.filter { $0 != s }) } label: { Image(systemName: "trash") }
+                        .buttonStyle(.plain).foregroundStyle(T3.removed).accessibilityLabel("Remove \(s)")
+                }
+            }
+        }
+        .task {
+            await store.refreshDevices()
+            await checkVersions()
+        }
+    }
+
+    @State private var checkingVersions = false
+    @State private var hubVersion = ""
+    @State private var agentVersion = ""
+
+    /// « Check versions » de T3 : relit la présence et la version des outils de devices.
+    private func checkVersions() async {
+        checkingVersions = true
+        defer { checkingVersions = false }
+        hubTool = (await SettingsShell.capture("xcrun simctl help >/dev/null 2>&1 && echo ok")).output.contains("ok") ? "Installed" : "Not installed"
+        hubVersion = hubTool == "Installed" ? (await SettingsShell.capture("xcodebuild -version 2>/dev/null | head -1")).output.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        agentTool = (await SettingsShell.capture("command -v agent-device")).status == 0 ? "Installed" : "Not installed"
+        agentVersion = agentTool == "Installed" ? (await SettingsShell.capture("agent-device --version 2>/dev/null | head -1")).output.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+    }
+
+    private func addSource() {
+        let s = newSource.trimmingCharacters(in: .whitespaces)
+        guard !s.isEmpty, !sources.contains(s) else { return }
+        sourcesJSON = PrefJSON.encode(sources + [s])
+        addingSource = false
+    }
+}
+
+// ── Scheduled tasks ──
+
+struct ScheduledSettingsPage: View {
+    @Environment(\.colorScheme) private var scheme
+    @Bindable var store: FondationStoreViewModel
+    @Binding var scopeProject: String
+    @AppStorage(Pref.confirmDelete) private var confirmDelete = true
+    @State private var creating = false
+    @State private var title = ""
+    @State private var prompt = ""
+    @State private var minutes = 60
+    @State private var projectId = ""
+    @State private var toDelete: ScheduledTask?
+    @State private var editing: ScheduledTask?
+    @State private var deliveries: ScheduledTask?
+    static let openThreadNotification = Notification.Name("fondation.settings.openThread")
+
+    private var tasks: [ScheduledTask] {
+        store.schedules.filter { scopeProject.isEmpty || $0.projectId == scopeProject }
+    }
+
+    var body: some View {
+        SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
+        SSection("Scheduled tasks", accessory: {
+            SGhostButton("New task", icon: "plus") {
+                projectId = scopeProject.isEmpty ? (store.shell?.projects.first?.id ?? "") : scopeProject
+                creating = true
+            }
+        }) {
+            if tasks.isEmpty {
+                SRow("No scheduled tasks", "No tasks match this environment and project selection.")
+            }
+            ForEach(tasks) { t in
+                SRow(t.title, "Every \(t.intervalSecs / 60) min · \(t.runCount) runs\(t.lastRunAtMs.map { " · last " + T3.relative($0) } ?? "") · \(projectName(t.projectId))") {
+                    HStack(spacing: 8) {
+                        // T3 : lien vers le thread de destination (titre du thread, sinon « Open thread »).
+                        if let tid = t.lastThreadId {
+                            Button { NotificationCenter.default.post(name: Self.openThreadNotification, object: tid) } label: {
+                                Text(((store.shell?.activeThreads ?? []) + store.settledThreads).first { $0.id == tid }?.title ?? "Open thread")
+                                    .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).underline().lineLimit(1)
+                            }
+                            .buttonStyle(.plain).frame(maxWidth: 160)
+                        }
+                        SSwitch(isOn: Binding(get: { t.enabled }, set: { on in
+                            var c = t
+                            c.enabled = on
+                            Task { await store.upsertSchedule(c) }
+                        }), label: "Enable \(t.title)")
+                        // T3 : menu « Actions for <titre> » : Edit, Run now (ou Deliveries pour une tâche sur webhook), Delete.
+                        Menu {
+                            Button("Edit") {
+                                editing = t; title = t.title; prompt = t.prompt; projectId = t.projectId
+                                minutes = max(1, Int(t.intervalSecs / 60)); creating = true
+                            }
+                            if t.intervalSecs == 0 && (t.cronExpr ?? "").isEmpty {
+                                Button("Deliveries") { deliveries = t }
+                            } else {
+                                Button("Run now") { Task { await store.runScheduleNow(t.id) } }
+                            }
+                            Divider()
+                            Button("Delete", role: .destructive) {
+                                if confirmDelete { toDelete = t } else { Task { await store.deleteSchedule(t.id) } }
+                            }
+                        } label: {
+                            LucideIcon(name: "ellipsis", size: 14).foregroundStyle(SettingsColors.muted(scheme))
+                                .frame(width: 24, height: 24).contentShape(Rectangle())
+                        }
+                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                        .accessibilityLabel("Actions for \(t.title)")
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $creating, onDismiss: { editing = nil }) { newTaskSheet }
+        .sheet(item: $deliveries) { t in deliveriesSheet(t) }
+        .confirmationDialog("Delete \"\(toDelete?.title ?? "")\"?", isPresented: Binding(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } }), titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                if let t = toDelete { Task { await store.deleteSchedule(t.id) } }
+                toDelete = nil
+            }
+        } message: { Text("This cannot be undone.") }
+        .task { await store.refreshAdminData() }
+    }
+
+    private func projectName(_ id: String) -> String { store.shell?.projects.first { $0.id == id }?.name ?? id }
+
+    /// T3 « Deliveries » : historique des exécutions de la tâche (Refresh, Back).
+    private func deliveriesSheet(_ t: ScheduledTask) -> some View {
+        let cur = store.schedules.first { $0.id == t.id } ?? t
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                SButton("Back") { deliveries = nil }
+                Text("Deliveries · \(cur.title)").font(.system(size: 16, weight: .semibold))
+                Spacer()
+                SButton("Refresh") { Task { await store.refreshAdminData() } }
+            }
+            if cur.runCount == 0 {
+                Text("No deliveries yet.").font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
+            } else {
+                Text("\(cur.runCount) run\(cur.runCount == 1 ? "" : "s")\(cur.lastRunAtMs.map { " · last " + T3.relative($0) + " ago" } ?? "")")
+                    .font(SFont.ui(13)).foregroundStyle(SettingsColors.strong(scheme))
+                if let tid = cur.lastThreadId {
+                    SButton("Open thread") { deliveries = nil; NotificationCenter.default.post(name: Self.openThreadNotification, object: tid) }
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 420)
+    }
+
+    private var newTaskSheet: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(editing == nil ? "New task" : "Edit task").font(.system(size: 16, weight: .semibold))
+            STextField(placeholder: "Title", text: $title, width: 380)
+            TextEditor(text: $prompt).font(.system(size: 13)).frame(width: 380, height: 110)
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(SettingsColors.fieldBorder(scheme)))
+            HStack {
+                Text("Project")
+                SPicker(value: $projectId, options: (store.shell?.projects ?? []).map { ($0.id, $0.name) }, width: 200, label: "Project")
+            }
+            HStack {
+                Text("Every")
+                SStepper(value: $minutes, range: 1...10080, step: 5, label: "interval")
+                Text("minutes")
+            }
+            HStack {
+                Spacer()
+                SButton("Cancel") { creating = false }
+                SButton(editing == nil ? "Create" : "Save", prominent: true) {
+                    let t = title, p = prompt, pid = projectId
+                    creating = false
+                    title = ""
+                    prompt = ""
+                    if var e = editing {
+                        e.title = t; e.prompt = p; e.projectId = pid; e.intervalSecs = UInt64(minutes * 60)
+                        editing = nil
+                        Task { await store.upsertSchedule(e) }
+                    } else {
+                        Task { await store.addScheduledTask(projectId: pid, title: t, prompt: p, intervalSecs: UInt64(minutes * 60)) }
+                    }
+                }
+                .disabled(title.isEmpty || prompt.isEmpty || projectId.isEmpty)
+            }
+        }
+        .padding(20)
+    }
+}
+
+// ── Projects ──
+
+struct ProjectAction: Codable, Hashable, Identifiable {
+    var id = UUID().uuidString
+    var name: String
+    var command: String
+    var shortcut: String = ""
+}
+
+struct ProjectsSettingsPage: View {
+    @Environment(\.colorScheme) private var scheme
+    @Bindable var store: FondationStoreViewModel
+    @Binding var scopeProject: String
+    @AppStorage(Pref.confirmDelete) private var confirmDelete = true
+    @State private var actions: [ProjectAction] = []
+    @State private var deleting = false
+    @State private var workspaceTick = 0
+    @State private var pinnedProjects: [String] = UserDefaults.standard.stringArray(forKey: "fondation.sidebar.pinnedProjects") ?? []
+
+    /// Appliquée par FondationMacApp (`sb.toggleProjectPin`) : la clé de la sidebar n'est pas écrite ici.
+    static let togglePinNotification = Notification.Name("fondation.settings.toggleProjectPin")
+
+    private var project: Project? { store.shell?.projects.first { $0.id == scopeProject } }
+
+    var body: some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 4) {
+                SText(text: "Import projects and their threads", size: 14, weight: .medium, lineHeight: 20).foregroundStyle(SettingsColors.strong(scheme))
+                SText(text: store.shell?.environment.name ?? "", size: 12, lineHeight: 18).foregroundStyle(SettingsColors.muted(scheme))
+            }
+            Spacer()
+            SButton("Open") { importProject() }
+        }
+        .padding(.bottom, 48)
+        .padding(.horizontal, -55)
+        SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
+            .padding(.bottom, -8)
+        if let p = project {
+            Text("Can't find a setting? Keep this project picked above and hop to any other settings page.")
+                .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, 16)
+            SSection("Project") {
+                SRow("Name", "The shared name for this project group in the sidebar and thread lists.") {
+                    SCommitField(placeholder: p.name, value: p.name, width: 240) { v in
+                        guard !v.isEmpty, v != p.name else { return }
+                        Task { await store.updateProject(p.id, name: v) }
+                    }
+                    .accessibilityLabel("Project name")
+                }
+                ProjectIconRow(project: p)
+                SRow("Pin", "Pinned projects come first in project pickers.") {
+                    // Lu sans écrire la clé de la sidebar ; la bascule passe par SidebarState (notification).
+                    SSwitch(isOn: Binding(get: { pinnedProjects.contains(p.id) }, set: { _ in
+                        NotificationCenter.default.post(name: Self.togglePinNotification, object: p.id)
+                    }), label: "Pin project")
+                }
+                ProjectArchiveRow(project: p)
+                SAdvanced {
+                    SRow("Default branch") {
+                        SCommitField(placeholder: "main", value: p.defaultBranch ?? "", width: 240, mono: true) { v in
+                            Task { await store.updateProject(p.id, defaultBranch: v) }
+                        }
+                    }
+                    SRow("Automatically pull", "Keeps the default branch current when the checkout has no local changes.") {
+                        SSwitch(isOn: Binding(get: { p.autoPull ?? true }, set: { v in Task { await store.updateProject(p.id, autoPull: v) } }), label: "Automatically pull")
+                    }
+                    SRow("Setup script", "Runs in new worktrees of this project.") {
+                        SCommitField(placeholder: "npm install", value: p.setupScript ?? "", width: 240, mono: true) { v in
+                            Task { await store.updateProject(p.id, setupScript: v) }
+                        }
+                    }
+                }
+            }
+            SSection("New threads") {
+                SRow("Model", "Model for new threads in this project.") {
+                    SPicker(value: Binding(get: { p.defaultProviderInstanceId }, set: { v in Task { await store.updateProject(p.id, defaultProviderInstanceId: v) } }),
+                            options: store.providers.map { pr in (pr.instanceId, pr.models.first { m in m.id == pr.defaultModel }?.label ?? pr.label) },
+                            width: 176, label: "Project model")
+                }
+                SRow("Workspace", "Where new threads in this project start.") {
+                    SPicker(value: Binding(get: { UserDefaults.standard.string(forKey: "pref.project.workspace.\(p.id)") ?? UserDefaults.standard.string(forKey: Pref.defaultWorkspace) ?? "local" },
+                                           set: { UserDefaults.standard.set($0, forKey: "pref.project.workspace.\(p.id)"); workspaceTick += 1 }),
+                            options: [("local", "Current checkout"), ("worktree", "New worktree")], width: 160, label: "Project workspace")
+                    .id(workspaceTick)
+                }
+            }
+            ProjectRepositoriesSection(project: p, environmentName: store.shell?.environment.name ?? "This Mac")
+            ProjectCheckoutsSection(project: p, environmentName: store.shell?.environment.name ?? "This Mac", environmentId: store.shell?.environment.environmentId ?? "local")
+            SSection("Danger") {
+                SRow("Remove checkout", "Deletes the selected machine's checkout entries and their threads. Other machines and files on disk are not touched.") {
+                    SButton("Remove checkout", destructive: true) { deleting = true }
+                }
+                SRow("Remove project", "Deletes the project entry and its threads. Files on disk are not touched.") {
+                    SButton("Remove project", destructive: true) { deleting = true }
+                }
+            }
+            .confirmationDialog("Remove \(p.name) from Fondation?", isPresented: $deleting, titleVisibility: .visible) {
+                Button("Remove", role: .destructive) {
+                    let id = p.id
+                    scopeProject = ""
+                    Task { await store.deleteProject(id) }
+                }
+            } message: { Text("Its threads are removed from Fondation. Files on disk are kept.") }
+        }
+        SSection("Actions") {
+            SRow("Actions", "Commands that run in this project's checkout or its worktree, with optional shortcuts.") {
+                HStack(spacing: 8) {
+                    SSmallButton("Import from t3.json", icon: "download") {
+                        guard let p = project, let found = ProjectT3Json.actions(in: p.rootPath) else { NSSound.beep(); return }
+                        let have = Set(actions.map(\.command))
+                        actions.append(contentsOf: found.filter { !have.contains($0.command) })
+                        saveActions()
+                    }
+                    .help("Add actions declared by this checkout without editing them first.")
+                    .disabled(project.map { ProjectT3Json.actions(in: $0.rootPath) == nil } ?? true)
+                    SSmallButton("Add action", icon: "plus") {
+                        actions.append(ProjectAction(name: "New action", command: ""))
+                        saveActions()
+                    }
+                    .disabled(project == nil)
+                }
+            }
+            if actions.isEmpty {
+                Text("No actions configured.").font(SFont.ui(14)).foregroundStyle(SettingsColors.muted(scheme))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 9)
+            }
+            ForEach($actions) { $a in
+                HStack(spacing: 8) {
+                    STextField(placeholder: "Name", text: $a.name, width: 140) { saveActions() }
+                    STextField(placeholder: "Command", text: $a.command, width: nil, mono: true) { saveActions() }
+                    STextField(placeholder: "Shortcut", text: $a.shortcut, width: 90, mono: true) { saveActions() }
+                    SButton("Run", systemImage: "play") { run(a) }.disabled(a.command.isEmpty)
+                    Button { actions.removeAll { $0.id == a.id }; saveActions() } label: { LucideIcon(name: "trash-2", size: 16) }
+                        .buttonStyle(.plain).foregroundStyle(T3.hex(0xF87171))
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+            }
+        }
+        .padding(.bottom, -8)
+        Text("Choose a project to manage its name, icon, checkouts and actions.").font(SFont.ui(14)).foregroundStyle(SettingsColors.muted(scheme))
+            .frame(height: 20)
+            .padding(.bottom, 12)
+        VStack(spacing: 0) {
+            let list = store.shell?.projects ?? []
+            ForEach(Array(list.enumerated()), id: \.element.id) { i, p in
+                if i > 0 { Rectangle().fill(SettingsColors.divider(scheme)).frame(height: 1) }
+                Button { scopeProject = scopeProject == p.id ? "" : p.id } label: {
+                    HStack(spacing: 12) {
+                        Text(T3.monogram(p.name)).font(.system(size: 7, weight: .bold, design: .monospaced)).foregroundStyle(.black)
+                            .frame(width: 16, height: 16).background(T3.badgeTint(for: p.name)).clipShape(RoundedRectangle(cornerRadius: 4))
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(p.name).font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme)).frame(height: 20)
+                            Text(p.rootPath).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1).truncationMode(.tail).frame(height: 16)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        LucideIcon(name: scopeProject == p.id ? "chevron-down" : "chevron-right", size: 16).foregroundStyle(SettingsColors.muted(scheme))
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(height: 60)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(1)
+        .background(SettingsColors.card(scheme))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .sBorder(SettingsColors.cardBorder(scheme), radius: 12)
+        .padding(.bottom, 32)
+        .task(id: scopeProject) { await loadActions() }
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
+            let now = UserDefaults.standard.stringArray(forKey: "fondation.sidebar.pinnedProjects") ?? []
+            if now != pinnedProjects { pinnedProjects = now }
+        }
+        SSection("Editor") {
+            SRow("Favorite editor", "Opened by Editor: Open Favorite and the Open in editor buttons.") {
+                SPicker(value: store.serverBinding(\.preferredEditor, fallback: "cursor"), options: [
+                    ("cursor", "Cursor"), ("code", "VS Code"), ("zed", "Zed"), ("xed", "Xcode"), ("subl", "Sublime Text"), ("idea", "IntelliJ IDEA"),
+                ], label: "Favorite editor")
+            }
+        }
+    }
+
+    private func importProject() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        let base = UserDefaults.standard.string(forKey: Pref.addProjectBaseDir) ?? ""
+        panel.directoryURL = URL(fileURLWithPath: (base.isEmpty ? "~/" : base as NSString).expandingTildeInPath)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { await store.createProject(name: url.lastPathComponent, rootPath: url.path) }
+    }
+
+    private func loadActions() async {
+        guard let p = project else { actions = []; return }
+        if let d = await store.fetchKV("project-actions.\(p.id)"), let list = try? JSONDecoder().decode([ProjectAction].self, from: d) {
+            actions = list
+        } else {
+            actions = []
+        }
+    }
+
+    private func saveActions() {
+        guard let p = project else { return }
+        let data = (try? JSONEncoder().encode(actions)) ?? Data("[]".utf8)
+        Task { await store.putKV("project-actions.\(p.id)", json: data) }
+    }
+
+    /// Lance l'action dans un terminal PTY du daemon, à la racine du projet.
+    private func run(_ a: ProjectAction) {
+        guard let p = project else { return }
+        let tid = "action_\(UUID().uuidString.prefix(8).lowercased())"
+        Task {
+            await store.openTerminal(terminalId: tid, cwd: p.rootPath)
+            await store.writeTerminal(terminalId: tid, input: a.command + "\n")
+        }
+    }
+}

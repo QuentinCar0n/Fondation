@@ -1,0 +1,189 @@
+import FondationKit
+import SwiftUI
+
+// [ios-screens] Écrans poussés de la pile Chats qui reprennent les routes de T3 (apps/mobile/src/Stack.tsx) :
+// ThreadTerminal, ThreadReview, ThreadLocalPreview, AddProject*, NotFound.
+// Un seul cas `.screen` dans MobileRoute (MobileNativeRoot.swift) ; tout le reste vit ici.
+
+enum MobileScreensRoute: Hashable {
+    case terminal(threadId: String, terminalId: String?)
+    case review(threadId: String)
+    case localPreview(url: String)
+    case addProject
+    case addProjectMove(threadId: String)
+    case addProjectMoved(threadId: String)
+    /// T3 ThreadWorkspaceFolder ("Change project folder" / "Choose a workspace folder").
+    case workspaceFolder(threadId: String, changeProject: Bool)
+    case browser(tabId: String?)
+    case environments
+    case device(deviceId: String)
+    case notFound(String)
+    /// T3 ThreadPullRequests (feuille "Linked pull requests").
+    case threadPullRequests(threadId: String)
+    /// T3 NewTaskEnvironment ("new/draft/environment").
+    case environmentPicker
+    /// T3 ThreadAgents (feuille "Agents").
+    case threadAgents(threadId: String)
+
+    /// Écrans présentés en feuille (les feuilles Git sont dans MobileThreadGit.swift).
+    var isSheet: Bool {
+        switch self {
+        case .threadPullRequests, .threadAgents: return true
+        default: return false
+        }
+    }
+}
+
+extension Notification.Name {
+    /// object: MobileScreensRoute. Pousse l'écran dans la pile Chats.
+    static let mobileScreensPush = Notification.Name("fondation.mobile.screens.push")
+    /// object: MobileScreensRoute. Remplace l'écran du haut (StackActions.replace de T3).
+    static let mobileScreensReplace = Notification.Name("fondation.mobile.screens.replace")
+}
+
+enum MobileScreens {
+    static func push(_ route: MobileScreensRoute) {
+        NotificationCenter.default.post(name: .mobileScreensPush, object: route)
+    }
+
+    static func replace(_ route: MobileScreensRoute) {
+        NotificationCenter.default.post(name: .mobileScreensReplace, object: route)
+    }
+
+    /// Route de débogage FONDATION_SCREEN (preuves robot) : terminal | review | preview:<url> | addproject | missing.
+    static func debugRoute(threadId: String?) -> MobileScreensRoute? {
+        let raw = UserDefaults.standard.string(forKey: "FONDATION_SCREEN") ?? ProcessInfo.processInfo.environment["FONDATION_SCREEN"]
+        guard let raw, !raw.isEmpty else { return nil }
+        let tid = threadId ?? ""
+        switch raw {
+        case "terminal": return .terminal(threadId: tid, terminalId: nil)
+        case "review": return .review(threadId: tid)
+        case "addproject": return .addProject
+        case "addproject-move": return .addProjectMove(threadId: tid)
+        case "missing": return .notFound("t3code://unknown/route")
+        case "browser": return .browser(tabId: nil)
+        case "environments": return .environments
+        case "environment-picker": return .environmentPicker
+        case "thread-prs": return .threadPullRequests(threadId: tid)
+        case "thread-agents": return .threadAgents(threadId: tid)
+        case "workspace-folder": return .workspaceFolder(threadId: tid, changeProject: false)
+        case "project-folder": return .workspaceFolder(threadId: tid, changeProject: true)
+        default:
+            if raw.hasPrefix("preview:") { return .localPreview(url: String(raw.dropFirst(8))) }
+            if raw.hasPrefix("device:") { return .device(deviceId: String(raw.dropFirst(7))) }
+            return .notFound(raw)
+        }
+    }
+}
+
+struct MobileScreensDestination: View {
+    @Bindable var store: FondationStoreViewModel
+    let route: MobileScreensRoute
+    let onReturnHome: () -> Void
+
+    var body: some View {
+        switch route {
+        case .terminal(let tid, let term):
+            MobileScreensTerminalScreen(store: store, threadId: tid, initialTerminalId: term)
+        case .review(let tid):
+            MobileScreensReviewScreen(store: store, threadId: tid)
+        case .localPreview(let url):
+            MobileScreensLocalPreview(url: url, daemon: store.baseURL,
+                                      envName: (store.isConnected ? store.shell?.environment.name : nil)
+                                          ?? MobileEnvironmentStore.shared.saved.first { $0.url == store.baseURL.absoluteString }?.label
+                                          ?? "this environment",
+                                      connected: store.isConnected)
+        case .addProject:
+            MobileScreensAddProject(store: store)
+        case .addProjectMove(let tid):
+            MobileScreensAddProject(store: store, handoffThreadId: tid)
+        case .addProjectMoved(let tid):
+            MobileScreensThreadMovedScreen(store: store, threadId: tid)
+        case .workspaceFolder(let tid, let change):
+            MobileScreensAddProjectLocal(store: store, workspaceThreadId: tid, changeProject: change)
+        case .environments:
+            MobileEnvironmentsScreen(store: store)
+        case .browser(let tab):
+            MobileScreensBrowserScreen(store: store, initialTabId: tab)
+        case .device(let id):
+            MobileScreensDeviceScreen(store: store, deviceId: id)
+        case .notFound:
+            MobileScreensNotFound(onReturnHome: onReturnHome)
+        case .threadPullRequests(let tid):
+            MobileScreensThreadPullRequestsSheet(store: store, threadId: tid)
+        case .environmentPicker:
+            MobileScreensEnvironmentPicker(store: store)
+        case .threadAgents(let tid):
+            MobileThreadBAgentsSheet(store: store, threadId: tid) { cid in // [threads-B] ThreadAgentsSheet
+                onReturnHome(); MobileSubagents.open(cid, store: store, embedded: true)
+            }
+        }
+    }
+}
+
+// MARK: - NotFound (Stack.tsx:916, NotFoundScreen + RouteErrorScreen 568, 943-951)
+
+struct MobileScreensNotFound: View {
+    let onReturnHome: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                Text("Route not found")
+                    .font(.system(size: 30, weight: .bold))
+                    .foregroundStyle(T3M.fg)
+                    .textSelection(.enabled)
+                    .accessibilityAddTraits(.isHeader)
+                Button(action: onReturnHome) {
+                    Text("Return home")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 20).padding(.vertical, 14)
+                        .background(T3M.primary, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 24).padding(.vertical, 32)
+            .frame(maxWidth: .infinity)
+            .containerRelativeFrame(.vertical)
+        }
+        .background(T3M.screen.ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct MobileScreensSheetItem: Identifiable {
+    let route: MobileScreensRoute
+    var id: String { String(describing: route) }
+}
+
+extension View {
+    /// Liquid Glass sur iOS 26, matériau fin avant.
+    @ViewBuilder
+    func mobileScreensGlass<S: Shape>(_ shape: S, interactive: Bool = false) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+        } else {
+            self.background(.ultraThinMaterial, in: shape)
+        }
+    }
+}
+
+/// Après "Add project and move" : le fil est dans son nouveau projet (T3 revient au fil, StackActions.pop).
+struct MobileScreensThreadMovedScreen: View {
+    @Bindable var store: FondationStoreViewModel
+    let threadId: String
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        let t = store.shell?.activeThreads.first { $0.id == threadId }
+        let project = store.shell?.projects.first { $0.id == t?.projectId }
+        VStack(spacing: 12) {
+            Image(systemName: "checkmark.circle").font(.system(size: 34)).foregroundStyle(T3M.emerald)
+            Text(t?.title ?? "Thread").font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg)
+            Text("Moved to \(project?.name ?? "the new project")").font(.system(size: 14)).foregroundStyle(T3M.muted)
+            Button("Back to chat") { dismiss() }.buttonStyle(.bordered).padding(.top, 6)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(T3M.screen.ignoresSafeArea())
+    }
+}

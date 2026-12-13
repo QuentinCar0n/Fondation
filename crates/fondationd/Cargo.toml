@@ -14,7 +14,8 @@ fondation-auth = { path = "../fondation-auth" }
 fondation-store = { path = "../fondation-store" }
 fondation-providers = { path = "../fondation-providers" }
 fondation-remote = { path = "../fondation-remote" }
-clap.workspace = true
+fondation-update = { path = "../fondation-update" }
+clap = { workspace = true, features = ["env"] }
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

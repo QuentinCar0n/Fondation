@@ -17,11 +17,16 @@ use fondation_remote::{
 };
 use fondation_store::FondationStore;
 
+mod update_cmd;
+
+/// `fondationd --version`: semver and the commit the binary was built from.
+const VERSION_LINE: &str = env!("FONDATION_VERSION_LINE");
+
 #[derive(Parser)]
 #[command(
     name = "fondationd",
-    version,
-    about = "Fondation Ultra — Rust control plane daemon & CLI (macOS / iOS)"
+    version = VERSION_LINE,
+    about = "Fondation: Rust control plane daemon and CLI (macOS, Linux, iOS clients)"
 )]
 struct Cli {
     #[arg(long, global = true)]
@@ -70,10 +75,27 @@ enum Commands {
         #[arg(long)]
         vacuum: bool,
     },
+    /// Prepare a triage session (T3 `npx t3 triage`) and print the prompt to paste in a new thread
+    Triage,
     /// Run performance benchmarks (cold start, idle RSS, N-thread scaling, wire budget)
     Bench {
         #[arg(long, default_value_t = 10)]
         threads: usize,
+    },
+    /// Update this fondationd from the signed manifest of the latest GitHub Release
+    Update {
+        /// Only report whether an update is available
+        #[arg(long)]
+        check: bool,
+        /// Release channel: stable or beta
+        #[arg(long, default_value = "stable", env = "FONDATION_UPDATE_CHANNEL")]
+        channel: String,
+        /// Restore the binary kept by the previous update
+        #[arg(long, conflicts_with = "check")]
+        rollback: bool,
+        /// Manifest URL overriding GitHub Releases (mirror, local server, file://)
+        #[arg(long)]
+        manifest_url: Option<String>,
     },
 }
 
@@ -115,13 +137,27 @@ fn launchd_plist_path() -> PathBuf {
         .join("Library/LaunchAgents/com.ultra.fondationd.plist")
 }
 
+/// The scripted `replay` provider is a test and demo tool. The daemon embedded in the macOS
+/// app (`FONDATION_EMBEDDED=1`, release build) leaves it out unless `FONDATION_ENABLE_REPLAY=1`.
+fn replay_enabled() -> bool {
+    let flag = |k: &str| std::env::var(k).is_ok_and(|v| v == "1");
+    cfg!(debug_assertions) || flag("FONDATION_ENABLE_REPLAY") || !flag("FONDATION_EMBEDDED")
+}
+
 fn init_runtime(data_dir: &PathBuf, port: u16) -> Arc<FondationRuntime> {
     let identity = HostIdentity::load_or_create(&data_dir.join("identity.json"))
         .expect("load host identity");
     let store = Arc::new(FondationStore::open(data_dir).expect("open sqlite store"));
     let assets = Arc::new(AssetStore::new(data_dir.join("assets")).expect("open asset store"));
     let reg = Arc::new(ProviderRegistry::default());
-    reg.register(Arc::new(ReplayAdapter::new("replay")));
+    if replay_enabled() {
+        reg.register(Arc::new(ReplayAdapter::new("replay")));
+        // Test configuration only: a second scripted agent with another label and driver, to change
+        // a thread's provider for real (Context handoff pending) without a paid agent.
+        if std::env::var("FONDATION_TEST_PROVIDER_B").is_ok_and(|v| v == "1") {
+            reg.register(Arc::new(ReplayAdapter::new_alt("replay-alt")));
+        }
+    }
     reg.register(Arc::new(ClaudeCliAdapter::new("claude-default", None)));
     reg.register(Arc::new(CodexAppServerAdapter::new("codex-default", None)));
     for acp in default_acp_registry() {
@@ -135,17 +171,28 @@ fn init_runtime(data_dir: &PathBuf, port: u16) -> Arc<FondationRuntime> {
 #[tokio::main]
 async fn main() {
     let t0 = Instant::now();
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "fondationd=info,fondation_remote=info".into()),
-        )
-        .init();
-
     let cli = Cli::parse();
     let data_dir = cli.data_dir.unwrap_or_else(default_data_dir);
+    {
+        use tracing_subscriber::layer::SubscriberExt;
+        use tracing_subscriber::util::SubscriberInitExt;
+        let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+            .unwrap_or_else(|_| "fondationd=info,fondation_remote=info".into());
+        // The daemon records its spans (Settings > Diagnostics) and exports them over OTLP when set.
+        let traces = matches!(cli.command, Commands::Up { .. })
+            .then(|| fondation_remote::observability::install(&data_dir));
+        tracing_subscriber::registry()
+            .with(filter)
+            .with(tracing_subscriber::fmt::layer())
+            .with(traces)
+            .init();
+    }
 
     match cli.command {
+        Commands::Update { check, channel, rollback, manifest_url } => {
+            let code = update_cmd::run(update_cmd::UpdateArgs { check, channel, rollback, manifest_url }).await;
+            std::process::exit(code);
+        }
         Commands::Up { host, port, share } => {
             let bind_host = if share { "0.0.0.0".to_string() } else { host };
             let rt = init_runtime(&data_dir, port);
@@ -276,7 +323,7 @@ async fn main() {
                 ThreadAction::Search { query } => {
                     let hits = rt.store.search(&query, 20).unwrap();
                     for h in hits {
-                        println!("{}#{} ({}) — {}", h.thread_id, h.ordinal, h.thread_title, h.snippet);
+                        println!("{}#{} ({}): {}", h.thread_id, h.ordinal, h.thread_title, h.snippet);
                     }
                 }
                 ThreadAction::Settle { thread_id } => {
@@ -316,6 +363,16 @@ async fn main() {
                 }
             }
         }
+        Commands::Triage => match fondation_remote::triage::prepare_for_cli(&data_dir) {
+            Ok(p) => {
+                println!("Triage session: {}", p.session_dir);
+                println!("Start a thread without a project and send:\n\n{}", p.prompt);
+            }
+            Err(e) => {
+                eprintln!("Could not write the triage session files: {e}");
+                std::process::exit(1);
+            }
+        },
         Commands::Diagnostics { vacuum } => {
             let rt = init_runtime(&data_dir, 7433);
             if vacuum {
@@ -367,7 +424,8 @@ async fn main() {
                 .expect("create thread");
                 rt.dispatch(CommandEnvelope {
                     idempotency_key: format!("st_{i}"),
-                    command: OrchestrationCommand::SendTurn {
+                    command: OrchestrationCommand::SendTurn { sender: None,
+                        model_options: None,
                         thread_id: tid,
                         run_id: format!("r_{i}"),
                         text: format!("Run benchmark workload #{i} and report metrics"),

@@ -1,0 +1,126 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  meta:
+    name: Version, scripts, workflows
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version is consistent (VERSION, Cargo, Xcode projects)
+        run: scripts/release/check-version.sh
+      - name: shellcheck
+        run: shellcheck -x scripts/*.sh scripts/release/*.sh
+      - name: actionlint
+        run: |
+          bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash) 1.7.7
+          ./actionlint -color
+
+  rust:
+    name: Rust (fmt, clippy, tests)
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      # fmt and clippy block the build once the repository variable CI_STRICT_LINT is "true"
+      # (after the one-time `cargo fmt --all` and clippy cleanup, see docs/release/RELEASING.md).
+      - name: cargo fmt --check
+        continue-on-error: ${{ vars.CI_STRICT_LINT != 'true' }}
+        run: cargo fmt --all --check
+      - name: cargo clippy
+        continue-on-error: ${{ vars.CI_STRICT_LINT != 'true' }}
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: cargo test --workspace
+        run: cargo test --workspace --locked
+      - name: fondationd --version
+        run: cargo run --quiet --locked -p fondationd -- --version
+
+  linux:
+    name: fondationd on Linux (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build fondationd
+        run: cargo build --locked -p fondationd
+      - name: Update crate tests
+        run: cargo test --locked -p fondation-update
+
+  apple:
+    name: Apple apps (unsigned)
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        if: vars.XCODE_VERSION != ''
+        run: sudo xcode-select -s "/Applications/Xcode_${{ vars.XCODE_VERSION }}.app"
+      - name: Tools
+        run: |
+          xcodebuild -version
+          brew install xcodegen
+      - name: FondationKit tests
+        working-directory: apple/Packages/FondationKit
+        run: swift test
+      - name: Build FondationMac (Debug, no signing)
+        working-directory: apple/Apps/FondationMac
+        run: |
+          xcodegen generate
+          xcodebuild -project FondationMac.xcodeproj -scheme FondationMac -configuration Debug \
+            -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/dd-mac" \
+            CODE_SIGNING_ALLOWED=NO build
+      - name: Build FondationMobile (iOS, no signing)
+        working-directory: apple/Apps/FondationMobile
+        run: |
+          xcodegen generate
+          xcodebuild -project FondationMobile.xcodeproj -scheme FondationMobile -configuration Debug \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dd-ios" \
+            CODE_SIGNING_ALLOWED=NO build
+
+  go:
+    name: services/account (Go)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Detect service
+        id: detect
+        run: |
+          if [ -f services/account/go.mod ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/setup-go@v5
+        if: steps.detect.outputs.present == 'true'
+        with:
+          go-version-file: services/account/go.mod
+          cache-dependency-path: services/account/go.sum
+      - name: go vet and go test
+        if: steps.detect.outputs.present == 'true'
+        working-directory: services/account
+        run: |
+          go vet ./...
+          go test ./...

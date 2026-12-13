@@ -1,43 +1,146 @@
-# Fondation Ultra
+# Fondation
 
-Clone 1-pour-1 de T3 Code écrit en **Rust + Swift 6 natif (macOS, iOS, iPadOS)** : un seul daemon léger (`fondationd`), tous les agents de code (Claude Code, Codex, ACP + Registry, Replay), les **16 toolkits MCP (101 outils)**, WebSocket temps réel + **QUIC 0-RTT**, sidebar transparente macOS Liquid Glass et budgets de performance stricts.
+Fondation is a local control plane for coding agents. One small Rust daemon, `fondationd`,
+runs your agents (Claude Code, Codex, ACP agents such as OpenCode or Gemini) next to your
+repositories, keeps every thread, diff, terminal and approval in a local SQLite database, and
+serves native clients: a macOS app, an iPhone and iPad app, and a CLI.
 
-## Architecture complète
+Fondation is an independent project, not affiliated with or endorsed by T3 Tools Inc. Parts are based on the MIT-licensed T3 Code source.
 
-- **`crates/` (11 crates Rust) :**
-  - `fondation-protocol` — Contrats domaine complets, 18 scopes auth, `RunState` exhaustif, **28 `TurnItemKind`** (incl. `html_visual`), protocole filaire `rmp-serde` + `zstd` & JSON.
-  - `fondation-auth` — Identité Ed25519 persistante, DPoP, tickets WS éphémères, appairage QR, store d'assets content-addressed BLAKE3, digest push hooks, écritures atomiques.
-  - `fondation-orchestrator` — Machine à états 100 % pure (`decide`) : steer, early-stop, file d'attente (`QueueTurn`), fork, compaction, sous-agents (`DelegateSubagent`), plans approuvables, secrets, usage limits, rollback, handoff inter-providers.
-  - `fondation-store` — SQLite WAL transactionnel (`EventSink`, `command_receipts`, `outbox_effects`, pagination bornée + gaps, réglages, MCP, schedules, workflows, peers, commentaires de revue, fichiers vus, hooks approuvés) + recherche plein texte `tantivy`.
-  - `fondation-git` — Lectures `gix`, checkpoints cachés RAII (`refs/fondation/checkpoints/*`) + rollback, worktrees lockés, push-hooks BLAKE3, explorateur de fichiers sécurisé + `git grep`, intégration GitHub PRs & Issues (`gh`).
-  - `fondation-pty` — `portable-pty` + parser VT serveur (`vte`) avec scrollback, snapshot et `DirtyRow` temps réel.
-  - `fondation-providers` — `ClaudeCliAdapter` (`stream-json` + `--resume` + thinking/tools), `CodexAppServerAdapter`, `AcpStdioAdapter` complet + registre ACP (OpenCode, Gemini, Kiro), `ReplayAdapter` interactif (`/approve`, `/question`, `/plan`, `/html`, `/todo`).
-  - `fondation-mcp` — **16 toolkits MCP (101 outils)** conformes à T3 (`orchestrator`, `thread`, `project`, `worktree`, `pullRequests`, `issues`, `preview`, `previewControls`, `device`, `environment`, `attachment`, `html`, `workflow`, `feedback`, `theme`, `toolSearch`) câblés en direct sur `FondationRuntime`.
-  - `fondation-remote` — Serveur HTTP REST + Binary WS (`/ws`) + JSON WS (`/ws-json`) + **QUIC (`quinn`)** + `/mcp` + `CommandOutputHub` RAM + découverte Tailscale passive (`getifaddrs`) + simulateurs iOS (`xcrun simctl`) + scheduler de fond.
-  - `fondation-client-core` — Cœur client partagé (cache SQLite + WS binaire + environnements sauvegardés + **UniFFI XCFramework** macOS/iOS/iOS Sim).
-  - `fondationd` — Binaire unique daemon + CLI (`up`, `pair`, `doctor`, `service install|uninstall|status`, `thread`, `project`, `diagnostics`, `bench`).
+> Screenshots will be added with the first public release.
 
-- **`apple/` (Swift 6 / SwiftUI / AppKit / UIKit) :**
-  - `Packages/FondationKit` — WebSocket push temps réel `/ws-json` (zéro polling), cache disque premier-frame, **28 renderers `TurnItemRow`** + minimap verticale, **7 surfaces interactives** (`Diff`, `Files`, `Terminal PTY`, `PR & Issues`, `Browser WKWebView`, `Device Simulator`, `Side Chat`), Trousseau Apple (`KeychainVault`), lecture vocale (`AVSpeechSynthesizer`), générateur QR CoreImage.
-  - `Apps/FondationMac` — App macOS native avec sidebar transparente `NSVisualEffectView(material: .sidebar)`, feuille workspace inset arrondie, superviseur automatique `fondationd` + Keep-Awake, popover Environnement/Git, pop-outs multi-fenêtres, palette `⌘K` et fenêtre Réglages (`⌘,`) à 6 onglets.
-  - `Apps/FondationMobile` — App iOS & iPadOS (`NavigationSplitView` iPad / `TabView` Action-First iPhone), approbations haptiques 1-tap, scanner caméra QR `AVFoundation`, toutes les surfaces dans une feuille rapide.
+## Features
 
-## Démarrage rapide
+- **One daemon, every agent.** Claude Code (`stream-json`, resume, thinking and tools), Codex
+  app server, the ACP registry, scheduled runs, sub-agents, plans to approve, queued turns,
+  rollback to checkpoints, hand-off between providers.
+- **Native apps.** SwiftUI on macOS (sidebar, multi-window, command palette, diff, files,
+  terminal, pull requests, browser and simulator surfaces) and iOS / iPadOS (one-tap approvals,
+  QR pairing).
+- **Real time and local first.** WebSocket push and QUIC; everything stays on your machines,
+  no account required, nothing sent to a Fondation server.
+- **Agent tools over MCP.** 16 toolkits (threads, projects, worktrees, pull requests, issues,
+  previews, devices, workflows and more) exposed to the agents through `/mcp`.
+- **Signed updates.** The macOS app updates with Sparkle; standalone `fondationd` installs run
+  `fondationd update`. Both verify an Ed25519 signature and a SHA-256 checksum.
 
-```bash
-# Tests unitaires & E2E complets (WS binaire/JSON, QUIC, PTY, Git, MCP, Assets)
-cargo test --workspace
+## Install
 
-# Compiler tout (fondationd release + XCFramework + FondationMac + FondationMobile)
-bash scripts/build-all.sh
+### macOS app (recommended on a Mac)
 
-# Vérifier l'environnement & lancer les benchmarks
-./target/release/fondationd doctor
-./target/release/fondationd bench --threads 10
+Download `Fondation-<version>.dmg` from the
+[latest release](https://github.com/QuentinCar0n/fondation/releases/latest), open it and drag
+Fondation to Applications. The app is signed with a Developer ID and notarized by Apple. It ships
+its own `fondationd`, starts it on first launch with a data directory of its own
+(`~/Library/Application Support/Fondation`) and checks for updates once a day
+(Fondation > Check for Updates…).
 
-# Démarrer le daemon local (+ --share pour QR LAN/Tailscale iPhone)
-./target/release/fondationd up --share
+With Homebrew:
 
-# Installer en service macOS launchd permanent
-./target/release/fondationd service install --share
+```sh
+brew install --cask quentincar0n/fondation/fondation
 ```
+
+### `fondationd` only (CLI, servers, Linux)
+
+```sh
+curl -fsSL https://github.com/QuentinCar0n/fondation/releases/latest/download/install.sh | sh
+```
+
+The script downloads the archive for your platform (macOS universal, Linux x86_64 or arm64),
+checks it against the release's `SHA256SUMS`, and installs `fondationd` into `~/.local/bin`
+(`--dir` to change it, `--version v0.2.0` to pin a version).
+
+With Homebrew:
+
+```sh
+brew install quentincar0n/fondation/fondation
+```
+
+Update a standalone install with `fondationd update` (`--check` to only look,
+`--channel beta` for prereleases, `--rollback` to restore the previous binary). Homebrew
+installs update with `brew upgrade`.
+
+> While the repository is private, downloads need a GitHub token with read access:
+> `GITHUB_TOKEN=... sh install.sh`, and `FONDATION_GITHUB_TOKEN` for `fondationd update`.
+
+## Getting started
+
+```sh
+fondationd doctor          # environment, providers, Tailscale address
+fondationd up              # start the daemon on 127.0.0.1:7433
+fondationd up --share      # listen on the network and print a pairing link for iPhone / iPad
+fondationd service install # keep it running with launchd (macOS)
+fondationd --version       # version and commit
+```
+
+Open the macOS app, or pair the iOS app by scanning the QR code from Settings > About > Mobile
+app. Agents are picked up from your `PATH` (`claude`, `codex`, ACP agents); configure them in
+Settings > Providers.
+
+## Architecture
+
+```
+            macOS app (SwiftUI)        iOS / iPadOS app (SwiftUI)        CLI
+                   |  HTTP + WebSocket (JSON / binary), QUIC               |
+                   +--------------------------+----------------------------+
+                                              |
+                                   fondationd (Rust, tokio + axum)
+            orchestrator (pure state machine) | store (SQLite WAL + tantivy search)
+            providers (Claude, Codex, ACP)    | git (gix, checkpoints, worktrees, gh)
+            pty (portable-pty + vte)          | MCP toolkits, scheduler, self-update
+```
+
+| Path | Contents |
+| --- | --- |
+| `crates/fondationd` | Daemon and CLI binary |
+| `crates/fondation-protocol` | Domain contracts, wire protocol (rmp-serde + zstd, JSON) |
+| `crates/fondation-orchestrator` | Pure decision state machine for runs and threads |
+| `crates/fondation-store` | SQLite event store, settings, search |
+| `crates/fondation-providers` | Agent adapters |
+| `crates/fondation-git`, `fondation-pty`, `fondation-mcp`, `fondation-browser` | Git, terminals, MCP toolkits, browser previews |
+| `crates/fondation-remote` | HTTP, WebSocket, QUIC server and runtime |
+| `crates/fondation-update` | Signed release manifests, GitHub Releases channels, atomic self-update |
+| `crates/fondation-client-core` | Shared client core (UniFFI) |
+| `apple/Packages/FondationKit` | Shared Swift client, models and views |
+| `apple/Apps/FondationMac`, `apple/Apps/FondationMobile` | macOS and iOS apps (XcodeGen) |
+| `services/account` | Optional account service (Go) |
+| `packaging/` | Update public key, Homebrew formula and cask, iOS export options |
+| `scripts/release/` | Versioning, build, signing, notarization and release scripts |
+
+## Build from source
+
+Requirements: Rust (stable), Xcode with the macOS and iOS SDKs used by the apps,
+[XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`), Go for
+`services/account`.
+
+```sh
+cargo test --workspace                    # all Rust tests
+cargo build --release -p fondationd       # target/release/fondationd
+
+cd apple/Apps/FondationMac && xcodegen generate
+xcodebuild -project FondationMac.xcodeproj -scheme FondationMac -configuration Release \
+  -destination 'generic/platform=macOS' CODE_SIGNING_ALLOWED=NO build
+
+cd apple/Apps/FondationMobile && xcodegen generate
+xcodebuild -project FondationMobile.xcodeproj -scheme FondationMobile \
+  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+```
+
+In Debug builds the macOS app connects to a daemon on `127.0.0.1:7433`; set
+`FONDATION_DEV_DAEMON=$PWD/target/release/fondationd` to let it start your local build.
+`scripts/release/local-release.sh` rehearses the whole release (daemon, app, DMG, signed
+manifest and appcast) with a throwaway key. Releases are described in
+[docs/release/RELEASING.md](docs/release/RELEASING.md).
+
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) and
+[SECURITY.md](SECURITY.md) (report vulnerabilities privately).
+
+## License
+
+Fondation is source available under the [Functional Source License, Version 1.1, MIT Future
+License](LICENSE) (FSL-1.1-MIT): you may use, modify and redistribute it for any purpose other
+than a competing commercial offering, and each version becomes MIT licensed two years after
+its release. Third-party notices, including the MIT license of T3 Code, are in [NOTICE](NOTICE).

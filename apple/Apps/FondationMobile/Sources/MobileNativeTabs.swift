@@ -1,0 +1,508 @@
+import FondationKit
+import SwiftUI
+import UIKit
+
+// Onglets PRs, Usage et Settings, et écran "Choose project" de la coque native,
+// calqués sur l'app iOS de T3 compilée (captures w3-t3-native-*.png) et sur sa source
+// (NewTaskRouteScreen.tsx, settings/*, pull-requests/*, usage/*).
+
+// MARK: - Choose project (NewTaskRouteScreen)
+
+struct MobileChooseProjectScreen: View {
+    @Bindable var store: FondationStoreViewModel
+    let onChoose: (String?) -> Void
+    @State private var query = ""
+    @State private var addingProject = false
+
+    var body: some View {
+        let projects = MobileProjectOrder.byActivity(store.shell, settled: store.settledThreads).filter {
+            query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.rootPath.localizedCaseInsensitiveContains(query)
+        }
+        ScrollView {
+            VStack(spacing: 16) {
+                if store.shell == nil {
+                    VStack(spacing: 8) {
+                        ProgressView().padding(.bottom, 4)
+                        Text("Loading environments").font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg)
+                        Text("Checking saved environments on this device.")
+                            .font(.system(size: 14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                    }
+                    .padding(.vertical, 28).padding(.horizontal, 24)
+                    .frame(maxWidth: .infinity)
+                    .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                } else {
+                    group {
+                        projectRow(title: "No project", subtitle: "Start a task without a project", icon: AnyView(
+                            Image(systemName: "text.bubble").font(.system(size: 18)).foregroundStyle(T3M.muted))) { onChoose(nil) }
+                    }
+                    if !projects.isEmpty {
+                        group {
+                            ForEach(Array(projects.enumerated()), id: \.element.id) { i, p in
+                                projectRow(title: p.name, subtitle: p.rootPath, icon: AnyView(MobileProjectBadge(name: p.name, size: 20))) {
+                                    onChoose(p.id)
+                                }
+                                .overlay(alignment: .top) { if i > 0 { Rectangle().fill(T3M.borderSubtle).frame(height: 1) } }
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+        }
+        .background(T3M.screen.ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Text("Choose project").font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg)
+                    .fixedSize()
+                    .accessibilityAddTraits(.isHeader)
+            }
+            .withoutGlass()
+            ToolbarItem(placement: .topBarTrailing) {
+                // [ios-screens] T3 pousse AddProject (Stack.tsx:705) au lieu d'une feuille.
+                Button { MobileScreens.push(.addProject) } label: { Image(systemName: "plus").foregroundStyle(T3M.fg) }
+                    .accessibilityLabel("Add project")
+            }
+        }
+        .sheet(isPresented: $addingProject) { MobileAddProjectSheet(store: store) }
+        // Champ de recherche en bas d'écran (headerSearchBarOptions placé dans la barre d'outils inférieure).
+        .safeAreaInset(edge: .bottom) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(T3M.muted)
+                TextField("Search projects", text: $query)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .foregroundStyle(T3M.fg)
+                    .accessibilityLabel("Search projects")
+            }
+            .font(.system(size: 17))
+            .padding(.horizontal, 16)
+            .frame(height: 48)
+            .mobileGlassCapsule()
+            .padding(.horizontal, 28)
+            .padding(.bottom, 4)
+        }
+    }
+
+    private func group<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        VStack(spacing: 0, content: content)
+            .background(T3M.groupedCard)
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    private func projectRow(title: String, subtitle: String, icon: AnyView, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                icon.frame(width: 28, height: 28)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.system(size: 16, weight: .bold)).foregroundStyle(T3M.fg).lineLimit(1)
+                    Text(subtitle).font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(1).truncationMode(.middle)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(T3M.chevron)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(MobileRowPressStyle())
+        .accessibilityLabel(title)
+    }
+}
+
+// MARK: - Onglet PRs (pull-requests, emplacement partagé avec Issues)
+
+struct MobilePullRequestsTab: View {
+    @Bindable var store: FondationStoreViewModel
+    /// [ios-screens] Réglage de test FONDATION_PR_SECTION=issues : ouvre la section Issues directement.
+    @State private var showIssues = UserDefaults.standard.string(forKey: "FONDATION_PR_SECTION") == "issues"
+    @State private var stateFilter = "Open"
+    @State private var query = ""
+    @State private var searching = false
+    @State private var prPath = NavigationPath()
+    private var router = MobilePRRouter.shared
+
+    init(store: FondationStoreViewModel) { self.store = store }
+
+    private func consumePendingPR() {
+        guard let pr = router.pending else { return }
+        router.pending = nil
+        showIssues = false
+        prPath = NavigationPath()
+        prPath.append(pr)
+    }
+
+    var body: some View {
+        NavigationStack(path: $prPath) {
+            VStack(spacing: 0) {
+                if showIssues { MobileIssuesListContent(store: store, query: query) /* [ios-misc] */ } else { MobilePRListContent(store: store, query: query) } // [ios-pr]
+            }
+            // Pastille PR d'un fil (liste des fils) : ouverture du détail.
+            .onAppear { consumePendingPR() }
+            .onChange(of: router.pending) { consumePendingPR() }
+            .background(T3M.screen.ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(T3M.screen, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu {
+                        Picker("Section", selection: $showIssues) {
+                            Text("Pull requests").tag(false)
+                            Text("Issues").tag(true)
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(showIssues ? "Issues" : "Pull requests").font(.system(size: 18, weight: .bold))
+                            Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(T3M.muted)
+                        }
+                        .foregroundStyle(T3M.fg)
+                        .fixedSize()
+                    }
+                    // [ios-screens] SharedSlotTitle.tsx:57 : « <liste>, switch list ».
+                    .accessibilityLabel(showIssues ? "Issues, switch list" : "Pull requests, switch list")
+                }
+                .withoutGlass()
+                ToolbarItem(placement: .topBarTrailing) {
+                    // [ios-screens] WorkspaceToolbar.tsx:175 : la loupe devient « Close search » (xmark) pendant la recherche.
+                    Button { if searching { searching = false; query = "" } else { searching = true } } label: {
+                        Image(systemName: searching ? "xmark" : "magnifyingglass").foregroundStyle(T3M.fg)
+                    }
+                    .accessibilityLabel(searching ? "Close search" : "Search")
+                }
+            }
+            .mobileSearch(text: $query, isPresented: $searching)
+            .task(id: store.shell?.projects.count) {
+                if let pid = store.activeProject?.id ?? store.shell?.projects.first?.id {
+                    await store.refreshPullRequestsAndIssues(projectId: pid)
+                }
+            }
+        }
+    }
+
+    private var chips: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                chip("Views", menu: true) { Button("Default") { } }
+                chip("Filters", icon: "line.3.horizontal.decrease") { Button("Clear filters") { stateFilter = "Open" } }
+                chip(stateFilter, menu: true) {
+                    Picker("State", selection: $stateFilter) {
+                        Text("Open").tag("Open"); Text("Closed").tag("Closed"); Text("Merged").tag("Merged"); Text("All").tag("All")
+                    }
+                }
+                chip(showIssues ? "All issues" : "All PRs", menu: true) { Button(showIssues ? "All issues" : "All PRs") { } }
+                chip("Labels", menu: true) { Button("No labels") { } }
+            }
+            .padding(.horizontal, 16)
+        }
+        .scrollIndicators(.never)
+        .frame(height: 44)
+    }
+
+    private func chip<M: View>(_ title: String, icon: String? = nil, menu: Bool = false, @ViewBuilder items: () -> M) -> some View {
+        Menu { items() } label: {
+            HStack(spacing: 5) {
+                if let icon { Image(systemName: icon).font(.system(size: 12)) }
+                Text(title).font(.system(size: 14))
+                if menu { Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)) }
+            }
+            .foregroundStyle(T3M.muted)
+            .padding(.horizontal, 11).frame(height: 30)
+            .background(T3M.groupedCard, in: Capsule())
+        }
+    }
+
+    private func matches(_ state: String) -> Bool {
+        switch stateFilter {
+        case "Open": return state.lowercased() == "open"
+        case "Closed": return state.lowercased() == "closed"
+        case "Merged": return state.lowercased() == "merged"
+        default: return true
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if !store.isConnected && store.shell == nil {
+            emptyState("Connect an environment", showIssues ? "Add an environment in Settings to browse its issues." : "Add an environment in Settings to browse its pull requests.")
+        } else if showIssues {
+            let items = store.issues.filter { matches($0.state) && (query.isEmpty || $0.title.localizedCaseInsensitiveContains(query)) }
+            if items.isEmpty {
+                emptyState("No issues", "Issues for this project show here.")
+            } else {
+                List(items) { i in
+                    row(glyph: "smallcircle.filled.circle", tint: i.state.lowercased() == "open" ? T3M.emerald : T3M.muted,
+                        title: i.title, meta: "#\(i.number) · \(i.author)\(i.labels.isEmpty ? "" : " · " + i.labels.joined(separator: ", "))", diff: nil)
+                }
+                .listStyle(.plain).scrollContentBackground(.hidden)
+            }
+        } else {
+            let items = store.pullRequests.filter { matches($0.state) && (query.isEmpty || $0.title.localizedCaseInsensitiveContains(query)) }
+            if items.isEmpty {
+                emptyState(query.isEmpty ? "No matching pull requests" : "No results", "Pull requests from the selected environments' projects appear here.")
+            } else {
+                List(items) { p in
+                    row(glyph: "arrow.triangle.pull", tint: p.isDraft ? T3M.muted : (p.state.lowercased() == "merged" ? T3.hex(0xC084FC) : T3M.emerald),
+                        title: p.title, meta: "#\(p.number) · \(p.author) · \(p.headRef)", diff: (p.additions, p.deletions))
+                }
+                .listStyle(.plain).scrollContentBackground(.hidden)
+            }
+        }
+    }
+
+    private func row(glyph: String, tint: Color, title: String, meta: String, diff: (UInt32, UInt32)?) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: glyph).font(.system(size: 14, weight: .semibold)).foregroundStyle(tint).frame(width: 20, height: 22)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(2)
+                HStack(spacing: 6) {
+                    Text(meta).lineLimit(1)
+                    if let d = diff {
+                        Text("+\(d.0)").foregroundStyle(T3M.emerald)
+                        Text("-\(d.1)").foregroundStyle(T3M.danger)
+                    }
+                }
+                .font(.system(size: 13)).foregroundStyle(T3M.tertiary)
+            }
+        }
+        .padding(.vertical, 6)
+        .listRowBackground(T3M.screen)
+        .listRowSeparatorTint(T3M.border)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func emptyState(_ title: String, _ detail: String) -> some View {
+        VStack(spacing: 8) {
+            Text(title).font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg)
+            Text(detail).font(.system(size: 14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+        }
+        .padding(.horizontal, 40).padding(.top, 70)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+}
+
+// MARK: - Onglet Usage (Cost / Tokens / Limits)
+
+struct MobileUsageTab: View {
+    @Bindable var store: FondationStoreViewModel
+    @State private var mode = "Limits"
+    @State private var usage: UsageReport?
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                Picker("Usage", selection: $mode) {
+                    Text("Cost").tag("Cost"); Text("Tokens").tag("Tokens"); Text("Limits").tag("Limits")
+                }
+                .pickerStyle(.segmented)
+                .controlSize(.large)
+                .padding(.horizontal, 18).padding(.top, 8)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) { content }
+                        .padding(20)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .background(T3M.screen.ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(T3M.screen, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Text("Usage").font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg).fixedSize()
+                        .accessibilityAddTraits(.isHeader)
+                }
+                .withoutGlass()
+            }
+            .task(id: store.isConnected) {
+                guard store.isConnected else { return }
+                do { usage = try await store.fetchUsage() } catch { self.error = error.localizedDescription }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if !store.isConnected {
+            note("Select an environment to see \(mode == "Limits" ? "limits" : "usage").")
+        } else if mode == "Limits" {
+            note("No usage limits reported for this environment.")
+        } else if let u = usage {
+            if mode == "Cost" {
+                stat("Last 30 days", String(format: "$%.2f", u.totals.costUsd))
+                stat("Threads", "\(u.totals.threads)")
+                stat("Messages", "\(u.totals.messages)")
+            } else {
+                stat("Input tokens", "\(u.totals.inputTokens)")
+                stat("Output tokens", "\(u.totals.outputTokens)")
+                ForEach(u.byModel) { m in stat(m.model, "\(m.inputTokens + m.outputTokens)") }
+            }
+        } else if let error {
+            note(error)
+        } else {
+            ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.system(size: 15)).foregroundStyle(T3M.muted)
+            .frame(maxWidth: .infinity).multilineTextAlignment(.center).padding(.top, 40)
+    }
+
+    private func stat(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label).foregroundStyle(T3M.muted)
+            Spacer()
+            Text(value).monospacedDigit().foregroundStyle(T3M.fg)
+        }
+        .font(.system(size: 15))
+        .padding(.horizontal, 16).padding(.vertical, 13)
+        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+// MARK: - Onglet Settings (liste groupée T3)
+
+struct MobileSettingsTab: View {
+    @Bindable var store: FondationStoreViewModel
+    @State private var query = ""
+    @State private var searching = false
+
+    private struct Item: Identifiable {
+        let title: String
+        let icon: String
+        let enabled: Bool
+        var id: String { title }
+    }
+
+    private var groups: [(String?, [Item])] {
+        let live = store.isConnected
+        return [
+            ("Connections", [Item(title: "Environments", icon: "desktopcomputer", enabled: true)]),
+            (nil, [Item(title: "General", icon: "gearshape", enabled: true),
+                   Item(title: "Appearance", icon: "paintbrush.pointed", enabled: true),
+                   Item(title: "Thread rows", icon: "text.alignleft", enabled: true),
+                   Item(title: "Chat", icon: "bubble.left.and.text.bubble.right", enabled: true),
+                   Item(title: "Navigation tabs", icon: "line.3.horizontal", enabled: true),
+                   Item(title: "Keyboard", icon: "keyboard", enabled: true),
+                   Item(title: "Voice", icon: "mic", enabled: true)]),
+            ("Agents", [Item(title: "Providers", icon: "person.crop.circle", enabled: live),
+                        Item(title: "Threads", icon: "text.bubble", enabled: live),
+                        Item(title: "Scheduled tasks", icon: "clock", enabled: true)]),
+            ("Code", [Item(title: "Projects", icon: "folder", enabled: true),
+                      Item(title: "Source control & issues", icon: "arrow.triangle.branch", enabled: live),
+                      Item(title: "Worktrees", icon: "square.on.square", enabled: live)]),
+            (nil, [Item(title: "Maintenance", icon: "arrow.clockwise", enabled: live),
+                   Item(title: "Labs", icon: "flask", enabled: true),
+                   Item(title: "About", icon: "info.circle", enabled: true),
+                   Item(title: "Archive", icon: "archivebox", enabled: true)]),
+        ]
+    }
+
+    var body: some View {
+        NavigationStack {
+            // Liste T3 sans List (MobileSettingsKit.swift) : lignes de hauteur fixe, pas d'auto-dimensionnement.
+            MSIndexList(store: store, query: query)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(T3M.screen, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Text("Settings").font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg).fixedSize()
+                        .accessibilityAddTraits(.isHeader)
+                }
+                .withoutGlass()
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    MSFilterMenu(store: store)
+                    Button { searching = true } label: { Image(systemName: "magnifyingglass").foregroundStyle(T3M.fg) }
+                        .accessibilityLabel("Search")
+                }
+            }
+            .mobileSearch(text: $query, isPresented: $searching)
+            .navigationDestination(for: String.self) { title in
+                MobileSettingsPage(store: store, title: title)
+                    .modifier(MobileHidesDock())
+            }
+        }
+    }
+}
+
+/// Pages de réglages : les vraies données de fondationd quand elles existent.
+struct MobileSettingsPage: View {
+    @Bindable var store: FondationStoreViewModel
+    let title: String
+    @AppStorage("fondation.mobile.haptics") private var haptics = true
+    @AppStorage("fondation.mobile.confirmSettle") private var confirmSettle = false
+    @AppStorage("fondation.mobile.showBranch") private var showBranch = true
+    @AppStorage("fondation.mobile.showMachine") private var showMachine = true
+    @AppStorage("fondation.mobile.enterSends") private var enterSends = false
+
+    var body: some View {
+        Group {
+            switch title {
+            case "Environments": MobileEnvironmentsScreen(store: store)
+            case "Fondation Account": MobileAccountScreen(store: store) // [account] MobileAccountScreens.swift
+            default: MobileSettingsDetail(store: store, title: title)
+            }
+        }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
+    }
+
+    private var form: some View {
+        Form {
+            switch title {
+            case "General":
+                Toggle("Haptics", isOn: $haptics)
+                Toggle("Confirm before settling", isOn: $confirmSettle)
+            case "Thread rows":
+                Toggle("Branch", isOn: $showBranch)
+                Toggle("Machine", isOn: $showMachine)
+            case "Keyboard":
+                Toggle("Return sends", isOn: $enterSends)
+            case "Voice":
+                LabeledContent("Dictation", value: "On-device speech recognition")
+            case "Projects":
+                ForEach(store.shell?.projects ?? []) { p in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(p.name)
+                        Text(p.rootPath).font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(1).truncationMode(.middle)
+                    }
+                }
+            case "Archive":
+                if store.settledThreads.isEmpty { Text("No settled threads").foregroundStyle(T3M.muted) }
+                ForEach(store.settledThreads) { t in
+                    HStack {
+                        Text(t.title).lineLimit(1)
+                        Spacer()
+                        Button("Un-settle") { Task { await store.settleThread(t.id, settled: false) } }
+                            .buttonStyle(.borderless)
+                    }
+                }
+            case "About":
+                LabeledContent("App", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")
+                if let env = store.shell?.environment {
+                    LabeledContent("Server", value: env.daemonVersion)
+                    LabeledContent("Host", value: env.hostname)
+                }
+            default:
+                Text("Nothing to configure here yet.").foregroundStyle(T3M.muted)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(T3M.screen.ignoresSafeArea())
+        .task { if title == "Archive" { await store.refreshSettledThreads() } }
+    }
+}
+
+extension View {
+    /// Pastille Liquid Glass (iOS 26) ou matériau épais avant.
+    @ViewBuilder
+    func mobileGlassCapsule() -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular, in: Capsule())
+        } else {
+            self.background(.thickMaterial, in: Capsule())
+        }
+    }
+}

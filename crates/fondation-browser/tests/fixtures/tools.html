@@ -1,0 +1,12 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Fondation test tools</title></head>
+<body>
+<button id="confirm" onclick="document.getElementById('out').textContent = confirm('Proceed?') ? 'yes' : 'no'">Confirm</button>
+<button id="prompt" onclick="document.getElementById('out').textContent = prompt('Name?', 'x') || ''">Prompt</button>
+<select id="color"><option value="r">Red</option><option value="g">Green</option><option value="b">Blue</option></select>
+<input id="file" type="file" onchange="document.getElementById('out').textContent = this.files.length + ':' + (this.files[0]||{}).name">
+<a id="dl" href="data:text/plain;base64,aGVsbG8=" download="hello.txt">Download</a>
+<input id="code" name="otp" autocomplete="one-time-code" placeholder="6-digit code">
+<div id="out"></div>
+<div style="height:3000px"></div><p id="bottom">bottom</p>
+</body></html>

@@ -1,0 +1,495 @@
+import SwiftUI
+import FondationKit
+import AVKit
+
+// [ios-pr] Briques communes des écrans PR de T3 iOS (pullRequestStatus.ts, PullRequestPresentation.tsx,
+// PullRequestControls.tsx PullRequestCardRow / CardGroup).
+
+enum MobilePR {
+    static let violet = T3.hex(0xA684FF)      // adaptive-violet-600-400 (sombre)
+    static let emerald = T3.hex(0x00D492)     // adaptive-emerald-600-400 (sombre)
+    static let subtle = T3.hex(0xFFFFFF, 0.06)
+    static let subtleStrong = T3.hex(0xFFFFFF, 0.1)
+    static let selected = T3.hex(0x346BF1, 0.18)
+
+    struct Status { let label: String; let icon: String; let tint: Color; let custom: Bool }
+
+    /// `pullRequestStatus` : Open / Merged / Closed / Draft.
+    static func status(state: String, isDraft: Bool) -> Status {
+        if isDraft && state == "open" { return Status(label: "Draft", icon: "draft", tint: T3M.muted, custom: true) }
+        switch state {
+        case "merged": return Status(label: "Merged", icon: "arrow.triangle.merge", tint: violet, custom: false)
+        case "closed": return Status(label: "Closed", icon: "closed", tint: T3M.danger, custom: true)
+        default: return Status(label: "Open", icon: "arrow.triangle.pull", tint: emerald, custom: false)
+        }
+    }
+
+    /// `pullRequestChecksStatus` (icône de ligne de liste).
+    static func checks(_ state: String?) -> (icon: String, tint: Color, label: String, spoken: String)? {
+        switch state {
+        case "passing": ("checkmark.circle", emerald, "Checks passing", "checks passing")
+        case "failing": ("exclamationmark.circle", T3M.danger, "Checks failing", "checks failing")
+        case "pending": ("clock", T3M.warning, "Checks pending", "checks pending")
+        default: nil
+        }
+    }
+
+    /// `pullRequestListReviewStatus`.
+    static func review(decision: String?, requested: Bool) -> (icon: String, tint: Color, label: String)? {
+        if requested { return ("eye", T3M.warning, "Review requested") }
+        switch decision {
+        case "approved": return ("checkmark", emerald, "Approved")
+        case "changes-requested": return ("plusminus", T3M.danger, "Changes requested")
+        case "review-required": return ("bubble.left", T3M.muted, "Review required")
+        default: return nil
+        }
+    }
+
+    /// `checkStatus` d'un check du détail.
+    static func check(_ status: String) -> (label: String, icon: String, tint: Color) {
+        switch status {
+        case "success": ("Passed", "checkmark.circle", emerald)
+        case "failure": ("Failed", "exclamationmark.circle", T3M.danger)
+        case "action-required": ("Action required", "exclamationmark.circle", T3M.warning)
+        case "pending": ("Pending", "clock", T3M.warning)
+        case "cancelled": ("Cancelled", "minus", T3M.muted)
+        case "skipped": ("Skipped", "slash.circle", T3M.muted)
+        default: ("Neutral", "minus", T3M.muted)
+        }
+    }
+
+    static let checkPriority = ["failure": 0, "action-required": 1, "pending": 2, "cancelled": 3, "neutral": 4, "skipped": 5, "success": 6]
+
+    /// `pullRequestChecksSummary`.
+    static func checksSummary(_ checks: [MobilePRCheck]) -> (label: String, title: String, count: String?, icon: String, tint: Color) {
+        let failed = checks.filter { $0.status == "failure" || $0.status == "cancelled" }.count
+        let required = checks.filter { $0.status == "action-required" }.count
+        let pending = checks.filter { $0.status == "pending" }.count
+        let passed = checks.filter { $0.status == "success" }.count
+        let total = checks.count
+        let count = total > 0 ? "\(passed) of \(total)" : nil
+        if failed > 0 {
+            let l = failed == 1 ? "1 check failing" : "\(failed) checks failing"
+            return (l, l, count, "exclamationmark.circle", T3M.danger)
+        }
+        if required > 0 {
+            return (required == 1 ? "1 needs attention" : "\(required) need attention", "Checks need attention", "\(required) awaiting action", "exclamationmark.circle", T3M.warning)
+        }
+        if pending > 0 { return ("\(pending) pending", "Checks running", "\(pending) pending", "clock", T3M.warning) }
+        if passed > 0 { return ("\(passed) of \(total) passed", passed == total ? "All checks passed" : "Checks completed", count, "checkmark.circle", emerald) }
+        return (total > 0 ? "\(total) completed" : "No checks reported", total > 0 ? "Checks completed" : "No checks reported", count, "minus", T3M.muted)
+    }
+
+    static func labelColor(_ hex: String?) -> Color? {
+        guard let hex, hex.count == 6, let v = UInt32(hex, radix: 16) else { return nil }
+        return T3.hex(v)
+    }
+
+    nonisolated(unsafe) private static let iso: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime]; return f }()
+    nonisolated(unsafe) private static let isoFrac: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f }()
+
+    static func date(_ s: String) -> Date? { iso.date(from: s) ?? isoFrac.date(from: s) }
+
+    /// `relativeTime` compact de T3 : <1m, 5m, 3h, 2d.
+    static func relative(_ s: String, now: Date = Date()) -> String {
+        guard let d = date(s) else { return "" }
+        let m = Int(now.timeIntervalSince(d) / 60)
+        if m < 1 { return "<1m" }
+        if m < 60 { return "\(m)m" }
+        let h = m / 60
+        if h < 24 { return "\(h)h" }
+        let days = h / 24
+        if days < 30 { return "\(days)d" }
+        if days < 365 { return "\(days / 30)mo" }
+        return "\(days / 365)y"
+    }
+}
+
+/// Glyphe de statut : SF Symbol, ou le dessin T3 pour Draft / Closed.
+struct MobilePRGlyph: View {
+    let status: MobilePR.Status
+    var size: CGFloat = 20
+    var body: some View {
+        if status.custom {
+            ZStack {
+                T3Icon(name: .gitPullRequest, size: size, color: status.tint, strokeScale: 0.9)
+                if status.icon == "closed" {
+                    Image(systemName: "xmark").font(.system(size: size * 0.32, weight: .bold)).foregroundStyle(status.tint)
+                        .offset(x: size * 0.3, y: -size * 0.28)
+                }
+            }
+            .frame(width: size, height: size)
+        } else {
+            Image(systemName: status.icon).font(.system(size: size * 0.8)).foregroundStyle(status.tint).frame(width: size, height: size)
+        }
+    }
+}
+
+/// `PullRequestAvatar` : initiale sur pastille (pas d'image réseau sur la forge locale).
+struct MobilePRAvatar: View {
+    let login: String?
+    var size: CGFloat = 16
+    var body: some View {
+        Circle().fill(MobilePR.subtleStrong)
+            .overlay(Text(String((login ?? "?").prefix(1)).uppercased()).font(.system(size: size * 0.55, weight: .semibold)).foregroundStyle(T3M.muted))
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
+/// `PullRequestDiffStats compact`.
+struct MobilePRDiffStats: View {
+    let additions: UInt32
+    let deletions: UInt32
+    var body: some View {
+        HStack(spacing: 4) {
+            Text("+\(additions)").foregroundStyle(MobilePR.emerald)
+            Text("-\(deletions)").foregroundStyle(T3M.danger)
+        }
+        .font(.system(size: 11, weight: .medium).monospacedDigit())
+        .accessibilityLabel("\(additions) additions, \(deletions) deletions")
+    }
+}
+
+/// Pastille de libellé teintée (`ListRowLabel`).
+struct MobilePRLabelPill: View {
+    let label: MobilePRLabel
+    var large = false
+    var body: some View {
+        let color = MobilePR.labelColor(label.color)
+        HStack(spacing: large ? 6 : 4) {
+            if let color { Circle().fill(color).frame(width: large ? 6 : 5, height: large ? 6 : 5) }
+            Text(label.name).font(.system(size: large ? 13 : 11, weight: large ? .regular : .medium)).foregroundStyle(T3M.muted).lineLimit(1)
+        }
+        .padding(.horizontal, large ? 12 : 6).padding(.vertical, large ? 4 : 2)
+        .background((color?.opacity(0.125) ?? (large ? T3M.groupedCard : MobilePR.subtle)), in: RoundedRectangle(cornerRadius: large ? 16 : 6))
+        .frame(maxWidth: large ? .infinity : 160, alignment: .leading)
+        .fixedSize(horizontal: !large, vertical: false)
+    }
+}
+
+/// `PullRequestCardGroup` : carte arrondie groupant des `PullRequestCardRow`.
+struct MobilePRCardGroup<Content: View>: View {
+    @ViewBuilder let content: Content
+    var body: some View {
+        VStack(spacing: 0) { content }
+            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 16))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+/// `PullRequestCardRow`.
+struct MobilePRCardRow<Trailing: View>: View {
+    let title: String
+    let icon: String
+    var tint: Color = T3M.muted
+    var value: String? = nil
+    var detail: String? = nil
+    var compact = false
+    var expanded: Bool? = nil
+    var menu = false
+    var destructive = false
+    var accessibility: String? = nil
+    var onPress: (() -> Void)? = nil
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        let row = HStack(spacing: 12) {
+            Image(systemName: icon).font(.system(size: 16)).foregroundStyle(destructive ? T3M.danger : tint).frame(width: 20)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(destructive ? T3M.danger : T3M.fg).lineLimit(2)
+                if let detail { Text(detail).font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(2) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            trailing
+            if let value { Text(value).font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(1) }
+            if let expanded {
+                Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(T3M.muted)
+            } else if menu {
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(T3M.muted)
+            } else if onPress != nil {
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.chevron)
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, compact ? 10 : 12)
+        .frame(minHeight: compact ? 44 : 52)
+        .contentShape(Rectangle())
+        if let onPress {
+            Button(action: onPress) { row }.buttonStyle(MobileRowPressStyle())
+                .accessibilityLabel(accessibility ?? [title, value].compactMap { $0 }.joined(separator: ", "))
+        } else {
+            row.accessibilityElement(children: .combine).accessibilityLabel(accessibility ?? [title, value].compactMap { $0 }.joined(separator: ", "))
+        }
+    }
+}
+
+extension MobilePRCardRow where Trailing == EmptyView {
+    init(title: String, icon: String, tint: Color = T3M.muted, value: String? = nil, detail: String? = nil, compact: Bool = false,
+         expanded: Bool? = nil, menu: Bool = false, destructive: Bool = false, accessibility: String? = nil, onPress: (() -> Void)? = nil) {
+        self.init(title: title, icon: icon, tint: tint, value: value, detail: detail, compact: compact, expanded: expanded, menu: menu,
+                  destructive: destructive, accessibility: accessibility, onPress: onPress) { EmptyView() }
+    }
+}
+
+/// Barre grise de chargement (`bg-subtle-strong`).
+struct MobilePRSkeleton: View {
+    var width: CGFloat? = nil
+    var height: CGFloat = 12
+    var body: some View {
+        RoundedRectangle(cornerRadius: 4).fill(MobilePR.subtleStrong).frame(width: width, height: height)
+            .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
+    }
+}
+
+/// Erreur d'écriture renvoyée par le démon (fausse forge : « write refused »), au format des alertes T3.
+struct MobilePRAlert: Identifiable {
+    let id = UUID()
+    let title: String
+    let message: String
+}
+
+extension View {
+    func mobilePRAlert(_ alert: Binding<MobilePRAlert?>) -> some View {
+        self.alert(alert.wrappedValue?.title ?? "", isPresented: Binding(get: { alert.wrappedValue != nil }, set: { if !$0 { alert.wrappedValue = nil } })) {
+            Button("OK", role: .cancel) { alert.wrappedValue = nil }
+        } message: { Text(alert.wrappedValue?.message ?? "") }
+    }
+}
+
+/// Message d'une erreur `gh` lisible (« fake gh: write refused … » devient la phrase T3 si besoin).
+func mobilePRErrorText(_ error: Error, fallback: String = "Try again.") -> String {
+    let raw = (error as? ActivityAPIError)?.message ?? error.localizedDescription
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty ? fallback : trimmed
+}
+
+// MARK: - Pièces jointes de la description (PullRequestDescription « Attachments », PullRequestMedia)
+
+struct MobilePRAttachment: Identifiable, Equatable {
+    var id: String { url }
+    let url: String
+    let caption: String
+    /// image | video | unknown
+    let kind: String
+
+    private static func isWeb(_ u: String) -> Bool { u.hasPrefix("https://") || u.hasPrefix("http://") }
+    /// Badges de bots (shields.io, codecov…) : T3 les retire (isBotBadgeImage).
+    private static func isBadge(_ u: String) -> Bool { ["shields.io", "badge", "codecov.io"].contains { u.contains($0) } }
+    static func fileName(_ u: String) -> String {
+        let path = u.split(whereSeparator: { $0 == "?" || $0 == "#" }).first.map(String.init) ?? u
+        guard let last = path.split(separator: "/").last.map(String.init), last.contains(".") else { return "" }
+        return last.removingPercentEncoding ?? last
+    }
+    private static func kindOf(_ u: String) -> String {
+        let n = fileName(u).lowercased()
+        if [".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic"].contains(where: n.hasSuffix) { return "image" }
+        if [".mp4", ".mov", ".webm", ".m4v"].contains(where: n.hasSuffix) { return "video" }
+        return "unknown"
+    }
+
+    /// `pullRequestDescriptionContent` : images Markdown et HTML, vidéos, liens de pièces jointes seuls sur leur ligne.
+    static func parse(_ markdown: String) -> [MobilePRAttachment] {
+        var out: [MobilePRAttachment] = []
+        func add(_ url: String, _ caption: String, _ kind: String) {
+            guard isWeb(url), !isBadge(url), !out.contains(where: { $0.url == url }) else { return }
+            out.append(MobilePRAttachment(url: url, caption: caption, kind: kind))
+        }
+        let ns = markdown as NSString
+        func matches(_ pattern: String) -> [[String]] {
+            guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return [] }
+            return re.matches(in: markdown, range: NSRange(location: 0, length: ns.length)).map { m in
+                (0..<m.numberOfRanges).map { m.range(at: $0).location == NSNotFound ? "" : ns.substring(with: m.range(at: $0)) }
+            }
+        }
+        for m in matches(#"!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"([^"]*)")?\s*\)"#) {
+            add(m[2], m[1].isEmpty ? (m[3].isEmpty ? "Image" : m[3]) : m[1], "image")
+        }
+        for m in matches(#"<img\b[^>]*?src\s*=\s*"([^"]+)"[^>]*>"#) {
+            let alt = matches(#"alt\s*=\s*"([^"]*)""#).first { m[0].contains($0[0]) }?[1] ?? ""
+            add(m[1], alt.isEmpty ? "Image" : alt, "image")
+        }
+        for m in matches(#"<video\b[^>]*?src\s*=\s*"([^"]+)"[^>]*>"#) {
+            let name = fileName(m[1]); add(m[1], name.isEmpty ? "Video" : name, "video")
+        }
+        for line in markdown.split(separator: "\n") {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            guard isWeb(t), !t.contains(" "), t.contains("/user-attachments/") || t.contains("/assets/") else { continue }
+            let kind = kindOf(t), name = fileName(t)
+            add(t, name.isEmpty ? (kind == "video" ? "Video" : kind == "image" ? "Image" : "Attachment") : name, kind)
+        }
+        return out
+    }
+}
+
+/// Tuile 176 pt de la rangée « Attachments » (PullRequestImageAttachment / VideoAttachmentTile / lien).
+struct MobilePRAttachmentTile: View {
+    let attachment: MobilePRAttachment
+    let gallery: [MobilePRAttachment]
+    @State private var preview: MobilePRAttachment?
+
+    var body: some View {
+        switch attachment.kind {
+        case "unknown":
+            Button { if let u = URL(string: attachment.url) { UIApplication.shared.open(u) } } label: {
+                Text(attachment.caption).font(.system(size: 15)).foregroundStyle(T3M.primary).lineLimit(1)
+            }
+            .accessibilityAddTraits(.isLink)
+        default:
+            Button { preview = attachment } label: {
+                VStack(alignment: .leading, spacing: 8) {
+                    ZStack {
+                        AsyncImage(url: attachment.kind == "image" ? URL(string: attachment.url) : nil) { phase in
+                            if let img = phase.image { img.resizable().scaledToFit() }
+                            else if attachment.kind == "video" { Image(systemName: "play.circle.fill").font(.system(size: 34)).foregroundStyle(T3M.fg) }
+                            else { Color.clear }
+                        }
+                    }
+                    .frame(width: 174, height: 112)
+                    .background(T3M.groupedCard)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(T3M.borderSubtle, lineWidth: 1))
+                    Text(attachment.caption).font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
+                }
+                .frame(width: 176, alignment: .leading)
+            }
+            .buttonStyle(MobileRowPressStyle())
+            .accessibilityLabel("View attachment: \(attachment.caption)")
+            .accessibilityAddTraits(.isImage)
+            .fullScreenCover(item: $preview) { item in MobilePRMediaPreview(start: item, gallery: attachment.kind == "image" ? gallery : [attachment]) }
+        }
+    }
+}
+
+/// Aperçu plein écran (FilePreviewModal / VideoPreviewModal), galerie des images de la description.
+struct MobilePRMediaPreview: View {
+    let start: MobilePRAttachment
+    let gallery: [MobilePRAttachment]
+    @Environment(\.dismiss) private var dismiss
+    @State private var current: String = ""
+
+    var body: some View {
+        NavigationStack {
+            TabView(selection: $current) {
+                ForEach(gallery) { item in
+                    Group {
+                        if item.kind == "video", let u = URL(string: item.url) {
+                            MobilePRVideo(url: u)
+                        } else {
+                            AsyncImage(url: URL(string: item.url)) { phase in
+                                if let img = phase.image { img.resizable().scaledToFit() }
+                                else if phase.error != nil { Text("Image unavailable").foregroundStyle(T3M.muted) }
+                                else { ProgressView() }
+                            }
+                        }
+                    }
+                    .tag(item.url)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: gallery.count > 1 ? .automatic : .never))
+            .background(Color.black.ignoresSafeArea())
+            .navigationTitle(gallery.first { $0.url == current }?.caption ?? start.caption)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close preview") }
+                if let u = URL(string: current.isEmpty ? start.url : current) {
+                    ToolbarItem(placement: .topBarTrailing) { ShareLink(item: u) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Save or share") }
+                }
+            }
+            .onAppear { current = start.url }
+        }
+    }
+}
+
+struct MobilePRVideo: View {
+    let url: URL
+    @State private var player: AVPlayer?
+    var body: some View {
+        VideoPlayer(player: player).onAppear { player = AVPlayer(url: url) }.onDisappear { player?.pause() }
+    }
+}
+
+// MARK: - Routage des PR (connection/PullRequestRoutingSettings.tsx), réglage de cet appareil
+
+enum MobilePRRouting {
+    static let options: [(value: String, label: String, description: String)] = [
+        ("off", "Off", "Keep source control requests on this environment."),
+        ("read", "Read PRs", "Share PR data with other enabled environments."),
+        ("read-write", "Read and act", "Actions may use broader source control permissions than the original environment."),
+    ]
+    private static let key = "fondation.mobile.prRouting"
+    static func load() -> [String: String] { (UserDefaults.standard.dictionary(forKey: key) as? [String: String]) ?? [:] }
+    /// Faux si l'appareil n'a pas gardé le choix (relu après écriture).
+    static func save(_ map: [String: String]) -> Bool {
+        UserDefaults.standard.set(map, forKey: key)
+        return (UserDefaults.standard.dictionary(forKey: key) as? [String: String]) == map
+    }
+}
+
+struct MobilePRRoutingSettings: View {
+    let environments: [MobileSavedEnvironment]
+    @State private var permissions = MobilePRRouting.load()
+    @State private var expanded: String?
+    @State private var saving = false
+    @State private var alert: MobilePRAlert?
+
+    var body: some View {
+        if !environments.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("PULL REQUEST ROUTING").font(.system(size: 14, weight: .bold)).foregroundStyle(T3M.muted).padding(.horizontal, 4)
+                VStack(spacing: 0) {
+                    ForEach(environments) { env in
+                        let selected = permissions[env.id] ?? "off"
+                        Button { withAnimation(.snappy) { expanded = expanded == env.id ? nil : env.id } } label: {
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(env.label).font(.system(size: 17, weight: .bold)).foregroundStyle(T3M.fg)
+                                    Text(env.url.replacingOccurrences(of: "http://", with: "").replacingOccurrences(of: "https://", with: ""))
+                                        .font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                Text(MobilePRRouting.options.first { $0.value == selected }?.label ?? "").font(.system(size: 15)).foregroundStyle(T3M.muted)
+                                Image(systemName: expanded == env.id ? "chevron.up" : "chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.muted)
+                            }
+                            .padding(16).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(env.label) pull request routing")
+                        .accessibilityValue(expanded == env.id ? "Expanded" : "Collapsed")
+                        if expanded == env.id {
+                            ForEach(MobilePRRouting.options, id: \.value) { o in
+                                Button { choose(env.id, o.value) } label: {
+                                    HStack(alignment: .top, spacing: 12) {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(o.label).font(.system(size: 16)).foregroundStyle(T3M.fg)
+                                            Text(o.description).font(.system(size: 13)).foregroundStyle(T3M.muted).fixedSize(horizontal: false, vertical: true)
+                                        }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        if selected == o.value { Image(systemName: "checkmark").foregroundStyle(T3M.primary) }
+                                    }
+                                    .padding(.horizontal, 16).padding(.vertical, 12).contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(saving)
+                                .accessibilityAddTraits(selected == o.value ? .isSelected : [])
+                            }
+                        }
+                    }
+                }
+                .background(T3M.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                Text("Choose environments you trust to share PR data and use each other's source control access. Enable both environments. This applies only to this client.")
+                    .font(.system(size: 14)).foregroundStyle(T3M.muted).padding(.horizontal, 8)
+            }
+            .mobilePRAlert($alert)
+        }
+    }
+
+    private func choose(_ id: String, _ value: String) {
+        saving = true
+        var next = permissions
+        next[id] = value
+        if MobilePRRouting.save(next) { permissions = next }
+        else { alert = MobilePRAlert(title: "Could not save pull request routing permission", message: "Try again before leaving this screen.") }
+        saving = false
+    }
+}

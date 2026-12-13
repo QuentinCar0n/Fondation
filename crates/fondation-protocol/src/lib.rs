@@ -152,6 +152,14 @@ pub struct ModelDescriptor {
     pub label: String,
     pub context_window: u32,
     pub supports_reasoning: bool,
+    /// T3 `fastMode` boolean descriptor (Claude) or `serviceTier` select with a "Fast" choice
+    /// (Codex): the model picker shows the Standard / Fast switch only when this is true.
+    #[serde(default)]
+    pub supports_fast_mode: bool,
+    /// T3 `agent` select descriptor (OpenCode primary agents, e.g. `build`, `plan`): the model
+    /// picker shows the "Agent" row only when the list is not empty. The first entry is the default.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agents: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -178,6 +186,11 @@ pub struct ProviderInstanceStatus {
     pub default_model: Option<String>,
     pub models: Vec<ModelDescriptor>,
     pub capabilities: ProviderCapabilities,
+    /// What the provider still needs before it can list models (T3 provider auth):
+    /// `credentials` = connect with a key ("Connect to load models"),
+    /// `external` = finish setup outside the app ("No in-app sign-in advertised").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_required: Option<String>,
 }
 
 // ── Settings & Policies ──
@@ -210,6 +223,10 @@ pub struct ServerSettings {
     pub enable_quic_transport: bool,
     #[serde(default = "default_quic_port")]
     pub quic_port: u16,
+    /// T3 `settings.enablePreviewTunnel`: clients may open this machine's localhost pages
+    /// (Local preview). Off: they only show "<env> doesn't share its localhost".
+    #[serde(default = "default_true")]
+    pub enable_preview_tunnel: bool,
 }
 
 fn default_true() -> bool {
@@ -247,6 +264,7 @@ impl Default for ServerSettings {
             default_runtime_mode: RuntimeMode::Auto,
             enable_quic_transport: true,
             quic_port: 7434,
+            enable_preview_tunnel: true,
         }
     }
 }
@@ -260,8 +278,80 @@ pub struct McpServerConfig {
     pub args: Vec<String>,
     #[serde(default)]
     pub env: std::collections::BTreeMap<String, String>,
+    /// HTTP headers sent to a URL server (T3 server dialog "Headers").
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub headers: std::collections::BTreeMap<String, String>,
+    /// Names of env vars or headers marked "Secret": their values never leave the daemon.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub secret_keys: Vec<String>,
     #[serde(default = "default_true")]
     pub enabled: bool,
+    /// T3 "Client registration: Manual": a client the user registered with the server's
+    /// OAuth provider. Absent means Automatic (dynamic client registration).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oauth: Option<McpServerOAuth>,
+}
+
+/// A manually registered OAuth client for a remote MCP server (T3 `McpServerOAuth`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct McpServerOAuth {
+    pub client_id: String,
+    /// Kept in the daemon: clients get it back empty, and sending it back empty keeps it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub client_secret: String,
+    /// The authorization server this client belongs to, when not the MCP server's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issuer: Option<String>,
+    /// The token endpoint, when it is not on the issuer's origin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_endpoint: Option<String>,
+    /// Set on redacted copies so a client can show "Saved. Type to replace it.".
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub client_secret_saved: bool,
+}
+
+impl McpServerConfig {
+    /// Copy for clients: secret values are blanked, like T3 "Saved. Type to replace it."
+    pub fn redacted(&self) -> Self {
+        let mut out = self.clone();
+        for k in &self.secret_keys {
+            if let Some(v) = out.env.get_mut(k) {
+                v.clear();
+            }
+            if let Some(v) = out.headers.get_mut(k) {
+                v.clear();
+            }
+        }
+        if let Some(o) = out.oauth.as_mut() {
+            o.client_secret_saved = !o.client_secret.is_empty();
+            o.client_secret.clear();
+        }
+        out
+    }
+
+    /// A secret sent back empty keeps the value already stored.
+    pub fn keep_secrets_from(&mut self, stored: &McpServerConfig) {
+        for k in self.secret_keys.clone() {
+            if self.env.get(&k).is_some_and(|v| v.is_empty()) {
+                if let Some(old) = stored.env.get(&k) {
+                    self.env.insert(k.clone(), old.clone());
+                }
+            }
+            if self.headers.get(&k).is_some_and(|v| v.is_empty()) {
+                if let Some(old) = stored.headers.get(&k) {
+                    self.headers.insert(k.clone(), old.clone());
+                }
+            }
+        }
+        if let (Some(o), Some(old)) = (self.oauth.as_mut(), stored.oauth.as_ref()) {
+            if o.client_secret.is_empty() && o.client_secret_saved && o.client_id == old.client_id {
+                o.client_secret = old.client_secret.clone();
+            }
+        }
+        if let Some(o) = self.oauth.as_mut() {
+            o.client_secret_saved = false;
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -308,6 +398,10 @@ pub struct PeerLink {
     pub host_pubkey_b64: String,
     pub status: String, // "connected" | "paired" | "offline"
     pub linked_at_ms: i64,
+    /// What agents of the linking environment may do on this one (T3 LINK_ACCESS_CHOICES):
+    /// "read-only" | "approval-required" | "auto-accept-edits" | "auto" | "full-access".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access: Option<String>,
 }
 
 // ── Domain Entities ──
@@ -328,6 +422,9 @@ pub struct EnvironmentDescriptor {
     pub tailscale_ip: Option<String>,
     #[serde(default)]
     pub quic_port: Option<u16>,
+    /// Fonctions optionnelles du démon (T3 `environment.capabilities`), ex. `triage`.
+    #[serde(default)]
+    pub capabilities: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -380,12 +477,49 @@ pub struct ThreadSummary {
     pub updated_at_ms: i64,
 }
 
+/// Per-turn model options (T3 `modelSelection.options`): the composer's Effort level and the
+/// Thinking switch. Providers that support them receive them; the others ignore them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnModelOptions {
+    /// "low" | "medium" | "high" | "xhigh" | "max".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking: Option<bool>,
+    /// T3 `fastMode` (Claude `settings.fastMode`, Codex `serviceTier: "fast"`). Only sent for a
+    /// model whose descriptor has `supports_fast_mode`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fast_mode: Option<bool>,
+    /// T3 `agent` option (OpenCode): the ACP session mode to run the turn in (`build`, `plan`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QueuedTurn {
     pub run_id: String,
     pub text: String,
     pub attachments: Vec<AssetRef>,
     pub queued_at_ms: i64,
+    /// Who queued it when not the user (T3 `QueuedRunSender`): the app itself, an agent or an automation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender: Option<QueuedSender>,
+}
+
+/// Sender of a queued message (T3 `resolveUserMessagePresentation` attribution).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueuedSender {
+    /// `app` ("Sent by Fondation"), `agent` (title of the sending thread) or `automation` (task title).
+    pub attribution: String,
+    /// Thread or task title shown next to the icon; empty falls back to "Agent" / "Automation".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// T3 `senderThreadId` / `linkedSender.threadId`: the thread that sent it ("Open thread").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<String>,
+    /// T3 `scheduledTaskId`: the automation that sent it ("Open automation").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<String>,
 }
 
 // ── Exhaustive RunState Machine ──
@@ -467,6 +601,72 @@ pub struct TurnItem {
     pub kind: TurnItemKind,
 }
 
+/// Report fields of a feedback request (T3 `AgentFeedbackPreview`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct FeedbackPreview {
+    /// bug | confusing | missing_capability | wrong_docs | other
+    pub kind: String,
+    #[serde(default)]
+    pub subject: String,
+    #[serde(default)]
+    pub expected: String,
+    #[serde(default)]
+    pub actual: String,
+    #[serde(default)]
+    pub workaround: String,
+}
+
+/// Outline of the conversation attached to a feedback report (T3 `conversationTrace`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct FeedbackTrace {
+    pub turns: u32,
+    /// Turns whose message text is included.
+    #[serde(default)]
+    pub text_turns: u32,
+    #[serde(default)]
+    pub truncated: bool,
+    #[serde(default)]
+    pub entries: Vec<FeedbackTraceEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct FeedbackTraceEntry {
+    /// user | agent | tool
+    #[serde(rename = "type")]
+    pub entry_type: String,
+    /// 1-based turn the entry belongs to ("Turn 2 · Agent · 42 characters").
+    #[serde(default)]
+    pub turn: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// Machine candidate d'une demande de handoff (T3 `HandoffRequestCard`) :
+/// - `linked == false` : "Link and move" (lien créé d'abord) ;
+/// - `can_clone == true` sans projet : "Add project and move" ;
+/// - `reason` non vide : option désactivée ("<label>: <reason>").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct HandoffCandidate {
+    pub environment_id: String,
+    pub label: String,
+    #[serde(default)]
+    pub linked: bool,
+    #[serde(default)]
+    pub has_project: bool,
+    #[serde(default)]
+    pub can_clone: bool,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TurnItemKind {
@@ -474,6 +674,10 @@ pub enum TurnItemKind {
         text: String,
         attachments: Vec<AssetRef>,
         is_steer: bool,
+        /// Who sent it when not the user (T3 `createdBy: agent` + `senderThreadId`, or
+        /// `scheduledTaskId`); None for a message typed by the user.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sender: Option<QueuedSender>,
     },
     AssistantMessage {
         text: String,
@@ -517,6 +721,12 @@ pub enum TurnItemKind {
         name: String,
         summary: String,
         status: String,
+        /// MCP server that owns the tool, when it is an MCP tool.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        server: Option<String>,
+        /// MCP app document (`ui://` resource) rendered in the timeline, when the tool has one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        app_html: Option<String>,
     },
     Subagent {
         subagent_id: String,
@@ -537,27 +747,70 @@ pub enum TurnItemKind {
         prompt: String,
         options: Vec<String>,
         answer: Option<String>,
+        /// T3 `question.multiSelect` ("Select all that apply"): several options can be chosen; the
+        /// answer then lists them joined by ", ".
+        #[serde(default)]
+        multi_select: bool,
     },
     SecretRequest {
         request_id: String,
         label: String,
         delivery: String,
         answered: bool,
+        /// T3 `secret_request.reason`: what it is for and where to get it.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        reason: String,
+        /// T3 `secret_request.url`: sign-in or setup page, shown as a button.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        url: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        placeholder: Option<String>,
+        /// T3 `secret_request.fields`: several values in one card (email + password).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        fields: Vec<SecretRequestField>,
+        /// T3 `secretStatus`: "pending" | "saved" | "declined" | "cancelled".
+        #[serde(default = "secret_status_pending")]
+        status: String,
+    },
+    /// EXTRA Fondation: the agent's browser tab needs a person (captcha, password, 2FA code,
+    /// dialog). "Take control" opens the stream viewer; "Release control" hands the tab back.
+    BrowserIntervention {
+        request_id: String,
+        tab_id: String,
+        url: String,
+        title: String,
+        /// "captcha" | "password" | "two_factor" | "dialog"
+        reasons: Vec<String>,
+        /// "pending" | "resolved"
+        status: String,
     },
     LinkRequest {
         request_id: String,
         hint: String,
         approved: Option<bool>,
+        /// Address the agent asked to link (T3 `LinkRequestItem.url`): "Link <host> to this environment".
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        url: Option<String>,
     },
     HandoffRequest {
         request_id: String,
         target_env_id: String,
         status: String,
+        /// Machines proposées par la carte T3 ("Machine to continue on").
+        #[serde(default)]
+        candidates: Vec<HandoffCandidate>,
     },
     FeedbackRequest {
         request_id: String,
         prompt: String,
         response: Option<String>,
+        /// Fields of the report the agent wrote (T3 `AgentFeedbackPreview`: Kind, About,
+        /// Expected, Happened, Did instead).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        preview: Option<FeedbackPreview>,
+        /// Outline of the recent turns sent with "Include the conversation" (T3 `conversationTrace`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trace: Option<FeedbackTrace>,
     },
     Checkpoint {
         checkpoint_id: String,
@@ -578,6 +831,9 @@ pub enum TurnItemKind {
     Fork {
         source_thread_id: String,
         source_ordinal: u64,
+        /// Ligne posée dans le thread source : le fork créé ("Conversation fork" / "Open fork").
+        #[serde(default)]
+        target_thread_id: Option<String>,
     },
     ThreadCreated {
         initial_branch: Option<String>,
@@ -599,12 +855,86 @@ pub enum TurnItemKind {
     Error {
         code: String,
         message: String,
+        /// `usage_limit`: when the provider limit resets (T3 "Usage limit reached. Retry after <time>.").
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reset_at_ms: Option<i64>,
+        /// Provider asks the user to verify their account (T3 "Verify Google account").
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        verification_url: Option<String>,
     },
     HtmlVisual {
         title: String,
         html: String,
         height_px: u32,
     },
+    /// T3 `thread_created`: a tool (`t3_thread_launch`, side chat) created another thread.
+    /// The row reads "Created thread · <title>" with an "Open chat" button.
+    CreatedThread {
+        target_thread_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        /// The created thread is a side chat of this one.
+        #[serde(default)]
+        side_chat: bool,
+        /// The thread lives on a linked environment (T3 `ScopedThreadRef.environmentId`): the app reads it
+        /// through this daemon's link ("Read-only", "On <env> via <this env>"); the daemon creates nothing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        environment_id: Option<String>,
+    },
+    /// T3 `workflowOpening`: block that opens a scripted workflow ("Workflow started", phases
+    /// with their members, the script behind "Show full script").
+    WorkflowOpening {
+        workflow: WorkflowOpening,
+    },
+}
+
+/// T3 `WorkflowOpening` (ReadOnlyThreadTimeline `z1`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkflowOpening {
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Right-aligned count, e.g. "3 agents".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agents: Option<String>,
+    #[serde(default)]
+    pub phases: Vec<WorkflowPhase>,
+    #[serde(default)]
+    pub unphased_members: Vec<WorkflowMember>,
+    #[serde(default)]
+    pub script: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkflowPhase {
+    pub title: String,
+    pub members: Vec<WorkflowMember>,
+}
+
+impl WorkflowPhase {
+    /// T3 `settledCount`: members that are no longer pending or running.
+    pub fn settled_count(&self) -> usize {
+        self.members.iter().filter(|m| m.is_settled()).count()
+    }
+}
+
+/// One agent of the workflow; a row that opens its thread ("Open <title>").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkflowMember {
+    pub id: String,
+    pub title: String,
+    /// `pending` | `running` | `waiting` | `completed` | `failed` | `stopped`.
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_thread_id: Option<String>,
+}
+
+impl WorkflowMember {
+    pub fn is_settled(&self) -> bool {
+        !matches!(self.status.as_str(), "pending" | "running" | "waiting")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -653,6 +983,9 @@ pub enum OrchestrationCommand {
         default_runtime_mode: Option<RuntimeMode>,
         setup_script: Option<String>,
         auto_pull: Option<bool>,
+        /// T3 moveThreadWorkspace "project-directory" ("Change project folder") : nouveau dossier.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        root_path: Option<String>,
     },
     DeleteProject {
         project_id: String,
@@ -683,6 +1016,9 @@ pub enum OrchestrationCommand {
         interaction_mode: Option<InteractionMode>,
         pinned: Option<bool>,
         group_name: Option<String>,
+        /// "Move to project…" (T3) : rattache le thread à un autre projet.
+        #[serde(default)]
+        project_id: Option<String>,
     },
     DeleteThread {
         thread_id: String,
@@ -692,6 +1028,12 @@ pub enum OrchestrationCommand {
         source_thread_id: String,
         up_to_ordinal: Option<u64>,
         title: Option<String>,
+    },
+    /// "Edit from here" (T3) : supprime de la timeline tous les éléments dont l'ordinal est
+    /// `>= from_ordinal` et oublie la session provider (le tour suivant repart du contexte tronqué).
+    TruncateThread {
+        thread_id: String,
+        from_ordinal: u64,
     },
     SnoozeThread {
         thread_id: String,
@@ -706,12 +1048,20 @@ pub enum OrchestrationCommand {
         provider_instance_id: Option<String>,
         runtime_mode: Option<RuntimeMode>,
         interaction_mode: Option<InteractionMode>,
+        /// T3 model selection options sent with the turn (Effort, Thinking).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model_options: Option<TurnModelOptions>,
+        /// Who sends it when not the user (agent thread, automation, the app).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sender: Option<QueuedSender>,
     },
     QueueTurn {
         thread_id: String,
         run_id: String,
         text: String,
         attachments: Vec<AssetRef>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sender: Option<QueuedSender>,
     },
     SteerRun {
         thread_id: String,
@@ -852,6 +1202,11 @@ pub enum DomainEvent {
         thread_id: String,
         checkpoint_id: String,
     },
+    /// Les éléments d'ordinal `>= from_ordinal` ont été retirés de la timeline.
+    ThreadTruncated {
+        thread_id: String,
+        from_ordinal: u64,
+    },
     TurnQueued {
         thread_id: String,
         queued: QueuedTurn,
@@ -882,6 +1237,8 @@ pub enum OutboxEffect {
         text: String,
         attachments: Vec<AssetRef>,
         handoff_context: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model_options: Option<TurnModelOptions>,
     },
     DeliverSteer {
         thread_id: String,
@@ -976,6 +1333,12 @@ pub struct GitStatusInfo {
     pub ahead: u32,
     pub behind: u32,
     pub push_hooks: Option<PushHookInfo>,
+    /// The current branch tracks an upstream (T3 `hasUpstream`).
+    #[serde(default)]
+    pub has_upstream: bool,
+    /// The repository has at least one remote (T3 `hasPrimaryRemote`).
+    #[serde(default)]
+    pub has_remote: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1046,6 +1409,9 @@ pub struct PullRequestDetail {
     pub body: String,
     pub checks: Vec<PrCheckRun>,
     pub comments: Vec<PrComment>,
+    /// Tête de la PR (`headRefOid`) : le client la renvoie pour une fusion gardée.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head_sha: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1077,6 +1443,28 @@ pub struct PreviewTabInfo {
     pub width: u32,
     pub height: u32,
     pub appearance: String,
+    /// T3 `PreviewSessionSnapshot.headless`: the daemon runs this tab in headless Chromium and
+    /// clients watch it through `/api/preview-stream`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub headless: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<String>,
+}
+
+/// One input of a multi-value secret card (T3 `OrchestrationV2SecretRequestField`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecretRequestField {
+    pub name: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placeholder: Option<String>,
+    /// `false` shows what the user types, such as an email.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret: Option<bool>,
+}
+
+fn secret_status_pending() -> String {
+    "pending".into()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1303,6 +1691,53 @@ impl WireFrame {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mcp_oauth_client_secret_is_redacted_and_kept_on_save() {
+        let stored: McpServerConfig = serde_json::from_value(serde_json::json!({
+            "name": "docs", "transport": "http", "command_or_url": "https://x/mcp",
+            "oauth": {"client_id": "abc", "client_secret": "shh", "issuer": "https://auth.x"}
+        }))
+        .unwrap();
+        let shown = stored.redacted();
+        let o = shown.oauth.clone().unwrap();
+        assert_eq!(o.client_secret, "");
+        assert!(o.client_secret_saved);
+        assert!(!serde_json::to_string(&shown).unwrap().contains("shh"));
+        let mut incoming = shown.clone();
+        incoming.keep_secrets_from(&stored);
+        assert_eq!(incoming.oauth.as_ref().unwrap().client_secret, "shh");
+        assert!(!incoming.oauth.as_ref().unwrap().client_secret_saved);
+        // A new client ID drops the old secret.
+        let mut other = shown;
+        other.oauth.as_mut().unwrap().client_id = "new".into();
+        other.keep_secrets_from(&stored);
+        assert_eq!(other.oauth.unwrap().client_secret, "");
+    }
+
+    #[test]
+    fn mcp_secret_values_are_redacted_and_kept_on_save() {
+        let stored: McpServerConfig = serde_json::from_value(serde_json::json!({
+            "name": "docs", "transport": "http", "command_or_url": "https://x",
+            "headers": {"Authorization": "Bearer s3", "X-Team": "a"},
+            "secret_keys": ["Authorization"]
+        }))
+        .unwrap();
+        let shown = stored.redacted();
+        assert_eq!(shown.headers["Authorization"], "");
+        assert_eq!(shown.headers["X-Team"], "a");
+        let mut incoming = shown.clone();
+        incoming.headers.insert("X-Team".into(), "b".into());
+        incoming.keep_secrets_from(&stored);
+        assert_eq!(incoming.headers["Authorization"], "Bearer s3");
+        assert_eq!(incoming.headers["X-Team"], "b");
+        // Old rows without the new fields still decode.
+        let old: McpServerConfig = serde_json::from_str(
+            r#"{"name":"a","transport":"stdio","command_or_url":"npx","args":[],"enabled":true}"#,
+        )
+        .unwrap();
+        assert!(old.headers.is_empty() && old.secret_keys.is_empty());
+    }
 
     #[test]
     fn wire_frame_roundtrip_and_compression() {

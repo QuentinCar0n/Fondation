@@ -14,6 +14,11 @@ let package = Package(
         .target(
             name: "FondationKit",
             path: "Sources/FondationKit"
+        ),
+        .testTarget(
+            name: "FondationKitTests",
+            dependencies: ["FondationKit"],
+            path: "Tests/FondationKitTests"
         )
     ]
 )

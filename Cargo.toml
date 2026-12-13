@@ -9,15 +9,18 @@ members = [
     "crates/fondation-pty",
     "crates/fondation-providers",
     "crates/fondation-mcp",
+    "crates/fondation-browser",
     "crates/fondation-remote",
     "crates/fondation-client-core",
+    "crates/fondation-update",
     "crates/fondationd",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-license = "MIT"
+license = "FSL-1.1-MIT"
+repository = "https://github.com/QuentinCar0n/fondation"
 authors = ["Quentin Caron"]
 
 [workspace.dependencies]
@@ -54,9 +57,13 @@ uniffi = { version = "0.28", features = ["tokio"] }
 tempfile = "3"
 parking_lot = "0.12"
 dirs = "6"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+sha2 = "0.10"
 
 [profile.release]
-lto = "thin"
+# Fat LTO: -26 % binary size vs thin (19.3 -> 14.3 MB). `panic` stays `unwind`: tokio turns
+# a panicking task into a JoinError the handlers recover from; `abort` would kill the daemon.
+lto = "fat"
 codegen-units = 1
 strip = true
 opt-level = "s"

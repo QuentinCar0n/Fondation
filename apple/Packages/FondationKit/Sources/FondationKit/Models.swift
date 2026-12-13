@@ -13,8 +13,11 @@ public struct EnvironmentDescriptor: Codable, Sendable, Equatable {
     public let routes: [String]
     public let tailscaleIp: String?
     public let quicPort: UInt16?
+    /// Fonctions optionnelles annoncées par le démon (T3 `environment.capabilities`), ex. "triage".
+    public var capabilities: [String]? = nil
 
     enum CodingKeys: String, CodingKey {
+        case capabilities
         case environmentId = "environment_id"
         case name, hostname, os, arch
         case alwaysOn = "always_on"
@@ -63,13 +66,21 @@ public struct RunStateDTO: Codable, Sendable, Equatable, Hashable {
     public let message: String?
     public let durationMs: UInt64?
     public let resetAtMs: Int64?
+    /// paused_usage_limit : reprise automatique à la réinitialisation (T3 "Resume at reset").
+    public let autoResume: Bool?
+    /// Start of the current run (running / awaiting_input), for T3's "Working 3m" row timer.
+    public let startedAtMs: Int64?
+    /// failed : provider error code ([threads-B] T3 ChatGPT usage limit codes, UsageLimitRecoveryCard).
+    public var code: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case kind
+        case kind, code
         case runId = "run_id"
+        case startedAtMs = "started_at_ms"
         case message
         case durationMs = "duration_ms"
         case resetAtMs = "reset_at_ms"
+        case autoResume = "auto_resume"
     }
 
     public var isWorking: Bool {
@@ -204,6 +215,8 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
     public let prompt: String?
     public let options: [String]?
     public let answer: String?
+    /// `user_input_request` : question à choix multiples (T3 `multiSelect`, "Select all that apply").
+    public let multiSelect: Bool?
     public let label: String?
     public let delivery: String?
     public let answered: Bool?
@@ -222,12 +235,57 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
     public let reason: String?
     public let html: String?
     public let heightPx: UInt32?
+    /// `handoff_request` : machine cible ; `link_request` : indice ; `compaction` : fork en arrière-plan.
+    public let targetEnvId: String?
+    public let hint: String?
+    /// `link_request` : adresse que l'agent demande de lier (T3 `item.url`).
+    public let url: String?
+    /// `created_thread` : fil sur un environnement lié (lu en lecture seule via le lien).
+    public let environmentId: String?
+    /// `error` : limite d'usage (`usage_limit`) et vérification de compte du fournisseur.
+    public let resetAtMs: Int64?
+    public let verificationUrl: String?
+    public let backgroundFork: Bool?
+    /// `handoff_request` : machines proposées ("Machine to continue on").
+    public let candidates: [HandoffCandidate]?
+    /// `fork` posé dans le thread source : id du fork créé.
+    public let targetThreadId: String?
+    /// `dynamic_tool` : serveur MCP et document d'app MCP (cadre "Show app").
+    public let server: String?
+    public let appHtml: String?
+    /// `approval_request` : décision rendue (absente tant que la demande est ouverte).
+    public let decision: ApprovalDecisionValue?
+    /// `user_message` : expéditeur quand ce n'est pas l'utilisateur (T3 `senderThreadId`,
+    /// `scheduledTaskId`) : "Open thread" / "Open automation".
+    public let sender: QueuedSenderDTO?
+    /// `created_thread` : le fil créé est un side chat.
+    public let sideChat: Bool?
+    /// `workflow_opening` : bloc d'ouverture du workflow (T3 `workflowOpening`).
+    public let workflow: WorkflowOpeningDTO?
+    /// `feedback_request` : champs du rapport (T3 `AgentFeedbackPreview`) et plan de la conversation.
+    public let preview: FeedbackPreviewDTO?
+    public let trace: FeedbackTraceDTO?
+    /// `secret_request` : plusieurs valeurs dans une carte (T3 `fields`) et texte d'exemple.
+    public let fields: [SecretRequestFieldDTO]?
+    public let placeholder: String?
+    /// `browser_intervention` (EXTRA Fondation) : onglet du navigateur et ce que la page demande.
+    public let tabId: String?
+    public let reasons: [String]?
 
     enum CodingKeys: String, CodingKey {
+        case sender, workflow, preview, trace
+        case fields, placeholder, reasons
+        case tabId = "tab_id"
+        case sideChat = "side_chat"
+        case server, decision
+        case appHtml = "app_html"
+        case candidates
+        case targetThreadId = "target_thread_id"
         case type, text, streaming, attachments, command, cwd, path, status, query, matches, results
         case name, summary, title, markdown, approved, items, message, code, level, body
         case prompt, options, answer, label, delivery, answered, response, added, removed, reason, html
         case isSteer = "is_steer"
+        case multiSelect = "multi_select"
         case commandId = "command_id"
         case exitCode = "exit_code"
         case durationMs = "duration_ms"
@@ -247,6 +305,47 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
         case sourceOrdinal = "source_ordinal"
         case initialBranch = "initial_branch"
         case heightPx = "height_px"
+        case targetEnvId = "target_env_id"
+        case hint, url
+        case environmentId = "environment_id"
+        case resetAtMs = "reset_at_ms"
+        case verificationUrl = "verification_url"
+        case backgroundFork = "background_fork"
+    }
+}
+
+/// Champs d'un rapport de feedback (T3 `AgentFeedbackPreview` : Kind, About, Expected, Happened, Did instead).
+public struct FeedbackPreviewDTO: Codable, Sendable, Equatable, Hashable {
+    public let kind: String
+    public let subject: String?
+    public let expected: String?
+    public let actual: String?
+    public let workaround: String?
+}
+
+/// Plan des derniers tours joint par "Include the conversation" (T3 `conversationTrace`).
+public struct FeedbackTraceDTO: Codable, Sendable, Equatable, Hashable {
+    public let turns: UInt32
+    public let textTurns: UInt32?
+    public let truncated: Bool?
+    public let entries: [FeedbackTraceEntryDTO]?
+    enum CodingKeys: String, CodingKey {
+        case turns, truncated, entries
+        case textTurns = "text_turns"
+    }
+}
+
+public struct FeedbackTraceEntryDTO: Codable, Sendable, Equatable, Hashable {
+    public let type: String
+    public let turn: UInt32?
+    public let tool: String?
+    public let outcome: String?
+    public let durationMs: UInt64?
+    public let length: UInt32?
+    public let text: String?
+    enum CodingKeys: String, CodingKey {
+        case type, turn, tool, outcome, length, text
+        case durationMs = "duration_ms"
     }
 }
 
@@ -367,6 +466,9 @@ public struct GitStatusInfo: Codable, Sendable, Equatable {
     public let ahead: UInt32
     public let behind: UInt32
     public let pushHooks: PushHookInfo?
+    /// T3 `hasUpstream` / `hasPrimaryRemote` (absents d'un démon plus ancien).
+    public var hasUpstream: Bool? = nil
+    public var hasRemote: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
         case isRepo = "is_repo"
@@ -374,6 +476,8 @@ public struct GitStatusInfo: Codable, Sendable, Equatable {
         case dirtyFiles = "dirty_files"
         case ahead, behind
         case pushHooks = "push_hooks"
+        case hasUpstream = "has_upstream"
+        case hasRemote = "has_remote"
     }
 }
 
@@ -474,6 +578,16 @@ public struct PullRequestDetail: Codable, Sendable, Equatable {
     public let body: String
     public let checks: [PrCheckRun]
     public let comments: [PrComment]
+    /// Étiquettes GitHub (clé ajoutée par le daemon, absente sur les anciens daemons).
+    public let labels: [String]?
+    /// Relecteurs demandés ou ayant relu.
+    public let reviewers: [String]?
+    /// Tête de la PR (headRefOid), renvoyée telle quelle pour une fusion gardée.
+    public let headSha: String?
+    enum CodingKeys: String, CodingKey {
+        case summary, body, checks, comments, labels, reviewers
+        case headSha = "head_sha"
+    }
 }
 
 public struct IssueSummary: Codable, Identifiable, Sendable, Equatable {
@@ -514,11 +628,24 @@ public struct PreviewTabInfo: Codable, Identifiable, Sendable, Equatable {
     public let width: UInt32
     public let height: UInt32
     public let appearance: String
+    /// T3 `headless` : onglet du navigateur du démon, regardé par `/api/preview-stream`.
+    public var headless: Bool?
+    public var threadId: String?
 
     enum CodingKeys: String, CodingKey {
         case tabId = "tab_id"
-        case url, title, width, height, appearance
+        case url, title, width, height, appearance, headless
+        case threadId = "thread_id"
     }
+}
+
+/// Un champ d'une carte secret à plusieurs valeurs (T3 `OrchestrationV2SecretRequestField`).
+public struct SecretRequestFieldDTO: Codable, Sendable, Equatable, Hashable {
+    public let name: String
+    public let label: String
+    public let placeholder: String?
+    /// `false` : la saisie reste visible (un email, par exemple).
+    public let secret: Bool?
 }
 
 public struct TerminalSnapshot: Codable, Sendable, Equatable {
@@ -543,11 +670,53 @@ public struct ModelDescriptor: Codable, Identifiable, Sendable, Equatable {
     public let label: String
     public let contextWindow: UInt32
     public let supportsReasoning: Bool
+    /// T3 `fastMode` / `serviceTier` "Fast" : le sélecteur montre Standard / Fast seulement si vrai.
+    public let supportsFastMode: Bool?
+    /// T3 `agent` (OpenCode : `build`, `plan`) : ligne "Agent" du sélecteur, le premier par défaut.
+    public let agents: [String]?
 
     enum CodingKeys: String, CodingKey {
-        case id, label
+        case id, label, agents
         case contextWindow = "context_window"
         case supportsReasoning = "supports_reasoning"
+        case supportsFastMode = "supports_fast_mode"
+    }
+}
+
+/// T3 `WorkflowOpening` (ReadOnlyThreadTimeline `z1`).
+public struct WorkflowOpeningDTO: Codable, Sendable, Equatable {
+    public let title: String
+    public let description: String?
+    public let agents: String?
+    public let phases: [WorkflowPhaseDTO]
+    public let unphasedMembers: [WorkflowMemberDTO]
+    public let script: String
+
+    enum CodingKeys: String, CodingKey {
+        case title, description, agents, phases, script
+        case unphasedMembers = "unphased_members"
+    }
+}
+
+public struct WorkflowPhaseDTO: Codable, Sendable, Equatable {
+    public let title: String
+    public let members: [WorkflowMemberDTO]
+    /// T3 `settledCount` : membres ni en attente ni en cours.
+    public var settledCount: Int { members.filter(\.isSettled).count }
+}
+
+public struct WorkflowMemberDTO: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let title: String
+    public let status: String
+    public let progress: String?
+    public let childThreadId: String?
+
+    public var isSettled: Bool { !["pending", "running", "waiting"].contains(status) }
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, status, progress
+        case childThreadId = "child_thread_id"
     }
 }
 
@@ -560,6 +729,8 @@ public struct ProviderInstanceStatus: Codable, Identifiable, Sendable, Equatable
     public let version: String?
     public let defaultModel: String?
     public let models: [ModelDescriptor]
+    /// `credentials` (Connect to load models) or `external` (setup outside the app) while no model is listed.
+    public var authRequired: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case instanceId = "instance_id"
@@ -568,6 +739,7 @@ public struct ProviderInstanceStatus: Codable, Identifiable, Sendable, Equatable
         case available, version
         case defaultModel = "default_model"
         case models
+        case authRequired = "auth_required"
     }
 }
 
@@ -610,18 +782,82 @@ public struct McpServerConfig: Codable, Identifiable, Sendable, Equatable {
     public var commandOrUrl: String
     public var args: [String]
     public var enabled: Bool
+    /// Environment variables for a command server (T3 "Environment variables").
+    public var env: [String: String]
+    /// HTTP headers for a URL server (T3 "Headers").
+    public var headers: [String: String]
+    /// Names marked "Secret": the daemon sends their values back empty.
+    public var secretKeys: [String]
+    /// T3 "Client registration: Manual". nil = Automatic.
+    public var oauth: McpServerOAuth?
 
     enum CodingKeys: String, CodingKey {
-        case name, transport, args, enabled
+        case name, transport, args, enabled, env, headers, oauth
         case commandOrUrl = "command_or_url"
+        case secretKeys = "secret_keys"
     }
 
-    public init(name: String, transport: String, commandOrUrl: String, args: [String], enabled: Bool) {
+    public init(name: String, transport: String, commandOrUrl: String, args: [String], enabled: Bool,
+                env: [String: String] = [:], headers: [String: String] = [:], secretKeys: [String] = [],
+                oauth: McpServerOAuth? = nil) {
         self.name = name
         self.transport = transport
         self.commandOrUrl = commandOrUrl
         self.args = args
         self.enabled = enabled
+        self.env = env
+        self.headers = headers
+        self.secretKeys = secretKeys
+        self.oauth = oauth
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        transport = try c.decode(String.self, forKey: .transport)
+        commandOrUrl = try c.decode(String.self, forKey: .commandOrUrl)
+        args = try c.decodeIfPresent([String].self, forKey: .args) ?? []
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        env = try c.decodeIfPresent([String: String].self, forKey: .env) ?? [:]
+        headers = try c.decodeIfPresent([String: String].self, forKey: .headers) ?? [:]
+        secretKeys = try c.decodeIfPresent([String].self, forKey: .secretKeys) ?? []
+        oauth = try c.decodeIfPresent(McpServerOAuth.self, forKey: .oauth)
+    }
+}
+
+/// Client registered by hand with the server's OAuth provider (T3 `McpServerOAuth`).
+/// The daemon sends the secret back empty with `clientSecretSaved`; an empty secret keeps it.
+public struct McpServerOAuth: Codable, Sendable, Equatable {
+    public var clientId: String
+    public var clientSecret: String
+    public var issuer: String?
+    public var tokenEndpoint: String?
+    public var clientSecretSaved: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case issuer
+        case clientId = "client_id"
+        case clientSecret = "client_secret"
+        case tokenEndpoint = "token_endpoint"
+        case clientSecretSaved = "client_secret_saved"
+    }
+
+    public init(clientId: String, clientSecret: String = "", issuer: String? = nil, tokenEndpoint: String? = nil,
+                clientSecretSaved: Bool = false) {
+        self.clientId = clientId
+        self.clientSecret = clientSecret
+        self.issuer = issuer
+        self.tokenEndpoint = tokenEndpoint
+        self.clientSecretSaved = clientSecretSaved
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        clientId = try c.decodeIfPresent(String.self, forKey: .clientId) ?? ""
+        clientSecret = try c.decodeIfPresent(String.self, forKey: .clientSecret) ?? ""
+        issuer = try c.decodeIfPresent(String.self, forKey: .issuer)
+        tokenEndpoint = try c.decodeIfPresent(String.self, forKey: .tokenEndpoint)
+        clientSecretSaved = try c.decodeIfPresent(Bool.self, forKey: .clientSecretSaved) ?? false
     }
 }
 

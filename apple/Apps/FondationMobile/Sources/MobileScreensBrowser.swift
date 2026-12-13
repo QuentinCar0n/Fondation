@@ -1,0 +1,954 @@
+import FondationKit
+import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
+import WebKit
+
+// [ios-screens] Navigateur et appareils d'un fil, parité T3 iOS :
+// - features/browser/BrowserPreviewRouteScreen.tsx, BrowserTabMenu.tsx, PreviewStreamWebView.tsx,
+//   ThreadBrowserFloat.tsx, browser-preview-button.tsx.
+// - features/devices/DevicePreviewRouteScreen.tsx, DeviceStreamWebView.tsx, device-preview-button.tsx.
+// T3 diffuse la page d'un navigateur distant dans une WebView. Fondation : les onglets ouverts par l'agent
+// (registre /api/preview du démon) s'affichent dans un WKWebView natif qui charge l'adresse de l'onglet
+// via l'hôte du démon (même chemin que Local preview). L'écran d'un simulateur est l'image PNG lue
+// sur /api/devices/{id}/screenshot, rafraîchie en continu ; les commandes passent par /api/devices/{id}/action.
+
+// MARK: - Registre des onglets et appareils
+
+@MainActor
+@Observable
+final class MobileScreensPreviewRegistry {
+    static let shared = MobileScreensPreviewRegistry()
+    var tabs: [PreviewTabInfo] = []
+    var loaded = false
+    /// Onglet affiché en mini-fenêtre flottante dans le fil (ThreadBrowserFloat), nil = fermé.
+    var floatingTabId: String?
+    var floatDismissed: Set<String> = []
+
+    func refresh(base: URL) async {
+        guard let (d, r) = try? await URLSession.shared.data(from: base.appendingPathComponent("api/preview")),
+              (r as? HTTPURLResponse)?.statusCode == 200,
+              let list = try? JSONDecoder().decode([PreviewTabInfo].self, from: d) else { return }
+        if list != tabs { tabs = list }
+        loaded = true
+        if let f = floatingTabId, !list.contains(where: { $0.tabId == f }) { floatingTabId = nil }
+        if floatingTabId == nil, let last = list.last, !floatDismissed.contains(last.tabId) { floatingTabId = last.tabId }
+    }
+
+    func close(_ tabId: String, base: URL) async {
+        var req = URLRequest(url: base.appendingPathComponent("api/preview/\(tabId)"))
+        req.httpMethod = "DELETE"
+        _ = try? await URLSession.shared.data(for: req)
+        await refresh(base: base)
+    }
+
+    func update(_ tab: PreviewTabInfo, appearance: String? = nil, width: UInt32? = nil, height: UInt32? = nil, base: URL) async {
+        let body: [String: Any] = ["tab_id": tab.tabId, "url": tab.url, "title": tab.title,
+                                   "width": width ?? tab.width, "height": height ?? tab.height,
+                                   "appearance": appearance ?? tab.appearance]
+        var req = URLRequest(url: base.appendingPathComponent("api/preview"))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        _ = try? await URLSession.shared.data(for: req)
+        await refresh(base: base)
+    }
+}
+
+private func mobileTabTitle(_ t: PreviewTabInfo) -> String {
+    !t.title.isEmpty ? t.title : (URLComponents(string: t.url)?.host ?? t.url)
+}
+
+// MARK: - Pastilles du fil (floating-working-control.tsx 236-248) et flottant (ThreadBrowserFloat.tsx)
+
+struct MobileScreensThreadPreviewControls: View {
+    @Bindable var store: FondationStoreViewModel
+    let threadId: String
+    private let registry = MobileScreensPreviewRegistry.shared
+
+    private var bootedDevices: [DeviceInfo] { store.devices.filter { $0.state == "Booted" } }
+
+    var body: some View {
+        let tabs = registry.tabs
+        let devices = bootedDevices
+        VStack(spacing: 8) {
+            if let fid = registry.floatingTabId, let tab = tabs.first(where: { $0.tabId == fid }) {
+                MobileScreensBrowserFloat(tab: tab, daemon: store.baseURL,
+                                          onOpen: { MobileScreens.push(.browser(tabId: tab.tabId)) },
+                                          onClose: {
+                                              registry.floatDismissed.insert(tab.tabId)
+                                              registry.floatingTabId = nil
+                                          })
+            }
+            if !tabs.isEmpty || !devices.isEmpty {
+                HStack(spacing: 0) {
+                    if !devices.isEmpty {
+                        previewButton(icon: "iphone", count: devices.count,
+                                      label: devices.count == 1 ? "View device" : "View \(devices.count) devices",
+                                      hint: "Watch and control devices open in this thread",
+                                      text: devices.count == 1 ? "One device open" : "\(devices.count) devices open") {
+                            if let d = devices.first { MobileScreens.push(.device(deviceId: d.id)) }
+                        }
+                    }
+                    if !devices.isEmpty && !tabs.isEmpty { Rectangle().fill(T3M.border).frame(width: 1, height: 16) }
+                    if !tabs.isEmpty {
+                        previewButton(icon: "globe", count: tabs.count,
+                                      label: tabs.count == 1 ? "View browser" : "View \(tabs.count) browser tabs",
+                                      hint: "Watch and control browser tabs open in this thread",
+                                      text: tabs.count == 1 ? "One tab open" : "\(tabs.count) tabs open") {
+                            MobileScreens.push(.browser(tabId: nil))
+                        }
+                    }
+                }
+                .padding(.horizontal, 4)
+                .frame(height: 44)
+                .background(.regularMaterial, in: Capsule())
+            }
+        }
+        .task(id: store.baseURL) {
+            while !Task.isCancelled {
+                await registry.refresh(base: store.baseURL)
+                if store.devices.isEmpty || Int(Date().timeIntervalSince1970) % 15 == 0 { await store.refreshDevices() }
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
+    }
+
+    private func previewButton(icon: String, count: Int, label: String, hint: String, text: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: icon).font(.system(size: 18)).foregroundStyle(T3M.fg)
+                Text(text).font(.system(size: 12, weight: .medium)).foregroundStyle(T3M.fg)
+            }
+            .padding(.horizontal, 14).frame(height: 44)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityHint(hint)
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+struct MobileScreensBrowserFloat: View {
+    let tab: PreviewTabInfo
+    let daemon: URL
+    let onOpen: () -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Spacer(minLength: 0)
+            ZStack(alignment: .topTrailing) {
+                Button(action: onOpen) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        MobileScreensStaticWeb(url: MobileLocalPreviewURL.resolve(tab.url, daemon: daemon))
+                            .frame(width: 168, height: 104)
+                            .allowsHitTesting(false)
+                        Text(mobileTabTitle(tab)).font(.system(size: 11, weight: .medium)).foregroundStyle(T3M.fg)
+                            .lineLimit(1).padding(.horizontal, 8).frame(width: 168, height: 24, alignment: .leading)
+                    }
+                    .background(T3M.groupedCard)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(T3M.border))
+                    .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open browser, \(mobileTabTitle(tab))")
+                .accessibilityHint("Opens the browser tab full screen")
+                Button(action: onClose) {
+                    Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(T3M.fg)
+                        .frame(width: 22, height: 22).background(.regularMaterial, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .padding(5)
+                .accessibilityLabel("Close floating preview")
+            }
+        }
+        .padding(.trailing, 12)
+    }
+}
+
+/// Aperçu non interactif d'une page (flottant du fil).
+private struct MobileScreensStaticWeb: UIViewRepresentable {
+    let url: URL?
+    func makeUIView(context: Context) -> WKWebView {
+        let w = WKWebView()
+        w.isUserInteractionEnabled = false
+        w.isOpaque = false
+        w.scrollView.isScrollEnabled = false
+        if let url { w.load(URLRequest(url: url)) }
+        return w
+    }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
+
+// MARK: - Écran Browser (BrowserPreviewRouteScreen.tsx)
+
+@MainActor
+@Observable
+final class MobileScreensBrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+    let webView: WKWebView
+    /// PreviewStreamWebView.tsx fileChooser : la page demande un ou des fichiers (panneau natif).
+    var fileChooser: FileChooser?
+    var fileChooserBusy = false
+    /// PreviewStreamWebView.tsx selectMenu : liste d'options d'un <select> (feuille "Choose an option").
+    var selectMenu: SelectMenu?
+    struct FileChooser: Equatable { let multiple: Bool }
+    struct SelectMenu: Identifiable, Equatable {
+        struct Option: Equatable { let label: String; let disabled: Bool }
+        let id = UUID()
+        let options: [Option]
+        let selectedIndex: Int
+    }
+    var status: Status = .connecting
+    var title = ""
+    var canGoBack = false
+    var zoom: CGFloat = 1
+    var dialog: Dialog?
+    var options: [String]?
+    enum Status: Equatable { case connecting, streaming, error(String) }
+
+    struct Dialog: Identifiable {
+        enum Kind { case alert, confirm, prompt, auth }
+        let id = UUID()
+        let kind: Kind
+        let message: String
+        let defaultText: String
+        let complete: (Bool, String, String) -> Void
+    }
+
+    override init() {
+        let cfg = WKWebViewConfiguration()
+        let bridge = MobileScreensBrowserBridge()
+        cfg.userContentController.add(bridge, name: "fondation")
+        cfg.userContentController.addUserScript(WKUserScript(source: Self.pageScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        cfg.allowsInlineMediaPlayback = true
+        cfg.allowsPictureInPictureMediaPlayback = true
+        webView = WKWebView(frame: .zero, configuration: cfg)
+        super.init()
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.allowsBackForwardNavigationGestures = true
+        webView.isOpaque = false
+        webView.accessibilityLabel = "Browser page"
+        webView.accessibilityHint = "Browser page input"
+        bridge.target = self
+    }
+
+    /// Script de page : intercepte le choix de fichier et les listes <select> pour les servir en natif,
+    /// comme la diffusion T3 renvoie fileChooser et selectMenu à l'app.
+    static let pageScript = #"""
+    (function(){
+      function post(m){ try { window.webkit.messageHandlers.fondation.postMessage(m); } catch(e){} }
+      document.addEventListener('click', function(e){
+        var el = e.target && e.target.closest && e.target.closest('input[type=file]');
+        if (!el) return;
+        e.preventDefault(); e.stopPropagation();
+        window.__fondationFile = el;
+        post({type:'fileChooser', multiple: !!el.multiple});
+      }, true);
+      var last = 0;
+      function selectFrom(e){
+        var el = e.target && e.target.closest && e.target.closest('select');
+        if (!el || el.disabled) return;
+        e.preventDefault(); e.stopPropagation(); el.blur();
+        if (Date.now() - last < 600) return;
+        last = Date.now();
+        window.__fondationSelect = el;
+        post({type:'selectMenu', selectedIndex: el.selectedIndex,
+              options: Array.prototype.map.call(el.options, function(o){ return {label: o.label || o.text, disabled: o.disabled}; })});
+      }
+      document.addEventListener('touchstart', selectFrom, {capture:true, passive:false});
+      document.addEventListener('mousedown', selectFrom, true);
+      document.addEventListener('focusin', selectFrom, true);
+    })();
+    """#
+
+    nonisolated func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        MainActor.assumeIsolated {
+            guard let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
+            switch type {
+            case "fileChooser":
+                fileChooser = FileChooser(multiple: body["multiple"] as? Bool ?? false)
+            case "selectMenu":
+                let raw = body["options"] as? [[String: Any]] ?? []
+                selectMenu = SelectMenu(options: raw.map { .init(label: $0["label"] as? String ?? "", disabled: $0["disabled"] as? Bool ?? false) },
+                                        selectedIndex: body["selectedIndex"] as? Int ?? -1)
+            default: break
+            }
+        }
+    }
+
+    /// Répond au choix de fichier : fichiers lus en natif puis posés sur l'input (DataTransfer), ou annulation.
+    func answerFileChooser(_ urls: [URL]?) {
+        guard let urls, !urls.isEmpty else {
+            fileChooser = nil
+            webView.evaluateJavaScript("window.__fondationFile && window.__fondationFile.dispatchEvent(new Event('cancel')); true")
+            return
+        }
+        fileChooserBusy = true
+        var files: [[String: String]] = []
+        for u in urls {
+            let scoped = u.startAccessingSecurityScopedResource()
+            defer { if scoped { u.stopAccessingSecurityScopedResource() } }
+            if let d = try? Data(contentsOf: u) { files.append(["name": u.lastPathComponent, "data": d.base64EncodedString()]) }
+        }
+        let json = (try? JSONSerialization.data(withJSONObject: files)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+        let js = """
+        (function(list){ var el = window.__fondationFile; if (!el) return;
+          var dt = new DataTransfer();
+          list.forEach(function(f){ var b = atob(f.data), a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); dt.items.add(new File([a], f.name)); });
+          el.files = dt.files; el.dispatchEvent(new Event('input', {bubbles:true})); el.dispatchEvent(new Event('change', {bubbles:true}));
+        })(\(json)); true
+        """
+        webView.evaluateJavaScript(js) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.fileChooserBusy = false; self?.fileChooser = nil }
+        }
+    }
+
+    func chooseOption(_ index: Int) {
+        selectMenu = nil
+        webView.evaluateJavaScript("(function(){ var el = window.__fondationSelect; if (!el) return; el.selectedIndex = \(index); el.dispatchEvent(new Event('input', {bubbles:true})); el.dispatchEvent(new Event('change', {bubbles:true})); })(); true")
+    }
+
+    func load(_ url: URL?) {
+        guard let url else { status = .error("Enter an http or https URL."); return }
+        status = .connecting
+        webView.load(URLRequest(url: url))
+    }
+
+    func hardReload() {
+        status = .connecting
+        if let u = webView.url {
+            webView.load(URLRequest(url: u, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData))
+        } else {
+            webView.reloadFromOrigin()
+        }
+    }
+
+    func setZoom(_ z: CGFloat) {
+        zoom = min(3, max(0.25, z))
+        webView.pageZoom = zoom
+    }
+
+    nonisolated func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        MainActor.assumeIsolated { if status != .streaming { status = .connecting } }
+    }
+    nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        MainActor.assumeIsolated { status = .streaming; title = webView.title ?? ""; canGoBack = webView.canGoBack }
+    }
+    nonisolated func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        MainActor.assumeIsolated {
+            if (error as NSError).code != NSURLErrorCancelled { status = .error("Browser viewer stopped unexpectedly. \(error.localizedDescription)") }
+        }
+    }
+    nonisolated func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        MainActor.assumeIsolated { status = .error("Browser viewer stopped unexpectedly.") }
+    }
+
+    // Boîtes de dialogue de la page (PreviewStreamWebView.tsx 520-600).
+    nonisolated func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor @Sendable () -> Void) {
+        MainActor.assumeIsolated { dialog = Dialog(kind: .alert, message: message, defaultText: "") { _, _, _ in completionHandler() } }
+    }
+    nonisolated func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor @Sendable (Bool) -> Void) {
+        MainActor.assumeIsolated { dialog = Dialog(kind: .confirm, message: message, defaultText: "") { ok, _, _ in completionHandler(ok) } }
+    }
+    nonisolated func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor @Sendable (String?) -> Void) {
+        MainActor.assumeIsolated { dialog = Dialog(kind: .prompt, message: prompt, defaultText: defaultText ?? "") { ok, t, _ in completionHandler(ok ? t : nil) } }
+    }
+    nonisolated func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge, completionHandler: @escaping @MainActor @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let method = challenge.protectionSpace.authenticationMethod
+        guard method == NSURLAuthenticationMethodHTTPBasic || method == NSURLAuthenticationMethodHTTPDigest else {
+            MainActor.assumeIsolated { completionHandler(.performDefaultHandling, nil) }
+            return
+        }
+        let host = challenge.protectionSpace.host
+        MainActor.assumeIsolated {
+            dialog = Dialog(kind: .auth, message: "\(host) asks you to sign in.", defaultText: "") { ok, user, pass in
+                if ok { completionHandler(.useCredential, URLCredential(user: user, password: pass, persistence: .forSession)) }
+                else { completionHandler(.cancelAuthenticationChallenge, nil) }
+            }
+        }
+    }
+}
+
+/// Relais faible : WKUserContentController retient son gestionnaire, le modèle ne doit pas être retenu.
+private final class MobileScreensBrowserBridge: NSObject, WKScriptMessageHandler {
+    weak var target: MobileScreensBrowserModel?
+    func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
+        MainActor.assumeIsolated { target?.userContentController(c, didReceive: message) }
+    }
+}
+
+private struct MobileBrowserWebHost: UIViewRepresentable {
+    let webView: WKWebView
+    func makeUIView(context: Context) -> WKWebView { webView }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
+
+struct MobileScreensBrowserScreen: View {
+    @Bindable var store: FondationStoreViewModel
+    let initialTabId: String?
+    @Environment(\.dismiss) private var dismiss
+    @State private var model = MobileScreensBrowserModel()
+    @State private var selectedTabId: String?
+    @State private var loadedTabId: String?
+    @State private var draft: String?
+    @State private var dialogText = ""
+    @State private var dialogPassword = ""
+    @State private var badAddress = false
+    @FocusState private var editing: Bool
+    private let registry = MobileScreensPreviewRegistry.shared
+    /// [ios-screens] Image dans l'image (AVKit) et contrôle de l'onglet (MobileScreensPiP.swift).
+    @State private var pip = MobilePictureInPicture()
+    @State private var control: MobileScreensPreviewControl?
+    @State private var picking = false
+    /// Échec de lecture des onglets avant le premier chargement (T3 : accès refusé, Retry).
+    @State private var tabsFailed: String?
+    /// [ios-screens] IOS-0180 : navigateur d'aperçu absent sur l'hôte (commande à copier).
+    @State private var hostSetup: MobileScreensPreviewHost?
+
+    private var tab: PreviewTabInfo? {
+        registry.tabs.first(where: { $0.tabId == selectedTabId }) ?? registry.tabs.last
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            bar
+            if let t = tab, t.headless == true {
+                // [browser] Onglet du navigateur du démon : flux T3 /api/preview-stream (PreviewStream.swift).
+                PreviewStreamView(base: store.baseURL, threadId: t.threadId ?? "", tabId: t.tabId)
+                    .id(t.tabId)
+            } else {
+                if tab != nil {
+                    MobileScreensPreviewControlRow(control: control) {
+                        guard let id = tab?.tabId else { return }
+                        Task { control = await MobileScreensPreviewControl.send(store.baseURL, tab: id, action: "take") ?? control }
+                    }
+                }
+                ZStack {
+                    if tab != nil {
+                        MobileBrowserWebHost(webView: model.webView)
+                            .accessibilityLabel("Browser page")
+                    }
+                    overlay
+                    if let fc = model.fileChooser { fileChooserPanel(fc) }
+                }
+            }
+        }
+        .background(T3M.screen.ignoresSafeArea())
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.item], allowsMultipleSelection: model.fileChooser?.multiple ?? false) { result in
+            model.answerFileChooser(try? result.get())
+        }
+        .sheet(item: $model.selectMenu) { menu in selectSheet(menu).presentationDetents([.medium, .large]) }
+        .toolbar(.hidden, for: .navigationBar)
+        .task {
+            selectedTabId = initialTabId
+            while !Task.isCancelled {
+                await registry.refresh(base: store.baseURL)
+                if !registry.loaded {
+                    tabsFailed = "Could not load browser tabs. Check that the environment is online."
+                    try? await Task.sleep(for: .seconds(3))
+                    continue
+                }
+                tabsFailed = nil
+                if registry.loaded && registry.tabs.isEmpty { dismiss(); return }
+                if let t = tab, t.tabId != loadedTabId, t.headless != true { open(t) }
+                if let t = tab { control = await MobileScreensPreviewControl.fetch(store.baseURL, tab: t.tabId) }
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
+        .alert("Could not open this address", isPresented: $badAddress) { Button("OK", role: .cancel) {} } message: {
+            Text("Enter an http or https URL.")
+        }
+        .alert(pip.error ?? "", isPresented: Binding(get: { pip.error != nil }, set: { if !$0 { pip.error = nil } })) {
+            Button("OK", role: .cancel) {}
+        }
+        .onAppear {
+            let web = model.webView
+            pip.frameProvider = { done in
+                guard web.bounds.width > 0, web.url != nil else { done(nil); return }
+                web.takeSnapshot(with: nil) { image, _ in done(image) }
+            }
+        }
+        .onDisappear { pip.stop() }
+        .sheet(item: $model.dialog) { d in dialogSheet(d).presentationDetents([.height(d.kind == .auth ? 330 : 240)]) }
+    }
+
+    private func open(_ t: PreviewTabInfo) {
+        loadedTabId = t.tabId
+        model.webView.overrideUserInterfaceStyle = t.appearance == "dark" ? .dark : t.appearance == "light" ? .light : .unspecified
+        model.status = .connecting
+        Task {
+            if let host = await MobileScreensPreviewHost.fetch(store.baseURL), !host.ready, host.command != nil {
+                hostSetup = host
+                model.status = .error(host.message ?? "This server's host has no browser for previews. Run this once on the host, then try again:")
+                return
+            }
+            hostSetup = nil
+            model.load(MobileLocalPreviewURL.resolve(t.url, daemon: store.baseURL))
+        }
+    }
+
+    /// PreviewStreamWebView.tsx 150-175 : attente de l'accès, puis erreur sélectionnable + Retry.
+    private var accessOverlay: some View {
+        VStack(spacing: 14) {
+            if let failure = tabsFailed {
+                Text(failure).font(.system(size: 14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                    .textSelection(.enabled)
+                Button("Retry") { retryTabs() }.buttonStyle(.bordered)
+            } else {
+                ProgressView().tint(T3M.muted)
+                Text("Connecting to browser...").font(.system(size: 14)).foregroundStyle(T3M.muted)
+            }
+        }
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity).background(T3M.screen)
+    }
+
+    private func retryTabs() {
+        tabsFailed = nil
+        Task {
+            await registry.refresh(base: store.baseURL)
+            if !registry.loaded { tabsFailed = "Could not load browser tabs. Check that the environment is online." }
+        }
+    }
+
+    /// PreviewStreamWebView.tsx 486-506 : "The page asks for a file." + Cancel / Choose file.
+    private func fileChooserPanel(_ fc: MobileScreensBrowserModel.FileChooser) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(fc.multiple ? "The page asks for files." : "The page asks for a file.")
+                .font(.system(size: 14)).foregroundStyle(T3M.fg)
+            HStack(spacing: 12) {
+                Spacer()
+                Button("Cancel") { model.answerFileChooser(nil) }.disabled(model.fileChooserBusy)
+                Button(fc.multiple ? "Choose files" : "Choose file") { picking = true }
+                    .buttonStyle(.bordered).disabled(model.fileChooserBusy)
+            }
+        }
+        .padding(16)
+        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(T3M.muted.opacity(0.25)))
+        .padding(.horizontal, 12).padding(.top, 16)
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    /// PreviewStreamWebView.tsx 507-535 : feuille "Choose an option", une ligne par option, coche sur l'actuelle.
+    private func selectSheet(_ menu: MobileScreensBrowserModel.SelectMenu) -> some View {
+        NavigationStack {
+            List {
+                ForEach(Array(menu.options.enumerated()), id: \.offset) { i, o in
+                    Button { model.chooseOption(i) } label: {
+                        HStack {
+                            Text(o.label).foregroundStyle(o.disabled ? T3M.muted : T3M.fg)
+                            Spacer()
+                            if i == menu.selectedIndex { Image(systemName: "checkmark").foregroundStyle(T3M.fg) }
+                        }
+                    }
+                    .disabled(o.disabled)
+                    .accessibilityAddTraits(i == menu.selectedIndex ? .isSelected : [])
+                }
+            }
+            .navigationTitle("Choose an option")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    @ViewBuilder
+    private var overlay: some View {
+        if tab == nil { accessOverlay } else { streamOverlay }
+    }
+
+    @ViewBuilder
+    private var streamOverlay: some View {
+        switch model.status {
+        case .streaming: EmptyView()
+        case .connecting:
+            VStack(spacing: 14) {
+                ProgressView().tint(T3M.muted)
+                Text("Connecting to browser...").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity).background(T3M.screen)
+        case .error(let e):
+            VStack(spacing: 14) {
+                Text(e).font(.system(size: 14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                if let command = hostSetup?.command { MobileScreensHostSetupRow(command: command) }
+                Button(hostSetup != nil ? "Try again" : "Reconnect") { if let t = tab { open(t) } }.buttonStyle(.bordered)
+            }
+            .padding(.horizontal, 24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity).background(T3M.screen)
+        }
+    }
+
+    private var bar: some View {
+        HStack(spacing: 8) {
+            Button { dismiss() } label: {
+                Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg)
+                    .frame(width: 44, height: 44).mobileScreensGlass(Circle(), interactive: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close browser")
+            HStack(spacing: 0) {
+                Button { model.webView.goBack() } label: {
+                    Image(systemName: "chevron.left").font(.system(size: 15)).foregroundStyle(T3M.fg.opacity(model.canGoBack ? 0.85 : 0.3))
+                        .frame(width: 32, height: 44)
+                }
+                .buttonStyle(.plain).disabled(!model.canGoBack)
+                .accessibilityLabel("Back")
+                TextField("Enter a URL", text: Binding(get: { draft ?? (tab.map { MobileLocalPreviewURL.host($0.url) } ?? "") }, set: { draft = $0 }))
+                    .focused($editing)
+                    .font(.system(size: 15)).foregroundStyle(T3M.fg)
+                    .multilineTextAlignment(draft == nil ? .center : .leading)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .keyboardType(.URL).submitLabel(.go)
+                    .onChange(of: editing) { _, on in draft = on ? (model.webView.url?.absoluteString ?? tab?.url ?? "") : nil }
+                    .onSubmit {
+                        let v = draft ?? ""
+                        draft = nil
+                        guard let u = MobileLocalPreviewURL.resolve(v, daemon: store.baseURL), ["http", "https"].contains(u.scheme ?? "") else { badAddress = true; return }
+                        model.load(u)
+                    }
+                    .accessibilityLabel("Address")
+                Button { model.webView.reload() } label: {
+                    Image(systemName: "arrow.clockwise").font(.system(size: 16)).foregroundStyle(T3M.fg.opacity(0.85))
+                        .frame(width: 36, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Reload page")
+            }
+            .frame(height: 44)
+            .mobileScreensGlass(Capsule())
+            if tab != nil { MobilePictureInPictureButton(pip: pip) }
+            if registry.tabs.count > 1 {
+                Menu {
+                    ForEach(registry.tabs) { t in
+                        Button { selectedTabId = t.tabId } label: {
+                            if t.tabId == tab?.tabId {
+                                Label { Text(mobileTabTitle(t)); Text(t.url) } icon: { Image(systemName: "checkmark") }
+                            } else {
+                                Text(mobileTabTitle(t)); Text(t.url)
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "square.on.square").font(.system(size: 15)).foregroundStyle(T3M.fg)
+                        .frame(width: 44, height: 44).mobileScreensGlass(Circle(), interactive: true)
+                }
+                .accessibilityLabel("Tabs")
+            }
+            if let tab { tabMenu(tab) }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 6)
+    }
+
+    /// BrowserTabMenu.tsx : Close tab, Open on this device, Paste, Hard reload, Appearance, Zoom, Viewport, Site data.
+    private func tabMenu(_ t: PreviewTabInfo) -> some View {
+        Menu {
+            Button(role: .destructive) { Task { await registry.close(t.tabId, base: store.baseURL) } } label: {
+                Label("Close tab", systemImage: "xmark")
+            }
+            Button { MobileScreens.push(.localPreview(url: model.webView.url?.absoluteString ?? t.url)) } label: {
+                Label("Open on this device", systemImage: "iphone")
+            }
+            if UIPasteboard.general.hasStrings {
+                Button {
+                    if let s = UIPasteboard.general.string, let data = try? JSONSerialization.data(withJSONObject: [s]),
+                       let js = String(data: data, encoding: .utf8) {
+                        model.webView.evaluateJavaScript("document.execCommand('insertText', false, \(js)[0])")
+                    }
+                } label: { Label("Paste", systemImage: "doc.on.clipboard") }
+            }
+            if control?.mine == true {
+                Button {
+                    Task { control = await MobileScreensPreviewControl.send(store.baseURL, tab: t.tabId, action: "release") ?? control }
+                } label: { Label("Release control", systemImage: "hand.raised") }
+            }
+            Button { model.hardReload() } label: { Label("Hard reload", systemImage: "arrow.clockwise.circle") }
+            Menu {
+                ForEach([("system", "System"), ("light", "Light"), ("dark", "Dark")], id: \.0) { value, title in
+                    Button {
+                        model.webView.overrideUserInterfaceStyle = value == "dark" ? .dark : value == "light" ? .light : .unspecified
+                        Task { await registry.update(t, appearance: value, base: store.baseURL) }
+                    } label: {
+                        if t.appearance == value { Label(title, systemImage: "checkmark") } else { Text(title) }
+                    }
+                }
+            } label: { Label("Appearance", systemImage: "circle.lefthalf.filled") }
+            Menu {
+                Button { model.setZoom(model.zoom + 0.1) } label: { Label("Zoom in", systemImage: "plus.magnifyingglass") }
+                Button { model.setZoom(model.zoom - 0.1) } label: { Label("Zoom out", systemImage: "minus.magnifyingglass") }
+                Button { model.setZoom(1) } label: { Label("Actual size", systemImage: "1.magnifyingglass") }
+            } label: { Label("Zoom (\(Int((model.zoom * 100).rounded()))%)", systemImage: "magnifyingglass") }
+            Menu {
+                ForEach([("Desktop", UInt32(1280), UInt32(800)), ("Tablet", UInt32(820), UInt32(1180)), ("Phone", UInt32(390), UInt32(844))], id: \.0) { name, w, h in
+                    Button { Task { await registry.update(t, width: w, height: h, base: store.baseURL) } } label: {
+                        if t.width == w { Label("\(name) (\(w)×\(h))", systemImage: "checkmark") } else { Text("\(name) (\(w)×\(h))") }
+                    }
+                }
+            } label: { Label("Viewport", systemImage: "rectangle.dashed") }
+            Menu {
+                Button(role: .destructive) {
+                    WKWebsiteDataStore.default().removeData(ofTypes: [WKWebsiteDataTypeCookies], modifiedSince: .distantPast) {}
+                } label: { Text("Clear cookies") }
+                Button(role: .destructive) {
+                    WKWebsiteDataStore.default().removeData(ofTypes: [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache], modifiedSince: .distantPast) {}
+                } label: { Text("Clear cache") }
+            } label: { Label("Site data", systemImage: "externaldrive") }
+        } label: {
+            Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg)
+                .frame(width: 44, height: 44).mobileScreensGlass(Circle(), interactive: true)
+        }
+        .accessibilityLabel("Browser tab options")
+    }
+
+    private func dialogSheet(_ d: MobileScreensBrowserModel.Dialog) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(d.message).font(.system(size: 15)).foregroundStyle(T3M.fg).fixedSize(horizontal: false, vertical: true)
+            if d.kind == .prompt {
+                TextField("", text: $dialogText).textFieldStyle(.roundedBorder).accessibilityLabel("Dialog response")
+            }
+            if d.kind == .auth {
+                TextField("Username", text: $dialogText).textFieldStyle(.roundedBorder)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityLabel("Username")
+                MobileScreensSecretField(placeholder: "Password", text: $dialogPassword) // [ios-screens] SecretTextInput
+                    .padding(.leading, 8).background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+            }
+            HStack(spacing: 10) {
+                if d.kind != .alert {
+                    Button("Dismiss") { finish(d, false) }.buttonStyle(.bordered).frame(maxWidth: .infinity)
+                }
+                Button("Accept") { finish(d, true) }.buttonStyle(.borderedProminent).frame(maxWidth: .infinity)
+            }
+        }
+        .padding(20)
+        .presentationBackground(T3M.groupedCard)
+        .interactiveDismissDisabled()
+        .onAppear { dialogText = d.defaultText; dialogPassword = "" }
+        .preferredColorScheme(.dark)
+    }
+
+    private func finish(_ d: MobileScreensBrowserModel.Dialog, _ ok: Bool) {
+        d.complete(ok, dialogText, dialogPassword)
+        model.dialog = nil
+    }
+}
+
+// MARK: - Écran Device (DevicePreviewRouteScreen.tsx + DeviceStreamWebView.tsx)
+
+struct MobileScreensDeviceScreen: View {
+    @Bindable var store: FondationStoreViewModel
+    let deviceId: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var image: UIImage?
+    @State private var failures = 0
+    @State private var attempt = 0
+    @State private var controlsHidden = false
+    @State private var maximized = false
+    @State private var shuttingDown = false
+    @State private var confirmShutdown = false
+    @State private var actionError: String?
+    @State private var toolsInfo = false
+    @State private var selected: String?
+
+    private var device: DeviceInfo? { store.devices.first { $0.id == (selected ?? deviceId) } }
+    private var connected: Bool { image != nil && failures == 0 }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if !controlsHidden && !maximized { header }
+            ZStack {
+                screen
+                if controlsHidden || maximized {
+                    VStack {
+                        HStack {
+                            Button { dismiss() } label: {
+                                Image(systemName: "xmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(T3M.fg)
+                                    .frame(width: 40, height: 40).mobileScreensGlass(Circle(), interactive: true)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Close device preview")
+                            Spacer()
+                            Button { controlsHidden = false; maximized = false } label: {
+                                Image(systemName: "slider.horizontal.3").font(.system(size: 14, weight: .semibold)).foregroundStyle(T3M.fg)
+                                    .frame(width: 40, height: 40).mobileScreensGlass(Circle(), interactive: true)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Show device controls")
+                        }
+                        Spacer()
+                    }
+                    .padding(12)
+                }
+            }
+        }
+        .background(T3M.screen.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+        .task(id: "\(selected ?? deviceId)|\(attempt)") { await stream() }
+        .task { await store.refreshDevices() }
+        .confirmationDialog("Shut down \(device?.name ?? "device")?", isPresented: $confirmShutdown, titleVisibility: .visible) {
+            Button("Shut down device", role: .destructive) { Task { await shutdown() } }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("Could not shut down device", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(actionError ?? "") }
+        .alert("Device tool versions", isPresented: $toolsInfo) { Button("OK", role: .cancel) {} } message: {
+            Text("Fondation drives simulators with xcrun simctl from Xcode on the host. Update Xcode there to update the device tools.\n\nsimctl: \(device?.runtime ?? "unknown runtime")")
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Button { dismiss() } label: {
+                Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg)
+                    .frame(width: 44, height: 44).mobileScreensGlass(Circle(), interactive: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close device preview")
+            VStack(alignment: .leading, spacing: 1) {
+                Text(device?.name ?? "Device").font(.system(size: 16, weight: .bold)).foregroundStyle(T3M.fg).lineLimit(1)
+                Text(device?.runtime ?? "").font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            Button { controlsHidden = true } label: {
+                Image(systemName: "eye.slash").font(.system(size: 14)).foregroundStyle(T3M.fg)
+                    .frame(width: 40, height: 40).mobileScreensGlass(Circle(), interactive: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Hide device controls")
+            Button { maximized = true } label: {
+                Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 14)).foregroundStyle(T3M.fg)
+                    .frame(width: 40, height: 40).mobileScreensGlass(Circle(), interactive: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Maximize device")
+            Menu {
+                if store.devices.filter({ $0.state == "Booted" }).count > 1 {
+                    Section("Devices") {
+                        ForEach(store.devices.filter { $0.state == "Booted" }) { d in
+                            Button { selected = d.id } label: {
+                                if d.id == device?.id { Label { Text(d.name); Text(d.runtime) } icon: { Image(systemName: "checkmark") } }
+                                else { Text(d.name); Text(d.runtime) }
+                            }
+                        }
+                    }
+                }
+                Button { Task { await store.refreshDevices(); attempt += 1 } } label: {
+                    Label("Check device tool versions", systemImage: "arrow.clockwise")
+                }
+                Button { toolsInfo = true } label: { Label("Device tool versions", systemImage: "info.circle") }
+                Button { image = nil; attempt += 1 } label: { Label("Reload stream", systemImage: "arrow.clockwise") }
+                    .disabled(device == nil || shuttingDown)
+                Button { act(["type": "pressButton", "button": "app-switcher"]) } label: {
+                    Label("App switcher", systemImage: "square.on.square")
+                }
+                .disabled(!connected)
+                Button { act(["type": "rotate"]) } label: { Label("Rotate device", systemImage: "arrow.clockwise") }
+                    .disabled(!connected)
+                Button(role: .destructive) { confirmShutdown = true } label: {
+                    Label(shuttingDown ? "Shutting down…" : "Shut down device", systemImage: "power")
+                }
+                .disabled(device == nil || shuttingDown)
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg)
+                    .frame(width: 44, height: 44).mobileScreensGlass(Circle(), interactive: true)
+            }
+            .accessibilityLabel("Device options")
+        }
+        .padding(.horizontal, 12).padding(.vertical, 6)
+    }
+
+    @ViewBuilder
+    private var screen: some View {
+        ZStack {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius: maximized ? 0 : 28, style: .continuous))
+                    .padding(maximized ? 0 : 16)
+                    .accessibilityLabel(device?.platform == "android" ? "Android Emulator screen" : "iOS Simulator screen")
+                    .accessibilityAddTraits(.isImage)
+            }
+            if image == nil && failures > 0 && device == nil {
+                // [ios-screens] DevicePreviewRouteScreen.tsx 305-312 : erreur d'ouverture sélectionnable + Retry.
+                VStack(spacing: 16) {
+                    Text("This device isn't available. It may have shut down.")
+                        .font(.system(size: 14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                        .textSelection(.enabled)
+                    Button("Retry") { Task { await store.refreshDevices(); failures = 0; attempt += 1 } }.buttonStyle(.bordered)
+                }
+                .padding(.horizontal, 24)
+            } else if image == nil || failures > 0 {
+                VStack(spacing: 12) {
+                    if failures < 3 { ProgressView().tint(T3M.muted) }
+                    Text(failures >= 3 ? "Device viewer stopped unexpectedly."
+                         : image != nil ? "Reconnecting device controls..." : "Connecting to device...")
+                        .font(.system(size: 14)).foregroundStyle(T3M.muted)
+                    if failures >= 3 {
+                        Button("Reconnect") { failures = 0; attempt += 1 }.buttonStyle(.bordered)
+                    }
+                }
+                .padding(16)
+                .background(image == nil ? Color.clear : T3M.screen.opacity(0.75), in: RoundedRectangle(cornerRadius: 16))
+            }
+            if !controlsHidden && !maximized && connected {
+                VStack {
+                    Spacer()
+                    Button { act(["type": "pressButton", "button": "home"]) } label: {
+                        Capsule().fill(T3M.fg.opacity(0.7)).frame(width: 120, height: 5).frame(width: 160, height: 28)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Home")
+                }
+                .padding(.bottom, 4)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func stream() async {
+        let id = selected ?? deviceId
+        while !Task.isCancelled {
+            if let d = await store.fetchDeviceScreenshot(id), let img = UIImage(data: d) {
+                image = img
+                failures = 0
+            } else {
+                failures += 1
+                if failures >= 3 { return }
+            }
+            try? await Task.sleep(for: .milliseconds(900))
+        }
+    }
+
+    private func act(_ action: [String: Any]) {
+        let id = selected ?? deviceId
+        Task {
+            if let e = await store.deviceAction(id, action) {
+                actionError = nil
+                MobileScreensDeviceToast.show(e)
+            }
+        }
+    }
+
+    private func shutdown() async {
+        shuttingDown = true
+        let err = await store.shutdownDevice(selected ?? deviceId)
+        shuttingDown = false
+        if let err { actionError = err } else { dismiss() }
+    }
+}
+
+/// Retour bref d'une commande refusée par l'hôte (simctl ne sait pas tout faire).
+enum MobileScreensDeviceToast {
+    @MainActor static func show(_ text: String) {
+        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+              let root = scene.keyWindow?.rootViewController else { return }
+        var top = root
+        while let p = top.presentedViewController { top = p }
+        let a = UIAlertController(title: nil, message: text, preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "OK", style: .cancel))
+        top.present(a, animated: true)
+    }
+}

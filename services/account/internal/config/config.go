@@ -1,0 +1,109 @@
+// Package config reads the service configuration from the environment.
+package config
+
+import (
+	"crypto/ed25519"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+)
+
+// Config is the whole service configuration. Secrets come from the environment, which
+// Azure Container Apps fills from Key Vault references; nothing secret is in the image.
+type Config struct {
+	Env                string
+	Version            string
+	Addr               string
+	DatabaseURL        string
+	PublicURL          string // https://account.example, used in magic links and the WebAuthn origin
+	AppScheme          string // fondation, for deep links back into the apps
+	TokenKey           ed25519.PrivateKey
+	TokenKeyID         string
+	AccessTTL          time.Duration
+	RefreshTTL         time.Duration
+	MagicTTL           time.Duration
+	MailDir            string // dev: write e-mails as .eml files here instead of sending
+	ACSConnection      string // prod: Azure Communication Services connection string (Key Vault)
+	MailFrom           string
+	MailAllowlist      []string // when set, magic links go only to these addresses (test phase)
+	AppleJWKSURL       string
+	AppleAudience      []string // bundle ids and the Services ID
+	GitHubClientID     string
+	GitHubClientSecret string
+	GitHubAuthorizeURL string
+	GitHubTokenURL     string
+	GitHubAPIURL       string
+	WebAuthnRPID       string
+	WebAuthnOrigins    []string
+	TrustProxy         bool     // read X-Forwarded-For (Azure ingress)
+	AppleAppIDs        []string // TEAMID.bundle for apple-app-site-association
+	UpdatesBaseURL     string   // public Blob container holding the fondationd update manifest and artifacts (not wired yet)
+}
+
+func env(key, def string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return def
+}
+
+func list(key, def string) []string {
+	var out []string
+	for _, p := range strings.Split(env(key, def), ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// Load reads and validates the configuration.
+func Load() (Config, error) {
+	c := Config{
+		Env:                env("APP_ENV", "dev"),
+		Version:            env("APP_VERSION", "dev"),
+		Addr:               env("ADDR", ":8080"),
+		DatabaseURL:        env("DATABASE_URL", ""),
+		PublicURL:          strings.TrimRight(env("PUBLIC_URL", "http://127.0.0.1:8080"), "/"),
+		AppScheme:          env("APP_SCHEME", "fondation"),
+		TokenKeyID:         env("TOKEN_KEY_ID", "k1"),
+		AccessTTL:          10 * time.Minute,
+		RefreshTTL:         30 * 24 * time.Hour,
+		MagicTTL:           15 * time.Minute,
+		MailDir:            env("MAIL_DIR", ""),
+		ACSConnection:      env("ACS_CONNECTION_STRING", ""),
+		MailFrom:           env("MAIL_FROM", "DoNotReply@localhost"),
+		MailAllowlist:      list("MAIL_ALLOWLIST", ""),
+		AppleJWKSURL:       env("APPLE_JWKS_URL", "https://appleid.apple.com/auth/keys"),
+		AppleAudience:      list("APPLE_AUDIENCE", "dev.fondation.ultra.mobile,dev.fondation.ultra.mac"),
+		GitHubClientID:     env("GITHUB_CLIENT_ID", ""),
+		GitHubClientSecret: env("GITHUB_CLIENT_SECRET", ""),
+		GitHubAuthorizeURL: env("GITHUB_AUTHORIZE_URL", "https://github.com/login/oauth/authorize"),
+		GitHubTokenURL:     env("GITHUB_TOKEN_URL", "https://github.com/login/oauth/access_token"),
+		GitHubAPIURL:       strings.TrimRight(env("GITHUB_API_URL", "https://api.github.com"), "/"),
+		WebAuthnRPID:       env("WEBAUTHN_RP_ID", "localhost"),
+		WebAuthnOrigins:    list("WEBAUTHN_ORIGINS", "http://localhost:8080"),
+		TrustProxy:         env("TRUST_PROXY", "false") == "true",
+		AppleAppIDs:        list("APPLE_APP_IDS", ""),
+		UpdatesBaseURL:     strings.TrimRight(env("UPDATES_BASE_URL", ""), "/"),
+	}
+	if c.DatabaseURL == "" {
+		return c, errors.New("DATABASE_URL is required")
+	}
+	seed := env("TOKEN_SIGNING_KEY", "")
+	if seed == "" {
+		return c, errors.New("TOKEN_SIGNING_KEY is required (base64 of a 32-byte Ed25519 seed)")
+	}
+	raw, err := base64.StdEncoding.DecodeString(seed)
+	if err != nil || len(raw) != ed25519.SeedSize {
+		return c, fmt.Errorf("TOKEN_SIGNING_KEY must be base64 of %d bytes", ed25519.SeedSize)
+	}
+	c.TokenKey = ed25519.NewKeyFromSeed(raw)
+	if c.Env == "prod" && c.MailDir != "" {
+		return c, errors.New("MAIL_DIR is a development sink and is refused in prod")
+	}
+	return c, nil
+}

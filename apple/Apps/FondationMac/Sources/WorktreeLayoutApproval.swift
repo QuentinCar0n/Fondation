@@ -1,0 +1,103 @@
+import FondationKit
+import SwiftUI
+
+/// T3 "Let this project run its worktree commands?" : avant le premier thread en worktree d'un projet
+/// qui a des scripts "Run automatically on worktree creation", l'utilisateur approuve ces commandes
+/// (Approve and continue) ou bloque la création (Cancel : le message reste dans le composer).
+/// L'approbation vaut pour ce jeu de commandes ; elle est enregistrée par projet, sauf avec
+/// `FONDATION_EPHEMERAL_APPROVALS=1` (tests : mémoire seule).
+@MainActor @Observable
+final class WorktreeLayoutApproval {
+    static let shared = WorktreeLayoutApproval()
+
+    struct Request: Identifiable {
+        let id = UUID()
+        let projectTitle: String
+        let commands: [String]
+        let resume: (Bool) -> Void
+    }
+
+    var pending: Request?
+    @ObservationIgnored private var memory: [String: String] = [:]
+    private var ephemeral: Bool { ProcessInfo.processInfo.environment["FONDATION_EPHEMERAL_APPROVALS"] == "1" }
+
+    private static func key(_ projectId: String) -> String { "fondation.worktreeCommandsApproved.\(projectId)" }
+    private static func signature(_ scripts: [ProjectScript]) -> String { scripts.map(\.command).joined(separator: "\n") }
+
+    /// true si les commandes sont déjà approuvées ou si l'utilisateur les approuve maintenant.
+    func ensure(projectId: String, projectTitle: String, scripts: [ProjectScript]) async -> Bool {
+        let sig = Self.signature(scripts)
+        let saved = ephemeral ? memory[projectId] : UserDefaults.standard.string(forKey: Self.key(projectId))
+        if saved == sig { return true }
+        let ok = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+            pending = Request(projectTitle: projectTitle, commands: scripts.map(\.command)) { c.resume(returning: $0) }
+        }
+        pending = nil
+        if ok {
+            if ephemeral { memory[projectId] = sig } else { UserDefaults.standard.set(sig, forKey: Self.key(projectId)) }
+        }
+        return ok
+    }
+
+    /// Lance les scripts dans le worktree du thread dès que le démon l'a lié (20 s au plus).
+    static func runWhenReady(store: FondationStoreViewModel, threadId: String, scripts: [ProjectScript]) async {
+        for _ in 0..<80 {
+            if let path = store.shell?.activeThreads.first(where: { $0.id == threadId })?.worktreePath, !path.isEmpty {
+                let tid = "term_wt_\(threadId)"
+                await store.openTerminal(terminalId: tid, cwd: path)
+                for s in scripts { await store.writeTerminal(terminalId: tid, input: s.command + "\r") }
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+    }
+}
+
+/// Dialogue T3 (max-w-2xl) : titre, liste des commandes avec leur moment d'exécution, Cancel / Approve and continue.
+struct WorktreeLayoutApprovalOverlay: View {
+    @State private var model = WorktreeLayoutApproval.shared
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if let r = model.pending {
+            ZStack {
+                Color.black.opacity(0.32).ignoresSafeArea()
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Let this project run its worktree commands?")
+                        .font(.system(size: 16, weight: .semibold)).foregroundStyle(T3.fg(scheme))
+                    (Text(r.projectTitle).fontWeight(.medium).foregroundStyle(T3.fg(scheme))
+                     + Text(" sets up worktree threads with its own commands from ")
+                     + Text("project scripts").font(.system(size: 12.5, design: .monospaced))
+                     + Text(". They run on this environment's machine with your permissions, outside any agent sandbox. You are asked again whenever their text changes."))
+                        .font(.system(size: 13)).foregroundStyle(T3.fgMuted(scheme))
+                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(r.commands.enumerated()), id: \.offset) { _, cmd in
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Runs when a worktree thread starts, and when its folder is restored")
+                                    .font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
+                                Text(cmd).font(.system(size: 12.5, design: .monospaced)).foregroundStyle(T3.fg(scheme))
+                                    .textSelection(.enabled)
+                            }
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(T3.fg(scheme).opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        }
+                    }
+                    HStack(spacing: 8) {
+                        Spacer()
+                        Button("Cancel") { r.resume(false) }.keyboardShortcut(.cancelAction)
+                        Button("Approve and continue") { r.resume(true) }.keyboardShortcut(.defaultAction)
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: 560)
+                .background(T3.canvas(scheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(T3.border(scheme), lineWidth: 1))
+                .shadow(color: .black.opacity(0.3), radius: 24, y: 8)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Let this project run its worktree commands?")
+        }
+    }
+}

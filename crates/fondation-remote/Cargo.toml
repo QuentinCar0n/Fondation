@@ -13,7 +13,10 @@ fondation-git = { path = "../fondation-git" }
 fondation-pty = { path = "../fondation-pty" }
 fondation-providers = { path = "../fondation-providers" }
 fondation-mcp = { path = "../fondation-mcp" }
-axum.workspace = true
+fondation-browser = { path = "../fondation-browser" }
+fondation-update = { path = "../fondation-update" }
+axum = { workspace = true, features = ["multipart"] }
+tempfile.workspace = true
 tower-http.workspace = true
 futures-util.workspace = true
 tokio.workspace = true
@@ -28,7 +31,21 @@ rustls.workspace = true
 rcgen.workspace = true
 async-trait.workspace = true
 base64.workspace = true
+reqwest.workspace = true
+sha2.workspace = true
+rand.workspace = true
+tracing-subscriber.workspace = true
+chrono.workspace = true
+snow = "0.9"
+ed25519-dalek.workspace = true
+tokio-tungstenite = { workspace = true, features = ["rustls-tls-webpki-roots"] }
+
+[features]
+# Honour FONDATION_FAULTS in a release build (tests only; debug builds always honour it).
+test-faults = []
 
 [dev-dependencies]
+fondation-auth = { path = "../fondation-auth" }
 tempfile.workspace = true
 tokio-tungstenite.workspace = true
+tower = { workspace = true, features = ["util"] }

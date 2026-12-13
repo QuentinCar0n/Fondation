@@ -1,0 +1,503 @@
+import FondationKit
+import SwiftUI
+import UIKit
+
+// MARK: - Sidebar T3 (tiroir "Threads" sur téléphone, colonne fixe sur iPad)
+
+struct MobileSidebar: View {
+    @Environment(\.colorScheme) private var scheme
+    @Bindable var store: FondationStoreViewModel
+    @Binding var searchQuery: String
+    @Binding var showSettled: Bool
+    let isDrawer: Bool
+    let onToggle: () -> Void
+    let onOpen: (ThreadSummary) -> Void
+    let onNewThread: (String?) -> Void
+    let onPage: (MobilePage) -> Void
+    @State private var scope = "all"
+    @FocusState private var searchFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                MobileIconButton(icon: .sidebarLeft, label: "Toggle main sidebar", active: isDrawer, action: onToggle)
+                if !isDrawer {
+                    Text("Fondation")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(T3.textStrong(scheme))
+                        .accessibilityLabel("Fondation home")
+                        .onTapGesture { onNewThread(nil) }
+                }
+                Spacer()
+            }
+            .padding(.leading, 8)
+            .frame(height: 52)
+
+            searchRow
+                .padding(.horizontal, 8)
+                .padding(.top, 8)
+
+            // T3 : l'étagère Settled reste collée au bas de la liste (au-dessus du pied).
+            GeometryReader { geo in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        listContent
+                    }
+                    .padding(.top, 8)
+                    .frame(minHeight: geo.size.height, alignment: .top)
+                }
+                .scrollIndicators(.never)
+            }
+
+            footer
+        }
+        .background(T3.sidebarOpaque(scheme))
+        .task {
+            if store.settledThreads.isEmpty { await store.refreshSettledThreads() }
+        }
+    }
+
+    private var searchRow: some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 8) {
+                T3Icon(name: .search, size: 16, color: T3.fgMuted(scheme))
+                TextField("Search", text: $searchQuery)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 14))
+                    .foregroundStyle(T3.fg(scheme))
+                    .focused($searchFocused)
+                    .submitLabel(.search)
+                    .accessibilityLabel("Search threads")
+                    .onChange(of: searchQuery) { _, q in Task { await store.search(q) } }
+                if !searchQuery.isEmpty {
+                    Button { searchQuery = "" } label: {
+                        T3Icon(name: .x, size: 14, color: T3.fgMuted(scheme)).frame(width: 24, height: 24)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear thread search")
+                }
+            }
+            .padding(.leading, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Menu {
+                Picker("Projects", selection: $scope) {
+                    Text("All projects").tag("all")
+                    ForEach(store.shell?.projects ?? []) { p in Text(p.name).tag(p.id) }
+                }
+            } label: {
+                T3Icon(name: .folder, size: 16, color: scope == "all" ? T3.fgMuted(scheme) : T3.fg(scheme))
+                    .frame(width: 28, height: 28)
+            }
+            .accessibilityLabel("Projects")
+            Button { onNewThread(scope == "all" ? nil : scope) } label: {
+                T3Icon(name: .newThread, size: 16, color: T3.fgMuted(scheme)).frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("New thread")
+        }
+        .frame(height: 32)
+    }
+
+    private var visibleThreads: [ThreadSummary] {
+        (store.shell?.activeThreads ?? []).filter { t in
+            t.isSideChat != true && (scope == "all" || t.projectId == scope)
+        }
+    }
+
+    @ViewBuilder
+    private var listContent: some View {
+        if store.shell == nil {
+            Text(store.isConnected ? "No projects" : "Connecting to fondationd…")
+                .font(T3.small).foregroundStyle(T3.textMuted(scheme)).padding(17)
+        } else if !searchQuery.isEmpty {
+            let q = searchQuery.lowercased()
+            let hits = visibleThreads.filter { $0.title.lowercased().contains(q) }
+            ForEach(hits) { threadRow($0) }
+            let messageHits = store.searchResults.filter { h in !hits.contains { $0.id == h.threadId } }
+            if !messageHits.isEmpty {
+                Text("In messages").font(.system(size: 12, weight: .medium)).foregroundStyle(T3.textMuted(scheme))
+                    .padding(.horizontal, 18).frame(height: 26)
+                ForEach(messageHits.prefix(12)) { h in
+                    if let t = visibleThreads.first(where: { $0.id == h.threadId }) {
+                        Button { onOpen(t) } label: {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(h.threadTitle).font(.system(size: 13, weight: .medium)).foregroundStyle(T3.textStrong(scheme)).lineLimit(1)
+                                Text(h.snippet).font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme)).lineLimit(2)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 10).padding(.vertical, 7).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 8)
+                    }
+                }
+            }
+            if hits.isEmpty && messageHits.isEmpty {
+                Text("No matching threads").font(T3.small).foregroundStyle(T3.textMuted(scheme)).padding(17)
+            }
+        } else {
+            let pinned = visibleThreads.filter { $0.pinned == true }
+            let active = visibleThreads.filter { $0.pinned != true }
+            if pinned.isEmpty && active.isEmpty {
+                Text(scope == "all" ? "No threads yet" : "No threads in this project")
+                    .font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                    .frame(maxWidth: .infinity).frame(height: 64)
+                if scope != "all" {
+                    Button("Show all projects") { scope = "all" }.buttonStyle(.plain)
+                        .font(.system(size: 12, weight: .medium)).foregroundStyle(T3.fg(scheme)).frame(maxWidth: .infinity)
+                }
+            }
+            ForEach(pinned) { threadRow($0) }
+            ForEach(active) { threadRow($0) }
+            Spacer(minLength: 24)
+                .frame(maxHeight: .infinity)
+            shelfHeader("Settled", count: Int(store.shell?.settledCount ?? UInt64(store.settledThreads.count)))
+            if showSettled {
+                let settled = store.settledThreads.filter { scope == "all" || $0.projectId == scope }
+                if settled.isEmpty {
+                    Text("No settled threads").font(T3.small).foregroundStyle(T3.textMuted(scheme))
+                        .padding(.horizontal, 18).frame(height: 30)
+                }
+                ForEach(settled) { threadRow($0, settled: true) }
+            }
+        }
+    }
+
+    private func shelfHeader(_ title: String, count: Int) -> some View {
+        Button {
+            showSettled.toggle()
+            if showSettled { Task { await store.refreshSettledThreads() } }
+        } label: {
+            HStack {
+                Text(title).font(T3.small)
+                Spacer()
+                Text("\(count)").font(T3.small)
+                Image(systemName: showSettled ? "chevron.down" : "chevron.right").font(.system(size: 9.5, weight: .semibold))
+            }
+            .foregroundStyle(T3.text(scheme))
+            .padding(.horizontal, 18)
+            .frame(height: 33)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title) \(count)")
+    }
+
+    private func threadRow(_ t: ThreadSummary, settled: Bool = false) -> some View {
+        let project = store.shell?.projects.first { $0.id == t.projectId }
+        let selected = store.selectedThreadId == t.id
+        return Button { onOpen(t) } label: {
+            HStack(spacing: 10) {
+                if let project { MobileProjectBadge(name: project.name, size: 16) } else { NoProjectGlyph(size: 16) }
+                Text(t.title)
+                    .font(.system(size: 14))
+                    .foregroundStyle(settled ? T3.fgMuted(scheme) : T3.fg(scheme))
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                MobileThreadStatus(thread: t)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 36)
+            .background(selected ? T3.selectedRow(scheme) : .clear)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 8)
+        .accessibilityLabel("\(t.title), \(project?.name ?? "No project")")
+        .contextMenu {
+            Button(t.pinned == true ? "Unpin" : "Pin") { Task { await store.updateThread(threadId: t.id, pinned: !(t.pinned == true)) } }
+            Button(settled ? "Un-settle thread" : "Settle thread") { Task { await store.settleThread(t.id, settled: !settled) } }
+            Button("Copy thread ID") { UIPasteboard.general.string = t.id }
+        }
+    }
+
+    private var footer: some View {
+        HStack(spacing: 4) {
+            MobileIconButton(icon: .settings, label: "Settings", restColor: T3.hex(0x8B8B8B)) { onPage(.settings) }
+            MobileIconButton(icon: .pullRequests, label: "Pull requests", restColor: T3.hex(0x8B8B8B)) { onPage(.pullRequests) }
+            MobileIconButton(icon: .issues, label: "Issues", restColor: T3.hex(0x8B8B8B)) { onPage(.issues) }
+            MobileIconButton(icon: .usage, label: "Usage", restColor: T3.hex(0x8B8B8B)) { onPage(.usage) }
+            Spacer()
+            Circle()
+                .fill(store.isConnected ? T3.done : T3.removed)
+                .frame(width: 7, height: 7)
+                .frame(width: 32, height: 32)
+                .accessibilityLabel(store.isConnected ? "Connected" : "Offline")
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 46)
+    }
+}
+
+/// Statut d'un thread dans la sidebar T3 : Waiting, Working, Done ou âge.
+struct MobileThreadStatus: View {
+    @Environment(\.colorScheme) private var scheme
+    let thread: ThreadSummary
+    var body: some View {
+        Group {
+            if thread.pendingApprovals > 0 || thread.runState.isAwaitingInput {
+                HStack(spacing: 4) { Image(systemName: "circle.dashed").font(.system(size: 11)); Text("Waiting") }
+                    .foregroundStyle(T3.textMuted(scheme))
+            } else if thread.runState.isWorking {
+                HStack(spacing: 4) { ProgressView().controlSize(.mini).tint(T3.working); Text("Working") }
+                    .foregroundStyle(T3.working)
+            } else if thread.runState.kind == "completed" && Int64(Date().timeIntervalSince1970 * 1000) - thread.updatedAtMs < 120_000 {
+                HStack(spacing: 4) { Image(systemName: "checkmark.circle").font(.system(size: 11)); Text("Done") }
+                    .foregroundStyle(T3.done)
+            } else {
+                Text(T3.relative(thread.updatedAtMs)).foregroundStyle(T3.textMuted(scheme))
+            }
+        }
+        .font(.system(size: 12.5))
+    }
+}
+
+// MARK: - Panneau droit T3 ("Workspace panel")
+
+struct MobileRightPanel: View {
+    @Environment(\.colorScheme) private var scheme
+    @Bindable var store: FondationStoreViewModel
+    @Binding var surface: MobileSurface
+    @Binding var maximized: Bool
+    let detailsActive: Bool
+    let terminalActive: Bool
+    let onToggleDetails: () -> Void
+    let onToggleTerminal: () -> Void
+    let onClose: () -> Void
+    let onQuote: (String) -> Void
+    /// [ios-screens] Volet inspecteur ancré de la vue partagée iPad : bouton "Close inspector" (AppBar.tsx:304).
+    var docked = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                HStack(spacing: 4) {
+                    T3Icon(name: surface.icon, size: 13, color: T3.fg(scheme))
+                    Text(surface.t3Label).font(.system(size: 13, weight: .medium)).foregroundStyle(T3.fg(scheme))
+                }
+                .padding(.horizontal, 6)
+                .frame(height: 24)
+                .background(T3.pill(scheme))
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(surface.t3Label)
+                .accessibilityAddTraits(.isSelected)
+                Menu {
+                    ForEach(MobileSurface.allCases) { s in
+                        Button { surface = s } label: { Label(s.t3Label, systemImage: "square") }
+                    }
+                } label: {
+                    T3Icon(name: .plus, size: 16, color: T3.fgMuted(scheme)).frame(width: 28, height: 28)
+                }
+                .accessibilityLabel("Add panel surface")
+                Spacer(minLength: 4)
+                MobileIconButton(icon: .maximize, label: maximized ? "Restore panel" : "Maximize panel", active: maximized) { maximized.toggle() }
+                MobileIconButton(icon: .panelList, label: "Toggle thread details panel", active: detailsActive, action: onToggleDetails)
+                MobileIconButton(icon: .panelBottom, label: "Toggle terminal drawer", active: terminalActive, action: onToggleTerminal)
+                MobileIconButton(icon: .panelRight, label: docked ? "Close inspector" : "Toggle right panel", active: true, action: onClose)
+            }
+            .padding(.leading, 8)
+            .padding(.trailing, 13)
+            .frame(height: 52)
+
+            // Isoler la largeur : une surface plus large que le tiroir ne doit pas élargir l'en-tête.
+            GeometryReader { g in
+            Group {
+                switch surface {
+                case .diff:
+                    DiffInspectorView(store: store) { comment in Task { await store.sendTurn(text: comment) } }
+                case .files:
+                    // [ios-misc] Variante iOS de T3 ThreadFilesRouteScreen (le Mac garde FilesExplorerView).
+                    MobileThreadFilesScreen(store: store, onQuote: onQuote, onReturnToChat: onClose)
+                case .terminal:
+                    LiveTerminalView(store: store, onAddToChat: onQuote)
+                case .pr:
+                    PullRequestsSurfaceView(store: store) { _ in }
+                case .browser:
+                    BrowserPreviewView()
+                case .sideChat:
+                    SideChatView(store: store, onClose: onClose, onAddToChat: onQuote)
+                }
+            }
+            .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
+            .clipped()
+            }
+        }
+        .task(id: store.selectedThreadId) {
+            if let tid = store.selectedThreadId { await store.refreshDiff(threadId: tid) }
+            if let pid = store.activeProject?.id { await store.refreshProjectContext(projectId: pid) }
+        }
+    }
+}
+
+// MARK: - Popover "Thread details" (environnement, éditeur, scripts)
+
+struct MobileThreadDetails: View {
+    @Environment(\.colorScheme) private var scheme
+    @Bindable var store: FondationStoreViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            detailRow(icon: .laptop, text: store.shell?.environment.name ?? store.shell?.environment.hostname ?? "This device", muted: true, trailing: .folder)
+                .accessibilityLabel("Run context: \(store.shell?.environment.name ?? "")")
+            Button {
+                if let pid = store.activeProject?.id { Task { await store.openInEditor(projectId: pid) } }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "chevron.left.forwardslash.chevron.right").font(.system(size: 12)).foregroundStyle(T3.hex(0x3B9DED))
+                        .frame(width: 16)
+                    Text("Open in VS Code").font(.system(size: 14)).foregroundStyle(T3.fg(scheme))
+                    Spacer()
+                    T3Icon(name: .chevronDown, size: 14, color: T3.fgMuted(scheme))
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 32)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open in VS Code")
+            detailRow(icon: .plus, text: "Add project script", muted: false, trailing: nil)
+                .accessibilityLabel("Add project script")
+        }
+        .padding(8)
+        .background(T3.cardBg(scheme))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(T3.hairline(scheme), lineWidth: 1))
+        .shadow(color: .black.opacity(0.4), radius: 16, y: 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Thread details")
+    }
+
+    private func detailRow(icon: T3IconName, text: String, muted: Bool, trailing: T3IconName?) -> some View {
+        HStack(spacing: 10) {
+            T3Icon(name: icon, size: 16, color: T3.fgMuted(scheme))
+            Text(text).font(.system(size: 14)).foregroundStyle(muted ? T3.fgMuted(scheme) : T3.fg(scheme)).lineLimit(1)
+            Spacer()
+            if let trailing { T3Icon(name: trailing, size: 16, color: T3.fgMuted(scheme)) }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 32)
+    }
+}
+
+// MARK: - Pages (Pull requests, Issues, Usage) et réglages
+
+struct MobilePageSheet: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dismiss) private var dismiss
+    @Bindable var store: FondationStoreViewModel
+    let page: MobilePage
+    var inTab = false
+    let onStartThreadFromIssue: (IssueSummary) -> Void
+    @State private var usage: UsageReport?
+    @State private var usageError: String?
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                switch page {
+                case .pullRequests, .issues:
+                    PullRequestsSurfaceView(store: store, onStartThreadFromIssue: onStartThreadFromIssue)
+                case .usage:
+                    usageView
+                case .settings:
+                    EmptyView()
+                }
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if !inTab { ToolbarItem(placement: .cancellationAction) { Button("Back") { dismiss() } } }
+            }
+            .background(T3.canvas(scheme))
+        }
+        .preferredColorScheme(.dark)
+        .task {
+            if let pid = store.activeProject?.id ?? store.shell?.projects.first?.id {
+                await store.refreshPullRequestsAndIssues(projectId: pid)
+            }
+        }
+    }
+
+    private var title: String {
+        switch page {
+        case .pullRequests: return "Pull requests"
+        case .issues: return "Issues"
+        case .usage: return "Usage"
+        case .settings: return "Settings"
+        }
+    }
+
+    private var usageView: some View {
+        List {
+            if let u = usage {
+                Section("Last 30 days") {
+                    LabeledContent("Threads", value: "\(u.totals.threads)")
+                    LabeledContent("Messages", value: "\(u.totals.messages)")
+                    LabeledContent("Input tokens", value: "\(u.totals.inputTokens)")
+                    LabeledContent("Output tokens", value: "\(u.totals.outputTokens)")
+                    LabeledContent("Cost", value: String(format: "$%.2f", u.totals.costUsd))
+                }
+                if !u.byModel.isEmpty {
+                    Section("By model") {
+                        ForEach(u.byModel) { m in LabeledContent(m.model, value: "\(m.inputTokens + m.outputTokens)") }
+                    }
+                }
+            } else if let e = usageError {
+                Text(e).foregroundStyle(T3.fgMuted(scheme))
+            } else {
+                ProgressView()
+            }
+        }
+        .task {
+            do { usage = try await store.fetchUsage() } catch { usageError = error.localizedDescription }
+        }
+    }
+}
+
+/// Réglages iOS : appairage (QR, adresse du serveur) et état de la connexion.
+struct MobileSettingsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Bindable var store: FondationStoreViewModel
+    var inTab = false
+    /// Poussé dans une pile existante (Settings > Environments) : pas de NavigationStack propre.
+    var embedded = false
+    @State private var hostInput = ""
+    @State private var showQRScanner = false
+
+    var body: some View {
+        if embedded { form } else { NavigationStack { form }.preferredColorScheme(.dark) }
+    }
+
+    private var form: some View {
+            Form {
+                Section("Connections") {
+                    Button { showQRScanner = true } label: {
+                        Label("Scan pairing QR code", systemImage: "qrcode.viewfinder")
+                    }
+                    TextField("http://mac-studio.local:7433", text: $hostInput)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    Button("Connect") {
+                        if let url = URL(string: hostInput) { store.reconnect(to: url) }
+                    }
+                }
+                Section("Status") {
+                    LabeledContent("Server", value: store.isRealtimeStreaming ? "Live" : (store.isConnected ? "Connected" : "Offline"))
+                    if let env = store.shell?.environment {
+                        LabeledContent("Host", value: env.hostname)
+                        LabeledContent("Version", value: env.daemonVersion)
+                        if let ts = env.tailscaleIp { LabeledContent("Tailscale", value: ts) }
+                    }
+                }
+            }
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { if !inTab { ToolbarItem(placement: .cancellationAction) { Button("Back") { dismiss() } } } }
+            .onAppear { hostInput = store.baseURL.absoluteString }
+            .sheet(isPresented: $showQRScanner) {
+                QRScannerSheet { uri in _ = store.applyPairingURI(uri) }
+            }
+    }
+}

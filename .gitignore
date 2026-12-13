@@ -1,9 +1,63 @@
+# Rust
 /target
+**/*.rs.bk
+
+# Swift / Xcode
 .build/
 *.xcodeproj
-/apple/Packages/FondationClientCoreFFI/
+*.xcworkspace
+!*.xcodeproj/project.xcworkspace
+xcuserdata/
 *.xcuserstate
-.DS_Store
+DerivedData/
+/apple/Packages/FondationClientCoreFFI/
+*.xcarchive
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Release output and local rehearsals
+/build/
+/dist/
+*.dmg
+
+# Signing material: never commit (see docs/release/RELEASING.md)
+/.release-keys/
+*.p12
+*.p8
+*.mobileprovision
+*.provisionprofile
+*.cer
+*.keychain
+*.keychain-db
+update-signing-key
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local data
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+*.db
+
+# Go
+/services/*/bin/
+/services/*/vendor/
+
+# Node (tooling)
+node_modules/
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~
+
+# Claude Code local settings
+.claude/settings.local.json

@@ -1,0 +1,187 @@
+import FondationKit
+import SwiftUI
+
+// T3 iOS NewTaskDraftScreen.tsx (ligne de contexte sous le composer du brouillon) et
+// NewTaskContextPickerScreens.tsx (choix de branche) :
+// - "Project: <>" (indice "Opens the project picker") ;
+// - espace de travail "Current checkout" / "New worktree" (indices "Switches to a new worktree" /
+//   "Switches to the current checkout") ;
+// - branche "Branch: <>" ou "Base branch: <>" ; feuille "Branch" / "Base branch" avec recherche
+//   "Find a branch" (effacement "Clear branch search"), interrupteur "Start from remote" en worktree ;
+// - en checkout courant, choisir une branche la checkoute ; échec : alerte "Could not switch branch"
+//   (message de l'hôte, sinon "The branch could not be checked out.").
+
+/// Choix du brouillon, lus à l'envoi par MobileShell (create_thread use_worktree / base_branch).
+@MainActor @Observable
+final class MobileDraftContext {
+    static let shared = MobileDraftContext()
+    var worktree = false
+    var branch: String?
+    var startFromRemote = false
+
+    /// Branche de départ du worktree (`origin/<b>` si "Start from remote").
+    var baseBranch: String? {
+        guard worktree, let b = branch else { return nil }
+        return startFromRemote ? "origin/\(b)" : b
+    }
+}
+
+struct MobileDraftContextRow: View {
+    @Bindable var store: FondationStoreViewModel
+    let project: Project?
+    let onPickProject: (String?) -> Void
+    @State private var ctx = MobileDraftContext.shared
+    @State private var showBranches = false
+
+    private var branchLabel: String {
+        ctx.branch ?? store.gitRefs.first { $0.isCurrent && !$0.isRemote }?.name ?? store.gitStatus?.branch ?? "main"
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Menu {
+                Button("No project") { onPickProject(nil) }
+                ForEach(store.shell?.projects ?? []) { p in Button(p.name) { onPickProject(p.id) } }
+            } label: { chip("folder", project?.name ?? "No project", chevron: true) }
+            .accessibilityLabel("Project: \(project?.name ?? "No project")")
+            .accessibilityHint("Opens the project picker")
+            MobileScreensEnvironmentChip(store: store) // [ios-screens] NewTaskEnvironment
+            if project != nil {
+                Button { ctx.worktree.toggle() } label: {
+                    chip(ctx.worktree ? "plus.square.on.square" : "laptopcomputer", ctx.worktree ? "New worktree" : "Current checkout")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(ctx.worktree ? "New worktree" : "Current checkout")
+                .accessibilityHint(ctx.worktree ? "Switches to the current checkout" : "Switches to a new worktree")
+                Button { showBranches = true } label: { chip("arrow.triangle.branch", branchLabel, chevron: true) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(ctx.worktree ? "Base branch: \(branchLabel)" : "Branch: \(branchLabel)")
+            }
+        }
+        .task(id: project?.id) {
+            ctx.branch = nil
+            if let pid = project?.id { await store.refreshGit(projectId: pid) }
+        }
+        .sheet(isPresented: $showBranches) {
+            if let project { MobileDraftBranchSheet(store: store, project: project) }
+        }
+    }
+
+    private func chip(_ icon: String, _ title: String, chevron: Bool = false) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon).font(.system(size: 12))
+            Text(title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+            if chevron { Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)) }
+        }
+        .foregroundStyle(T3M.muted)
+        .padding(.horizontal, 8).frame(height: 30)
+        .contentShape(Rectangle())
+    }
+}
+
+struct MobileDraftBranchSheet: View {
+    @Bindable var store: FondationStoreViewModel
+    let project: Project
+    @Environment(\.dismiss) private var dismiss
+    @State private var ctx = MobileDraftContext.shared
+    @State private var query = ""
+    @State private var switching: String?
+    @State private var failure: String?
+
+    private var branches: [GitBranchRef] {
+        let local = store.gitRefs.filter { !$0.isRemote }
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return q.isEmpty ? local : local.filter { $0.name.lowercased().contains(q) }
+    }
+
+    private var selected: String? {
+        ctx.branch ?? store.gitRefs.first { $0.isCurrent && !$0.isRemote }?.name
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if ctx.worktree {
+                    Section { Toggle("Start from remote", isOn: $ctx.startFromRemote) }
+                }
+                Section {
+                    if branches.isEmpty {
+                        Text(query.isEmpty ? "No branches" : "No matching branches").foregroundStyle(T3M.muted)
+                    }
+                    ForEach(branches) { b in
+                        Button { pick(b.name) } label: {
+                            HStack {
+                                Image(systemName: "arrow.triangle.branch").foregroundStyle(T3M.muted)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(b.name).foregroundStyle(T3M.fg)
+                                    if let badge = badge(b) {
+                                        Text(badge).font(.system(size: 11, weight: .medium)).foregroundStyle(T3M.muted)
+                                    }
+                                }
+                                Spacer()
+                                if switching == b.name { ProgressView() }
+                                else if selected == b.name { Image(systemName: "checkmark").foregroundStyle(T3M.primary) }
+                            }
+                        }
+                        .disabled(switching != nil)
+                        .accessibilityAddTraits(selected == b.name ? .isSelected : [])
+                    }
+                }
+            }
+            .safeAreaInset(edge: .top) { searchField }
+            .navigationTitle(ctx.worktree ? "Base branch" : "Branch")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+            .task { await store.refreshGit(projectId: project.id) }
+            .alert("Could not switch branch", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(failure ?? "") }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(T3M.muted)
+            TextField("Find a branch", text: $query)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+            if !query.isEmpty {
+                Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(T3M.muted) }
+                    .accessibilityLabel("Clear branch search")
+            }
+        }
+        .padding(.horizontal, 10).frame(height: 36)
+        .background(T3.hex(0x1F1F1F), in: Capsule())
+        .padding(.horizontal, 16).padding(.top, 6)
+    }
+
+    /// T3 branchBadgeLabel : branche courante ou par défaut du projet.
+    private func badge(_ b: GitBranchRef) -> String? {
+        if b.isCurrent { return "CURRENT" }
+        if b.name == (project.defaultBranch ?? "main") { return "DEFAULT" }
+        return nil
+    }
+
+    private func pick(_ name: String) {
+        if ctx.worktree {
+            ctx.branch = name
+            dismiss()
+            return
+        }
+        // Checkout courant : la branche choisie est checkoutée dans le projet.
+        switching = name
+        Task {
+            do {
+                try await MobileGitRunner.switchBranch(store, projectId: project.id, name: name)
+                ctx.branch = name
+                await store.refreshGit(projectId: project.id)
+                switching = nil
+                dismiss()
+            } catch {
+                switching = nil
+                let msg = error.localizedDescription
+                failure = msg.isEmpty || msg == "The host did not answer." ? "The branch could not be checked out." : msg
+            }
+        }
+    }
+}

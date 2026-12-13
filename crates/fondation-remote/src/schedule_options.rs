@@ -1,0 +1,680 @@
+//! Scheduled task options (T3 parity, SettingsScheduledTasksRouteScreen.tsx).
+//!
+//! The protocol `ScheduledTask` keeps its fields. Everything T3's editor adds on top of it
+//! (destination thread, workspace, fixed time / once / webhook triggers, webhook filters,
+//! duplicate and coalesce keys, gate script) lives in the KV row `schedule.<id>.options`.
+//! This module reads those options, runs the fixed-time scheduler and serves the webhook
+//! endpoint `POST /api/hooks/{token}`.
+
+use std::collections::HashMap;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
+
+use axum::body::Bytes;
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::post;
+use axum::{Json, Router};
+use chrono::{Datelike, Local, TimeZone, Timelike};
+use fondation_orchestrator::Decision;
+use fondation_protocol::{DomainEvent, RunState};
+use fondation_store::FondationStore;
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::{now_ms, FondationRuntime};
+
+/// One webhook filter (T3 WEBHOOK_FILTER_OPS: equals, notEquals, in, startsWith, exists).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WebhookFilter {
+    pub path: String,
+    pub op: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ScheduleOptions {
+    /// new_thread | continue | fresh_session
+    pub thread_mode: String,
+    pub thread_id: Option<String>,
+    /// worktree | root | existing_worktree
+    pub workspace: String,
+    pub base_branch: Option<String>,
+    pub checkout_path: Option<String>,
+    /// fixed_time | once | interval | webhook
+    pub mode: String,
+    /// "HH:MM", environment local time.
+    pub time_of_day: String,
+    /// 0 = Sunday ... 6 = Saturday.
+    pub weekdays: Vec<u8>,
+    pub run_at_ms: Option<i64>,
+    pub max_delivery_age_minutes: Option<u64>,
+    pub filters: Vec<WebhookFilter>,
+    pub replay_key: String,
+    pub coalesce_key: String,
+    pub coalesce_window_secs: Option<u64>,
+    pub gate_script: String,
+}
+
+impl Default for ScheduleOptions {
+    fn default() -> Self {
+        Self {
+            thread_mode: "new_thread".into(),
+            thread_id: None,
+            workspace: "root".into(),
+            base_branch: None,
+            checkout_path: None,
+            mode: "interval".into(),
+            time_of_day: "09:00".into(),
+            weekdays: vec![0, 1, 2, 3, 4, 5, 6],
+            run_at_ms: None,
+            max_delivery_age_minutes: None,
+            filters: vec![],
+            replay_key: String::new(),
+            coalesce_key: String::new(),
+            coalesce_window_secs: None,
+            gate_script: String::new(),
+        }
+    }
+}
+
+pub fn options_key(task_id: &str) -> String {
+    format!("schedule.{task_id}.options")
+}
+
+pub fn load(store: &FondationStore, task_id: &str) -> ScheduleOptions {
+    store
+        .get_kv(&options_key(task_id))
+        .ok()
+        .flatten()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default()
+}
+
+pub fn save(store: &FondationStore, task_id: &str, opts: &ScheduleOptions) {
+    if let Ok(v) = serde_json::to_value(opts) {
+        let _ = store.put_kv(&options_key(task_id), &v, now_ms());
+    }
+}
+
+/// Looks up `a.b.c` in a JSON value. Header names are matched lowercase.
+fn lookup<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
+    let mut cur = root;
+    for (i, part) in path.split('.').enumerate() {
+        let key = if i == 1 && path.starts_with("headers.") { part.to_ascii_lowercase() } else { part.to_string() };
+        cur = match cur {
+            Value::Object(m) => m.get(&key)?,
+            Value::Array(a) => a.get(key.parse::<usize>().ok()?)?,
+            _ => return None,
+        };
+    }
+    Some(cur)
+}
+
+fn as_text(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+/// Fills `{{body.a.b}}`, `{{headers.name}}`, `{{query.name}}`, `{{body}}` and `{{request}}`.
+pub fn render_template(tpl: &str, request: &Value) -> String {
+    let mut out = String::new();
+    let mut rest = tpl;
+    while let Some(start) = rest.find("{{") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("}}") else {
+            out.push_str(&rest[start..]);
+            return out;
+        };
+        let name = after[..end].trim();
+        let value = if name == "request" {
+            request.to_string()
+        } else {
+            lookup(request, name).map(as_text).unwrap_or_default()
+        };
+        out.push_str(&value);
+        rest = &after[end + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// True when every filter matches (T3: "Runs only when every filter matches").
+pub fn filters_match(filters: &[WebhookFilter], request: &Value) -> bool {
+    filters.iter().all(|f| {
+        let found = lookup(request, f.path.trim()).map(as_text);
+        match f.op.as_str() {
+            "exists" => found.is_some(),
+            "notEquals" => found.as_deref() != Some(f.value.trim()),
+            "in" => found
+                .map(|v| f.value.split(',').any(|c| c.trim() == v))
+                .unwrap_or(false),
+            "startsWith" => found.map(|v| v.starts_with(f.value.trim())).unwrap_or(false),
+            _ => found.as_deref() == Some(f.value.trim()),
+        }
+    })
+}
+
+/// Fixed-time rule: same weekday set, same HH:MM, not already run in this minute.
+pub fn fixed_time_due(opts: &ScheduleOptions, now: chrono::DateTime<Local>, last_run_ms: Option<i64>) -> bool {
+    let mut parts = opts.time_of_day.split(':').filter_map(|p| p.parse::<u32>().ok());
+    let (Some(h), Some(m)) = (parts.next(), parts.next()) else { return false };
+    let weekday = now.weekday().num_days_from_sunday() as u8;
+    if !opts.weekdays.is_empty() && !opts.weekdays.contains(&weekday) {
+        return false;
+    }
+    if now.hour() != h || now.minute() != m {
+        return false;
+    }
+    let minute_start = now.with_second(0).and_then(|d| d.with_nanosecond(0)).map(|d| d.timestamp_millis());
+    match (last_run_ms, minute_start) {
+        (Some(last), Some(start)) => last < start,
+        _ => true,
+    }
+}
+
+/// One-time rule: due once `run_at` has passed and the task never ran after it.
+pub fn once_due(opts: &ScheduleOptions, now_ms: i64, last_run_ms: Option<i64>) -> bool {
+    match opts.run_at_ms {
+        Some(at) => now_ms >= at && last_run_ms.map(|l| l < at).unwrap_or(true),
+        None => false,
+    }
+}
+
+/// Runs the gate script in `root` with a 60 s limit. The agent starts only if it exits 0.
+pub fn gate_passes(script: &str, root: &str) -> bool {
+    if script.trim().is_empty() {
+        return true;
+    }
+    let Ok(mut child) = Command::new("/bin/sh")
+        .arg("-c")
+        .arg(script)
+        .current_dir(root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) if started.elapsed() > Duration::from_secs(60) => {
+                let _ = child.kill();
+                return false;
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(100)),
+            Err(_) => return false,
+        }
+    }
+}
+
+/// Background loop for fixed-time and one-time tasks (interval tasks keep the main loop).
+pub fn spawn_time_scheduler(rt: Arc<FondationRuntime>) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(20));
+        loop {
+            tick.tick().await;
+            let Ok(tasks) = rt.store.list_scheduled_tasks() else { continue };
+            let now = Local::now();
+            for task in tasks.into_iter().filter(|t| t.enabled) {
+                let opts = load(&rt.store, &task.id);
+                let due = match opts.mode.as_str() {
+                    "fixed_time" => fixed_time_due(&opts, now, task.last_run_at_ms),
+                    "once" => once_due(&opts, now.timestamp_millis(), task.last_run_at_ms),
+                    _ => false,
+                };
+                if !due {
+                    continue;
+                }
+                let rt2 = Arc::clone(&rt);
+                let id = task.id.clone();
+                tokio::task::spawn_blocking(move || {
+                    if gate_allows(&rt2, &id) {
+                        let _ = rt2.trigger_scheduled_task_with(&id, None);
+                    } else {
+                        // Mark the slot as handled so a failing gate does not retry every tick.
+                        if let Ok(tasks) = rt2.store.list_scheduled_tasks() {
+                            if let Some(mut t) = tasks.into_iter().find(|t| t.id == id) {
+                                t.last_run_at_ms = Some(now_ms());
+                                let _ = rt2.store.upsert_scheduled_task(&t, now_ms());
+                            }
+                        }
+                    }
+                });
+            }
+        }
+    });
+}
+
+/// Gate check for a scheduled (not manual) run, in the task's project checkout.
+pub fn gate_allows(rt: &FondationRuntime, task_id: &str) -> bool {
+    let opts = load(&rt.store, task_id);
+    if opts.gate_script.trim().is_empty() {
+        return true;
+    }
+    let root = rt
+        .store
+        .list_scheduled_tasks()
+        .ok()
+        .and_then(|ts| ts.into_iter().find(|t| t.id == task_id))
+        .and_then(|t| {
+            rt.store
+                .load_orchestrator_state()
+                .ok()
+                .and_then(|s| s.projects.get(&t.project_id).map(|p| p.root_path.clone()))
+        });
+    let root = opts.checkout_path.clone().filter(|p| !p.trim().is_empty()).or(root);
+    match root {
+        Some(r) => gate_passes(&opts.gate_script, &r),
+        None => false,
+    }
+}
+
+#[derive(Default)]
+struct HookMemory {
+    /// replay key -> first seen (ms), kept 7 days.
+    seen: HashMap<String, i64>,
+    /// task + coalesce key -> latest payload while the window is open.
+    pending: HashMap<String, Value>,
+}
+
+fn memory() -> &'static Mutex<HookMemory> {
+    static M: OnceLock<Mutex<HookMemory>> = OnceLock::new();
+    M.get_or_init(|| Mutex::new(HookMemory::default()))
+}
+
+const REPLAY_WINDOW_MS: i64 = 7 * 24 * 3600 * 1000;
+
+/// Delivery timestamp from `x-request-timestamp` (unix seconds or ms).
+fn delivery_ms(headers: &HeaderMap) -> Option<i64> {
+    let raw = headers.get("x-request-timestamp")?.to_str().ok()?.trim().parse::<i64>().ok()?;
+    Some(if raw < 10_000_000_000 { raw * 1000 } else { raw })
+}
+
+async fn api_hook(
+    State(rt): State<Arc<FondationRuntime>>,
+    Path(token): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let tasks = rt
+        .store
+        .list_scheduled_tasks()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let task = tasks
+        .into_iter()
+        .find(|t| !t.webhook_token.is_empty() && t.webhook_token == token)
+        .ok_or((StatusCode::NOT_FOUND, "unknown webhook".into()))?;
+    let opts = load(&rt.store, &task.id);
+    if !task.enabled || opts.mode != "webhook" {
+        return Ok(Json(json!({ "status": "ignored", "reason": "task is off or not a webhook task" })));
+    }
+    let body_value: Value = serde_json::from_slice(&body)
+        .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&body).into_owned()));
+    let mut header_map = serde_json::Map::new();
+    for (k, v) in headers.iter() {
+        header_map.insert(k.as_str().to_ascii_lowercase(), Value::String(v.to_str().unwrap_or("").to_string()));
+    }
+    let request = json!({ "body": body_value, "headers": header_map, "query": query });
+
+    if let (Some(max), Some(at)) = (opts.max_delivery_age_minutes, delivery_ms(&headers)) {
+        if now_ms() - at > (max as i64) * 60_000 {
+            return Ok(Json(json!({ "status": "skipped", "reason": "older than the age limit" })));
+        }
+    }
+    if !filters_match(&opts.filters, &request) {
+        return Ok(Json(json!({ "status": "filtered" })));
+    }
+    if !opts.replay_key.trim().is_empty() {
+        let key = format!("{}:{}", task.id, render_template(&opts.replay_key, &request));
+        let mut mem = memory().lock();
+        let now = now_ms();
+        mem.seen.retain(|_, at| now - *at < REPLAY_WINDOW_MS);
+        if mem.seen.contains_key(&key) {
+            return Ok(Json(json!({ "status": "duplicate" })));
+        }
+        mem.seen.insert(key, now);
+    }
+    let coalesce = render_template(&opts.coalesce_key, &request);
+    if !opts.coalesce_key.trim().is_empty() && !coalesce.is_empty() {
+        let window = opts.coalesce_window_secs.unwrap_or(120).clamp(10, 3600);
+        let key = format!("{}:{}", task.id, coalesce);
+        let first = {
+            let mut mem = memory().lock();
+            let first = !mem.pending.contains_key(&key);
+            mem.pending.insert(key.clone(), request.clone());
+            first
+        };
+        if first {
+            let rt2 = Arc::clone(&rt);
+            let id = task.id.clone();
+            let prompt = task.prompt.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(window)).await;
+                let latest = memory().lock().pending.remove(&key);
+                if let Some(req) = latest {
+                    let text = render_template(&prompt, &req);
+                    let _ = tokio::task::spawn_blocking(move || rt2.trigger_scheduled_task_with(&id, Some(text))).await;
+                }
+            });
+        }
+        return Ok(Json(json!({ "status": "coalesced", "window_secs": window })));
+    }
+    let text = render_template(&task.prompt, &request);
+    let id = task.id.clone();
+    let rt2 = Arc::clone(&rt);
+    let tid = tokio::task::spawn_blocking(move || rt2.trigger_scheduled_task_with(&id, Some(text)))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(json!({ "status": "triggered", "thread_id": tid })))
+}
+
+/// `POST /api/schedules/{id}/rotate-webhook`: the old URL stops working immediately.
+async fn api_rotate(
+    State(rt): State<Arc<FondationRuntime>>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let tasks = rt
+        .store
+        .list_scheduled_tasks()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let mut task = tasks
+        .into_iter()
+        .find(|t| t.id == id)
+        .ok_or((StatusCode::NOT_FOUND, "scheduled task not found".into()))?;
+    task.webhook_token = format!("whk_{}", uuid::Uuid::new_v4().simple());
+    rt.store
+        .upsert_scheduled_task(&task, now_ms())
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({ "webhook_token": task.webhook_token })))
+}
+
+/// T3 DATABASE_COMPACTION_RECOMMENDED_BYTES.
+pub const DATABASE_COMPACTION_RECOMMENDED_BYTES: u64 = 1024 * 1024 * 1024;
+
+/// T3 DatabaseStorageStatus for this environment, plus `recommended`
+/// (shouldRecommendDatabaseCompaction). Settings > Maintenance > "Reclaim database space".
+pub fn database_storage_status(store: &FondationStore) -> Value {
+    let (database_bytes, reclaimable_bytes, incremental) = store.database_storage().unwrap_or((0, 0, false));
+    json!({
+        "databaseBytes": database_bytes,
+        "reclaimableBytes": reclaimable_bytes,
+        "incrementalVacuumEnabled": incremental,
+        "compactCommand": "fondationd diagnostics --vacuum",
+        "recommended": !incremental && reclaimable_bytes >= DATABASE_COMPACTION_RECOMMENDED_BYTES,
+    })
+}
+
+/// `GET /api/database-storage` (lives here with the other settings routes this module serves).
+async fn api_database_storage(State(rt): State<Arc<FondationRuntime>>) -> Json<Value> {
+    Json(database_storage_status(&rt.store))
+}
+
+pub fn schedule_options_router(rt: Arc<FondationRuntime>) -> Router {
+    Router::new()
+        .route("/api/hooks/{token}", post(api_hook))
+        .route("/api/schedules/{id}/rotate-webhook", post(api_rotate))
+        .route("/api/database-storage", axum::routing::get(api_database_storage))
+        .with_state(Arc::clone(&rt))
+        .merge(crate::self_update::self_update_router(rt))
+}
+
+/// T3 `fresh_session` thread mode: runs share one thread, but each later run starts a new
+/// provider session there (same effect as `/clear`). Forgets the thread's native session so
+/// the next turn opens a new one; the timeline stays. Returns true when a session was dropped.
+/// A busy thread keeps its session (the queued turn continues it), like T3's fresh-session route.
+pub fn start_fresh_session(rt: &FondationRuntime, thread_id: &str) -> Result<bool, String> {
+    let state = rt.store.load_orchestrator_state().map_err(|e| e.to_string())?;
+    let Some(mut thread) = state.threads.get(thread_id).cloned() else {
+        return Err(format!("thread not found: {thread_id}"));
+    };
+    if matches!(
+        thread.run_state,
+        RunState::Starting { .. } | RunState::Running { .. } | RunState::AwaitingInput { .. } | RunState::Compacting { .. }
+    ) || thread.provider_session_id.is_none()
+    {
+        return Ok(false);
+    }
+    thread.provider_session_id = None;
+    thread.updated_at_ms = now_ms();
+    let d = Decision {
+        events: vec![DomainEvent::ThreadUpserted(thread)],
+        effects: vec![],
+        affected_thread_id: Some(thread_id.to_string()),
+    };
+    let (_, committed) = rt
+        .store
+        .commit_decision(&format!("sch_fresh_{thread_id}_{}", uuid::Uuid::now_v7().simple()), &d, now_ms())
+        .map_err(|e| e.to_string())?;
+    for (seq, ev) in committed {
+        let _ = rt.events_tx.send((seq, ev));
+    }
+    Ok(true)
+}
+
+/// T3 `MIN_SCHEDULED_TASK_INTERVAL_MS` (contracts/scheduledTask.ts), in seconds.
+pub const MIN_INTERVAL_SECS: u64 = 60;
+
+/// T3 `ScheduledTaskUpsertSchedule`: an interval task must repeat at least every minute.
+/// The mode comes from the task options (saved before the upsert by the apps; default
+/// `interval` when there are none). Webhook, fixed-time and once tasks carry `interval_secs` 0.
+pub fn interval_error(mode: &str, cron_expr: Option<&str>, interval_secs: u64) -> Option<&'static str> {
+    if cron_expr == Some("webhook") || mode != "interval" || interval_secs >= MIN_INTERVAL_SECS {
+        return None;
+    }
+    Some("Intervals must be at least 1 minute.")
+}
+
+/// Same check against the stored options of `task_id`.
+pub fn validate_interval(store: &FondationStore, task_id: &str, cron_expr: Option<&str>, interval_secs: u64) -> Result<(), String> {
+    let opts = load(store, task_id);
+    match interval_error(&opts.mode, cron_expr, interval_secs) {
+        Some(e) => Err(e.to_string()),
+        None => Ok(()),
+    }
+}
+
+/// Local timestamp helper used by tests.
+pub fn local_at(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> chrono::DateTime<Local> {
+    Local.with_ymd_and_hms(y, mo, d, h, mi, 0).single().expect("valid local time")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn req() -> Value {
+        json!({ "body": { "action": "opened", "pr": { "id": 42 } }, "headers": { "x-delivery-id": "d1" }, "query": { "q": "1" } })
+    }
+
+    #[test]
+    fn database_storage_reports_free_pages() {
+        let dir = std::env::temp_dir().join(format!("fdn-dbs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = FondationStore::open(&dir).unwrap();
+        let v = database_storage_status(&store);
+        assert!(v["databaseBytes"].as_u64().unwrap() > 0);
+        assert_eq!(v["compactCommand"], "fondationd diagnostics --vacuum");
+        assert_eq!(v["recommended"], false);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn interval_tasks_need_one_minute_like_t3() {
+        assert_eq!(interval_error("interval", None, 0), Some("Intervals must be at least 1 minute."));
+        assert_eq!(interval_error("interval", None, 59), Some("Intervals must be at least 1 minute."));
+        assert_eq!(interval_error("interval", None, 60), None);
+        assert_eq!(interval_error("fixed_time", None, 0), None);
+        assert_eq!(interval_error("once", None, 0), None);
+        assert_eq!(interval_error("interval", Some("webhook"), 0), None);
+    }
+
+    #[test]
+    fn renders_request_placeholders() {
+        let r = req();
+        assert_eq!(render_template("PR {{body.pr.id}} {{body.action}} {{headers.X-Delivery-Id}} {{query.q}}", &r), "PR 42 opened d1 1");
+        assert!(render_template("{{body}}", &r).contains("\"action\""));
+        assert_eq!(render_template("no braces", &r), "no braces");
+    }
+
+    #[test]
+    fn filters_need_every_match() {
+        let r = req();
+        let f = |path: &str, op: &str, value: &str| WebhookFilter { path: path.into(), op: op.into(), value: value.into() };
+        assert!(filters_match(&[f("body.action", "equals", "opened")], &r));
+        assert!(filters_match(&[f("body.action", "in", "closed, opened")], &r));
+        assert!(filters_match(&[f("body.action", "startsWith", "op"), f("body.pr.id", "exists", "")], &r));
+        assert!(!filters_match(&[f("body.action", "notEquals", "opened")], &r));
+        assert!(!filters_match(&[f("body.action", "equals", "opened"), f("body.missing", "exists", "")], &r));
+    }
+
+    #[test]
+    fn fixed_time_runs_once_per_slot() {
+        let opts = ScheduleOptions { mode: "fixed_time".into(), time_of_day: "09:30".into(), weekdays: vec![1, 2, 3, 4, 5], ..Default::default() };
+        // 2026-12-14 is a Monday.
+        let at = local_at(2026, 12, 14, 9, 30);
+        assert!(fixed_time_due(&opts, at, None));
+        assert!(!fixed_time_due(&opts, at, Some(at.timestamp_millis() + 1000)));
+        assert!(!fixed_time_due(&opts, local_at(2026, 12, 13, 9, 30), None));
+        assert!(!fixed_time_due(&opts, local_at(2026, 12, 14, 9, 31), None));
+    }
+
+    #[test]
+    fn once_runs_after_its_time_only_once() {
+        let opts = ScheduleOptions { mode: "once".into(), run_at_ms: Some(1_000), ..Default::default() };
+        assert!(!once_due(&opts, 999, None));
+        assert!(once_due(&opts, 1_000, None));
+        assert!(!once_due(&opts, 5_000, Some(2_000)));
+    }
+
+    #[test]
+    fn gate_uses_exit_status() {
+        let dir = std::env::temp_dir();
+        let root = dir.to_str().unwrap();
+        assert!(gate_passes("true", root));
+        assert!(!gate_passes("exit 3", root));
+        assert!(gate_passes("", root));
+    }
+
+    mod fresh_session {
+        use super::super::*;
+        use fondation_auth::{AssetStore, HostIdentity};
+        use fondation_orchestrator::decide;
+        use fondation_protocol::{InteractionMode, OrchestrationCommand, RuntimeMode, ScheduledTask};
+        use fondation_providers::ProviderRegistry;
+
+        fn runtime(dir: &std::path::Path) -> Arc<FondationRuntime> {
+            let id = HostIdentity::load_or_create(&dir.join("id.json")).unwrap();
+            let store = Arc::new(FondationStore::open(&dir.join("db")).unwrap());
+            let assets = Arc::new(AssetStore::new(dir.join("assets")).unwrap());
+            FondationRuntime::new(id, store, assets, Arc::new(ProviderRegistry::default()), 0)
+        }
+
+        fn commit_cmd(rt: &FondationRuntime, key: &str, cmd: OrchestrationCommand) {
+            let st = rt.store.load_orchestrator_state().unwrap();
+            let d = decide(&st, cmd, 100).unwrap();
+            rt.store.commit_decision(key, &d, 100).unwrap();
+        }
+
+        /// Project p1, thread t1 bound to native session sess_1, task s1 aimed at t1.
+        fn seed(rt: &FondationRuntime, thread_mode: &str) {
+            commit_cmd(rt, "k1", OrchestrationCommand::CreateProject {
+                project_id: "p1".into(),
+                name: "Fondation".into(),
+                root_path: "/tmp/f".into(),
+            });
+            commit_cmd(rt, "k2", OrchestrationCommand::CreateThread {
+                thread_id: "t1".into(),
+                project_id: "p1".into(),
+                title: "[Scheduled] Nightly".into(),
+                provider_instance_id: "replay".into(),
+                model_id: None,
+                runtime_mode: RuntimeMode::Auto,
+                interaction_mode: InteractionMode::Default,
+                use_worktree: false,
+                base_branch: None,
+                parent_thread_id: None,
+                link_origin: Some("schedule:s1".into()),
+                is_side_chat: false,
+            });
+            commit_cmd(rt, "k3", OrchestrationCommand::ProviderSessionBound {
+                thread_id: "t1".into(),
+                session_id: "sess_1".into(),
+            });
+            let task = ScheduledTask {
+                id: "s1".into(),
+                project_id: "p1".into(),
+                title: "Nightly".into(),
+                prompt: "Summarize the day".into(),
+                provider_instance_id: "replay".into(),
+                runtime_mode: RuntimeMode::Auto,
+                interval_secs: 0,
+                cron_expr: None,
+                enabled: true,
+                webhook_token: String::new(),
+                last_run_at_ms: None,
+                last_thread_id: None,
+                run_count: 0,
+            };
+            rt.store.upsert_scheduled_task(&task, 100).unwrap();
+            let opts = ScheduleOptions { thread_mode: thread_mode.into(), thread_id: Some("t1".into()), ..Default::default() };
+            save(&rt.store, "s1", &opts);
+        }
+
+        fn session(rt: &FondationRuntime) -> Option<String> {
+            rt.store.load_orchestrator_state().unwrap().threads["t1"].provider_session_id.clone()
+        }
+
+        #[test]
+        fn start_fresh_session_drops_native_session_once() {
+            let dir = tempfile::tempdir().unwrap();
+            let rt = runtime(dir.path());
+            seed(&rt, "fresh_session");
+            assert_eq!(session(&rt).as_deref(), Some("sess_1"));
+            assert_eq!(start_fresh_session(&rt, "t1"), Ok(true));
+            assert_eq!(session(&rt), None);
+            assert_eq!(start_fresh_session(&rt, "t1"), Ok(false));
+            assert!(start_fresh_session(&rt, "missing").is_err());
+        }
+
+        #[tokio::test]
+        async fn fresh_session_run_reuses_thread_with_new_session() {
+            let dir = tempfile::tempdir().unwrap();
+            let rt = runtime(dir.path());
+            seed(&rt, "fresh_session");
+            let threads_before = rt.store.load_orchestrator_state().unwrap().threads.len();
+            let tid = rt.trigger_scheduled_task_with("s1", None).unwrap();
+            assert_eq!(tid, "t1");
+            let st = rt.store.load_orchestrator_state().unwrap();
+            assert_eq!(st.threads.len(), threads_before, "fresh_session keeps one thread");
+            assert_ne!(st.threads["t1"].provider_session_id.as_deref(), Some("sess_1"));
+            let task = rt.store.list_scheduled_tasks().unwrap().into_iter().find(|t| t.id == "s1").unwrap();
+            assert_eq!(task.run_count, 1);
+            assert_eq!(task.last_thread_id.as_deref(), Some("t1"));
+        }
+
+        #[tokio::test]
+        async fn continue_run_keeps_native_session() {
+            let dir = tempfile::tempdir().unwrap();
+            let rt = runtime(dir.path());
+            seed(&rt, "continue");
+            let tid = rt.trigger_scheduled_task_with("s1", None).unwrap();
+            assert_eq!(tid, "t1");
+            assert_eq!(session(&rt).as_deref(), Some("sess_1"));
+        }
+    }
+}

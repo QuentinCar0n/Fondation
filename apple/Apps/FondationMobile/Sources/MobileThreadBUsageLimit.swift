@@ -1,0 +1,73 @@
+import FondationKit
+import SwiftUI
+import UIKit
+
+// [threads-B] T3 UsageLimitRecoveryCard.tsx, ChatGPT plan sharing variants: a failed run with code
+// `subscription_sharing_usage_limit_exceeded` ("ChatGPT usage limit reached", "Manage usage") or
+// `subscription_sharing_workplace_individual_usage_limit_exceeded` (workspace admin request,
+// "Copy request for admin"). The paused-run variant stays MobileUsageLimitCard (MobileBanners.swift).
+enum MobileThreadBChatGptLimit {
+    static let usageCode = "subscription_sharing_usage_limit_exceeded"
+    static let workspaceCode = "subscription_sharing_workplace_individual_usage_limit_exceeded"
+    static let usageURL = URL(string: "https://chatgpt.com/#settings/Usage")!
+    static let adminRequest = "I've reached the limit for using my ChatGPT plan in Fondation. Could you increase our workspace's usage limits so I can continue?\n\nGo to admin.openai.com → Workspace → Usage limits. Thank you!"
+
+    static func applies(_ t: ThreadSummary) -> Bool {
+        t.runState.kind == "failed" && (t.runState.code == usageCode || t.runState.code == workspaceCode)
+    }
+}
+
+struct MobileThreadBChatGptLimitCard: View {
+    let thread: ThreadSummary
+    @State private var copied = false
+    @State private var error: String?
+    @State private var pending = false
+
+    var body: some View {
+        let workspace = thread.runState.code == MobileThreadBChatGptLimit.workspaceCode
+        HStack(alignment: .top, spacing: 8) {
+            MobileProviderLogo(provider: "codex", size: 16).padding(.top, 2)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("ChatGPT usage limit reached").font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
+                Text(workspace
+                     ? (copied ? "Request copied. Send it to your workspace admin."
+                        : "You've reached your workspace's limit for using your ChatGPT plan in other apps. Copy a request to ask your workspace admin for increased usage limits.")
+                     : "Review your usage settings in ChatGPT.")
+                    .font(.system(size: 14)).foregroundStyle(T3M.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    error = nil
+                    pending = true
+                    if workspace {
+                        copied = false
+                        UIPasteboard.general.string = MobileThreadBChatGptLimit.adminRequest
+                        if UIPasteboard.general.string == MobileThreadBChatGptLimit.adminRequest { copied = true }
+                        else { error = "Could not copy the request. Try again." }
+                        pending = false
+                    } else {
+                        UIApplication.shared.open(MobileThreadBChatGptLimit.usageURL) { ok in
+                            if !ok { error = "Could not open ChatGPT. Go to chatgpt.com → Settings → Usage." }
+                            pending = false
+                        }
+                    }
+                } label: {
+                    Text(workspace ? "Copy request for admin" : "Manage usage")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(pending ? T3M.muted : T3M.primary)
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .disabled(pending)
+                .accessibilityAddTraits(workspace ? .isButton : .isLink)
+                if let error {
+                    Text(error).font(.system(size: 14)).foregroundStyle(T3M.danger)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background(T3M.screen, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(T3M.warning.opacity(0.25), lineWidth: 1))
+        .accessibilityElement(children: .contain)
+    }
+}

@@ -1,0 +1,91 @@
+import SwiftUI
+
+/// Couleurs mesurées sur une capture réelle de T3 Code (mode sombre, 1871x1113).
+public enum T3 {
+    public static func hex(_ v: UInt32, _ a: Double = 1) -> Color {
+        Color(
+            .sRGB,
+            red: Double((v >> 16) & 0xFF) / 255,
+            green: Double((v >> 8) & 0xFF) / 255,
+            blue: Double(v & 0xFF) / 255,
+            opacity: a
+        )
+    }
+
+    public static func canvas(_ s: ColorScheme) -> Color { s == .dark ? hex(0x000000) : hex(0xFFFFFF) }
+    public static func sidebarOpaque(_ s: ColorScheme) -> Color { s == .dark ? hex(0x050503) : hex(0xF7F7F7) }
+    public static func border(_ s: ColorScheme) -> Color { s == .dark ? hex(0x303030) : hex(0xE3E3E3) }
+    public static func divider(_ s: ColorScheme) -> Color { s == .dark ? hex(0x1D1D1D) : hex(0xEDEDED) }
+    public static func selectedRow(_ s: ColorScheme) -> Color { s == .dark ? hex(0x383839) : hex(0xE6E6E7) }
+    public static func pill(_ s: ColorScheme) -> Color { s == .dark ? hex(0x282828) : hex(0xEBEBEB) }
+    public static func composerBg(_ s: ColorScheme) -> Color { s == .dark ? hex(0x0B0B0B) : hex(0xFFFFFF) }
+    public static func composerBorder(_ s: ColorScheme) -> Color { s == .dark ? hex(0x333333) : hex(0xDADADA) }
+    public static func cardBg(_ s: ColorScheme) -> Color { s == .dark ? hex(0x0C0C0C) : hex(0xFFFFFF) }
+    public static func cardBorder(_ s: ColorScheme) -> Color { s == .dark ? hex(0x3E3E3E) : hex(0xDADADA) }
+    public static func bubble(_ s: ColorScheme) -> Color { s == .dark ? hex(0x1E1E1E) : hex(0xF0F0F0) }
+    public static func codeBg(_ s: ColorScheme) -> Color { s == .dark ? hex(0x191919) : hex(0xF2F2F2) }
+    public static func text(_ s: ColorScheme) -> Color { s == .dark ? hex(0xE2E2E2) : hex(0x1A1A1A) }
+    public static func textStrong(_ s: ColorScheme) -> Color { s == .dark ? hex(0xF9F9FB) : hex(0x000000) }
+    public static func textMuted(_ s: ColorScheme) -> Color { s == .dark ? hex(0x8A8A8B) : hex(0x6E6E6E) }
+    public static func textDim(_ s: ColorScheme) -> Color { s == .dark ? hex(0x6A6A6A) : hex(0x9A9A9A) }
+    /// Valeurs CSS exactes de T3 (oklab 0.97 = #F5F5F5, oklab 0.708 = #A1A1A1).
+    public static func fg(_ s: ColorScheme) -> Color { s == .dark ? hex(0xF5F5F5) : hex(0x0A0A0A) }
+    public static func fgMuted(_ s: ColorScheme) -> Color { s == .dark ? hex(0xA1A1A1) : hex(0x737373) }
+    /// Libellé des contrôles du composer (`text-foreground/80`).
+    public static func controlFg(_ s: ColorScheme) -> Color { s == .dark ? hex(0xF5F5F5, 0.8) : hex(0x0A0A0A, 0.8) }
+    // Gris sombres : valeurs compensées pour que la capture de la fenêtre AppKit donne les pixels
+    // mesurés dans T3 (composer #0E/#1A, cartes et menus #0F/#26, séparateurs #1B).
+    /// Bord des panneaux et menus (T3 : blanc 10 % sur fond, mesuré #262626).
+    public static func hairline(_ s: ColorScheme) -> Color { s == .dark ? hex(0x2A2A2A) : hex(0x000000, 0.1) }
+    public static func newComposerBg(_ s: ColorScheme) -> Color { s == .dark ? hex(0x0B0B0B) : hex(0xFFFFFF) }
+    public static func newComposerBorder(_ s: ColorScheme) -> Color { s == .dark ? hex(0x1B1B1B) : hex(0xE5E5E5) }
+    /// Fond des cartes et popovers T3 (mesuré #0F0F0F).
+    /// Séparateurs verticaux sidebar / panneau droit (mesuré #141414).
+    public static func panelDivider(_ s: ColorScheme) -> Color { s == .dark ? hex(0x121212) : hex(0xEDEDED) }
+    public static let surfaceDark = hex(0x0C0C0C)
+    /// Séparateur interne des cartes T3 (mesuré #1B1B1B).
+    public static let cardDivider = hex(0x1C1C1C)
+    public static let claude = hex(0xD97757)
+    public static let working = hex(0x7186D0)
+    public static let done = hex(0x7DCA96)
+    public static let added = hex(0x7DCA96)
+    public static let removed = hex(0xE5646B)
+    public static let stop = hex(0xD9453F)
+
+    public static let body = Font.system(size: 14)
+    public static let bodyMedium = Font.system(size: 14, weight: .medium)
+    public static let small = Font.system(size: 12.5)
+    public static let mono = Font.system(size: 12.5, design: .monospaced)
+
+    /// Badge projet T3 : deux lettres, teinte stable dérivée du nom.
+    public static func badgeTint(for name: String) -> Color {
+        let palette: [UInt32] = [0xF0A040, 0xB5E13E, 0x7CB7F9, 0x8AD880, 0xE38BD8, 0xF2C94C, 0x9B8CF7, 0x5FD4C8]
+        var h: UInt32 = 5381
+        for b in name.utf8 { h = (h &* 33) &+ UInt32(b) }
+        return hex(palette[Int(h % UInt32(palette.count))])
+    }
+
+    public static func monogram(_ name: String) -> String {
+        let parts = name.split(whereSeparator: { $0 == " " || $0 == "_" || $0 == "-" })
+        if parts.count >= 2 {
+            return (String(parts[0].prefix(1)) + String(parts[1].prefix(1))).uppercased()
+        }
+        return String(name.prefix(2)).uppercased()
+    }
+
+    public static func relative(_ ms: Int64) -> String {
+        let secs = max(0, Int(Date().timeIntervalSince1970) - Int(ms / 1000))
+        if secs < 60 { return "now" }
+        if secs < 3600 { return "\(secs / 60)m" }
+        if secs < 86400 { return "\(secs / 3600)h" }
+        return "\(secs / 86400)d"
+    }
+
+    public static func duration(_ ms: Int64) -> String {
+        let s = Double(ms) / 1000
+        if s < 10 { return String(format: "%.1fs", max(0.1, s)) }
+        if s < 60 { return "\(Int(s))s" }
+        return "\(Int(s) / 60)m \(Int(s) % 60)s"
+    }
+}
+

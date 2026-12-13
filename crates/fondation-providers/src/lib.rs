@@ -1,3 +1,8 @@
+pub mod review_guide_replay;
+
+/// 96x54 PNG (four colour bands) used by the replay agent's `/image` answer.
+const REPLAY_CHART_PNG_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAAGAAAAA2CAYAAAA4T5zSAAAAiklEQVR42u3RMQ0AIAwAsElADJJIOFCBLGShYBjg3dejChp93ayUJ0q1s0vlmKVCgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIEPD3ALJCYI2ax7N6AAAAAElFTkSuQmCC";
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -5,6 +10,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use fondation_protocol::{
+    TurnModelOptions,
     InteractionMode, ModelDescriptor, ProviderCapabilities, ProviderInstanceConfig,
     ProviderInstanceStatus, RuntimeMode, TodoEntry, TurnItem, TurnItemKind,
 };
@@ -37,6 +43,8 @@ pub struct TurnRequest {
     pub interaction_mode: InteractionMode,
     pub mcp_endpoint_url: Option<String>,
     pub handoff_context: Option<String>,
+    /// Effort / Thinking chosen in the composer for this turn (T3 `modelSelection.options`).
+    pub model_options: Option<TurnModelOptions>,
 }
 
 #[derive(Debug, Clone)]
@@ -84,6 +92,10 @@ pub trait ProviderAdapter: Send + Sync {
     fn default_model(&self) -> Option<String>;
     fn models(&self) -> Vec<ModelDescriptor>;
     fn capabilities(&self) -> ProviderCapabilities;
+    /// `Some("credentials")` or `Some("external")` while the provider cannot list models yet.
+    fn auth_required(&self) -> Option<String> {
+        None
+    }
     async fn health_check(&self) -> (bool, Option<String>);
     async fn run_turn(
         &self,
@@ -91,6 +103,15 @@ pub trait ProviderAdapter: Send + Sync {
         events_tx: mpsc::UnboundedSender<ProviderEvent>,
     ) -> Result<(), ProviderError>;
     async fn cancel_turn(&self, thread_id: &str) -> Result<(), ProviderError>;
+    /// T3 "Force stop": kills the turn's process at once (SIGKILL) when it ignores Stop.
+    /// Adapters without a process fall back to `cancel_turn`.
+    async fn force_stop(&self, thread_id: &str) -> Result<(), ProviderError> {
+        self.cancel_turn(thread_id).await
+    }
+    /// Pid of the process running the thread's turn, if any (T3 host pressure "heaviest agents").
+    fn running_pid(&self, _thread_id: &str) -> Option<u32> {
+        None
+    }
     async fn steer_turn(
         &self,
         _thread_id: &str,
@@ -110,10 +131,110 @@ pub trait ProviderAdapter: Send + Sync {
     }
 }
 
+const EFFORT_LEVELS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+fn valid_effort(opts: Option<&TurnModelOptions>) -> Option<&str> {
+    opts?
+        .reasoning_effort
+        .as_deref()
+        .filter(|e| EFFORT_LEVELS.contains(e))
+}
+
+/// Line the replay agent appends to its reasoning card, so a test or a capture shows the
+/// options the turn really carried.
+pub fn replay_options_note(opts: Option<&TurnModelOptions>) -> String {
+    let mut parts = Vec::new();
+    if let Some(e) = valid_effort(opts) {
+        parts.push(format!("Effort: {e}"));
+    }
+    if let Some(t) = opts.and_then(|o| o.thinking) {
+        parts.push(format!("Thinking: {}", if t { "on" } else { "off" }));
+    }
+    if let Some(f) = opts.and_then(|o| o.fast_mode) {
+        parts.push(format!("Speed: {}", if f { "fast" } else { "standard" }));
+    }
+    if let Some(a) = valid_agent(opts) {
+        parts.push(format!("Agent: {a}"));
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!(" {}.", parts.join(". "))
+    }
+}
+
+/// OpenCode agent name from the turn options (T3 `agent`): a plain slug such as `build`.
+fn valid_agent(opts: Option<&TurnModelOptions>) -> Option<&str> {
+    opts?.agent.as_deref().filter(|a| {
+        !a.is_empty() && a.len() <= 64 && a.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    })
+}
+
+/// Claude CLI flags for the turn options: `--effort <level>`, and one `--settings` JSON with the
+/// Thinking switch (`alwaysThinkingEnabled`) and Fast mode (`fastMode`), like T3's
+/// `claudeLiveSelectionFlagSettings`.
+pub fn claude_option_args(opts: Option<&TurnModelOptions>) -> Vec<String> {
+    let mut args = Vec::new();
+    if let Some(e) = valid_effort(opts) {
+        args.push("--effort".to_string());
+        args.push(e.to_string());
+    }
+    let mut settings = serde_json::Map::new();
+    if let Some(t) = opts.and_then(|o| o.thinking) {
+        settings.insert("alwaysThinkingEnabled".into(), json!(t));
+    }
+    if let Some(f) = opts.and_then(|o| o.fast_mode) {
+        settings.insert("fastMode".into(), json!(f));
+    }
+    if !settings.is_empty() {
+        args.push("--settings".to_string());
+        args.push(Value::Object(settings).to_string());
+    }
+    args
+}
+
+/// T3 `getCodexServiceTierOptionValue`: Fast mode sends `serviceTier: "fast"`; Standard sends
+/// nothing (Codex keeps its default tier).
+pub fn codex_service_tier(opts: Option<&TurnModelOptions>) -> Option<&'static str> {
+    (opts?.fast_mode == Some(true)).then_some("fast")
+}
+
+/// T3 Claude catalog: the `fastMode` descriptor exists on the Opus models and on Fable 5.2,
+/// not on Sonnet or Haiku.
+pub fn claude_model_supports_fast_mode(model_id: &str) -> bool {
+    let m = model_id.to_ascii_lowercase();
+    m.contains("opus") || m.contains("fable-5-2")
+}
+
+/// ACP `session/set_mode` request that selects the OpenCode agent (T3 `agent` option, ACP mode
+/// `build` / `plan`), or None when the turn names no agent.
+pub fn acp_set_mode_request(session_id: &str, opts: Option<&TurnModelOptions>, id: u64) -> Option<Value> {
+    let agent = valid_agent(opts)?;
+    Some(json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": "session/set_mode",
+        "params": { "sessionId": session_id, "modeId": agent }
+    }))
+}
+
+/// Codex app-server `turn/start` effort (its scale stops at `xhigh`, so `max` maps there).
+pub fn codex_effort(opts: Option<&TurnModelOptions>) -> Option<&'static str> {
+    match valid_effort(opts)? {
+        "low" => Some("low"),
+        "medium" => Some("medium"),
+        "high" => Some("high"),
+        _ => Some("xhigh"),
+    }
+}
+
 // ── 1. Deterministic Replay Adapter (CI, Benchmarks & Interactive Full-Card Testing) ──
 
 pub struct ReplayAdapter {
     id: String,
+    /// Second scripted agent for handoff tests (`replay-alt`, "Test Agent B"): another label, driver
+    /// and model, so a thread can really change provider without a paid agent.
+    alt: bool,
     pending_resolvers: Mutex<HashMap<String, oneshot::Sender<(bool, Option<String>)>>>,
 }
 
@@ -121,8 +242,14 @@ impl ReplayAdapter {
     pub fn new(id: impl Into<String>) -> Self {
         Self {
             id: id.into(),
+            alt: false,
             pending_resolvers: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// The "Test Agent B" variant: driver `replay-alt`, model `replay-alt-v1`. Test configuration only.
+    pub fn new_alt(id: impl Into<String>) -> Self {
+        Self { alt: true, ..Self::new(id) }
     }
 }
 
@@ -132,20 +259,23 @@ impl ProviderAdapter for ReplayAdapter {
         &self.id
     }
     fn label(&self) -> &str {
-        "Replay (Deterministic)"
+        if self.alt { "Test Agent B" } else { "Replay (Deterministic)" }
     }
     fn driver_kind(&self) -> &str {
-        "replay"
+        if self.alt { "replay-alt" } else { "replay" }
     }
     fn default_model(&self) -> Option<String> {
-        Some("replay-v1".into())
+        Some(if self.alt { "replay-alt-v1" } else { "replay-v1" }.into())
     }
     fn models(&self) -> Vec<ModelDescriptor> {
         vec![ModelDescriptor {
-            id: "replay-v1".into(),
-            label: "Replay v1 (Local)".into(),
+            id: if self.alt { "replay-alt-v1" } else { "replay-v1" }.into(),
+            label: if self.alt { "Test Agent B v1" } else { "Replay v1 (Local)" }.into(),
             context_window: 200_000,
             supports_reasoning: true,
+            // The replay agent accepts every option and records it in its reasoning card.
+            supports_fast_mode: true,
+            agents: vec!["build".into(), "plan".into()],
         }]
     }
     fn capabilities(&self) -> ProviderCapabilities {
@@ -185,6 +315,39 @@ impl ProviderAdapter for ReplayAdapter {
 
         let lower = req.text.trim().to_lowercase();
 
+        // T3 review guide prompt: answer with a deterministic tour built from the checkout's diff.
+        if review_guide_replay::is_review_guide_prompt(&req.text) {
+            let (cwd, prompt) = (req.cwd.clone(), req.text.clone());
+            let slow = review_guide_replay::prompt_preferences(&prompt).is_some_and(|p| p.contains("/slow"));
+            tokio::time::sleep(std::time::Duration::from_millis(if slow { 20_000 } else { 1_500 })).await;
+            let answer = tokio::task::spawn_blocking(move || review_guide_replay::replay_review_guide(&cwd, &prompt))
+                .await
+                .unwrap_or_else(|e| Err(e.to_string()));
+            match answer {
+                Ok(text) => {
+                    let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
+                        id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                        thread_id: req.thread_id.clone(),
+                        run_id: req.run_id.clone(),
+                        ordinal: 0,
+                        created_at_ms: now_ms(),
+                        updated_at_ms: now_ms(),
+                        kind: TurnItemKind::AssistantMessage { text, streaming: false },
+                    }));
+                    let _ = tx.send(ProviderEvent::TurnCompleted { thread_id: req.thread_id, run_id: req.run_id });
+                }
+                Err(message) => {
+                    let _ = tx.send(ProviderEvent::TurnFailed {
+                        thread_id: req.thread_id,
+                        run_id: req.run_id,
+                        code: "replay_failure".into(),
+                        message,
+                    });
+                }
+            }
+            return Ok(());
+        }
+
         // Reasoning card
         let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
             id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
@@ -195,15 +358,97 @@ impl ProviderAdapter for ReplayAdapter {
             updated_at_ms: now,
             kind: TurnItemKind::Reasoning {
                 text: format!(
-                    "Analyzing request on `{}` in {:?} / {:?} mode.",
+                    "Analyzing request on `{}` in {:?} / {:?} mode.{}",
                     req.cwd.display(),
                     req.runtime_mode,
-                    req.interaction_mode
+                    req.interaction_mode,
+                    replay_options_note(req.model_options.as_ref())
                 ),
                 duration_ms: Some(18),
                 collapsed: true,
             },
         }));
+
+        // `/verifyaccount`: the provider asks the user to verify their account (T3 "Verify Google account").
+        if lower.contains("/verifyaccount") {
+            let _ = tx.send(ProviderEvent::TurnFailed {
+                thread_id: req.thread_id,
+                run_id: req.run_id,
+                code: "provider_verification".into(),
+                message: "This account needs verification before it can continue: https://accounts.google.com/signin/continue".into(),
+            });
+            return Ok(());
+        }
+        // `/fail`: the turn fails with a provider error (row "Failed" + error line in the thread list).
+        if lower.contains("/fail") {
+            let _ = tx.send(ProviderEvent::TurnFailed {
+                thread_id: req.thread_id,
+                run_id: req.run_id,
+                code: "replay_failure".into(),
+                message: "Replay agent: simulated provider failure (rate limited)".into(),
+            });
+            return Ok(());
+        }
+        // [threads-B] `/usagelimit chatgpt` / `/usagelimit workspace`: the ChatGPT plan sharing limits T3
+        // reports as provider failures (UsageLimitRecoveryCard "ChatGPT usage limit reached").
+        if lower.contains("/usagelimit chatgpt") || lower.contains("/usagelimit workspace") {
+            let workspace = lower.contains("/usagelimit workspace");
+            let _ = tx.send(ProviderEvent::TurnFailed {
+                thread_id: req.thread_id,
+                run_id: req.run_id,
+                code: if workspace {
+                    "subscription_sharing_workplace_individual_usage_limit_exceeded".into()
+                } else {
+                    "subscription_sharing_usage_limit_exceeded".into()
+                },
+                message: "Usage limit reached for your ChatGPT plan in other apps.".into(),
+            });
+            return Ok(());
+        }
+        // `/usagelimit`: the turn works 6 s (time to queue follow-ups), then hits a usage limit that resets
+        // in 5 minutes (T3 "Usage limit reached"; the queue stays paused).
+        if lower.contains("/usagelimit") {
+            let keep = tx.clone();
+            let (thread_id, run_id) = (req.thread_id.clone(), req.run_id.clone());
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(6)).await;
+                let reset_at_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or(0)
+                    + 300_000;
+                let _ = keep.send(ProviderEvent::UsageLimited { thread_id, run_id, reset_at_ms });
+            });
+            return Ok(());
+        }
+        // [threads-B] `/subagent native`: a provider-managed subagent card (no child thread in Fondation),
+        // T3 thread-subagent-group "Provider-managed agent".
+        if lower.contains("/subagent native") {
+            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
+                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+                ordinal: 0,
+                created_at_ms: now + 2,
+                updated_at_ms: now + 2,
+                kind: TurnItemKind::Subagent {
+                    subagent_id: format!("sub_{}", uuid::Uuid::now_v7().simple()),
+                    role: "Explore".into(),
+                    child_thread_id: None,
+                    status: "completed".into(),
+                },
+            }));
+        }
+        // `/hang`: the turn never ends, so the thread stays "Working" (Working shelf).
+        // [threads-B] `/hang /workflow`: the workflow block is sent first, then the turn hangs.
+        if lower.contains("/hang") && !lower.contains("/workflow") {
+            let keep = tx.clone();
+            tokio::spawn(async move {
+                let _keep = keep;
+                std::future::pending::<()>().await;
+            });
+            return Ok(());
+        }
 
         // Special interactive card triggers for 1-to-1 verification
         if lower.contains("/approve") {
@@ -269,14 +514,26 @@ impl ProviderAdapter for ReplayAdapter {
                     ordinal: 0,
                     created_at_ms: now + 1,
                     updated_at_ms: now + 1,
-                    kind: TurnItemKind::UserInputRequest {
-                        request_id: req_id,
-                        prompt: "Quel transport privilégier sur réseau mobile ?".into(),
-                        options: vec![
-                            "QUIC 0-RTT (Recommandé)".into(),
-                            "WebSocket binaire zstd".into(),
-                        ],
-                        answer: None,
+                    kind: if lower.contains("/question multi") {
+                        // Question à choix multiples (T3 "Select all that apply").
+                        TurnItemKind::UserInputRequest {
+                            request_id: req_id,
+                            prompt: "Quelles plateformes livrer dans cette version ?".into(),
+                            options: vec!["iOS".into(), "macOS".into(), "Web".into()],
+                            answer: None,
+                            multi_select: true,
+                        }
+                    } else {
+                        TurnItemKind::UserInputRequest {
+                            request_id: req_id,
+                            prompt: "Quel transport privilégier sur réseau mobile ?".into(),
+                            options: vec![
+                                "QUIC 0-RTT (Recommandé)".into(),
+                                "WebSocket binaire zstd".into(),
+                            ],
+                            answer: None,
+                            multi_select: false,
+                        }
                     },
                 },
             });
@@ -331,10 +588,279 @@ impl ProviderAdapter for ReplayAdapter {
                 updated_at_ms: now + 2,
                 kind: TurnItemKind::HtmlVisual {
                     title: "Latence moyenne Fondation Ultra".into(),
-                    html: "<div style='font-family:-apple-system;padding:12px;color:#ECEBE8;background:#171715;border-radius:10px'><strong>Cold start:</strong> 29.9 ms · <strong>RSS:</strong> 10.9 MiB</div>".into(),
+                    // `/html broken`: a render with no document (T3 "Page unavailable" / "Reload <title>").
+                    html: if lower.contains("/html broken") { String::new() } else { "<div style='font-family:-apple-system;padding:12px;color:#ECEBE8;background:#171715;border-radius:10px'><strong>Cold start:</strong> 29.9 ms · <strong>RSS:</strong> 10.9 MiB</div>".into() },
                     height_px: 72,
                 },
             }));
+        }
+
+        // `/createdthread` and `/sidechat`: a tool created another thread (T3 `thread_created`,
+        // "Created thread · <title>" + "Open chat"). The daemon creates the target thread.
+        if lower.contains("/createdthread") || lower.contains("/sidechat") {
+            let side_chat = lower.contains("/sidechat");
+            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
+                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+                ordinal: 0,
+                created_at_ms: now + 2,
+                updated_at_ms: now + 2,
+                kind: TurnItemKind::CreatedThread {
+                    target_thread_id: format!("thr_{}", uuid::Uuid::now_v7().simple()),
+                    title: Some(if side_chat { "Side chat".into() } else { "Investigate flaky test".into() }),
+                    side_chat,
+                    environment_id: None,
+                },
+            }));
+        }
+
+        // `/linkedthread <environment_id> <thread_id>`: a tool started a thread on a linked environment
+        // (T3 thread link to another environment, opened read-only through the link).
+        if let Some(rest) = req.text.split("/linkedthread").nth(1) {
+            let mut words = rest.split_whitespace();
+            if let (Some(env), Some(thread)) = (words.next(), words.next()) {
+                let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
+                    id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                    ordinal: 0,
+                    created_at_ms: now + 2,
+                    updated_at_ms: now + 2,
+                    kind: TurnItemKind::CreatedThread {
+                        target_thread_id: thread.into(),
+                        title: Some("Run integration tests".into()),
+                        side_chat: false,
+                        environment_id: Some(env.into()),
+                    },
+                }));
+            }
+        }
+
+        // `/image`: an answer with a Markdown image that needs no server (data URL), so the media
+        // menu (Copy URL / Save image) stays checkable whatever daemon runs.
+        if lower.contains("/image") {
+            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
+                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+                ordinal: 0,
+                created_at_ms: now + 2,
+                updated_at_ms: now + 2,
+                kind: TurnItemKind::AssistantMessage {
+                    text: format!("Here is the chart:\n\n![Latency chart](data:image/png;base64,{REPLAY_CHART_PNG_B64})\n"),
+                    streaming: false,
+                },
+            }));
+            // Final answer of the turn, so the image is not folded into the work log.
+            let _ = tx.send(ProviderEvent::TurnCompleted { thread_id: req.thread_id, run_id: req.run_id });
+            return Ok(());
+        }
+
+        // `/mcpsignin <server>`: an MCP server of the turn needs a sign-in (T3 system notice with
+        // `mcpSignIn`, row "<server> needs a sign-in" that opens the sign-in sheet). Message format of the
+        // clients: "<server>\n<summary>".
+        if lower.contains("/mcpsignin") {
+            let server = req.text.split_whitespace().skip_while(|w| !w.to_lowercase().starts_with("/mcpsignin")).nth(1).unwrap_or("docs").to_string();
+            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
+                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+                ordinal: 0,
+                created_at_ms: now + 2,
+                updated_at_ms: now + 2,
+                kind: TurnItemKind::SystemNotice {
+                    level: "mcp_sign_in".into(),
+                    message: format!("{server}\n{server} needs a sign-in"),
+                },
+            }));
+        }
+
+        // `/linkrequest` (and `/linkrequest url`): the agent asks the user to link a machine
+        // (T3 `link_request`, "Link a machine to this environment" / "Link <host> to this environment").
+        if lower.contains("/linkrequest") {
+            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
+                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+                ordinal: 0,
+                created_at_ms: now + 2,
+                updated_at_ms: now + 2,
+                kind: TurnItemKind::LinkRequest {
+                    request_id: format!("req_{}", uuid::Uuid::now_v7().simple()),
+                    hint: "I need to run the integration tests on your build machine.".into(),
+                    approved: None,
+                    url: lower.contains("/linkrequest url").then(|| "https://build-box.tailnet.ts.net".into()),
+                },
+            }));
+        }
+
+        // `/mcpapp`: an MCP tool call that returns an app document (T3 `McpAppWebView`): the app can ask
+        // for full screen or close itself ("The <server> app was closed" + "Show app").
+        if lower.contains("/mcpapp") {
+            let html = "<!doctype html><html><body style='margin:0;font-family:-apple-system;background:#171715;color:#ECEBE8'>\
+<div style='padding:12px'><strong>Build times</strong><p>main 4m 12s · feature 3m 58s</p>\
+<button id='fs' onclick=\"window.parent.postMessage({jsonrpc:'2.0',id:2,method:'ui/request-display-mode',params:{mode:'fullscreen'}},'*')\">Full screen</button> \
+<button id='close' onclick=\"window.parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/request-teardown',params:{}},'*')\">Close app</button>\
+</div></body></html>";
+            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
+                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+                ordinal: 0,
+                created_at_ms: now + 2,
+                updated_at_ms: now + 2,
+                kind: TurnItemKind::DynamicTool {
+                    name: "show_build_times".into(),
+                    summary: "Build times chart".into(),
+                    status: "completed".into(),
+                    server: Some("charts".into()),
+                    app_html: Some(html.into()),
+                },
+            }));
+        }
+
+        // `/feedbackrequest`: the agent asks to send a feedback report (T3 `FeedbackRequestCard`):
+        // report fields and an outline of the recent turns for "Include the conversation".
+        if lower.contains("/feedbackrequest") {
+            use fondation_protocol::{FeedbackPreview, FeedbackTrace, FeedbackTraceEntry};
+            let entry = |turn: u32, t: &str, tool: Option<&str>, outcome: Option<&str>, ms: Option<u64>, len: Option<u32>, text: Option<&str>| {
+                FeedbackTraceEntry {
+                    entry_type: t.into(),
+                    turn,
+                    tool: tool.map(String::from),
+                    outcome: outcome.map(String::from),
+                    duration_ms: ms,
+                    length: len,
+                    text: text.map(String::from),
+                }
+            };
+            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
+                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+                ordinal: 0,
+                created_at_ms: now + 2,
+                updated_at_ms: now + 2,
+                kind: TurnItemKind::FeedbackRequest {
+                    request_id: format!("fbr_{}", uuid::Uuid::now_v7().simple()),
+                    prompt: "The file search tool ignores .gitignore.".into(),
+                    response: None,
+                    preview: Some(FeedbackPreview {
+                        kind: "bug".into(),
+                        subject: "File search tool".into(),
+                        expected: "Results skip files listed in .gitignore.".into(),
+                        actual: "Results include build output under target/.".into(),
+                        workaround: "Filtered the paths by hand.".into(),
+                    }),
+                    trace: Some(FeedbackTrace {
+                        turns: 2,
+                        text_turns: 1,
+                        truncated: false,
+                        entries: vec![
+                            entry(1, "user", None, None, None, Some(15), None),
+                            entry(1, "tool", Some("file_search"), Some("ok"), Some(1200), None, None),
+                            entry(2, "agent", None, None, None, Some(35), Some("Found it in target/ and in config/.")),
+                        ],
+                    }),
+                },
+            }));
+        }
+
+        // `/handoff` (and `/handoff none`): the agent asks to move the thread to another machine
+        // (T3 `HandoffRequestCard`); `none` = this machine has no linked machines.
+        if lower.contains("/handoff") {
+            let candidates = if lower.contains("/handoff none") {
+                vec![]
+            } else {
+                vec![
+                    fondation_protocol::HandoffCandidate {
+                        environment_id: "env_build_box".into(),
+                        label: "Build box".into(),
+                        linked: true,
+                        has_project: true,
+                        can_clone: false,
+                        reason: None,
+                    },
+                    fondation_protocol::HandoffCandidate {
+                        environment_id: "env_studio".into(),
+                        label: "Studio Mac".into(),
+                        linked: false,
+                        has_project: true,
+                        can_clone: false,
+                        reason: None,
+                    },
+                ]
+            };
+            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
+                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+                ordinal: 0,
+                created_at_ms: now + 2,
+                updated_at_ms: now + 2,
+                kind: TurnItemKind::HandoffRequest {
+                    request_id: format!("req_{}", uuid::Uuid::now_v7().simple()),
+                    target_env_id: String::new(),
+                    status: "pending".into(),
+                    candidates,
+                },
+            }));
+        }
+
+        // `/workflow`: opening block of a scripted workflow (T3 `workflowOpening`): phases, members
+        // that open their thread, and the script behind "Show full script".
+        if lower.contains("/workflow") {
+            let member = |title: &str, status: &str, progress: Option<&str>| fondation_protocol::WorkflowMember {
+                id: format!("wfm_{}", uuid::Uuid::now_v7().simple()),
+                title: title.into(),
+                status: status.into(),
+                progress: progress.map(String::from),
+                child_thread_id: Some(format!("thr_{}", uuid::Uuid::now_v7().simple())),
+            };
+            let script = (1..=24)
+                .map(|i| format!("step {i}: agent(\"phase-{}\", brief_{i})", (i - 1) / 8 + 1))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
+                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+                ordinal: 0,
+                created_at_ms: now + 2,
+                updated_at_ms: now + 2,
+                kind: TurnItemKind::WorkflowOpening {
+                    workflow: fondation_protocol::WorkflowOpening {
+                        title: "Release notes".into(),
+                        description: Some("Collect the merged changes, then write the notes.".into()),
+                        agents: Some("3 agents".into()),
+                        phases: vec![
+                            fondation_protocol::WorkflowPhase {
+                                title: "Research".into(),
+                                members: vec![
+                                    member("Scan merged PRs", "completed", Some("Found 12 merged pull requests")),
+                                    member("Read changelog", "running", Some("Reading CHANGELOG.md")),
+                                ],
+                            },
+                            fondation_protocol::WorkflowPhase {
+                                title: "Write".into(),
+                                members: vec![member("Draft notes", "pending", None)],
+                            },
+                        ],
+                        unphased_members: vec![],
+                        script,
+                    },
+                },
+            }));
+        }
+
+        if lower.contains("/hang") {
+            let keep = tx.clone();
+            tokio::spawn(async move {
+                let _keep = keep;
+                std::future::pending::<()>().await;
+            });
+            return Ok(());
         }
 
         if lower.contains("/todo") {
@@ -356,6 +882,10 @@ impl ProviderAdapter for ReplayAdapter {
         }
 
         let cmd_id = format!("cmd_{}", uuid::Uuid::now_v7().simple());
+        // `/toolfail` : la commande échoue (exit 101, "tool call failed") ; `/bigoutput` : sortie plus
+        // grande que le tampon du daemon (début perdu, "Earlier output not shown").
+        let tool_fails = lower.contains("/toolfail");
+        let big_output = lower.contains("/bigoutput");
         let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
             id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
             thread_id: req.thread_id.clone(),
@@ -365,31 +895,100 @@ impl ProviderAdapter for ReplayAdapter {
             updated_at_ms: now + 3,
             kind: TurnItemKind::CommandExecution {
                 command_id: cmd_id.clone(),
-                command: "cargo test -p fondation-protocol".into(),
+                command: if big_output { "cargo build -vv".into() } else { "cargo test -p fondation-protocol".into() },
                 cwd: Some(req.cwd.display().to_string()),
-                exit_code: Some(0),
+                exit_code: Some(if tool_fails { 101 } else { 0 }),
                 duration_ms: Some(12),
             },
         }));
-        let _ = tx.send(ProviderEvent::CommandOutput {
-            command_id: cmd_id,
-            data: b"running 2 tests\ntest tests::capability_clamp_never_emulates_unsupported_mode ... ok\ntest tests::wire_frame_roundtrip_and_compression ... ok\ntest result: ok. 2 passed; 0 failed\n".to_vec(),
-        });
+        let data: Vec<u8> = if tool_fails {
+            b"running 2 tests\ntest tests::wire_frame_roundtrip_and_compression ... FAILED\ntest result: FAILED. 1 passed; 1 failed\nerror: test failed, to rerun pass `-p fondation-protocol --lib`\n".to_vec()
+        } else if big_output {
+            (0..24_000).map(|i| format!("   Compiling crate-{i:05} v0.1.0 (verbose build line padding)\n")).collect::<String>().into_bytes()
+        } else {
+            b"running 2 tests\ntest tests::capability_clamp_never_emulates_unsupported_mode ... ok\ntest tests::wire_frame_roundtrip_and_compression ... ok\ntest result: ok. 2 passed; 0 failed\n".to_vec()
+        };
+        let _ = tx.send(ProviderEvent::CommandOutput { command_id: cmd_id, data });
+        // `/filechange` : ajoute une modification de fichier (carte outil dépliable, "Open diff").
+        if lower.contains("/filechange") {
+            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
+                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+                ordinal: 0,
+                created_at_ms: now + 4,
+                updated_at_ms: now + 4,
+                kind: TurnItemKind::FileChange {
+                    path: "src/lib.rs".into(),
+                    added: 12,
+                    removed: 3,
+                    status: "modified".into(),
+                },
+            }));
+        }
 
         let msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
-        let reply = format!(
-            "[Replay] Exécuté sur `{}` ({:?}) pour : « {} ».\n\nToutes les assertions déterministes sont validées par `fondationd`.",
-            req.cwd.display(),
-            req.runtime_mode,
-            req.text
-        );
+        // `/echo <markdown>` rejoue mot pour mot la réponse donnée (fixtures de parité visuelle).
+        let trimmed = req.text.trim_start();
+        // FONDATION_REPLAY_FIXTURES=<fichier JSON {prompt: réponse}> pour des réponses scriptées.
+        let fixture = std::env::var("FONDATION_REPLAY_FIXTURES")
+            .ok()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|raw| serde_json::from_str::<std::collections::HashMap<String, String>>(&raw).ok())
+            .and_then(|m| m.get(req.text.trim()).cloned());
+        let reply = if let Some(f) = fixture {
+            f
+        } else if let Some(rest) = trimmed.strip_prefix("/echo") {
+            rest.trim_start_matches([' ', '\n']).to_string()
+        } else {
+            format!(
+                "[Replay] Exécuté sur `{}` ({:?}) pour : « {} ».\n\nToutes les assertions déterministes sont validées par `fondationd`.",
+                req.cwd.display(),
+                req.runtime_mode,
+                req.text
+            )
+        };
+        // FONDATION_REPLAY_STREAM_CHARS=<n> (opt-in, perf benches): stream the reply in
+        // n-char chunks like a real provider (same item id, `streaming: true`), pausing
+        // FONDATION_REPLAY_STREAM_DELAY_MS (default 0) between chunks.
+        let stream_chars = std::env::var("FONDATION_REPLAY_STREAM_CHARS")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok())
+            .filter(|n| *n > 0);
+        if let Some(step) = stream_chars {
+            let delay = std::env::var("FONDATION_REPLAY_STREAM_DELAY_MS")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .unwrap_or(0);
+            let chars: Vec<(usize, char)> = reply.char_indices().collect();
+            let mut shown = step;
+            while shown < chars.len() {
+                let end = chars[shown].0;
+                let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
+                    id: msg_id.clone(),
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                    ordinal: 0,
+                    created_at_ms: now + 4,
+                    updated_at_ms: now_ms(),
+                    kind: TurnItemKind::AssistantMessage {
+                        text: reply[..end].to_string(),
+                        streaming: true,
+                    },
+                }));
+                if delay > 0 {
+                    tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+                }
+                shown += step;
+            }
+        }
         let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
             id: msg_id,
             thread_id: req.thread_id.clone(),
             run_id: req.run_id.clone(),
             ordinal: 0,
             created_at_ms: now + 4,
-            updated_at_ms: now + 4,
+            updated_at_ms: if stream_chars.is_some() { now_ms().max(now + 4) } else { now + 4 },
             kind: TurnItemKind::AssistantMessage {
                 text: reply,
                 streaming: false,
@@ -429,6 +1028,8 @@ pub struct ClaudeCliAdapter {
     binary: PathBuf,
     default_model: Option<String>,
     running_pids: Mutex<HashMap<String, u32>>,
+    /// T3 "Claude accounts": a CLAUDE_CONFIG_DIR folder already signed in on this machine.
+    config_dir: Option<PathBuf>,
 }
 
 impl ClaudeCliAdapter {
@@ -439,12 +1040,37 @@ impl ClaudeCliAdapter {
             binary: binary.unwrap_or_else(|| PathBuf::from("claude")),
             default_model: Some("claude-sonnet-4-6".into()),
             running_pids: Mutex::new(HashMap::new()),
+            config_dir: None,
         }
     }
+
+    /// Reads `CLAUDE_CONFIG_DIR=<path>` from the instance args (`~` expands to $HOME).
+    pub fn with_config_dir_from_args(mut self, args: &[String]) -> Self {
+        self.config_dir = claude_config_dir_from_args(args);
+        self
+    }
+}
+
+/// `CLAUDE_CONFIG_DIR=<path>` entry of a Claude instance's args, `~/` expanded.
+pub fn claude_config_dir_from_args(args: &[String]) -> Option<PathBuf> {
+    let raw = args.iter().find_map(|a| a.strip_prefix("CLAUDE_CONFIG_DIR="))?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    if let Some(rest) = raw.strip_prefix("~/") {
+        if let Some(home) = std::env::var_os("HOME") {
+            return Some(PathBuf::from(home).join(rest));
+        }
+    }
+    Some(PathBuf::from(raw))
 }
 
 #[async_trait]
 impl ProviderAdapter for ClaudeCliAdapter {
+    fn running_pid(&self, thread_id: &str) -> Option<u32> {
+        self.running_pids.lock().get(thread_id).copied()
+    }
+
     fn instance_id(&self) -> &str {
         &self.id
     }
@@ -464,18 +1090,24 @@ impl ProviderAdapter for ClaudeCliAdapter {
                 label: "Claude Opus 4.6".into(),
                 context_window: 1_000_000,
                 supports_reasoning: true,
+                supports_fast_mode: claude_model_supports_fast_mode("claude-opus-4-6"),
+                agents: vec![],
             },
             ModelDescriptor {
                 id: "claude-sonnet-4-6".into(),
                 label: "Claude Sonnet 4.6".into(),
                 context_window: 1_000_000,
                 supports_reasoning: true,
+                supports_fast_mode: claude_model_supports_fast_mode("claude-sonnet-4-6"),
+                agents: vec![],
             },
             ModelDescriptor {
                 id: "claude-haiku-4-5".into(),
                 label: "Claude Haiku 4.5".into(),
                 context_window: 200_000,
                 supports_reasoning: true,
+                supports_fast_mode: claude_model_supports_fast_mode("claude-haiku-4-5"),
+                agents: vec![],
             },
         ]
     }
@@ -523,6 +1155,9 @@ impl ProviderAdapter for ClaudeCliAdapter {
         tx: mpsc::UnboundedSender<ProviderEvent>,
     ) -> Result<(), ProviderError> {
         let mut cmd = Command::new(&self.binary);
+        if let Some(dir) = &self.config_dir {
+            cmd.env("CLAUDE_CONFIG_DIR", dir);
+        }
         cmd.current_dir(&req.cwd)
             .args(["-p", "--verbose", "--output-format", "stream-json"])
             .stdin(Stdio::null())
@@ -536,6 +1171,7 @@ impl ProviderAdapter for ClaudeCliAdapter {
         if let Some(m) = req.model_id.as_deref().filter(|m| *m != "Default") {
             cmd.args(["--model", m]);
         }
+        cmd.args(claude_option_args(req.model_options.as_ref()));
 
         match req.runtime_mode {
             RuntimeMode::FullAccess => {
@@ -693,6 +1329,8 @@ impl ProviderAdapter for ClaudeCliAdapter {
                                                     .take(120)
                                                     .collect(),
                                                 status: "running".into(),
+                                                server: None,
+                                                app_html: None,
                                             },
                                         };
                                         let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
@@ -791,10 +1429,23 @@ impl ProviderAdapter for ClaudeCliAdapter {
     }
 
     async fn cancel_turn(&self, thread_id: &str) -> Result<(), ProviderError> {
-        let pid = { self.running_pids.lock().remove(thread_id) };
+        // The pid stays registered until the process exits (end of `run_turn`), so a process that
+        // ignores SIGTERM can still be force-stopped.
+        let pid = { self.running_pids.lock().get(thread_id).copied() };
         if let Some(pid) = pid {
             let _ = Command::new("kill")
                 .args(["-TERM", &pid.to_string()])
+                .status()
+                .await;
+        }
+        Ok(())
+    }
+
+    async fn force_stop(&self, thread_id: &str) -> Result<(), ProviderError> {
+        let pid = { self.running_pids.lock().remove(thread_id) };
+        if let Some(pid) = pid {
+            let _ = Command::new("kill")
+                .args(["-KILL", &pid.to_string()])
                 .status()
                 .await;
         }
@@ -822,6 +1473,10 @@ impl CodexAppServerAdapter {
 
 #[async_trait]
 impl ProviderAdapter for CodexAppServerAdapter {
+    fn running_pid(&self, thread_id: &str) -> Option<u32> {
+        self.running_pids.lock().get(thread_id).copied()
+    }
+
     fn instance_id(&self) -> &str {
         &self.id
     }
@@ -841,12 +1496,18 @@ impl ProviderAdapter for CodexAppServerAdapter {
                 label: "GPT-5.3 Codex".into(),
                 context_window: 400_000,
                 supports_reasoning: true,
+                // T3 Codex `serviceTier` select (Standard / Fast).
+                supports_fast_mode: true,
+                agents: vec![],
             },
             ModelDescriptor {
                 id: "gpt-5.4".into(),
                 label: "GPT-5.4".into(),
                 context_window: 400_000,
                 supports_reasoning: true,
+                // T3 Codex `serviceTier` select (Standard / Fast).
+                supports_fast_mode: true,
+                agents: vec![],
             },
         ]
     }
@@ -968,6 +1629,13 @@ impl ProviderAdapter for CodexAppServerAdapter {
                             "input": [{ "type": "text", "text": req.text }]
                         }
                     });
+                    let mut turn = turn;
+                    if let Some(e) = codex_effort(req.model_options.as_ref()) {
+                        turn["params"]["effort"] = json!(e);
+                    }
+                    if let Some(tier) = codex_service_tier(req.model_options.as_ref()) {
+                        turn["params"]["serviceTier"] = json!(tier);
+                    }
                     let _ = stdin.write_all(format!("{turn}\n").as_bytes()).await;
                     let _ = stdin.flush().await;
                     sent_turn = true;
@@ -1020,10 +1688,23 @@ impl ProviderAdapter for CodexAppServerAdapter {
     }
 
     async fn cancel_turn(&self, thread_id: &str) -> Result<(), ProviderError> {
-        let pid = { self.running_pids.lock().remove(thread_id) };
+        // The pid stays registered until the process exits (end of `run_turn`), so a process that
+        // ignores SIGTERM can still be force-stopped.
+        let pid = { self.running_pids.lock().get(thread_id).copied() };
         if let Some(pid) = pid {
             let _ = Command::new("kill")
                 .args(["-TERM", &pid.to_string()])
+                .status()
+                .await;
+        }
+        Ok(())
+    }
+
+    async fn force_stop(&self, thread_id: &str) -> Result<(), ProviderError> {
+        let pid = { self.running_pids.lock().remove(thread_id) };
+        if let Some(pid) = pid {
+            let _ = Command::new("kill")
+                .args(["-KILL", &pid.to_string()])
                 .status()
                 .await;
         }
@@ -1038,28 +1719,76 @@ pub struct AcpStdioAdapter {
     label: String,
     command: String,
     args: Vec<String>,
+    /// `FONDATION_CREDENTIAL_ENV=<NAME>` in the config args: the agent needs this key in the
+    /// daemon environment before it can load models (T3 "Connect to load models").
+    credential_env: Option<String>,
+    /// `FONDATION_SETUP_FILE=<path>` in the config args: the agent is set up outside the app
+    /// (its own login writes this file); until then T3 says "No in-app sign-in advertised".
+    setup_file: Option<String>,
     running_pids: Mutex<HashMap<String, u32>>,
 }
 
 impl AcpStdioAdapter {
+    /// T3 OpenCode `agent` descriptor: primary agents `build` (default) and `plan`, exposed by
+    /// `opencode acp` as session modes. Other ACP agents have none.
+    pub fn agents(&self) -> Vec<String> {
+        let bin = std::path::Path::new(&self.command)
+            .file_name()
+            .map(|f| f.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        if bin.starts_with("opencode") {
+            vec!["build".into(), "plan".into()]
+        } else {
+            vec![]
+        }
+    }
+
     pub fn new(
         id: impl Into<String>,
         label: impl Into<String>,
         command: impl Into<String>,
         args: Vec<String>,
     ) -> Self {
+        let take = |key: &str| args.iter().find_map(|a| a.strip_prefix(key)).map(str::to_string).filter(|v| !v.is_empty());
+        let credential_env = take("FONDATION_CREDENTIAL_ENV=");
+        let setup_file = take("FONDATION_SETUP_FILE=");
+        let args = args
+            .into_iter()
+            .filter(|a| !a.starts_with("FONDATION_CREDENTIAL_ENV=") && !a.starts_with("FONDATION_SETUP_FILE="))
+            .collect();
         Self {
             id: id.into(),
             label: label.into(),
             command: command.into(),
             args,
+            credential_env,
+            setup_file,
             running_pids: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// What is still missing before the agent can list models, if anything.
+    pub fn missing_auth(&self) -> Option<&'static str> {
+        if let Some(name) = &self.credential_env {
+            if std::env::var(name).map(|v| v.trim().is_empty()).unwrap_or(true) {
+                return Some("credentials");
+            }
+        }
+        if let Some(path) = &self.setup_file {
+            if !std::path::Path::new(path).exists() {
+                return Some("external");
+            }
+        }
+        None
     }
 }
 
 #[async_trait]
 impl ProviderAdapter for AcpStdioAdapter {
+    fn running_pid(&self, thread_id: &str) -> Option<u32> {
+        self.running_pids.lock().get(thread_id).copied()
+    }
+
     fn instance_id(&self) -> &str {
         &self.id
     }
@@ -1073,11 +1802,17 @@ impl ProviderAdapter for AcpStdioAdapter {
         None
     }
     fn models(&self) -> Vec<ModelDescriptor> {
+        if self.missing_auth().is_some() {
+            return vec![];
+        }
         vec![ModelDescriptor {
             id: "acp-default".into(),
             label: format!("{} (ACP Default)", self.label),
             context_window: 200_000,
             supports_reasoning: true,
+            // T3: no `fastMode` descriptor for ACP agents, so the speed switch is hidden.
+            supports_fast_mode: false,
+            agents: self.agents(),
         }]
     }
     fn capabilities(&self) -> ProviderCapabilities {
@@ -1098,6 +1833,9 @@ impl ProviderAdapter for AcpStdioAdapter {
             .map(|s| s.success())
             .unwrap_or(false);
         (ok, if ok { Some("acp-v1".into()) } else { None })
+    }
+    fn auth_required(&self) -> Option<String> {
+        self.missing_auth().map(str::to_string)
     }
     async fn run_turn(
         &self,
@@ -1146,6 +1884,7 @@ impl ProviderAdapter for AcpStdioAdapter {
         let mut reader = BufReader::new(stdout).lines();
         let msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
         let mut acc = String::new();
+        let mut acp_session: Option<String> = None;
 
         while let Ok(Some(line)) = reader.next_line().await {
             if let Ok(v) = serde_json::from_str::<Value>(&line) {
@@ -1158,12 +1897,28 @@ impl ProviderAdapter for AcpStdioAdapter {
                     });
                     let _ = stdin.write_all(format!("{new_sess}\n").as_bytes()).await;
                     let _ = stdin.flush().await;
-                } else if v.get("id") == Some(&json!(2)) {
+                } else if v.get("id") == Some(&json!(2))
+                    && acp_session.is_none()
+                    && acp_set_mode_request("", req.model_options.as_ref(), 4).is_some()
+                {
+                    // T3 OpenCode agent: switch the session mode first, prompt on the reply (id 4).
                     let sid = v
                         .pointer("/result/sessionId")
                         .and_then(Value::as_str)
                         .unwrap_or("s1")
                         .to_string();
+                    if let Some(set_mode) = acp_set_mode_request(&sid, req.model_options.as_ref(), 4) {
+                        let _ = stdin.write_all(format!("{set_mode}\n").as_bytes()).await;
+                        let _ = stdin.flush().await;
+                    }
+                    acp_session = Some(sid);
+                } else if v.get("id") == Some(&json!(2)) || v.get("id") == Some(&json!(4)) {
+                    let sid = acp_session.clone().unwrap_or_else(|| {
+                        v.pointer("/result/sessionId")
+                            .and_then(Value::as_str)
+                            .unwrap_or("s1")
+                            .to_string()
+                    });
                     let prompt = json!({
                         "jsonrpc": "2.0",
                         "id": 3,
@@ -1225,10 +1980,23 @@ impl ProviderAdapter for AcpStdioAdapter {
     }
 
     async fn cancel_turn(&self, thread_id: &str) -> Result<(), ProviderError> {
-        let pid = { self.running_pids.lock().remove(thread_id) };
+        // The pid stays registered until the process exits (end of `run_turn`), so a process that
+        // ignores SIGTERM can still be force-stopped.
+        let pid = { self.running_pids.lock().get(thread_id).copied() };
         if let Some(pid) = pid {
             let _ = Command::new("kill")
                 .args(["-TERM", &pid.to_string()])
+                .status()
+                .await;
+        }
+        Ok(())
+    }
+
+    async fn force_stop(&self, thread_id: &str) -> Result<(), ProviderError> {
+        let pid = { self.running_pids.lock().remove(thread_id) };
+        if let Some(pid) = pid {
+            let _ = Command::new("kill")
+                .args(["-KILL", &pid.to_string()])
                 .status()
                 .await;
         }
@@ -1284,15 +2052,16 @@ impl ProviderRegistry {
 
     pub fn register_from_config(&self, cfg: &ProviderInstanceConfig) {
         let adapter: Arc<dyn ProviderAdapter> = match cfg.driver_kind.as_str() {
-            "claude" => Arc::new(ClaudeCliAdapter::new(
-                cfg.instance_id.clone(),
-                cfg.binary_path.as_ref().map(PathBuf::from),
-            )),
+            "claude" => Arc::new(
+                ClaudeCliAdapter::new(cfg.instance_id.clone(), cfg.binary_path.as_ref().map(PathBuf::from))
+                    .with_config_dir_from_args(&cfg.args),
+            ),
             "codex" => Arc::new(CodexAppServerAdapter::new(
                 cfg.instance_id.clone(),
                 cfg.binary_path.as_ref().map(PathBuf::from),
             )),
             "replay" => Arc::new(ReplayAdapter::new(cfg.instance_id.clone())),
+            "replay-alt" => Arc::new(ReplayAdapter::new_alt(cfg.instance_id.clone())),
             _ => Arc::new(AcpStdioAdapter::new(
                 cfg.instance_id.clone(),
                 cfg.label.clone(),
@@ -1336,6 +2105,7 @@ impl ProviderRegistry {
                 default_model: a.default_model(),
                 models: a.models(),
                 capabilities: a.capabilities(),
+                auth_required: a.auth_required(),
             });
         }
         out
@@ -1347,4 +2117,72 @@ fn now_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as i64
+}
+
+#[cfg(test)]
+mod replay_alt_tests {
+    use super::*;
+
+    #[test]
+    fn replay_alt_has_its_own_label_driver_and_model() {
+        let a = ReplayAdapter::new_alt("replay-alt");
+        assert_eq!(a.label(), "Test Agent B");
+        assert_eq!(a.driver_kind(), "replay-alt");
+        assert_eq!(a.default_model().as_deref(), Some("replay-alt-v1"));
+        let r = ReplayAdapter::new("replay");
+        assert_ne!(r.driver_kind(), a.driver_kind());
+        let reg = ProviderRegistry::default();
+        reg.register_from_config(&ProviderInstanceConfig {
+            instance_id: "b".into(),
+            label: String::new(),
+            driver_kind: "replay-alt".into(),
+            binary_path: None,
+            args: vec![],
+            default_model: None,
+            enabled: true,
+        });
+        assert_eq!(reg.get("b").unwrap().label(), "Test Agent B");
+    }
+}
+
+#[cfg(test)]
+mod acp_auth_tests {
+    use super::*;
+
+    #[test]
+    fn acp_credential_and_setup_args_gate_models() {
+        let var = "FONDATION_TEST_ACP_KEY_UNSET_7F3A";
+        let a = AcpStdioAdapter::new("g", "Gemini", "gemini", vec![format!("FONDATION_CREDENTIAL_ENV={var}"), "--acp".into()]);
+        assert_eq!(a.args, vec!["--acp".to_string()]);
+        assert_eq!(a.auth_required().as_deref(), Some("credentials"));
+        assert!(a.models().is_empty());
+        let dir = std::env::temp_dir().join(format!("fondation-acp-auth-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("creds.json");
+        let _ = std::fs::remove_file(&file);
+        let b = AcpStdioAdapter::new("o", "Other", "other", vec![format!("FONDATION_SETUP_FILE={}", file.display())]);
+        assert_eq!(b.auth_required().as_deref(), Some("external"));
+        assert!(b.models().is_empty());
+        std::fs::write(&file, "{}").unwrap();
+        assert_eq!(b.auth_required(), None);
+        assert_eq!(b.models().len(), 1);
+        let c = AcpStdioAdapter::new("p", "Plain", "plain", vec![]);
+        assert_eq!(c.auth_required(), None);
+        assert_eq!(c.models().len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod claude_config_dir_tests {
+    use super::*;
+
+    #[test]
+    fn reads_and_expands_config_dir() {
+        assert_eq!(claude_config_dir_from_args(&["CLAUDE_CONFIG_DIR=/tmp/work".into()]), Some(PathBuf::from("/tmp/work")));
+        assert_eq!(claude_config_dir_from_args(&["--x".into()]), None);
+        assert_eq!(claude_config_dir_from_args(&["CLAUDE_CONFIG_DIR=".into()]), None);
+        let home = std::env::var("HOME").unwrap();
+        assert_eq!(claude_config_dir_from_args(&["CLAUDE_CONFIG_DIR=~/.claude-work".into()]), Some(PathBuf::from(home).join(".claude-work")));
+    }
 }

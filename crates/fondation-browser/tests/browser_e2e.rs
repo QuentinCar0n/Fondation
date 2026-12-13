@@ -1,0 +1,208 @@
+//! Real headless Chromium against local pages. Skipped (with a note) when no browser is installed.
+
+use std::time::Duration;
+
+use fondation_browser::page::Notice;
+use fondation_browser::{find_browser, Browser};
+use serde_json::json;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+/// Serves `tests/fixtures` on a free loopback port (OS-assigned, above 20000 on macOS and Linux).
+async fn serve_fixtures() -> u16 {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut sock, _)) = listener.accept().await else { break };
+            let root = root.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 8192];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req.split_whitespace().nth(1).unwrap_or("/").trim_start_matches('/').to_string();
+                let file = root.join(if path.is_empty() { "login.html" } else { &path });
+                let (status, body) = match std::fs::read(&file) {
+                    Ok(b) if !path.contains("..") => ("200 OK", b),
+                    _ => ("404 Not Found", b"not found".to_vec()),
+                };
+                let head = format!("HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = sock.write_all(head.as_bytes()).await;
+                let _ = sock.write_all(&body).await;
+            });
+        }
+    });
+    port
+}
+
+macro_rules! browser_or_skip {
+    () => {
+        match find_browser() {
+            Some(exe) => Browser::launch(&exe).await.expect("launch"),
+            None => {
+                eprintln!("no Chromium on this host; skipping");
+                return;
+            }
+        }
+    };
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn login_with_fake_captcha_password_and_intervention_detection() {
+    let browser = browser_or_skip!();
+    let port = serve_fixtures().await;
+    let page = browser.new_page("", 900, 700).await.unwrap();
+    let mut notices = page.subscribe();
+    page.navigate(&format!("http://127.0.0.1:{port}/login.html"), "load", Duration::from_secs(10)).await.unwrap();
+    assert_eq!(page.state.lock().url, format!("http://127.0.0.1:{port}/login.html"));
+
+    // EXTRA Fondation: the page scan reports captcha + password.
+    let mut reasons = vec![];
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while tokio::time::Instant::now() < deadline {
+        match tokio::time::timeout(Duration::from_millis(500), notices.recv()).await {
+            Ok(Ok(Notice::Intervention(i))) => {
+                reasons = i.reasons;
+                if !reasons.is_empty() {
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    assert!(reasons.contains(&"captcha".to_string()), "{reasons:?}");
+    assert!(reasons.contains(&"password".to_string()), "{reasons:?}");
+
+    // Snapshot refs drive the form.
+    let snap = page.snapshot().await.unwrap();
+    let tree = snap["accessibilityTree"].to_string();
+    assert!(tree.contains("textbox"), "{tree}");
+    assert!(snap["screenshot"]["data"].as_str().unwrap().len() > 100);
+    page.act("type", &json!({ "selector": "#user", "text": "ada@example.com" }), None).await.unwrap();
+    // A secretRef value is typed but never echoed.
+    let r = page.act("type", &json!({ "selector": "#pass" }), Some("s3cret-value")).await.unwrap();
+    assert_eq!(r, json!({ "typed": true, "secret": true }));
+    // Submit before the captcha: the page refuses.
+    page.act("click", &json!({ "selector": "#submit" }), None).await.unwrap();
+    page.wait_for(&json!({ "text": "Please solve the captcha." }), Duration::from_secs(5)).await.unwrap();
+    // A person solves it (here, a click at the widget), then the agent continues.
+    page.act("click", &json!({ "locator": "text=I'm not a robot" }), None).await.unwrap();
+    page.act("click", &json!({ "selector": "#submit" }), None).await.unwrap();
+    page.wait_for(&json!({ "selector": "#ok" }), Duration::from_secs(5)).await.unwrap();
+    assert_eq!(page.evaluate("document.title", false).await.unwrap(), json!("Signed in"));
+    // A stale ref after the page changed gives T3's message.
+    let err = page.act("click", &json!({ "locator": "e1" }), None).await.unwrap_err();
+    assert!(err.starts_with("This element ref is stale."), "{err}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn dialogs_select_upload_download_scroll_resize_and_frames() {
+    let browser = browser_or_skip!();
+    let port = serve_fixtures().await;
+    let page = browser.new_page(&format!("http://127.0.0.1:{port}/tools.html"), 800, 600).await.unwrap();
+    let mut notices = page.subscribe();
+
+    // confirm(): the click blocks on the dialog; answer it.
+    page.act("click", &json!({ "selector": "#confirm" }), None).await.unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while page.state.lock().dialog.is_none() && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let d = page.state.lock().dialog.clone().expect("dialog");
+    assert_eq!((d.kind.as_str(), d.message.as_str()), ("confirm", "Proceed?"));
+    assert!(page.evaluate("1", false).await.unwrap_err().contains("preview_dialog"));
+    page.dialog(true, None, None, None).await.unwrap();
+    page.wait_for(&json!({ "text": "yes" }), Duration::from_secs(5)).await.unwrap();
+
+    // prompt() with text.
+    page.act("click", &json!({ "selector": "#prompt" }), None).await.unwrap();
+    while page.state.lock().dialog.is_none() {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    page.dialog(true, Some("Grace"), None, None).await.unwrap();
+    page.wait_for(&json!({ "text": "Grace" }), Duration::from_secs(5)).await.unwrap();
+
+    // select by value.
+    let sel = page.act("select", &json!({ "selector": "#color", "values": ["b"] }), None).await.unwrap();
+    assert_eq!(sel["selected"], json!(["b"]));
+
+    // Native select pressed: becomes a selectMenu notice, answered by index.
+    page.act("click", &json!({ "selector": "#color" }), None).await.unwrap();
+    let menu = loop {
+        if let Ok(Ok(Notice::SelectMenu(Some(m)))) = tokio::time::timeout(Duration::from_secs(5), notices.recv()).await {
+            break m;
+        }
+    };
+    assert_eq!(menu.options.len(), 3);
+    page.answer_select(&menu.id, 1).await.unwrap();
+    assert_eq!(page.evaluate("document.getElementById('color').value", false).await.unwrap(), json!("g"));
+
+    // File chooser: the click opens a picker, upload answers it.
+    let tmp = tempfile::tempdir().unwrap();
+    let f = tmp.path().join("a.txt");
+    std::fs::write(&f, b"hi").unwrap();
+    page.act("click", &json!({ "selector": "#file" }), None).await.unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while page.state.lock().file_chooser.is_none() && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(page.state.lock().file_chooser.is_some());
+    page.upload(&[f.display().to_string()], None).await.unwrap();
+    page.wait_for(&json!({ "text": "1:a.txt" }), Duration::from_secs(5)).await.unwrap();
+
+    // Download.
+    page.act("click", &json!({ "selector": "#dl" }), None).await.unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+    while page.state.lock().downloads.is_empty() && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let dl = page.state.lock().downloads.first().cloned().expect("download");
+    assert_eq!(dl.file_name, "hello.txt");
+    assert_eq!(std::fs::read(&dl.path).unwrap(), b"hello");
+
+    // Scroll, key press, evaluate, resize, appearance.
+    page.act("scroll", &json!({ "deltaY": 2000 }), None).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let y = page.evaluate("window.scrollY", false).await.unwrap();
+    assert!(y.as_f64().unwrap() > 500.0, "{y}");
+    page.act("type", &json!({ "selector": "#code", "text": "12" }), None).await.unwrap();
+    page.act("press", &json!({ "key": "3" }), None).await.unwrap();
+    assert_eq!(page.evaluate("document.getElementById('code').value", false).await.unwrap(), json!("123"));
+    page.resize(500, 400).await.unwrap();
+    assert_eq!(page.evaluate("innerWidth", false).await.unwrap(), json!(500));
+    page.set_color_scheme("dark").await.unwrap();
+    assert_eq!(page.evaluate("matchMedia('(prefers-color-scheme: dark)').matches", false).await.unwrap(), json!(true));
+
+    // Screencast: a viewer gets JPEG frames.
+    page.attach_viewer(640, 640).await;
+    let frame = loop {
+        if let Ok(Ok(Notice::Frame(f))) = tokio::time::timeout(Duration::from_secs(5), notices.recv()).await {
+            break f;
+        }
+    };
+    assert_eq!(&frame.jpeg[..2], &[0xFF, 0xD8]);
+    // Viewer input reaches the page: a press on the Confirm button opens its dialog.
+    page.evaluate("window.scrollTo(0, 0)", false).await.unwrap();
+    let (bx, by) = {
+        let r = page.evaluate("(() => { const r = document.getElementById('confirm').getBoundingClientRect(); return [r.left + r.width/2, r.top + r.height/2]; })()", false).await.unwrap();
+        (r[0].as_f64().unwrap(), r[1].as_f64().unwrap())
+    };
+    page.mouse("mousePressed", bx, by, "left", 1, 1, 0).await.unwrap();
+    page.mouse("mouseReleased", bx, by, "left", 0, 1, 0).await.unwrap();
+    assert!(page.state.lock().dialog.is_some());
+    page.dialog(false, None, None, None).await.unwrap();
+    page.wait_for(&json!({ "text": "no" }), Duration::from_secs(5)).await.unwrap();
+    page.detach_viewer().await;
+
+    // Recording to WebM when ffmpeg exists.
+    if fondation_browser::find_ffmpeg().is_some() {
+        page.recording_start().await.unwrap();
+        page.act("scroll", &json!({ "deltaY": -800 }), None).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        let out = tempfile::tempdir().unwrap();
+        let art = page.recording_stop(out.path()).await.unwrap();
+        assert_eq!(art["mimeType"], "video/webm");
+        assert!(art["sizeBytes"].as_u64().unwrap() > 0);
+    }
+    page.close().await.unwrap();
+}

@@ -1,7 +1,12 @@
+pub mod forge;
+pub mod sources;
+
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use fondation_auth::digest_push_hooks;
 use fondation_protocol::{
@@ -27,6 +32,9 @@ pub enum GitError {
     HooksNeedApproval { digest: String, hooks: Vec<String> },
     #[error("forge CLI error: {0}")]
     Forge(String),
+    /// Refus de précondition (ex. tête de PR changée avant une fusion) : HTTP 409.
+    #[error("{0}")]
+    Conflict(String),
 }
 
 #[derive(Debug, Clone)]
@@ -44,7 +52,7 @@ pub struct CheckpointResult {
     pub removed: u32,
 }
 
-/// RAII temporary index guard — guarantees zero leaked tmp_objdir / temp index files (T3 #26227).
+/// RAII temporary index guard: guarantees zero leaked tmp_objdir / temp index files (T3 #26227).
 struct TempIndexGuard {
     dir: tempfile::TempDir,
 }
@@ -62,12 +70,23 @@ impl TempIndexGuard {
 
 pub struct GitService {
     worktree_locks: Mutex<HashMap<PathBuf, ()>>,
+    /// `(HEAD, upstream)` -> `(ahead, behind)`. Pure function of the two commit ids, so the
+    /// entry can never go stale: a new commit or fetch changes the key.
+    ahead_behind_cache: Mutex<HashMap<(gix::ObjectId, gix::ObjectId), (u32, u32)>>,
+    /// File list used by `search_files`, reused for `FILE_LIST_TTL` (search-as-you-type
+    /// fires one request per keystroke; each `git ls-files` costs a process spawn).
+    file_list_cache: Mutex<HashMap<PathBuf, (Instant, Arc<Vec<String>>)>>,
 }
+
+/// How long a `search_files` file list is reused before `git ls-files` runs again.
+const FILE_LIST_TTL: Duration = Duration::from_secs(2);
 
 impl Default for GitService {
     fn default() -> Self {
         Self {
             worktree_locks: Mutex::new(HashMap::new()),
+            ahead_behind_cache: Mutex::new(HashMap::new()),
+            file_list_cache: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -86,6 +105,29 @@ pub fn resolve_safe_path(root: &Path, rel: &str) -> Result<PathBuf, GitError> {
     } else {
         root.join(rel_path)
     })
+}
+
+/// Parcours disque de secours (hors dépôt git) pour `search_files`.
+fn walk_files(root: &Path, dir: &Path, out: &mut Vec<String>, cap: usize) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    for entry in rd.flatten() {
+        if out.len() >= cap {
+            return;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        if matches!(
+            name.as_str(),
+            ".git" | "target" | "node_modules" | ".build" | "DerivedData"
+        ) {
+            continue;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            walk_files(root, &path, out, cap);
+        } else if let Ok(rel) = path.strip_prefix(root) {
+            out.push(rel.to_string_lossy().replace('\\', "/"));
+        }
+    }
 }
 
 impl GitService {
@@ -118,6 +160,11 @@ impl GitService {
         }
     }
 
+    /// Cheap repository check (opens the repo, does not walk the worktree).
+    pub fn is_repo(&self, root: &Path) -> bool {
+        gix::discover(root).is_ok()
+    }
+
     pub fn full_status(&self, root: &Path, hooks_approved_digest: Option<&str>) -> GitStatusInfo {
         let base = self.repo_status(root);
         if !base.is_repo {
@@ -128,6 +175,8 @@ impl GitService {
                 ahead: 0,
                 behind: 0,
                 push_hooks: None,
+                has_upstream: false,
+                has_remote: false,
             };
         }
         let (ahead, behind) = self.ahead_behind(root).unwrap_or((0, 0));
@@ -147,10 +196,62 @@ impl GitService {
             ahead,
             behind,
             push_hooks,
+            has_upstream: matches!(Self::head_and_upstream(root), Some(Some(_))),
+            has_remote: gix::discover(root)
+                .map(|r| !r.remote_names().is_empty())
+                .unwrap_or(false),
         }
     }
 
     fn ahead_behind(&self, root: &Path) -> Result<(u32, u32), GitError> {
+        // Resolve HEAD and its upstream in-process (no fork). `None` = no upstream at all,
+        // which is exactly when `git rev-list @{u}...HEAD` fails and we report (0, 0).
+        match Self::head_and_upstream(root) {
+            Some(Some(key)) => {
+                if let Some(hit) = self.ahead_behind_cache.lock().get(&key) {
+                    return Ok(*hit);
+                }
+                let counts = self.ahead_behind_spawn(root)?;
+                let mut cache = self.ahead_behind_cache.lock();
+                if cache.len() > 256 {
+                    cache.clear();
+                }
+                cache.insert(key, counts);
+                Ok(counts)
+            }
+            Some(None) => Ok((0, 0)),
+            None => self.ahead_behind_spawn(root),
+        }
+    }
+
+    /// `Some(Some((head, upstream)))` when both resolve, `Some(None)` when the current branch
+    /// has no upstream configured (or HEAD is detached / unborn), `None` when unsure.
+    fn head_and_upstream(root: &Path) -> Option<Option<(gix::ObjectId, gix::ObjectId)>> {
+        let repo = gix::discover(root).ok()?;
+        let Ok(head) = repo.head_id() else {
+            return Some(None);
+        };
+        let Some(name) = repo.head_name().ok()? else {
+            return Some(None);
+        };
+        repo.branch_remote_ref_name(name.as_ref(), gix::remote::Direction::Fetch)
+            .is_some()
+            .then_some(())
+            .map_or(Some(None), |_| {
+                let tracking = repo
+                    .branch_remote_tracking_ref_name(name.as_ref(), gix::remote::Direction::Fetch)?
+                    .ok()?;
+                let upstream = repo
+                    .find_reference(tracking.as_ref())
+                    .ok()?
+                    .peel_to_id_in_place()
+                    .ok()?
+                    .detach();
+                Some(Some((head.detach(), upstream)))
+            })
+    }
+
+    fn ahead_behind_spawn(&self, root: &Path) -> Result<(u32, u32), GitError> {
         let out = Command::new("git")
             .arg("-C")
             .arg(root)
@@ -393,6 +494,165 @@ impl GitService {
         Ok(parse_unified_diff(&String::from_utf8_lossy(&out.stdout)))
     }
 
+    /// Diff with explicit options. `from`/`to` are revisions (`to = None` means the working tree).
+    /// With `merge_base`, `from` is replaced by `git merge-base from HEAD` (T3 "Changes" scope).
+    pub fn diff_with_options(
+        &self,
+        root: &Path,
+        from: &str,
+        to: Option<&str>,
+        merge_base: bool,
+        ignore_whitespace: bool,
+    ) -> Result<Vec<DiffFile>, GitError> {
+        for r in std::iter::once(from).chain(to) {
+            if r.is_empty() || r.starts_with('-') {
+                return Err(GitError::Command(format!("invalid revision: {r}")));
+            }
+        }
+        let base = if merge_base {
+            if let Some(mb) = Self::merge_base_gix(root, from) {
+                mb
+            } else {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(root)
+                .args(["merge-base", from, "HEAD"])
+                .output()?;
+            if out.status.success() {
+                String::from_utf8_lossy(&out.stdout).trim().to_string()
+            } else {
+                from.to_string()
+            }
+            }
+        } else {
+            from.to_string()
+        };
+        let mut cmd = Command::new("git");
+        cmd.arg("-C")
+            .arg(root)
+            .args(["diff", "--no-color", "--unified=3"]);
+        if ignore_whitespace {
+            cmd.arg("-w");
+        }
+        cmd.arg(&base);
+        if let Some(t) = to {
+            cmd.arg(t);
+        }
+        cmd.arg("--");
+        let out = cmd.output()?;
+        if !out.status.success() {
+            return Err(GitError::Command(
+                String::from_utf8_lossy(&out.stderr).trim().to_string(),
+            ));
+        }
+        Ok(parse_unified_diff(&String::from_utf8_lossy(&out.stdout)))
+    }
+
+    /// `git merge-base <from> HEAD` computed in-process. `None` makes the caller fall back to git.
+    fn merge_base_gix(root: &Path, from: &str) -> Option<String> {
+        let repo = gix::discover(root).ok()?;
+        let a = repo.rev_parse_single(from).ok()?.object().ok()?.peel_to_commit().ok()?.id;
+        let b = repo.head_id().ok()?.detach();
+        repo.merge_base(a, b).ok().map(|id| id.to_string())
+    }
+
+    /// Resolves the "Automatic" comparison target: the remote default branch
+    /// (`origin/HEAD`), else the first existing of origin/main, origin/master, main, master.
+    pub fn default_base_ref(&self, root: &Path) -> Option<String> {
+        if let Ok(repo) = gix::discover(root) {
+            // Same resolution as below, without forking up to five git processes.
+            if let Ok(r) = repo.find_reference("refs/remotes/origin/HEAD") {
+                if let gix::refs::TargetRef::Symbolic(name) = r.target() {
+                    return Some(name.shorten().to_string());
+                }
+            }
+            return ["origin/main", "origin/master", "main", "master"]
+                .iter()
+                .find(|r| {
+                    repo.rev_parse_single(format!("{r}^{{commit}}").as_str())
+                        .is_ok()
+                })
+                .map(|s| s.to_string());
+        }
+        let sym = Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .filter(|s| !s.is_empty());
+        if sym.is_some() {
+            return sym;
+        }
+        ["origin/main", "origin/master", "main", "master"]
+            .iter()
+            .find(|r| {
+                Command::new("git")
+                    .arg("-C")
+                    .arg(root)
+                    .args(["rev-parse", "--verify", "--quiet", &format!("{r}^{{commit}}")])
+                    .output()
+                    .map(|o| o.status.success())
+                    .unwrap_or(false)
+            })
+            .map(|s| s.to_string())
+    }
+
+    /// Labels and requested/latest reviewers of a pull request (not part of `PullRequestDetail`).
+    pub fn pull_request_extras(
+        &self,
+        root: &Path,
+        number: u64,
+    ) -> Result<(Vec<String>, Vec<String>), GitError> {
+        let out = Command::new("gh")
+            .current_dir(root)
+            .args([
+                "pr",
+                "view",
+                &number.to_string(),
+                "--json",
+                "labels,reviewRequests,latestReviews",
+            ])
+            .output()
+            .map_err(|e| GitError::Forge(e.to_string()))?;
+        if !out.status.success() {
+            return Err(GitError::Forge(
+                String::from_utf8_lossy(&out.stderr).trim().to_string(),
+            ));
+        }
+        let val: Value =
+            serde_json::from_slice(&out.stdout).map_err(|e| GitError::Forge(e.to_string()))?;
+        let labels = val
+            .get("labels")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|l| l.get("name").and_then(Value::as_str).map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut reviewers: Vec<String> = Vec::new();
+        for key in ["latestReviews", "reviewRequests"] {
+            if let Some(a) = val.get(key).and_then(Value::as_array) {
+                for r in a {
+                    let name = r
+                        .pointer("/author/login")
+                        .or_else(|| r.get("login"))
+                        .or_else(|| r.get("name"))
+                        .and_then(Value::as_str);
+                    if let Some(n) = name {
+                        if !reviewers.iter().any(|x| x == n) {
+                            reviewers.push(n.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        Ok((labels, reviewers))
+    }
+
     /// Captures a hidden Git checkpoint ref (`refs/fondation/checkpoints/<thread>/<n>`)
     /// without mutating the user's index, branch, or working tree.
     pub fn capture_checkpoint(
@@ -403,13 +663,30 @@ impl GitService {
     ) -> Result<CheckpointResult, GitError> {
         let guard = TempIndexGuard::new()?;
         let idx = guard.index_path();
-
-        let status = Command::new("git")
-            .arg("-C")
-            .arg(root)
-            .env("GIT_INDEX_FILE", &idx)
-            .args(["add", "-A"])
-            .status()?;
+        // Seed the temp index with the repository's own index: `git add -A` then only
+        // re-hashes files whose stat data changed, instead of hashing the whole tree on
+        // every turn. The real index is never written. The resulting tree is identical
+        // (it records the full working tree either way); tracked files that are now
+        // ignored stay in the snapshot, as they would in a regular `git add -A`.
+        let repo = gix::discover(root).ok();
+        let seeded = repo
+            .as_ref()
+            .is_some_and(|r| fs::copy(r.index_path(), &idx).is_ok());
+        let add_all = || {
+            Command::new("git")
+                .arg("-C")
+                .arg(root)
+                .env("GIT_INDEX_FILE", &idx)
+                .args(["add", "-A"])
+                .stderr(std::process::Stdio::null())
+                .status()
+        };
+        let mut status = add_all()?;
+        if !status.success() && seeded {
+            // Unusable copy (split index, lock race...): start again from an empty index.
+            let _ = fs::remove_file(&idx);
+            status = add_all()?;
+        }
         if !status.success() {
             return Err(GitError::Command(
                 "git add -A into temp index failed".into(),
@@ -427,14 +704,10 @@ impl GitService {
         }
         let tree_oid = String::from_utf8_lossy(&tree_out.stdout).trim().to_string();
 
-        let head_parent = Command::new("git")
-            .arg("-C")
-            .arg(root)
-            .args(["rev-parse", "--verify", "HEAD"])
-            .output()
-            .ok()
-            .filter(|o| o.status.success())
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+        let head_parent = repo
+            .as_ref()
+            .and_then(|r| r.head_id().ok())
+            .map(|id| id.to_string());
 
         let mut commit_cmd = Command::new("git");
         commit_cmd.arg("-C").arg(root).args([
@@ -464,9 +737,7 @@ impl GitService {
             return Err(GitError::Command("git update-ref failed".into()));
         }
 
-        let diffs = self.workspace_diff(root).unwrap_or_default();
-        let added: u32 = diffs.iter().map(|d| d.added).sum();
-        let removed: u32 = diffs.iter().map(|d| d.removed).sum();
+        let (added, removed) = self.workspace_numstat(root);
 
         Ok(CheckpointResult {
             checkpoint_id: format!("cp_{}_{}", thread_id, seq),
@@ -474,6 +745,30 @@ impl GitService {
             added,
             removed,
         })
+    }
+
+    /// Added / removed line totals of `git diff HEAD` (same numbers as summing the parsed
+    /// unified diff, binary files count 0), via `--numstat` so no patch text is produced.
+    fn workspace_numstat(&self, root: &Path) -> (u32, u32) {
+        let run = |with_head: bool| {
+            let mut cmd = Command::new("git");
+            cmd.arg("-C").arg(root).args(["diff", "--no-color", "--numstat"]);
+            if with_head {
+                cmd.arg("HEAD");
+            }
+            cmd.output().ok().filter(|o| o.status.success())
+        };
+        let Some(out) = run(true).or_else(|| run(false)) else {
+            return (0, 0);
+        };
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .fold((0, 0), |(a, r), line| {
+                let mut it = line.split('\t');
+                let add = it.next().and_then(|x| x.parse::<u32>().ok()).unwrap_or(0);
+                let rem = it.next().and_then(|x| x.parse::<u32>().ok()).unwrap_or(0);
+                (a + add, r + rem)
+            })
     }
 
     /// Restores the working tree files to a saved hidden checkpoint ref without changing HEAD/branch.
@@ -546,6 +841,34 @@ impl GitService {
         Ok(())
     }
 
+    /// Populates git submodules of a new worktree, following the `worktreeSubmodules` setting:
+    /// "recursive" (default, nested submodules too), "top-level"/"top" (direct ones only) or
+    /// "none"/"skip" (left empty, for a setup script). No-op without a `.gitmodules` file.
+    pub fn init_submodules(&self, worktree_path: &Path, mode: &str) -> Result<(), GitError> {
+        let recursive = match mode {
+            "none" | "skip" => return Ok(()),
+            "top-level" | "top" => false,
+            _ => true,
+        };
+        if !worktree_path.join(".gitmodules").exists() {
+            return Ok(());
+        }
+        let mut cmd = Command::new("git");
+        cmd.arg("-C")
+            .arg(worktree_path)
+            .args(["-c", "core.hooksPath=/dev/null", "submodule", "update", "--init"]);
+        if recursive {
+            cmd.arg("--recursive");
+        }
+        let out = cmd.output()?;
+        if !out.status.success() {
+            return Err(GitError::Command(
+                String::from_utf8_lossy(&out.stderr).trim().to_string(),
+            ));
+        }
+        Ok(())
+    }
+
     // ── Project Filesystem Explorer & Search ──
 
     pub fn list_entries(&self, root: &Path, rel_dir: &str) -> Result<Vec<FileEntry>, GitError> {
@@ -600,6 +923,105 @@ impl GitService {
             size_bytes,
             is_binary: false,
         })
+    }
+
+    /// Lit les octets bruts d'un fichier (aperçu d'images), plafonnés à `max_bytes`.
+    pub fn read_file_bytes(
+        &self,
+        root: &Path,
+        rel_path: &str,
+        max_bytes: u64,
+    ) -> Result<Vec<u8>, GitError> {
+        let path = resolve_safe_path(root, rel_path)?;
+        let len = fs::metadata(&path)?.len();
+        if len > max_bytes {
+            return Err(GitError::Command(format!(
+                "file too large for preview ({len} bytes)"
+            )));
+        }
+        Ok(fs::read(&path)?)
+    }
+
+    /// Recherche de fichiers par nom (panneau Files, "Search files").
+    /// Source : `git ls-files` (suivis + non suivis non ignorés), sinon parcours disque.
+    /// Tri : correspondance du nom de fichier d'abord, puis chemin le plus court.
+    pub fn search_files(
+        &self,
+        root: &Path,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<FileEntry>, GitError> {
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return Ok(vec![]);
+        }
+        let paths = self.file_list(root);
+        let mut scored: Vec<(u8, usize, String)> = paths
+            .iter()
+            .filter_map(|p| {
+                let lower = p.to_lowercase();
+                let name = lower.rsplit('/').next().unwrap_or(&lower);
+                let rank = if name == q {
+                    0
+                } else if name.starts_with(&q) {
+                    1
+                } else if name.contains(&q) {
+                    2
+                } else if lower.contains(&q) {
+                    3
+                } else {
+                    return None;
+                };
+                Some((rank, p.len(), p.clone()))
+            })
+            .collect();
+        scored.sort();
+        scored.dedup_by(|a, b| a.2 == b.2);
+        Ok(scored
+            .into_iter()
+            .take(limit)
+            .map(|(_, _, p)| {
+                let full = root.join(&p);
+                let size_bytes = fs::metadata(&full).map(|m| m.len()).unwrap_or(0);
+                FileEntry {
+                    name: p.rsplit('/').next().unwrap_or(&p).to_string(),
+                    path: p,
+                    is_dir: false,
+                    size_bytes,
+                }
+            })
+            .collect())
+    }
+
+    /// Tracked + untracked-not-ignored files (`git ls-files`), else a disk walk.
+    /// Reused for `FILE_LIST_TTL` so typing a query does not fork git on every keystroke.
+    fn file_list(&self, root: &Path) -> Arc<Vec<String>> {
+        if let Some((at, list)) = self.file_list_cache.lock().get(root) {
+            if at.elapsed() < FILE_LIST_TTL {
+                return Arc::clone(list);
+            }
+        }
+        let mut paths: Vec<String> = Vec::new();
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(["ls-files", "--cached", "--others", "--exclude-standard"])
+            .output();
+        match out {
+            Ok(o) if o.status.success() => {
+                paths.extend(
+                    String::from_utf8_lossy(&o.stdout)
+                        .lines()
+                        .map(str::to_string),
+                );
+            }
+            _ => walk_files(root, root, &mut paths, 20_000),
+        }
+        let list = Arc::new(paths);
+        let mut cache = self.file_list_cache.lock();
+        cache.retain(|_, (at, _)| at.elapsed() < FILE_LIST_TTL);
+        cache.insert(root.to_path_buf(), (Instant::now(), Arc::clone(&list)));
+        list
     }
 
     pub fn write_file(&self, root: &Path, rel_path: &str, content: &str) -> Result<(), GitError> {
@@ -688,7 +1110,7 @@ impl GitService {
                 "view",
                 &number.to_string(),
                 "--json",
-                "number,title,state,body,author,headRefName,baseRefName,url,isDraft,reviewDecision,additions,deletions,updatedAt,statusCheckRollup,comments",
+                "number,title,state,body,author,headRefName,baseRefName,url,isDraft,reviewDecision,additions,deletions,updatedAt,statusCheckRollup,comments,headRefOid",
             ])
             .output()
             .map_err(|e| GitError::Forge(e.to_string()))?;
@@ -761,11 +1183,17 @@ impl GitService {
                     .collect()
             })
             .unwrap_or_default();
+        let head_sha = val
+            .get("headRefOid")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(String::from);
         Ok(PullRequestDetail {
             summary,
             body,
             checks,
             comments,
+            head_sha,
         })
     }
 
@@ -795,28 +1223,16 @@ impl GitService {
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
     }
 
+    /// Fusion gardée : refuse si `expected_head` manque ou ne correspond plus à la tête
+    /// actuelle, et passe `--match-head-commit` à `gh` (voir `forge::guarded_merge`).
     pub fn merge_pull_request(
         &self,
         root: &Path,
         number: u64,
         method: &str,
+        expected_head: Option<&str>,
     ) -> Result<String, GitError> {
-        let flag = match method {
-            "rebase" => "--rebase",
-            "merge" => "--merge",
-            _ => "--squash",
-        };
-        let out = Command::new("gh")
-            .current_dir(root)
-            .args(["pr", "merge", &number.to_string(), flag])
-            .output()
-            .map_err(|e| GitError::Forge(e.to_string()))?;
-        if !out.status.success() {
-            return Err(GitError::Forge(
-                String::from_utf8_lossy(&out.stderr).trim().to_string(),
-            ));
-        }
-        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+        forge::guarded_merge(Path::new("gh"), root, number, method, false, expected_head)
     }
 
     pub fn review_pull_request(
@@ -1098,6 +1514,69 @@ fn parse_hunk_starts(header: &str) -> (u32, u32) {
 mod tests {
     use super::*;
 
+    fn git(dir: &Path, args: &[&str]) {
+        let ok = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.email=test@fondation.dev", "-c", "user.name=Fondation", "-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(ok.status.success(), "{}", String::from_utf8_lossy(&ok.stderr));
+    }
+
+    #[test]
+    fn worktree_submodules_follow_the_setting() {
+        let dir = tempfile::tempdir().unwrap();
+        let leaf = dir.path().join("leaf");
+        let sub = dir.path().join("sub");
+        let main = dir.path().join("main");
+        for (repo, file) in [(&leaf, "leaf.txt"), (&sub, "sub.txt"), (&main, "main.txt")] {
+            fs::create_dir_all(repo).unwrap();
+            git(repo, &["init", "-b", "main"]);
+            git(repo, &["config", "protocol.file.allow", "always"]);
+            fs::write(repo.join(file), "x\n").unwrap();
+            git(repo, &["add", "."]);
+            git(repo, &["commit", "-m", "init"]);
+        }
+        git(&sub, &["-c", "protocol.file.allow=always", "submodule", "add", leaf.to_str().unwrap(), "leaf"]);
+        git(&sub, &["commit", "-m", "leaf"]);
+        git(&main, &["-c", "protocol.file.allow=always", "submodule", "add", sub.to_str().unwrap(), "sub"]);
+        git(&main, &["commit", "-m", "sub"]);
+
+        // Les clones de sous-modules locaux exigent protocol.file.allow pour le processus git enfant.
+        // SAFETY: valeurs ajoutées une fois, avant tout appel git de ce test ; elles n'élargissent que
+        // le transport file:// pour les commandes git lancées par les tests.
+        unsafe {
+            std::env::set_var("GIT_CONFIG_COUNT", "1");
+            std::env::set_var("GIT_CONFIG_KEY_0", "protocol.file.allow");
+            std::env::set_var("GIT_CONFIG_VALUE_0", "always");
+        }
+        let svc = GitService::default();
+        // Un clone sans sous-modules tient lieu de nouveau checkout (aucun worktree git créé ici).
+        let wt = |name: &str| {
+            let p = dir.path().join(name);
+            git(dir.path(), &["clone", "-q", main.to_str().unwrap(), p.to_str().unwrap()]);
+            p
+        };
+
+        let skip = wt("skip");
+        svc.init_submodules(&skip, "none").unwrap();
+        assert!(!skip.join("sub/sub.txt").exists());
+
+        let top = wt("top");
+        svc.init_submodules(&top, "top-level").unwrap();
+        assert!(top.join("sub/sub.txt").exists());
+        assert!(!top.join("sub/leaf/leaf.txt").exists());
+
+        let rec = wt("rec");
+        svc.init_submodules(&rec, "recursive").unwrap();
+        assert!(rec.join("sub/leaf/leaf.txt").exists());
+
+        // Pas de .gitmodules : rien à faire.
+        svc.init_submodules(&leaf, "recursive").unwrap();
+    }
+
     #[test]
     fn gix_status_checkpoint_restore_and_fs_guard_work() {
         let dir = tempfile::tempdir().unwrap();
@@ -1156,6 +1635,54 @@ mod tests {
         assert!(entries.iter().any(|e| e.name == "hello.rs"));
         let content = svc.read_file(p, "hello.rs").unwrap();
         assert!(content.content.contains("v1"));
+
+        // Recherche de fichiers par nom et lecture brute
+        fs::create_dir_all(p.join("src/deep")).unwrap();
+        fs::write(p.join("src/deep/hello_world.txt"), "x").unwrap();
+        let hits = svc.search_files(p, "hello", 10).unwrap();
+        assert_eq!(hits.first().map(|h| h.path.as_str()), Some("hello.rs"));
+        assert!(hits.iter().any(|h| h.path == "src/deep/hello_world.txt"));
+        assert!(svc.search_files(p, "  ", 10).unwrap().is_empty());
+        assert_eq!(svc.read_file_bytes(p, "src/deep/hello_world.txt", 10).unwrap(), b"x");
+        assert!(svc.read_file_bytes(p, "hello.rs", 2).is_err());
+        assert!(svc.read_file_bytes(p, "../x", 10).is_err());
+    }
+
+    #[test]
+    fn diff_options_latest_turn_and_whitespace() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        let git = |args: &[&str]| {
+            Command::new("git").arg("-C").arg(p).args(args).status().unwrap();
+        };
+        git(&["init", "-b", "main"]);
+        git(&["config", "user.email", "test@fondation.dev"]);
+        git(&["config", "user.name", "Fondation"]);
+        fs::write(p.join("a.txt"), "one\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-m", "init"]);
+
+        let svc = GitService::default();
+        assert_eq!(svc.default_base_ref(p).as_deref(), Some("main"));
+
+        fs::write(p.join("a.txt"), "one\ntwo\n").unwrap();
+        let cp1 = svc.capture_checkpoint(p, "t", 1).unwrap();
+        fs::write(p.join("b.txt"), "new\n").unwrap();
+        let cp2 = svc.capture_checkpoint(p, "t", 2).unwrap();
+
+        // Worktree diff only covers tracked files (b.txt is untracked).
+        let all = svc.diff_with_options(p, "HEAD", None, false, false).unwrap();
+        assert_eq!(all.len(), 1);
+        let turn = svc
+            .diff_with_options(p, &cp1.git_ref, Some(&cp2.git_ref), false, false)
+            .unwrap();
+        assert_eq!(turn.len(), 1);
+        assert_eq!(turn[0].path, "b.txt");
+
+        fs::write(p.join("a.txt"), "one  \ntwo\n").unwrap();
+        let ws = svc.diff_with_options(p, &cp2.git_ref, None, false, true).unwrap();
+        assert!(ws.iter().all(|f| f.path != "a.txt"));
+        assert!(svc.diff_with_options(p, "--output=x", None, false, false).is_err());
     }
 
     #[test]
@@ -1167,5 +1694,67 @@ mod tests {
         let svc = GitService::default();
         let err = svc.push(p, None).unwrap_err();
         assert!(matches!(err, GitError::HooksNeedApproval { .. }));
+    }
+
+    /// In-process fast paths (upstream lookup, merge-base, default base, seeded checkpoint
+    /// index) must give the same answers as the git CLI.
+    #[test]
+    fn in_process_git_paths_match_cli() {
+        let dir = tempfile::tempdir().unwrap();
+        let origin = dir.path().join("origin.git");
+        let p = dir.path().join("work");
+        let run = |cwd: &Path, args: &[&str]| -> String {
+            let o = Command::new("git").arg("-C").arg(cwd).args(args).output().unwrap();
+            assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+            String::from_utf8_lossy(&o.stdout).trim().to_string()
+        };
+        fs::create_dir_all(&p).unwrap();
+        run(&p, &["init", "-b", "main"]);
+        run(&p, &["config", "user.email", "test@fondation.dev"]);
+        run(&p, &["config", "user.name", "Fondation"]);
+        fs::write(p.join("a.txt"), "one\n").unwrap();
+        run(&p, &["add", "."]);
+        run(&p, &["commit", "-m", "init"]);
+
+        let svc = GitService::default();
+        // No upstream yet: (0, 0) without spawning.
+        assert_eq!(svc.ahead_behind(&p).unwrap(), (0, 0));
+
+        run(dir.path(), &["clone", "--bare", "work", "origin.git"]);
+        run(&p, &["remote", "add", "origin", origin.to_str().unwrap()]);
+        run(&p, &["fetch", "origin"]);
+        run(&p, &["branch", "-u", "origin/main"]);
+        run(&p, &["remote", "set-head", "origin", "main"]);
+        fs::write(p.join("a.txt"), "one\ntwo\n").unwrap();
+        run(&p, &["commit", "-am", "ahead"]);
+        assert_eq!(svc.ahead_behind(&p).unwrap(), (1, 0));
+        // Cached by (HEAD, upstream): a second call agrees.
+        assert_eq!(svc.ahead_behind(&p).unwrap(), (1, 0));
+        assert_eq!(svc.full_status(&p, None).ahead, 1);
+
+        assert_eq!(svc.default_base_ref(&p).as_deref(), Some("origin/main"));
+        let cli_mb = run(&p, &["merge-base", "origin/main", "HEAD"]);
+        assert_eq!(GitService::merge_base_gix(&p, "origin/main"), Some(cli_mb));
+
+        // Seeded temp index: same tree as a from-scratch `git add -A`, real index untouched.
+        fs::write(p.join("a.txt"), "changed\n").unwrap();
+        fs::write(p.join("new.txt"), "new\n").unwrap();
+        let before_index = fs::read(p.join(".git/index")).unwrap();
+        let cp = svc.capture_checkpoint(&p, "t", 1).unwrap();
+        assert_eq!(fs::read(p.join(".git/index")).unwrap(), before_index);
+        let tmp = dir.path().join("scratch.index");
+        let o = Command::new("git").arg("-C").arg(&p).env("GIT_INDEX_FILE", &tmp)
+            .args(["add", "-A"]).status().unwrap();
+        assert!(o.success());
+        let o = Command::new("git").arg("-C").arg(&p).env("GIT_INDEX_FILE", &tmp)
+            .arg("write-tree").output().unwrap();
+        let fresh_tree = String::from_utf8_lossy(&o.stdout).trim().to_string();
+        assert_eq!(run(&p, &["rev-parse", &format!("{}^{{tree}}", cp.git_ref)]), fresh_tree);
+        assert_eq!((cp.added, cp.removed), (1, 2));
+
+        // File search list is reused within the TTL.
+        let a = svc.file_list(&p);
+        let b = svc.file_list(&p);
+        assert!(Arc::ptr_eq(&a, &b));
     }
 }

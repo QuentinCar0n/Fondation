@@ -14,13 +14,35 @@ enum MobileSurface: String, CaseIterable, Identifiable {
 
 @main
 struct FondationMobileApp: App {
-    @State private var store = FondationStoreViewModel()
+    // Arguments de lancement (`-FONDATION_DAEMON_URL http://...`, utilisés par agent-device --launch-args) ou variable d'environnement.
+    @State private var store = FondationStoreViewModel(
+        baseURL: UserDefaults.standard.string(forKey: "FONDATION_DAEMON_URL").flatMap(URL.init(string:))
+            ?? FondationStoreViewModel.defaultBaseURL
+    )
     @State private var voice = VoiceController()
 
     var body: some Scene {
         WindowGroup {
-            FondationMobileRootView(store: store, voice: voice)
-                .task { store.startSync() }
+            // Coque T3 mobile (voir MobileShell.swift). L'ancienne vue reste disponible avec FONDATION_LEGACY_UI=1.
+            Group {
+                if ProcessInfo.processInfo.environment["FONDATION_LEGACY_UI"] == "1" {
+                    FondationMobileRootView(store: store, voice: voice)
+                } else if UserDefaults.standard.string(forKey: "FONDATION_WEB_SHELL") == "1" {
+                    MobileShellView(store: store, voice: voice)
+                } else {
+                    // Référence : app iOS native de T3 (onglets + pile), voir MobileNativeRoot.swift.
+                    MobileNativeRoot(store: store, voice: voice)
+                }
+            }
+            .mobileAccountRoot(store: store) // [account] deep links, tunnel restore, device approval alert
+            .task {
+                store.startSync()
+                MSNotifier.shared.start(store)
+                // [browser] "Prendre la main" ouvre l'écran Browser sur l'onglet ; notification d'intervention.
+                PreviewStreamRouter.open = { tab in MobileScreens.push(.browser(tabId: tab)) }
+                BrowserInterventionNotifier.shared.start(store)
+                MobileThreadA11yDump.startIfRequested() // [ios-threads] test hook, off unless -FONDATION_A11Y_HINT_DUMP 1
+            }
         }
     }
 }
@@ -181,7 +203,18 @@ struct FondationMobileRootView: View {
                                     }
                                 }
                             }
+                            // T3 mobile : actions de balayage Pin / Unpin (début), Settle / Wake (fin).
+                            .swipeActions(edge: .leading) {
+                                Button(t.pinned == true ? "Unpin" : "Pin") {
+                                    Task { await store.updateThread(threadId: t.id, pinned: t.pinned != true) }
+                                }
+                                .tint(.orange)
+                            }
                             .swipeActions(edge: .trailing) {
+                                if let until = t.snoozedUntilMs, until > Int64(Date().timeIntervalSince1970 * 1000) {
+                                    Button("Wake") { Task { await store.snoozeThread(t.id, until: nil) } }
+                                        .tint(.blue)
+                                }
                                 Button("Settle") {
                                     Task { await store.settleThread(t.id, settled: true) }
                                 }
@@ -315,7 +348,7 @@ struct FondationMobileRootView: View {
                         Task {
                             await store.sendTurn(
                                 text: msg,
-                                provider: selectedProvider,
+                                provider: nil, // provider du thread (règle T3), jamais claude-default d'office
                                 interactionMode: planMode ? "plan" : "default"
                             )
                         }

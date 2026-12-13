@@ -24,6 +24,15 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsLocalNetworking: YES
         INFOPLIST_KEY_NSCameraUsageDescription: "Scanner le QR code d'appairage Fondation Ultra sur votre Mac."
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Dicter un message dans le composer."
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "Transcrire la dictée du composer."
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Se connecter au daemon fondationd sur votre réseau local."
+        # Image dans l'image (AVKit) : mode arrière-plan audio, fusionné au plist généré.
+        INFOPLIST_FILE: InfoExtra.plist
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "Enregistrer une image d'une réponse dans Photos."
+        # Version: single source is the VERSION file at the repository root
+        # (scripts/release/bump-version.sh rewrites these two lines).
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "10099"
         CODE_SIGN_STYLE: Automatic
         CODE_SIGNING_ALLOWED: NO

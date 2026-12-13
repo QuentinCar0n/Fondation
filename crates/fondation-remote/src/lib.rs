@@ -1,6 +1,52 @@
+pub mod activity;
+pub mod clone_to_machine;
+pub mod project_repositories;
+pub mod worktree_repositories;
+pub mod worktree_setup;
+pub mod usage_limits;
+pub mod composer;
 pub mod devices;
+pub mod device_approval;
+pub mod cloud_certs;
+pub mod cloud_relay;
+pub mod pr_code;
+pub mod mobile_pr;
+pub mod git_actions;
 pub mod mcp_bridge;
+pub mod mcp_oauth;
+pub mod observability;
+pub mod no_project;
+pub mod triage;
+pub mod usage_limit;
+pub mod force_stop;
+pub mod host_pressure;
 pub mod quic;
+pub mod requests;
+pub mod review_guide;
+pub mod settings_extras;
+pub mod scm_discovery;
+pub mod preview_browser;
+pub mod preview_control;
+pub mod preview_host;
+pub mod preview_stream;
+pub mod secret_requests;
+pub mod schedule_options;
+pub mod self_update;
+pub mod faults;
+pub mod speech_models;
+pub mod shell;
+pub mod timeline;
+pub mod thread_links;
+pub mod thread_goals;
+pub mod thread_merge_back;
+pub mod workspace_folder;
+pub mod linked_threads;
+pub mod peer_threads;
+pub mod turn_queue;
+mod turn_options;
+pub mod usage_prices;
+pub mod workflows_labs;
+pub mod native_child_work;
 
 use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
@@ -21,12 +67,12 @@ use fondation_mcp::{mcp_router, McpState};
 use fondation_orchestrator::decide;
 use fondation_protocol::{
     AssetRef, AuthScope, CommandEnvelope, CommandReceipt, ContentSearchMatch, DeviceInfo,
-    DiagnosticsReport, DiffFile, DomainEvent, EnvironmentDescriptor, FileContent, FileEntry,
+    DiagnosticsReport, DomainEvent, EnvironmentDescriptor, FileContent, FileEntry,
     FramePayload, GitBranchRef, GitCommitInfo, GitStatusInfo, InteractionMode, IssueSummary,
     McpServerConfig, OrchestrationCommand, OutboxEffect, PeerLink, PreviewTabInfo,
     ProviderInstanceConfig, ProviderInstanceStatus, PullRequestDetail, PullRequestSummary,
     ReviewComment, ScheduledTask, SearchHit, ServerSettings, ShellSnapshot,
-    TerminalSnapshot, ThreadSummary, TimelinePage, WireFrame, WorkflowDefinition, WorktreeInfo,
+    TerminalSnapshot, ThreadSummary, TimelinePage, TurnItem, TurnItemKind, WireFrame, WorkflowDefinition, WorktreeInfo,
     PROTOCOL_VERSION,
 };
 use fondation_providers::{default_acp_registry, ProviderEvent, ProviderRegistry, TurnRequest};
@@ -44,6 +90,22 @@ use crate::mcp_bridge::RuntimeMcpBridge;
 pub use crate::quic::{build_quic_transport_config, spawn_quic_server};
 
 const COMMAND_RING_MAX_BYTES: usize = 1024 * 1024;
+
+/// Streaming assistant snapshots (`streaming: true`) are committed at most once per window;
+/// each commit is a SQLite transaction + search-index write + broadcast, so committing every
+/// token caps a turn at ~20 tokens/s and backs up the provider channel. The final
+/// (`streaming: false`) item is always committed immediately, so no text is ever lost.
+/// `FONDATION_STREAM_COALESCE_MS` overrides the 50 ms default (`0` commits every snapshot).
+fn stream_coalesce() -> Duration {
+    static WINDOW: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
+    *WINDOW.get_or_init(|| {
+        let ms = std::env::var("FONDATION_STREAM_COALESCE_MS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(50);
+        Duration::from_millis(ms)
+    })
+}
 
 /// In-memory bounded ring buffer for live command output (NEVER stored in SQLite).
 #[derive(Default)]
@@ -92,6 +154,64 @@ impl CommandOutputHub {
     }
 }
 
+/// Where a thread runs and which provider drives it (subset of `ThreadSummary`).
+#[derive(Clone)]
+struct ThreadLocation {
+    project_id: String,
+    worktree_path: Option<String>,
+    provider_instance_id: String,
+}
+
+/// In-memory index of project roots and thread locations. Built once from the store, then
+/// kept exact by applying the `Project*` / `Thread*` events of every dispatch (all project
+/// and thread writes go through `dispatch`). Saves a full `load_orchestrator_state()` scan
+/// (every turn item of every thread, deserialized) on each diff / git / file request.
+#[derive(Default)]
+struct LocationIndex {
+    projects: HashMap<String, String>,
+    threads: HashMap<String, ThreadLocation>,
+}
+
+impl LocationIndex {
+    fn from_state(st: &fondation_orchestrator::OrchestratorState) -> Self {
+        let mut idx = Self::default();
+        for p in st.projects.values() {
+            idx.projects.insert(p.id.clone(), p.root_path.clone());
+        }
+        for t in st.threads.values() {
+            idx.upsert_thread(t);
+        }
+        idx
+    }
+
+    fn upsert_thread(&mut self, t: &ThreadSummary) {
+        self.threads.insert(
+            t.id.clone(),
+            ThreadLocation {
+                project_id: t.project_id.clone(),
+                worktree_path: t.worktree_path.clone(),
+                provider_instance_id: t.provider_instance_id.clone(),
+            },
+        );
+    }
+
+    fn apply(&mut self, ev: &DomainEvent) {
+        match ev {
+            DomainEvent::ProjectUpserted(p) => {
+                self.projects.insert(p.id.clone(), p.root_path.clone());
+            }
+            DomainEvent::ProjectDeleted { project_id } => {
+                self.projects.remove(project_id);
+            }
+            DomainEvent::ThreadUpserted(t) => self.upsert_thread(t),
+            DomainEvent::ThreadDeleted { thread_id } => {
+                self.threads.remove(thread_id);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Core Fondation Ultra runtime shared by HTTP, Binary WS, JSON WS, QUIC, Scheduler, and MCP.
 pub struct FondationRuntime {
     pub identity: HostIdentity,
@@ -108,6 +228,11 @@ pub struct FondationRuntime {
     pub quic_port: Option<u16>,
     pub started_at: Instant,
     dispatch_lock: Mutex<()>,
+    /// Secrets typed by the user, held in RAM only until the provider request is resolved.
+    /// Keyed by request id; the event log only ever sees the `memory:<request_id>` marker.
+    secret_vault: Mutex<HashMap<String, String>>,
+    /// Lazily built; `None` until the first lookup.
+    locations: Mutex<Option<LocationIndex>>,
 }
 
 impl FondationRuntime {
@@ -124,6 +249,9 @@ impl FondationRuntime {
             for c in cfgs {
                 if c.enabled {
                     providers.register_from_config(&c);
+                } else {
+                    // A persisted disabled config wins over built-in defaults.
+                    providers.remove(&c.instance_id);
                 }
             }
         }
@@ -143,6 +271,8 @@ impl FondationRuntime {
             quic_port: Some(http_port.saturating_add(1)),
             started_at: Instant::now(),
             dispatch_lock: Mutex::new(()),
+            secret_vault: Mutex::new(HashMap::new()),
+            locations: Mutex::new(None),
         })
     }
 
@@ -165,12 +295,18 @@ impl FondationRuntime {
             os: std::env::consts::OS.into(),
             arch: std::env::consts::ARCH.into(),
             always_on: false,
-            protocol_version: PROTOCOL_VERSION,
-            daemon_version: env!("CARGO_PKG_VERSION").into(),
+            // Test configuration only: FONDATION_TEST_PROTOCOL_VERSION announces another protocol so a
+            // client can show "Client not supported" (T3 ThreadRouteScreen) without an old build.
+            protocol_version: std::env::var("FONDATION_TEST_PROTOCOL_VERSION")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(PROTOCOL_VERSION),
+            daemon_version: self_update::CURRENT_VERSION.into(),
             idle_rss_kb: current_rss_kb(),
             routes,
             tailscale_ip: ts_ip,
             quic_port: self.quic_port,
+            capabilities: vec![triage::TRIAGE_CAPABILITY.into()],
         }
     }
 
@@ -225,7 +361,13 @@ impl FondationRuntime {
                             Some(last) => (now - last) >= (task.interval_secs as i64 * 1000),
                         };
                         if due {
-                            let _ = rt.trigger_scheduled_task(&task.id);
+                            if schedule_options::gate_allows(&rt, &task.id) {
+                                let _ = rt.trigger_scheduled_task(&task.id);
+                            } else {
+                                let mut t = task.clone();
+                                t.last_run_at_ms = Some(now);
+                                let _ = rt.store.upsert_scheduled_task(&t, now);
+                            }
                         }
                     }
                 }
@@ -234,6 +376,17 @@ impl FondationRuntime {
     }
 
     pub fn trigger_scheduled_task(self: &Arc<Self>, task_id: &str) -> Result<String, String> {
+        self.trigger_scheduled_task_with(task_id, None)
+    }
+
+    /// Runs a scheduled task. `prompt` overrides the task prompt (webhook payload filled in).
+    /// Options from `schedule.<id>.options`: destination thread and workspace (T3 editor).
+    pub fn trigger_scheduled_task_with(
+        self: &Arc<Self>,
+        task_id: &str,
+        prompt: Option<String>,
+    ) -> Result<String, String> {
+        let mut opts = schedule_options::load(&self.store, task_id);
         let tasks = self
             .store
             .list_scheduled_tasks()
@@ -256,31 +409,63 @@ impl FondationRuntime {
                 .and_then(|s| s.projects.first().map(|p| p.id.clone()))
                 .ok_or_else(|| "no project registered for scheduled task".to_string())?
         };
-        let tid = format!("thr_{}", uuid::Uuid::now_v7().simple());
-        self.dispatch(CommandEnvelope {
-            idempotency_key: format!("sch_ct_{tid}"),
-            command: OrchestrationCommand::CreateThread {
-                thread_id: tid.clone(),
-                project_id,
-                title: format!("[Scheduled] {}", task.title),
-                provider_instance_id: task.provider_instance_id.clone(),
-                model_id: None,
-                runtime_mode: task.runtime_mode,
-                interaction_mode: InteractionMode::Default,
-                use_worktree: false,
-                base_branch: None,
-                parent_thread_id: None,
-                link_origin: Some(format!("schedule:{}", task.id)),
-                is_side_chat: false,
-            },
-        })?;
+        let reuse = if opts.thread_mode != "new_thread" {
+            opts.thread_id.clone().filter(|id| {
+                self.store
+                    .load_orchestrator_state()
+                    .map(|s| s.threads.contains_key(id))
+                    .unwrap_or(false)
+            })
+        } else {
+            None
+        };
+        let tid = match reuse {
+            Some(id) => {
+                // T3 `fresh_session`: same thread, new provider session for each later run.
+                if opts.thread_mode == "fresh_session" {
+                    schedule_options::start_fresh_session(self, &id)?;
+                }
+                id
+            }
+            None => {
+                let tid = format!("thr_{}", uuid::Uuid::now_v7().simple());
+                self.dispatch(CommandEnvelope {
+                    idempotency_key: format!("sch_ct_{tid}"),
+                    command: OrchestrationCommand::CreateThread {
+                        thread_id: tid.clone(),
+                        project_id,
+                        title: format!("[Scheduled] {}", task.title),
+                        provider_instance_id: task.provider_instance_id.clone(),
+                        model_id: None,
+                        runtime_mode: task.runtime_mode,
+                        interaction_mode: InteractionMode::Default,
+                        use_worktree: opts.workspace == "worktree",
+                        base_branch: opts.base_branch.clone().filter(|b| !b.trim().is_empty()),
+                        parent_thread_id: None,
+                        link_origin: Some(format!("schedule:{}", task.id)),
+                        is_side_chat: false,
+                    },
+                })?;
+                if opts.thread_mode != "new_thread" {
+                    opts.thread_id = Some(tid.clone());
+                    schedule_options::save(&self.store, &task.id, &opts);
+                }
+                tid
+            }
+        };
         let rid = format!("run_{}", uuid::Uuid::now_v7().simple());
         self.dispatch(CommandEnvelope {
             idempotency_key: format!("sch_st_{rid}"),
-            command: OrchestrationCommand::SendTurn {
+            command: OrchestrationCommand::SendTurn { sender: Some(fondation_protocol::QueuedSender {
+                    attribution: "automation".into(),
+                    label: Some(task.title.clone()),
+                    thread_id: None,
+                    task_id: Some(task.id.clone()),
+                }),
+                model_options: None,
                 thread_id: tid.clone(),
                 run_id: rid,
-                text: task.prompt.clone(),
+                text: prompt.unwrap_or_else(|| task.prompt.clone()),
                 attachments: vec![],
                 model_id: None,
                 provider_instance_id: None,
@@ -331,6 +516,13 @@ impl FondationRuntime {
                 .map_err(|e| e.to_string())?;
             if let Some((src, dst, ord)) = fork_info {
                 let _ = self.store.copy_items_for_fork(&src, &dst, ord);
+                // Session neuve sur le fork : son premier tour reçoit la conversation copiée.
+                timeline::mark_context_replay(&self.store, &dst);
+            }
+            if let Some(idx) = self.locations.lock().as_mut() {
+                for (_, ev) in &committed {
+                    idx.apply(ev);
+                }
             }
             (receipt, committed, decision.effects)
         };
@@ -361,6 +553,7 @@ impl FondationRuntime {
                 interaction_mode,
                 text,
                 handoff_context,
+                model_options,
                 ..
             } => {
                 let Some(adapter) = self.providers.get(&provider_instance_id) else {
@@ -381,9 +574,59 @@ impl FondationRuntime {
                     .unwrap_or_else(|| PathBuf::from("."));
                 let (tx, mut rx) = mpsc::unbounded_channel();
                 let rt_feed = Arc::clone(&self);
+                let settings = self.store.get_settings().unwrap_or_default();
+                // `stream_reasoning = false`: reasoning items keep their ordinal but are only
+                // published once the turn ends, instead of streaming while the model thinks.
+                let stream_reasoning = settings.stream_reasoning;
+                // `keep_awake_while_working`: hold a `caffeinate -i` assertion for the turn.
+                let mut awake_guard = if settings.keep_awake_while_working {
+                    spawn_keep_awake()
+                } else {
+                    None
+                };
                 let feeder = tokio::spawn(async move {
                     let mut next_ord_hint: u64 = 0;
-                    while let Some(ev) = rx.recv().await {
+                    let mut deferred_reasoning: Vec<TurnItem> = Vec::new();
+                    // Latest `streaming: true` snapshot not yet committed (see `stream_coalesce`).
+                    let mut pending: Option<TurnItem> = None;
+                    let window = stream_coalesce();
+                    let mut last_flush = Instant::now().checked_sub(window).unwrap_or_else(Instant::now);
+                    loop {
+                        let ev = match pending.as_ref() {
+                            Some(_) => {
+                                let deadline = tokio::time::Instant::from_std(
+                                    last_flush + window,
+                                );
+                                tokio::select! {
+                                    ev = rx.recv() => ev,
+                                    _ = tokio::time::sleep_until(deadline) => {
+                                        if let Some(it) = pending.take() {
+                                            rt_feed.dispatch_provider_item(it);
+                                            last_flush = Instant::now();
+                                        }
+                                        continue;
+                                    }
+                                }
+                            }
+                            None => rx.recv().await,
+                        };
+                        let Some(ev) = ev else { break };
+                        // Keep event order: anything but an item upsert first commits the
+                        // pending snapshot.
+                        if !matches!(ev, ProviderEvent::ItemUpserted(_)) {
+                            if let Some(it) = pending.take() {
+                                rt_feed.dispatch_provider_item(it);
+                                last_flush = Instant::now();
+                            }
+                        }
+                        if matches!(
+                            ev,
+                            ProviderEvent::TurnCompleted { .. } | ProviderEvent::TurnFailed { .. }
+                        ) {
+                            for item in deferred_reasoning.drain(..) {
+                                rt_feed.dispatch_provider_item(item);
+                            }
+                        }
                         match ev {
                             ProviderEvent::SessionBound {
                                 thread_id,
@@ -409,25 +652,44 @@ impl FondationRuntime {
                             ProviderEvent::ItemUpserted(mut item) => {
                                 if item.ordinal == 0 {
                                     if next_ord_hint == 0 {
-                                        let st = rt_feed
-                                            .store
-                                            .load_orchestrator_state()
-                                            .unwrap_or_default();
-                                        next_ord_hint =
-                                            *st.next_ordinal.get(&item.thread_id).unwrap_or(&2);
+                                        next_ord_hint = rt_feed.next_ordinal(&item.thread_id);
                                     }
                                     item.ordinal = next_ord_hint;
                                     next_ord_hint += 1;
                                 }
-                                let _ = rt_feed.dispatch(CommandEnvelope {
-                                    idempotency_key: format!(
-                                        "item_{}_{}_{}",
-                                        item.id,
-                                        item.updated_at_ms,
-                                        uuid::Uuid::new_v4().simple()
-                                    ),
-                                    command: OrchestrationCommand::ProviderItemUpserted { item },
-                                });
+                                if !stream_reasoning
+                                    && matches!(item.kind, TurnItemKind::Reasoning { .. })
+                                {
+                                    deferred_reasoning.retain(|d| d.id != item.id);
+                                    deferred_reasoning.push(item);
+                                    continue;
+                                }
+                                let streaming = matches!(
+                                    item.kind,
+                                    TurnItemKind::AssistantMessage { streaming: true, .. }
+                                );
+                                let same = pending.as_ref().is_some_and(|p| p.id == item.id);
+                                if !same {
+                                    if let Some(it) = pending.take() {
+                                        rt_feed.dispatch_provider_item(it);
+                                        last_flush = Instant::now();
+                                    }
+                                }
+                                if streaming {
+                                    // Newer snapshot of the same message replaces the old one.
+                                    pending = Some(item);
+                                    if last_flush.elapsed() >= window {
+                                        if let Some(it) = pending.take() {
+                                            rt_feed.dispatch_provider_item(it);
+                                            last_flush = Instant::now();
+                                        }
+                                    }
+                                } else {
+                                    // A final item supersedes its own pending snapshot.
+                                    pending = None;
+                                    rt_feed.dispatch_provider_item(item);
+                                    last_flush = Instant::now();
+                                }
                             }
                             ProviderEvent::RequestOpened {
                                 thread_id,
@@ -435,12 +697,7 @@ impl FondationRuntime {
                                 mut item,
                             } => {
                                 if item.ordinal == 0 {
-                                    let st = rt_feed
-                                        .store
-                                        .load_orchestrator_state()
-                                        .unwrap_or_default();
-                                    item.ordinal =
-                                        *st.next_ordinal.get(&item.thread_id).unwrap_or(&2);
+                                    item.ordinal = rt_feed.next_ordinal(&item.thread_id);
                                     next_ord_hint = item.ordinal + 1;
                                 }
                                 let _ = rt_feed.dispatch(CommandEnvelope {
@@ -497,8 +754,22 @@ impl FondationRuntime {
                             }
                         }
                     }
+                    if let Some(it) = pending.take() {
+                        rt_feed.dispatch_provider_item(it);
+                    }
+                    for item in deferred_reasoning.drain(..) {
+                        rt_feed.dispatch_provider_item(item);
+                    }
                 });
 
+                // Après "Edit from here" ou un fork, la session native est oubliée : la session
+                // neuve reçoit la conversation conservée (tronquée ou copiée).
+                let handoff_context = match (&provider_session_id, handoff_context) {
+                    (None, None) => timeline::take_replay_context(&self.store, &thread_id, &run_id),
+                    (_, h) => h,
+                };
+                // "Merge back to source" : le dernier tour d'un fork passe avant le prompt.
+                let handoff_context = thread_merge_back::take_context(&self.store, &thread_id, handoff_context);
                 let req = TurnRequest {
                     thread_id: thread_id.clone(),
                     run_id: run_id.clone(),
@@ -510,6 +781,7 @@ impl FondationRuntime {
                     interaction_mode,
                     mcp_endpoint_url: Some(format!("http://127.0.0.1:{}/mcp", self.http_port)),
                     handoff_context,
+                    model_options,
                 };
                 if let Err(e) = adapter.run_turn(req, tx).await {
                     let _ = self.dispatch(CommandEnvelope {
@@ -523,6 +795,10 @@ impl FondationRuntime {
                     });
                 }
                 let _ = feeder.await;
+                if let Some(child) = awake_guard.as_mut() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
             }
             OutboxEffect::DeliverSteer {
                 thread_id,
@@ -530,19 +806,18 @@ impl FondationRuntime {
                 text,
                 ..
             } => {
-                if let Ok(st) = self.store.load_orchestrator_state() {
-                    if let Some(t) = st.threads.get(&thread_id) {
-                        if let Some(a) = self.providers.get(&t.provider_instance_id) {
-                            let _ = a.steer_turn(&thread_id, &steer_id, &text).await;
-                            let _ = self.dispatch(CommandEnvelope {
-                                idempotency_key: format!("sdel_{steer_id}"),
-                                command: OrchestrationCommand::ProviderSteerDelivered {
-                                    thread_id,
-                                    steer_id,
-                                },
-                            });
-                        }
-                    }
+                let adapter = self
+                    .thread_provider(&thread_id)
+                    .and_then(|pid| self.providers.get(&pid));
+                if let Some(a) = adapter {
+                    let _ = a.steer_turn(&thread_id, &steer_id, &text).await;
+                    let _ = self.dispatch(CommandEnvelope {
+                        idempotency_key: format!("sdel_{steer_id}"),
+                        command: OrchestrationCommand::ProviderSteerDelivered {
+                            thread_id,
+                            steer_id,
+                        },
+                    });
                 }
             }
             OutboxEffect::ResolveProviderRequest {
@@ -551,14 +826,22 @@ impl FondationRuntime {
                 approved,
                 text,
             } => {
-                if let Ok(st) = self.store.load_orchestrator_state() {
-                    if let Some(t) = st.threads.get(&thread_id) {
-                        if let Some(a) = self.providers.get(&t.provider_instance_id) {
-                            let _ = a
-                                .resolve_request(&thread_id, &request_id, approved, text)
-                                .await;
-                        }
+                // A secret answer arrives as `memory:<request_id>`: swap the marker for the
+                // value held in RAM so the real secret never touches the event log.
+                let text = match text {
+                    Some(t) if t.starts_with("memory:") => {
+                        let key = t.trim_start_matches("memory:").to_string();
+                        self.secret_vault.lock().remove(&key)
                     }
+                    other => other,
+                };
+                let adapter = self
+                    .thread_provider(&thread_id)
+                    .and_then(|pid| self.providers.get(&pid));
+                if let Some(a) = adapter {
+                    let _ = a
+                        .resolve_request(&thread_id, &request_id, approved, text)
+                        .await;
                 }
             }
             OutboxEffect::CaptureCheckpoint { thread_id, run_id } => {
@@ -567,8 +850,16 @@ impl FondationRuntime {
                     .unwrap_or_else(|| PathBuf::from("."));
                 let git = Arc::clone(&self.git);
                 let tid = thread_id.clone();
+                // `auto_capture_checkpoints = false`: no git snapshot is taken, but the
+                // orchestrator still receives a `none` checkpoint so the run can finish.
+                let capture = self
+                    .store
+                    .get_settings()
+                    .map(|s| s.auto_capture_checkpoints)
+                    .unwrap_or(true);
                 let res = tokio::task::spawn_blocking(move || {
-                    if git.repo_status(&cwd).is_repo {
+                    // `is_repo` only: `repo_status` would also walk the whole worktree.
+                    if capture && git.is_repo(&cwd) {
                         git.capture_checkpoint(&cwd, &tid, now_ms() as u64).ok()
                     } else {
                         None
@@ -625,7 +916,8 @@ impl FondationRuntime {
                 if let Ok(Some(q)) = self.store.pop_queued_turn(&thread_id) {
                     let _ = self.dispatch(CommandEnvelope {
                         idempotency_key: format!("drain_{}", q.run_id),
-                        command: OrchestrationCommand::SendTurn {
+                        command: OrchestrationCommand::SendTurn { sender: q.sender,
+                            model_options: None,
                             thread_id,
                             run_id: q.run_id,
                             text: q.text,
@@ -639,12 +931,11 @@ impl FondationRuntime {
                 }
             }
             OutboxEffect::CancelProviderTurn { thread_id, .. } => {
-                if let Ok(st) = self.store.load_orchestrator_state() {
-                    if let Some(t) = st.threads.get(&thread_id) {
-                        if let Some(a) = self.providers.get(&t.provider_instance_id) {
-                            let _ = a.cancel_turn(&thread_id).await;
-                        }
-                    }
+                let adapter = self
+                    .thread_provider(&thread_id)
+                    .and_then(|pid| self.providers.get(&pid));
+                if let Some(a) = adapter {
+                    let _ = a.cancel_turn(&thread_id).await;
                 }
             }
             OutboxEffect::EnsureWorktree {
@@ -652,55 +943,182 @@ impl FondationRuntime {
                 project_root,
                 base_branch,
             } => {
-                let wt_path = PathBuf::from(&project_root)
-                    .join(".fondation-worktrees")
-                    .join(&thread_id);
+                // Projet multi-dépôts : un worktree par dépôt choisi (worktree_repositories.rs).
+                let chosen = self.worktree_repositories_for_thread(&thread_id);
+                let wt_path = worktree_repositories::thread_workspace(std::path::Path::new(&project_root), &thread_id);
                 let branch = format!("fondation/{}", &thread_id[..8.min(thread_id.len())]);
                 let git = Arc::clone(&self.git);
                 let root = PathBuf::from(project_root);
                 let wt_clone = wt_path.clone();
                 let br_clone = branch.clone();
-                let ok = tokio::task::spawn_blocking(move || {
-                    git.create_worktree(&root, &wt_clone, &br_clone, base_branch.as_deref())
+                // Réglage "Worktree submodules" (KV settings.worktreeSubmodules, défaut récursif).
+                let submodules = self
+                    .store
+                    .get_kv("settings.worktreeSubmodules")
+                    .ok()
+                    .flatten()
+                    .and_then(|v| v.as_str().map(str::to_string))
+                    .unwrap_or_else(|| "recursive".into());
+                // Suivi réel des étapes (worktree_setup.rs, carte T3 "Worktree setup").
+                let setup_script = self.store.load_orchestrator_state().ok().and_then(|st| {
+                    let pid = st.threads.get(&thread_id)?.project_id.clone();
+                    st.projects.get(&pid)?.setup_script.clone()
+                });
+                let tracker = worktree_setup::SetupTracker::begin(
+                    &thread_id, &branch, base_branch.as_deref(), &wt_path, setup_script.as_deref(),
+                );
+                let tr = tracker.clone();
+                let res = tokio::task::spawn_blocking(move || {
+                    tr.stage("fetch", "running", None);
+                    match worktree_setup::fetch_base(&root, base_branch.as_deref()) {
+                        None => tr.stage("fetch", "skipped", None),
+                        Some(Ok(())) => tr.stage("fetch", "done", None),
+                        Some(Err(e)) => tr.stage("fetch", "warning", Some(e)),
+                    }
+                    tr.stage("checkout", "running", None);
+                    let tid = wt_clone.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    let r = worktree_repositories::create_thread_worktrees(
+                        &git, &root, &tid, &br_clone, base_branch.as_deref(), chosen.as_deref(), &submodules,
+                    )
+                    .map(|_| ())
+                    .map_err(|e| e.to_string());
+                    match &r {
+                        Ok(()) => {
+                            tr.stage("checkout", "done", None);
+                            let sub = if submodules == "none" || !worktree_setup::has_submodules(&root) { "skipped" } else { "done" };
+                            tr.stage("submodules", sub, None);
+                        }
+                        Err(_) => tr.stage("checkout", "failed", None),
+                    }
+                    r
                 })
                 .await
-                .map(|r| r.is_ok())
-                .unwrap_or(false);
-                if ok {
-                    let _ = self.dispatch(CommandEnvelope {
-                        idempotency_key: format!("wt_{thread_id}"),
-                        command: OrchestrationCommand::WorktreeBound {
-                            thread_id,
-                            branch,
-                            worktree_path: wt_path.display().to_string(),
-                        },
-                    });
+                .unwrap_or_else(|e| Err(e.to_string()));
+                match res {
+                    Ok(()) => {
+                        let _ = self.dispatch(CommandEnvelope {
+                            idempotency_key: format!("wt_{thread_id}"),
+                            command: OrchestrationCommand::WorktreeBound {
+                                thread_id,
+                                branch,
+                                worktree_path: wt_path.display().to_string(),
+                            },
+                        });
+                        let tr = tracker.clone();
+                        let cwd = wt_path.clone();
+                        // Détaché : un script de setup long ne bloque pas les autres effets.
+                        drop(tokio::task::spawn_blocking(move || {
+                            match tr.setup_command() {
+                                Some(cmd) => {
+                                    tr.stage("setup-script", "running", None);
+                                    let ok = worktree_setup::run_setup_script(&tr, &cwd, &cmd);
+                                    tr.stage("setup-script", if ok { "done" } else { "failed" }, None);
+                                }
+                                None => tr.stage("setup-script", "skipped", None),
+                            }
+                            tr.stage("agent", "done", None);
+                            tr.finish("done", None);
+                        }));
+                    }
+                    Err(e) => tracker.finish("failed", Some(e)),
                 }
             }
         }
     }
 
-    pub fn resolve_thread_cwd(&self, thread_id: &str) -> Option<PathBuf> {
-        let st = self.store.load_orchestrator_state().ok()?;
-        let t = st.threads.get(thread_id)?;
-        if let Some(wt) = &t.worktree_path {
-            return Some(PathBuf::from(wt));
+    fn dispatch_provider_item(self: &Arc<Self>, item: TurnItem) {
+        linked_threads::ensure_link_targets(self, &item);
+        let _ = self.dispatch(CommandEnvelope {
+            idempotency_key: format!(
+                "item_{}_{}_{}",
+                item.id,
+                item.updated_at_ms,
+                uuid::Uuid::new_v4().simple()
+            ),
+            command: OrchestrationCommand::ProviderItemUpserted { item },
+        });
+    }
+
+    /// Runs `f` on the location index, building it from the store if needed. On a miss the
+    /// index is rebuilt once (covers rows written outside `dispatch`, e.g. in tests).
+    fn with_locations<T>(&self, f: impl Fn(&LocationIndex) -> Option<T>) -> Option<T> {
+        let mut guard = self.locations.lock();
+        if let Some(idx) = guard.as_ref() {
+            if let Some(v) = f(idx) {
+                return Some(v);
+            }
         }
-        st.projects
-            .get(&t.project_id)
-            .map(|p| PathBuf::from(&p.root_path))
+        let st = self.store.load_orchestrator_state().ok()?;
+        let idx = guard.insert(LocationIndex::from_state(&st));
+        f(idx)
+    }
+
+    pub fn resolve_thread_cwd(&self, thread_id: &str) -> Option<PathBuf> {
+        self.with_locations(|idx| {
+            let t = idx.threads.get(thread_id)?;
+            if let Some(wt) = &t.worktree_path {
+                return Some(PathBuf::from(wt));
+            }
+            idx.projects.get(&t.project_id).map(PathBuf::from)
+        })
+    }
+
+    /// Root of the project a thread belongs to (not its worktree).
+    pub fn thread_project_root(&self, thread_id: &str) -> Option<PathBuf> {
+        self.with_locations(|idx| {
+            let t = idx.threads.get(thread_id)?;
+            idx.projects.get(&t.project_id).map(PathBuf::from)
+        })
     }
 
     pub fn resolve_project_root(&self, project_id: &str) -> Option<PathBuf> {
-        let st = self.store.load_orchestrator_state().ok()?;
-        st.projects
-            .get(project_id)
-            .map(|p| PathBuf::from(&p.root_path))
+        self.with_locations(|idx| idx.projects.get(project_id).map(PathBuf::from))
+    }
+
+    /// Provider instance currently bound to a thread.
+    fn thread_provider(&self, thread_id: &str) -> Option<String> {
+        self.with_locations(|idx| {
+            idx.threads
+                .get(thread_id)
+                .map(|t| t.provider_instance_id.clone())
+        })
+    }
+
+    /// Next free timeline ordinal of a thread (`MAX(ordinal) + 1`, 2 for an empty thread),
+    /// read from the last item only instead of loading the whole orchestrator state.
+    fn next_ordinal(&self, thread_id: &str) -> u64 {
+        match self.store.get_thread_page(thread_id, None, 1) {
+            Ok(page) => page.items.last().map(|i| i.ordinal + 1).unwrap_or(2),
+            Err(_) => 2,
+        }
     }
 }
 
 /// Builds the complete Axum router serving HTTP REST, Binary WS (`/ws`), JSON WS (`/ws-json`), and `/mcp`.
 pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
+    let activity = activity::activity_router(Arc::clone(&rt));
+    let composer = composer::composer_router(Arc::clone(&rt));
+    let timeline = timeline::timeline_router(Arc::clone(&rt));
+    let peer_threads = peer_threads::peer_threads_router(Arc::clone(&rt));
+    let shell = shell::shell_router(Arc::clone(&rt));
+    let no_project = no_project::no_project_router(Arc::clone(&rt));
+    let triage = triage::triage_router(Arc::clone(&rt));
+    let usage_limit = usage_limit::usage_limit_router(Arc::clone(&rt));
+    let force_stop = force_stop::force_stop_router(Arc::clone(&rt));
+    let host_pressure = host_pressure::host_pressure_router(Arc::clone(&rt));
+    let usage_prices = usage_prices::usage_prices_router(Arc::clone(&rt));
+    let settings_extras = settings_extras::settings_extras_router(Arc::clone(&rt));
+    let schedule_options_routes = schedule_options::schedule_options_router(Arc::clone(&rt));
+    let device_approval = device_approval::device_approval_router(Arc::clone(&rt));
+    let pr_code = pr_code::pr_code_router(Arc::clone(&rt));
+    let mobile_pr = mobile_pr::mobile_pr_router(Arc::clone(&rt));
+    let review_guide = review_guide::review_guide_router(Arc::clone(&rt));
+    let workflows_routes = workflows_labs::workflows_labs_router(Some(Arc::new(
+        workflows_labs::RuntimeAgentHost { rt: Arc::clone(&rt) },
+    )));
+    let mcp_oauth_routes = mcp_oauth::mcp_oauth_router(Arc::clone(&rt));
+    let observability_routes = observability::observability_router(Arc::clone(&rt));
+    let cloud_relay_routes = cloud_relay::cloud_relay_router(Arc::clone(&rt));
     let mcp = mcp_router(McpState {
         bridge: Arc::new(RuntimeMcpBridge {
             rt: Arc::clone(&rt),
@@ -720,7 +1138,13 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .route("/api/search", get(api_search))
         .route("/api/threads/{thread_id}", get(api_thread_page))
         .route("/api/threads/{thread_id}/family", get(api_thread_family))
+        .route("/api/threads/{thread_id}/native-child-work", get(native_child_work::api_native_child_work))
         .route("/api/threads/{thread_id}/diff", get(api_thread_diff))
+        .route("/api/threads/{thread_id}/repositories", get(api_thread_repositories))
+        .route(
+            "/api/threads/{thread_id}/requests/{request_id}/secret",
+            post(api_respond_secret),
+        )
         .route(
             "/api/threads/{thread_id}/checkpoints",
             get(api_thread_checkpoints),
@@ -741,6 +1165,14 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
             get(api_project_read_file).put(api_project_write_file),
         )
         .route("/api/projects/{project_id}/search", get(api_project_search))
+        .route(
+            "/api/projects/{project_id}/files/search",
+            get(api_project_search_files),
+        )
+        .route(
+            "/api/projects/{project_id}/file/raw",
+            get(api_project_read_file_raw),
+        )
         .route(
             "/api/projects/{project_id}/open-editor",
             post(api_open_editor),
@@ -830,6 +1262,11 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
             delete(api_delete_provider),
         )
         .route("/api/providers/acp-registry", get(api_acp_registry))
+        .route("/api/providers/configs", get(api_list_provider_configs))
+        .route(
+            "/api/kv/{key}",
+            get(api_get_kv).put(api_put_kv).delete(api_delete_kv),
+        )
         .route(
             "/api/settings",
             get(api_get_settings).put(api_put_settings),
@@ -856,6 +1293,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .route("/api/assets/{hash}", get(api_get_asset))
         .route("/api/devices", get(api_list_devices))
         .route("/api/devices/{device_id}/boot", post(api_boot_device))
+        .route("/api/devices/{device_id}/shutdown", post(api_shutdown_device))
         .route(
             "/api/devices/{device_id}/screenshot",
             get(api_device_screenshot),
@@ -868,9 +1306,65 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         // Real-Time WebSockets (Binary rmp+zstd & UTF-8 JSON)
         .route("/ws", get(ws_binary_upgrade))
         .route("/ws-json", get(ws_json_upgrade))
+        .merge(requests::requests_router())
+        .merge(git_actions::git_actions_router())
+        .merge(clone_to_machine::clone_to_machine_router())
+        .merge(project_repositories::project_repositories_router())
+        .merge(worktree_repositories::worktree_repositories_router())
+        .merge(worktree_setup::worktree_setup_router())
+        .merge(usage_limits::usage_limits_router())
+        .merge(thread_links::thread_links_router())
+        .merge(thread_goals::thread_goals_router())
+        .merge(thread_merge_back::thread_merge_back_router())
+        .merge(workspace_folder::workspace_folder_router())
+        .merge(turn_queue::turn_queue_router())
         .with_state(rt)
         .merge(mcp)
+        .merge(cloud_relay_routes)
+        .merge(activity)
+        .merge(composer)
+        .merge(timeline)
+        .merge(peer_threads)
+        .merge(shell)
+        .merge(no_project)
+        .merge(triage)
+        .merge(usage_limit)
+        .merge(force_stop)
+        .merge(host_pressure)
+        .merge(devices::devices_router())
+        .merge(device_approval)
+        .merge(pr_code)
+        .merge(mobile_pr)
+        .merge(review_guide)
+        .merge(workflows_routes)
+        .merge(usage_prices)
+        .merge(settings_extras)
+        .merge(scm_discovery::scm_discovery_router())
+        .merge(preview_control::preview_control_router())
+        .merge(preview_host::preview_host_router())
+        .merge(preview_stream::preview_stream_router())
+        .merge(schedule_options_routes)
+        .merge(mcp_oauth_routes)
+        .merge(observability_routes)
+        .merge(speech_models::speech_models_router())
+        .layer(axum::middleware::from_fn(faults::inject_faults))
+        .layer(axum::middleware::from_fn(observability::trace_http))
         .layer(CorsLayer::permissive())
+}
+
+/// Prevents idle sleep while a provider turn runs (macOS `caffeinate -i`).
+/// Returns `None` when the tool is missing or on other platforms.
+fn spawn_keep_awake() -> Option<std::process::Child> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    std::process::Command::new("/usr/bin/caffeinate")
+        .arg("-i")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()
 }
 
 // ── HTTP Handlers ──
@@ -935,6 +1429,16 @@ async fn api_dispatch(
     State(rt): State<Arc<FondationRuntime>>,
     Json(env): Json<CommandEnvelope>,
 ) -> Result<Json<CommandReceipt>, (StatusCode, String)> {
+    // `/goal ...` (T3 parseGoalCommand) : commande d'objectif, jamais envoyée à l'agent.
+    if let Some((tid, text, n)) = thread_goals::turn_text(&env.command) {
+        let tid = tid.to_string();
+        if let Some(r) = thread_goals::apply_text_command(&rt, &tid, text, n) {
+            return r.map(|_| Json(CommandReceipt { idempotency_key: env.idempotency_key.clone(), committed_seq: 0, thread_id: Some(tid) }));
+        }
+    }
+    if let Some(refused) = workspace_folder::move_refusal(&rt, &env.command) {
+        return Err(refused);
+    }
     rt.dispatch(env)
         .map(Json)
         .map_err(|e| (StatusCode::BAD_REQUEST, e))
@@ -969,24 +1473,188 @@ async fn api_thread_family(
 
 #[derive(Deserialize)]
 struct DiffQuery {
+    /// Comparison target. `auto` (or absent with a scope) resolves to the default branch.
     base: Option<String>,
+    /// T3 diff scope: `changes` (vs merge-base), `uncommitted` (vs HEAD),
+    /// `turn` (between the last two checkpoints), `commits` (merge-base..HEAD).
+    scope: Option<String>,
+    ignore_ws: Option<bool>,
+    /// T3 ReviewSheet "Repository" picker: relative path of one repository of a multi-repository
+    /// thread workspace. Absent on such a workspace = "All repositories" (paths are prefixed).
+    repo: Option<String>,
 }
 
 async fn api_thread_diff(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(thread_id): AxumPath<String>,
     Query(q): Query<DiffQuery>,
-) -> Result<Json<Vec<DiffFile>>, (StatusCode, String)> {
+) -> Result<impl IntoResponse, (StatusCode, String)> {
     let cwd = rt
         .resolve_thread_cwd(&thread_id)
         .ok_or_else(|| (StatusCode::NOT_FOUND, "thread not found".into()))?;
     let git = Arc::clone(&rt.git);
-    let target = q.base.unwrap_or_else(|| "HEAD".into());
-    let diffs = tokio::task::spawn_blocking(move || git.diff_against(&cwd, &target))
+    let ignore_ws = q.ignore_ws.unwrap_or(false);
+    let Some(scope) = q.scope.clone() else {
+        // Legacy form: `?base=<ref>` diffs the working tree against that ref.
+        let target = q.base.unwrap_or_else(|| "HEAD".into());
+        let label = target.clone();
+        let diffs = tokio::task::spawn_blocking(move || {
+            if ignore_ws {
+                git.diff_with_options(&cwd, &target, None, false, true)
+            } else {
+                git.diff_against(&cwd, &target)
+            }
+        })
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(diffs))
+        return Ok(([("x-fondation-diff-base", label)], Json(diffs)));
+    };
+    let checkpoints: Vec<String> = if scope == "turn" {
+        rt.store
+            .list_checkpoints(&thread_id)
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+            .into_iter()
+            .map(|(_, git_ref, ..)| git_ref)
+            .filter(|r| r != "none")
+            .take(2)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let requested = q.base.filter(|b| !b.is_empty() && b != "auto");
+    // Multi-repository thread workspace (worktree_repositories.rs): its folder is not a repository,
+    // each chosen repository has its own worktree below it. Diff each one, or the picked one.
+    if !cwd.join(".git").exists() || q.repo.as_deref().is_some_and(|r| r != "." && !r.is_empty()) {
+        let root = cwd.clone();
+        let only = q.repo.clone().filter(|r| r != "." && !r.is_empty());
+        let (label, diffs) = tokio::task::spawn_blocking(move || {
+            let repos = project_repositories::discover(&root);
+            let mut out = Vec::new();
+            let mut label = String::from("HEAD");
+            for r in repos.iter().filter(|r| only.as_ref().is_none_or(|o| o == &r.relative_path)) {
+                let path = std::path::PathBuf::from(&r.repository_path);
+                let base = requested
+                    .clone()
+                    .or_else(|| git.default_base_ref(&path))
+                    .unwrap_or_else(|| "HEAD".into());
+                let res = match scope.as_str() {
+                    "uncommitted" => git.diff_with_options(&path, "HEAD", None, false, ignore_ws),
+                    "commits" => git.diff_with_options(&path, &base, Some("HEAD"), true, ignore_ws),
+                    // Checkpoints are refs of the thread's root repository only.
+                    "turn" => Ok(Vec::new()),
+                    _ => git.diff_with_options(&path, &base, None, true, ignore_ws),
+                };
+                label = if scope == "uncommitted" { "HEAD".into() } else { base };
+                let Ok(files) = res else { continue };
+                for mut f in files {
+                    if only.is_none() && r.relative_path != "." && !r.relative_path.is_empty() {
+                        f.path = format!("{}/{}", r.relative_path, f.path);
+                    }
+                    out.push(f);
+                }
+            }
+            (label, out)
+        })
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        return Ok(([("x-fondation-diff-base", label)], Json(diffs)));
+    }
+    let (label, diffs) = tokio::task::spawn_blocking(move || {
+        let base = requested
+            .or_else(|| git.default_base_ref(&cwd))
+            .unwrap_or_else(|| "HEAD".into());
+        match scope.as_str() {
+            "uncommitted" => git
+                .diff_with_options(&cwd, "HEAD", None, false, ignore_ws)
+                .map(|d| ("HEAD".to_string(), d)),
+            "commits" => git
+                .diff_with_options(&cwd, &base, Some("HEAD"), true, ignore_ws)
+                .map(|d| (base, d)),
+            "turn" => match checkpoints.as_slice() {
+                [latest, prev, ..] => git
+                    .diff_with_options(&cwd, prev, Some(latest), false, ignore_ws)
+                    .map(|d| ("previous turn".to_string(), d)),
+                [latest] => git
+                    .diff_with_options(&cwd, &format!("{latest}^"), Some(latest), false, ignore_ws)
+                    .map(|d| ("turn start".to_string(), d)),
+                [] => Ok(("no turn yet".to_string(), Vec::new())),
+            },
+            _ => git
+                .diff_with_options(&cwd, &base, None, true, ignore_ws)
+                .map(|d| (base, d)),
+        }
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(([("x-fondation-diff-base", label)], Json(diffs)))
+}
+
+/// Repositories of a thread's workspace (T3 ReviewSheet "Repository" picker): the folder itself
+/// when it is a repository, else every repository worktree below it.
+async fn api_thread_repositories(
+    State(rt): State<Arc<FondationRuntime>>,
+    AxumPath(thread_id): AxumPath<String>,
+) -> Result<Json<Vec<project_repositories::ProjectRepository>>, (StatusCode, String)> {
+    let cwd = rt
+        .resolve_thread_cwd(&thread_id)
+        .ok_or_else(|| (StatusCode::NOT_FOUND, "thread not found".into()))?;
+    let list = tokio::task::spawn_blocking(move || project_repositories::discover(&cwd))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(list))
+}
+
+/// Answers a secret card (T3 `SecretRequestAnswerInput`, or Fondation's `{ value, declined }`).
+/// An agent's `request_secret` call gets the answer through `secret_requests`; a provider-originated
+/// request keeps the value in RAM and the dispatched `RespondSecret` only carries a
+/// `memory:<request_id>` marker. Failures return `{ reason, message }` with T3's reason codes.
+async fn api_respond_secret(
+    State(rt): State<Arc<FondationRuntime>>,
+    AxumPath((thread_id, request_id)): AxumPath<(String, String)>,
+    Json(req): Json<secret_requests::SecretAnswerBody>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let fail = |code: StatusCode, reason: &str| {
+        (code, Json(json!({ "reason": reason, "message": secret_requests::failure_message(reason) })))
+    };
+    let answer = secret_requests::parse_answer(req).map_err(|r| fail(StatusCode::BAD_REQUEST, r))?;
+    match secret_requests::answer(&thread_id, &request_id, answer) {
+        Ok(secret_requests::Delivered::Waiter) => Ok(Json(json!({ "ok": true }))),
+        Ok(secret_requests::Delivered::NoWaiter(answer)) => {
+            let declined = matches!(answer, secret_requests::Answer::Declined);
+            match answer {
+                secret_requests::Answer::Secret(v) => {
+                    rt.secret_vault.lock().insert(request_id.clone(), v);
+                }
+                secret_requests::Answer::Values(_) => return Err(fail(StatusCode::CONFLICT, "fields_mismatch")),
+                secret_requests::Answer::Declined => {}
+            }
+            let res = rt.dispatch(CommandEnvelope {
+                idempotency_key: format!("secret_{request_id}"),
+                command: OrchestrationCommand::RespondSecret {
+                    thread_id,
+                    request_id: request_id.clone(),
+                    delivered_via: if declined { "declined".into() } else { format!("memory:{request_id}") },
+                },
+            });
+            match res {
+                Ok(r) => Ok(Json(serde_json::to_value(r).unwrap_or_default())),
+                Err(_) => {
+                    rt.secret_vault.lock().remove(&request_id);
+                    Err(fail(StatusCode::NOT_FOUND, "not_found"))
+                }
+            }
+        }
+        Err(reason) => Err(fail(
+            match reason {
+                "not_found" => StatusCode::NOT_FOUND,
+                "agent_stopped" => StatusCode::GONE,
+                _ => StatusCode::CONFLICT,
+            },
+            reason,
+        )),
+    }
 }
 
 #[derive(Serialize)]
@@ -1193,6 +1861,63 @@ async fn api_project_search(
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))
 }
 
+/// Recherche de fichiers par nom (panneau Files, "Search files").
+async fn api_project_search_files(
+    State(rt): State<Arc<FondationRuntime>>,
+    AxumPath(project_id): AxumPath<String>,
+    Query(sq): Query<SearchQuery>,
+) -> Result<Json<Vec<FileEntry>>, (StatusCode, String)> {
+    let root = rt
+        .resolve_project_root(&project_id)
+        .ok_or_else(|| (StatusCode::NOT_FOUND, "project not found".into()))?;
+    let git = Arc::clone(&rt.git);
+    let limit = sq.limit.unwrap_or(200).min(1000);
+    tokio::task::spawn_blocking(move || git.search_files(&root, &sq.q, limit))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map(Json)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))
+}
+
+/// Type MIME d'aperçu d'après l'extension (images surtout).
+fn preview_mime(path: &str) -> &'static str {
+    let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "heic" => "image/heic",
+        "bmp" => "image/bmp",
+        "tif" | "tiff" => "image/tiff",
+        "ico" => "image/x-icon",
+        "svg" => "image/svg+xml",
+        "pdf" => "application/pdf",
+        _ => "application/octet-stream",
+    }
+}
+
+/// Octets bruts d'un fichier du projet (aperçu d'images), 32 MiB au plus.
+async fn api_project_read_file_raw(
+    State(rt): State<Arc<FondationRuntime>>,
+    AxumPath(project_id): AxumPath<String>,
+    Query(q): Query<PathQuery>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let root = rt
+        .resolve_project_root(&project_id)
+        .ok_or_else(|| (StatusCode::NOT_FOUND, "project not found".into()))?;
+    let rel = q
+        .path
+        .ok_or_else(|| (StatusCode::BAD_REQUEST, "missing path".into()))?;
+    let mime = preview_mime(&rel);
+    let git = Arc::clone(&rt.git);
+    let bytes = tokio::task::spawn_blocking(move || git.read_file_bytes(&root, &rel, 32 << 20))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(([(header::CONTENT_TYPE, mime)], bytes))
+}
+
 async fn api_open_editor(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(project_id): AxumPath<String>,
@@ -1219,20 +1944,17 @@ async fn api_git_status(
         .resolve_project_root(&project_id)
         .ok_or_else(|| (StatusCode::NOT_FOUND, "project not found".into()))?;
     let root_str = root.display().to_string();
-    let hooks = rt.git.inspect_push_hooks(&root).ok().flatten();
-    let approved_digest = hooks.as_ref().and_then(|(d, _)| {
-        if rt.store.is_push_hook_approved(&root_str, d).unwrap_or(false) {
-            Some(d.clone())
-        } else {
-            None
-        }
-    });
     let git = Arc::clone(&rt.git);
-    let status = tokio::task::spawn_blocking(move || {
-        git.full_status(&root, approved_digest.as_deref())
-    })
-    .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    // Hooks are read once (inside `full_status`); approval is then looked up for that digest.
+    let mut status = tokio::task::spawn_blocking(move || git.full_status(&root, None))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if let Some(h) = status.push_hooks.as_mut() {
+        h.approved = rt
+            .store
+            .is_push_hook_approved(&root_str, &h.digest)
+            .unwrap_or(false);
+    }
     Ok(Json(status))
 }
 
@@ -1464,21 +2186,35 @@ async fn api_create_pr(
 async fn api_get_pr(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath((project_id, number)): AxumPath<(String, u64)>,
-) -> Result<Json<PullRequestDetail>, (StatusCode, String)> {
+) -> Result<Json<Value>, (StatusCode, String)> {
     let root = rt
         .resolve_project_root(&project_id)
         .ok_or_else(|| (StatusCode::NOT_FOUND, "project not found".into()))?;
     let git = Arc::clone(&rt.git);
-    tokio::task::spawn_blocking(move || git.get_pull_request(&root, number))
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .map(Json)
-        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))
+    let (detail, extras) = tokio::task::spawn_blocking(move || {
+        let d = git.get_pull_request(&root, number);
+        let x = git.pull_request_extras(&root, number).unwrap_or_default();
+        (d, x)
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let detail: PullRequestDetail = detail.map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    // `PullRequestDetail` stays as is; labels and reviewers ride along as extra keys.
+    let mut v = serde_json::to_value(detail)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if let Some(obj) = v.as_object_mut() {
+        obj.insert("labels".into(), json!(extras.0));
+        obj.insert("reviewers".into(), json!(extras.1));
+    }
+    Ok(Json(v))
 }
 
 #[derive(Deserialize)]
 struct MergePrReq {
     method: Option<String>,
+    /// Tête affichée (headRefOid) : obligatoire, sinon 409 (garde de fusion).
+    #[serde(default)]
+    expected_head_sha: Option<String>,
 }
 
 async fn api_merge_pr(
@@ -1486,15 +2222,20 @@ async fn api_merge_pr(
     AxumPath((project_id, number)): AxumPath<(String, u64)>,
     Json(req): Json<MergePrReq>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
+    // Refus immédiat (409) sans tête attendue, avant même de chercher le projet ou gh.
+    fondation_git::forge::merge_expected_head(req.expected_head_sha.as_deref()).map_err(activity::forge_err)?;
     let root = rt
         .resolve_project_root(&project_id)
         .ok_or_else(|| (StatusCode::NOT_FOUND, "project not found".into()))?;
-    let git = Arc::clone(&rt.git);
     let method = req.method.unwrap_or_else(|| "squash".into());
-    let out = tokio::task::spawn_blocking(move || git.merge_pull_request(&root, number, &method))
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    let gh = activity::gh_program()?;
+    let head = req.expected_head_sha;
+    let out = tokio::task::spawn_blocking(move || {
+        fondation_git::forge::guarded_merge(&gh, &root, number, &method, false, head.as_deref())
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map_err(activity::forge_err)?;
     Ok(Json(json!({ "merged": true, "output": out })))
 }
 
@@ -1693,6 +2434,70 @@ async fn api_acp_registry() -> Json<Vec<ProviderInstanceConfig>> {
     Json(default_acp_registry())
 }
 
+async fn api_list_provider_configs(
+    State(rt): State<Arc<FondationRuntime>>,
+) -> Result<Json<Vec<ProviderInstanceConfig>>, (StatusCode, String)> {
+    rt.store
+        .list_provider_configs()
+        .map(Json)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+/// Keys accepted by `/api/kv/{key}`: short, ASCII, no separators that could collide
+/// with the reserved `server` settings row.
+fn valid_kv_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= 64
+        && key != "server"
+        && key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.')
+}
+
+async fn api_get_kv(
+    State(rt): State<Arc<FondationRuntime>>,
+    AxumPath(key): AxumPath<String>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    if !valid_kv_key(&key) {
+        return Err((StatusCode::BAD_REQUEST, "invalid key".into()));
+    }
+    match rt.store.get_kv(&key) {
+        Ok(Some(v)) => Ok(Json(v)),
+        Ok(None) => Err((StatusCode::NOT_FOUND, format!("no value for {key}"))),
+        Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
+    }
+}
+
+async fn api_put_kv(
+    State(rt): State<Arc<FondationRuntime>>,
+    AxumPath(key): AxumPath<String>,
+    Json(value): Json<Value>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    if !valid_kv_key(&key) {
+        return Err((StatusCode::BAD_REQUEST, "invalid key".into()));
+    }
+    if let Some(reason) = self_update::locked_setting_reason(&key) {
+        return Err((StatusCode::FORBIDDEN, reason));
+    }
+    rt.store
+        .put_kv(&key, &value, now_ms())
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(value))
+}
+
+async fn api_delete_kv(
+    State(rt): State<Arc<FondationRuntime>>,
+    AxumPath(key): AxumPath<String>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    if !valid_kv_key(&key) {
+        return Err((StatusCode::BAD_REQUEST, "invalid key".into()));
+    }
+    rt.store
+        .delete_kv(&key)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({ "deleted": key })))
+}
+
 async fn api_get_settings(
     State(rt): State<Arc<FondationRuntime>>,
 ) -> Result<Json<ServerSettings>, (StatusCode, String)> {
@@ -1717,14 +2522,23 @@ async fn api_list_mcp_servers(
 ) -> Result<Json<Vec<McpServerConfig>>, (StatusCode, String)> {
     rt.store
         .list_mcp_servers()
-        .map(Json)
+        .map(|v| Json(v.iter().map(McpServerConfig::redacted).collect()))
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
 async fn api_upsert_mcp_server(
     State(rt): State<Arc<FondationRuntime>>,
-    Json(cfg): Json<McpServerConfig>,
+    Json(mut cfg): Json<McpServerConfig>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
+    if let Some(stored) = rt
+        .store
+        .list_mcp_servers()
+        .unwrap_or_default()
+        .into_iter()
+        .find(|s| s.name == cfg.name)
+    {
+        cfg.keep_secrets_from(&stored);
+    }
     rt.store
         .upsert_mcp_server(&cfg, now_ms())
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -1735,6 +2549,7 @@ async fn api_delete_mcp_server(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(name): AxumPath<String>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
+    mcp_oauth::shared(rt.store.data_dir()).sign_out(&name).await.ok();
     rt.store
         .delete_mcp_server(&name)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -1754,6 +2569,9 @@ async fn api_upsert_schedule(
     State(rt): State<Arc<FondationRuntime>>,
     Json(task): Json<ScheduledTask>,
 ) -> Result<Json<ScheduledTask>, (StatusCode, String)> {
+    // T3 refuses interval schedules under one minute (no "Every 0 days" task).
+    schedule_options::validate_interval(&rt.store, &task.id, task.cron_expr.as_deref(), task.interval_secs)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     rt.store
         .upsert_scheduled_task(&task, now_ms())
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -1887,6 +2705,16 @@ async fn api_boot_device(
     Ok(Json(json!({ "booted": true })))
 }
 
+async fn api_shutdown_device(
+    AxumPath(device_id): AxumPath<String>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    tokio::task::spawn_blocking(move || devices::shutdown_device(&device_id))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(json!({ "shutdown": true })))
+}
+
 async fn api_device_screenshot(
     AxumPath(device_id): AxumPath<String>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
@@ -1915,6 +2743,8 @@ async fn api_close_preview(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(tab_id): AxumPath<String>,
 ) -> Json<Value> {
+    // A server browser tab closes with its listing.
+    preview_browser::close_tab(&rt, &tab_id).await;
     rt.preview_tabs.lock().retain(|t| t.tab_id != tab_id);
     Json(json!({ "closed": true }))
 }
@@ -2105,6 +2935,8 @@ async fn handle_ws(socket: WebSocket, rt: Arc<FondationRuntime>, json_mode: bool
 
 pub async fn serve_http(rt: Arc<FondationRuntime>, addr: SocketAddr) -> std::io::Result<()> {
     rt.spawn_background_scheduler();
+    schedule_options::spawn_time_scheduler(Arc::clone(&rt));
+    cloud_relay::spawn(Arc::clone(&rt));
     if let Some(qport) = rt.quic_port {
         let qaddr = SocketAddr::new(addr.ip(), qport);
         if let Err(e) = spawn_quic_server(Arc::clone(&rt), qaddr) {
@@ -2120,7 +2952,7 @@ pub async fn serve_http(rt: Arc<FondationRuntime>, addr: SocketAddr) -> std::io:
     })
 }
 
-/// Passive Tailscale IP detection (100.64.0.0/10 CGNAT) via OS `getifaddrs` — ZERO subprocesses (fixes T3 #53901).
+/// Passive Tailscale IP detection (100.64.0.0/10 CGNAT) via OS `getifaddrs`: ZERO subprocesses (fixes T3 #53901).
 pub fn detect_tailscale_ip_passive() -> Option<String> {
     #[cfg(target_os = "macos")]
     {
@@ -2221,6 +3053,28 @@ mod tests {
     use fondation_providers::ReplayAdapter;
     use quinn::crypto::rustls::QuicClientConfig;
     use rustls::pki_types::CertificateDer;
+
+    #[tokio::test]
+    async fn legacy_merge_route_refuses_without_expected_head() {
+        use tower::ServiceExt;
+        let dir = tempfile::tempdir().unwrap();
+        let id = HostIdentity::load_or_create(&dir.path().join("id.json")).unwrap();
+        let store = Arc::new(FondationStore::open(&dir.path().join("db")).unwrap());
+        let assets = Arc::new(AssetStore::new(dir.path().join("assets")).unwrap());
+        let rt = FondationRuntime::new(id, store, assets, Arc::new(ProviderRegistry::default()), 0);
+        for body in [r#"{"method":"squash"}"#, r#"{"method":"squash","expected_head_sha":"not-a-sha"}"#] {
+            let req = axum::http::Request::builder()
+                .method("POST")
+                .uri("/api/projects/prj_x/prs/7/merge")
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(body))
+                .unwrap();
+            let resp = build_router(Arc::clone(&rt)).oneshot(req).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::CONFLICT);
+            let b = axum::body::to_bytes(resp.into_body(), 1 << 16).await.unwrap();
+            assert_eq!(String::from_utf8_lossy(&b), fondation_git::forge::MERGE_HEAD_CHANGED);
+        }
+    }
 
     #[tokio::test]
     #[allow(deprecated)]

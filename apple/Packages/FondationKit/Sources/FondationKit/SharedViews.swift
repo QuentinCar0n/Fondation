@@ -1,5 +1,9 @@
 import SwiftUI
 import WebKit
+import UniformTypeIdentifiers
+#if os(macOS)
+import AppKit
+#endif
 
 /// Callbacks wired from any timeline view (macOS main chat, iOS chat, Side Chat).
 public struct TurnItemCallbacks: Sendable {
@@ -12,6 +16,23 @@ public struct TurnItemCallbacks: Sendable {
     public var onOpenDiffFile: @MainActor (String) -> Void
     public var onFetchCommandOutput: @MainActor (String) -> Void
     public var onSpeakText: @MainActor (String) -> Void
+    /// "Edit from here" confirmé : remettre `request.text` dans le composer et appeler
+    /// `store.editFromHere(request)` (restaure les fichiers si `mode == .revertFiles`).
+    public var onEditFromHere: @MainActor (EditFromHereRequest) -> Void
+    /// "Fork from this response" : id de l'item assistant (voir `store.forkFromItem`).
+    public var onFork: @MainActor (String) -> Void
+    /// "Reply to this response" : texte cité de la réponse, à afficher en chip dans le composer.
+    public var onReply: @MainActor (String) -> Void
+    /// Lien Markdown vers un fichier (chemin relatif ou absolu, éventuellement `:ligne`).
+    public var onOpenFile: @MainActor (String) -> Void
+    /// Réponse aux cartes de demande T3 (`TimelineRequestAction`) : feedback, handoff, lien.
+    public var onRequestAction: @MainActor (TimelineRequestAction) -> Void
+    /// App MCP : "Send this message" accepté -> envoyer ce texte comme message du thread (T3).
+    /// nil : repli, le texte va dans le composer.
+    public var onSendMessage: (@MainActor (String) -> Void)?
+    /// [ios-threads] Même réponse, attendue : nil si elle a abouti, sinon le message d'erreur du démon
+    /// ("" : aucun message, la carte affiche le texte générique de T3). nil : `onRequestAction` seul.
+    public var onRequestActionChecked: (@MainActor (TimelineRequestAction) async -> String?)?
 
     public init(
         onApprove: @escaping @MainActor (String, String, String?) -> Void = { _, _, _ in },
@@ -22,8 +43,22 @@ public struct TurnItemCallbacks: Sendable {
         onOpenChildThread: @escaping @MainActor (String) -> Void = { _ in },
         onOpenDiffFile: @escaping @MainActor (String) -> Void = { _ in },
         onFetchCommandOutput: @escaping @MainActor (String) -> Void = { _ in },
-        onSpeakText: @escaping @MainActor (String) -> Void = { _ in }
+        onSpeakText: @escaping @MainActor (String) -> Void = { _ in },
+        onEditFromHere: @escaping @MainActor (EditFromHereRequest) -> Void = { _ in },
+        onFork: @escaping @MainActor (String) -> Void = { _ in },
+        onReply: @escaping @MainActor (String) -> Void = { _ in },
+        onRequestAction: @escaping @MainActor (TimelineRequestAction) -> Void = { _ in },
+        onOpenFile: @escaping @MainActor (String) -> Void = { _ in },
+        onSendMessage: (@MainActor (String) -> Void)? = nil,
+        onRequestActionChecked: (@MainActor (TimelineRequestAction) async -> String?)? = nil
     ) {
+        self.onSendMessage = onSendMessage
+        self.onRequestActionChecked = onRequestActionChecked
+        self.onRequestAction = onRequestAction
+        self.onEditFromHere = onEditFromHere
+        self.onFork = onFork
+        self.onReply = onReply
+        self.onOpenFile = onOpenFile
         self.onApprove = onApprove
         self.onAnswerQuestion = onAnswerQuestion
         self.onSubmitSecret = onSubmitSecret
@@ -66,22 +101,49 @@ public struct InlineHTMLView: UIViewRepresentable {
 #endif
 
 /// Signature T3 vertical minimap ticks along the right edge of the conversation timeline.
+/// Chaque message utilisateur porte "Jump to message: <texte>" ; "Previous turn" / "Next turn"
+/// parcourent les messages utilisateur.
 public struct TimelineMinimapView: View {
     public let items: [TurnItem]
     public let onSelectItem: (String) -> Void
+    @State private var current: Int?
 
     public init(items: [TurnItem], onSelectItem: @escaping (String) -> Void) {
         self.items = items
         self.onSelectItem = onSelectItem
     }
 
+    private var userTurns: [TurnItem] { items.filter { $0.kind.type == "user_message" } }
+
+    private func step(_ delta: Int) {
+        let turns = userTurns
+        guard !turns.isEmpty else { return }
+        let base = current ?? (delta < 0 ? turns.count : -1)
+        let next = min(max(base + delta, 0), turns.count - 1)
+        current = next
+        onSelectItem(turns[next].id)
+    }
+
     public var body: some View {
+        let turns = userTurns
         VStack(spacing: 4) {
+            Button { step(-1) } label: {
+                Image(systemName: "chevron.up").font(.system(size: 8, weight: .semibold)).frame(width: 14, height: 12)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.tertiary)
+            .disabled(turns.isEmpty || current == 0)
+            .help("Previous turn")
+            .accessibilityLabel("Previous turn")
             ForEach(items) { item in
                 let isUser = item.kind.type == "user_message"
                 let isApproval = item.kind.type == "approval_request" || item.kind.type == "user_input_request"
                 let isError = item.kind.type == "error"
+                let label = isUser
+                    ? "Jump to message: \((item.kind.text ?? "").isEmpty ? "User message" : String((item.kind.text ?? "").prefix(80)))"
+                    : "\(item.kind.type) #\(item.ordinal)"
                 Button {
+                    if isUser { current = turns.firstIndex { $0.id == item.id } }
                     onSelectItem(item.id)
                 } label: {
                     Capsule()
@@ -93,26 +155,77 @@ public struct TimelineMinimapView: View {
                         .frame(width: isUser || isApproval ? 14 : 8, height: 2.5)
                 }
                 .buttonStyle(.plain)
-                .help("\(item.kind.type) #\(item.ordinal)")
+                .help(label)
+                .accessibilityLabel(label)
             }
+            Button { step(1) } label: {
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).frame(width: 14, height: 12)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.tertiary)
+            .disabled(turns.isEmpty || current == turns.count - 1)
+            .help("Next turn")
+            .accessibilityLabel("Next turn")
         }
         .padding(.vertical, 16)
         .padding(.horizontal, 6)
     }
 }
 
+/// Contexte de la timeline pour les actions de message : tour en cours, checkpoints réels.
+public struct TimelineContext: Sendable, Equatable {
+    public var running: Bool
+    /// Ordinaux des checkpoints réels (`git_ref != "none"`), comme `checkpoint_before` côté daemon.
+    public var checkpointOrdinals: [UInt64]
+    /// Steers pas encore lus par l'agent (T3 : "Steer · waiting to be read") : message steer du tour
+    /// en cours sans aucun élément de l'agent après lui.
+    public var unreadSteerIds: Set<String> = []
+
+    public init(running: Bool = false, checkpointOrdinals: [UInt64] = [], unreadSteerIds: Set<String> = []) {
+        self.running = running
+        self.checkpointOrdinals = checkpointOrdinals
+        self.unreadSteerIds = unreadSteerIds
+    }
+
+    public init(page: TimelinePage?) {
+        running = page?.thread.runState.isWorking == true
+        let items = page?.items ?? []
+        checkpointOrdinals = items.compactMap { i in
+            i.kind.type == "checkpoint" && (i.kind.gitRef ?? "none") != "none" ? i.ordinal : nil
+        }
+        if running {
+            let lastAgentOrdinal = items.filter { $0.kind.type != "user_message" }.map(\.ordinal).max() ?? 0
+            unreadSteerIds = Set(items.filter { $0.kind.type == "user_message" && $0.kind.isSteer == true && $0.ordinal > lastAgentOrdinal }.map(\.id))
+        }
+    }
+
+    public func hasCheckpoint(before ordinal: UInt64) -> Bool {
+        checkpointOrdinals.contains { $0 < ordinal }
+    }
+}
+
+private struct TimelineContextKey: EnvironmentKey {
+    static let defaultValue = TimelineContext()
+}
+
+extension EnvironmentValues {
+    public var timelineContext: TimelineContext {
+        get { self[TimelineContextKey.self] }
+        set { self[TimelineContextKey.self] = newValue }
+    }
+}
+
 /// Complete 1-to-1 renderer for all 28 Timeline TurnItem kinds.
 public struct TurnItemRow: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.timelineWorkingRunId) private var workingRunId
     public let item: TurnItem
     public let liveCommandOutput: String?
     public let callbacks: TurnItemCallbacks
 
     @State private var expanded = false
-    @State private var customAnswer = ""
     @State private var secretInput = ""
     @State private var saveSecretToKeychain = true
-    @State private var denyFeedback = ""
 
     public init(
         item: TurnItem,
@@ -125,139 +238,35 @@ public struct TurnItemRow: View {
     }
 
     public var body: some View {
+        #if os(iOS)
+        // Cartes de l'app iOS T3 (MobileThreadCards.swift) ; le reste est commun avec le Mac.
+        if item.kind.type == "system_notice" && item.kind.level == "mcp_sign_in" {
+            // thread-work-log.tsx + McpSignInSheet.tsx (MobileMcpSignIn.swift).
+            MobileMcpSignInRow(item: item)
+        } else if MobileThreadCards.handles(item.kind.type) {
+            MobileThreadCards.card(item: item, output: liveCommandOutput, callbacks: callbacks)
+        } else {
+            sharedBody
+        }
+        #else
+        sharedBody
+        #endif
+    }
+
+    @ViewBuilder
+    private var sharedBody: some View {
         switch item.kind.type {
         case "user_message":
-            HStack {
-                Spacer(minLength: 48)
-                VStack(alignment: .trailing, spacing: 6) {
-                    if item.kind.isSteer == true {
-                        Text("STEER")
-                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(FondationPalette.terracotta)
-                    }
-                    if let txt = item.kind.text, !txt.isEmpty {
-                        Text(txt)
-                            .font(.system(size: 13.5))
-                            .textSelection(.enabled)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .background(FondationPalette.userBubble(scheme))
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-                    if let atts = item.kind.attachments, !atts.isEmpty {
-                        HStack(spacing: 6) {
-                            ForEach(atts, id: \.hashBlake3) { att in
-                                Label(att.filename, systemImage: "paperclip")
-                                    .font(.system(size: 11, design: .monospaced))
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(FondationPalette.surfaceCard(scheme))
-                                    .clipShape(Capsule())
-                            }
-                        }
-                    }
-                }
-            }
+            TimelineUserMessageRow(item: item, callbacks: callbacks)
 
         case "assistant_message":
-            VStack(alignment: .leading, spacing: 6) {
-                Text(LocalizedStringKey(item.kind.text ?? ""))
-                    .font(.system(size: 14))
-                    .lineSpacing(4)
-                    .textSelection(.enabled)
-                HStack(spacing: 10) {
-                    if item.kind.streaming == true {
-                        ProgressView().controlSize(.mini)
-                        Text("Streaming…")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.tertiary)
-                    } else if let txt = item.kind.text, !txt.isEmpty {
-                        Button {
-                            callbacks.onSpeakText(txt)
-                        } label: {
-                            Image(systemName: "speaker.wave.2")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.tertiary)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Lire à haute voix")
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            TimelineAssistantMessageRow(item: item, callbacks: callbacks)
 
         case "reasoning":
-            VStack(alignment: .leading, spacing: 4) {
-                Button {
-                    expanded.toggle()
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "brain")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.tertiary)
-                        Text("Thought")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.secondary)
-                        if let ms = item.kind.durationMs {
-                            Text("\(ms) ms")
-                                .font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(.tertiary)
-                        }
-                        Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                            .font(.system(size: 9.5))
-                            .foregroundStyle(.tertiary)
-                    }
-                }
-                .buttonStyle(.plain)
-
-                if expanded {
-                    Text(item.kind.text ?? "")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .padding(10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(FondationPalette.codeBlock(scheme))
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                }
-            }
+            TimelineReasoningRow(item: item, inProgress: item.runId == workingRunId && item.kind.durationMs == nil)
 
         case "proposed_plan":
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Image(systemName: "list.bullet.clipboard")
-                        .foregroundStyle(FondationPalette.terracotta)
-                    Text(item.kind.title ?? "Plan proposé")
-                        .font(.system(size: 13, weight: .semibold))
-                    Spacer()
-                    if let app = item.kind.approved {
-                        Text(app ? "Approuvé" : "Refusé")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(app ? FondationPalette.doneGreen : FondationPalette.diffRed)
-                    }
-                }
-                Text(LocalizedStringKey(item.kind.markdown ?? ""))
-                    .font(.system(size: 13))
-                    .lineSpacing(3)
-                    .textSelection(.enabled)
-                if item.kind.approved == nil {
-                    HStack(spacing: 8) {
-                        Button("Approuver et exécuter") {
-                            callbacks.onApprovePlan(item.id, true, nil)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(FondationPalette.terracotta)
-                        Button("Réviser") {
-                            callbacks.onApprovePlan(item.id, false, "Ajuster le plan")
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                }
-            }
-            .padding(14)
-            .background(FondationPalette.surfaceCard(scheme))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(FondationPalette.strongBorder(scheme), lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            ProposedPlanCard(item: item, callbacks: callbacks)
 
         case "todo_list":
             VStack(alignment: .leading, spacing: 6) {
@@ -334,27 +343,68 @@ public struct TurnItemRow: View {
             }
 
         case "file_change":
-            Button {
-                if let p = item.kind.path { callbacks.onOpenDiffFile(p) }
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "doc.badge.gearshape")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                    Text(item.kind.path ?? "file")
-                        .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(.primary)
-                    Spacer()
-                    Text("+\(item.kind.added ?? 0)")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(FondationPalette.doneGreen)
-                    Text("-\(item.kind.removed ?? 0)")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(FondationPalette.diffRed)
+            // T3 V2ItemInspector : la ligne se déplie ; l'inspecteur montre le chemin, +/- et "Open diff".
+            VStack(alignment: .leading, spacing: 4) {
+                Button { expanded.toggle() } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "doc.badge.gearshape")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                        Text(item.kind.path ?? "file")
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Spacer()
+                        Text("+\(item.kind.added ?? 0)")
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(FondationPalette.doneGreen)
+                        Text("-\(item.kind.removed ?? 0)")
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(FondationPalette.diffRed)
+                        Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
                 }
-                .padding(.vertical, 4)
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(item.kind.path ?? "file"), +\(item.kind.added ?? 0) -\(item.kind.removed ?? 0)")
+                if expanded {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let p = item.kind.path {
+                            Text(p)
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundStyle(.primary)
+                                .textSelection(.enabled)
+                        }
+                        HStack(spacing: 8) {
+                            HStack(spacing: 4) {
+                                Text("+\(item.kind.added ?? 0)").foregroundStyle(FondationPalette.doneGreen)
+                                Text("-\(item.kind.removed ?? 0)").foregroundStyle(FondationPalette.diffRed)
+                            }
+                            .font(.system(size: 11.5, design: .monospaced))
+                            if let p = item.kind.path {
+                                Button("Open diff") { callbacks.onOpenDiffFile(p) }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                            }
+                        }
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(FondationPalette.codeBlock(scheme))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
             }
-            .buttonStyle(.plain)
+
+        case "dynamic_tool" where item.kind.appHtml != nil:
+            McpAppFrame(server: item.kind.server ?? item.kind.name ?? "MCP", html: item.kind.appHtml ?? "", onSend: callbacks.onSendMessage)
+
+        case "system_notice" where item.kind.level == "mcp_sign_in":
+            // message : "<serveur>\n<résumé>".
+            let parts = (item.kind.message ?? "").components(separatedBy: "\n")
+            McpSignInCard(server: parts.first ?? "", summary: parts.dropFirst().first)
 
         case "file_search", "web_search", "dynamic_tool":
             HStack(spacing: 8) {
@@ -382,7 +432,7 @@ public struct TurnItemRow: View {
                     Image(systemName: "person.2.wave.2")
                         .foregroundStyle(FondationPalette.workingBlue)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Sous-agent · \(item.kind.role ?? "Delegate")")
+                        Text("Subagent · \(item.kind.role ?? "Delegate")")
                             .font(.system(size: 12.5, weight: .semibold))
                         Text(item.kind.childThreadId ?? "")
                             .font(.system(size: 11, design: .monospaced))
@@ -392,6 +442,11 @@ public struct TurnItemRow: View {
                     Text(item.kind.status ?? "running")
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(FondationPalette.workingBlue)
+                    if item.kind.childThreadId != nil {
+                        Text("Open subagent")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(FondationPalette.workingBlue)
+                    }
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10))
                         .foregroundStyle(.tertiary)
@@ -404,136 +459,19 @@ public struct TurnItemRow: View {
             .buttonStyle(.plain)
 
         case "approval_request":
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Image(systemName: "shield.lefthalf.filled")
-                        .foregroundStyle(FondationPalette.terracotta)
-                    Text(item.kind.title ?? "Approbation requise")
-                        .font(.system(size: 13, weight: .semibold))
-                    Spacer()
-                    if let d = item.kind.hookDigest {
-                        Text("hook \(d.prefix(8))")
-                            .font(.system(size: 10.5, design: .monospaced))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(FondationPalette.amber.opacity(0.18))
-                            .foregroundStyle(FondationPalette.amber)
-                            .clipShape(Capsule())
-                    }
-                }
-                if let cmd = item.kind.command {
-                    Text(cmd)
-                        .font(.system(size: 12, design: .monospaced))
-                        .padding(9)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(FondationPalette.userBubble(scheme))
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                }
-                if let reqId = item.kind.requestId {
-                    HStack(spacing: 8) {
-                        Button("Approuver") { callbacks.onApprove(reqId, "once", nil) }
-                            .buttonStyle(.borderedProminent)
-                            .tint(FondationPalette.terracotta)
-                        Button("Pour la session") { callbacks.onApprove(reqId, "session", nil) }
-                            .buttonStyle(.bordered)
-                        Button("Refuser") {
-                            callbacks.onApprove(reqId, "deny", denyFeedback.isEmpty ? nil : denyFeedback)
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                }
-            }
-            .padding(14)
-            .background(FondationPalette.surfaceCard(scheme))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(FondationPalette.terracotta.opacity(0.45), lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            // T3 : rangée de la timeline avec ses actions (ReadOnlyThreadTimeline `kf`).
+            TimelineApprovalRow(item: item, callbacks: callbacks)
 
         case "user_input_request":
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Image(systemName: "questionmark.circle")
-                        .foregroundStyle(FondationPalette.terracotta)
-                    Text(item.kind.prompt ?? "Question de l'agent")
-                        .font(.system(size: 13, weight: .semibold))
-                }
-                if let ans = item.kind.answer {
-                    Text("Réponse : \(ans)")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(FondationPalette.doneGreen)
-                } else if let reqId = item.kind.requestId {
-                    if let opts = item.kind.options, !opts.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            ForEach(opts, id: \.self) { opt in
-                                Button {
-                                    callbacks.onAnswerQuestion(reqId, opt)
-                                } label: {
-                                    Text(opt)
-                                        .font(.system(size: 12.5))
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 7)
-                                        .background(FondationPalette.userBubble(scheme))
-                                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                    HStack {
-                        TextField("Autre réponse…", text: $customAnswer)
-                            .textFieldStyle(.roundedBorder)
-                        Button("Envoyer") {
-                            let val = customAnswer
-                            customAnswer = ""
-                            callbacks.onAnswerQuestion(reqId, val)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(FondationPalette.terracotta)
-                        .disabled(customAnswer.trimmingCharacters(in: .whitespaces).isEmpty)
-                    }
-                }
-            }
-            .padding(14)
-            .background(FondationPalette.surfaceCard(scheme))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(FondationPalette.strongBorder(scheme), lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            // T3 : on répond dans le tiroir du composer ; la timeline garde la trace.
+            TimelineQuestionRecordRow(item: item)
 
         case "secret_request":
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Image(systemName: "key.fill")
-                        .foregroundStyle(FondationPalette.amber)
-                    Text("Secret requis · \(item.kind.label ?? "Credential")")
-                        .font(.system(size: 13, weight: .semibold))
-                    Spacer()
-                    if item.kind.answered == true {
-                        Text("Fourni ✓")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(FondationPalette.doneGreen)
-                    }
-                }
-                if item.kind.answered != true, let reqId = item.kind.requestId {
-                    SecureField("Saisir le secret (jamais journalisé dans SQLite)…", text: $secretInput)
-                        .textFieldStyle(.roundedBorder)
-                    HStack {
-                        Toggle("Enregistrer dans le Trousseau Apple", isOn: $saveSecretToKeychain)
-                            .font(.system(size: 11.5))
-                        Spacer()
-                        Button("Transmettre") {
-                            let v = secretInput
-                            secretInput = ""
-                            callbacks.onSubmitSecret(reqId, v, saveSecretToKeychain)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(FondationPalette.terracotta)
-                        .disabled(secretInput.isEmpty)
-                    }
-                }
-            }
-            .padding(14)
-            .background(FondationPalette.surfaceCard(scheme))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(FondationPalette.amber.opacity(0.45), lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            SecretRequestCard(item: item, callbacks: callbacks)
+
+        case "browser_intervention":
+            // EXTRA Fondation (PreviewStream.swift).
+            BrowserInterventionCard(item: item, callbacks: callbacks)
 
         case "checkpoint":
             HStack(spacing: 8) {
@@ -562,15 +500,27 @@ public struct TurnItemRow: View {
             .padding(.vertical, 4)
 
         case "compaction":
-            HStack(spacing: 8) {
-                Image(systemName: "arrow.down.right.and.arrow.up.left")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                Text("Contexte compacté : \(item.kind.tokensBefore ?? 0) → \(item.kind.tokensAfter ?? 0) tokens")
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.vertical, 4)
+            // T3 : "Context compaction <before> → <after> tokens" (`k4`), "Compacting context" pendant le compactage.
+            TimelineLifecycleRow(icon: "arrow.down.right.and.arrow.up.left",
+                                 label: TimelineWorkLabels.compaction(active: false, before: item.kind.tokensBefore,
+                                                                      after: item.kind.tokensAfter))
+
+        case "feedback_request":
+            #if os(iOS)
+            MobileFeedbackRequestCard(item: item, callbacks: callbacks)
+            #else
+            FeedbackRequestCard(item: item, callbacks: callbacks)
+            #endif
+
+        case "handoff_request":
+            #if os(iOS)
+            MobileHandoffRequestCard(item: item, callbacks: callbacks)
+            #else
+            HandoffRequestCard(item: item, callbacks: callbacks)
+            #endif
+
+        case "link_request":
+            LinkRequestCard(item: item, callbacks: callbacks)
 
         case "handoff":
             HStack(spacing: 8) {
@@ -583,31 +533,38 @@ public struct TurnItemRow: View {
             }
             .padding(.vertical, 4)
 
+        case "created_thread":
+            TimelineCreatedThreadRow(item: item, callbacks: callbacks)
+
+        case "workflow_opening":
+            if let wf = item.kind.workflow { WorkflowOpeningBlock(workflow: wf, callbacks: callbacks) }
+
         case "fork":
-            HStack(spacing: 8) {
-                Image(systemName: "tuningfork")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                Text("Forké depuis \(item.kind.sourceThreadId ?? "") (#\(item.kind.sourceOrdinal ?? 0))")
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .foregroundStyle(.secondary)
+            // T3 : "Forked from conversation" + "Open source conversation".
+            // T3 : dans le fork "Forked from conversation" / "Open source conversation" ;
+            // dans le thread source "Conversation fork" / "Open fork".
+            if let target = item.kind.targetThreadId {
+                TimelineLifecycleRow(icon: "arrow.triangle.branch", label: "Conversation fork",
+                                     actionLabel: "Open fork", action: { callbacks.onOpenChildThread(target) })
+            } else {
+                TimelineLifecycleRow(icon: "arrow.triangle.branch", label: "Forked from conversation",
+                                     actionLabel: item.kind.sourceThreadId == nil ? nil : "Open source conversation",
+                                     action: { if let src = item.kind.sourceThreadId { callbacks.onOpenChildThread(src) } })
             }
-            .padding(.vertical, 4)
 
         case "html_visual":
-            VStack(alignment: .leading, spacing: 6) {
-                Text(item.kind.title ?? "Visuel")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                InlineHTMLView(html: item.kind.html ?? "")
-                    .frame(height: CGFloat(item.kind.heightPx ?? 240))
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-            }
-            .padding(10)
-            .background(FondationPalette.surfaceCard(scheme))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(FondationPalette.hairline(scheme), lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            // T3 html-render : cadre sans en-tête, bouton "Open full screen" en haut à droite (survol).
+            #if os(iOS)
+            // [ios-threads] T3 iOS ThreadHtmlRender : "Open <title>", "Page unavailable" / "Reload <title>".
+            MobileHtmlRenderBlock(title: item.kind.title ?? "Visual", html: item.kind.html ?? "",
+                                  height: CGFloat(item.kind.heightPx ?? 240))
+            #else
+            HTMLRenderBlock(title: item.kind.title ?? "Visual", html: item.kind.html ?? "",
+                            height: CGFloat(item.kind.heightPx ?? 240))
+            #endif
 
+        case "system_notice" where item.kind.level == "fresh_session":
+            TimelineFreshSessionDivider()
         case "system_notice", "notification":
             HStack(spacing: 8) {
                 Image(systemName: "info.circle")
@@ -620,17 +577,26 @@ public struct TurnItemRow: View {
             .padding(.vertical, 3)
 
         case "run_interrupt_request":
-            HStack(spacing: 6) {
-                Image(systemName: "stop.circle")
-                    .font(.system(size: 11))
-                    .foregroundStyle(FondationPalette.amber)
-                Text("Arrêt demandé (\(item.kind.reason ?? "user"))")
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.vertical, 2)
+            // T3 n'affiche que le résultat ("Run interrupted").
+            EmptyView()
+
+        case "run_interrupt_result":
+            TimelineRunInterruptedRow(message: item.kind.message)
 
         case "error":
+            #if os(iOS)
+            MobileWorkLogErrorRow(item: item) // [ios-threads] T3 iOS thread-work-log
+            #else
+            macErrorRow
+            #endif
+
+        default:
+            EmptyView()
+        }
+    }
+
+    #if os(macOS)
+    private var macErrorRow: some View {
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.triangle")
                     .foregroundStyle(FondationPalette.diffRed)
@@ -642,9 +608,643 @@ public struct TurnItemRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(FondationPalette.diffRed.opacity(0.1))
             .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+    #endif
+}
 
-        default:
-            EmptyView()
+// ── Actions de la timeline façon T3 (TimelineUserMessageRow, TimelineAssistantRows, ProposedPlanCard) ──
+
+/// Barre d'actions visible au survol (macOS) et toujours visible sur iOS (pas de survol).
+private struct TimelineHoverActions: ViewModifier {
+    @State private var hovering = false
+    func body(content: Content) -> some View {
+        content
+            .onHover { hovering = $0 }
+            .environment(\.timelineActionsVisible, alwaysVisible || hovering)
+    }
+    private var alwaysVisible: Bool {
+        #if os(iOS)
+        return true
+        #else
+        return false
+        #endif
+    }
+}
+
+private struct TimelineActionsVisibleKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    fileprivate var timelineActionsVisible: Bool {
+        get { self[TimelineActionsVisibleKey.self] }
+        set { self[TimelineActionsVisibleKey.self] = newValue }
+    }
+}
+
+private struct TimelineMobileActionsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// App iOS native T3 (ThreadFeed.tsx) : message utilisateur = heure + Copy message ;
+    /// réponse = Copy message, Share response, Fork from this response, heure. Le Mac garde la barre du bureau.
+    public var timelineMobileActions: Bool {
+        get { self[TimelineMobileActionsKey.self] }
+        set { self[TimelineMobileActionsKey.self] = newValue }
+    }
+}
+
+/// Bouton icône discret des barres d'actions (Copy, Read aloud, Fork, Reply…).
+private struct TimelineActionButton: View {
+    let systemImage: String
+    let label: String
+    var tint: Color = .secondary
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 11.5))
+                .frame(width: 22, height: 20)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(tint)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+}
+
+/// Bouton "Copy" avec retour visuel (coche pendant 1,2 s).
+private struct TimelineCopyButton: View {
+    let text: String
+    let label: String
+    var systemImage = "doc.on.doc"
+    @State private var copied = false
+
+    var body: some View {
+        TimelineActionButton(
+            systemImage: copied ? "checkmark" : systemImage,
+            label: copied ? "Copied" : label,
+            tint: copied ? FondationPalette.doneGreen : .secondary
+        ) {
+            fondationCopyToPasteboard(text)
+            copied = true
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1.2))
+                copied = false
+            }
+        }
+    }
+}
+
+/// Messages dépliés ("Show full message"), gardés hors de la vue : la timeline UIKit d'iOS reconstruit ses cellules
+/// (AnyView) et un @State local revenait replié juste après l'appui.
+@MainActor @Observable
+final class TimelineExpandedMessages {
+    static let shared = TimelineExpandedMessages()
+    var ids: Set<String> = []
+}
+
+/// Message utilisateur T3 : Show full message / Show less, Copy, Edit from here.
+struct TimelineUserMessageRow: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.timelineContext) private var context
+    @Environment(\.timelineStore) private var store
+    let item: TurnItem
+    let callbacks: TurnItemCallbacks
+    private var showFull: Bool { TimelineExpandedMessages.shared.ids.contains(item.id) }
+    @State private var confirmEdit = false
+    /// Skills du projet (puces `$nom`, T3 ChatMarkdown) et puce ouverte.
+    @State private var skills: [ComposerCatalogEntry] = []
+
+    private static let collapsedLines = 12
+    private var text: String { item.kind.text ?? "" }
+    /// T3 iOS ThreadFeed : un message d'un autre agent ou d'une automatisation se replie sur une ligne.
+    @State private var foldOpen = false
+    private var senderFold: TimelineSenderFold? { TimelineSenderFold(sender: item.kind.sender) }
+    private var foldSummary: String {
+        text.components(separatedBy: .newlines).first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }?
+            .trimmingCharacters(in: .whitespaces) ?? ""
+    }
+
+    @ViewBuilder private var messageText: some View {
+            VStack(alignment: .leading, spacing: 6) {
+                SkillMentionMessageText(text: text, skills: skills, lineLimit: isLong && !showFull ? Self.collapsedLines : nil,
+                                        color: scheme == .dark ? Color(white: 0.89) : Color(white: 0.1)) { path in
+                    callbacks.onOpenFile(path)
+                }
+                    .task(id: text) {
+                        guard text.contains("$"), let store,
+                              let projectId = store.currentPage?.thread.projectId else { return }
+                        skills = await SkillMentionCatalog.shared.load(store: store, projectId: projectId)
+                    }
+                if isLong {
+                    Button(showFull ? "Show less" : "Show full message") {
+                        let expanded = TimelineExpandedMessages.shared
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            if expanded.ids.contains(item.id) { expanded.ids.remove(item.id) } else { expanded.ids.insert(item.id) }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                }
+            }
+    }
+    private var isLong: Bool {
+        text.count > 900 || text.components(separatedBy: "\n").count > Self.collapsedLines + 2
+    }
+
+    var body: some View {
+        HStack {
+            Spacer(minLength: 48)
+            VStack(alignment: .trailing, spacing: 6) {
+                if let fold = senderFold {
+                    // T3 : en-tête et message dans la même bulle.
+                    VStack(alignment: .leading, spacing: 0) {
+                        TimelineSenderFoldHeader(fold: fold, summary: foldSummary, expanded: $foldOpen)
+                        if foldOpen && !text.isEmpty {
+                            messageText.padding(.horizontal, 14).padding(.bottom, 10)
+                        }
+                    }
+                    .background(scheme == .dark ? Color(white: 0.118) : Color(white: 0.94))
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                } else if let sender = item.kind.sender { TimelineMessageSenderHeader(sender: sender) }
+                if senderFold == nil || foldOpen {
+                if senderFold == nil && !text.isEmpty {
+                    messageText
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(scheme == .dark ? Color(white: 0.118) : Color(white: 0.94))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                if let atts = item.kind.attachments, !atts.isEmpty {
+                    TimelineMessageAttachments(attachments: atts)
+                }
+                if item.kind.isSteer == true {
+                    SteerMarker(unread: context.unreadSteerIds.contains(item.id))
+                }
+                if let sender = item.kind.sender { TimelineMessageSenderLinks(sender: sender, callbacks: callbacks) }
+                UserMessageActions(text: text, promptLink: promptLink, editDisabled: context.running, createdAtMs: item.createdAtMs) { confirmEdit = true }
+                }
+            }
+        }
+        .modifier(TimelineHoverActions())
+        // Dialogue T3 à l'identique : titre, texte et trois boutons dans le même ordre.
+        .alert("Edit from here?", isPresented: $confirmEdit) {
+            Button("Cancel", role: .cancel) {}
+            // Sans checkpoint avant ce message, il n'y a rien à restaurer.
+            Button("Revert files too", role: .destructive) { edit(.revertFiles) }
+                .disabled(!context.hasCheckpoint(before: item.ordinal))
+            Button("Revert and keep changes") { edit(.keepChanges) }
+                .keyboardShortcut(.defaultAction)
+        } message: {
+            Text("Rewind chat to before this message. Your prompt and attachments return to the composer. \u{201C}Revert files too\u{201D} also undoes your own edits.")
+        }
+        .contextMenu {
+            Button("Copy") { fondationCopyToPasteboard(text) }
+            Button("Copy prompt link") { fondationCopyToPasteboard(promptLink) }
+            Button("Edit from here…") { confirmEdit = true }
+                .disabled(context.running)
+        }
+        .onChange(of: context.running) { _, running in if running { confirmEdit = false } }
+    }
+
+    /// Lien vers ce message (T3 "Copy prompt link").
+    private var promptLink: String { "fondation://thread/\(item.threadId)?message=\(item.id)" }
+
+    private func edit(_ mode: EditFromHereMode) {
+        callbacks.onEditFromHere(EditFromHereRequest(
+            itemId: item.id,
+            threadId: item.threadId,
+            ordinal: item.ordinal,
+            text: text,
+            attachments: item.kind.attachments ?? [],
+            mode: mode
+        ))
+    }
+}
+
+private struct UserMessageActions: View {
+    @Environment(\.timelineActionsVisible) private var visible
+    let text: String
+    let promptLink: String
+    /// T3 : "Edit from here" est désactivé pendant un tour.
+    let editDisabled: Bool
+    var createdAtMs: Int64 = 0
+    let onEdit: () -> Void
+    @Environment(\.timelineMobileActions) private var mobile
+
+    var body: some View {
+        if mobile {
+            HStack(spacing: 8) {
+                if createdAtMs > 0 {
+                    Text(Date(timeIntervalSince1970: TimeInterval(createdAtMs) / 1000).formatted(date: .omitted, time: .shortened))
+                        .font(.system(size: 12)).foregroundStyle(.tertiary)
+                }
+                TimelineCopyButton(text: text, label: "Copy message")
+            }
+        } else {
+            desktop
+        }
+    }
+
+    private var desktop: some View {
+        HStack(spacing: 2) {
+            TimelineCopyButton(text: text, label: "Copy")
+            TimelineCopyButton(text: promptLink, label: "Copy prompt link", systemImage: "link")
+            TimelineActionButton(systemImage: "arrow.uturn.backward", label: "Edit from here", action: onEdit)
+                .disabled(editDisabled)
+                .opacity(editDisabled ? 0.4 : 1)
+        }
+        // Comme T3 (boutons gardés dans le DOM) : invisibles hors survol mais lisibles par l'accessibilité.
+        .opacity(visible ? 1 : 0.001)
+        .allowsHitTesting(visible)
+    }
+}
+
+/// Message assistant T3 : Copy message, Read aloud, Fork from this response,
+/// Reply to this response, heure avec date complète en tooltip.
+struct TimelineAssistantMessageRow: View {
+    let item: TurnItem
+    let callbacks: TurnItemCallbacks
+
+    private var text: String { item.kind.text ?? "" }
+    private var streaming: Bool { item.kind.streaming == true }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            MarkdownView(text, onOpenFile: callbacks.onOpenFile)
+            if streaming {
+                ProgressView().controlSize(.mini)
+            } else if !text.isEmpty {
+                AssistantMessageActions(item: item, text: text, callbacks: callbacks)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(TimelineHoverActions())
+        #if os(macOS)
+        .contextMenu {
+            if !streaming {
+                Button("Copy message") { fondationCopyToPasteboard(text) }
+                Button("Read aloud") { callbacks.onSpeakText(text) }
+                Button("Fork from this response") { callbacks.onFork(item.id) }
+                Button("Reply to this response") { callbacks.onReply(text) }
+            }
+        }
+        #endif
+        // iOS : pas de menu de ligne (T3 iOS ThreadFeed.tsx n'en a pas, les actions sont les boutons du
+        // dessous) ; l'appui long sélectionne le texte et ouvre le menu de sélection avec "Cite".
+    }
+}
+
+private struct AssistantMessageActions: View {
+    @Environment(\.timelineActionsVisible) private var visible
+    let item: TurnItem
+    let text: String
+    let callbacks: TurnItemCallbacks
+
+    private var date: Date { Date(timeIntervalSince1970: TimeInterval(item.createdAtMs) / 1000) }
+
+    @Environment(\.timelineMobileActions) private var mobile
+
+    var body: some View {
+        if mobile {
+            HStack(spacing: 2) {
+                TimelineCopyButton(text: text, label: "Copy message")
+                ShareLink(item: text) {
+                    Image(systemName: "square.and.arrow.up").font(.system(size: 12)).foregroundStyle(.secondary)
+                        .frame(width: 28, height: 28).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Share response")
+                TimelineActionButton(systemImage: "arrow.triangle.branch", label: "Fork from this response") {
+                    callbacks.onFork(item.id)
+                }
+                // T3 iOS ThreadFeed.tsx : ReadAloudButton après Fork.
+                ReadAloudMessageButton(text: text, mobile: true) { callbacks.onSpeakText(text) }
+                if item.createdAtMs > 0 {
+                    Text(date.formatted(date: .omitted, time: .shortened))
+                        .font(.system(size: 12)).foregroundStyle(.tertiary).padding(.leading, 6)
+                }
+            }
+        } else {
+            desktop
+        }
+    }
+
+    private var desktop: some View {
+        HStack(spacing: 2) {
+            TimelineCopyButton(text: text, label: "Copy message")
+            ReadAloudMessageButton(text: text) { callbacks.onSpeakText(text) }
+            TimelineActionButton(systemImage: "arrow.triangle.branch", label: "Fork from this response") {
+                callbacks.onFork(item.id)
+            }
+            TimelineActionButton(systemImage: "arrowshape.turn.up.left", label: "Reply to this response") {
+                callbacks.onReply(text)
+            }
+            if item.createdAtMs > 0 {
+                Text(date.formatted(date: .omitted, time: .shortened))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+                    .padding(.leading, 6)
+                    .help(date.formatted(date: .complete, time: .standard))
+            }
+        }
+        // Comme T3 (boutons gardés dans le DOM) : invisibles hors survol mais lisibles par l'accessibilité.
+        .opacity(visible ? 1 : 0.001)
+        .allowsHitTesting(visible)
+    }
+}
+
+/// Carte de plan T3 : Expand/Collapse plan, menu Copy to clipboard / Download as markdown.
+struct ProposedPlanCard: View {
+    @Environment(\.colorScheme) private var scheme
+    let item: TurnItem
+    let callbacks: TurnItemCallbacks
+    @Environment(\.planSaveToWorkspace) private var saveToWorkspace
+    @State private var expanded = false
+    @State private var savingToWorkspace = false
+
+    private static let collapsedHeight: CGFloat = 240
+    private var markdown: String { item.kind.markdown ?? "" }
+    private var title: String { item.kind.title ?? "Plan proposé" }
+    private var isLong: Bool {
+        markdown.count > 900 || markdown.components(separatedBy: "\n").count > 14
+    }
+    private var fileName: String {
+        let base = title.lowercased()
+            .map { $0.isLetter || $0.isNumber ? $0 : "-" }
+            .reduce(into: "") { acc, c in if !(c == "-" && acc.last == "-") { acc.append(c) } }
+            .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        return (base.isEmpty ? "plan" : base) + ".md"
+    }
+    private var exportText: String {
+        markdown.hasPrefix("#") ? markdown : "# \(title)\n\n\(markdown)"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "list.bullet.clipboard")
+                    .foregroundStyle(FondationPalette.terracotta)
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold))
+                Spacer()
+                if let app = item.kind.approved {
+                    Text(app ? "Approuvé" : "Refusé")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(app ? FondationPalette.doneGreen : FondationPalette.diffRed)
+                }
+                Menu {
+                    Button("Copy to clipboard") { fondationCopyToPasteboard(exportText) }
+                    #if os(macOS)
+                    Button("Download as markdown") { saveMarkdown() }
+                    #else
+                    ShareLink("Download as markdown", item: exportText, preview: SharePreview(fileName))
+                    #endif
+                    if saveToWorkspace != nil {
+                        Button("Save to workspace") { savingToWorkspace = true }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 12))
+                        .frame(width: 22, height: 18)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .foregroundStyle(.secondary)
+                .help("Plan actions")
+                .accessibilityLabel("Plan actions")
+                .sheet(isPresented: $savingToWorkspace) {
+                    PlanSaveToWorkspaceSheet(path: fileName) { p in saveToWorkspace?(p, exportText) }
+                }
+            }
+
+            MarkdownView(markdown, fontSize: 13, onOpenFile: callbacks.onOpenFile)
+                .frame(maxHeight: isLong && !expanded ? Self.collapsedHeight : nil, alignment: .top)
+                .clipped()
+                .mask {
+                    if isLong && !expanded {
+                        LinearGradient(
+                            stops: [.init(color: .black, location: 0.75), .init(color: .clear, location: 1)],
+                            startPoint: .top, endPoint: .bottom
+                        )
+                    } else {
+                        Rectangle()
+                    }
+                }
+
+            if isLong {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) { expanded.toggle() }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(expanded ? "Collapse plan" : "Expand plan")
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 9.5, weight: .semibold))
+                    }
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+
+            if item.kind.approved == nil {
+                HStack(spacing: 8) {
+                    Button("Approuver et exécuter") {
+                        callbacks.onApprovePlan(item.id, true, nil)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(FondationPalette.terracotta)
+                    Button("Réviser") {
+                        callbacks.onApprovePlan(item.id, false, "Ajuster le plan")
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+        }
+        .padding(14)
+        .background(FondationPalette.surfaceCard(scheme))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(FondationPalette.strongBorder(scheme), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    #if os(macOS)
+    private func saveMarkdown() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = fileName
+        panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+        panel.canCreateDirectories = true
+        let text = exportText
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            try? text.write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
+    #endif
+}
+
+
+/// Marqueur T3 sous un message steer (E0) : icône + "Steer" ou "Steer · waiting to be read", 12 px muted,
+/// infobulle "Steered the active turn" / "Waiting for the agent to read this. …".
+struct SteerMarker: View {
+    let unread: Bool
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "arrow.turn.down.right").font(.system(size: 10))
+            Text(unread ? "Steer · waiting to be read" : "Steer")
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(.secondary)
+        .padding(.trailing, 4)
+        .help(unread ? "Waiting for the agent to read this. It reads steers between steps, after a running command finishes." : "Steered the active turn")
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(unread ? "Steer · waiting to be read" : "Steer")
+    }
+}
+
+
+/// SecretRequestCard de T3 (apps/mobile/src/features/threads/SecretRequestCard.tsx,
+/// packages/client-runtime/src/secretRequest.ts) : titre, raison, bouton "Open <host>" pour `url`,
+/// un champ par valeur (`fields`, masqués sauf `secret: false`), "Save securely", note de
+/// confidentialité selon `delivery`, "Decline". Statuts T3 : "Saved securely and kept private",
+/// "Declined", "Request ended". La valeur n'est jamais écrite dans la timeline ni gardée par l'app.
+struct SecretRequestCard: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.openURL) private var openURL
+    let item: TurnItem
+    let callbacks: TurnItemCallbacks
+    @State private var values: [String: String] = [:]
+    @State private var revealed: Set<String> = []
+    @State private var busy = false
+    /// Réponse donnée depuis cette vue, avant que le démon ne renvoie `status`.
+    @State private var outcome: String?
+
+    private var label: String { item.kind.label ?? "Secret" }
+    private var fields: [SecretRequestFieldDTO] { item.kind.fields ?? [] }
+    private var inputs: [(key: String, label: String, placeholder: String, secret: Bool)] {
+        if fields.isEmpty { return [("", label, item.kind.placeholder ?? "Paste the secret", true)] }
+        return fields.map { ($0.name, $0.label, $0.placeholder ?? "", $0.secret != false) }
+    }
+    private var status: String {
+        if let s = item.kind.status, s != "pending" { return s }
+        if item.kind.answered == true { return outcome ?? "saved" }
+        return "pending"
+    }
+    /// T3 `secretRequestPrivacyNote`.
+    private var privacyNote: String {
+        if item.kind.delivery != "file" { return "Stored securely, never shown to the agent" }
+        return fields.isEmpty
+            ? "Kept out of chat, in a private file this agent's commands can read for 24 hours"
+            : "Kept out of chat, in private files this agent's commands can read for 24 hours"
+    }
+    private var pageURL: URL? {
+        guard let raw = item.kind.url, let u = URL(string: raw), ["http", "https"].contains(u.scheme ?? ""), u.host?.isEmpty == false else { return nil }
+        return u
+    }
+    private var complete: Bool { inputs.allSatisfy { !(values[$0.key] ?? "").trimmingCharacters(in: .whitespaces).isEmpty } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(label).font(.system(size: 14, weight: .medium))
+            if let r = item.kind.reason, !r.trimmingCharacters(in: .whitespaces).isEmpty {
+                Text(r).font(.system(size: 13)).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+            if status != "pending" {
+                HStack(spacing: 6) {
+                    Image(systemName: status == "declined" ? "xmark" : (status == "cancelled" ? "clock" : "lock")).font(.system(size: 12))
+                    Text(status == "declined" ? "Declined" : (status == "cancelled" ? "Request ended" : "Saved securely and kept private"))
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("secretRequestStatus")
+            } else if let reqId = item.kind.requestId {
+                if let u = pageURL {
+                    Button { openURL(u) } label: { Label("Open \(u.host ?? "")", systemImage: "arrow.up.right.square") }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("secretRequestOpenPage")
+                }
+                ForEach(inputs, id: \.key) { input in
+                    VStack(alignment: .leading, spacing: 4) {
+                        if !fields.isEmpty { Text(input.label).font(.system(size: 12)).foregroundStyle(.secondary) }
+                        HStack(spacing: 4) {
+                            Group {
+                                if !input.secret || revealed.contains(input.key) {
+                                    TextField(input.placeholder, text: binding(input.key))
+                                } else {
+                                    SecureField(input.placeholder, text: binding(input.key))
+                                }
+                            }
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 13, design: input.secret ? .monospaced : .default))
+                            .autocorrectionDisabled()
+                            .accessibilityLabel(fields.isEmpty ? label : input.label)
+                            .accessibilityIdentifier("secretField_\(input.key.isEmpty ? "value" : input.key)")
+                            .onSubmit { save(reqId) }
+                            if input.secret {
+                                Button {
+                                    if revealed.contains(input.key) { revealed.remove(input.key) } else { revealed.insert(input.key) }
+                                } label: {
+                                    Image(systemName: revealed.contains(input.key) ? "eye.slash" : "eye").font(.system(size: 12)).frame(width: 22, height: 22)
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(.secondary)
+                                .accessibilityLabel("Show \(input.label)")
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                        .frame(height: 32)
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.15)))
+                    }
+                }
+                Button("Save securely") { save(reqId) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(busy || !complete)
+                    .accessibilityIdentifier("secretRequestSave")
+                HStack(spacing: 8) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "lock").font(.system(size: 11))
+                        Text(privacyNote)
+                    }
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    Button("Decline") { busy = true; outcome = "declined"; callbacks.onRequestAction(.secretDecline(requestId: reqId)) }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .disabled(busy)
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(FondationPalette.surfaceCard(scheme))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func binding(_ key: String) -> Binding<String> {
+        Binding(get: { values[key] ?? "" }, set: { values[key] = $0 })
+    }
+
+    private func save(_ reqId: String) {
+        guard complete, !busy else { return }
+        busy = true
+        outcome = "saved"
+        let sent = values
+        values = [:]
+        if fields.isEmpty {
+            // T3 : le démon garde la valeur ; l'app ne la met pas au Trousseau.
+            callbacks.onSubmitSecret(reqId, sent[""] ?? "", false)
+        } else {
+            callbacks.onRequestAction(.secretSave(requestId: reqId, values: sent))
         }
     }
 }

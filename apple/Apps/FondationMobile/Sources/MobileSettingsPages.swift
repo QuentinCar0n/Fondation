@@ -1,0 +1,1492 @@
+import SwiftUI
+import AVFoundation
+import FondationKit
+
+// Pages de réglages iOS, sur le modèle de l'app iOS de T3 (apps/mobile/src/features/settings/*RouteScreen.tsx).
+// Une page par ligne de la liste Settings, mêmes sections, libellés, contrôles et pieds que T3.
+// Réglages de l'appareil : @AppStorage "fondation.mobile.*". Réglages de l'environnement : ServerSettings
+// (routes settings de fondationd) ou KV "settings.*", lus à l'ouverture et écrits à chaque changement.
+
+/// Aiguillage depuis MobileSettingsPage (MobileNativeTabs.swift) : titre de la ligne vers sa page.
+struct MobileSettingsDetail: View {
+    @Bindable var store: FondationStoreViewModel
+    let title: String
+
+    var body: some View {
+        switch title {
+        case "General": MobileGeneralSettings()
+        case "Appearance": MobileAppearanceSettings()
+        case "Thread rows": MobileThreadRowsSettings()
+        case "Chat": MobileChatSettings()
+        case "Navigation tabs": MobileNavigationTabsSettings()
+        case "Keyboard": MobileKeyboardSettings()
+        case "Voice": MobileSettingsVoice(store: store)
+        case "Notifications": MobileSettingsNotifications(store: store)
+        case "Providers": MobileSettingsProviders(store: store)
+        case "Threads": MobileThreadsSettings(store: store).msPageChrome("Threads", store: store)
+        case "Scheduled tasks": MobileScheduledTasksSettings(store: store)
+        case "Projects": MobileProjectsSettings(store: store).msPageChrome("Projects", store: store)
+        case "Source control & issues": MobileSourceControlSettings(store: store).msPageChrome("Source control & issues", store: store)
+        case "Worktrees": MobileWorktreesSettings(store: store).msPageChrome("Worktrees", store: store)
+        case "Maintenance": MobileMaintenanceSettings(store: store).msPageChrome("Maintenance", store: store)
+        case "Labs": MobileLabsSettings(store: store)
+        case "About": MobileAboutSettings(store: store)
+        case "Archive": MobileArchivedThreadsScreen(store: store).navigationTitle("Archived threads")
+        default: MSPage { MSNote("Nothing to configure here yet.") }
+        }
+    }
+}
+
+/// Nom de la machine du daemon, comme T3 affiche le libellé de l'environnement.
+@MainActor
+func msHostLabel(_ store: FondationStoreViewModel) -> String {
+    store.shell?.environment.hostname ?? "This Mac"
+}
+
+// MARK: - General (SettingsProjectGroupingRouteScreen.tsx)
+
+struct MobileGeneralSettings: View {
+    @AppStorage("fondation.mobile.language") private var language = "system"
+    @AppStorage("fondation.mobile.projectGrouping") private var grouping = "repository"
+    @AppStorage("fondation.mobile.workingSection") private var workingSection = true
+    @AppStorage("fondation.mobile.useLastProject") private var useLastProject = true
+
+    static let languages: [(String, String, String?)] = [
+        ("system", "System default", nil), ("en", "English", nil), ("fr", "Français", nil),
+        ("de", "Deutsch", nil), ("es", "Español", nil), ("ja", "日本語", nil), ("zh", "中文", nil),
+    ]
+    private let groupings: [(String, String, String?)] = [
+        ("repository", "Group by repository", "Matching repositories appear as one project."),
+        ("repository_path", "Group by repository path", "Keep monorepo paths separate."),
+        ("separate", "Keep separate", "Show every workspace as its own project."),
+    ]
+
+    var body: some View {
+        MSPage {
+            MSSection {
+                MSLinkRow(icon: "globe", label: "Language", value: Self.languages.first { $0.0 == language }?.1 ?? "System default") {
+                    MSChoicePage(title: "Language", options: Self.languages, selection: $language)
+                }
+            }
+            MSSection("Project grouping") {
+                MSChoiceGroup(options: groupings, selection: grouping) { grouping = $0 }
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                MSSection("Sidebar") {
+                    MSSwitch(icon: "bolt.circle", label: "Working section", isOn: $workingSection)
+                }
+                MSNote("Fold working and monitoring threads into a Working section. They return to the top of the list when they need you. While this is on, active threads are ordered by time and cannot be moved.")
+            }
+            MSSection("New threads") {
+                MSSwitch(icon: "square.and.pencil", label: "Use last project", subtitle: "Start new threads in the last project you used on this device.", isOn: $useLastProject)
+            }
+        }
+    }
+}
+
+// MARK: - Appearance (SettingsAppearanceRouteScreen.tsx + appearance/sections)
+
+struct MobileAppearanceSettings: View {
+    @AppStorage("fondation.mobile.colorScheme") private var scheme = "system"
+    @AppStorage("fondation.mobile.theme") private var theme = "fondation"
+    @AppStorage("fondation.mobile.themeLight") private var themeLight = "fondation"
+    @AppStorage("fondation.mobile.themeDark") private var themeDark = "fondation"
+    @AppStorage("fondation.mobile.baseFontSize") private var baseFontSize = 16.0
+    @AppStorage("fondation.mobile.font") private var font = "system"
+    @AppStorage("fondation.mobile.monoFont") private var monoFont = "system"
+    @AppStorage("fondation.mobile.renderMath") private var renderMath = true
+    @AppStorage("fondation.mobile.terminalCustomSize") private var terminalCustom = false
+    @AppStorage("fondation.mobile.terminalFontSize") private var terminalSize = 11.5
+    @AppStorage("fondation.mobile.codeCustomSize") private var codeCustom = false
+    @AppStorage("fondation.mobile.codeFontSize") private var codeSize = 12.0
+    @AppStorage("fondation.mobile.wordBreak") private var wordBreak = false
+    @AppStorage("fondation.mobile.toolCalls") private var toolCalls = "show-all"
+    @AppStorage("fondation.mobile.usageShowUsed") private var showUsed = false
+
+    /// Palettes T3 (themes.ts) : couleur claire puis sombre de chaque thème.
+    static let themes: [(id: String, label: String, light: Color, dark: Color)] = [
+        ("fondation", "Fondation", T3.hex(0xE9ECF5), T3.hex(0x1B1D27)),
+        ("chat", "Chat", T3.hex(0xF4A6CD), T3.hex(0x6B0F3A)),
+        ("grove", "Grove", T3.hex(0xCDEBD7), T3.hex(0x2E5B3D)),
+        ("ocean", "Ocean", T3.hex(0xCFE6F5), T3.hex(0x1F4F70)),
+        ("ember", "Ember", T3.hex(0xF6D2BE), T3.hex(0x6B3416)),
+        ("iris", "Iris", T3.hex(0xE2D5F7), T3.hex(0x47307A)),
+    ]
+
+    var body: some View {
+        MSPage(spacing: 21) {
+            VStack(alignment: .leading, spacing: 8) {
+                MSHeader("Color scheme")
+                HStack(spacing: 8) {
+                    ForEach([("system", "System"), ("light", "Light"), ("dark", "Dark")], id: \.0) { mode in
+                        MSSchemeTile(mode: mode.0, label: mode.1, selected: scheme == mode.0) { scheme = mode.0 }
+                    }
+                }
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                MSHeader("Themes")
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                    ForEach(Self.themes, id: \.id) { t in
+                        MSThemeCard(label: t.label, light: t.light, dark: t.dark, selected: theme == t.id,
+                                    lightSelected: themeLight == t.id, darkSelected: themeDark == t.id,
+                                    onLight: { themeLight = t.id }, onDark: { themeDark = t.id }) { theme = t.id; themeLight = t.id; themeDark = t.id }
+                    }
+                }
+            }
+            MSSection("Text") {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("The quick brown fox jumps over the lazy dog.").font(.system(size: baseFontSize)).foregroundStyle(T3M.fg)
+                    Text("Messages, labels, and headings scale with this size.").font(.system(size: baseFontSize * 14 / 16)).foregroundStyle(T3M.muted)
+                }
+                .padding(16)
+                .accessibilityElement(children: .combine)
+                MSSeparator()
+                MSSliderRow(icon: "textformat.size", label: "Text size", value: $baseFontSize, range: 11...22, step: 1, valueLabel: "\(Int(baseFontSize)) pt")
+                MSMenuRow(icon: "textformat", label: "Font", options: [("system", "System", "SF Pro"), ("dm-sans", "DM Sans", nil)], selection: $font)
+                MSMenuRow(icon: "chevron.left.forwardslash.chevron.right", label: "Monospace font",
+                          options: [("system", "System", "SF Mono"), ("meslo", "MesloLGS NF", "Includes Nerd Font symbols")], selection: $monoFont)
+                MSSwitch(icon: "plusminus", label: "Render math", isOn: $renderMath)
+            }
+            MSSection("Terminal") {
+                MSCodePreview(lines: ["$ fondation --version", "fondation 1.0.0"], size: terminalSize)
+                MSSeparator()
+                MSSwitch(icon: "terminal", label: "Custom font size", isOn: $terminalCustom)
+                if terminalCustom {
+                    MSSliderRow(icon: "textformat.size", label: "Font size", value: $terminalSize, range: 8...20, step: 0.5, valueLabel: String(format: "%.1f pt", terminalSize))
+                }
+            }
+            MSSection("Code & Diffs") {
+                MSCodePreview(lines: ["function formatUser(user) {", "  return user.name.trim();", "}"], size: codeSize, numbered: true)
+                MSSeparator()
+                MSSwitch(icon: "chevron.left.forwardslash.chevron.right", label: "Custom font size", isOn: $codeCustom)
+                if codeCustom {
+                    MSSliderRow(icon: "textformat.size", label: "Font size", value: $codeSize, range: 8...20, step: 1, valueLabel: "\(Int(codeSize)) pt")
+                }
+                MSSwitch(icon: "text.word.spacing", label: "Word break", isOn: $wordBreak)
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                MSSection("Tool calls in chat") {
+                    MSChoiceGroup(options: [("show-all", "Show all", nil), ("hide-successful", "Hide successful", nil),
+                                            ("hide-all", "Hide all", nil), ("zen", "Zen", nil)], selection: toolCalls) { toolCalls = $0 }
+                }
+                MSNote("Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.")
+            }
+            MSSection {
+                MSSwitch(label: "Show usage consumed", subtitle: "Fill usage limit bars from 0% to 100% used instead of draining the remaining allowance.", isOn: $showUsed)
+                MSLinkRow(icon: "text.alignleft", label: "Thread rows") { MobileThreadRowsSettings().navigationTitle("Thread rows").navigationBarTitleDisplayMode(.inline) }
+            }
+        }
+    }
+}
+
+/// Tuile Color scheme : téléphone stylisé, libellé, bordure bleue quand choisie.
+struct MSSchemeTile: View {
+    let mode: String
+    let label: String
+    let selected: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 7) {
+                phone
+                Text(label).font(.system(size: 17, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? T3M.fg : T3M.muted)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(selected ? T3M.primary : .clear, lineWidth: 2))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(label) appearance")
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private var phone: some View {
+        HStack(spacing: 0) {
+            if mode == "system" {
+                screen(light: true).frame(maxWidth: .infinity).clipped()
+                screen(light: false).frame(maxWidth: .infinity).clipped()
+            } else {
+                screen(light: mode == "light")
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(3)
+        .frame(width: 48, height: 84)
+        .background(T3.hex(0x0E0E0E), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(T3.hex(0x2A2A2A), lineWidth: 1.5))
+    }
+
+    /// Écran stylisé de la vignette T3 : point bleu, barres de messages, barre du bas.
+    private func screen(light: Bool) -> some View {
+        let bg = light ? Color.white : T3.hex(0x161717)
+        let ink = light ? T3.hex(0xD9D9D9) : T3.hex(0x3A3A3A)
+        let strong = light ? T3.hex(0x8A8A8A) : T3.hex(0x8A8A8A)
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 3) {
+                Circle().fill(T3M.primary).frame(width: 5, height: 5)
+                Capsule().fill(strong).frame(width: 16, height: 3)
+            }
+            Spacer().frame(height: 4)
+            Capsule().fill(ink).frame(width: 22, height: 5)
+            Capsule().fill(ink).frame(width: 14, height: 5)
+            RoundedRectangle(cornerRadius: 3).fill(ink).frame(width: 20, height: 8).frame(maxWidth: .infinity, alignment: .trailing)
+            Spacer(minLength: 0)
+            Capsule().fill(strong).frame(width: 14, height: 3).frame(maxWidth: .infinity)
+        }
+        .padding(.horizontal, 5).padding(.top, 8).padding(.bottom, 5)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(bg)
+    }
+}
+
+/// Carte de thème : orbes claire et sombre, nom en dessous.
+struct MSThemeCard: View {
+    let label: String
+    let light: Color
+    let dark: Color
+    let selected: Bool
+    var lightSelected = false
+    var darkSelected = false
+    var onLight: (() -> Void)?
+    var onDark: (() -> Void)?
+    let action: () -> Void
+    var body: some View {
+        // T3 ThemeAppearanceSection : chaque orbe choisit une seule apparence, le nom choisit les deux.
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                half(light, mark: "sun.max.fill", name: "\(label) light theme", hint: "Sets the light appearance only", on: lightSelected, tap: onLight)
+                half(dark, mark: "moon.fill", name: "\(label) dark theme", hint: "Sets the dark appearance only", on: darkSelected, tap: onDark)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 4)
+            Button(action: action) {
+                Text(label).font(.system(size: 18, weight: .medium)).foregroundStyle(T3M.fg).padding(.horizontal, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(label) theme")
+            .accessibilityHint("Sets both light and dark appearances")
+            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 16)
+        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(T3M.border, lineWidth: 1))
+    }
+
+    @ViewBuilder private func half(_ c: Color, mark: String, name: String, hint: String, on: Bool, tap: (() -> Void)?) -> some View {
+        if let tap {
+            Button(action: tap) { orb(c, mark: mark) }
+                .buttonStyle(.plain)
+                .accessibilityLabel(name)
+                .accessibilityHint(hint)
+                .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+        } else {
+            orb(c, mark: mark).accessibilityHidden(true)
+        }
+    }
+
+    private func orb(_ c: Color, mark: String) -> some View {
+        // Orbe T3 : reflet clair en haut à gauche, teinte au centre, bord assombri.
+        Circle()
+            .fill(RadialGradient(stops: [.init(color: .white.opacity(0.9), location: 0),
+                                         .init(color: c, location: 0.45),
+                                         .init(color: c.mix(with: .black, by: 0.35), location: 1)],
+                                 center: UnitPoint(x: 0.3, y: 0.28), startRadius: 0, endRadius: 34))
+            .frame(width: 48, height: 48)
+            .padding(4)
+            .overlay(Circle().stroke(selected ? T3M.primary : .clear, lineWidth: 3))
+            .overlay(alignment: .bottomTrailing) {
+                if selected {
+                    Image(systemName: mark).font(.system(size: 9)).foregroundStyle(T3M.fg)
+                        .frame(width: 20, height: 20).background(T3M.card, in: Circle())
+                }
+            }
+    }
+}
+
+/// SliderRow T3 : icône, libellé, valeur, puis curseur entre deux symboles de taille.
+struct MSSliderRow: View {
+    let icon: String
+    let label: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let valueLabel: String
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.system(size: 19)).frame(width: 24, height: 24)
+                Text(label).font(MSType.body)
+                Spacer()
+                Text(valueLabel).font(MSType.footnote).foregroundStyle(T3M.muted).monospacedDigit()
+            }
+            HStack(spacing: 10) {
+                Image(systemName: "textformat.size.smaller").font(.system(size: 13)).foregroundStyle(T3M.muted)
+                Slider(value: $value, in: range, step: step).accessibilityLabel(label).accessibilityValue(valueLabel)
+                Image(systemName: "textformat.size.larger").font(.system(size: 17)).foregroundStyle(T3M.muted)
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12)
+    }
+}
+
+/// FontMenuRow : SettingsRow dont l'appui ouvre un menu natif avec coche.
+struct MSMenuRow: View {
+    let icon: String
+    let label: String
+    let options: [(String, String, String?)]
+    @Binding var selection: String
+    var body: some View {
+        Menu {
+            ForEach(options, id: \.0) { o in
+                Button { selection = o.0 } label: {
+                    if selection == o.0 { Label(o.1, systemImage: "checkmark") } else { Text(o.1) }
+                    if let d = o.2 { Text(d) }
+                }
+            }
+        } label: {
+            MSRowLayout(icon: icon, label: label, detail: options.first { $0.0 == selection }?.1)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(MSPressStyle())
+        .accessibilityLabel("\(label), \(options.first { $0.0 == selection }?.1 ?? "")")
+    }
+}
+
+/// Aperçu Terminal / Code de T3 (TerminalAppearancePreview, CodeAppearancePreview).
+struct MSCodePreview: View {
+    let lines: [String]
+    let size: Double
+    var numbered = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { i, l in
+                HStack(spacing: 12) {
+                    if numbered { Text("\(i + 1)").foregroundStyle(T3M.tertiary).frame(width: 18, alignment: .trailing) }
+                    Text(l).foregroundStyle(T3M.fg).lineLimit(1)
+                }
+            }
+        }
+        .font(.system(size: size, design: .monospaced))
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Chat (SettingsFollowUpRouteScreen.tsx)
+
+struct MobileChatSettings: View {
+    @AppStorage("fondation.mobile.followUp") private var followUp = "queue"
+    @AppStorage("fondation.mobile.resizeImages") private var resize = true
+    @AppStorage("fondation.mobile.streamingHaptics") private var streamingHaptics = false
+
+    var body: some View {
+        MSPage {
+            MSSection("While the agent is running", footer: "Long-press the send button to use the other option for a single message. With a hardware keyboard, hold Command while sending.") {
+                MSChoiceGroup(options: [("queue", "Queue", "Your message waits and runs after the current turn finishes."),
+                                        ("steer", "Steer", "Your message reaches the agent right away, changing what it is working on.")],
+                              selection: followUp) { followUp = $0 }
+            }
+            MSSection("Attachments") {
+                MSSwitch(label: "Resize image attachments", subtitle: "Scale attached images to at most 2000px on the longest edge. Turn off to keep original dimensions up to 10 MB; some providers reject oversized images in long threads.", isOn: $resize)
+            }
+            MSSection("Feedback") {
+                MSSwitch(label: "Streaming haptics", subtitle: "Vibrate while replies stream in.", isOn: $streamingHaptics)
+            }
+        }
+    }
+}
+
+// MARK: - Navigation tabs (SettingsNavigationRouteScreen.tsx, iOS : pas de réordonnancement)
+
+struct MobileNavigationTabsSettings: View {
+    /// OPTIONAL_NAVIGATION_ENTRIES de T3, avec leurs icônes (NAVIGATION_TAB_ICONS).
+    static let entries: [(id: String, icon: String)] = [("PRs", "arrow.triangle.pull"), ("Issues", "smallcircle.filled.circle"), ("Usage", "chart.bar.xaxis")]
+    @AppStorage("fondation.mobile.hiddenTabs") private var hiddenRaw = ""
+    private var hidden: Set<String> { Set(hiddenRaw.split(separator: ",").map(String.init)) }
+
+    var body: some View {
+        MSPage(spacing: 14) {
+            MSNote("Choose which links appear in navigation. Settings always stays visible. Saved on this device.")
+            MSSection("Navigation entries") {
+                ForEach(Self.entries, id: \.id) { e in
+                    let isHidden = hidden.contains(e.id)
+                    HStack(spacing: 12) {
+                        Group {
+                            if e.id == "PRs" { T3Icon(name: .pullRequests, size: 22, color: T3M.fg, strokeScale: 0.9) } else { Image(systemName: e.icon).font(.system(size: 19)) }
+                        }
+                        .frame(width: 24, height: 24)
+                        .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(e.id).font(MSType.body)
+                            Text(isHidden ? "Hidden" : "Enabled").font(MSType.label).foregroundStyle(T3M.muted)
+                        }
+                        Spacer()
+                        Button { toggle(e.id) } label: {
+                            Image(systemName: isHidden ? "eye.slash" : "eye").font(.system(size: 20)).frame(width: 48, height: 48)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(isHidden ? "Show \(e.id)" : "Hide \(e.id)")
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 6)
+                    .frame(minHeight: 64)
+                }
+            }
+            MSTextButton(label: "Reset tabs") { hiddenRaw = "" }
+                .padding(.leading, 8)
+        }
+    }
+
+    private func toggle(_ tab: String) {
+        var h = hidden
+        if h.contains(tab) { h.remove(tab) } else { h.insert(tab) }
+        hiddenRaw = h.sorted().joined(separator: ",")
+    }
+}
+
+// MARK: - Keyboard (SettingsKeyboardRouteScreen.tsx)
+
+struct MobileKeyboardSettings: View {
+    @AppStorage("fondation.mobile.enterSends") private var enterSends = false
+    var body: some View {
+        MSPage {
+            MSSection("Return key", footer: "Applies to the composer when a hardware keyboard is connected.") {
+                MSChoiceGroup(options: [(true, "Send message", "Return sends the message. Shift-Return inserts a new line."),
+                                        (false, "Insert new line", "Return inserts a new line. Command-Return sends the message.")],
+                              selection: enterSends) { enterSends = $0 }
+            }
+        }
+    }
+}
+
+// MARK: - Voice (SettingsVoiceRouteScreen.tsx)
+
+struct MobileVoiceSettings: View {
+    @Bindable var store: FondationStoreViewModel
+    @AppStorage("fondation.mobile.dictation") private var dictation = true
+    @AppStorage("fondation.mobile.transcribeOn") private var transcribeOn = "device"
+    @State private var permission = AVAudioApplication.shared.recordPermission
+
+    private var onDeviceAvailable: Bool {
+        if #available(iOS 26.0, *) { return Locale.current.language.languageCode != nil } else { return false }
+    }
+
+    var body: some View {
+        MSPage {
+            MSSection { MSSwitch(label: "Enable dictation", isOn: $dictation) }
+            if dictation {
+                MSSection("Transcribe on") {
+                    MSChoice(label: "This device", description: "Audio stays on this device and is transcribed here.", selected: transcribeOn == "device") { transcribeOn = "device" }
+                    MSChoice(label: msHostLabel(store), description: "Transcription unavailable", selected: transcribeOn == "environment", separated: true, disabled: true) {}
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    MSSection {
+                        MSRowLayout(label: "On-device transcription", description: onDeviceAvailable ? "Ready" : "Not available on this device")
+                            .accessibilityElement(children: .combine)
+                    }
+                    MSNote("Dictation on this device needs iOS 26 or later, a supported device, and a supported language. Your keyboard’s dictation is separate.")
+                }
+                MSSection("Microphone access", footer: permission == .denied
+                          ? "Turn on microphone access for Fondation in Settings to use voice input."
+                          : permission == .granted ? nil : "Allow microphone access to record and to see your microphones.") {
+                    switch permission {
+                    case .granted:
+                        MSRowLayout(icon: "mic", label: "Microphone access", detail: "Allowed")
+                    case .denied:
+                        MSActionRow(icon: "gear", label: "Open Settings", chevron: false) {
+                            if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+                        }
+                    default:
+                        MSActionRow(icon: "mic", label: "Allow microphone access", chevron: false) {
+                            AVAudioApplication.requestRecordPermission { _ in
+                                Task { @MainActor in permission = AVAudioApplication.shared.recordPermission }
+                            }
+                        }
+                    }
+                }
+            }
+            MSSection {
+                MSLinkRow(icon: "slider.horizontal.3", label: "Advanced", description: "Models, cloud providers, microphones, and read aloud") {
+                    MobileVoiceAdvancedSettings(store: store)
+                }
+            }
+        }
+    }
+}
+
+/// « Advanced » (SettingsVoiceAdvancedRouteScreen) : micros de l'appareil et lecture à voix haute.
+struct MobileVoiceAdvancedSettings: View {
+    @Bindable var store: FondationStoreViewModel
+    @AppStorage("fondation.mobile.transcribeOn") private var transcribeOn = "device"
+    @AppStorage("fondation.mobile.readAloudSpeed") private var speed = 1.0
+    @AppStorage("fondation.mobile.readAloudBackground") private var background = false
+    @AppStorage("fondation.mobile.readAloudSkipCode") private var skipCode = true
+    @State private var inputs: [AVAudioSessionPortDescription] = []
+    @State private var speaker = AVSpeechSynthesizer()
+    @State private var playing = false
+
+    var body: some View {
+        MSPage {
+            if transcribeOn == "device" {
+                MSNote("Choose an environment under Transcribe on to manage its models and cloud provider.")
+            }
+            MSSection("Microphones", footer: "Voice input uses the first connected microphone in this list. A wired or Bluetooth microphone is added by name the first time you dictate with it connected; until then it falls under Other. Swipe left on a named microphone to forget it.") {
+                let rows = inputs.map { ($0.portName, kind($0.portType)) } + [("Other", "Wired or Bluetooth")]
+                ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
+                    VStack(spacing: 0) {
+                        if i > 0 { MSSeparator() }
+                        MSRowLayout(icon: i == rows.count - 1 ? "headphones" : "mic", label: r.0, description: r.1) {
+                            Image(systemName: "line.3.horizontal").foregroundStyle(T3M.muted)
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(r.0), \(r.1), \(i + 1) of \(rows.count)")
+                    }
+                }
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                MSSection("Read aloud") {
+                    MSRowLayout(icon: "waveform", label: "Speech provider", detail: "System voices")
+                    MSSeparator()
+                    MSSliderRow(icon: "speedometer", label: "Speed", value: $speed, range: 0.5...2, step: 0.1, valueLabel: String(format: "%.1f×", speed))
+                    MSSwitch(icon: "speaker.wave.2", label: "Background playback", isOn: $background, separated: true)
+                    MSSwitch(icon: "chevron.left.forwardslash.chevron.right", label: "Skip code blocks", isOn: $skipCode, separated: true)
+                    MSActionRow(icon: playing ? "stop.fill" : "play.fill", label: playing ? "Stop preview" : "Play preview", separated: true, chevron: false) { preview() }
+                }
+                MSNote("Hosted providers receive response text through your selected environment, use API billing, and share keys with dictation. A local model runs on that environment. Playback stops when you leave the thread.")
+            }
+        }
+        .msPageChrome("Advanced")
+        .task {
+            inputs = await Task.detached(priority: .utility) { AVAudioSession.sharedInstance().availableInputs ?? [] }.value
+        }
+        .onDisappear { speaker.stopSpeaking(at: .immediate) }
+    }
+
+    private func preview() {
+        if playing { speaker.stopSpeaking(at: .immediate); playing = false; return }
+        let u = AVSpeechUtterance(string: "This is Fondation. Your agent’s response is ready to read aloud.")
+        u.rate = Float(AVSpeechUtteranceDefaultSpeechRate) * Float(speed)
+        speaker.speak(u)
+        playing = true
+        Task { try? await Task.sleep(for: .seconds(5)); playing = false }
+    }
+
+    private func kind(_ t: AVAudioSession.Port) -> String {
+        switch t {
+        case .builtInMic: return "Built-in"
+        case .bluetoothHFP, .bluetoothLE: return "Bluetooth"
+        case .headsetMic: return "Headset"
+        case .usbAudio: return "USB"
+        case .carAudio: return "Car"
+        default: return "External"
+        }
+    }
+}
+
+// MARK: - Providers (SettingsProviderAccountsRouteScreen.tsx)
+
+struct MobileProvidersSettings: View {
+    @Bindable var store: FondationStoreViewModel
+    @State private var configs: [ProviderInstanceConfig] = []
+
+    var body: some View {
+        MSPage(spacing: 21) {
+            MSSection(msHostLabel(store)) {
+                if store.providers.isEmpty {
+                    Text(store.isConnected ? "Configure a provider with in-app sign-in in web or desktop Settings." : "Select a connected environment.")
+                        .font(MSType.body).foregroundStyle(T3M.muted).padding(16)
+                }
+                ForEach(Array(store.providers.enumerated()), id: \.element.id) { i, p in
+                    let cfg = configs.first { $0.instanceId == p.instanceId }
+                    VStack(spacing: 0) {
+                        if i > 0 { MSSeparator() }
+                        HStack(spacing: 12) {
+                            MobileProviderLogo(provider: p.driverKind, size: 22).frame(width: 24, height: 24)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(p.label).font(MSType.body).lineLimit(1)
+                                Text(status(p, enabled: cfg?.enabled ?? true)).font(MSType.footnote).foregroundStyle(T3M.muted)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityElement(children: .combine)
+                            if let cfg {
+                                Menu {
+                                    Button(cfg.enabled ? "Turn off" : "Turn on") {
+                                        var c = cfg
+                                        c.enabled.toggle()
+                                        Task { await store.upsertProvider(c); configs = await store.fetchProviderConfigs() }
+                                    }
+                                    if !p.models.isEmpty {
+                                        Section("Models") { ForEach(p.models, id: \.id) { m in Text(m.id == p.defaultModel ? "\(m.label) · Default" : m.label) } }
+                                    }
+                                } label: {
+                                    Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold))
+                                        .frame(width: 36, height: 36).background(Color.white.opacity(0.08), in: Circle())
+                                }
+                                .accessibilityLabel("\(p.label) account options")
+                            }
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 12)
+                        .frame(minHeight: 64)
+                    }
+                }
+            }
+        }
+        .task {
+            await store.refreshProviders()
+            configs = await store.fetchProviderConfigs()
+        }
+    }
+
+    private func status(_ p: ProviderInstanceStatus, enabled: Bool) -> String {
+        if !enabled { return "Turned off" }
+        if !p.available { return "Not installed" }
+        if p.models.isEmpty { return "No in-app sign-in advertised. Follow the provider's docs to finish setup." }
+        return "Signed in"
+    }
+}
+
+// MARK: - Threads / Source control / Worktrees / Maintenance (SettingsServerControlsRouteScreen.tsx)
+
+/// Texte quand aucun environnement connecté n'est sélectionné.
+struct MSNoTarget: View {
+    let projectSelected: Bool
+    var body: some View {
+        Text(projectSelected ? "Select a project with a checkout on a connected environment." : "Use the filter above to select a connected environment.")
+            .font(MSType.body).foregroundStyle(T3M.muted).padding(.horizontal, 8)
+    }
+}
+
+/// Clé KV d'un réglage d'environnement, propre au projet quand le filtre en choisit un (surcharges T3).
+@MainActor
+func msScopedKey(_ key: String) -> String {
+    MSFilter.shared.projectId.map { "project.\($0).\(key)" } ?? key
+}
+
+struct MobileThreadsSettings: View {
+    @Bindable var store: FondationStoreViewModel
+    @State private var prefs = MSServerPrefs()
+    @State private var filter = MSFilter.shared
+    @State private var targets = MSSettingsTargets.shared
+
+    /// Écrit une clé KV sur toutes les cibles (T3 writeToAll) : l'environnement connecté puis les autres.
+    private func writeAll(_ key: String, _ v: some Encodable) {
+        let data = (try? JSONEncoder().encode(v)) ?? Data()
+        Task { await targets.writeKV(key, json: data) }
+    }
+
+    private static let workspaces: [(String, String, String?)] = [
+        ("inherit", "Inherit", "Use the repository's t3.json, or the current checkout."),
+        ("local", "Current checkout", "Start new threads in the existing workspace."),
+        ("worktree", "New worktree", "Give each new thread a separate checkout."),
+    ]
+    static let modes: [(String, String, String?)] = [
+        ("supervised", "Supervised", "Ask before commands and file changes."),
+        ("auto_accept_edits", "Auto-accept edits", "Auto-approve edits, ask before other actions."),
+        ("auto", "Auto", "Supported providers approve routine actions; others still ask."),
+        ("full_access", "Full access", "Allow commands and edits without prompts."),
+    ]
+
+    var body: some View {
+        let ws = msScopedKey("defaultThreadEnvMode"), inactive = msScopedKey("autoSettleAfterDays")
+        MSPage(spacing: 21) {
+            if store.settings == nil {
+                MSNoTarget(projectSelected: filter.projectId != nil)
+            } else {
+                MSManagedPolicyNotice(store: store)
+                MSProjectOverridesSection(store: store, keys: ["defaultThreadEnvMode", "agentBrowserAccess", "autoSettleMerged", "autoSettleAfterDays"]) {
+                    prefs.loaded = false
+                    Task { await prefs.load(store, bools: [msScopedKey("agentBrowserAccess"): true, "resumeAfterLimits": false, "snoozeUntilReset": false,
+                                                           msScopedKey("autoSettleMerged"): true],
+                                            strings: [msScopedKey("defaultThreadEnvMode"): "inherit", msScopedKey("autoSettleAfterDays"): ""]) }
+                }
+                MSSection("Default workspace") {
+                    MSChoiceGroup(options: Self.workspaces.filter { $0.0 != "inherit" || filter.projectId == nil },
+                                  selection: prefs.strings[ws] ?? "inherit") { prefs.set(store, ws, $0) }
+                }
+                let runtime = targets.uniform(store.settings?.defaultRuntimeMode) { $0.defaultRuntimeMode }
+                MSSection("Default permissions", trailing: {
+                    if runtime.mixed { MSMixedValuesLabel(projectSelected: filter.projectId != nil) }
+                }) {
+                    MSChoiceGroup(options: Self.modes, selection: runtime.value, disabled: filter.projectId != nil) { v in
+                        guard var s = store.settings else { return }
+                        s.defaultRuntimeMode = v
+                        Task { await store.saveSettings(s); await targets.writeSettings { $0.defaultRuntimeMode = v } }
+                    }
+                }
+                let streaming = targets.uniform(store.settings?.streamReasoning) { $0.streamReasoning }
+                MSSection("Response streaming", trailing: {
+                    if streaming.mixed { MSMixedValuesLabel(projectSelected: filter.projectId != nil) }
+                }) {
+                    MSChoiceGroup(options: [(false, "After the turn", "Show the answer when the agent finishes."),
+                                            (true, "Finished paragraphs", "Show each paragraph or code block as it completes.")],
+                                  selection: streaming.value, disabled: filter.projectId != nil) { v in
+                        guard var s = store.settings else { return }
+                        s.streamReasoning = v
+                        Task { await store.saveSettings(s); await targets.writeSettings { $0.streamReasoning = v } }
+                    }
+                }
+                MSSection("Preview browser") {
+                    MSSwitch(icon: "globe", label: "Agent browser access", subtitle: MSManagedPolicy.shared.subtitle("agentBrowserAccess", "Allow agents to use the in-app preview browser."), isOn: prefs.bool(store, msScopedKey("agentBrowserAccess")), disabled: MSManagedPolicy.shared.locked("agentBrowserAccess"))
+                }
+                if filter.projectId == nil {
+                    MSSection("Usage limits") {
+                        MSSwitch(icon: "clock", label: "Resume after usage limits", subtitle: "Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.", isOn: prefs.bool(store, "resumeAfterLimits"))
+                        MSSwitch(icon: "clock", label: "Snooze until limits reset", subtitle: "Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.", isOn: prefs.bool(store, "snoozeUntilReset"))
+                    }
+                }
+                MSSection("Auto-settle") {
+                    let merged = msScopedKey("autoSettleMerged")
+                    MSSwitch(icon: "arrow.triangle.branch", label: "Auto-settle merged threads", isOn: Binding(
+                        get: { prefs.values[merged] ?? false },
+                        set: { prefs.bool(store, merged).wrappedValue = $0; writeAll(merged, $0) }))
+                    MSSwitch(icon: "clock", label: "Auto-settle inactive threads", isOn: Binding(
+                        get: { (prefs.strings[inactive] ?? "") != "" },
+                        set: { prefs.set(store, inactive, $0 ? "7" : ""); writeAll(inactive, $0 ? "7" : "") }))
+                    if let days = Int(prefs.strings[inactive] ?? "") {
+                        HStack(spacing: 16) {
+                            Color.clear.frame(width: 22, height: 1)
+                            Text("Inactive days").font(.system(size: 18))
+                            Spacer()
+                            Stepper(value: Binding(get: { days }, set: { prefs.set(store, inactive, String(max(1, $0))); writeAll(inactive, String(max(1, $0))) }), in: 1...365) {
+                                Text("\(days)").font(MSType.body).monospacedDigit()
+                            }
+                            .fixedSize()
+                            // T3 AutoSettleDaysField : « Days before auto-settle », valeur « N day(s) ».
+                            .accessibilityLabel("Days before auto-settle")
+                            .accessibilityValue(days == 1 ? "1 day" : "\(days) days")
+                        }
+                        .padding(16)
+                    }
+                }
+                MSAutoSettleAcrossEnvironments(store: store, prefs: prefs)
+            }
+        }
+        .alert("Could not save settings", isPresented: Binding(get: { targets.saveFailure != nil }, set: { if !$0 { targets.saveFailure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(targets.saveFailure ?? "") }
+        .task(id: "\(filter.projectId ?? "")|\(filter.allEnvironments)") {
+            await targets.load(store: store, keys: [msScopedKey("autoSettleMerged"), msScopedKey("autoSettleAfterDays")])
+            await store.refreshSettings()
+            prefs.loaded = false
+            await prefs.load(store, bools: [msScopedKey("agentBrowserAccess"): true, "resumeAfterLimits": false, "snoozeUntilReset": false,
+                                            msScopedKey("autoSettleMerged"): true],
+                             strings: [ws: "inherit", inactive: ""])
+        }
+    }
+}
+
+// MARK: - Scheduled tasks (SettingsScheduledTasksRouteScreen.tsx)
+
+struct MobileScheduledTasksSettings: View {
+    @Bindable var store: FondationStoreViewModel
+    @State private var filter = MSFilter.shared
+    @State private var editing: String?
+    @State private var creating = false
+    @State private var confirmDelete: ScheduledTask?
+    @State private var options: [String: MSTaskOptions] = [:]
+
+    private var tasks: [ScheduledTask] {
+        store.schedules.filter { filter.projectId == nil || $0.projectId == filter.projectId }
+    }
+
+    private func loadOptions() async {
+        var map: [String: MSTaskOptions] = [:]
+        for t in store.schedules {
+            if let o = await MSTaskOptions.load(store, t.id) { map[t.id] = o }
+        }
+        options = map
+    }
+
+    var body: some View {
+        MSPage(spacing: 17.5) {
+            if !store.isConnected && store.shell == nil {
+                MSNote("Connect an environment to view and create scheduled tasks.")
+            } else if let pid = filter.projectId, store.shell?.projects.contains(where: { $0.id == pid }) == false {
+                // T3 : le projet du filtre n'a de checkout sur aucun environnement connecté.
+                MSNote("No environments match these filters. Change the filter above.")
+            } else {
+                MSSection(msHostLabel(store), titleIcon: "laptopcomputer") {
+                    if tasks.isEmpty {
+                        Text(filter.projectId == nil ? "No scheduled tasks yet." : "No tasks in this project.")
+                            .font(MSType.body).foregroundStyle(T3M.muted).padding(16)
+                    }
+                    ForEach(Array(tasks.enumerated()), id: \.element.id) { i, t in
+                        VStack(spacing: 0) {
+                            if i > 0 { MSSeparator() }
+                            HStack(alignment: .top, spacing: 4) {
+                                Button { editing = t.id } label: {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(t.title).font(MSType.body).foregroundStyle(T3M.fg).lineLimit(1)
+                                        Text(t.enabled ? MSTaskText.describe(t, options[t.id]) : "\(MSTaskText.describe(t, options[t.id])) · Paused")
+                                            .font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(2)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Edit \(t.title)")
+                                Menu {
+                                    Button("Edit") { editing = t.id }
+                                    if let tid = t.lastThreadId { Button("Open thread") { store.selectedThreadId = tid } }
+                                    Button(t.enabled ? "Pause" : "Resume") { Task { await store.setScheduleEnabled(t, enabled: !t.enabled) } }
+                                    if t.cronExpr != "webhook" && options[t.id]?.mode != "webhook" { Button("Run now") { Task { await store.runScheduleNow(t.id) } } }
+                                    Button("Delete", role: .destructive) { confirmDelete = t }
+                                } label: {
+                                    Image(systemName: "ellipsis").font(.system(size: 17)).frame(width: 44, height: 44)
+                                }
+                                .accessibilityLabel("Actions for \(t.title)")
+                            }
+                            .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 12)
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Scheduled tasks")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { MSFilterMenu(store: store) }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { creating = true } label: { Image(systemName: "plus").foregroundStyle(T3M.fg) }
+                    .accessibilityLabel("New task")
+                    .disabled(store.shell == nil)
+            }
+        }
+        .navigationDestination(isPresented: $creating) { MobileSettingsTaskEditor(store: store, task: nil).modifier(MobileHidesDock()) }
+        .navigationDestination(item: $editing) { id in MobileSettingsTaskEditor(store: store, task: store.schedules.first { $0.id == id }).modifier(MobileHidesDock()) }
+        .alert("Delete task?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }), presenting: confirmDelete) { t in
+            Button("Cancel", role: .cancel) {}
+            Button("Delete", role: .destructive) { Task { await store.deleteSchedule(t.id) } }
+        } message: { t in Text(t.title) }
+        .task(id: store.schedules.map(\.id).joined(separator: ",") + "|\(store.isConnected)") {
+            if store.schedules.isEmpty { await store.refreshAdminData() }
+            await loadOptions()
+        }
+        .onAppear { Task { await store.refreshAdminData(); await loadOptions() } }
+    }
+}
+
+/// Libellés de cadence (scheduledTaskPresentation.ts).
+enum MSSchedule {
+    static func describe(_ t: ScheduledTask) -> String {
+        if let c = t.cronExpr { return c == "webhook" ? "On webhook" : "Cron \(c)" }
+        return interval(t.intervalSecs)
+    }
+
+    /// T3 formatScheduledTaskInterval : unités semaine, jour, heure, minute, seconde, composées
+    /// ("Every 1 day 2 hours"), forme courte quand l'intervalle vaut exactement une unité.
+    /// Un intervalle nul n'existe pas chez T3 (everyMs > 0, 1 min au moins à l'enregistrement, refusé
+    /// aussi par le démon) ; une ancienne tâche à 0 ne part jamais (planificateur), d'où "Never".
+    static func interval(_ secs: UInt64) -> String {
+        guard secs > 0 else { return "Never" }
+        let units: [(UInt64, String, String)] = [(604_800, "Every week", "week"), (86_400, "Every day", "day"),
+                                                 (3_600, "Every hour", "hour"), (60, "Every minute", "minute"), (1, "Every second", "second")]
+        var remaining = secs
+        var parts: [String] = []
+        for (size, every, unit) in units {
+            let count = remaining / size
+            if count == 0 { continue }
+            if count == 1 && remaining == secs && remaining == size { return every }
+            parts.append("\(count) \(unit)\(count == 1 ? "" : "s")")
+            remaining %= size
+        }
+        return "Every \(parts.joined(separator: " "))"
+    }
+}
+
+// MARK: - Projects (SettingsProjectOverviewRouteScreen.tsx)
+
+struct MobileProjectsSettings: View {
+    @Bindable var store: FondationStoreViewModel
+    @State private var filter = MSFilter.shared
+
+    var body: some View {
+        if let id = filter.projectId, let p = store.shell?.projects.first(where: { $0.id == id }) {
+            MobileProjectOverview(store: store, project: p)
+        } else {
+            MSPage { Text("Choose a project with the filter above to manage its name, checkouts and removal.").font(MSType.body).foregroundStyle(T3M.muted).lineSpacing(MSType.bodyLineSpacing).padding(.horizontal, 7) }
+        }
+    }
+}
+
+// MARK: - Source control & issues
+
+/// Réponse de /api/source-control/discovery (module scm_discovery de fondationd).
+struct MSSourceControlDiscovery: Decodable {
+    struct Host: Decodable { let kind: String; let label: String; let available: Bool; let version: String?; let summary: String }
+    struct Tracker: Decodable { let kind: String; let label: String; let summary: String }
+    let sourceControlProviders: [Host]
+    let issueTrackers: [Tracker]
+    enum CodingKeys: String, CodingKey { case sourceControlProviders = "source_control_providers", issueTrackers = "issue_trackers" }
+
+    static func fetch(_ base: URL) async -> MSSourceControlDiscovery? {
+        var req = URLRequest(url: base.appendingPathComponent("api/source-control/discovery"))
+        req.timeoutInterval = 20
+        guard let (data, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return try? JSONDecoder().decode(MSSourceControlDiscovery.self, from: data)
+    }
+}
+
+struct MobileSourceControlSettings: View {
+    @Bindable var store: FondationStoreViewModel
+    @State private var prefs = MSServerPrefs()
+    @State private var filter = MSFilter.shared
+    @State private var discovery: MSSourceControlDiscovery?
+    @State private var failed = false
+    @State private var targets = MSSettingsTargets.shared
+    @State private var remoteDiscoveries: [(MSRemoteTarget, MSSourceControlDiscovery)] = []
+
+    private static let hostIcons: [String: String] = ["github": "chevron.left.forwardslash.chevron.right", "origin": "cube", "gitlab": "flame",
+                                                      "gitcafe": "cup.and.saucer", "forgejo": "arrow.triangle.branch", "bitbucket": "shippingbox",
+                                                      "azure": "cloud", "linear": "circle.lefthalf.filled", "jira": "square.stack.3d.up"]
+
+    var body: some View {
+        MSPage(spacing: 21) {
+            MSManagedPolicyNotice(store: store)
+            if filter.projectId == nil {
+                if let d = discovery {
+                    // T3 : « · <environnement> » dans le titre dès que plusieurs environnements sont ciblés.
+                    let suffix = targets.remotes.isEmpty ? "" : " · \(msHostLabel(store))"
+                    MSSection("Source control providers\(suffix)") {
+                        ForEach(Array(d.sourceControlProviders.enumerated()), id: \.element.kind) { i, h in
+                            if MSHostCredentials.of(h.kind) != nil {
+                                MSManagedProviderRow(icon: Self.hostIcons[h.kind] ?? "arrow.triangle.branch", label: h.label, detail: h.available ? h.version : nil,
+                                                     description: h.summary, ready: h.available, separated: i > 0,
+                                                     toggleLabel: "Offer \(h.label) when adding or publishing a project",
+                                                     isOn: prefs.bool(store, "offerHost.\(h.kind)")) {
+                                    MobileSourceControlProviderPage(store: store, kind: h.kind, label: h.label, environmentLabel: msHostLabel(store))
+                                }
+                            } else {
+                                MSProviderRow(icon: Self.hostIcons[h.kind] ?? "arrow.triangle.branch", label: h.label, detail: h.available ? h.version : nil,
+                                              description: h.summary, ready: h.available, separated: i > 0,
+                                              toggleLabel: "Offer \(h.label) when adding or publishing a project",
+                                              isOn: prefs.bool(store, "offerHost.\(h.kind)"))
+                            }
+                        }
+                    }
+                    MSSection("Issue trackers\(suffix)") {
+                        ForEach(Array(d.issueTrackers.enumerated()), id: \.element.kind) { i, t in
+                            MSLinkRow(icon: Self.hostIcons[t.kind], label: t.label, description: MSTrackerCredential.summary(t.kind), separated: i > 0) {
+                                MobileIssueTrackerPage(store: store, kind: t.kind, label: t.label)
+                            }
+                        }
+                    }
+                    ForEach(remoteDiscoveries, id: \.0.id) { env, rd in
+                        MSSection("Source control providers · \(env.label)") {
+                            ForEach(Array(rd.sourceControlProviders.enumerated()), id: \.element.kind) { i, h in
+                                MSProviderRow(icon: Self.hostIcons[h.kind] ?? "arrow.triangle.branch", label: h.label, detail: h.available ? h.version : nil,
+                                              description: h.summary, ready: h.available, separated: i > 0,
+                                              toggleLabel: "Offer \(h.label) when adding or publishing a project",
+                                              isOn: .constant(h.kind != "github"))
+                            }
+                        }
+                    }
+                } else if failed {
+                    MSSection("Source control providers", footer: "Could not scan this environment.") {
+                        MSTextButton(label: "Scan again", fullWidth: true) { Task { await scan() } }
+                    }
+                } else {
+                    MSNote("Checking…")
+                }
+            }
+            MSSection("Pull requests") {
+                MSSwitch(icon: "arrow.triangle.merge", label: "Remove agent credits when merging", subtitle: MSManagedPolicy.shared.subtitle("removeAgentCredits", "Remove recognized agent credits from merge and squash messages on hosts that support it, keeping human co-authors. Includes auto-merge. Excludes merge queues, stack merges, and existing commits."), isOn: prefs.bool(store, msScopedKey("removeAgentCredits")), disabled: MSManagedPolicy.shared.locked("removeAgentCredits"))
+            }
+            MSSection("Default branch") {
+                MSSwitch(icon: "arrow.down.circle", label: "Automatically pull", subtitle: MSManagedPolicy.shared.subtitle("autoPullDefault", "Keep the default branch current when there are no local changes."), isOn: prefs.bool(store, msScopedKey("autoPullDefault")), disabled: MSManagedPolicy.shared.locked("autoPullDefault"))
+            }
+            MSSection("Clones") {
+                MSSwitch(icon: "folder", label: "Clone into host folders", subtitle: "Clones go to github.com/owner/repo under the Add project folder, like ghq.", isOn: prefs.bool(store, "cloneHostFolders"), disabled: filter.projectId != nil)
+            }
+        }
+        .task(id: filter.projectId) {
+            prefs.loaded = false
+            var bools: [String: Bool] = [msScopedKey("removeAgentCredits"): false, msScopedKey("autoPullDefault"): true, "cloneHostFolders": false]
+            for k in ["github", "origin", "gitlab", "gitcafe", "forgejo", "bitbucket", "azure"] { bools["offerHost.\(k)"] = k != "github" }
+            await prefs.load(store, bools: bools)
+            if discovery == nil { await scan() }
+            await targets.load(store: store, keys: [])
+            var rds: [(MSRemoteTarget, MSSourceControlDiscovery)] = []
+            for t in targets.remotes { if let d = await MSSourceControlDiscovery.fetch(t.url) { rds.append((t, d)) } }
+            remoteDiscoveries = rds
+        }
+    }
+
+    private static var scanFailedOnce = false
+
+    private func scan() async {
+        failed = false
+        // Réglage de test `scan-fail` : la découverte échoue (« Could not scan this environment. »).
+        // Le premier scan seulement échoue : « Scan again » relance une vraie découverte.
+        let forceFail = MSTest.on("scan-fail") && !Self.scanFailedOnce
+        if forceFail { Self.scanFailedOnce = true }
+        discovery = forceFail ? nil : await MSSourceControlDiscovery.fetch(store.baseURL)
+        failed = discovery == nil
+    }
+}
+
+/// SettingsProviderRow : marque + point d'état, nom en gras, version, résumé, interrupteur.
+struct MSProviderRow: View {
+    let icon: String
+    let label: String
+    let detail: String?
+    let description: String
+    let ready: Bool
+    let separated: Bool
+    let toggleLabel: String
+    @Binding var isOn: Bool
+    var body: some View {
+        VStack(spacing: 0) {
+            if separated { MSSeparator() }
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 8) {
+                        Image(systemName: icon).font(.system(size: 15)).frame(width: 20, height: 20)
+                        Text(label).font(.system(size: 16, weight: .bold)).lineLimit(1).fixedSize()
+                        if let detail { Text(detail).font(.system(size: 13, design: .monospaced)).foregroundStyle(T3M.muted).lineLimit(1) }
+                    }
+                    Text(description).font(MSType.label).foregroundStyle(T3M.muted).lineLimit(2)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                Toggle(toggleLabel, isOn: $isOn).labelsHidden().tint(T3M.primary).accessibilityLabel(toggleLabel)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 14)
+        }
+    }
+}
+
+// MARK: - Worktrees
+
+struct MobileWorktreesSettings: View {
+    @Bindable var store: FondationStoreViewModel
+    @State private var prefs = MSServerPrefs()
+    @State private var filter = MSFilter.shared
+    private let submodules: [(String, String, String?)] = [
+        ("inherit", "Inherit", "Use the repository's t3.json, or initialize recursively."),
+        ("recursive", "Recursive", "Initialize nested submodules too."),
+        ("top-level", "Top level only", "Skip submodules declared inside other submodules."),
+        ("none", "Skip", "Leave submodules empty for a setup script."),
+    ]
+    private let naming: [(String, String, String?)] = [
+        ("static", "Static prefix", "Add your prefix to the generated branch name."),
+        ("semantic", "Semantic prefix", "Let the model choose feat/, fix/, refactor/, or another prefix."),
+        ("custom", "Custom instructions", "Generate the complete name with no added prefix or suffix."),
+    ]
+
+    var body: some View {
+        let sub = msScopedKey("worktreeSubmodules"), mode = msScopedKey("branchNamingMode")
+        let prefix = msScopedKey("branchNamePrefix"), instr = msScopedKey("branchNameInstructions")
+        MSPage(spacing: 21) {
+            MSManagedPolicyNotice(store: store)
+            MSProjectOverridesSection(store: store, keys: ["worktreeFromRemote", "worktreeSubmodules", "branchNamingMode", "branchNamePrefix", "branchNameInstructions"]) {
+                prefs.loaded = false
+                Task { await prefs.load(store, bools: [msScopedKey("worktreeFromRemote"): true],
+                                        strings: [msScopedKey("worktreeSubmodules"): "inherit", msScopedKey("branchNamingMode"): "static",
+                                                  msScopedKey("branchNamePrefix"): "fondation/", msScopedKey("branchNameInstructions"): ""]) }
+            }
+            MSSection("New worktrees") {
+                MSSwitch(icon: "arrow.triangle.branch", label: "Start from remote", subtitle: MSManagedPolicy.shared.subtitle("worktreeFromRemote", "Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing."), isOn: prefs.bool(store, msScopedKey("worktreeFromRemote")), disabled: MSManagedPolicy.shared.locked("worktreeFromRemote"))
+            }
+            MSSection("Worktree submodules") {
+                MSChoiceGroup(options: submodules.filter { $0.0 != "inherit" || filter.projectId == nil }, selection: prefs.strings[sub] ?? "inherit") { prefs.set(store, sub, $0) }
+            }
+            MSSection("Worktree branch naming") {
+                MSChoiceGroup(options: naming, selection: prefs.strings[mode] ?? "static") { prefs.set(store, mode, $0) }
+                if prefs.strings[mode] == "static" {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Use fondation or fondation/ for fondation/add-search. Leave empty for no prefix.").font(MSType.footnote).foregroundStyle(T3M.muted)
+                        TextField("No prefix", text: prefs.string(store, prefix))
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .padding(.horizontal, 12).frame(minHeight: 40)
+                            .background(T3M.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .accessibilityLabel("Branch prefix")
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                } else if prefs.strings[mode] == "custom" {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Append instructions to the naming prompt.").font(MSType.footnote).foregroundStyle(T3M.muted)
+                        TextField("Use julius/ followed by the issue ID and a short description.", text: prefs.string(store, instr), axis: .vertical)
+                            .lineLimit(4...8)
+                            .padding(12)
+                            .background(T3M.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .accessibilityLabel("Branch naming instructions")
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                }
+            }
+        }
+        .task(id: filter.projectId) {
+            prefs.loaded = false
+            await prefs.load(store, bools: [msScopedKey("worktreeFromRemote"): true],
+                             strings: [sub: "inherit", mode: "static", prefix: "fondation/", instr: ""])
+        }
+    }
+}
+
+// MARK: - Maintenance
+
+struct MobileMaintenanceSettings: View {
+    @Bindable var store: FondationStoreViewModel
+    @State private var prefs = MSServerPrefs()
+    @State private var filter = MSFilter.shared
+    var body: some View {
+        let projectWide = filter.projectId != nil
+        MSPage(spacing: 21) {
+            MSManagedPolicyNotice(store: store)
+            if !projectWide {
+                MSDatabaseStorageNotice(store: store)
+                MSSection("Manage environments") {
+                    MSLinkRow(icon: "server.rack", label: msHostLabel(store), value: "Server and provider updates") {
+                        MobileSettingsEnvironmentDetail(store: store)
+                    }
+                }
+            }
+            MSSection("Updates") {
+                MSSwitch(icon: "arrow.clockwise", label: "Check provider updates",
+                         subtitle: MSManagedPolicy.shared.subtitle("checkProviderUpdates", projectWide ? "Environment-wide setting. Select All projects to change it." : "Check installed provider CLIs for newer versions and fetch model catalog updates. When off, new models may not appear."),
+                         isOn: prefs.bool(store, "checkProviderUpdates"), disabled: projectWide || MSManagedPolicy.shared.locked("checkProviderUpdates"))
+                MSSwitch(icon: "arrow.uturn.forward", label: "Continue after restart", subtitle: MSManagedPolicy.shared.subtitle("continueAfterRestart", "Resume interrupted threads after an update or restart."),
+                         isOn: prefs.bool(store, msScopedKey("continueAfterRestart")), separated: true, disabled: MSManagedPolicy.shared.locked("continueAfterRestart"))
+                MSSwitch(icon: "bolt.circle", label: "Keep awake while agents work",
+                         subtitle: MSManagedPolicy.shared.subtitle("keepAwakeWhileWorking", projectWide ? "Environment-wide setting. Select All projects to change it." : "Stop the computer from sleeping while agents work. Closing a laptop lid still sleeps it."),
+                         isOn: Binding(get: { store.settings?.keepAwakeWhileWorking ?? false },
+                                       set: { v in guard var s = store.settings else { return }; s.keepAwakeWhileWorking = v; Task { await store.saveSettings(s) } }),
+                         separated: true, disabled: store.settings == nil || projectWide || MSManagedPolicy.shared.locked("keepAwakeWhileWorking"))
+            }
+        }
+        .task(id: filter.projectId) {
+            await store.refreshSettings()
+            prefs.loaded = false
+            await prefs.load(store, bools: ["checkProviderUpdates": true, msScopedKey("continueAfterRestart"): true])
+            await MSSettingsTargets.shared.load(store: store, keys: [])
+        }
+    }
+}
+
+// MARK: - Labs (ThreadSettingsSections.tsx SettingsLabsRouteScreen)
+
+struct MobileLabsSettings: View {
+    @Bindable var store: FondationStoreViewModel
+    @State private var prefs = MSServerPrefs()
+    @AppStorage("fondation.mobile.boringSidebar") private var boringSidebar = false
+    private let feedback: [(String, String, String?)] = [
+        ("off", "Off", "Agents send no feedback to the Fondation team."),
+        ("on-request", "When I ask", "When you ask, you see a short report and send it if you approve."),
+        ("auto", "Automatic", "Agents also report Fondation problems they hit on their own."),
+    ]
+    var body: some View {
+        let host = msHostLabel(store)
+        MSPage(spacing: 21) {
+            VStack(alignment: .leading, spacing: 12) {
+                MSSection("Sidebar") {
+                    MSSwitch(icon: "folder", label: "Boring sidebar (group by project)", isOn: $boringSidebar)
+                }
+                MSNote("Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.")
+            }
+            if store.shell != nil {
+                VStack(alignment: .leading, spacing: 12) {
+                    MSSection("Beta: Thread groups") {
+                        MSSwitch(icon: "square.grid.2x2", label: host, isOn: prefs.bool(store, "threadGroupsEnabled"))
+                    }
+                    MSNote("Keep a machine's related threads together in the thread list, with threads from other projects and machines. Its agents can read and change groups. Turn it on for each machine. Long press a thread to add it to a group, or a group's heading to rename or ungroup it.")
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    MSSection("Beta: Fast worktree checkout") {
+                        MSSwitch(icon: "bolt.circle", label: host, isOn: prefs.bool(store, "fastWorktreeCheckout"))
+                    }
+                    MSNote("On a Mac, clone new worktrees from a checkout cached in the Fondation home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.")
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    MSSection("Beta: Background compaction") {
+                        MSSwitch(icon: "arrow.down.right.and.arrow.up.left", label: host, isOn: prefs.bool(store, "backgroundCompaction"))
+                    }
+                    MSNote("Prepare context while the agent works with Codex, Claude, Pi, OpenCode 1.x. In Codex tests, pauses fell from 7–8 seconds to about 20 ms. Codex requires remote compaction v2 and applies changes on the next turn.")
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    MSSection("Beta: Agent feedback") {
+                        MSChoiceGroup(options: feedback, selection: prefs.strings["agentFeedback"] ?? "off") { prefs.set(store, "agentFeedback", $0) }
+                    }
+                    MSNote("Reports go to the Fondation team. A report you ask for is shown to you first in a card, with an outline of recent turns. Turn on Include the conversation there to add the messages of the turns the report is about.")
+                }
+            }
+        }
+        .task { await prefs.load(store, bools: ["threadGroupsEnabled": false, "fastWorktreeCheckout": false, "backgroundCompaction": false], strings: ["agentFeedback": "off"]) }
+    }
+}
+
+// MARK: - About (SettingsAboutRouteScreen.tsx)
+
+struct MobileAboutSettings: View {
+    @Bindable var store: FondationStoreViewModel
+    private var version: String {
+        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
+        let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        return b.map { "\(v) (\($0))" } ?? v
+    }
+    var body: some View {
+        MSPage(spacing: 21) {
+            MSSection("App") {
+                MSLinkRow(icon: "internaldrive", label: "Client Storage") { MobileClientStorage(store: store) }
+                MSLinkRow(icon: "stethoscope", label: "Diagnostics") { MobileSettingsDiagnostics(store: store) }
+                MSLinkRow(icon: "doc.on.doc", label: "Open source licenses") { MobileLicensesPage() }
+                MSLegalRow(store: store)
+                HStack(spacing: 16) {
+                    Image(systemName: "info.circle").font(.system(size: 19)).frame(width: 24)
+                    Text("Version").font(MSType.headline)
+                    Spacer()
+                    Text(version).font(MSType.headline).foregroundStyle(T3M.muted)
+                }
+                .padding(16)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Version \(version)")
+            }
+        }
+    }
+}
+
+/// « Client Storage » (SettingsClientStorageRouteScreen) : préférences gardées sur l'appareil, remise à zéro confirmée.
+struct MobileClientStorage: View {
+    @Bindable var store: FondationStoreViewModel
+    @State private var bytes: Int?
+    @State private var confirmEnv = false
+    @State private var confirmAll = false
+    @State private var clearing = false
+    @State private var unavailable = false
+    private var host: String { msHostLabel(store) }
+    private var size: String { ByteCountFormatter.string(fromByteCount: Int64(bytes ?? 0), countStyle: .file) }
+    var body: some View {
+        MSPage(spacing: 21) {
+            MSSection("Environment caches") {
+                if unavailable {
+                    VStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle").font(.system(size: 28)).foregroundStyle(T3M.muted)
+                        Text("Storage unavailable").font(MSType.body)
+                        Text("Client storage is temporarily unavailable. Try again after restarting the app.").font(MSType.footnote).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                    }.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 32)
+                    .accessibilityElement(children: .combine)
+                } else if bytes == nil {
+                    VStack(spacing: 12) {
+                        ProgressView()
+                        Text("Inspecting cached data…").font(MSType.footnote).foregroundStyle(T3M.muted)
+                    }.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 32)
+                } else if (bytes ?? 0) > 0 {
+                    MSActionRow(icon: "laptopcomputer", label: host, description: "Clear \(size) of cached data", disabled: clearing, danger: true, chevron: false) { confirmEnv = true }
+                } else {
+                    VStack(spacing: 8) {
+                        Image(systemName: "checkmark.circle").font(.system(size: 28)).foregroundStyle(T3M.muted)
+                        Text("No cached data").font(MSType.body)
+                        Text("Offline cache records will appear here after environments are used.").font(MSType.footnote).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                    }.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 32)
+                }
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                MSSection("Actions") {
+                    MSActionRow(icon: "trash", label: bytes == nil ? "Clear caches" : "Clear \(size)", disabled: clearing || (bytes ?? 0) == 0, danger: true, chevron: false) { confirmAll = true }
+                }
+                Text("Clearing caches never removes environment connections, credentials, account data, or appearance preferences.")
+                    .font(MSType.footnote).foregroundStyle(T3M.muted).padding(.horizontal, 8)
+            }
+        }
+        .msPageChrome("Client Storage")
+        .alert("Clear cache for \(host)?", isPresented: $confirmEnv) {
+            Button("Cancel", role: .cancel) {}
+            Button("Clear Cache", role: .destructive) { clear() }
+        } message: { Text("This removes offline threads, server metadata, and cached branches for this environment. The saved connection and credentials stay intact.") }
+        .alert("Clear all client caches?", isPresented: $confirmAll) {
+            Button("Cancel", role: .cancel) {}
+            Button("Clear All Caches", role: .destructive) { clear() }
+        } message: { Text("This removes offline data for every environment. Connections, credentials, account data, and app preferences stay intact.") }
+        .task { await load() }
+    }
+    private func load() async {
+        // Réglage de test `storage-unavailable` : le stockage client ne répond pas.
+        if MSTest.on("storage-unavailable") { unavailable = true; return }
+        let n = await Task.detached(priority: .utility) { msClientCacheBytes() }.value
+        bytes = n
+    }
+    private func clear() {
+        clearing = true
+        Task {
+            URLCache.shared.removeAllCachedResponses()
+            if let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first, let items = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+                for u in items { try? FileManager.default.removeItem(at: u) }
+            }
+            await load(); clearing = false
+        }
+    }
+}
+
+/// Taille du cache client (URLCache + dossier Caches), hors thread principal.
+nonisolated func msClientCacheBytes() -> Int {
+    var total = URLCache.shared.currentDiskUsage
+    guard let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first,
+          let files = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: [.fileSizeKey])?.allObjects as? [URL] else { return total }
+    for u in files { total += (try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0 }
+    return total
+}
+
+/// « Diagnostics » : processus du serveur (mêmes données que la fenêtre Diagnostics du Mac).
+struct MobileDiagnosticsPage: View {
+    @Bindable var store: FondationStoreViewModel
+    @State private var tree: DiagProcessTree?
+    @State private var loading = false
+    var body: some View {
+        MSPage(spacing: 21) {
+            if let t = tree {
+                MSSection("Server") {
+                    MSRowLayout(label: "Server PID", detail: String(t.serverPid))
+                    MSSeparator()
+                    MSRowLayout(label: "Process count", detail: "\(t.processes.count)")
+                }
+                MSSection("Processes") {
+                    ForEach(Array(t.processes.enumerated()), id: \.element.pid) { i, p in
+                        VStack(alignment: .leading, spacing: 0) {
+                            if i > 0 { MSSeparator() }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(p.command).font(.system(size: 14, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                                Text(verbatim: "PID \(p.pid) · \(String(format: "%.1f", p.cpu))% CPU · \(p.rssKb / 1024) MB").font(MSType.caption).foregroundStyle(T3M.muted)
+                            }
+                            .padding(.horizontal, 16).padding(.vertical, 12)
+                        }
+                    }
+                }
+            } else {
+                MSNote(loading ? "Checking…" : "Connect an environment to see its processes.")
+            }
+        }
+        .msPageChrome("Diagnostics")
+        .refreshable { await load() }
+        .task { await load() }
+    }
+    private func load() async {
+        loading = true
+        tree = await store.diagnosticsProcesses()
+        loading = false
+    }
+}
+
+/// « Open source licenses » : composants tiers de l'app iOS.
+struct MSLicenseEntry: Identifiable, Hashable {
+    let name: String, version: String?, license: String, sourceURL: URL?, notice: String
+    var id: String { name }
+}
+
+/// Liste T3 (SettingsOpenSourceLicensesRouteScreen.tsx) : lignes séparées, recherche en bas.
+/// L'app iOS n'embarque aucun paquet tiers (FondationKit seul, sans dépendance) : liste vide.
+struct MobileLicensesPage: View {
+    static let entries: [MSLicenseEntry] = []
+    @State private var query = ""
+    private var filtered: [MSLicenseEntry] {
+        Self.entries.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.license.localizedCaseInsensitiveContains(query) }
+    }
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                if Self.entries.isEmpty {
+                    Text("This build ships no third-party packages.").font(MSType.body).foregroundStyle(T3M.muted)
+                        .multilineTextAlignment(.center).padding(.horizontal, 24).padding(.vertical, 48)
+                } else if filtered.isEmpty {
+                    Text("No licenses match that search.").font(MSType.body).foregroundStyle(T3M.muted)
+                        .multilineTextAlignment(.center).padding(.horizontal, 24).padding(.vertical, 48)
+                }
+                ForEach(filtered) { e in
+                    NavigationLink { MobileLicenseNotice(entry: e) } label: {
+                        MSRowLayout(label: e.name, description: [e.version, e.license].compactMap { $0 }.joined(separator: " · ")) {
+                            Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(T3M.muted)
+                        }
+                    }.buttonStyle(.plain)
+                    Divider()
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(T3M.muted)
+                TextField("Search packages", text: $query).accessibilityLabel("Search open-source licenses")
+                if !query.isEmpty {
+                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(T3M.muted) }
+                        .accessibilityLabel("Clear package search")
+                }
+            }
+            .padding(.horizontal, 16).frame(height: 48)
+            .mobileGlassCapsule()
+            .padding(.horizontal, 20).padding(.bottom, 8)
+        }
+        .msPageChrome("Open source licenses")
+    }
+}
+
+struct MobileLicenseNotice: View {
+    let entry: MSLicenseEntry
+    var body: some View {
+        MSPage(spacing: 17.5) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(entry.name).font(.system(size: 24, weight: .bold))
+                Text([entry.version, entry.license].compactMap { $0 }.joined(separator: " · ")).font(MSType.body).foregroundStyle(T3M.muted)
+                if let url = entry.sourceURL {
+                    Link(destination: url) {
+                        HStack(spacing: 8) {
+                            Text("Project source").font(.system(size: 16, weight: .medium))
+                            Image(systemName: "arrow.up.right").font(.system(size: 16, weight: .semibold))
+                        }.frame(minHeight: 48)
+                    }.accessibilityHint("Opens the project website")
+                }
+            }.padding(.horizontal, 4).frame(maxWidth: .infinity, alignment: .leading)
+            Text(entry.notice).font(.system(size: 16, design: .monospaced)).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(16)
+                .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        }
+        .msPageChrome("License notice")
+    }
+}
+
+/// T3 SettingsRow fullScreenTarget="SettingsLegal" : le document s'ouvre en modale (modalRoute).
+struct MSLegalRow: View {
+    @Bindable var store: FondationStoreViewModel
+    @State private var open = false
+    @Environment(\.openURL) private var openURL
+    var body: some View {
+        Button { open = true } label: {
+            MSRowLayout(icon: "doc.text", label: "Legal") { MSChevron() }.contentShape(Rectangle())
+        }
+        .buttonStyle(MSPressStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Legal")
+        .accessibilityAddTraits(.isButton)
+        .fullScreenCover(isPresented: $open) {
+            NavigationStack {
+                MobileLegalPage()
+                    .toolbar {
+                        // T3 SheetHeader : « Close legal document » et action safari « Open legal documents in
+                        // external browser ». Le document est servi par l'environnement (GET /legal de fondationd).
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button { open = false } label: { Image(systemName: "xmark") }
+                                .accessibilityLabel("Close legal document")
+                        }
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button { openURL(store.baseURL.appendingPathComponent("legal")) } label: { Image(systemName: "safari") }
+                                .accessibilityLabel("Open legal documents in external browser")
+                        }
+                    }
+            }
+        }
+    }
+}
+
+/// « Legal » : document plein écran (texte local natif).
+struct MobileLegalPage: View {
+    var body: some View {
+        MSPage(spacing: 14) {
+            Text("Fondation runs on your own machines. Threads, settings and files stay in your environments. Providers receive your prompts under their own terms.")
+                .font(MSType.body).foregroundStyle(T3M.fg)
+            Text("Fondation keeps no account and sends no analytics from this app.").font(MSType.body).foregroundStyle(T3M.muted)
+        }
+        .msPageChrome("Legal")
+    }
+}
+
+// MARK: - Archive : MobileArchivedThreadsScreen (MobileMiscArchive.swift)

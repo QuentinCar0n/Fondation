@@ -122,7 +122,8 @@ async fn full_1_to_1_t3_parity_e2e_over_ws_mcp_pty_git_and_assets() {
 
     rt.dispatch(CommandEnvelope {
         idempotency_key: "e2e_turn1".into(),
-        command: OrchestrationCommand::SendTurn {
+        command: OrchestrationCommand::SendTurn { sender: None,
+            model_options: None,
             thread_id: "t_e2e".into(),
             run_id: "r_1".into(),
             text: "Build /plan /todo /html".into(),
@@ -140,9 +141,13 @@ async fn full_1_to_1_t3_parity_e2e_over_ws_mcp_pty_git_and_assets() {
     assert!(page.items.len() >= 7, "expected rich multi-card timeline, got {}", page.items.len());
 
     // 4. Interactive Approval flow (`/approve`) -> AwaitingInput -> RespondApproval -> Completed
-    rt.dispatch(CommandEnvelope {
+    // Le tour précédent peut encore capturer son checkpoint git : on réessaie tant que le thread est occupé.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        match rt.dispatch(CommandEnvelope {
         idempotency_key: "e2e_turn_apr".into(),
-        command: OrchestrationCommand::SendTurn {
+        command: OrchestrationCommand::SendTurn { sender: None,
+            model_options: None,
             thread_id: "t_e2e".into(),
             run_id: "r_apr".into(),
             text: "Please /approve git push".into(),
@@ -152,8 +157,14 @@ async fn full_1_to_1_t3_parity_e2e_over_ws_mcp_pty_git_and_assets() {
             runtime_mode: None,
             interaction_mode: None,
         },
-    })
-    .unwrap();
+    }) {
+            Ok(_) => break,
+            Err(e) if e.to_string().contains("thread is busy") && std::time::Instant::now() < deadline => {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            Err(e) => panic!("send /approve turn: {e}"),
+        }
+    }
     tokio::time::sleep(Duration::from_millis(80)).await;
 
     let st = rt.store.load_orchestrator_state().unwrap();

@@ -11,19 +11,37 @@ public final class FondationStoreViewModel {
     public var shell: ShellSnapshot?
     public var settledThreads: [ThreadSummary] = []
     public var selectedThreadId: String?
+    /// Vrai quand l'utilisateur a ouvert un brouillon : aucune auto-sélection ne doit l'écraser.
+    public var draftRequested = false
+    private var didAutoSelect = false
+    /// Thread choisi d'après le cache disque (peut venir d'un autre démon) : oublié s'il n'existe pas ici.
+    private var cacheSelectedId: String?
     public var currentPage: TimelinePage?
     public var sideChatThreadId: String?
     public var sideChatPage: TimelinePage?
     public var currentDiffs: [DiffFile] = []
     public var viewedFiles: Set<String> = []
     public var searchResults: [SearchHit] = []
+    /// Trous de la timeline chargée (id de l'item qui suit le trou), voir FondationAPI+TimelineGaps.
+    public var timelineGapItemIds: Set<String> = []
+    public var loadingSkippedTurns = false
     public var providers: [ProviderInstanceStatus] = []
     public var settings: ServerSettings?
     public var mcpServers: [McpServerConfig] = []
+    /// État OAuth de chaque serveur MCP, tenu par le daemon (`/api/mcp-oauth/servers`).
+    public var mcpSignIns: [String: McpSignInState] = [:]
     public var schedules: [ScheduledTask] = []
     public var peers: [PeerLink] = []
     public var diagnostics: DiagnosticsReport?
     public var devices: [DeviceInfo] = []
+    /// Appareil affiché en mini-fenêtre flottante dans le chat (vue "Open" de T3).
+    public var floatingDeviceId: String?
+    /// Appareil ouvert dans le panneau Device (vue écran + rail de contrôles de T3).
+    public var openDeviceId: String?
+    /// Avertissement de découverte ("Device discovery on This machine reported a warning.").
+    public var deviceDiscoveryWarning: String?
+    public var deviceDetails: [String: DeviceDetail] = [:]
+    public var deviceEvents: [String: [DeviceEvent]] = [:]
     public var previewTabs: [PreviewTabInfo] = []
     public var pairingInfo: PairingResponse?
 
@@ -49,26 +67,79 @@ public final class FondationStoreViewModel {
     public var isConnected: Bool = false
     public var isRealtimeStreaming: Bool = false
     public var lastError: String?
+    /// Vrai tant que `shell` vient du cache disque (pas encore confirmé par le démon) ou que le
+    /// démon ne répond plus : l'interface doit alors montrer l'état T3 (bandeau, Retry now,
+    /// Environment unavailable) et non cet état comme s'il était joignable.
+    public var shellIsStale: Bool = false
+    /// URL du démon dont vient `shell` (le cache est lié à l'environnement actif).
+    public private(set) var shellSourceURL: URL?
+    /// Au moins une tentative de connexion a abouti ou échoué depuis le lancement ou le dernier changement d'environnement.
+    public var hasAttemptedConnection = false
+    /// Tentatives échouées consécutives (T3 : "Retrying · attempt N").
+    public var failedAttempts = 0
 
-    private let session: URLSession
-    private let cacheURL: URL
+    let session: URLSession
+    private var cacheURL: URL
     private var wsTask: URLSessionWebSocketTask?
     private var syncLoopTask: Task<Void, Never>?
 
-    public init(baseURL: URL = URL(string: "http://127.0.0.1:7433")!) {
+    /// `FONDATION_DAEMON_URL` (env) points the app at another daemon, e.g. a perf daemon
+    /// seeded with a long thread, without touching the demo daemon on :7433.
+    public static var defaultBaseURL: URL {
+        (ProcessInfo.processInfo.environment["FONDATION_DAEMON_URL"] ?? UserDefaults.standard.string(forKey: "FONDATION_DAEMON_URL"))
+            .flatMap(URL.init(string:)) ?? URL(string: "http://127.0.0.1:7433")!
+    }
+
+    public init(baseURL: URL = FondationStoreViewModel.defaultBaseURL) {
         self.baseURL = baseURL
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = 15
         self.session = URLSession(configuration: cfg)
+        self.cacheURL = Self.shellCacheURL(for: baseURL)
+        // Ancien cache global (v2) : il ne dit pas de quel démon il vient, on l'oublie.
+        if let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
+            try? FileManager.default.removeItem(at: caches.appendingPathComponent("fondation-shell-cache-v2.json"))
+        }
+        loadCachedShell()
+    }
+
+    /// Un fichier de cache par démon : l'état d'un autre environnement n'est jamais affiché ici.
+    nonisolated static func shellCacheURL(for base: URL) -> URL {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        self.cacheURL = caches.appendingPathComponent("fondation-shell-cache-v2.json")
+        let key = base.absoluteString.lowercased().map { $0.isLetter || $0.isNumber ? $0 : "_" }
+        return caches.appendingPathComponent("fondation-shell-cache-v3-\(String(key)).json")
+    }
 
-        if let data = try? Data(contentsOf: cacheURL),
-           let cached = try? JSONDecoder().decode(ShellSnapshot.self, from: data) {
-            self.shell = cached
-            self.selectedThreadId = cached.activeThreads.first(where: { $0.isSideChat != true })?.id
-        }
+    private struct CachedShell: Codable { let baseURL: String; let snapshot: ShellSnapshot }
+
+    private func loadCachedShell() {
+        shell = nil
+        shellSourceURL = nil
+        shellIsStale = false
+        guard let data = try? Data(contentsOf: cacheURL),
+              let cached = try? JSONDecoder().decode(CachedShell.self, from: data),
+              cached.baseURL == baseURL.absoluteString else { return }
+        shell = cached.snapshot
+        shellSourceURL = baseURL
+        shellIsStale = true
+        selectedThreadId = cached.snapshot.activeThreads.first(where: { $0.isSideChat != true })?.id
+        cacheSelectedId = selectedThreadId
+    }
+
+    private func writeShellCache(_ snap: ShellSnapshot) {
+        let entry = CachedShell(baseURL: baseURL.absoluteString, snapshot: snap)
+        if let data = try? JSONEncoder().encode(entry) { try? data.write(to: cacheURL, options: .atomic) }
+    }
+
+    /// Le démon actif ne répond plus : l'état affiché devient périmé.
+    private func markUnreachable(_ message: String) {
+        isConnected = false
+        isRealtimeStreaming = false
+        shellIsStale = shell != nil
+        lastError = message
+        hasAttemptedConnection = true
+        failedAttempts += 1
     }
 
     public var activeProject: Project? {
@@ -115,8 +186,20 @@ public final class FondationStoreViewModel {
     }
 
     public func reconnect(to newURL: URL) {
+        let changed = newURL.absoluteString != baseURL.absoluteString
         baseURL = newURL
         stopSync()
+        if changed {
+            // Nouvel environnement : on n'affiche que son propre cache, marqué périmé.
+            isConnected = false
+            lastError = nil
+            hasAttemptedConnection = false
+            failedAttempts = 0
+            didAutoSelect = false
+            currentPage = nil
+            cacheURL = Self.shellCacheURL(for: newURL)
+            loadCachedShell()
+        }
         startSync()
     }
 
@@ -159,6 +242,9 @@ public final class FondationStoreViewModel {
                     break
                 }
             } catch {
+                // Flux coupé : le démon est peut-être mort. L'état reste affiché mais périmé
+                // jusqu'à ce que refreshShell le confirme.
+                if !Task.isCancelled { self.shellIsStale = self.shell != nil }
                 break
             }
         }
@@ -179,8 +265,10 @@ public final class FondationStoreViewModel {
                let snapData = try? JSONSerialization.data(withJSONObject: snapObj),
                let snap = try? JSONDecoder().decode(ShellSnapshot.self, from: snapData) {
                 self.shell = snap
+                self.shellSourceURL = baseURL
+                self.shellIsStale = false
                 self.isConnected = true
-                try? snapData.write(to: cacheURL, options: .atomic)
+                writeShellCache(snap)
             }
 
         case "event_delta":
@@ -265,20 +353,30 @@ public final class FondationStoreViewModel {
         do {
             let (data, resp) = try await session.data(from: baseURL.appendingPathComponent("api/shell"))
             guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                isConnected = false
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                markUnreachable("The server answered with HTTP \(code).")
                 return
             }
             let snap = try JSONDecoder().decode(ShellSnapshot.self, from: data)
             self.shell = snap
+            self.shellSourceURL = baseURL
+            self.shellIsStale = false
             self.isConnected = true
             self.lastError = nil
-            try? data.write(to: cacheURL, options: .atomic)
-            if self.selectedThreadId == nil {
+            self.hasAttemptedConnection = true
+            self.failedAttempts = 0
+            writeShellCache(snap)
+            // Auto-sélection uniquement au premier chargement : ensuite nil = brouillon "nouveau thread".
+            if !self.didAutoSelect, let c = self.cacheSelectedId, self.selectedThreadId == c,
+               !snap.activeThreads.contains(where: { $0.id == c }) {
+                self.selectedThreadId = nil
+            }
+            if self.selectedThreadId == nil && !self.didAutoSelect && !self.draftRequested {
                 self.selectedThreadId = snap.activeThreads.first(where: { $0.isSideChat != true })?.id
             }
+            self.didAutoSelect = true
         } catch {
-            isConnected = false
-            lastError = error.localizedDescription
+            markUnreachable(error.localizedDescription)
         }
     }
 
@@ -297,7 +395,22 @@ public final class FondationStoreViewModel {
                 comps?.queryItems = [URLQueryItem(name: "before_ordinal", value: "\(bo)"), URLQueryItem(name: "limit", value: "80")]
             }
             guard let url = comps?.url else { return }
-            let (data, _) = try await session.data(from: url)
+            #if DEBUG
+            // [threads-B] Test hook (Debug only): hold the first page so "Opening thread…" can be captured.
+            if beforeOrdinal == nil, let ms = ProcessInfo.processInfo.environment["FONDATION_TEST_THREAD_LOAD_DELAY_MS"]
+                ?? UserDefaults.standard.string(forKey: "FONDATION_TEST_THREAD_LOAD_DELAY_MS"), let v = UInt64(ms), v > 0,
+               currentPage?.thread.id != threadId {
+                try? await Task.sleep(nanoseconds: v * 1_000_000)
+            }
+            #endif
+            let (data, resp) = try await session.data(from: url)
+            // Thread absent du démon (id resté dans les préférences, thread supprimé) : pas d'erreur de
+            // décodage affichée, l'app revient à la liste (notification `fondationThreadNotFound`).
+            if let http = resp as? HTTPURLResponse, http.statusCode == 404 {
+                if selectedThreadId == threadId { selectedThreadId = nil; currentPage = nil }
+                NotificationCenter.default.post(name: .fondationThreadNotFound, object: threadId)
+                return
+            }
             let page = try JSONDecoder().decode(TimelinePage.self, from: data)
             if beforeOrdinal != nil, let existing = currentPage, existing.thread.id == threadId {
                 let merged = page.items + existing.items
@@ -309,13 +422,30 @@ public final class FondationStoreViewModel {
                     totalItems: page.totalItems
                 )
             } else {
-                self.currentPage = page
+                self.currentPage = keepingOlderWindows(page)
             }
             if includeDiff {
                 await refreshDiff(threadId: threadId)
             }
         } catch {
             lastError = error.localizedDescription
+        }
+    }
+
+    /// Recharge le side chat le plus récent rattaché à `parentThreadId` (après relancement de l'app).
+    public func restoreSideChat(parentThreadId: String) async {
+        if let cur = sideChatPage?.thread, cur.parentThreadId == parentThreadId { return }
+        var candidates = (shell?.activeThreads ?? []).filter { $0.isSideChat == true && $0.parentThreadId == parentThreadId }
+        if candidates.isEmpty,
+           let (data, _) = try? await session.data(from: baseURL.appendingPathComponent("api/threads/\(parentThreadId)/family")),
+           let family = try? JSONDecoder().decode([ThreadSummary].self, from: data) {
+            candidates = family.filter { $0.isSideChat == true && $0.parentThreadId == parentThreadId }
+        }
+        if let latest = candidates.max(by: { $0.lastSeq < $1.lastSeq }) {
+            await loadSideChat(latest.id)
+        } else {
+            sideChatThreadId = nil
+            sideChatPage = nil
         }
     }
 
@@ -327,13 +457,34 @@ public final class FondationStoreViewModel {
         }
     }
 
-    public func refreshDiff(threadId: String, baseRef: String = "HEAD") async {
+    /// Options du panneau Diff (portée T3, cible de comparaison, espaces ignorés).
+    /// `diffScope` : "changes" | "uncommitted" | "turn" | "commits". `diffBase` : "auto" ou une ref.
+    public var diffScope: String = "changes"
+    public var diffBase: String = "auto"
+    public var diffIgnoreWhitespace = false
+    /// Base réellement utilisée par le daemon pour le dernier diff (en-tête `x-fondation-diff-base`).
+    public var diffBaseLabel: String?
+
+    /// Rafraîchit le diff. Sans `baseRef`, applique les options du panneau (`diffScope`, `diffBase`,
+    /// `diffIgnoreWhitespace`) ; avec `baseRef`, compare l'arbre de travail à cette ref.
+    public func refreshDiff(threadId: String, baseRef: String? = nil) async {
         var comps = URLComponents(url: baseURL.appendingPathComponent("api/threads/\(threadId)/diff"), resolvingAgainstBaseURL: false)
-        comps?.queryItems = [URLQueryItem(name: "base", value: baseRef)]
+        if let baseRef {
+            comps?.queryItems = [URLQueryItem(name: "base", value: baseRef)]
+        } else {
+            comps?.queryItems = [
+                URLQueryItem(name: "scope", value: diffScope),
+                URLQueryItem(name: "base", value: diffBase),
+                URLQueryItem(name: "ignore_ws", value: diffIgnoreWhitespace ? "true" : "false"),
+            ]
+        }
         if let url = comps?.url,
-           let (diffData, _) = try? await session.data(from: url),
+           let (diffData, resp) = try? await session.data(from: url),
            let diffs = try? JSONDecoder().decode([DiffFile].self, from: diffData) {
             self.currentDiffs = diffs
+            if let http = resp as? HTTPURLResponse {
+                self.diffBaseLabel = http.value(forHTTPHeaderField: "x-fondation-diff-base")
+            }
         }
         if let (vData, _) = try? await session.data(from: baseURL.appendingPathComponent("api/threads/\(threadId)/viewed")),
            let vList = try? JSONDecoder().decode([String].self, from: vData) {
@@ -379,7 +530,8 @@ public final class FondationStoreViewModel {
         interactionMode: String = "default",
         useWorktree: Bool = false,
         baseBranch: String? = nil,
-        isSideChat: Bool = false
+        isSideChat: Bool = false,
+        parentThreadId: String? = nil
     ) async -> String {
         let tid = "thr_\(UUID().uuidString.prefix(8).lowercased())"
         await postDispatch([
@@ -393,7 +545,7 @@ public final class FondationStoreViewModel {
             "interaction_mode": interactionMode,
             "use_worktree": useWorktree,
             "base_branch": baseBranch as Any,
-            "parent_thread_id": NSNull(),
+            "parent_thread_id": parentThreadId as Any,
             "link_origin": NSNull(),
             "is_side_chat": isSideChat
         ])
@@ -415,7 +567,11 @@ public final class FondationStoreViewModel {
         provider: String? = nil,
         modelId: String? = nil,
         runtimeMode: String? = nil,
-        interactionMode: String? = nil
+        interactionMode: String? = nil,
+        effort: String? = nil,
+        thinking: Bool? = nil,
+        fastMode: Bool? = nil,
+        agent: String? = nil
     ) async {
         guard let tid = threadId ?? selectedThreadId,
               (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty) else { return }
@@ -440,7 +596,8 @@ public final class FondationStoreViewModel {
             "model_id": modelId as Any,
             "provider_instance_id": provider as Any,
             "runtime_mode": runtimeMode as Any,
-            "interaction_mode": interactionMode as Any
+            "interaction_mode": interactionMode as Any,
+            "model_options": TurnModelOptionsPayload.json(effort: effort, thinking: thinking, fastMode: fastMode, agent: agent) as Any
         ])
         if tid == sideChatThreadId {
             await loadSideChat(tid)
@@ -580,17 +737,13 @@ public final class FondationStoreViewModel {
         await loadThread(tid, includeDiff: false)
     }
 
+    /// Transmet la valeur du secret au daemon (gardée en RAM côté daemon, jamais dans le journal).
     public func respondSecret(threadId: String? = nil, requestId: String, secretValue: String, saveToKeychain: Bool) async {
         guard let tid = threadId ?? selectedThreadId else { return }
         if saveToKeychain {
             KeychainVault.save(key: "secret_\(requestId)", value: secretValue)
         }
-        await postDispatch([
-            "type": "respond_secret",
-            "thread_id": tid,
-            "request_id": requestId,
-            "delivered_via": saveToKeychain ? "keychain" : "ephemeral_memory"
-        ])
+        _ = await postJSON("api/threads/\(tid)/requests/\(requestId)/secret", body: ["answer": ["type": "save", "secret": secretValue]])
         await loadThread(tid, includeDiff: false)
     }
 
@@ -623,6 +776,16 @@ public final class FondationStoreViewModel {
            let list = try? JSONDecoder().decode([FileEntry].self, from: data) {
             fileEntries = list
         }
+    }
+
+    /// Liste un dossier sans toucher à l'état courant (arbre dépliable du panneau Files).
+    public func listDirectory(projectId: String, path: String) async -> [FileEntry] {
+        var comps = URLComponents(url: baseURL.appendingPathComponent("api/projects/\(projectId)/files"), resolvingAgainstBaseURL: false)
+        comps?.queryItems = [URLQueryItem(name: "path", value: path)]
+        guard let url = comps?.url,
+              let (data, _) = try? await session.data(from: url),
+              let list = try? JSONDecoder().decode([FileEntry].self, from: data) else { return [] }
+        return list.sorted { ($0.isDir ? 0 : 1, $0.name.lowercased()) < ($1.isDir ? 0 : 1, $1.name.lowercased()) }
     }
 
     public func readFile(projectId: String, path: String) async {
@@ -658,6 +821,33 @@ public final class FondationStoreViewModel {
            let hits = try? JSONDecoder().decode([ContentSearchMatch].self, from: data) {
             fileSearchHits = hits
         }
+    }
+
+    /// Recherche de fichiers par nom dans tout le projet (panneau Files, "Search files").
+    public func searchFiles(projectId: String, query: String, limit: Int = 200) async -> [FileEntry] {
+        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
+        var comps = URLComponents(url: baseURL.appendingPathComponent("api/projects/\(projectId)/files/search"), resolvingAgainstBaseURL: false)
+        comps?.queryItems = [URLQueryItem(name: "q", value: query), URLQueryItem(name: "limit", value: String(limit))]
+        guard let url = comps?.url,
+              let (data, _) = try? await session.data(from: url),
+              let list = try? JSONDecoder().decode([FileEntry].self, from: data) else { return [] }
+        return list
+    }
+
+    /// Octets bruts d'un fichier du projet (aperçu d'images). nil si absent ou trop gros.
+    public func readFileData(projectId: String, path: String) async -> Data? {
+        var comps = URLComponents(url: baseURL.appendingPathComponent("api/projects/\(projectId)/file/raw"), resolvingAgainstBaseURL: false)
+        comps?.queryItems = [URLQueryItem(name: "path", value: path)]
+        guard let url = comps?.url,
+              let (data, resp) = try? await session.data(from: url),
+              (resp as? HTTPURLResponse)?.statusCode ?? 200 < 300 else { return nil }
+        return data
+    }
+
+    /// Chemin absolu d'un fichier du projet actif (Reveal in Finder, Open with).
+    public func absolutePath(forProjectFile path: String) -> String? {
+        guard let root = activeProject?.rootPath, !root.isEmpty else { return nil }
+        return path.isEmpty ? root : (root as NSString).appendingPathComponent(path)
     }
 
     public func openInEditor(projectId: String) async {
@@ -741,9 +931,23 @@ public final class FondationStoreViewModel {
         }
     }
 
-    public func mergePullRequest(projectId: String, number: UInt64, method: String = "squash") async {
-        _ = await postJSON("api/projects/\(projectId)/prs/\(number)/merge", body: ["method": method])
+    /// Lit le détail d'une PR sans toucher `selectedPrDetail` (PR liées à la main).
+    public func fetchPullRequestDetail(projectId: String, number: UInt64) async -> PullRequestDetail? {
+        guard let (d, resp) = try? await session.data(from: baseURL.appendingPathComponent("api/projects/\(projectId)/prs/\(number)")),
+              let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
+        return try? JSONDecoder().decode(PullRequestDetail.self, from: d)
+    }
+
+    /// Fusion gardée : `expectedHeadSha` est la tête du détail affiché. Le daemon refuse (409)
+    /// si elle manque ou si la PR a bougé ; le message est alors renvoyé pour l'afficher.
+    @discardableResult
+    public func mergePullRequest(projectId: String, number: UInt64, method: String = "squash", expectedHeadSha: String?) async -> String? {
+        let (status, data) = await postJSONWithStatus("api/projects/\(projectId)/prs/\(number)/merge",
+                                                      body: ["method": method, "expected_head_sha": expectedHeadSha ?? ""])
         await refreshPullRequestsAndIssues(projectId: projectId)
+        if (200..<300).contains(status) { return nil }
+        let text = (String(data: data, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? "Couldn't complete the merge action" : text
     }
 
     public func reviewPullRequest(projectId: String, number: UInt64, event: String, body: String) async {
@@ -767,6 +971,13 @@ public final class FondationStoreViewModel {
 
     public func writeTerminal(terminalId: String, input: String) async {
         _ = await postJSON("api/terminals/\(terminalId)/write", body: ["input": input])
+    }
+
+    public func closeTerminal(terminalId: String) async {
+        var req = URLRequest(url: baseURL.appendingPathComponent("api/terminals/\(terminalId)"))
+        req.httpMethod = "DELETE"
+        _ = try? await session.data(for: req)
+        terminalSnapshots[terminalId] = nil
     }
 
     public func clearTerminal(terminalId: String) async {
@@ -867,24 +1078,99 @@ public final class FondationStoreViewModel {
         await refreshAdminData()
     }
 
+    /// Routes Device : `FONDATION_DEVICES_URL` permet de viser un autre démon (tests avec un faux simctl).
+    private var devicesBaseURL: URL {
+        ProcessInfo.processInfo.environment["FONDATION_DEVICES_URL"].flatMap(URL.init(string:)) ?? baseURL
+    }
+
     public func refreshDevices() async {
-        if let (d, _) = try? await session.data(from: baseURL.appendingPathComponent("api/devices")),
-           let list = try? JSONDecoder().decode([DeviceInfo].self, from: d) {
+        let url = devicesBaseURL.appendingPathComponent("api/devices/discovery")
+        if let (d, _) = try? await session.data(from: url),
+           let r = try? JSONDecoder().decode(DeviceDiscovery.self, from: d) {
+            devices = r.devices
+            deviceDiscoveryWarning = r.warning
+        } else if let (d, _) = try? await session.data(from: devicesBaseURL.appendingPathComponent("api/devices")),
+                  let list = try? JSONDecoder().decode([DeviceInfo].self, from: d) {
             devices = list
+            deviceDiscoveryWarning = nil
         }
     }
 
-    public func bootDevice(_ id: String) async {
-        _ = await postJSON("api/devices/\(id)/boot", body: [:])
+    /// Démarre l'appareil ; renvoie le message d'erreur simctl éventuel.
+    @discardableResult
+    public func bootDevice(_ id: String) async -> String? {
+        let r = await devicePOST("api/devices/\(id)/boot", body: [:])
         await refreshDevices()
+        return r
+    }
+
+    @discardableResult
+    public func shutdownDevice(_ id: String) async -> String? {
+        let r = await devicePOST("api/devices/\(id)/shutdown", body: [:])
+        if openDeviceId == id { openDeviceId = nil }
+        if floatingDeviceId == id { floatingDeviceId = nil }
+        await refreshDevices()
+        return r
     }
 
     public func fetchDeviceScreenshot(_ id: String) async -> Data? {
-        if let (d, resp) = try? await session.data(from: baseURL.appendingPathComponent("api/devices/\(id)/screenshot")),
+        if let (d, resp) = try? await session.data(from: devicesBaseURL.appendingPathComponent("api/devices/\(id)/screenshot")),
            let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
             return d
         }
         return nil
+    }
+
+    /// État lu de l'appareil (Appearance, Text size, toggles, app au premier plan).
+    public func refreshDeviceDetail(_ id: String) async {
+        if let (d, _) = try? await session.data(from: devicesBaseURL.appendingPathComponent("api/devices/\(id)/detail")),
+           let detail = try? JSONDecoder().decode(DeviceDetail.self, from: d) {
+            deviceDetails[id] = detail
+        }
+    }
+
+    public func refreshDeviceEvents(_ id: String) async {
+        if let (d, _) = try? await session.data(from: devicesBaseURL.appendingPathComponent("api/devices/\(id)/events")),
+           let list = try? JSONDecoder().decode([DeviceEvent].self, from: d) {
+            deviceEvents[id] = list
+        }
+    }
+
+    /// Action T3 `controls.act({type, ...})` traduite en simctl par le démon. Renvoie l'erreur éventuelle.
+    @discardableResult
+    public func deviceAction(_ id: String, _ action: [String: Any]) async -> String? {
+        let r = await devicePOST("api/devices/\(id)/action", body: action)
+        await refreshDeviceDetail(id)
+        await refreshDeviceEvents(id)
+        return r
+    }
+
+    /// "Save screenshot" : PNG dans ~/Downloads (macOS) ou Documents (iOS), nommé comme T3.
+    public func saveDeviceScreenshot(_ id: String, name: String) async -> URL? {
+        guard let png = await fetchDeviceScreenshot(id) else { return nil }
+        let safe = String(name.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "-" })
+        let ms = Int64(Date().timeIntervalSince1970 * 1000)
+        let dir = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+            ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let url = dir.appendingPathComponent("\(safe)-\(ms).png")
+        do { try png.write(to: url) } catch { return nil }
+        return url
+    }
+
+    private func devicePOST(_ path: String, body: [String: Any]) async -> String? {
+        var req = URLRequest(url: devicesBaseURL.appendingPathComponent(path))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        guard let (data, resp) = try? await session.data(for: req), let http = resp as? HTTPURLResponse else {
+            return "The device host is unreachable."
+        }
+        if (200..<300).contains(http.statusCode) { return nil }
+        if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let e = obj["error"] as? String {
+            return e
+        }
+        let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return text.isEmpty ? "Device action failed (\(http.statusCode))." : text
     }
 
     public func uploadAttachment(filename: String, mime: String, data: Data) async -> AssetRef? {
@@ -902,6 +1188,20 @@ public final class FondationStoreViewModel {
             return ref
         }
         return nil
+    }
+
+    /// [ios-screens] Envoi d'une pièce jointe avec progression (T3 ComposerAttachmentStrip "Uploading <>, <>%").
+    /// `progress` reçoit la part envoyée (0...1) ; nil en cas d'échec.
+    public func uploadAttachment(filename: String, mime: String, data: Data,
+                                 progress: @escaping @Sendable (Double) -> Void) async -> AssetRef? {
+        var comps = URLComponents(url: baseURL.appendingPathComponent("api/assets"), resolvingAgainstBaseURL: false)
+        comps?.queryItems = [URLQueryItem(name: "filename", value: filename), URLQueryItem(name: "mime", value: mime)]
+        guard let url = comps?.url else { return nil }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        guard let (respData, resp) = try? await session.upload(for: req, from: data, delegate: UploadProgressDelegate(progress)),
+              let code = (resp as? HTTPURLResponse)?.statusCode, (200..<300).contains(code) else { return nil }
+        return try? JSONDecoder().decode(AssetRef.self, from: respData)
     }
 
     public func search(_ query: String) async {
@@ -966,5 +1266,77 @@ public final class FondationStoreViewModel {
             return (http.statusCode, data)
         }
         return (0, Data())
+    }
+}
+
+// ── Panneau Device : état lu et journal (routes /api/devices/{id}/detail, /events, /discovery) ──
+
+public struct DeviceDiscovery: Codable, Sendable {
+    public let devices: [DeviceInfo]
+    public let warning: String?
+}
+
+public struct DeviceSettings: Codable, Sendable, Equatable {
+    public var appearance: String?
+    public var textSize: String?
+    public var increaseContrast: Bool?
+    public var reduceMotion: Bool?
+
+    public init(appearance: String? = nil, textSize: String? = nil, increaseContrast: Bool? = nil, reduceMotion: Bool? = nil) {
+        self.appearance = appearance
+        self.textSize = textSize
+        self.increaseContrast = increaseContrast
+        self.reduceMotion = reduceMotion
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case appearance
+        case textSize = "text_size"
+        case increaseContrast = "increase_contrast"
+        case reduceMotion = "reduce_motion"
+    }
+}
+
+public struct DeviceDetail: Codable, Sendable, Equatable {
+    public var settings: DeviceSettings
+    public var foregroundApp: String?
+
+    public init(settings: DeviceSettings, foregroundApp: String?) {
+        self.settings = settings
+        self.foregroundApp = foregroundApp
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case settings
+        case foregroundApp = "foreground_app"
+    }
+}
+
+public struct DeviceEvent: Codable, Identifiable, Sendable, Equatable {
+    public let id: UInt64
+    public let tsMs: UInt64
+    public let summary: String
+    public let ok: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id, summary, ok
+        case tsMs = "ts_ms"
+    }
+}
+
+public extension Notification.Name {
+    /// Objet : l'id du thread que le démon ne connaît pas (réponse 404 de `api/threads/<id>`).
+    static let fondationThreadNotFound = Notification.Name("fondation.thread.notFound")
+}
+
+
+/// Progression d'envoi d'une tâche URLSession (didSendBodyData).
+final class UploadProgressDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let onProgress: @Sendable (Double) -> Void
+    init(_ onProgress: @escaping @Sendable (Double) -> Void) { self.onProgress = onProgress }
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+                    totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        guard totalBytesExpectedToSend > 0 else { return }
+        onProgress(Double(totalBytesSent) / Double(totalBytesExpectedToSend))
     }
 }

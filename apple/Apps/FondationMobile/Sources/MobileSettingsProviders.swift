@@ -1,0 +1,323 @@
+import SwiftUI
+import FondationKit
+
+// « Providers » de T3 iOS (SettingsProviderAccountsRouteScreen.tsx, ClaudeAccounts.tsx).
+// États T3 par fournisseur : Signed in, Not signed in, Turned off, Not installed, Connect to load models.
+// La connexion d'un fournisseur se fait par son CLI sur la machine de l'environnement (même choix que
+// le Mac) : l'app n'ouvre ni page de connexion ni OAuth. Comptes Claude : une instance « claude » par
+// dossier CLAUDE_CONFIG_DIR déjà connecté, passé au CLI par fondationd (args "CLAUDE_CONFIG_DIR=…").
+
+enum MSProviderDocs {
+    /// Réglage de test `docs-open-fail` (Debug) : adresse sans application pour l'ouvrir, openURL échoue.
+    private static var unopenable: URL? { MSTest.on("docs-open-fail") ? URL(string: "fondation-test-unhandled://open") : nil }
+
+    /// Page où l'utilisateur crée la clé d'un fournisseur à identifiants (T3 startSignIn, page de connexion).
+    static func signInURL(_ p: ProviderInstanceStatus) -> URL? {
+        if let u = unopenable { return u }
+        if p.instanceId.contains("gemini") || p.label.localizedCaseInsensitiveContains("gemini") { return URL(string: "https://aistudio.google.com/apikey") }
+        return url(p.driverKind)
+    }
+
+    static func url(_ driver: String) -> URL? {
+        if let u = unopenable { return u }
+        switch driver {
+        case "claude": return URL(string: "https://docs.anthropic.com/en/docs/claude-code/setup")
+        case "codex": return URL(string: "https://github.com/openai/codex")
+        default: return URL(string: "https://agentclientprotocol.com")
+        }
+    }
+}
+
+struct MobileSettingsProviders: View {
+    @Bindable var store: FondationStoreViewModel
+    @Environment(\.openURL) private var openURL
+    @State private var configs: [ProviderInstanceConfig] = []
+    @State private var loaded = false
+    @State private var limited = false
+    @State private var error: String?
+    @State private var signInInfo: String?
+    @State private var connecting: ProviderInstanceStatus?
+    @State private var adding = false
+    @State private var editing: ProviderInstanceConfig?
+    @State private var removing: ProviderInstanceConfig?
+
+    private var claudeAccounts: [ProviderInstanceConfig] { configs.filter { $0.driverKind == "claude" } }
+
+    var body: some View {
+        let host = msHostLabel(store)
+        MSPage(spacing: 21) {
+            if limited || MSTest.on("providers-limited") {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Limited permissions").font(.system(size: 16, weight: .semibold))
+                    Text("This session can view \(host)'s providers but can't change their settings.").font(MSType.footnote).foregroundStyle(T3M.muted)
+                }
+                .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            }
+            MSSection(host) {
+                if !store.isConnected {
+                    Text("Select a connected environment.").font(MSType.body).foregroundStyle(T3M.muted).padding(16)
+                } else if !loaded || MSTest.on("providers-discovering") {
+                    Text("Discovering sign-in methods…").font(MSType.body).foregroundStyle(T3M.muted).padding(16)
+                } else if store.providers.isEmpty && offConfigs.isEmpty {
+                    Text("Configure a provider with in-app sign-in in web or desktop Settings.").font(MSType.body).foregroundStyle(T3M.muted).padding(16)
+                }
+                ForEach(Array(store.providers.enumerated()), id: \.element.id) { i, p in
+                    providerRow(p, cfg: configs.first { $0.instanceId == p.instanceId }, separated: i > 0)
+                }
+                ForEach(Array(offConfigs.enumerated()), id: \.element.id) { i, c in
+                    offRow(c, separated: i > 0 || !store.providers.isEmpty)
+                }
+            }
+            if store.isConnected && loaded && (store.providers.contains(where: { $0.driverKind == "claude" }) || !claudeAccounts.isEmpty) {
+                MSSection("Claude accounts", footer: "Use a Claude config folder that is already signed in on this server.") {
+                    ForEach(Array(claudeAccounts.enumerated()), id: \.element.id) { i, c in
+                        let dir = claude_dir(c)
+                        HStack(spacing: 12) {
+                            MobileProviderLogo(provider: "claude", size: 22).frame(width: 24, height: 24)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(c.label).font(MSType.body).lineLimit(1)
+                                Text(dir ?? "Default config folder").font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(1).truncationMode(.middle)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityElement(children: .combine)
+                            if dir != nil {
+                                Menu {
+                                    Button("Edit") { editing = c }
+                                    Button("Remove", role: .destructive) { removing = c }
+                                } label: { optionsLabel }
+                                .accessibilityLabel("\(c.label) options")
+                            }
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 12)
+                        .overlay(alignment: .top) { if i > 0 { MSSeparator() } }
+                    }
+                    MSActionRow(icon: "plus", label: "Add Claude account", separated: !claudeAccounts.isEmpty, chevron: false) { adding = true }
+                }
+            }
+        }
+        .msPageChrome("Providers", store: store)
+        .sheet(isPresented: $adding) { MobileSettingsClaudeAccountForm(store: store, existing: nil) { await reload() } }
+        .sheet(item: $editing) { c in MobileSettingsClaudeAccountForm(store: store, existing: c) { await reload() } }
+        .alert("Remove \(removing?.label ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
+            Button("Cancel", role: .cancel) {}
+            Button("Remove", role: .destructive) {
+                if let c = removing { Task { await store.deleteProvider(c.instanceId); await reload() } }
+            }
+        } message: { Text("It leaves the model picker on \(host). The config folder and its sign-in stay on the server.") }
+        .alert(error ?? "", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("OK", role: .cancel) {} }
+        .alert("Sign in to \(signInInfo ?? "")", isPresented: Binding(get: { signInInfo != nil }, set: { if !$0 { signInInfo = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text("Sign in with the \(signInInfo ?? "") CLI on \(host), then come back here. Fondation never opens a sign-in page or asks for your provider password.") }
+        .alert("Connect to \(connecting?.label ?? "")", isPresented: Binding(get: { connecting != nil }, set: { if !$0 { connecting = nil } }), presenting: connecting) { p in
+            Button("Cancel", role: .cancel) {}
+            if let u = MSProviderDocs.signInURL(p) {
+                Button("Open sign-in page") { openURL(u) { ok in if !ok { error = "Could not open the sign-in page." } } }
+            }
+        } message: { p in Text("\(p.label) needs its key on \(host) to load models. Create one on the sign-in page, add it on that machine, then come back here.") }
+        .task { await reload() }
+    }
+
+    private var optionsLabel: some View {
+        Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold))
+            .frame(width: 36, height: 36).background(Color.white.opacity(0.08), in: Circle())
+    }
+
+    private func claude_dir(_ c: ProviderInstanceConfig) -> String? {
+        c.args.first { $0.hasPrefix("CLAUDE_CONFIG_DIR=") }.map { String($0.dropFirst("CLAUDE_CONFIG_DIR=".count)) }
+    }
+
+    private func status(_ p: ProviderInstanceStatus, cfg: ProviderInstanceConfig?) -> String {
+        if cfg?.enabled == false { return "Turned off" }
+        if !p.available { return "Not installed" }
+        // T3 : needsExternalSetup passe avant usesCredentials.
+        if p.models.isEmpty {
+            return p.authRequired == "credentials" ? "Connect to load models" : "No in-app sign-in advertised. Follow the provider's docs to finish setup."
+        }
+        return "Signed in"
+    }
+
+    /// Email du compte connecté. fondationd ne l'expose pas encore ; le jeton de test `provider-email`
+    /// en fournit un factice pour les captures.
+    private func email(_ p: ProviderInstanceStatus, cfg: ProviderInstanceConfig?) -> String? {
+        guard MSTest.on("provider-email"), cfg?.enabled != false, p.available, !p.models.isEmpty else { return nil }
+        return "dev@example.com"
+    }
+
+    /// Bascule Turn on / Turn off, relue sur le démon : « Could not update provider sign-in. » si rien n'a changé.
+    private func toggle(_ cfg: ProviderInstanceConfig, to enabled: Bool) {
+        var c = cfg
+        c.enabled = enabled
+        Task {
+            if !MSTest.on("providers-fail") { await store.upsertProvider(c) }
+            await reload()
+            if configs.first(where: { $0.instanceId == cfg.instanceId })?.enabled != enabled { error = "Could not update provider sign-in." }
+        }
+    }
+
+    @ViewBuilder
+    private func providerRow(_ p: ProviderInstanceStatus, cfg: ProviderInstanceConfig?, separated: Bool) -> some View {
+        VStack(spacing: 0) {
+            if separated { MSSeparator() }
+            HStack(spacing: 12) {
+                MobileProviderLogo(provider: p.driverKind, size: 22).frame(width: 24, height: 24)
+                MSProviderSummary(name: p.label, status: status(p, cfg: cfg), email: email(p, cfg: cfg), note: nil)
+                // T3 : pastille Connect seulement pour un fournisseur à identifiants (usesCredentials).
+                if p.available && p.models.isEmpty && p.authRequired == "credentials" && cfg?.enabled != false {
+                    Button("Connect") { connecting = p }
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 14).frame(height: 36).background(T3M.primary, in: Capsule())
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Connect to \(p.label)")
+                }
+                Menu {
+                    if let cfg {
+                        Button(cfg.enabled ? "Turn off" : "Turn on") { toggle(cfg, to: !cfg.enabled) }
+                    }
+                    if p.available && !p.models.isEmpty && cfg?.enabled != false {
+                        Button { signInInfo = p.label } label: { Label("Change account", systemImage: "person.crop.circle") }
+                    }
+                    if let u = MSProviderDocs.url(p.driverKind) {
+                        Button("Docs") { openURL(u) { ok in if !ok { error = "Could not open the provider docs." } } }
+                    }
+                    if !p.available, let cfg, cfg.instanceId != "replay" {
+                        Button("Remove incomplete connection", role: .destructive) { Task { await store.deleteProvider(cfg.instanceId); await reload() } }
+                    }
+                    if !p.models.isEmpty {
+                        Section("Models") { ForEach(p.models, id: \.id) { m in Text(m.id == p.defaultModel ? "\(m.label) · Default" : m.label) } }
+                    }
+                } label: { optionsLabel }
+                .accessibilityLabel("\(p.label) account options")
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .frame(minHeight: 64)
+        }
+    }
+
+    /// Fournisseurs configurés mais éteints : le démon ne les liste pas dans /api/providers.
+    private var offConfigs: [ProviderInstanceConfig] {
+        configs.filter { c in !store.providers.contains { $0.instanceId == c.instanceId } }
+    }
+
+    @ViewBuilder
+    private func offRow(_ cfg: ProviderInstanceConfig, separated: Bool) -> some View {
+        VStack(spacing: 0) {
+            if separated { MSSeparator() }
+            HStack(spacing: 12) {
+                MobileProviderLogo(provider: cfg.driverKind, size: 22).frame(width: 24, height: 24)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(cfg.label).font(MSType.body).lineLimit(1)
+                    Text("Turned off").font(MSType.footnote).foregroundStyle(T3M.muted)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                Menu {
+                    Button("Turn on") { toggle(cfg, to: true) }
+                    if let u = MSProviderDocs.url(cfg.driverKind) {
+                        Button("Docs") { openURL(u) { ok in if !ok { error = "Could not open the provider docs." } } }
+                    }
+                } label: { optionsLabel }
+                .accessibilityLabel("\(cfg.label) account options")
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .frame(minHeight: 64)
+        }
+    }
+
+    private func reload() async {
+        await store.refreshProviders()
+        configs = await store.fetchProviderConfigs()
+        loaded = true
+    }
+}
+
+/// Formulaire « Add Claude account » / « Edit » (ClaudeAccounts.tsx).
+struct MobileSettingsClaudeAccountForm: View {
+    @Bindable var store: FondationStoreViewModel
+    let existing: ProviderInstanceConfig?
+    let onDone: () async -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var folder = ""
+    @State private var failed = false
+
+    var body: some View {
+        NavigationStack {
+            MSPage(spacing: 21) {
+                MSNote("Point at a CLAUDE_CONFIG_DIR folder on \(msHostLabel(store)) where Claude Code is already signed in. Sign in there with the Claude CLI first.")
+                MSSection {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Account name").font(MSType.footnoteMedium).foregroundStyle(T3M.muted)
+                        TextField("Name, e.g. Work", text: $name).autocorrectionDisabled().textInputAutocapitalization(.never).accessibilityLabel("Account name")
+                    }.padding(16)
+                    MSSeparator()
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Claude config folder").font(MSType.footnoteMedium).foregroundStyle(T3M.muted)
+                        TextField("Config folder, e.g. ~/.claude-work", text: $folder)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .font(.system(size: 15, design: .monospaced))
+                            .accessibilityLabel("Claude config folder")
+                    }.padding(16)
+                }
+            }
+            .navigationTitle(existing == nil ? "Add Claude account" : existing!.label)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(existing == nil ? "Add" : "Save") { save() }
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || folder.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .alert("Could not save the Claude account.", isPresented: $failed) { Button("OK", role: .cancel) {} }
+        }
+        .presentationDetents([.medium, .large])
+        .onAppear {
+            if let e = existing {
+                name = e.label
+                folder = e.args.first { $0.hasPrefix("CLAUDE_CONFIG_DIR=") }.map { String($0.dropFirst("CLAUDE_CONFIG_DIR=".count)) } ?? ""
+            }
+        }
+    }
+
+    private func save() {
+        let n = name.trimmingCharacters(in: .whitespaces), f = folder.trimmingCharacters(in: .whitespaces)
+        let slug = n.lowercased().map { $0.isLetter || $0.isNumber ? $0 : "-" }.reduce("") { $0 + String($1) }
+        let id = existing?.instanceId ?? "claude-\(slug.isEmpty ? "account" : slug)"
+        let base = store.providers.first { $0.driverKind == "claude" }
+        let cfg = ProviderInstanceConfig(instanceId: id, label: n, driverKind: "claude", binaryPath: existing?.binaryPath,
+                                         args: ["CLAUDE_CONFIG_DIR=\(f)"], defaultModel: existing?.defaultModel ?? base?.defaultModel,
+                                         enabled: existing?.enabled ?? false)
+        Task {
+            if !MSTest.on("providers-fail") { await store.upsertProvider(cfg) }
+            let configs = await store.fetchProviderConfigs()
+            if configs.contains(where: { $0.instanceId == id }) { await onDone(); dismiss() } else { failed = true }
+        }
+    }
+}
+
+/// Nom + état du fournisseur ; avec un email, un appui le révèle ou le masque (ProviderAccountSummary de T3).
+struct MSProviderSummary: View {
+    let name: String
+    let status: String
+    let email: String?
+    var note: String?
+    @State private var revealed = false
+
+    var body: some View {
+        let content = VStack(alignment: .leading, spacing: 2) {
+            Text(name).font(MSType.body).foregroundStyle(T3M.fg).lineLimit(1)
+            Text(email.map { "\(status) · \(revealed ? $0 : "••••••@••••••")" } ?? status).font(MSType.footnote).foregroundStyle(T3M.muted)
+            if let note { Text(note).font(MSType.footnote).foregroundStyle(T3M.muted) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        if let email {
+            Button { revealed.toggle() } label: { content.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityLabel([name, status, revealed ? email : nil].compactMap { $0 }.joined(separator: ", "))
+                .accessibilityHint(revealed ? "Hides the account email" : "Reveals the account email")
+        } else {
+            content.accessibilityElement(children: .combine)
+        }
+    }
+}

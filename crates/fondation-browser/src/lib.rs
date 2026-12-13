@@ -13,16 +13,16 @@
 pub mod page;
 pub mod scripts;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use parking_lot::Mutex;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -49,7 +49,11 @@ impl BrowserExecutable {
 pub const INSTALL_COMMAND: &str = "npx playwright install chromium-headless-shell";
 
 /// Candidates, most preferred first. `home` is the user's home folder.
-pub fn browser_candidates(os: &str, home: Option<&Path>, playwright_cache: Option<&Path>) -> Vec<BrowserExecutable> {
+pub fn browser_candidates(
+    os: &str,
+    home: Option<&Path>,
+    playwright_cache: Option<&Path>,
+) -> Vec<BrowserExecutable> {
     let mut out = Vec::new();
     let cache = playwright_cache.map(Path::to_path_buf).or_else(|| {
         home.map(|h| match os {
@@ -64,29 +68,53 @@ pub fn browser_candidates(os: &str, home: Option<&Path>, playwright_cache: Optio
             .flatten()
             .filter_map(|e| {
                 let name = e.file_name().to_string_lossy().into_owned();
-                let rev = name.strip_prefix("chromium_headless_shell-")?.parse::<u64>().ok()?;
+                let rev = name
+                    .strip_prefix("chromium_headless_shell-")?
+                    .parse::<u64>()
+                    .ok()?;
                 Some((rev, e.path()))
             })
             .collect();
-        revs.sort_by(|a, b| b.0.cmp(&a.0));
+        revs.sort_by_key(|r| std::cmp::Reverse(r.0));
         for (_, dir) in revs {
             for plat in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
                 let exe = plat.path().join("chrome-headless-shell");
-                out.push(BrowserExecutable { path: exe, kind: "playwright-headless-shell" });
+                out.push(BrowserExecutable {
+                    path: exe,
+                    kind: "playwright-headless-shell",
+                });
             }
         }
     }
     match os {
         "macos" => {
             for (p, kind) in [
-                ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "chrome"),
-                ("/Applications/Chromium.app/Contents/MacOS/Chromium", "chromium"),
-                ("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "edge"),
-                ("/Applications/Brave Browser.app/Contents/MacOS/Brave Browser", "brave"),
+                (
+                    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                    "chrome",
+                ),
+                (
+                    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+                    "chromium",
+                ),
+                (
+                    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+                    "edge",
+                ),
+                (
+                    "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+                    "brave",
+                ),
             ] {
-                out.push(BrowserExecutable { path: PathBuf::from(p), kind });
+                out.push(BrowserExecutable {
+                    path: PathBuf::from(p),
+                    kind,
+                });
                 if let Some(h) = home {
-                    out.push(BrowserExecutable { path: h.join(p.trim_start_matches('/')), kind });
+                    out.push(BrowserExecutable {
+                        path: h.join(p.trim_start_matches('/')),
+                        kind,
+                    });
                 }
             }
         }
@@ -99,7 +127,10 @@ pub fn browser_candidates(os: &str, home: Option<&Path>, playwright_cache: Optio
                 ("/snap/bin/chromium", "chromium"),
                 ("/usr/bin/microsoft-edge", "edge"),
             ] {
-                out.push(BrowserExecutable { path: PathBuf::from(p), kind });
+                out.push(BrowserExecutable {
+                    path: PathBuf::from(p),
+                    kind,
+                });
             }
         }
         _ => {}
@@ -113,7 +144,10 @@ pub fn browser_candidates(os: &str, home: Option<&Path>, playwright_cache: Optio
 pub fn find_browser() -> Option<BrowserExecutable> {
     if let Some(p) = std::env::var_os("FONDATION_PREVIEW_BROWSER").filter(|v| !v.is_empty()) {
         let path = PathBuf::from(p);
-        return path.is_file().then_some(BrowserExecutable { path, kind: "override" });
+        return path.is_file().then_some(BrowserExecutable {
+            path,
+            kind: "override",
+        });
     }
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let cache = std::env::var_os("PLAYWRIGHT_BROWSERS_PATH")
@@ -171,11 +205,17 @@ impl Cdp {
                     Message::Close(_) => break,
                     _ => continue,
                 };
-                let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
+                let Ok(v) = serde_json::from_str::<Value>(&text) else {
+                    continue;
+                };
                 if let Some(id) = v.get("id").and_then(Value::as_u64) {
                     if let Some(tx) = p2.lock().remove(&id) {
                         let res = match v.get("error") {
-                            Some(e) => Err(e.get("message").and_then(Value::as_str).unwrap_or("cdp error").to_string()),
+                            Some(e) => Err(e
+                                .get("message")
+                                .and_then(Value::as_str)
+                                .unwrap_or("cdp error")
+                                .to_string()),
                             None => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
                         };
                         let _ = tx.send(res);
@@ -193,7 +233,12 @@ impl Cdp {
                 let _ = tx.send(Err("browser connection closed".into()));
             }
         });
-        Ok(Arc::new(Cdp { tx, next_id: AtomicU64::new(1), pending, events }))
+        Ok(Arc::new(Cdp {
+            tx,
+            next_id: AtomicU64::new(1),
+            pending,
+            events,
+        }))
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<CdpEvent> {
@@ -201,8 +246,14 @@ impl Cdp {
     }
 
     /// Sends a command and waits for its result (30 s cap).
-    pub async fn call(&self, session: Option<&str>, method: &str, params: Value) -> Result<Value, String> {
-        self.call_timeout(session, method, params, Duration::from_secs(30)).await
+    pub async fn call(
+        &self,
+        session: Option<&str>,
+        method: &str,
+        params: Value,
+    ) -> Result<Value, String> {
+        self.call_timeout(session, method, params, Duration::from_secs(30))
+            .await
     }
 
     pub async fn call_timeout(
@@ -256,8 +307,14 @@ pub struct Browser {
 
 impl Browser {
     pub async fn launch(exe: &BrowserExecutable) -> Result<Arc<Self>, String> {
-        let profile = tempfile::Builder::new().prefix("fondation-browser-").tempdir().map_err(|e| e.to_string())?;
-        let downloads = tempfile::Builder::new().prefix("fondation-downloads-").tempdir().map_err(|e| e.to_string())?;
+        let profile = tempfile::Builder::new()
+            .prefix("fondation-browser-")
+            .tempdir()
+            .map_err(|e| e.to_string())?;
+        let downloads = tempfile::Builder::new()
+            .prefix("fondation-downloads-")
+            .tempdir()
+            .map_err(|e| e.to_string())?;
         let mut cmd = Command::new(&exe.path);
         if exe.needs_headless_flag() {
             cmd.arg("--headless=new");
@@ -276,13 +333,25 @@ impl Browser {
             "--use-mock-keychain",
             "--window-size=1280,800",
         ])
-        .arg(format!("--user-data-dir={}", profile.path().display()))
-        .arg("about:blank")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-        let mut child = cmd.spawn().map_err(|e| format!("could not start {}: {e}", exe.path.display()))?;
+        .arg(format!("--user-data-dir={}", profile.path().display()));
+        // Linux CI and containers: Ubuntu 24.04 blocks the unprivileged user namespaces the
+        // Chromium sandbox needs, and /dev/shm is small in Docker. Playwright does the same.
+        if cfg!(target_os = "linux") {
+            cmd.args(["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"]);
+        }
+        cmd.arg("about:blank")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("could not start {}: {e}", exe.path.display()))?;
+        if let Some(pid) = child.id() {
+            live_browsers().lock().insert(pid);
+        }
+        #[cfg(unix)]
+        stop_browsers_on_exit_signals();
         let stderr = child.stderr.take().ok_or("no stderr")?;
         let mut lines = BufReader::new(stderr).lines();
         let ws_url = tokio::time::timeout(Duration::from_secs(20), async {
@@ -300,7 +369,13 @@ impl Browser {
         tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
         let cdp = Cdp::connect(&ws_url).await?;
         // Popups (targetCreated with openerId) and closed tabs (targetDestroyed).
-        let _ = cdp.call(None, "Target.setDiscoverTargets", json!({ "discover": true })).await;
+        let _ = cdp
+            .call(
+                None,
+                "Target.setDiscoverTargets",
+                json!({ "discover": true }),
+            )
+            .await;
         let download_dir = downloads.path().to_path_buf();
         let _ = cdp
             .call(
@@ -320,17 +395,34 @@ impl Browser {
     }
 
     /// Opens a new tab at `url` with the given viewport (CSS px).
-    pub async fn new_page(self: &Arc<Self>, url: &str, width: u32, height: u32) -> Result<Arc<Page>, String> {
+    pub async fn new_page(
+        self: &Arc<Self>,
+        url: &str,
+        width: u32,
+        height: u32,
+    ) -> Result<Arc<Page>, String> {
         let created = self
             .cdp
-            .call(None, "Target.createTarget", json!({ "url": "about:blank", "width": width, "height": height }))
+            // No width/height here: recent Chrome refuses them for tabs ("Target position can only be
+            // set for new windows"). Page::attach sets the viewport through device metrics emulation.
+            .call(None, "Target.createTarget", json!({ "url": "about:blank" }))
             .await?;
-        let target_id = created["targetId"].as_str().ok_or("no targetId")?.to_string();
+        let target_id = created["targetId"]
+            .as_str()
+            .ok_or("no targetId")?
+            .to_string();
         let attached = self
             .cdp
-            .call(None, "Target.attachToTarget", json!({ "targetId": target_id, "flatten": true }))
+            .call(
+                None,
+                "Target.attachToTarget",
+                json!({ "targetId": target_id, "flatten": true }),
+            )
             .await?;
-        let session_id = attached["sessionId"].as_str().ok_or("no sessionId")?.to_string();
+        let session_id = attached["sessionId"]
+            .as_str()
+            .ok_or("no sessionId")?
+            .to_string();
         let page = Page::attach(Arc::clone(self), target_id, session_id, width, height).await?;
         if !url.is_empty() && url != "about:blank" {
             page.navigate(url, "load", Duration::from_secs(15)).await?;
@@ -340,9 +432,51 @@ impl Browser {
 
     pub fn kill(&self) {
         if let Some(mut c) = self.child.lock().take() {
+            if let Some(pid) = c.id() {
+                live_browsers().lock().remove(&pid);
+            }
             let _ = c.start_kill();
         }
     }
+}
+
+/// Pids of the browsers this process started and has not stopped yet.
+fn live_browsers() -> &'static Mutex<HashSet<u32>> {
+    static LIVE: OnceLock<Mutex<HashSet<u32>>> = OnceLock::new();
+    LIVE.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+/// `kill_on_drop` does not run when the daemon is stopped by a signal, which left Chromium running
+/// with no parent. Once a browser exists, SIGTERM, SIGINT and SIGHUP stop every browser first, then
+/// end the process with the usual 128 + signal status.
+#[cfg(unix)]
+fn stop_browsers_on_exit_signals() {
+    static ONCE: OnceLock<()> = OnceLock::new();
+    ONCE.get_or_init(|| {
+        use tokio::signal::unix::{SignalKind, signal};
+        tokio::spawn(async {
+            let (Ok(mut term), Ok(mut int), Ok(mut hup)) = (
+                signal(SignalKind::terminate()),
+                signal(SignalKind::interrupt()),
+                signal(SignalKind::hangup()),
+            ) else {
+                return;
+            };
+            let code = tokio::select! {
+                _ = term.recv() => 143,
+                _ = int.recv() => 130,
+                _ = hup.recv() => 129,
+            };
+            let pids: Vec<u32> = live_browsers().lock().drain().collect();
+            for pid in pids {
+                let _ = std::process::Command::new("/bin/kill")
+                    .arg("-9")
+                    .arg(pid.to_string())
+                    .status();
+            }
+            std::process::exit(code);
+        });
+    });
 }
 
 impl Drop for Browser {
@@ -353,7 +487,11 @@ impl Drop for Browser {
 
 /// `ffmpeg` for recordings: PATH, Homebrew, then Playwright's copy.
 pub fn find_ffmpeg() -> Option<PathBuf> {
-    for p in ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"] {
+    for p in [
+        "/opt/homebrew/bin/ffmpeg",
+        "/usr/local/bin/ffmpeg",
+        "/usr/bin/ffmpeg",
+    ] {
         if Path::new(p).is_file() {
             return Some(PathBuf::from(p));
         }
@@ -378,7 +516,11 @@ pub fn find_ffmpeg() -> Option<PathBuf> {
         .filter(|e| e.file_name().to_string_lossy().starts_with("ffmpeg-"))
         .flat_map(|e| std::fs::read_dir(e.path()).into_iter().flatten().flatten())
         .map(|e| e.path())
-        .find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("ffmpeg-")) && p.is_file())
+        .find(|p| {
+            p.file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("ffmpeg-"))
+                && p.is_file()
+        })
 }
 
 #[cfg(test)]
@@ -390,7 +532,9 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let cache = home.path().join("Library/Caches/ms-playwright");
         for rev in [1194, 1255] {
-            let d = cache.join(format!("chromium_headless_shell-{rev}/chrome-headless-shell-mac-arm64"));
+            let d = cache.join(format!(
+                "chromium_headless_shell-{rev}/chrome-headless-shell-mac-arm64"
+            ));
             std::fs::create_dir_all(&d).unwrap();
             std::fs::write(d.join("chrome-headless-shell"), b"").unwrap();
         }

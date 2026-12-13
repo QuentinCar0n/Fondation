@@ -8,10 +8,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use base64::Engine;
 use parking_lot::Mutex;
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio::sync::{broadcast, watch};
 
-use crate::{scripts, Browser, Cdp};
+use crate::{Browser, Cdp, scripts};
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct DialogInfo {
@@ -80,14 +80,24 @@ pub struct Frame {
 #[derive(Debug, Clone)]
 pub enum Notice {
     Frame(Frame),
-    Viewport { width: u32, height: u32 },
+    Viewport {
+        width: u32,
+        height: u32,
+    },
     Dialog(Option<DialogInfo>),
     FileChooser(Option<FileChooserInfo>),
     Download(DownloadInfo),
     SelectMenu(Option<SelectMenuInfo>),
     Intervention(InterventionInfo),
-    Navigated { url: String, title: String, loading: bool },
-    Popup { target_id: String, url: String },
+    Navigated {
+        url: String,
+        title: String,
+        loading: bool,
+    },
+    Popup {
+        target_id: String,
+        url: String,
+    },
     Closed,
 }
 
@@ -171,7 +181,9 @@ pub struct Page {
 }
 
 pub fn now_iso() -> String {
-    let d = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    let d = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
     format!("{}.{:03}Z", d.as_secs(), d.subsec_millis())
 }
 
@@ -181,7 +193,12 @@ pub fn normalize_url(raw: &str) -> Result<String, String> {
     if s.is_empty() {
         return Err("URL is empty.".into());
     }
-    if s == "about:blank" || s.starts_with("http://") || s.starts_with("https://") || s.starts_with("data:") || s.starts_with("file://") {
+    if s == "about:blank"
+        || s.starts_with("http://")
+        || s.starts_with("https://")
+        || s.starts_with("data:")
+        || s.starts_with("file://")
+    {
         return Ok(s.to_string());
     }
     let lower = s.to_ascii_lowercase();
@@ -189,7 +206,8 @@ pub fn normalize_url(raw: &str) -> Result<String, String> {
         return Err(format!("Only http(s) URLs can be opened: {s}"));
     }
     let host = s.split(['/', ':']).next().unwrap_or("");
-    let loopback = host == "localhost" || host.starts_with("127.") || host == "[::1]" || host == "0.0.0.0";
+    let loopback =
+        host == "localhost" || host.starts_with("127.") || host == "[::1]" || host == "0.0.0.0";
     Ok(format!("{}://{s}", if loopback { "http" } else { "https" }))
 }
 
@@ -218,7 +236,12 @@ impl Page {
             }),
             notices,
             load_seq,
-            screencast: Mutex::new(Screencast { running: false, viewers: 0, max_width: 1280, max_height: 1280 }),
+            screencast: Mutex::new(Screencast {
+                running: false,
+                viewers: 0,
+                max_width: 1280,
+                max_height: 1280,
+            }),
             last_frame: Mutex::new(None),
             recording: Mutex::new(None),
             seq: std::sync::atomic::AtomicU64::new(1),
@@ -230,19 +253,48 @@ impl Page {
         cdp.call(s, "Page.enable", json!({})).await?;
         cdp.call(s, "Runtime.enable", json!({})).await?;
         let _ = cdp.call(s, "Network.enable", json!({})).await;
-        let _ = cdp.call(s, "Page.setInterceptFileChooserDialog", json!({ "enabled": true })).await;
-        cdp.call(s, "Runtime.addBinding", json!({ "name": "__fondationEmit" })).await?;
-        cdp.call(s, "Page.addScriptToEvaluateOnNewDocument", json!({ "source": scripts::INIT_SCRIPT })).await?;
-        let _ = cdp.call(s, "Runtime.evaluate", json!({ "expression": scripts::INIT_SCRIPT })).await;
         let _ = cdp
-            .call(s, "Fetch.enable", json!({ "handleAuthRequests": true, "patterns": [{ "urlPattern": "*" }] }))
+            .call(
+                s,
+                "Page.setInterceptFileChooserDialog",
+                json!({ "enabled": true }),
+            )
+            .await;
+        cdp.call(
+            s,
+            "Runtime.addBinding",
+            json!({ "name": "__fondationEmit" }),
+        )
+        .await?;
+        cdp.call(
+            s,
+            "Page.addScriptToEvaluateOnNewDocument",
+            json!({ "source": scripts::INIT_SCRIPT }),
+        )
+        .await?;
+        let _ = cdp
+            .call(
+                s,
+                "Runtime.evaluate",
+                json!({ "expression": scripts::INIT_SCRIPT }),
+            )
+            .await;
+        let _ = cdp
+            .call(
+                s,
+                "Fetch.enable",
+                json!({ "handleAuthRequests": true, "patterns": [{ "urlPattern": "*" }] }),
+            )
             .await;
         page.apply_viewport(width, height).await?;
         Ok(page)
     }
 
     fn next_id(&self, prefix: &str) -> String {
-        format!("{prefix}{}", self.seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+        format!(
+            "{prefix}{}",
+            self.seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        )
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Notice> {
@@ -268,10 +320,8 @@ impl Page {
             let mine = ev.session_id.as_deref() == Some(p.session_id.as_str());
             if mine {
                 p.on_page_event(&ev.method, &ev.params);
-            } else if ev.session_id.is_none() {
-                if p.on_browser_event(&ev.method, &ev.params) {
-                    break;
-                }
+            } else if ev.session_id.is_none() && p.on_browser_event(&ev.method, &ev.params) {
+                break;
             }
         }
     }
@@ -281,7 +331,10 @@ impl Page {
         match method {
             "Browser.downloadWillBegin" if params["frameId"].as_str() == Some(&self.target_id) => {
                 let guid = params["guid"].as_str().unwrap_or("").to_string();
-                let name = params["suggestedFilename"].as_str().unwrap_or("download").to_string();
+                let name = params["suggestedFilename"]
+                    .as_str()
+                    .unwrap_or("download")
+                    .to_string();
                 let url = params["url"].as_str().unwrap_or("").to_string();
                 self.state.lock().pending_downloads.push((guid, name, url));
             }
@@ -327,8 +380,14 @@ impl Page {
         match method {
             "Page.screencastFrame" => {
                 let sid = params["sessionId"].as_i64().unwrap_or(0);
-                self.cdp.send(Some(&self.session_id), "Page.screencastFrameAck", json!({ "sessionId": sid }));
-                let Ok(jpeg) = base64::engine::general_purpose::STANDARD.decode(params["data"].as_str().unwrap_or("")) else {
+                self.cdp.send(
+                    Some(&self.session_id),
+                    "Page.screencastFrameAck",
+                    json!({ "sessionId": sid }),
+                );
+                let Ok(jpeg) = base64::engine::general_purpose::STANDARD
+                    .decode(params["data"].as_str().unwrap_or(""))
+                else {
                     return;
                 };
                 let meta = &params["metadata"];
@@ -356,7 +415,11 @@ impl Page {
                     st.select_menu = None;
                     let title = st.title.clone();
                     drop(st);
-                    self.notify(Notice::Navigated { url, title, loading: true });
+                    self.notify(Notice::Navigated {
+                        url,
+                        title,
+                        loading: true,
+                    });
                 }
             }
             "Page.frameStartedLoading" if params["frameId"].as_str() == Some(&self.target_id) => {
@@ -373,11 +436,19 @@ impl Page {
                 let weak = notices.clone();
                 tokio::spawn(async move {
                     if let Ok(v) = cdp
-                        .call(Some(&sid), "Runtime.evaluate", json!({ "expression": "document.title", "returnByValue": true }))
+                        .call(
+                            Some(&sid),
+                            "Runtime.evaluate",
+                            json!({ "expression": "document.title", "returnByValue": true }),
+                        )
                         .await
                     {
                         let title = v["result"]["value"].as_str().unwrap_or("").to_string();
-                        let _ = weak.send(Notice::Navigated { url, title, loading: false });
+                        let _ = weak.send(Notice::Navigated {
+                            url,
+                            title,
+                            loading: false,
+                        });
                     }
                 });
             }
@@ -399,7 +470,12 @@ impl Page {
             "Page.fileChooserOpened" => {
                 let backend = params["backendNodeId"].as_i64().unwrap_or(0);
                 let multiple = params["mode"].as_str() == Some("selectMultiple");
-                let info = FileChooserInfo { id: self.next_id("fc"), multiple, accept: String::new(), backend_node_id: backend };
+                let info = FileChooserInfo {
+                    id: self.next_id("fc"),
+                    multiple,
+                    accept: String::new(),
+                    backend_node_id: backend,
+                };
                 self.state.lock().file_chooser = Some(info.clone());
                 // Read `accept` off the input, then tell viewers.
                 let cdp = Arc::clone(&self.cdp);
@@ -407,25 +483,33 @@ impl Page {
                 let notices = self.notices.clone();
                 let mut info2 = info;
                 tokio::spawn(async move {
-                    if let Ok(obj) = cdp.call(Some(&sid), "DOM.resolveNode", json!({ "backendNodeId": backend })).await {
-                        if let Some(oid) = obj["object"]["objectId"].as_str() {
-                            if let Ok(v) = cdp
-                                .call(
-                                    Some(&sid),
-                                    "Runtime.callFunctionOn",
-                                    json!({ "objectId": oid, "functionDeclaration": "function(){return this.accept||''}", "returnByValue": true }),
-                                )
-                                .await
-                            {
-                                info2.accept = v["result"]["value"].as_str().unwrap_or("").into();
-                            }
-                        }
+                    let obj = cdp
+                        .call(
+                            Some(&sid),
+                            "DOM.resolveNode",
+                            json!({ "backendNodeId": backend }),
+                        )
+                        .await
+                        .unwrap_or_default();
+                    if let Some(oid) = obj["object"]["objectId"].as_str()
+                        && let Ok(v) = cdp
+                            .call(
+                                Some(&sid),
+                                "Runtime.callFunctionOn",
+                                json!({ "objectId": oid, "functionDeclaration": "function(){return this.accept||''}", "returnByValue": true }),
+                            )
+                            .await
+                    {
+                        info2.accept = v["result"]["value"].as_str().unwrap_or("").into();
                     }
                     let _ = notices.send(Notice::FileChooser(Some(info2)));
                 });
             }
             "Runtime.bindingCalled" if params["name"] == "__fondationEmit" => {
-                let Ok(v) = serde_json::from_str::<Value>(params["payload"].as_str().unwrap_or("")) else { return };
+                let Ok(v) = serde_json::from_str::<Value>(params["payload"].as_str().unwrap_or(""))
+                else {
+                    return;
+                };
                 match v["kind"].as_str() {
                     Some("selectMenu") => {
                         let info = SelectMenuInfo {
@@ -444,7 +528,11 @@ impl Page {
                         let info = InterventionInfo {
                             reasons: v["reasons"]
                                 .as_array()
-                                .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                                .map(|a| {
+                                    a.iter()
+                                        .filter_map(|x| x.as_str().map(String::from))
+                                        .collect()
+                                })
                                 .unwrap_or_default(),
                             url: v["url"].as_str().unwrap_or("").into(),
                             title: v["title"].as_str().unwrap_or("").into(),
@@ -465,13 +553,26 @@ impl Page {
                     .as_array()
                     .map(|a| {
                         a.iter()
-                            .map(|x| x.get("value").map(|v| v.as_str().map(String::from).unwrap_or_else(|| v.to_string())).or_else(|| x["description"].as_str().map(String::from)).unwrap_or_default())
+                            .map(|x| {
+                                x.get("value")
+                                    .map(|v| {
+                                        v.as_str()
+                                            .map(String::from)
+                                            .unwrap_or_else(|| v.to_string())
+                                    })
+                                    .or_else(|| x["description"].as_str().map(String::from))
+                                    .unwrap_or_default()
+                            })
                             .collect::<Vec<_>>()
                             .join(" ")
                     })
                     .unwrap_or_default();
                 let mut st = self.state.lock();
-                st.console.push_back(ConsoleEntry { level: params["type"].as_str().unwrap_or("log").into(), text, timestamp: now_iso() });
+                st.console.push_back(ConsoleEntry {
+                    level: params["type"].as_str().unwrap_or("log").into(),
+                    text,
+                    timestamp: now_iso(),
+                });
                 while st.console.len() > 200 {
                     st.console.pop_front();
                 }
@@ -479,7 +580,10 @@ impl Page {
             "Network.requestWillBeSent" => {
                 let id = params["requestId"].as_str().unwrap_or("").to_string();
                 let url = params["request"]["url"].as_str().unwrap_or("").to_string();
-                let method = params["request"]["method"].as_str().unwrap_or("GET").to_string();
+                let method = params["request"]["method"]
+                    .as_str()
+                    .unwrap_or("GET")
+                    .to_string();
                 let mut st = self.state.lock();
                 st.requests.insert(id, (url, method));
                 if st.requests.len() > 500 {
@@ -489,7 +593,9 @@ impl Page {
             "Network.responseReceived" | "Network.loadingFailed" => {
                 let id = params["requestId"].as_str().unwrap_or("");
                 let mut st = self.state.lock();
-                let Some((url, method)) = st.requests.remove(id) else { return };
+                let Some((url, method)) = st.requests.remove(id) else {
+                    return;
+                };
                 let failed = method_is_failure(method_name(params));
                 st.network.push_back(NetworkEntry {
                     url,
@@ -505,7 +611,11 @@ impl Page {
             }
             "Fetch.requestPaused" => {
                 let rid = params["requestId"].as_str().unwrap_or("").to_string();
-                self.cdp.send(Some(&self.session_id), "Fetch.continueRequest", json!({ "requestId": rid }));
+                self.cdp.send(
+                    Some(&self.session_id),
+                    "Fetch.continueRequest",
+                    json!({ "requestId": rid }),
+                );
             }
             "Fetch.authRequired" => {
                 let rid = params["requestId"].as_str().unwrap_or("").to_string();
@@ -514,7 +624,11 @@ impl Page {
                 let info = DialogInfo {
                     dialog_id: self.next_id("dlg"),
                     kind: "auth".into(),
-                    message: if realm.is_empty() { format!("{origin} asks you to sign in") } else { format!("{origin} asks you to sign in to \"{realm}\"") },
+                    message: if realm.is_empty() {
+                        format!("{origin} asks you to sign in")
+                    } else {
+                        format!("{origin} asks you to sign in to \"{realm}\"")
+                    },
                     default_value: String::new(),
                     auth_challenge_id: Some(rid),
                 };
@@ -529,7 +643,11 @@ impl Page {
         Some(self.session_id.as_str())
     }
 
-    async fn record_action<T>(&self, action: &str, fut: impl std::future::Future<Output = Result<T, String>>) -> Result<T, String> {
+    async fn record_action<T>(
+        &self,
+        action: &str,
+        fut: impl std::future::Future<Output = Result<T, String>>,
+    ) -> Result<T, String> {
         let id = self.next_id("act");
         let started = now_iso();
         let res = fut.await;
@@ -537,7 +655,11 @@ impl Page {
         st.actions.push_back(ActionEvent {
             id,
             action: action.into(),
-            status: if res.is_ok() { "succeeded".into() } else { "failed".into() },
+            status: if res.is_ok() {
+                "succeeded".into()
+            } else {
+                "failed".into()
+            },
             started_at: started,
             completed_at: Some(now_iso()),
             error: res.as_ref().err().cloned(),
@@ -560,12 +682,20 @@ impl Page {
 
     // ── Navigation ──
 
-    pub async fn navigate(&self, raw: &str, readiness: &str, timeout: Duration) -> Result<Value, String> {
+    pub async fn navigate(
+        &self,
+        raw: &str,
+        readiness: &str,
+        timeout: Duration,
+    ) -> Result<Value, String> {
         let url = normalize_url(raw)?;
         self.record_action("navigate", async {
             let mut rx = self.load_seq.subscribe();
             rx.borrow_and_update();
-            let r = self.cdp.call(self.s(), "Page.navigate", json!({ "url": url })).await?;
+            let r = self
+                .cdp
+                .call(self.s(), "Page.navigate", json!({ "url": url }))
+                .await?;
             if let Some(err) = r["errorText"].as_str().filter(|e| !e.is_empty()) {
                 let le = json!({ "url": url, "code": -1, "description": err });
                 self.state.lock().load_error = Some(le);
@@ -582,23 +712,42 @@ impl Page {
     }
 
     pub async fn history(&self, delta: i64) -> Result<(), String> {
-        let h = self.cdp.call(self.s(), "Page.getNavigationHistory", json!({})).await?;
+        let h = self
+            .cdp
+            .call(self.s(), "Page.getNavigationHistory", json!({}))
+            .await?;
         let idx = h["currentIndex"].as_i64().unwrap_or(0) + delta;
         let entries = h["entries"].as_array().cloned().unwrap_or_default();
         if idx < 0 || idx as usize >= entries.len() {
             return Ok(());
         }
         let id = entries[idx as usize]["id"].as_i64().unwrap_or(0);
-        self.cdp.call(self.s(), "Page.navigateToHistoryEntry", json!({ "entryId": id })).await?;
+        self.cdp
+            .call(
+                self.s(),
+                "Page.navigateToHistoryEntry",
+                json!({ "entryId": id }),
+            )
+            .await?;
         Ok(())
     }
 
     pub async fn reload(&self, ignore_cache: bool) -> Result<(), String> {
-        self.cdp.call(self.s(), "Page.reload", json!({ "ignoreCache": ignore_cache })).await.map(|_| ())
+        self.cdp
+            .call(
+                self.s(),
+                "Page.reload",
+                json!({ "ignoreCache": ignore_cache }),
+            )
+            .await
+            .map(|_| ())
     }
 
     pub async fn stop_loading(&self) -> Result<(), String> {
-        self.cdp.call(self.s(), "Page.stopLoading", json!({})).await.map(|_| ())
+        self.cdp
+            .call(self.s(), "Page.stopLoading", json!({}))
+            .await
+            .map(|_| ())
     }
 
     pub fn status_json(&self) -> Value {
@@ -641,18 +790,27 @@ impl Page {
     }
 
     async fn locate(&self, locator: &str) -> Result<(f64, f64, bool), String> {
-        let v = self.evaluate(&scripts::locate_script(locator), false).await?;
+        let v = self
+            .evaluate(&scripts::locate_script(locator), false)
+            .await?;
         if let Some(e) = v["error"].as_str() {
             return Err(locator_error(e));
         }
-        Ok((v["x"].as_f64().unwrap_or(0.0), v["y"].as_f64().unwrap_or(0.0), v["editable"].as_bool().unwrap_or(false)))
+        Ok((
+            v["x"].as_f64().unwrap_or(0.0),
+            v["y"].as_f64().unwrap_or(0.0),
+            v["editable"].as_bool().unwrap_or(false),
+        ))
     }
 
     async fn target_point(&self, args: &Value) -> Result<(f64, f64, bool), String> {
         if let (Some(x), Some(y)) = (args["x"].as_f64(), args["y"].as_f64()) {
             return Ok((x, y, false));
         }
-        let loc = args["locator"].as_str().or_else(|| args["selector"].as_str()).ok_or("Provide exactly one target.")?;
+        let loc = args["locator"]
+            .as_str()
+            .or_else(|| args["selector"].as_str())
+            .ok_or("Provide exactly one target.")?;
         self.locate(loc).await
     }
 
@@ -677,7 +835,17 @@ impl Page {
         }
     }
 
-    pub async fn mouse(&self, kind: &str, x: f64, y: f64, button: &str, buttons: i64, click_count: i64, modifiers: i64) -> Result<(), String> {
+    #[allow(clippy::too_many_arguments)]
+    pub async fn mouse(
+        &self,
+        kind: &str,
+        x: f64,
+        y: f64,
+        button: &str,
+        buttons: i64,
+        click_count: i64,
+        modifiers: i64,
+    ) -> Result<(), String> {
         self.input_call(
             "Input.dispatchMouseEvent",
             json!({ "type": kind, "x": x, "y": y, "button": button, "buttons": buttons, "clickCount": click_count, "modifiers": modifiers }),
@@ -685,7 +853,14 @@ impl Page {
         .await
     }
 
-    pub async fn wheel(&self, x: f64, y: f64, dx: f64, dy: f64, modifiers: i64) -> Result<(), String> {
+    pub async fn wheel(
+        &self,
+        x: f64,
+        y: f64,
+        dx: f64,
+        dy: f64,
+        modifiers: i64,
+    ) -> Result<(), String> {
         self.cdp
             .call(
                 self.s(),
@@ -696,7 +871,15 @@ impl Page {
             .map(|_| ())
     }
 
-    pub async fn key(&self, down: bool, key: &str, code: &str, key_code: Option<i64>, text: Option<&str>, modifiers: i64) -> Result<(), String> {
+    pub async fn key(
+        &self,
+        down: bool,
+        key: &str,
+        code: &str,
+        key_code: Option<i64>,
+        text: Option<&str>,
+        modifiers: i64,
+    ) -> Result<(), String> {
         let mut p = json!({
             "type": if down { if text.is_some() { "keyDown" } else { "rawKeyDown" } } else { "keyUp" },
             "key": key,
@@ -707,17 +890,18 @@ impl Page {
             p["windowsVirtualKeyCode"] = json!(k);
             p["nativeVirtualKeyCode"] = json!(k);
         }
-        if down {
-            if let Some(t) = text {
-                p["text"] = json!(t);
-                p["unmodifiedText"] = json!(t);
-            }
+        if down && let Some(t) = text {
+            p["text"] = json!(t);
+            p["unmodifiedText"] = json!(t);
         }
         self.input_call("Input.dispatchKeyEvent", p).await
     }
 
     pub async fn insert_text(&self, text: &str) -> Result<(), String> {
-        self.cdp.call(self.s(), "Input.insertText", json!({ "text": text })).await.map(|_| ())
+        self.cdp
+            .call(self.s(), "Input.insertText", json!({ "text": text }))
+            .await
+            .map(|_| ())
     }
 
     pub async fn click_at(&self, x: f64, y: f64, button: &str, count: i64) -> Result<(), String> {
@@ -736,7 +920,12 @@ impl Page {
 
     /// `preview_act` actions (T3 `PreviewAutomationActInput`). `secret` replaces `text` for
     /// `type` when the agent passed a secretRef: the value is typed, never returned.
-    pub async fn act(&self, action: &str, args: &Value, secret: Option<&str>) -> Result<Value, String> {
+    pub async fn act(
+        &self,
+        action: &str,
+        args: &Value,
+        secret: Option<&str>,
+    ) -> Result<Value, String> {
         self.dialog_guard()?;
         let label = action.to_string();
         self.record_action(&label, async {
@@ -853,7 +1042,8 @@ impl Page {
     pub async fn press(&self, key: &str, modifiers: i64) -> Result<(), String> {
         let (k, code, kc, text) = key_info(key);
         let text = if modifiers & (2 | 4) != 0 { None } else { text };
-        self.key(true, &k, &code, kc, text.as_deref(), modifiers).await?;
+        self.key(true, &k, &code, kc, text.as_deref(), modifiers)
+            .await?;
         self.key(false, &k, &code, kc, None, modifiers).await
     }
 
@@ -865,9 +1055,14 @@ impl Page {
         }
         if locator.is_none() {
             let chooser = self.state.lock().file_chooser.take();
-            let fc = chooser.ok_or("No file picker is open. Pass a locator for an <input type=file>.")?;
+            let fc = chooser
+                .ok_or("No file picker is open. Pass a locator for an <input type=file>.")?;
             self.cdp
-                .call(self.s(), "DOM.setFileInputFiles", json!({ "files": paths, "backendNodeId": fc.backend_node_id }))
+                .call(
+                    self.s(),
+                    "DOM.setFileInputFiles",
+                    json!({ "files": paths, "backendNodeId": fc.backend_node_id }),
+                )
                 .await?;
             self.notify(Notice::FileChooser(None));
             return Ok(());
@@ -884,8 +1079,16 @@ impl Page {
         if r["result"]["subtype"].as_str() != Some("node") {
             return Err(locator_error(&format!("missing:{loc}")));
         }
-        let oid = r["result"]["objectId"].as_str().ok_or_else(|| locator_error(&format!("missing:{loc}")))?;
-        self.cdp.call(self.s(), "DOM.setFileInputFiles", json!({ "files": paths, "objectId": oid })).await?;
+        let oid = r["result"]["objectId"]
+            .as_str()
+            .ok_or_else(|| locator_error(&format!("missing:{loc}")))?;
+        self.cdp
+            .call(
+                self.s(),
+                "DOM.setFileInputFiles",
+                json!({ "files": paths, "objectId": oid }),
+            )
+            .await?;
         Ok(())
     }
 
@@ -895,7 +1098,11 @@ impl Page {
         if let Some(fc) = fc {
             let _ = self
                 .cdp
-                .call(self.s(), "DOM.setFileInputFiles", json!({ "files": [], "backendNodeId": fc.backend_node_id }))
+                .call(
+                    self.s(),
+                    "DOM.setFileInputFiles",
+                    json!({ "files": [], "backendNodeId": fc.backend_node_id }),
+                )
                 .await;
             self.notify(Notice::FileChooser(None));
         }
@@ -924,15 +1131,32 @@ impl Page {
 
     // ── Dialogs ──
 
-    pub async fn dialog(&self, accept: bool, prompt_text: Option<&str>, username: Option<&str>, password: Option<&str>) -> Result<Value, String> {
-        let d = self.state.lock().dialog.clone().ok_or("No dialog is open.")?;
+    pub async fn dialog(
+        &self,
+        accept: bool,
+        prompt_text: Option<&str>,
+        username: Option<&str>,
+        password: Option<&str>,
+    ) -> Result<Value, String> {
+        let d = self
+            .state
+            .lock()
+            .dialog
+            .clone()
+            .ok_or("No dialog is open.")?;
         if let Some(rid) = &d.auth_challenge_id {
             let resp = if accept {
                 json!({ "response": "ProvideCredentials", "username": username.unwrap_or(""), "password": password.unwrap_or("") })
             } else {
                 json!({ "response": "CancelAuth" })
             };
-            self.cdp.call(self.s(), "Fetch.continueWithAuth", json!({ "requestId": rid, "authChallengeResponse": resp })).await?;
+            self.cdp
+                .call(
+                    self.s(),
+                    "Fetch.continueWithAuth",
+                    json!({ "requestId": rid, "authChallengeResponse": resp }),
+                )
+                .await?;
             self.state.lock().dialog = None;
             self.notify(Notice::Dialog(None));
         } else {
@@ -940,7 +1164,9 @@ impl Page {
             if let Some(t) = prompt_text {
                 p["promptText"] = json!(t);
             }
-            self.cdp.call(self.s(), "Page.handleJavaScriptDialog", p).await?;
+            self.cdp
+                .call(self.s(), "Page.handleJavaScriptDialog", p)
+                .await?;
             self.state.lock().dialog = None;
             self.notify(Notice::Dialog(None));
         }
@@ -951,7 +1177,10 @@ impl Page {
 
     pub async fn wait_for(&self, args: &Value, timeout: Duration) -> Result<Value, String> {
         let deadline = Instant::now() + timeout;
-        let loc = args["locator"].as_str().or_else(|| args["selector"].as_str()).map(String::from);
+        let loc = args["locator"]
+            .as_str()
+            .or_else(|| args["selector"].as_str())
+            .map(String::from);
         let text = args["text"].as_str().map(String::from);
         let url_inc = args["urlIncludes"].as_str().map(String::from);
         loop {
@@ -961,11 +1190,20 @@ impl Page {
             }
             if ok && self.state.lock().dialog.is_none() {
                 if let Some(l) = &loc {
-                    let v = self.evaluate(&scripts::with_element_script(l, "return { found: true };"), false).await.unwrap_or(Value::Null);
+                    let v = self
+                        .evaluate(
+                            &scripts::with_element_script(l, "return { found: true };"),
+                            false,
+                        )
+                        .await
+                        .unwrap_or(Value::Null);
                     ok &= v["found"] == json!(true);
                 }
                 if let Some(t) = &text {
-                    let expr = format!("(document.body ? document.body.innerText : '').includes({})", serde_json::to_string(t).unwrap_or_default());
+                    let expr = format!(
+                        "(document.body ? document.body.innerText : '').includes({})",
+                        serde_json::to_string(t).unwrap_or_default()
+                    );
                     ok &= self.evaluate(&expr, false).await.unwrap_or(Value::Null) == json!(true);
                 }
             } else if loc.is_some() || text.is_some() {
@@ -975,7 +1213,10 @@ impl Page {
                 return Ok(json!({ "matched": true, "url": self.state.lock().url }));
             }
             if Instant::now() >= deadline {
-                return Err(format!("Timed out after {} ms waiting for the condition.", timeout.as_millis()));
+                return Err(format!(
+                    "Timed out after {} ms waiting for the condition.",
+                    timeout.as_millis()
+                ));
             }
             tokio::time::sleep(Duration::from_millis(150)).await;
         }
@@ -1017,9 +1258,17 @@ impl Page {
             _ => "",
         };
         self.cdp
-            .call(self.s(), "Emulation.setEmulatedMedia", json!({ "features": [{ "name": "prefers-color-scheme", "value": value }] }))
+            .call(
+                self.s(),
+                "Emulation.setEmulatedMedia",
+                json!({ "features": [{ "name": "prefers-color-scheme", "value": value }] }),
+            )
             .await?;
-        self.state.lock().color_scheme = if value.is_empty() { "system".into() } else { value.into() };
+        self.state.lock().color_scheme = if value.is_empty() {
+            "system".into()
+        } else {
+            value.into()
+        };
         Ok(())
     }
 
@@ -1027,7 +1276,14 @@ impl Page {
 
     pub async fn snapshot(&self) -> Result<Value, String> {
         let snap = self.evaluate(scripts::SNAPSHOT_SCRIPT, false).await?;
-        let shot = self.cdp.call(self.s(), "Page.captureScreenshot", json!({ "format": "png" })).await?;
+        let shot = self
+            .cdp
+            .call(
+                self.s(),
+                "Page.captureScreenshot",
+                json!({ "format": "png" }),
+            )
+            .await?;
         let st = self.state.lock();
         Ok(json!({
             "url": snap["url"],
@@ -1044,8 +1300,17 @@ impl Page {
     }
 
     pub async fn screenshot_png(&self) -> Result<Vec<u8>, String> {
-        let shot = self.cdp.call(self.s(), "Page.captureScreenshot", json!({ "format": "png" })).await?;
-        base64::engine::general_purpose::STANDARD.decode(shot["data"].as_str().unwrap_or("")).map_err(|e| e.to_string())
+        let shot = self
+            .cdp
+            .call(
+                self.s(),
+                "Page.captureScreenshot",
+                json!({ "format": "png" }),
+            )
+            .await?;
+        base64::engine::general_purpose::STANDARD
+            .decode(shot["data"].as_str().unwrap_or(""))
+            .map_err(|e| e.to_string())
     }
 
     // ── Screencast ──
@@ -1066,7 +1331,10 @@ impl Page {
             let sc = self.screencast.lock();
             (sc.max_width, sc.max_height)
         };
-        let _ = self.cdp.call(self.s(), "Page.stopScreencast", json!({})).await;
+        let _ = self
+            .cdp
+            .call(self.s(), "Page.stopScreencast", json!({}))
+            .await;
         self.start_screencast(w, h).await;
     }
 
@@ -1087,7 +1355,10 @@ impl Page {
         match start {
             Some((w, h)) => self.start_screencast(w, h).await,
             None => {
-                let _ = self.cdp.call(self.s(), "Page.stopScreencast", json!({})).await;
+                let _ = self
+                    .cdp
+                    .call(self.s(), "Page.stopScreencast", json!({}))
+                    .await;
             }
         }
     }
@@ -1099,8 +1370,16 @@ impl Page {
             sc.viewers += 1;
             let grow = max_width > sc.max_width || max_height > sc.max_height || sc.viewers == 1;
             if grow {
-                sc.max_width = if sc.viewers == 1 { max_width } else { sc.max_width.max(max_width) };
-                sc.max_height = if sc.viewers == 1 { max_height } else { sc.max_height.max(max_height) };
+                sc.max_width = if sc.viewers == 1 {
+                    max_width
+                } else {
+                    sc.max_width.max(max_width)
+                };
+                sc.max_height = if sc.viewers == 1 {
+                    max_height
+                } else {
+                    sc.max_height.max(max_height)
+                };
             }
             grow && sc.running
         };
@@ -1110,7 +1389,10 @@ impl Page {
         self.ensure_screencast().await;
         // A new viewer of a quiet page still needs a picture.
         if self.last_frame().is_some() && !restart {
-            let _ = self.cdp.call(self.s(), "Page.stopScreencast", json!({})).await;
+            let _ = self
+                .cdp
+                .call(self.s(), "Page.stopScreencast", json!({}))
+                .await;
             let (w, h) = {
                 let sc = self.screencast.lock();
                 (sc.max_width, sc.max_height)
@@ -1155,8 +1437,15 @@ impl Page {
             if r.is_some() {
                 return Err("A recording is already running on this tab.".into());
             }
-            let dir = tempfile::Builder::new().prefix("fondation-rec-").tempdir().map_err(|e| e.to_string())?;
-            *r = Some(Recording { dir, frames: Vec::new(), started_at: now_iso() });
+            let dir = tempfile::Builder::new()
+                .prefix("fondation-rec-")
+                .tempdir()
+                .map_err(|e| e.to_string())?;
+            *r = Some(Recording {
+                dir,
+                frames: Vec::new(),
+                started_at: now_iso(),
+            });
         }
         self.ensure_screencast().await;
         // Force a first frame even on a still page.
@@ -1166,7 +1455,11 @@ impl Page {
 
     /// Encodes the frames to WebM (VP8) with ffmpeg into `out_dir`.
     pub async fn recording_stop(&self, out_dir: &Path) -> Result<Value, String> {
-        let rec = self.recording.lock().take().ok_or("No recording is running on this tab.")?;
+        let rec = self
+            .recording
+            .lock()
+            .take()
+            .ok_or("No recording is running on this tab.")?;
         self.ensure_screencast().await;
         let mut frames = rec.frames;
         if frames.is_empty() {
@@ -1179,7 +1472,10 @@ impl Page {
         let ffmpeg = crate::find_ffmpeg().ok_or("Recording needs ffmpeg on the host. Run this once on the host, then try again: brew install ffmpeg")?;
         let mut list = String::new();
         for (i, (path, at)) in frames.iter().enumerate() {
-            let next = frames.get(i + 1).map(|f| f.1).unwrap_or_else(|| *at + Duration::from_millis(500));
+            let next = frames
+                .get(i + 1)
+                .map(|f| f.1)
+                .unwrap_or_else(|| *at + Duration::from_millis(500));
             let dur = next.saturating_duration_since(*at).as_secs_f64().max(0.034);
             list.push_str(&format!("file '{}'\nduration {dur:.3}\n", path.display()));
         }
@@ -1192,9 +1488,27 @@ impl Page {
         let id = format!("rec_{}", uuid::Uuid::now_v7().simple());
         let out = out_dir.join(format!("{id}.webm"));
         let status = tokio::process::Command::new(&ffmpeg)
-            .args(["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i"])
+            .args([
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "concat",
+                "-safe",
+                "0",
+                "-i",
+            ])
             .arg(&list_path)
-            .args(["-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2,fps=30", "-c:v", "libvpx", "-b:v", "1M", "-pix_fmt", "yuv420p"])
+            .args([
+                "-vf",
+                "scale=trunc(iw/2)*2:trunc(ih/2)*2,fps=30",
+                "-c:v",
+                "libvpx",
+                "-b:v",
+                "1M",
+                "-pix_fmt",
+                "yuv420p",
+            ])
             .arg(&out)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
@@ -1206,11 +1520,21 @@ impl Page {
             return Err("Preview recording could not be saved to the agent environment.".into());
         }
         let size = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
-        Ok(json!({ "id": id, "path": out.display().to_string(), "mimeType": "video/webm", "sizeBytes": size, "createdAt": now_iso(), "frames": frames.len() }))
+        Ok(
+            json!({ "id": id, "path": out.display().to_string(), "mimeType": "video/webm", "sizeBytes": size, "createdAt": now_iso(), "frames": frames.len() }),
+        )
     }
 
     pub async fn close(&self) -> Result<(), String> {
-        let r = self.cdp.call(None, "Target.closeTarget", json!({ "targetId": self.target_id })).await.map(|_| ());
+        let r = self
+            .cdp
+            .call(
+                None,
+                "Target.closeTarget",
+                json!({ "targetId": self.target_id }),
+            )
+            .await
+            .map(|_| ());
         // Viewers learn at once, even before the browser's own targetDestroyed event.
         self.notify(Notice::Closed);
         r
@@ -1218,7 +1542,11 @@ impl Page {
 }
 
 fn method_name(params: &Value) -> &str {
-    if params.get("errorText").is_some() { "Network.loadingFailed" } else { "Network.responseReceived" }
+    if params.get("errorText").is_some() {
+        "Network.loadingFailed"
+    } else {
+        "Network.responseReceived"
+    }
 }
 
 fn method_is_failure(m: &str) -> bool {
@@ -1240,7 +1568,14 @@ pub fn locator_error(e: &str) -> String {
 
 /// DOM key name to (key, code, windows key code, text).
 pub fn key_info(key: &str) -> (String, String, Option<i64>, Option<String>) {
-    let named = |k: &str, code: &str, kc: i64, text: Option<&str>| (k.to_string(), code.to_string(), Some(kc), text.map(String::from));
+    let named = |k: &str, code: &str, kc: i64, text: Option<&str>| {
+        (
+            k.to_string(),
+            code.to_string(),
+            Some(kc),
+            text.map(String::from),
+        )
+    };
     match key {
         "Enter" => named("Enter", "Enter", 13, Some("\r")),
         "Tab" => named("Tab", "Tab", 9, None),
@@ -1266,7 +1601,11 @@ pub fn key_info(key: &str) -> (String, String, Option<i64>, Option<String>) {
             } else {
                 String::new()
             };
-            let kc = if c.is_ascii_alphanumeric() { Some(up as i64) } else { None };
+            let kc = if c.is_ascii_alphanumeric() {
+                Some(up as i64)
+            } else {
+                None
+            };
             (k.to_string(), code, kc, Some(k.to_string()))
         }
         other => (other.to_string(), other.to_string(), None, None),
@@ -1280,8 +1619,14 @@ mod tests {
     #[test]
     fn urls_follow_t3_guidance() {
         assert_eq!(normalize_url("example.com").unwrap(), "https://example.com");
-        assert_eq!(normalize_url("localhost:3000/x").unwrap(), "http://localhost:3000/x");
-        assert_eq!(normalize_url("127.0.0.1:8080").unwrap(), "http://127.0.0.1:8080");
+        assert_eq!(
+            normalize_url("localhost:3000/x").unwrap(),
+            "http://localhost:3000/x"
+        );
+        assert_eq!(
+            normalize_url("127.0.0.1:8080").unwrap(),
+            "http://127.0.0.1:8080"
+        );
         assert!(normalize_url("javascript:alert(1)").is_err());
         assert!(normalize_url("ftp://x").is_err());
     }

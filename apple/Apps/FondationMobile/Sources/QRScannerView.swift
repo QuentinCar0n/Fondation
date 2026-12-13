@@ -71,7 +71,7 @@ private struct CameraQRPreview: UIViewControllerRepresentable {
 
     func updateUIViewController(_ uiViewController: QRViewController, context: Context) {}
 
-    final class QRViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+    final class QRViewController: UIViewController, @preconcurrency AVCaptureMetadataOutputObjectsDelegate {
         var onFound: ((String) -> Void)?
         private let session = AVCaptureSession()
         private var delivered = false

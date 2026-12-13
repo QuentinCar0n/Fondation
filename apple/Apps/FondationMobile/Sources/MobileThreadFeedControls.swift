@@ -73,9 +73,9 @@ struct MobileLifecycleLine: View {
     }
 
     /// État affiché : snooze en cours, snooze échu non vu (T3 `woke`), ou fil réglé (T3 `settled`).
-    private enum State { case snoozed(String), woke, settled }
+    private enum LifecycleState { case snoozed(String), woke, settled }
 
-    private var state: State? {
+    private var state: LifecycleState? {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         if let until = thread.snoozedUntilMs {
             if until > now { return .snoozed(Self.left(untilMs: until, nowMs: now).map { "Snoozed, \($0) left" } ?? "Snoozed") }

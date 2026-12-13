@@ -361,42 +361,12 @@ struct MobileScreensUsageAccountScreen: View {
     @State private var revealed = false
 
     var body: some View {
+        // Découpé en sous-vues : chaque fonction est vérifiée séparément (temps de type-check Xcode 26).
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(pool.label).font(.system(size: 22, weight: .bold)).foregroundStyle(T3M.fg)
-                        Spacer()
-                        Button { revealed.toggle() } label: {
-                            Image(systemName: revealed ? "eye.slash" : "eye").font(.system(size: 15)).foregroundStyle(T3M.muted)
-                                .frame(width: 44, height: 44)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(revealed ? "Hide account email" : "Reveal account email")
-                    }
-                    Text(revealed ? account.label : String(repeating: "•", count: max(6, account.label.count)))
-                        .font(.system(size: 14)).foregroundStyle(T3M.muted).textSelection(.enabled)
-                }
-                ForEach(account.windows.filter { $0.id == windowId } + account.windows.filter { $0.id != windowId }) { w in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(w.label).font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
-                        Text(showUsed ? "\(w.used)% used" : "\(w.remaining)% left")
-                            .font(.system(size: 30, weight: .bold)).monospacedDigit().foregroundStyle(T3M.fg)
-                        if let r = w.resetLabel(now: .now) { Text(r).font(.system(size: 14)).foregroundStyle(T3M.muted) }
-                        if let tl = w.timeLeftPercent(now: .now) {
-                            Text("\(tl)% of the window left").font(.system(size: 14)).foregroundStyle(T3M.muted)
-                        }
-                    }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Source").font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
-                    Text("\(environment) · Codex session logs").font(.system(size: 14)).foregroundStyle(T3M.muted)
-                    Text("Updated \(Date(timeIntervalSince1970: Double(account.observedAtMs) / 1000).formatted(.relative(presentation: .named)))")
-                        .font(.system(size: 14)).foregroundStyle(T3M.muted)
-                }
+                header
+                ForEach(orderedWindows) { w in windowCard(w) }
+                sourceCard
                 if let credits = account.resetCredits, let base {
                     MobileScreensResetCreditsCard(base: base, accountKey: account.key, credits: credits)
                 }
@@ -406,5 +376,56 @@ struct MobileScreensUsageAccountScreen: View {
         .background(T3M.screen.ignoresSafeArea())
         .navigationTitle("Account")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var orderedWindows: [MobileScreensLimitWindow] {
+        account.windows.filter { $0.id == windowId } + account.windows.filter { $0.id != windowId }
+    }
+
+    private var header: some View {
+        let icon: String = revealed ? "eye.slash" : "eye"
+        let a11y: String = revealed ? "Hide account email" : "Reveal account email"
+        let shown: String = revealed ? account.label : String(repeating: "•", count: max(6, account.label.count))
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(pool.label).font(.system(size: 22, weight: .bold)).foregroundStyle(T3M.fg)
+                Spacer()
+                Button { revealed.toggle() } label: {
+                    Image(systemName: icon).font(.system(size: 15)).foregroundStyle(T3M.muted)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(a11y)
+            }
+            Text(shown)
+                .font(.system(size: 14)).foregroundStyle(T3M.muted).textSelection(.enabled)
+        }
+    }
+
+    private func windowCard(_ w: MobileScreensLimitWindow) -> some View {
+        let value: String = showUsed ? "\(w.used)% used" : "\(w.remaining)% left"
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(w.label).font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
+            Text(value)
+                .font(.system(size: 30, weight: .bold)).monospacedDigit().foregroundStyle(T3M.fg)
+            if let r = w.resetLabel(now: .now) { Text(r).font(.system(size: 14)).foregroundStyle(T3M.muted) }
+            if let tl = w.timeLeftPercent(now: .now) {
+                Text("\(tl)% of the window left").font(.system(size: 14)).foregroundStyle(T3M.muted)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    private var sourceCard: some View {
+        let observed: Date = Date(timeIntervalSince1970: Double(account.observedAtMs) / 1000)
+        let updated: String = observed.formatted(.relative(presentation: .named))
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("Source").font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
+            Text("\(environment) · Codex session logs").font(.system(size: 14)).foregroundStyle(T3M.muted)
+            Text("Updated \(updated)")
+                .font(.system(size: 14)).foregroundStyle(T3M.muted)
+        }
     }
 }

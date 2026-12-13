@@ -1627,77 +1627,109 @@ public struct LiveTerminalView: View {
     }
 
     public var body: some View {
+        // Chaîne découpée en étapes : chaque fonction est vérifiée séparément (temps de type-check Xcode 26).
+        lifecycle(commands(content))
+    }
+
+    @ViewBuilder private var content: some View {
         Group {
             if terminals.isEmpty {
-                VStack(spacing: 12) {
-                    Text("No terminal sessions for this thread yet.")
-                        .font(.system(size: 13))
-                        .foregroundStyle(T3.textMuted(scheme))
-                    Button { newTerminal() } label: {
-                        Text("New Terminal (⌘T)").font(.system(size: 12, weight: .medium)).foregroundStyle(T3.textStrong(scheme))
-                            .padding(.horizontal, 8).frame(height: 24)
-                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(T3.border(scheme), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    .keyboardShortcut("t", modifiers: .command)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                emptyState
             } else if terminals.count == 1 {
-                ZStack(alignment: .topTrailing) {
-                    pane(terminals[0])
-                    actionCluster
-                        .background(T3.canvas(scheme), in: RoundedRectangle(cornerRadius: 6))
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(T3.border(scheme).opacity(0.8), lineWidth: 1))
-                        .padding(8)
-                }
+                singlePane
             } else {
-                HStack(spacing: 6) {
-                    let layout = splitVertical ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
-                    layout {
-                        ForEach(terminals, id: \.self) { id in
-                            pane(id)
-                                .overlay(Rectangle().stroke(active == id ? T3.border(scheme) : T3.border(scheme).opacity(0.7), lineWidth: 1))
-                        }
-                    }
-                    terminalSidebar
+                splitPanes
+            }
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 12) {
+            Text("No terminal sessions for this thread yet.")
+                .font(.system(size: 13))
+                .foregroundStyle(T3.textMuted(scheme))
+            Button { newTerminal() } label: {
+                Text("New Terminal (⌘T)").font(.system(size: 12, weight: .medium)).foregroundStyle(T3.textStrong(scheme))
+                    .padding(.horizontal, 8).frame(height: 24)
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(T3.border(scheme), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut("t", modifiers: .command)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var singlePane: some View {
+        let border: Color = T3.border(scheme).opacity(0.8)
+        return ZStack(alignment: .topTrailing) {
+            pane(terminals[0])
+            actionCluster
+                .background(T3.canvas(scheme), in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(border, lineWidth: 1))
+                .padding(8)
+        }
+    }
+
+    private var splitPanes: some View {
+        let layout: AnyLayout = splitVertical ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        return HStack(spacing: 6) {
+            layout {
+                ForEach(terminals, id: \.self) { id in
+                    pane(id)
+                        .overlay(Rectangle().stroke(paneBorder(id), lineWidth: 1))
                 }
-                .padding(6)
             }
+            terminalSidebar
         }
-        .background(T3.canvas(scheme), ignoresSafeAreaEdges: [])
-        .background {
-            // Previous / Next terminal (⇧⌘[ ⇧⌘]).
-            Group {
-                Button("Previous terminal") { cycle(-1) }.keyboardShortcut("[", modifiers: [.command, .shift])
-                Button("Next terminal") { cycle(1) }.keyboardShortcut("]", modifiers: [.command, .shift])
+        .padding(6)
+    }
+
+    private func paneBorder(_ id: String) -> Color {
+        active == id ? T3.border(scheme) : T3.border(scheme).opacity(0.7)
+    }
+
+    private func commands<V: View>(_ content: V) -> some View {
+        content
+            .background(T3.canvas(scheme), ignoresSafeAreaEdges: [])
+            .background {
+                // Previous / Next terminal (⇧⌘[ ⇧⌘]).
+                Group {
+                    Button("Previous terminal") { cycle(-1) }.keyboardShortcut("[", modifiers: [.command, .shift])
+                    Button("Next terminal") { cycle(1) }.keyboardShortcut("]", modifiers: [.command, .shift])
+                }
+                .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
             }
-            .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
-        }
-        // T3 "Terminal: New" (⌘N quand le terminal a le focus), routé par le routeur de raccourcis du shell.
-        .onReceive(NotificationCenter.default.publisher(for: .fondationTerminalNew)) { _ in newTerminal() }
-        // "Run in terminal" d'un bloc de code d'une réponse : la commande part dans le terminal actif.
-        .onReceive(NotificationCenter.default.publisher(for: .fondationTerminalRun)) { note in
-            guard let cmd = note.object as? String, let id = active, TerminalRunQueue.pending == cmd else { return }
-            TerminalRunQueue.pending = nil
-            Task { await store.writeTerminal(terminalId: id, input: cmd + "\r") }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .fondationTerminalSplit)) { _ in
-            if terminals.count < Self.maxPerGroup { splitVertical = false; newTerminal() }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .fondationTerminalSplitVertical)) { _ in
-            if terminals.count < Self.maxPerGroup { splitVertical = true; newTerminal() }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .fondationTerminalClose)) { _ in if let a = active { close(a) } }
-        .onReceive(NotificationCenter.default.publisher(for: .fondationTerminalNext)) { _ in cycle(1) }
-        .onReceive(NotificationCenter.default.publisher(for: .fondationTerminalPrevious)) { _ in cycle(-1) }
-        // Clause T3 `terminalFocus` lue par le routeur de raccourcis du shell.
-        .onChange(of: focused) { _, f in TerminalFocus.active = f != nil }
-        .onDisappear { TerminalFocus.active = false }
-        .task(id: baseId) {
-            guard !didInit else { return }
-            didInit = true
-            newTerminal()
-        }
+            // T3 "Terminal: New" (⌘N quand le terminal a le focus), routé par le routeur de raccourcis du shell.
+            .onReceive(NotificationCenter.default.publisher(for: .fondationTerminalNew)) { _ in newTerminal() }
+            // "Run in terminal" d'un bloc de code d'une réponse : la commande part dans le terminal actif.
+            .onReceive(NotificationCenter.default.publisher(for: .fondationTerminalRun)) { note in runFromNote(note) }
+            .onReceive(NotificationCenter.default.publisher(for: .fondationTerminalSplit)) { _ in split(vertical: false) }
+            .onReceive(NotificationCenter.default.publisher(for: .fondationTerminalSplitVertical)) { _ in split(vertical: true) }
+    }
+
+    private func runFromNote(_ note: Notification) {
+        guard let cmd = note.object as? String, let id = active, TerminalRunQueue.pending == cmd else { return }
+        TerminalRunQueue.pending = nil
+        Task { await store.writeTerminal(terminalId: id, input: cmd + "\r") }
+    }
+
+    private func split(vertical: Bool) {
+        if terminals.count < Self.maxPerGroup { splitVertical = vertical; newTerminal() }
+    }
+
+    private func lifecycle<V: View>(_ content: V) -> some View {
+        content
+            .onReceive(NotificationCenter.default.publisher(for: .fondationTerminalClose)) { _ in if let a = active { close(a) } }
+            .onReceive(NotificationCenter.default.publisher(for: .fondationTerminalNext)) { _ in cycle(1) }
+            .onReceive(NotificationCenter.default.publisher(for: .fondationTerminalPrevious)) { _ in cycle(-1) }
+            // Clause T3 `terminalFocus` lue par le routeur de raccourcis du shell.
+            .onChange(of: focused) { _, f in TerminalFocus.active = f != nil }
+            .onDisappear { TerminalFocus.active = false }
+            .task(id: baseId) {
+                guard !didInit else { return }
+                didInit = true
+                newTerminal()
+            }
     }
 
     // Grappe flottante T3 : scinder horizontalement, verticalement, nouveau, fermer.

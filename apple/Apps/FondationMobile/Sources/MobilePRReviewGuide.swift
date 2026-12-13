@@ -135,57 +135,15 @@ struct MobilePRGuideContent: View {
 
     /// GuideOutline.tsx
     private func outline(_ g: ReviewGuide) -> some View {
-        let files = Set(g.stops.flatMap(\.filePaths))
-        let canRewrite = guide.canWrite && !guide.running && guide.data?.stale != true && guide.startError == nil && guide.error == nil
+        // Découpé en sous-vues : chaque fonction est vérifiée séparément (temps de type-check Xcode 26).
+        let stops: [(offset: Int, element: ReviewGuideStop)] = Array(g.stops.enumerated())
         return VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(g.stops.count == 1 ? "1 stop" : "\(g.stops.count) stops").font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg)
-                    Text(files.count == 1 ? "through 1 file" : "through \(files.count) files").font(.system(size: 14)).foregroundStyle(T3M.muted)
-                }
-                Spacer()
-                Menu {
-                    Toggle(isOn: $wordWrap) { Label("Word wrap", systemImage: "text.alignleft") }
-                    if canRewrite {
-                        Button { Task { await guide.write() } } label: { Label("Rewrite guide", systemImage: "arrow.clockwise") }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis").font(.system(size: 18)).foregroundStyle(T3M.muted).frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Guide options")
-            }
-            .padding(.bottom, 20)
+            outlineHeader(g)
             if let s = g.stops.first?.summary, !s.isEmpty {
                 Text(guideMarkdown(s)).font(.system(size: 15)).foregroundStyle(T3M.fg).lineSpacing(4).padding(.bottom, 24)
             }
-            ForEach(Array(g.stops.enumerated()), id: \.offset) { i, stop in
-                Button { route = MobileGuideStopRoute(position: i, guideHeadSha: g.headSha, guideGeneratedAt: g.generatedAt) } label: {
-                    HStack(alignment: .top, spacing: 16) {
-                        VStack(spacing: 0) {
-                            Text("\(i + 1)").font(.system(size: 14, weight: .medium)).monospacedDigit().foregroundStyle(T3M.fg)
-                                .frame(width: 32, height: 32)
-                                .background(Circle().fill(T3M.groupedCard))
-                                .overlay(Circle().strokeBorder(T3M.border, lineWidth: 1))
-                            if i < g.stops.count - 1 { Rectangle().fill(T3M.borderSubtle).frame(width: 1).frame(minHeight: 20, maxHeight: .infinity) }
-                        }
-                        .frame(width: 32)
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(stop.title).font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.fg).multilineTextAlignment(.leading)
-                            HStack(spacing: 6) {
-                                if stop.attention != nil { Image(systemName: "eye").font(.system(size: 13)).foregroundStyle(T3M.warning) }
-                                let paths = stop.filePaths
-                                Text((paths.first.map { String($0.split(separator: "/").last ?? "") } ?? "Context") + (paths.count > 1 ? " +\(paths.count - 1)" : ""))
-                                    .font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
-                            }
-                        }
-                        .padding(.top, 2).padding(.bottom, 28)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.chevron).padding(.top, 8)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Stop \(i + 1): \(stop.title)")
+            ForEach(stops, id: \.offset) { i, stop in
+                outlineStop(g, i, stop)
             }
             if !g.stops.isEmpty {
                 HStack {
@@ -199,6 +157,65 @@ struct MobilePRGuideContent: View {
                 }
             }
         }
+    }
+
+    private func outlineHeader(_ g: ReviewGuide) -> some View {
+        let files = Set(g.stops.flatMap(\.filePaths))
+        let canRewrite: Bool = guide.canWrite && !guide.running && guide.data?.stale != true && guide.startError == nil && guide.error == nil
+        let stopsText: String = g.stops.count == 1 ? "1 stop" : "\(g.stops.count) stops"
+        let filesText: String = files.count == 1 ? "through 1 file" : "through \(files.count) files"
+        return HStack {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(stopsText).font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg)
+                Text(filesText).font(.system(size: 14)).foregroundStyle(T3M.muted)
+            }
+            Spacer()
+            Menu {
+                Toggle(isOn: $wordWrap) { Label("Word wrap", systemImage: "text.alignleft") }
+                if canRewrite {
+                    Button { Task { await guide.write() } } label: { Label("Rewrite guide", systemImage: "arrow.clockwise") }
+                }
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 18)).foregroundStyle(T3M.muted).frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Guide options")
+        }
+        .padding(.bottom, 20)
+    }
+
+    private func stopPathsLabel(_ paths: [String]) -> String {
+        let first: String = paths.first.map { String($0.split(separator: "/").last ?? "") } ?? "Context"
+        let more: String = paths.count > 1 ? " +\(paths.count - 1)" : ""
+        return first + more
+    }
+
+    private func outlineStop(_ g: ReviewGuide, _ i: Int, _ stop: ReviewGuideStop) -> some View {
+        Button { route = MobileGuideStopRoute(position: i, guideHeadSha: g.headSha, guideGeneratedAt: g.generatedAt) } label: {
+            HStack(alignment: .top, spacing: 16) {
+                VStack(spacing: 0) {
+                    Text("\(i + 1)").font(.system(size: 14, weight: .medium)).monospacedDigit().foregroundStyle(T3M.fg)
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(T3M.groupedCard))
+                        .overlay(Circle().strokeBorder(T3M.border, lineWidth: 1))
+                    if i < g.stops.count - 1 { Rectangle().fill(T3M.borderSubtle).frame(width: 1).frame(minHeight: 20, maxHeight: .infinity) }
+                }
+                .frame(width: 32)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(stop.title).font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.fg).multilineTextAlignment(.leading)
+                    HStack(spacing: 6) {
+                        if stop.attention != nil { Image(systemName: "eye").font(.system(size: 13)).foregroundStyle(T3M.warning) }
+                        Text(stopPathsLabel(stop.filePaths))
+                            .font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
+                    }
+                }
+                .padding(.top, 2).padding(.bottom, 28)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.chevron).padding(.top, 8)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Stop \(i + 1): \(stop.title)")
     }
 }
 

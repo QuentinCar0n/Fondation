@@ -201,42 +201,56 @@ private struct MSLaneView: View {
         } isTargeted: { targeted = $0 }
     }
 
+    private static let formIds: [String] = ["title", "branch", "environment", "provider"]
+
+    private static func laneCap(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
+
+    @ViewBuilder private func chipContent(_ id: String) -> some View {
+        if id.hasPrefix("spacer") {
+            Image(systemName: "arrow.left.arrow.right").font(.system(size: 12)).foregroundStyle(T3M.muted)
+            Text("Spacer").font(MSType.footnote).foregroundStyle(T3M.muted)
+        } else {
+            let width: CGFloat = id == "title" ? 170 : 150
+            Self.sample(id).frame(maxWidth: width, alignment: .leading).fixedSize(horizontal: true, vertical: false)
+        }
+        if Self.formIds.contains(id) { Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(T3M.muted) }
+    }
+
+    @ViewBuilder private func chipMenu(_ id: String, label: String, others: [String]) -> some View {
+        Button("Move \(label) earlier") { edit { $0.shift(id, by: -1) } }
+        Button("Move \(label) later") { edit { $0.shift(id, by: 1) } }
+        ForEach(others, id: \.self) { o in
+            Button("Move \(label) to \(Self.laneCap(o))") { edit { $0.move(id, to: o) } }
+        }
+        if id.hasPrefix("spacer") {
+            Button("Remove \(label)", role: .destructive) { edit { $0.move(id, to: "hidden") } }
+        } else if lane != "hidden" {
+            Button("Hide \(label)") { edit { $0.move(id, to: "hidden") } }
+        }
+    }
+
+    private func chipCore(_ id: String, label: String, others: [String]) -> some View {
+        let isSpacer: Bool = id.hasPrefix("spacer")
+        let fill: Color = isSpacer ? Color.clear : Color.white.opacity(0.07)
+        let stroke: Color = isSpacer ? T3M.muted.opacity(0.5) : Color.clear
+        return HStack(spacing: 5) { chipContent(id) }
+            .padding(.horizontal, 12).frame(minWidth: 40, minHeight: 30)
+            .background(fill, in: Capsule())
+            .overlay(Capsule().strokeBorder(stroke, style: StrokeStyle(lineWidth: 1, dash: [3])))
+            .onTapGesture { if Self.formIds.contains(id) { onChooseForm(id) } }
+            .draggable(id)
+            .contextMenu { chipMenu(id, label: label, others: others) }
+    }
+
     private func chip(_ id: String) -> some View {
         let label = MSRowLayoutModel.label(id)
         let others = ["top", "middle", "bottom"].filter { $0 != lane }
-        let cap: (String) -> String = { $0.prefix(1).uppercased() + $0.dropFirst() }
-        let laneName = cap(lane), first = others[0], second = others[1]
-        let moveFirst = "Move \(label) to \(cap(first))", moveSecond = "Move \(label) to \(cap(second))"
-        let earlier = "Move \(label) earlier", later = "Move \(label) later"
-        let hideName = id.hasPrefix("spacer") ? "Remove \(label)" : "Hide \(label)"
-        let canHide = lane != "hidden" || id.hasPrefix("spacer")
-        let core = HStack(spacing: 5) {
-            if id.hasPrefix("spacer") {
-                Image(systemName: "arrow.left.arrow.right").font(.system(size: 12)).foregroundStyle(T3M.muted)
-                Text("Spacer").font(MSType.footnote).foregroundStyle(T3M.muted)
-            } else {
-                Self.sample(id).frame(maxWidth: id == "title" ? 170 : 150, alignment: .leading).fixedSize(horizontal: true, vertical: false)
-            }
-            if ["title", "branch", "environment", "provider"].contains(id) { Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(T3M.muted) }
-        }
-        .padding(.horizontal, 12).frame(minWidth: 40, minHeight: 30)
-        .background(id.hasPrefix("spacer") ? Color.clear : Color.white.opacity(0.07), in: Capsule())
-        .overlay(Capsule().strokeBorder(id.hasPrefix("spacer") ? T3M.muted.opacity(0.5) : .clear, style: StrokeStyle(lineWidth: 1, dash: [3])))
-        .onTapGesture { if ["title", "branch", "environment", "provider"].contains(id) { onChooseForm(id) } }
-        .draggable(id)
-        .contextMenu {
-            Button("Move \(label) earlier") { edit { $0.shift(id, by: -1) } }
-            Button("Move \(label) later") { edit { $0.shift(id, by: 1) } }
-            ForEach(others, id: \.self) { o in
-                Button("Move \(label) to \(o.prefix(1).uppercased() + o.dropFirst())") { edit { $0.move(id, to: o) } }
-            }
-            if id.hasPrefix("spacer") {
-                Button("Remove \(label)", role: .destructive) { edit { $0.move(id, to: "hidden") } }
-            } else if lane != "hidden" {
-                Button("Hide \(label)") { edit { $0.move(id, to: "hidden") } }
-            }
-        }
-        let labelled = core
+        let laneName: String = Self.laneCap(lane), first: String = others[0], second: String = others[1]
+        let moveFirst: String = "Move \(label) to \(Self.laneCap(first))", moveSecond: String = "Move \(label) to \(Self.laneCap(second))"
+        let earlier: String = "Move \(label) earlier", later: String = "Move \(label) later"
+        let hideName: String = id.hasPrefix("spacer") ? "Remove \(label)" : "Hide \(label)"
+        let canHide: Bool = lane != "hidden" || id.hasPrefix("spacer")
+        let labelled = chipCore(id, label: label, others: others)
         .accessibilityLabel(label)
         .accessibilityValue(laneName)
         .accessibilityHint("Touch and hold for move options")
@@ -487,54 +501,18 @@ struct MobileProjectOverview: View {
     private var trackedKey: String { "project.\(project.id).folders" }
 
     var body: some View {
-        let name = draft ?? project.name
-        let host = msHostLabel(store)
+        let host: String = msHostLabel(store)
         let checkouts = 1
+        // Chaîne découpée en étapes : chaque fonction est vérifiée séparément (temps de type-check Xcode 26).
+        return alerts(page(host: host, checkouts: checkouts), host: host, checkouts: checkouts)
+    }
+
+    private func page(host: String, checkouts: Int) -> some View {
         MSPage(spacing: 21) {
-            HStack(spacing: 12) {
-                Text(project.monogram).font(.system(size: 15, weight: .bold)).foregroundStyle(T3M.sky)
-                    .frame(width: 44, height: 44).background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(project.name).font(.system(size: 21, weight: .semibold))
-                    Text(checkouts == 1 ? "1 checkout" : "\(checkouts) checkouts").font(MSType.footnote).foregroundStyle(T3M.muted)
-                }
-            }
-            .accessibilityElement(children: .combine)
-            MSSection("Project") {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Name").font(MSType.footnoteMedium).foregroundStyle(T3M.muted)
-                    HStack(spacing: 12) {
-                        TextField("Project name", text: Binding(get: { name }, set: { draft = $0 }))
-                            .submitLabel(.done).onSubmit(save)
-                            .padding(.horizontal, 12).frame(minHeight: 44)
-                            .background(T3M.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .accessibilityLabel("Project name")
-                        if let d = draft, !d.trimmingCharacters(in: .whitespaces).isEmpty, d != project.name {
-                            Button("Save", action: save).buttonStyle(.bordered).accessibilityLabel("Save project name")
-                        }
-                    }
-                }
-                .padding(16)
-            }
-            MSSection("Organize") {
-                MSSwitch(icon: "pin", label: "Pin", subtitle: "Pinned projects come first in project pickers.",
-                         isOn: Binding(get: { prefs.values["project.\(project.id).pinned"] ?? false }, set: { organize("pinned", $0) }))
-                let archived = prefs.values["project.\(project.id).archived"] ?? false
-                MSActionRow(icon: "archivebox", label: archived ? "Unarchive project" : "Archive project",
-                            description: archived ? "Hidden from project pickers. Threads and files are kept." : "Hides the project from project pickers. Threads and files are kept.",
-                            separated: true, chevron: false) { organize("archived", !archived) }
-            }
-            MSSection("Checkouts") {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Environment").font(MSType.footnoteMedium).foregroundStyle(T3M.muted)
-                    Text(host).font(MSType.headline)
-                    Text(project.rootPath).font(MSType.footnote).foregroundStyle(T3M.muted).textSelection(.enabled)
-                }
-                .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                MSActionRow(icon: "minus.circle", label: "Remove checkout", description: "Deletes the selected machine's checkout entries and their threads. Other machines and files on disk are not touched.",
-                            separated: true, danger: true, chevron: false) { confirmRemoveCheckout = true }
-                    .accessibilityLabel("Remove checkout \(project.rootPath)")
-            }
+            projectHeader(checkouts)
+            nameSection
+            organizeSection
+            checkoutsSection(host)
             repositoriesSection(host)
             MSSection("Remove this project everywhere") {
                 MSActionRow(icon: "trash", label: "Remove project", description: "Deletes the project entry and its threads. Files on disk are not touched.", danger: true, chevron: false) {
@@ -543,24 +521,104 @@ struct MobileProjectOverview: View {
                 }
             }
         }
-        .alert("Remove project", isPresented: $confirmRemove) {
-            Button("Cancel", role: .cancel) {}
-            Button("Remove project", role: .destructive) { remove() }
-        } message: { Text("Remove “\(project.name)” and its threads from \(checkouts == 1 ? "1 environment" : "\(checkouts) environments")? Files on disk are not touched.") }
-        .alert("Remove checkout", isPresented: $confirmRemoveCheckout) {
-            Button("Cancel", role: .cancel) {}
-            Button("Remove checkout", role: .destructive) { remove() }
-        } message: { Text("Remove the checkout \(project.rootPath) on \(host) and its threads? Files on disk are not touched.") }
-        .alert("Remove folder", isPresented: Binding(get: { removingFolder != nil }, set: { if !$0 { removingFolder = nil } }), presenting: removingFolder) { f in
-            Button("Cancel", role: .cancel) {}
-            Button("Remove", role: .destructive) { Task { await setTracked(tracked.filter { $0 != f.repositoryPath }) } }
-        } message: { f in Text("Agents in this project stop working in \(f.name). Files on disk are not touched.") }
-        .alert(error?.0 ?? "", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("OK", role: .cancel) {} } message: { Text(error?.1 ?? "") }
-        .task(id: project.id) {
-            prefs.loaded = false
-            await prefs.load(store, bools: ["project.\(project.id).pinned": false, "project.\(project.id).archived": false])
-            await loadRepos()
+    }
+
+    private func projectHeader(_ checkouts: Int) -> some View {
+        let checkoutsText: String = checkouts == 1 ? "1 checkout" : "\(checkouts) checkouts"
+        return HStack(spacing: 12) {
+            Text(project.monogram).font(.system(size: 15, weight: .bold)).foregroundStyle(T3M.sky)
+                .frame(width: 44, height: 44).background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(project.name).font(.system(size: 21, weight: .semibold))
+                Text(checkoutsText).font(MSType.footnote).foregroundStyle(T3M.muted)
+            }
         }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var nameBinding: Binding<String> {
+        let name: String = draft ?? project.name
+        return Binding(get: { name }, set: { draft = $0 })
+    }
+
+    private var nameSection: some View {
+        MSSection("Project") {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Name").font(MSType.footnoteMedium).foregroundStyle(T3M.muted)
+                HStack(spacing: 12) {
+                    TextField("Project name", text: nameBinding)
+                        .submitLabel(.done).onSubmit(save)
+                        .padding(.horizontal, 12).frame(minHeight: 44)
+                        .background(T3M.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .accessibilityLabel("Project name")
+                    if let d = draft, !d.trimmingCharacters(in: .whitespaces).isEmpty, d != project.name {
+                        Button("Save", action: save).buttonStyle(.bordered).accessibilityLabel("Save project name")
+                    }
+                }
+            }
+            .padding(16)
+        }
+    }
+
+    private var pinnedBinding: Binding<Bool> {
+        Binding(get: { prefs.values["project.\(project.id).pinned"] ?? false }, set: { organize("pinned", $0) })
+    }
+
+    private var organizeSection: some View {
+        let archived: Bool = prefs.values["project.\(project.id).archived"] ?? false
+        let archiveLabel: String = archived ? "Unarchive project" : "Archive project"
+        let archiveText: String = archived ? "Hidden from project pickers. Threads and files are kept." : "Hides the project from project pickers. Threads and files are kept."
+        return MSSection("Organize") {
+            MSSwitch(icon: "pin", label: "Pin", subtitle: "Pinned projects come first in project pickers.", isOn: pinnedBinding)
+            MSActionRow(icon: "archivebox", label: archiveLabel, description: archiveText,
+                        separated: true, chevron: false) { organize("archived", !archived) }
+        }
+    }
+
+    private func checkoutsSection(_ host: String) -> some View {
+        MSSection("Checkouts") {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Environment").font(MSType.footnoteMedium).foregroundStyle(T3M.muted)
+                Text(host).font(MSType.headline)
+                Text(project.rootPath).font(MSType.footnote).foregroundStyle(T3M.muted).textSelection(.enabled)
+            }
+            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            MSActionRow(icon: "minus.circle", label: "Remove checkout", description: "Deletes the selected machine's checkout entries and their threads. Other machines and files on disk are not touched.",
+                        separated: true, danger: true, chevron: false) { confirmRemoveCheckout = true }
+                .accessibilityLabel("Remove checkout \(project.rootPath)")
+        }
+    }
+
+    private var removingFolderShown: Binding<Bool> {
+        Binding(get: { removingFolder != nil }, set: { if !$0 { removingFolder = nil } })
+    }
+    private var errorShown: Binding<Bool> {
+        Binding(get: { error != nil }, set: { if !$0 { error = nil } })
+    }
+
+    private func alerts<V: View>(_ content: V, host: String, checkouts: Int) -> some View {
+        let environments: String = checkouts == 1 ? "1 environment" : "\(checkouts) environments"
+        let errorTitle: String = error?.0 ?? ""
+        let errorMessage: String = error?.1 ?? ""
+        return content
+            .alert("Remove project", isPresented: $confirmRemove) {
+                Button("Cancel", role: .cancel) {}
+                Button("Remove project", role: .destructive) { remove() }
+            } message: { Text("Remove “\(project.name)” and its threads from \(environments)? Files on disk are not touched.") }
+            .alert("Remove checkout", isPresented: $confirmRemoveCheckout) {
+                Button("Cancel", role: .cancel) {}
+                Button("Remove checkout", role: .destructive) { remove() }
+            } message: { Text("Remove the checkout \(project.rootPath) on \(host) and its threads? Files on disk are not touched.") }
+            .alert("Remove folder", isPresented: removingFolderShown, presenting: removingFolder) { f in
+                Button("Cancel", role: .cancel) {}
+                Button("Remove", role: .destructive) { Task { await setTracked(tracked.filter { $0 != f.repositoryPath }) } }
+            } message: { f in Text("Agents in this project stop working in \(f.name). Files on disk are not touched.") }
+            .alert(errorTitle, isPresented: errorShown) { Button("OK", role: .cancel) {} } message: { Text(errorMessage) }
+            .task(id: project.id) {
+                prefs.loaded = false
+                await prefs.load(store, bools: ["project.\(project.id).pinned": false, "project.\(project.id).archived": false])
+                await loadRepos()
+            }
     }
 
     @ViewBuilder private func repositoriesSection(_ host: String) -> some View {

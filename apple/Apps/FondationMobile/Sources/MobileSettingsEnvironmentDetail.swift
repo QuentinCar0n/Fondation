@@ -38,13 +38,21 @@ struct MobileSettingsEnvironmentDetail: View {
     private var env: EnvironmentDescriptor? { store.shell?.environment }
 
     var body: some View {
-        let label = env?.name ?? msHostLabel(store)
-        MSPage(spacing: 21) {
+        let label: String = env?.name ?? msHostLabel(store)
+        // Chaîne découpée en étapes : chaque fonction est vérifiée séparément (temps de type-check Xcode 26).
+        return alerts(chrome(page(label), label: label), label: label)
+    }
+
+    private func page(_ label: String) -> some View {
+        let connectionIcon: String = store.isConnected ? "checkmark.circle" : "bolt.horizontal.circle"
+        let connectionText: String = store.isConnected ? "Connected" : "Not connected"
+        let versionText: String = env.map { "Version \($0.daemonVersion)" } ?? "Version unknown"
+        return MSPage(spacing: 21) {
             if !store.isConnected {
                 MSNote("Connect this environment to manage it.")
             }
             MSSection("Connection") {
-                MSRowLayout(icon: store.isConnected ? "checkmark.circle" : "bolt.horizontal.circle", label: label, description: store.isConnected ? "Connected" : "Not connected")
+                MSRowLayout(icon: connectionIcon, label: label, description: connectionText)
                     .accessibilityElement(children: .combine)
             }
             if updater.outdated { MSEnvUpdateSection(store: store) }
@@ -52,54 +60,98 @@ struct MobileSettingsEnvironmentDetail: View {
                 Text(n).font(MSType.footnote).foregroundStyle(T3M.muted).padding(.horizontal, 8)
             }
             MSSection("Environment", footer: "Pinned environments come first in environment pickers.") {
-                MSRowLayout(icon: "desktopcomputer", label: label, detail: env.map { "Version \($0.daemonVersion)" } ?? "Version unknown")
+                MSRowLayout(icon: "desktopcomputer", label: label, detail: versionText)
                 MSSwitch(icon: "pin", label: "Pin", isOn: $pinned, separated: true)
             }
             routesSection
             permissionsSection
-            MSSection("Providers") {
-                ForEach(Array(store.providers.enumerated()), id: \.element.id) { i, p in
-                    let st = updater.providerStates[p.instanceId]
-                    let busy = st.map { ["queued", "running"].contains($0.status) } ?? false
-                    let updatable = updater.status?.updatableProviders?.contains(p.instanceId) ?? false
-                    MSActionRow(icon: "cpu", label: p.label, description: [p.available ? p.version : "Not installed", st.flatMap { $0.status == "idle" ? nil : MSEnvUpdate.label($0) }].compactMap { $0 }.joined(separator: " · "), separated: i > 0, chevron: false) {
-                        if !updatable { providerUpdate = p.label }
-                    }
-                    if updatable {
-                        MSActionRow(icon: "arrow.up.circle", label: "Update \(p.label)", separated: true, disabled: busy || !store.isConnected, chevron: false) {
-                            Task { await updater.updateProvider(store, p.instanceId) }
-                        }
-                    }
-                }
-                MSActionRow(icon: "arrow.clockwise", label: "Refresh providers", separated: !store.providers.isEmpty, disabled: refreshing || !store.isConnected, chevron: false) {
-                    refreshing = true
-                    // Réglage de test `env-action-fail` : l'action échoue (« The action could not be completed. Try again. »).
-                    Task {
-                        if MSTest.on("env-action-fail") { refreshing = false; actionError = "The action could not be completed. Try again."; return }
-                        await store.refreshProviders(); refreshing = false; toast = "Provider status refreshed."
-                    }
-                }
-            }
+            providersSection
             if !updater.outdated && store.isConnected { MSEnvVersionSection(store: store) }
         }
-        .msPageChrome(label)
-        .task { await updater.refresh(store) }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(editing ? "Done" : "Edit") { editing.toggle() }
+    }
+
+    private var providersSection: some View {
+        let providers: [(offset: Int, element: ProviderInstanceStatus)] = Array(store.providers.enumerated())
+        return MSSection("Providers") {
+            ForEach(providers, id: \.element.id) { i, p in
+                providerRows(i, p)
+            }
+            MSActionRow(icon: "arrow.clockwise", label: "Refresh providers", separated: !store.providers.isEmpty, disabled: refreshing || !store.isConnected, chevron: false) {
+                refreshProviders()
             }
         }
-        .alert("Remove \(removingRoute ?? "")?", isPresented: Binding(get: { removingRoute != nil }, set: { if !$0 { removingRoute = nil } })) {
-            Button("Cancel", role: .cancel) {}
-            Button("Remove", role: .destructive) { if let r = removingRoute { removedRoutes.insert(r) } }
-        } message: { Text("This device stops using this address. Other routes stay.") }
-        .alert("Update \(providerUpdate ?? "")", isPresented: Binding(get: { providerUpdate != nil }, set: { if !$0 { providerUpdate = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: { Text("Update this provider on the environment's machine.") }
-        .alert(toast ?? "", isPresented: Binding(get: { toast != nil }, set: { if !$0 { toast = nil } })) { Button("OK", role: .cancel) {} }
-        .sheet(isPresented: $addingRoute) { MobileAddEnvironmentSheet(store: store) }
-        .alert("Could not pair directly", isPresented: $pairError) { Button("OK", role: .cancel) {} } message: { Text("\(label) did not answer on this route.") }
-        .alert(actionError ?? "", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) { Button("OK", role: .cancel) {} }
+    }
+
+    private func providerDescription(_ p: ProviderInstanceStatus, _ st: MSProviderUpdateState?) -> String {
+        let first: String? = p.available ? p.version : "Not installed"
+        let second: String? = st.flatMap { $0.status == "idle" ? nil : MSEnvUpdate.label($0) }
+        return [first, second].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    @ViewBuilder private func providerRows(_ i: Int, _ p: ProviderInstanceStatus) -> some View {
+        let st = updater.providerStates[p.instanceId]
+        let busy: Bool = st.map { ["queued", "running"].contains($0.status) } ?? false
+        let updatable: Bool = updater.status?.updatableProviders?.contains(p.instanceId) ?? false
+        MSActionRow(icon: "cpu", label: p.label, description: providerDescription(p, st), separated: i > 0, chevron: false) {
+            if !updatable { providerUpdate = p.label }
+        }
+        if updatable {
+            MSActionRow(icon: "arrow.up.circle", label: "Update \(p.label)", separated: true, disabled: busy || !store.isConnected, chevron: false) {
+                Task { await updater.updateProvider(store, p.instanceId) }
+            }
+        }
+    }
+
+    private func refreshProviders() {
+        refreshing = true
+        // Réglage de test `env-action-fail` : l'action échoue (« The action could not be completed. Try again. »).
+        Task {
+            if MSTest.on("env-action-fail") { refreshing = false; actionError = "The action could not be completed. Try again."; return }
+            await store.refreshProviders(); refreshing = false; toast = "Provider status refreshed."
+        }
+    }
+
+    private func chrome<V: View>(_ content: V, label: String) -> some View {
+        content
+            .msPageChrome(label)
+            .task { await updater.refresh(store) }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(editing ? "Done" : "Edit") { editing.toggle() }
+                }
+            }
+    }
+
+    private var removingRouteShown: Binding<Bool> {
+        Binding(get: { removingRoute != nil }, set: { if !$0 { removingRoute = nil } })
+    }
+    private var providerUpdateShown: Binding<Bool> {
+        Binding(get: { providerUpdate != nil }, set: { if !$0 { providerUpdate = nil } })
+    }
+    private var toastShown: Binding<Bool> {
+        Binding(get: { toast != nil }, set: { if !$0 { toast = nil } })
+    }
+    private var actionErrorShown: Binding<Bool> {
+        Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })
+    }
+
+    private func alerts<V: View>(_ content: V, label: String) -> some View {
+        let removeTitle: String = "Remove \(removingRoute ?? "")?"
+        let updateTitle: String = "Update \(providerUpdate ?? "")"
+        let toastTitle: String = toast ?? ""
+        let errorTitle: String = actionError ?? ""
+        return content
+            .alert(removeTitle, isPresented: removingRouteShown) {
+                Button("Cancel", role: .cancel) {}
+                Button("Remove", role: .destructive) { if let r = removingRoute { removedRoutes.insert(r) } }
+            } message: { Text("This device stops using this address. Other routes stay.") }
+            .alert(updateTitle, isPresented: providerUpdateShown) {
+                Button("OK", role: .cancel) {}
+            } message: { Text("Update this provider on the environment's machine.") }
+            .alert(toastTitle, isPresented: toastShown) { Button("OK", role: .cancel) {} }
+            .sheet(isPresented: $addingRoute) { MobileAddEnvironmentSheet(store: store) }
+            .alert("Could not pair directly", isPresented: $pairError) { Button("OK", role: .cancel) {} } message: { Text("\(label) did not answer on this route.") }
+            .alert(errorTitle, isPresented: actionErrorShown) { Button("OK", role: .cancel) {} }
     }
 
     @ViewBuilder private var routesSection: some View {

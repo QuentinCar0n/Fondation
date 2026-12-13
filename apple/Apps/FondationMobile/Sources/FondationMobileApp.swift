@@ -143,86 +143,10 @@ struct FondationMobileRootView: View {
     }
 
     private var fleetList: some View {
+        // Découpé en sous-vues : chaque fonction est vérifiée séparément (temps de type-check Xcode 26).
         List {
             if let shell = store.shell {
-                // Action-First Approval Inbox
-                let pending = shell.activeThreads.filter { $0.pendingApprovals > 0 }
-                if !pending.isEmpty {
-                    Section("Actions requises (\(pending.count))") {
-                        ForEach(pending) { t in
-                            NavigationLink(value: t.id) {
-                                HStack(spacing: 10) {
-                                    Image(systemName: "shield.lefthalf.filled")
-                                        .foregroundStyle(FondationPalette.terracotta)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(t.title).font(.headline)
-                                        Text("\(t.pendingApprovals) approbation(s) en attente")
-                                            .font(.caption)
-                                            .foregroundStyle(FondationPalette.terracotta)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Live Tantivy Search Results
-                if !searchQuery.isEmpty && !store.searchResults.isEmpty {
-                    Section("Résultats tantivy") {
-                        ForEach(store.searchResults) { hit in
-                            NavigationLink(value: hit.threadId) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(hit.threadTitle).font(.subheadline.weight(.semibold))
-                                    Text(hit.snippet).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Projects & Threads Fleet
-                ForEach(shell.projects) { proj in
-                    let threads = shell.activeThreads.filter { $0.projectId == proj.id && $0.isSideChat != true }
-                    Section("\(proj.name) · \(shell.environment.rssMegabytes)") {
-                        ForEach(threads) { t in
-                            NavigationLink(value: t.id) {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(t.title).font(.body).lineLimit(1)
-                                        Text("\(t.branch ?? "main") · \(t.providerInstanceId)")
-                                            .font(.caption.monospaced())
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    if t.runState.isWorking {
-                                        ProgressView().controlSize(.small)
-                                    } else {
-                                        Text("+\(t.diffAdded)")
-                                            .font(.caption.monospaced())
-                                            .foregroundStyle(FondationPalette.doneGreen)
-                                    }
-                                }
-                            }
-                            // T3 mobile : actions de balayage Pin / Unpin (début), Settle / Wake (fin).
-                            .swipeActions(edge: .leading) {
-                                Button(t.pinned == true ? "Unpin" : "Pin") {
-                                    Task { await store.updateThread(threadId: t.id, pinned: t.pinned != true) }
-                                }
-                                .tint(.orange)
-                            }
-                            .swipeActions(edge: .trailing) {
-                                if let until = t.snoozedUntilMs, until > Int64(Date().timeIntervalSince1970 * 1000) {
-                                    Button("Wake") { Task { await store.snoozeThread(t.id, until: nil) } }
-                                        .tint(.blue)
-                                }
-                                Button("Settle") {
-                                    Task { await store.settleThread(t.id, settled: true) }
-                                }
-                                .tint(FondationPalette.doneGreen)
-                            }
-                        }
-                    }
-                }
+                fleetSections(shell)
             } else {
                 ContentUnavailableView(
                     "Connexion à fondationd",
@@ -238,6 +162,109 @@ struct FondationMobileRootView: View {
         .refreshable {
             await store.refreshShell()
         }
+    }
+
+    @ViewBuilder
+    private func fleetSections(_ shell: ShellSnapshot) -> some View {
+        // Action-First Approval Inbox
+        let pending: [ThreadSummary] = shell.activeThreads.filter { $0.pendingApprovals > 0 }
+        if !pending.isEmpty {
+            approvalsSection(pending)
+        }
+
+        // Live Tantivy Search Results
+        if !searchQuery.isEmpty && !store.searchResults.isEmpty {
+            searchResultsSection
+        }
+
+        // Projects & Threads Fleet
+        ForEach(shell.projects) { proj in
+            projectSection(shell, proj)
+        }
+    }
+
+    private func approvalsSection(_ pending: [ThreadSummary]) -> some View {
+        Section("Actions requises (\(pending.count))") {
+            ForEach(pending) { t in
+                NavigationLink(value: t.id) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "shield.lefthalf.filled")
+                            .foregroundStyle(FondationPalette.terracotta)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(t.title).font(.headline)
+                            Text("\(t.pendingApprovals) approbation(s) en attente")
+                                .font(.caption)
+                                .foregroundStyle(FondationPalette.terracotta)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var searchResultsSection: some View {
+        Section("Résultats tantivy") {
+            ForEach(store.searchResults) { hit in
+                NavigationLink(value: hit.threadId) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(hit.threadTitle).font(.subheadline.weight(.semibold))
+                        Text(hit.snippet).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }
+            }
+        }
+    }
+
+    private func projectSection(_ shell: ShellSnapshot, _ proj: Project) -> some View {
+        let threads: [ThreadSummary] = shell.activeThreads.filter { $0.projectId == proj.id && $0.isSideChat != true }
+        return Section("\(proj.name) · \(shell.environment.rssMegabytes)") {
+            ForEach(threads) { t in
+                fleetRow(t)
+            }
+        }
+    }
+
+    private func fleetRow(_ t: ThreadSummary) -> some View {
+        let subtitle: String = "\(t.branch ?? "main") · \(t.providerInstanceId)"
+        return NavigationLink(value: t.id) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(t.title).font(.body).lineLimit(1)
+                    Text(subtitle)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if t.runState.isWorking {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Text("+\(t.diffAdded)")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(FondationPalette.doneGreen)
+                }
+            }
+        }
+        // T3 mobile : actions de balayage Pin / Unpin (début), Settle / Wake (fin).
+        .swipeActions(edge: .leading) {
+            Button(t.pinned == true ? "Unpin" : "Pin") {
+                Task { await store.updateThread(threadId: t.id, pinned: t.pinned != true) }
+            }
+            .tint(.orange)
+        }
+        .swipeActions(edge: .trailing) { fleetTrailingActions(t) }
+    }
+
+    @ViewBuilder
+    private func fleetTrailingActions(_ t: ThreadSummary) -> some View {
+        let now: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+        if let until = t.snoozedUntilMs, until > now {
+            Button("Wake") { Task { await store.snoozeThread(t.id, until: nil) } }
+                .tint(.blue)
+        }
+        Button("Settle") {
+            Task { await store.settleThread(t.id, settled: true) }
+        }
+        .tint(FondationPalette.doneGreen)
     }
 
     @ViewBuilder

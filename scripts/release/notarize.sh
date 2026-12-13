@@ -22,7 +22,7 @@ STATUS="$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]
 ID="$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("id",""))' "$OUT")"
 if [ "$STATUS" != "Accepted" ]; then
   echo "notarization $STATUS; log:" >&2
-  [ -n "$ID" ] && xcrun notarytool log "$ID" "${AUTH[@]}" >&2 || true
+  if [ -n "$ID" ]; then xcrun notarytool log "$ID" "${AUTH[@]}" >&2 || true; fi
   exit 1
 fi
 xcrun stapler staple "$TARGET"

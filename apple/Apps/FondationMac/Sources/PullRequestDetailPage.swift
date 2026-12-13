@@ -879,9 +879,9 @@ struct PullRequestDetailPage: View {
 
     // MARK: Code
 
-    @ViewBuilder
     private var prKey: String { "\(item.projectId)#\(number)" }
 
+    @ViewBuilder
     private func codeTab(_ d: PullRequestFullDetail) -> some View {
         let files = codeHideTests ? d.files.filter { !prIsTestFile($0.path) } : d.files
         let commits = d.timeline.filter { $0.kind == "commit" && $0.detail != nil }

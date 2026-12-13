@@ -259,13 +259,22 @@ struct MobileThreadBAgentsSheet: View {
     let onOpen: (String) -> Void
     @Environment(\.dismiss) private var dismiss
 
+    private func runningWorkflowMembers(_ workflows: [TurnItem]) -> Int {
+        var count = 0
+        for w in workflows {
+            guard let wf = w.kind.workflow else { continue }
+            let members = wf.phases.flatMap(\.members) + wf.unphasedMembers
+            for m in members where MobileThreadBWorkflows.member(m, store: store).status == "running" {
+                count += 1
+            }
+        }
+        return count
+    }
+
     var body: some View {
         let agents = MobileThreadBAgents.agents(of: threadId, store: store)
         let workflows = MobileThreadBWorkflows.workflows(of: threadId, store: store)
-        let running = agents.filter(\.live).count + workflows.reduce(0) { n, w in
-            n + ((w.kind.workflow?.phases.flatMap(\.members) ?? []) + (w.kind.workflow?.unphasedMembers ?? []))
-                .map { MobileThreadBWorkflows.member($0, store: store) }.filter { $0.status == "running" }.count
-        }
+        let running = agents.filter(\.live).count + runningWorkflowMembers(workflows)
         NavigationStack {
             ScrollView {
                 ForEach(workflows) { w in

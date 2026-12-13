@@ -84,7 +84,7 @@ jobs:
         run: sudo xcode-select -s "/Applications/Xcode_${{ vars.XCODE_VERSION }}.app"
       - name: Tools
         run: |
-          xcodebuild -version
+          xcodebuild -version; ls -d /Applications/Xcode* || true
           brew install xcodegen
       - name: FondationKit tests
         working-directory: apple/Packages/FondationKit

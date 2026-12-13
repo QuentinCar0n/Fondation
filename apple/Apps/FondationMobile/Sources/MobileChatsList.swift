@@ -285,197 +285,288 @@ struct MobileChatsListScreen: View {
         let model = MobileChatsListModel(shell: store.shell, settled: store.settledThreads, pullRequests: store.pullRequests,
                                          linkedPullRequests: links.pullRequestByThread, scope: projectScope, query: query,
                                          messageHits: query.isEmpty ? [] : messageSearch.threadIds)
-        List {
-            if store.shell == nil && store.hasAttemptedConnection && !store.isConnected {
-                // [ios-screens] T3 deriveHomeEmptyState : environnement injoignable sans instantané,
-                // bouton "Add environment" (showsAddEnvironment) sous le message.
-                VStack(spacing: 8) {
-                    Text("Environment unavailable").font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg)
-                    Text(store.lastError ?? "The saved environment is offline. Check the URL or start the environment, then retry.")
-                        .font(.system(size: 14)).foregroundStyle(T3M.muted)
-                        .multilineTextAlignment(.center)
-                    Button("Add environment") { addEnvironment = true }
-                        .buttonStyle(.bordered).padding(.top, 12)
+        // Chaîne découpée en étapes : chaque fonction est vérifiée séparément (temps de type-check Xcode 26).
+        return threadDialogs(groupAlerts(bottomOverlay(chrome(list(model)), model: model)))
+    }
+
+    private func list(_ model: MobileChatsListModel) -> some View {
+        List { listContent(model) }
+    }
+
+    @ViewBuilder private func listContent(_ model: MobileChatsListModel) -> some View {
+        if store.shell == nil && store.hasAttemptedConnection && !store.isConnected {
+            unavailableState
+        } else if store.shell == nil {
+            loadingState
+        } else {
+            filterChips
+            activeEntries(model.active)
+            if !model.working.isEmpty {
+                shelf("Working", count: model.working.count, expanded: $workingExpanded)
+                if workingExpanded { rows(model.working) }
+            }
+            if !model.snoozed.isEmpty {
+                shelf("Snoozed", count: model.snoozed.count, expanded: $snoozedExpanded)
+                if snoozedExpanded { rows(model.snoozed) }
+            }
+            if model.settledCount > 0 {
+                shelf("Settled", count: model.settledCount, expanded: $settledExpanded)
+                if settledExpanded { rows(model.settled) }
+            }
+            if model.active.isEmpty && model.working.isEmpty && model.snoozed.isEmpty && model.settledCount == 0 {
+                emptyState
+            }
+        }
+    }
+
+    /// [ios-screens] T3 deriveHomeEmptyState : environnement injoignable sans instantané,
+    /// bouton "Add environment" (showsAddEnvironment) sous le message.
+    private var unavailableState: some View {
+        let message: String = store.lastError ?? "The saved environment is offline. Check the URL or start the environment, then retry."
+        return VStack(spacing: 8) {
+            Text("Environment unavailable").font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg)
+            Text(message)
+                .font(.system(size: 14)).foregroundStyle(T3M.muted)
+                .multilineTextAlignment(.center)
+            Button("Add environment") { addEnvironment = true }
+                .buttonStyle(.bordered).padding(.top, 12)
+        }
+        .padding(.horizontal, 50)
+        .frame(maxWidth: .infinity).padding(.top, 230)
+        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+    }
+
+    private var loadingState: some View {
+        VStack(spacing: 8) {
+            Text("Loading environments").font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg)
+            Text("Checking saved environments on this device.").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                .multilineTextAlignment(.center)
+            ProgressView().padding(.top, 20)
+        }
+        .padding(.horizontal, 50)
+        .frame(maxWidth: .infinity).padding(.top, 230)
+        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+    }
+
+    private func chrome<V: View>(_ content: V) -> some View {
+        content
+            .listStyle(.plain)
+            .mobileTopEdgeEffectHidden()
+            .scrollContentBackground(.hidden)
+            .background(T3M.screen.ignoresSafeArea())
+            .environment(\.defaultMinListRowHeight, 1)
+            .mobileSearch(text: $query, isPresented: $searching, prompt: "Search threads")
+            .sheet(isPresented: $addEnvironment) { MobileAddEnvironmentSheet(store: store) }
+            .sheet(isPresented: $showEnvironments) { environmentsSheet }
+            .onSubmit(of: .search) { searchHistory.remember(query) }
+            // T3 cancelSearch : la requête est retenue au moment où la recherche se ferme (Close vide le champ).
+            .onChange(of: query) { old, new in queryChanged(old: old, new: new) }
+            .onChange(of: searching) { _, on in if !on { searchHistory.remember(query) } }
+            .task(id: query) { await messageSearch.run(query, base: store.baseURL) }
+            .refreshable { await refreshAll() }
+            .task(id: store.shell?.activeThreads.count) { await links.refresh(baseURL: store.baseURL) }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(T3M.screen, for: .navigationBar)
+            .toolbar { listToolbar }
+    }
+
+    private var environmentsSheet: some View {
+        NavigationStack {
+            MobileEnvironmentsScreen(store: store)
+                .navigationTitle("Environments").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { showEnvironments = false } } }
+        }
+    }
+
+    private func queryChanged(old: String, new: String) {
+        if new.isEmpty && !old.isEmpty && !searching { searchHistory.remember(old) }
+    }
+
+    private func refreshAll() async {
+        await store.refreshShell(); await store.refreshSettledThreads(); await links.refresh(baseURL: store.baseURL)
+    }
+
+    @ToolbarContentBuilder private var listToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            MobileWorkspaceConnectionTitle(store: store, onPress: { showEnvironments = true }) { MobileBrandTitle() }
+        }.withoutGlass()
+        ToolbarItem(placement: .topBarTrailing) {
+            MobileRecentSearchesMenu(history: searchHistory,
+                                     onRecall: { q in searching = true; query = q },
+                                     onClear: { query = "" })
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button { searching = true } label: { Image(systemName: "magnifyingglass").foregroundStyle(T3M.fg) }
+                .accessibilityLabel("Search")
+        }
+    }
+
+    private func bottomOverlay<V: View>(_ content: V, model: MobileChatsListModel) -> some View {
+        content
+            .overlay(alignment: .bottom) { bottomBar(model) }
+            .task(id: settledExpanded) {
+                if settledExpanded && store.settledThreads.isEmpty { await store.refreshSettledThreads() }
+            }
+    }
+
+    @ViewBuilder private func bottomBar(_ model: MobileChatsListModel) -> some View {
+        if selecting {
+            selectionBar(model)
+        } else if let undo {
+            undoBar(undo)
+        } else {
+            MobileHostPressurePill(store: store, onOpenThread: onOpen)
+                .padding(.bottom, 104)
+        }
+    }
+
+    private func selectionBar(_ model: MobileChatsListModel) -> some View {
+        let all: [MobileListRowData] = model.active + model.working + model.snoozed + model.settled
+        let picked: [ThreadSummary] = all.filter { selection.contains($0.id) }.map(\.thread)
+        let plan = MobileBulkPlan(picked)
+        let allSelected: Bool = !model.allIds.isEmpty && selection.isSuperset(of: model.allIds)
+        return MobileThreadSelectionBar(
+            plan: plan, allSelected: allSelected,
+            onAction: { bulk($0, plan: plan) },
+            onSnooze: { preset in snooze(preset, ids: plan.snooze) },
+            onCustomSnooze: { customSnooze = plan.snooze },
+            onToggleAll: { selection = selection.isSuperset(of: model.allIds) ? [] : Set(model.allIds) },
+            onCancel: { selecting = false; selection = [] })
+        .padding(.bottom, 96)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    private func undoBar(_ undo: MobileUndoNotice) -> some View {
+        MobileUndoNoticeView(notice: undo) { Task { await revert(undo) } }
+            .padding(.bottom, 104)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .task(id: undo.id) {
+                try? await Task.sleep(for: .seconds(5))
+                if self.undo?.id == undo.id { withAnimation { self.undo = nil } }
+            }
+    }
+
+    private var groupRenameShown: Binding<Bool> {
+        Binding(get: { groupRename != nil }, set: { if !$0 { groupRename = nil } })
+    }
+    private var newGroupShown: Binding<Bool> {
+        Binding(get: { newGroupFor != nil }, set: { if !$0 { newGroupFor = nil } })
+    }
+    private var ungroupingShown: Binding<Bool> {
+        Binding(get: { ungrouping != nil }, set: { if !$0 { ungrouping = nil } })
+    }
+    private var renamingShown: Binding<Bool> {
+        Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
+    }
+    private var deletingShown: Binding<Bool> {
+        Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })
+    }
+    private var snoozeChooserShown: Binding<Bool> {
+        Binding(get: { snoozeChooser != nil }, set: { if !$0 { snoozeChooser = nil } })
+    }
+
+    private func groupAlerts<V: View>(_ content: V) -> some View {
+        let ungroupTitle: String = ungrouping.map { "Ungroup \($0)?" } ?? ""
+        return content
+            .alert("Rename group", isPresented: groupRenameShown) {
+                TextField("Group name", text: $groupRenameText)
+                Button("Cancel", role: .cancel) { groupRename = nil }
+                Button("Rename") { renameGroup() }
+            }
+            .alert("New group", isPresented: newGroupShown) {
+                TextField("Group name", text: $newGroupText)
+                Button("Cancel", role: .cancel) { newGroupFor = nil }
+                Button("Create") { createGroup() }
+            } message: { Text("Threads in a group list together, also across projects and machines.") }
+            .alert(ungroupTitle, isPresented: ungroupingShown) {
+                Button("Cancel", role: .cancel) { ungrouping = nil }
+                Button("Ungroup threads", role: .destructive) { ungroupThreads() }
+            } message: { Text("Threads stay in their current lists.") }
+    }
+
+    private func renameGroup() {
+        let next = groupRenameText.trimmingCharacters(in: .whitespaces)
+        if let old = groupRename, !next.isEmpty, next != "subagents" {
+            let ids = (store.shell?.activeThreads ?? []).filter { MobileThreadGroups.name($0) == old }.map(\.id)
+            Task { await MobileThreadGroups.setGroup(store, ids: ids, name: next) }
+        }
+        groupRename = nil
+    }
+
+    private func createGroup() {
+        let typed = newGroupText.trimmingCharacters(in: .whitespaces)
+        // T3 : taper le nom d'un groupe listé rejoint ce groupe.
+        let name = MobileThreadGroups.names(store.shell).first { $0.lowercased() == typed.lowercased() } ?? typed
+        if let t = newGroupFor, !name.isEmpty, name != "subagents", MobileThreadGroups.name(t) != name {
+            Task { await MobileThreadGroups.setGroup(store, ids: [t.id], name: name) }
+        }
+        newGroupFor = nil
+    }
+
+    private func ungroupThreads() {
+        if let g = ungrouping {
+            let ids = (store.shell?.activeThreads ?? []).filter { MobileThreadGroups.name($0) == g }.map(\.id)
+            Task { await MobileThreadGroups.setGroup(store, ids: ids, name: "") }
+        }
+        ungrouping = nil
+    }
+
+    private func threadDialogs<V: View>(_ content: V) -> some View {
+        let deleteTitle: String = deleting.map { "Delete \($0.title)?" } ?? ""
+        return content
+            .alert("Rename thread", isPresented: renamingShown) {
+                TextField("Thread title", text: $renameText)
+                Button("Cancel", role: .cancel) { renaming = nil }
+                Button("Rename") { renameThread() }
+            }
+            .confirmationDialog(deleteTitle, isPresented: deletingShown, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) {
+                    if let t = deleting { Task { await store.deleteThread(t.id) } }
+                    deleting = nil
                 }
-                .padding(.horizontal, 50)
-                .frame(maxWidth: .infinity).padding(.top, 230)
-                .listRowBackground(Color.clear).listRowSeparator(.hidden)
-            } else if store.shell == nil {
-                VStack(spacing: 8) {
-                    Text("Loading environments").font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg)
-                    Text("Checking saved environments on this device.").font(.system(size: 14)).foregroundStyle(T3M.muted)
-                        .multilineTextAlignment(.center)
-                    ProgressView().padding(.top, 20)
-                }
-                .padding(.horizontal, 50)
-                .frame(maxWidth: .infinity).padding(.top, 230)
-                .listRowBackground(Color.clear).listRowSeparator(.hidden)
-            } else {
-                filterChips
-                activeEntries(model.active)
-                if !model.working.isEmpty {
-                    shelf("Working", count: model.working.count, expanded: $workingExpanded)
-                    if workingExpanded { rows(model.working) }
-                }
-                if !model.snoozed.isEmpty {
-                    shelf("Snoozed", count: model.snoozed.count, expanded: $snoozedExpanded)
-                    if snoozedExpanded { rows(model.snoozed) }
-                }
-                if model.settledCount > 0 {
-                    shelf("Settled", count: model.settledCount, expanded: $settledExpanded)
-                    if settledExpanded { rows(model.settled) }
-                }
-                if model.active.isEmpty && model.working.isEmpty && model.snoozed.isEmpty && model.settledCount == 0 {
-                    emptyState
-                }
+                Button("Cancel", role: .cancel) { deleting = nil }
+            } message: {
+                Text("This deletes the thread and its history.")
             }
-        }
-        .listStyle(.plain)
-        .mobileTopEdgeEffectHidden()
-        .scrollContentBackground(.hidden)
-        .background(T3M.screen.ignoresSafeArea())
-        .environment(\.defaultMinListRowHeight, 1)
-        .mobileSearch(text: $query, isPresented: $searching, prompt: "Search threads")
-        .sheet(isPresented: $addEnvironment) { MobileAddEnvironmentSheet(store: store) }
-        .sheet(isPresented: $showEnvironments) {
-            NavigationStack {
-                MobileEnvironmentsScreen(store: store)
-                    .navigationTitle("Environments").navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { showEnvironments = false } } }
+            .sheet(item: $handoff) { t in MobileThreadHandoffSheet(store: store, thread: t) }
+            .sheet(item: $moveWorkspace) { t in moveWorkspaceSheet(t) }
+            .confirmationDialog("Snooze until", isPresented: snoozeChooserShown,
+                                titleVisibility: .visible, presenting: snoozeChooser) { t in snoozeChoices(t) }
+            .alert("Could not snooze thread", isPresented: $snoozeExpired) {
+                Button("OK", role: .cancel) { }
+            } message: {
+                Text("That snooze time has passed. Choose another time.")
             }
+            .sheet(isPresented: customSnoozeShown) { customSnoozeSheet }
+    }
+
+    private func renameThread() {
+        if let t = renaming, !renameText.trimmingCharacters(in: .whitespaces).isEmpty {
+            Task { await store.updateThread(threadId: t.id, title: renameText) }
         }
-        .onSubmit(of: .search) { searchHistory.remember(query) }
-        // T3 cancelSearch : la requête est retenue au moment où la recherche se ferme (Close vide le champ).
-        .onChange(of: query) { old, new in if new.isEmpty && !old.isEmpty && !searching { searchHistory.remember(old) } }
-        .onChange(of: searching) { _, on in if !on { searchHistory.remember(query) } }
-        .task(id: query) { await messageSearch.run(query, base: store.baseURL) }
-        .refreshable { await store.refreshShell(); await store.refreshSettledThreads(); await links.refresh(baseURL: store.baseURL) }
-        .task(id: store.shell?.activeThreads.count) { await links.refresh(baseURL: store.baseURL) }
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(T3M.screen, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                MobileWorkspaceConnectionTitle(store: store, onPress: { showEnvironments = true }) { MobileBrandTitle() }
-            }.withoutGlass()
-            ToolbarItem(placement: .topBarTrailing) {
-                MobileRecentSearchesMenu(history: searchHistory,
-                                         onRecall: { q in searching = true; query = q },
-                                         onClear: { query = "" })
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { searching = true } label: { Image(systemName: "magnifyingglass").foregroundStyle(T3M.fg) }
-                    .accessibilityLabel("Search")
-            }
+        renaming = nil
+    }
+
+    private func moveWorkspaceSheet(_ t: ThreadSummary) -> some View {
+        let folder: String? = t.worktreePath ?? store.shell?.projects.first { $0.id == t.projectId }?.rootPath
+        return MobileThreadWorkspaceSheet(store: store, thread: t, mode: .project, currentFolder: folder)
+            .presentationDetents([.medium, .large])
+    }
+
+    @ViewBuilder private func snoozeChoices(_ t: ThreadSummary) -> some View {
+        ForEach(MobileSnoozePreset.defaults()) { p in
+            Button("\(p.label), \(p.whenLabel)") { snooze(p, ids: [t.id]) }
         }
-        .overlay(alignment: .bottom) {
-            if selecting {
-                let picked = (model.active + model.working + model.snoozed + model.settled).filter { selection.contains($0.id) }.map(\.thread)
-                let plan = MobileBulkPlan(picked)
-                MobileThreadSelectionBar(
-                    plan: plan, allSelected: !model.allIds.isEmpty && selection.isSuperset(of: model.allIds),
-                    onAction: { bulk($0, plan: plan) },
-                    onSnooze: { preset in snooze(preset, ids: plan.snooze) },
-                    onCustomSnooze: { customSnooze = plan.snooze },
-                    onToggleAll: { selection = selection.isSuperset(of: model.allIds) ? [] : Set(model.allIds) },
-                    onCancel: { selecting = false; selection = [] })
-                .padding(.bottom, 96)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else if let undo {
-                MobileUndoNoticeView(notice: undo) { Task { await revert(undo) } }
-                    .padding(.bottom, 104)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .task(id: undo.id) {
-                        try? await Task.sleep(for: .seconds(5))
-                        if self.undo?.id == undo.id { withAnimation { self.undo = nil } }
-                    }
-            } else {
-                MobileHostPressurePill(store: store, onOpenThread: onOpen)
-                    .padding(.bottom, 104)
-            }
-        }
-        .task(id: settledExpanded) {
-            if settledExpanded && store.settledThreads.isEmpty { await store.refreshSettledThreads() }
-        }
-        .alert("Rename group", isPresented: Binding(get: { groupRename != nil }, set: { if !$0 { groupRename = nil } })) {
-            TextField("Group name", text: $groupRenameText)
-            Button("Cancel", role: .cancel) { groupRename = nil }
-            Button("Rename") {
-                let next = groupRenameText.trimmingCharacters(in: .whitespaces)
-                if let old = groupRename, !next.isEmpty, next != "subagents" {
-                    let ids = (store.shell?.activeThreads ?? []).filter { MobileThreadGroups.name($0) == old }.map(\.id)
-                    Task { await MobileThreadGroups.setGroup(store, ids: ids, name: next) }
-                }
-                groupRename = nil
-            }
-        }
-        .alert("New group", isPresented: Binding(get: { newGroupFor != nil }, set: { if !$0 { newGroupFor = nil } })) {
-            TextField("Group name", text: $newGroupText)
-            Button("Cancel", role: .cancel) { newGroupFor = nil }
-            Button("Create") {
-                let typed = newGroupText.trimmingCharacters(in: .whitespaces)
-                // T3 : taper le nom d'un groupe listé rejoint ce groupe.
-                let name = MobileThreadGroups.names(store.shell).first { $0.lowercased() == typed.lowercased() } ?? typed
-                if let t = newGroupFor, !name.isEmpty, name != "subagents", MobileThreadGroups.name(t) != name {
-                    Task { await MobileThreadGroups.setGroup(store, ids: [t.id], name: name) }
-                }
-                newGroupFor = nil
-            }
-        } message: { Text("Threads in a group list together, also across projects and machines.") }
-        .alert(ungrouping.map { "Ungroup \($0)?" } ?? "", isPresented: Binding(get: { ungrouping != nil }, set: { if !$0 { ungrouping = nil } })) {
-            Button("Cancel", role: .cancel) { ungrouping = nil }
-            Button("Ungroup threads", role: .destructive) {
-                if let g = ungrouping {
-                    let ids = (store.shell?.activeThreads ?? []).filter { MobileThreadGroups.name($0) == g }.map(\.id)
-                    Task { await MobileThreadGroups.setGroup(store, ids: ids, name: "") }
-                }
-                ungrouping = nil
-            }
-        } message: { Text("Threads stay in their current lists.") }
-        .alert("Rename thread", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-            TextField("Thread title", text: $renameText)
-            Button("Cancel", role: .cancel) { renaming = nil }
-            Button("Rename") {
-                if let t = renaming, !renameText.trimmingCharacters(in: .whitespaces).isEmpty {
-                    Task { await store.updateThread(threadId: t.id, title: renameText) }
-                }
-                renaming = nil
-            }
-        }
-        .confirmationDialog(deleting.map { "Delete \($0.title)?" } ?? "", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-                            titleVisibility: .visible) {
-            Button("Delete", role: .destructive) {
-                if let t = deleting { Task { await store.deleteThread(t.id) } }
-                deleting = nil
-            }
-            Button("Cancel", role: .cancel) { deleting = nil }
-        } message: {
-            Text("This deletes the thread and its history.")
-        }
-        .sheet(item: $handoff) { t in MobileThreadHandoffSheet(store: store, thread: t) }
-        .sheet(item: $moveWorkspace) { t in
-            MobileThreadWorkspaceSheet(store: store, thread: t, mode: .project, currentFolder: t.worktreePath ?? store.shell?.projects.first { $0.id == t.projectId }?.rootPath)
-                .presentationDetents([.medium, .large])
-        }
-        .confirmationDialog("Snooze until", isPresented: Binding(get: { snoozeChooser != nil }, set: { if !$0 { snoozeChooser = nil } }),
-                            titleVisibility: .visible, presenting: snoozeChooser) { t in
-            ForEach(MobileSnoozePreset.defaults()) { p in
-                Button("\(p.label), \(p.whenLabel)") { snooze(p, ids: [t.id]) }
-            }
-            Button("Custom…") { customSnooze = [t.id] }
-            Button("Cancel", role: .cancel) { }
-        }
-        .alert("Could not snooze thread", isPresented: $snoozeExpired) {
-            Button("OK", role: .cancel) { }
-        } message: {
-            Text("That snooze time has passed. Choose another time.")
-        }
-        .sheet(isPresented: customSnoozeShown) {
-            MobileCustomSnoozeSheet { until in
-                if let ids = customSnooze { act(.snooze(until), ids: ids) }
-                customSnooze = nil
-            } onCancel: { customSnooze = nil }
-            .presentationDetents([.medium])
-        }
+        Button("Custom…") { customSnooze = [t.id] }
+        Button("Cancel", role: .cancel) { }
+    }
+
+    private var customSnoozeSheet: some View {
+        MobileCustomSnoozeSheet { until in
+            if let ids = customSnooze { act(.snooze(until), ids: ids) }
+            customSnooze = nil
+        } onCancel: { customSnooze = nil }
+        .presentationDetents([.medium])
     }
 
     // MARK: Filters (ThreadListFilters.tsx)

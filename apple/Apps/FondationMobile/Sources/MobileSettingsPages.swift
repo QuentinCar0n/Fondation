@@ -801,6 +801,11 @@ struct MobileScheduledTasksSettings: View {
     }
 
     var body: some View {
+        // Chaîne découpée en étapes : chaque fonction est vérifiée séparément (temps de type-check Xcode 26).
+        lifecycle(chrome(page))
+    }
+
+    private var page: some View {
         MSPage(spacing: 17.5) {
             if !store.isConnected && store.shell == nil {
                 MSNote("Connect an environment to view and create scheduled tasks.")
@@ -808,64 +813,99 @@ struct MobileScheduledTasksSettings: View {
                 // T3 : le projet du filtre n'a de checkout sur aucun environnement connecté.
                 MSNote("No environments match these filters. Change the filter above.")
             } else {
-                MSSection(msHostLabel(store), titleIcon: "laptopcomputer") {
-                    if tasks.isEmpty {
-                        Text(filter.projectId == nil ? "No scheduled tasks yet." : "No tasks in this project.")
-                            .font(MSType.body).foregroundStyle(T3M.muted).padding(16)
+                tasksSection
+            }
+        }
+    }
+
+    private var tasksSection: some View {
+        let rows: [(offset: Int, element: ScheduledTask)] = Array(tasks.enumerated())
+        let emptyText: String = filter.projectId == nil ? "No scheduled tasks yet." : "No tasks in this project."
+        return MSSection(msHostLabel(store), titleIcon: "laptopcomputer") {
+            if tasks.isEmpty {
+                Text(emptyText)
+                    .font(MSType.body).foregroundStyle(T3M.muted).padding(16)
+            }
+            ForEach(rows, id: \.element.id) { i, t in
+                taskRow(i, t)
+            }
+        }
+    }
+
+    private func taskRow(_ i: Int, _ t: ScheduledTask) -> some View {
+        let described: String = MSTaskText.describe(t, options[t.id])
+        let subtitle: String = t.enabled ? described : "\(described) · Paused"
+        return VStack(spacing: 0) {
+            if i > 0 { MSSeparator() }
+            HStack(alignment: .top, spacing: 4) {
+                Button { editing = t.id } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(t.title).font(MSType.body).foregroundStyle(T3M.fg).lineLimit(1)
+                        Text(subtitle)
+                            .font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(2)
                     }
-                    ForEach(Array(tasks.enumerated()), id: \.element.id) { i, t in
-                        VStack(spacing: 0) {
-                            if i > 0 { MSSeparator() }
-                            HStack(alignment: .top, spacing: 4) {
-                                Button { editing = t.id } label: {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(t.title).font(MSType.body).foregroundStyle(T3M.fg).lineLimit(1)
-                                        Text(t.enabled ? MSTaskText.describe(t, options[t.id]) : "\(MSTaskText.describe(t, options[t.id])) · Paused")
-                                            .font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(2)
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Edit \(t.title)")
-                                Menu {
-                                    Button("Edit") { editing = t.id }
-                                    if let tid = t.lastThreadId { Button("Open thread") { store.selectedThreadId = tid } }
-                                    Button(t.enabled ? "Pause" : "Resume") { Task { await store.setScheduleEnabled(t, enabled: !t.enabled) } }
-                                    if t.cronExpr != "webhook" && options[t.id]?.mode != "webhook" { Button("Run now") { Task { await store.runScheduleNow(t.id) } } }
-                                    Button("Delete", role: .destructive) { confirmDelete = t }
-                                } label: {
-                                    Image(systemName: "ellipsis").font(.system(size: 17)).frame(width: 44, height: 44)
-                                }
-                                .accessibilityLabel("Actions for \(t.title)")
-                            }
-                            .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 12)
-                        }
-                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Edit \(t.title)")
+                Menu { taskMenu(t) } label: {
+                    Image(systemName: "ellipsis").font(.system(size: 17)).frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Actions for \(t.title)")
+            }
+            .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 12)
+        }
+    }
+
+    @ViewBuilder private func taskMenu(_ t: ScheduledTask) -> some View {
+        Button("Edit") { editing = t.id }
+        if let tid = t.lastThreadId { Button("Open thread") { store.selectedThreadId = tid } }
+        Button(t.enabled ? "Pause" : "Resume") { Task { await store.setScheduleEnabled(t, enabled: !t.enabled) } }
+        if t.cronExpr != "webhook" && options[t.id]?.mode != "webhook" { Button("Run now") { Task { await store.runScheduleNow(t.id) } } }
+        Button("Delete", role: .destructive) { confirmDelete = t }
+    }
+
+    private func chrome<V: View>(_ content: V) -> some View {
+        content
+            .navigationTitle("Scheduled tasks")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { MSFilterMenu(store: store) }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { creating = true } label: { Image(systemName: "plus").foregroundStyle(T3M.fg) }
+                        .accessibilityLabel("New task")
+                        .disabled(store.shell == nil)
                 }
             }
-        }
-        .navigationTitle("Scheduled tasks")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { MSFilterMenu(store: store) }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { creating = true } label: { Image(systemName: "plus").foregroundStyle(T3M.fg) }
-                    .accessibilityLabel("New task")
-                    .disabled(store.shell == nil)
+            .navigationDestination(isPresented: $creating) { MobileSettingsTaskEditor(store: store, task: nil).modifier(MobileHidesDock()) }
+            .navigationDestination(item: $editing) { id in editorFor(id) }
+    }
+
+    private func editorFor(_ id: String) -> some View {
+        let task: ScheduledTask? = store.schedules.first { $0.id == id }
+        return MobileSettingsTaskEditor(store: store, task: task).modifier(MobileHidesDock())
+    }
+
+    private var confirmDeleteShown: Binding<Bool> {
+        Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })
+    }
+
+    private var reloadKey: String {
+        store.schedules.map(\.id).joined(separator: ",") + "|\(store.isConnected)"
+    }
+
+    private func lifecycle<V: View>(_ content: V) -> some View {
+        content
+            .alert("Delete task?", isPresented: confirmDeleteShown, presenting: confirmDelete) { t in
+                Button("Cancel", role: .cancel) {}
+                Button("Delete", role: .destructive) { Task { await store.deleteSchedule(t.id) } }
+            } message: { t in Text(t.title) }
+            .task(id: reloadKey) {
+                if store.schedules.isEmpty { await store.refreshAdminData() }
+                await loadOptions()
             }
-        }
-        .navigationDestination(isPresented: $creating) { MobileSettingsTaskEditor(store: store, task: nil).modifier(MobileHidesDock()) }
-        .navigationDestination(item: $editing) { id in MobileSettingsTaskEditor(store: store, task: store.schedules.first { $0.id == id }).modifier(MobileHidesDock()) }
-        .alert("Delete task?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }), presenting: confirmDelete) { t in
-            Button("Cancel", role: .cancel) {}
-            Button("Delete", role: .destructive) { Task { await store.deleteSchedule(t.id) } }
-        } message: { t in Text(t.title) }
-        .task(id: store.schedules.map(\.id).joined(separator: ",") + "|\(store.isConnected)") {
-            if store.schedules.isEmpty { await store.refreshAdminData() }
-            await loadOptions()
-        }
-        .onAppear { Task { await store.refreshAdminData(); await loadOptions() } }
+            .onAppear { Task { await store.refreshAdminData(); await loadOptions() } }
     }
 }
 

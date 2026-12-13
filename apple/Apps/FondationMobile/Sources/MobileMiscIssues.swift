@@ -569,81 +569,15 @@ struct MobileIssueDetailScreen: View {
     }
 
     var body: some View {
+        // Chaîne découpée en étapes : chaque fonction est vérifiée séparément (temps de type-check Xcode 26).
+        sheets(chrome(scrollContent))
+    }
+
+    private var scrollContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if let d = detail {
-                    identity(d)
-                    if let e = mutationError ?? olderError {
-                        Text(e).font(.system(size: 14)).foregroundStyle(T3M.danger).textSelection(.enabled)
-                    }
-                    section("Description") {
-                        Text(d.body.isEmpty ? " " : (try? AttributedString(markdown: d.body, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(d.body))
-                            .font(.system(size: 15)).foregroundStyle(T3M.fg).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(14).background(T3M.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    }
-                    if !linkedPRs.isEmpty {
-                        section("Linked pull requests") {
-                            ForEach(linkedPRs) { p in
-                                HStack(spacing: 8) {
-                                    Image(systemName: "arrow.triangle.pull").foregroundStyle(T3M.emerald)
-                                    Text(p.pr.title).font(.system(size: 14)).lineLimit(1)
-                                    Spacer()
-                                    Text("#\(p.pr.number)").font(.system(size: 13)).foregroundStyle(T3M.muted)
-                                }
-                                .accessibilityElement(children: .ignore)
-                                .accessibilityLabel("\(p.pr.state.capitalized) pull request \(p.pr.number), \(p.pr.title)")
-                            }
-                        }
-                    }
-                    if !linkedThreads.isEmpty {
-                        section("Linked threads") {
-                            ForEach(linkedThreads) { t in
-                                Button { NotificationCenter.default.post(name: .mobileOpenThreadFromIssue, object: t.id) } label: {
-                                    HStack(spacing: 8) {
-                                        Image(systemName: t.settledAtMs != nil ? "archivebox" : "text.bubble").foregroundStyle(T3M.muted)
-                                        Text(t.title.isEmpty ? "Untitled thread" : t.title).font(.system(size: 14)).lineLimit(1)
-                                        if t.settledAtMs != nil { Text("Archived thread").font(.system(size: 12)).foregroundStyle(T3M.muted) }
-                                        Spacer()
-                                        Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(T3M.muted)
-                                    }
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Open thread \(t.title.isEmpty ? "Untitled thread" : t.title)")
-                            }
-                        }
-                    }
-                    // [ios-misc] WorkflowRunsAbout : runs dont cette issue est le sujet ; cachée sans run.
-                    MobileWorkflowRunsAbout(store: store, subject: "issue:\(item.issue.number)")
-                    let total = d.comments.count + olderComments.count + Int(olderLeft)
-                    section(total == 0 ? "Activity" : "Activity · \(total) \(total == 1 ? "comment" : "comments")") {
-                        if olderLeft > 0 {
-                            Button(loadingOlder ? "Loading…" : "Load older comments") { Task { await loadOlder() } }
-                                .buttonStyle(.bordered).disabled(loadingOlder)
-                        }
-                        if d.commentsUnavailable == true {
-                            Text("Comments could not be loaded.").font(.system(size: 14)).foregroundStyle(T3M.muted)
-                        } else if d.comments.isEmpty && olderComments.isEmpty {
-                            Text("Nothing has happened here yet.").font(.system(size: 14)).foregroundStyle(T3M.muted)
-                        }
-                        ForEach(olderComments + d.comments) { c in
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack(spacing: 6) {
-                                    MobileIssueAvatar(login: c.author, size: 18)
-                                    Text(Self.authorLabel(c.author)).font(.system(size: 12, weight: .medium))
-                                    Spacer()
-                                    if c.isInternal == true {
-                                        Text("Internal note").font(.system(size: 11, weight: .medium)).foregroundStyle(T3M.warning)
-                                    }
-                                    Text(MobileIssueTime.relative(c.createdAt)).font(.system(size: 11)).foregroundStyle(T3M.muted)
-                                }
-                                Text(c.body).font(.system(size: 15)).textSelection(.enabled)
-                            }
-                            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(c.isInternal == true ? T3M.warning.opacity(0.1) : T3M.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(c.isInternal == true ? T3M.warning.opacity(0.4) : .clear))
-                        }
-                    }
+                    loadedContent(d)
                 } else if let loadError {
                     VStack(spacing: 8) {
                         Text("Couldn't load this issue").font(.system(size: 18, weight: .bold))
@@ -656,39 +590,177 @@ struct MobileIssueDetailScreen: View {
             }
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
         }
-        .background(T3M.screen.ignoresSafeArea())
-        .refreshable { await load() }
-        .safeAreaInset(edge: .bottom) {
-            if let d = detail {
-                if d.viewerCanComment == false {
-                    // IssueCommentComposer `blocked` : la raison remplace l'éditeur.
-                    Text("You cannot comment here.").font(.system(size: 14)).foregroundStyle(T3M.muted)
-                        .frame(maxWidth: .infinity).padding(.vertical, 14)
-                        .mobileGlassCapsule().padding(.horizontal, 12).padding(.bottom, 6)
-                } else { composer }
+    }
+
+    @ViewBuilder private func loadedContent(_ d: IssueFullDetail) -> some View {
+        identity(d)
+        if let e = mutationError ?? olderError {
+            Text(e).font(.system(size: 14)).foregroundStyle(T3M.danger).textSelection(.enabled)
+        }
+        descriptionSection(d)
+        if !linkedPRs.isEmpty {
+            linkedPRsSection
+        }
+        if !linkedThreads.isEmpty {
+            linkedThreadsSection
+        }
+        // [ios-misc] WorkflowRunsAbout : runs dont cette issue est le sujet ; cachée sans run.
+        MobileWorkflowRunsAbout(store: store, subject: "issue:\(item.issue.number)")
+        activitySection(d)
+    }
+
+    private func descriptionText(_ d: IssueFullDetail) -> AttributedString {
+        if d.body.isEmpty { return AttributedString(" ") }
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return (try? AttributedString(markdown: d.body, options: options)) ?? AttributedString(d.body)
+    }
+
+    private func descriptionSection(_ d: IssueFullDetail) -> some View {
+        let text: AttributedString = descriptionText(d)
+        return section("Description") {
+            Text(text)
+                .font(.system(size: 15)).foregroundStyle(T3M.fg).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14).background(T3M.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+
+    private var linkedPRsSection: some View {
+        section("Linked pull requests") {
+            ForEach(linkedPRs) { p in linkedPRRow(p) }
+        }
+    }
+
+    private func linkedPRRow(_ p: AggregatedPullRequest) -> some View {
+        let label: String = "\(p.pr.state.capitalized) pull request \(p.pr.number), \(p.pr.title)"
+        return HStack(spacing: 8) {
+            Image(systemName: "arrow.triangle.pull").foregroundStyle(T3M.emerald)
+            Text(p.pr.title).font(.system(size: 14)).lineLimit(1)
+            Spacer()
+            Text("#\(p.pr.number)").font(.system(size: 13)).foregroundStyle(T3M.muted)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+    }
+
+    private var linkedThreadsSection: some View {
+        section("Linked threads") {
+            ForEach(linkedThreads) { t in linkedThreadRow(t) }
+        }
+    }
+
+    private func linkedThreadRow(_ t: ThreadSummary) -> some View {
+        let title: String = t.title.isEmpty ? "Untitled thread" : t.title
+        let icon: String = t.settledAtMs != nil ? "archivebox" : "text.bubble"
+        return Button { NotificationCenter.default.post(name: .mobileOpenThreadFromIssue, object: t.id) } label: {
+            HStack(spacing: 8) {
+                Image(systemName: icon).foregroundStyle(T3M.muted)
+                Text(title).font(.system(size: 14)).lineLimit(1)
+                if t.settledAtMs != nil { Text("Archived thread").font(.system(size: 12)).foregroundStyle(T3M.muted) }
+                Spacer()
+                Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(T3M.muted)
             }
         }
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                VStack(spacing: 0) {
-                    Text("#\(item.issue.number)").font(.system(size: 16, weight: .semibold))
-                    Text(store.isConnected ? projectName : "\(projectName) · Offline").font(.system(size: 12)).foregroundStyle(T3M.muted)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Open thread \(title)")
+    }
+
+    private func activityTitle(_ total: Int) -> String {
+        if total == 0 { return "Activity" }
+        let noun: String = total == 1 ? "comment" : "comments"
+        return "Activity · \(total) \(noun)"
+    }
+
+    private func activitySection(_ d: IssueFullDetail) -> some View {
+        let total: Int = d.comments.count + olderComments.count + Int(olderLeft)
+        let all: [ForgeComment] = olderComments + d.comments
+        return section(activityTitle(total)) {
+            if olderLeft > 0 {
+                Button(loadingOlder ? "Loading…" : "Load older comments") { Task { await loadOlder() } }
+                    .buttonStyle(.bordered).disabled(loadingOlder)
+            }
+            if d.commentsUnavailable == true {
+                Text("Comments could not be loaded.").font(.system(size: 14)).foregroundStyle(T3M.muted)
+            } else if d.comments.isEmpty && olderComments.isEmpty {
+                Text("Nothing has happened here yet.").font(.system(size: 14)).foregroundStyle(T3M.muted)
+            }
+            ForEach(all) { c in commentRow(c) }
+        }
+    }
+
+    private func commentRow(_ c: ForgeComment) -> some View {
+        let isInternal: Bool = c.isInternal == true
+        let fill: Color = isInternal ? T3M.warning.opacity(0.1) : T3M.card
+        let stroke: Color = isInternal ? T3M.warning.opacity(0.4) : Color.clear
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                MobileIssueAvatar(login: c.author, size: 18)
+                Text(Self.authorLabel(c.author)).font(.system(size: 12, weight: .medium))
+                Spacer()
+                if isInternal {
+                    Text("Internal note").font(.system(size: 11, weight: .medium)).foregroundStyle(T3M.warning)
                 }
-                .accessibilityElement(children: .combine)
+                Text(MobileIssueTime.relative(c.createdAt)).font(.system(size: 11)).foregroundStyle(T3M.muted)
             }
-            ToolbarItem(placement: .topBarTrailing) { actionsMenu }
+            Text(c.body).font(.system(size: 15)).textSelection(.enabled)
         }
-        .sheet(item: Binding(get: { edit.map { MobileIssueFilterKindBox(id: $0) } }, set: { edit = $0?.id })) { f in
-            MobileIssueEditScreen(field: f.id, initial: f.id == "title" ? (detail?.title ?? "") : (detail?.body ?? ""),
-                                  allowed: detail?.viewerCanTriage != false) { text in
-                try await perform(f.id == "title" ? .issueEditTitle(text) : .issueEditBody(text))
+        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+        .background(fill, in: shape)
+        .overlay(shape.stroke(stroke))
+    }
+
+    private func chrome<V: View>(_ content: V) -> some View {
+        content
+            .background(T3M.screen.ignoresSafeArea())
+            .refreshable { await load() }
+            .safeAreaInset(edge: .bottom) { bottomInset }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) { principalTitle }
+                ToolbarItem(placement: .topBarTrailing) { actionsMenu }
             }
+    }
+
+    @ViewBuilder private var bottomInset: some View {
+        if let d = detail {
+            if d.viewerCanComment == false {
+                // IssueCommentComposer `blocked` : la raison remplace l'éditeur.
+                Text("You cannot comment here.").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                    .frame(maxWidth: .infinity).padding(.vertical, 14)
+                    .mobileGlassCapsule().padding(.horizontal, 12).padding(.bottom, 6)
+            } else { composer }
         }
-        .sheet(item: Binding(get: { candidates.map { MobileIssueFilterKindBox(id: $0) } }, set: { candidates = $0?.id })) { k in
-            candidatesSheet(k.id)
+    }
+
+    private var principalTitle: some View {
+        let subtitle: String = store.isConnected ? projectName : "\(projectName) · Offline"
+        return VStack(spacing: 0) {
+            Text("#\(item.issue.number)").font(.system(size: 16, weight: .semibold))
+            Text(subtitle).font(.system(size: 12)).foregroundStyle(T3M.muted)
         }
-        .task { await load() }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var editItem: Binding<MobileIssueFilterKindBox?> {
+        Binding(get: { edit.map { MobileIssueFilterKindBox(id: $0) } }, set: { edit = $0?.id })
+    }
+    private var candidatesItem: Binding<MobileIssueFilterKindBox?> {
+        Binding(get: { candidates.map { MobileIssueFilterKindBox(id: $0) } }, set: { candidates = $0?.id })
+    }
+
+    private func editSheet(_ field: String) -> some View {
+        let initial: String = field == "title" ? (detail?.title ?? "") : (detail?.body ?? "")
+        return MobileIssueEditScreen(field: field, initial: initial, allowed: detail?.viewerCanTriage != false) { text in
+            try await perform(field == "title" ? .issueEditTitle(text) : .issueEditBody(text))
+        }
+    }
+
+    private func sheets<V: View>(_ content: V) -> some View {
+        content
+            .sheet(item: editItem) { f in editSheet(f.id) }
+            .sheet(item: candidatesItem) { k in candidatesSheet(k.id) }
+            .task { await load() }
     }
 
     private var actionsMenu: some View {

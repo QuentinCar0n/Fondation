@@ -138,91 +138,145 @@ struct MobileSettingsTaskEditor: View {
     }
 
     var body: some View {
-        let projects = store.shell?.projects ?? []
+        // Chaîne découpée en étapes : chaque fonction est vérifiée séparément (temps de type-check Xcode 26).
+        alerts(chrome(page))
+    }
+
+    private var page: some View {
         MSPage(spacing: 21) {
             MSSection { MSRowLayout(icon: "laptopcomputer", label: "Runs on", detail: msHostLabel(store)) }
-            MSSection("Task") {
-                msField("Name", text: $title, placeholder: "Check for issues")
-                MSSeparator()
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Prompt").font(MSType.footnoteMedium).foregroundStyle(T3M.muted)
-                    TextField("What should the agent do each time?", text: $prompt, axis: .vertical)
-                        .lineLimit(4...12).accessibilityLabel("Prompt")
-                }
-                .padding(.horizontal, 16).padding(.vertical, 12)
-            }
-            MSSection("Context") {
-                msSelect("Project", value: projects.first { $0.id == projectId }?.name ?? (projects.isEmpty ? "No projects available" : "Choose project"),
-                         options: projects.map { ($0.id, $0.name) }, selected: projectId) { projectId = $0; o.threadId = nil }
-                MSSeparator()
-                msSelect("Model", value: store.providers.first { $0.instanceId == providerId }?.label ?? (store.providers.isEmpty ? "No models available" : "Choose model"),
-                         options: store.providers.map { ($0.instanceId, $0.label) }, selected: providerId) { providerId = $0 }
-            }
-            MSSection("Destination", footer: destinationFooter) {
-                msSelect("Runs go to", value: MSTaskText.threadModes.first { $0.0 == o.threadMode }?.1 ?? "", options: MSTaskText.threadModes, selected: o.threadMode) { v in
-                    o.threadMode = v
-                    if v == "new_thread" { o.threadId = nil }
-                }
-                if o.threadMode != "new_thread" {
-                    MSSeparator()
-                    MSActionRow(label: "Thread", value: threadLabel, disabled: projectId.isEmpty || saving) { pickingThread = true }
-                }
-            }
-            MSSection("Workspace") {
-                msSelect("Run in", value: ["worktree": "New worktree", "root": "Project checkout", "existing_worktree": "Specific checkout"][o.workspace] ?? "",
-                         options: [("worktree", "New worktree"), ("root", "Project checkout"), ("existing_worktree", "Specific checkout")], selected: o.workspace) { o.workspace = $0 }
-                if o.workspace == "worktree" {
-                    MSSeparator()
-                    msField("Base branch", text: Binding(get: { o.baseBranch ?? "" }, set: { o.baseBranch = $0.isEmpty ? nil : $0 }),
-                            placeholder: projects.first { $0.id == projectId }?.defaultBranch ?? "Default branch")
-                }
-                if o.workspace == "existing_worktree" {
-                    MSSeparator()
-                    msField("Checkout path", text: Binding(get: { o.checkoutPath ?? "" }, set: { o.checkoutPath = $0 }), placeholder: "/path/to/checkout")
-                }
-            }
+            taskSection
+            contextSection
+            destinationSection
+            workspaceSection
             VStack(alignment: .leading, spacing: 12) {
                 MSSection("Schedule") { scheduleRows }
                 if o.mode == "fixed_time" {
                     MSNote("Time uses the environment's time zone, which may differ from your phone's.")
                 }
             }
-            Button(action: save) {
-                Text(saving ? "Saving…" : task == nil ? "Create task" : "Save changes")
-                    .font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .background(T3M.primary, in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .disabled(saving || !store.isConnected)
-            .opacity(saving || !store.isConnected ? 0.5 : 1)
+            saveButton
         }
-        .navigationTitle(task == nil ? "New scheduled task" : "Edit scheduled task")
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(hasChanges || saving)
-        .toolbar {
-            if hasChanges || saving {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { leave() } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Back")
+    }
+
+    private var taskSection: some View {
+        MSSection("Task") {
+            msField("Name", text: $title, placeholder: "Check for issues")
+            MSSeparator()
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Prompt").font(MSType.footnoteMedium).foregroundStyle(T3M.muted)
+                TextField("What should the agent do each time?", text: $prompt, axis: .vertical)
+                    .lineLimit(4...12).accessibilityLabel("Prompt")
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+        }
+    }
+
+    private var contextSection: some View {
+        let projects = store.shell?.projects ?? []
+        let projectValue: String = projects.first { $0.id == projectId }?.name ?? (projects.isEmpty ? "No projects available" : "Choose project")
+        let projectOptions: [(String, String)] = projects.map { ($0.id, $0.name) }
+        let modelValue: String = store.providers.first { $0.instanceId == providerId }?.label ?? (store.providers.isEmpty ? "No models available" : "Choose model")
+        let modelOptions: [(String, String)] = store.providers.map { ($0.instanceId, $0.label) }
+        return MSSection("Context") {
+            msSelect("Project", value: projectValue, options: projectOptions, selected: projectId) { projectId = $0; o.threadId = nil }
+            MSSeparator()
+            msSelect("Model", value: modelValue, options: modelOptions, selected: providerId) { providerId = $0 }
+        }
+    }
+
+    private var destinationSection: some View {
+        let modeValue: String = MSTaskText.threadModes.first { $0.0 == o.threadMode }?.1 ?? ""
+        return MSSection("Destination", footer: destinationFooter) {
+            msSelect("Runs go to", value: modeValue, options: MSTaskText.threadModes, selected: o.threadMode) { v in
+                o.threadMode = v
+                if v == "new_thread" { o.threadId = nil }
+            }
+            if o.threadMode != "new_thread" {
+                MSSeparator()
+                MSActionRow(label: "Thread", value: threadLabel, disabled: projectId.isEmpty || saving) { pickingThread = true }
+            }
+        }
+    }
+
+    private var baseBranchBinding: Binding<String> {
+        Binding(get: { o.baseBranch ?? "" }, set: { o.baseBranch = $0.isEmpty ? nil : $0 })
+    }
+    private var checkoutPathBinding: Binding<String> {
+        Binding(get: { o.checkoutPath ?? "" }, set: { o.checkoutPath = $0 })
+    }
+
+    private var workspaceSection: some View {
+        let projects = store.shell?.projects ?? []
+        let names: [String: String] = ["worktree": "New worktree", "root": "Project checkout", "existing_worktree": "Specific checkout"]
+        let options: [(String, String)] = [("worktree", "New worktree"), ("root", "Project checkout"), ("existing_worktree", "Specific checkout")]
+        let branchPlaceholder: String = projects.first { $0.id == projectId }?.defaultBranch ?? "Default branch"
+        return MSSection("Workspace") {
+            msSelect("Run in", value: names[o.workspace] ?? "", options: options, selected: o.workspace) { o.workspace = $0 }
+            if o.workspace == "worktree" {
+                MSSeparator()
+                msField("Base branch", text: baseBranchBinding, placeholder: branchPlaceholder)
+            }
+            if o.workspace == "existing_worktree" {
+                MSSeparator()
+                msField("Checkout path", text: checkoutPathBinding, placeholder: "/path/to/checkout")
+            }
+        }
+    }
+
+    private var saveButton: some View {
+        let label: String = saving ? "Saving…" : task == nil ? "Create task" : "Save changes"
+        let inactive: Bool = saving || !store.isConnected
+        return Button(action: save) {
+            Text(label)
+                .font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(T3M.primary, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(inactive)
+        .opacity(inactive ? 0.5 : 1)
+    }
+
+    private func chrome<V: View>(_ content: V) -> some View {
+        let navTitle: String = task == nil ? "New scheduled task" : "Edit scheduled task"
+        return content
+            .navigationTitle(navTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarBackButtonHidden(hasChanges || saving)
+            .toolbar {
+                if hasChanges || saving {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { leave() } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Back")
+                    }
                 }
             }
-        }
-        .alert("Discard changes?", isPresented: $confirmDiscard) {
-            Button("Keep editing", role: .cancel) {}
-            Button("Discard changes", role: .destructive) { dismiss() }
-        } message: { Text("Your unsaved changes will be lost.") }
-        .alert(alert?.0 ?? "", isPresented: Binding(get: { alert != nil }, set: { if !$0 { alert = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: { Text(alert?.1 ?? "") }
-        .alert("Rotate URL?", isPresented: $confirmRotate) {
-            Button("Cancel", role: .cancel) {}
-            Button("Rotate", role: .destructive) { rotate() }
-        } message: { Text("The current URL stops working immediately.") }
-        .navigationDestination(isPresented: $pickingThread) {
-            MobileSettingsTaskThreadPicker(store: store, projectId: projectId, selected: o.threadId) { o.threadId = $0 }
-                .modifier(MobileHidesDock())
-        }
-        .task { await loadDraft() }
+    }
+
+    private var alertShown: Binding<Bool> {
+        Binding(get: { alert != nil }, set: { if !$0 { alert = nil } })
+    }
+
+    private func alerts<V: View>(_ content: V) -> some View {
+        let alertTitle: String = alert?.0 ?? ""
+        let alertMessage: String = alert?.1 ?? ""
+        return content
+            .alert("Discard changes?", isPresented: $confirmDiscard) {
+                Button("Keep editing", role: .cancel) {}
+                Button("Discard changes", role: .destructive) { dismiss() }
+            } message: { Text("Your unsaved changes will be lost.") }
+            .alert(alertTitle, isPresented: alertShown) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(alertMessage) }
+            .alert("Rotate URL?", isPresented: $confirmRotate) {
+                Button("Cancel", role: .cancel) {}
+                Button("Rotate", role: .destructive) { rotate() }
+            } message: { Text("The current URL stops working immediately.") }
+            .navigationDestination(isPresented: $pickingThread) {
+                MobileSettingsTaskThreadPicker(store: store, projectId: projectId, selected: o.threadId) { o.threadId = $0 }
+                    .modifier(MobileHidesDock())
+            }
+            .task { await loadDraft() }
     }
 
     private var destinationFooter: String {

@@ -35,6 +35,8 @@ struct MobileSettingsProviders: View {
     @State private var loaded = false
     @State private var limited = false
     @State private var error: String?
+    /// T3 signOut : confirmation « Sign out? » avant de couper la session du fournisseur.
+    @State private var signingOut: ProviderInstanceStatus?
     @State private var signInInfo: String?
     @State private var connecting: ProviderInstanceStatus?
     @State private var adding = false
@@ -115,6 +117,15 @@ struct MobileSettingsProviders: View {
                 Button("Open sign-in page") { openURL(u) { ok in if !ok { error = "Could not open the sign-in page." } } }
             }
         } message: { p in Text("\(p.label) needs its key on \(host) to load models. Create one on the sign-in page, add it on that machine, then come back here.") }
+        .alert("Sign out?", isPresented: Binding(get: { signingOut != nil }, set: { if !$0 { signingOut = nil } }), presenting: signingOut) { p in
+            Button("Cancel", role: .cancel) {}
+            Button("Sign out", role: .destructive) {
+                Task {
+                    if !(await MSProviderSignOut.run(base: store.baseURL, instanceId: p.instanceId)) { error = "Could not sign out." }
+                    await reload()
+                }
+            }
+        } message: { _ in Text("Running threads sharing this sign-in on \(host) will stop. Thread history is kept.") }
         .task { await reload() }
     }
 
@@ -176,6 +187,9 @@ struct MobileSettingsProviders: View {
                     }
                     if p.available && !p.models.isEmpty && cfg?.enabled != false {
                         Button { signInInfo = p.label } label: { Label("Change account", systemImage: "person.crop.circle") }
+                    }
+                    if p.available && !p.models.isEmpty && cfg?.enabled != false && MSProviderSignOut.supported(p.driverKind) {
+                        Button(role: .destructive) { signingOut = p } label: { Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right") }
                     }
                     if let u = MSProviderDocs.url(p.driverKind) {
                         Button("Docs") { openURL(u) { ok in if !ok { error = "Could not open the provider docs." } } }
@@ -319,5 +333,19 @@ struct MSProviderSummary: View {
         } else {
             content.accessibilityElement(children: .combine)
         }
+    }
+}
+
+/// Déconnexion d'un fournisseur (POST /api/providers/{id}/sign-out) : le démon arrête les fils en cours
+/// de ce fournisseur puis lance la commande de déconnexion de sa CLI (codex logout, claude auth logout).
+enum MSProviderSignOut {
+    static func supported(_ driverKind: String) -> Bool { ["claude", "codex", "replay"].contains(driverKind) }
+
+    static func run(base: URL, instanceId: String) async -> Bool {
+        var req = URLRequest(url: base.appendingPathComponent("api/providers").appendingPathComponent(instanceId).appendingPathComponent("sign-out"))
+        req.httpMethod = "POST"
+        req.timeoutInterval = 40
+        let code = ((try? await URLSession.shared.data(for: req))?.1 as? HTTPURLResponse)?.statusCode ?? 0
+        return (200..<300).contains(code)
     }
 }

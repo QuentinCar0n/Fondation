@@ -815,6 +815,8 @@ struct MobileScheduledTasksSettings: View {
     @State private var creating = false
     @State private var confirmDelete: ScheduledTask?
     @State private var options: [String: MSTaskOptions] = [:]
+    /// T3 « Loading tasks… » : la première lecture de la liste n'a pas encore répondu.
+    @State private var listLoaded = false
 
     private var tasks: [ScheduledTask] {
         store.schedules.filter { filter.projectId == nil || $0.projectId == filter.projectId }
@@ -835,7 +837,8 @@ struct MobileScheduledTasksSettings: View {
 
     private var page: some View {
         MSPage(spacing: 17.5) {
-            if !store.isConnected && store.shell == nil {
+            // T3 : aucun environnement connecté (la copie locale du shell ne compte pas).
+            if !store.isConnected {
                 MSNote("Connect an environment to view and create scheduled tasks.")
             } else if let pid = filter.projectId, store.shell?.projects.contains(where: { $0.id == pid }) == false {
                 // T3 : le projet du filtre n'a de checkout sur aucun environnement connecté.
@@ -850,7 +853,10 @@ struct MobileScheduledTasksSettings: View {
         let rows: [(offset: Int, element: ScheduledTask)] = Array(tasks.enumerated())
         let emptyText: String = filter.projectId == nil ? "No scheduled tasks yet." : "No tasks in this project."
         return MSSection(msHostLabel(store), titleIcon: "laptopcomputer") {
-            if tasks.isEmpty {
+            if !listLoaded && store.schedules.isEmpty {
+                Text("Loading tasks…")
+                    .font(MSType.body).foregroundStyle(T3M.muted).padding(16)
+            } else if tasks.isEmpty {
                 Text(emptyText)
                     .font(MSType.body).foregroundStyle(T3M.muted).padding(16)
             }
@@ -901,9 +907,9 @@ struct MobileScheduledTasksSettings: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { MSFilterMenu(store: store) }
                 ToolbarItem(placement: .topBarTrailing) {
+                    // T3 : le bouton reste actif ; le formulaire dit pourquoi aucune tâche ne peut être créée.
                     Button { creating = true } label: { Image(systemName: "plus").foregroundStyle(T3M.fg) }
                         .accessibilityLabel("New task")
-                        .disabled(store.shell == nil)
                 }
             }
             .navigationDestination(isPresented: $creating) { MobileSettingsTaskEditor(store: store, task: nil).modifier(MobileHidesDock()) }
@@ -933,7 +939,7 @@ struct MobileScheduledTasksSettings: View {
                 if store.schedules.isEmpty { await store.refreshAdminData() }
                 await loadOptions()
             }
-            .onAppear { Task { await store.refreshAdminData(); await loadOptions() } }
+            .onAppear { Task { await store.refreshAdminData(); listLoaded = true; await loadOptions() } }
     }
 }
 

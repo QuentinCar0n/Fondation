@@ -58,6 +58,9 @@ pub struct ScheduleOptions {
     pub coalesce_key: String,
     pub coalesce_window_secs: Option<u64>,
     pub gate_script: String,
+    /// HMAC-SHA256 check on the raw webhook body (T3 ScheduledTaskWebhookSignature). The secret is
+    /// kept apart from the options, in the data directory, and is never returned to clients.
+    pub signature: Option<WebhookSignature>,
 }
 
 impl Default for ScheduleOptions {
@@ -78,8 +81,110 @@ impl Default for ScheduleOptions {
             coalesce_key: String::new(),
             coalesce_window_secs: None,
             gate_script: String::new(),
+            signature: None,
         }
     }
+}
+
+/// Signature check of a webhook task: header that carries the digest, its encoding and prefix.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WebhookSignature {
+    pub header: String,
+    /// hex | base64
+    pub encoding: String,
+    /// Text before the digest, such as `sha256=`. Empty for none.
+    #[serde(default)]
+    pub prefix: String,
+}
+
+fn secret_path(store: &FondationStore, task_id: &str) -> Option<std::path::PathBuf> {
+    let safe = !task_id.is_empty()
+        && task_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    safe.then(|| store.data_dir().join("webhook-secrets").join(task_id))
+}
+
+fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut block = [0u8; 64];
+    if key.len() > 64 {
+        block[..32].copy_from_slice(&Sha256::digest(key));
+    } else {
+        block[..key.len()].copy_from_slice(key);
+    }
+    let mut inner = Sha256::new();
+    inner.update(block.iter().map(|b| b ^ 0x36).collect::<Vec<u8>>());
+    inner.update(message);
+    let mut outer = Sha256::new();
+    outer.update(block.iter().map(|b| b ^ 0x5c).collect::<Vec<u8>>());
+    outer.update(inner.finalize());
+    outer.finalize().into()
+}
+
+/// True when the request carries the expected digest of `body` for `secret`.
+pub fn signature_valid(sig: &WebhookSignature, secret: &[u8], header_value: &str, body: &[u8]) -> bool {
+    use base64::Engine;
+    let digest = hmac_sha256(secret, body);
+    let expected = match sig.encoding.as_str() {
+        "base64" => base64::engine::general_purpose::STANDARD.encode(digest),
+        _ => digest.iter().map(|b| format!("{b:02x}")).collect(),
+    };
+    let Some(got) = header_value.trim().strip_prefix(sig.prefix.as_str()) else {
+        return false;
+    };
+    let (a, b) = (got.as_bytes(), expected.as_bytes());
+    let same_case = if sig.encoding == "base64" { a == b } else { a.eq_ignore_ascii_case(b) };
+    a.len() == b.len() && same_case
+}
+
+#[derive(Deserialize)]
+struct SignatureBody {
+    header: String,
+    encoding: String,
+    #[serde(default)]
+    prefix: String,
+    secret: String,
+}
+
+/// `PUT /api/schedules/{id}/webhook-signature` (desktop and web settings): turns the check on.
+/// `DELETE` turns it off. The secret is written to the data directory with mode 0600.
+async fn api_put_signature(
+    State(rt): State<Arc<FondationRuntime>>,
+    Path(id): Path<String>,
+    Json(b): Json<SignatureBody>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let header = b.header.trim().to_ascii_lowercase();
+    if header.is_empty() || b.secret.trim().is_empty() || !["hex", "base64"].contains(&b.encoding.as_str()) {
+        return Err((StatusCode::BAD_REQUEST, "header, encoding (hex or base64) and secret are required".into()));
+    }
+    let path = secret_path(&rt.store, &id).ok_or((StatusCode::BAD_REQUEST, "invalid task id".into()))?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    }
+    std::fs::write(&path, b.secret.trim()).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
+    let mut opts = load(&rt.store, &id);
+    opts.signature = Some(WebhookSignature { header, encoding: b.encoding, prefix: b.prefix });
+    save(&rt.store, &id, &opts);
+    Ok(Json(json!({ "id": id, "signature": opts.signature })))
+}
+
+async fn api_delete_signature(
+    State(rt): State<Arc<FondationRuntime>>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    if let Some(path) = secret_path(&rt.store, &id) {
+        let _ = std::fs::remove_file(path);
+    }
+    let mut opts = load(&rt.store, &id);
+    opts.signature = None;
+    save(&rt.store, &id, &opts);
+    Ok(Json(json!({ "id": id, "signature": null })))
 }
 
 pub fn options_key(task_id: &str) -> String {
@@ -357,6 +462,18 @@ async fn api_hook(
             json!({ "status": "ignored", "reason": "task is off or not a webhook task" }),
         ));
     }
+    if let Some(sig) = &opts.signature {
+        let secret = secret_path(&rt.store, &task.id).and_then(|p| std::fs::read(p).ok());
+        let header_value = headers
+            .get(sig.header.as_str())
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        let ok = secret.is_some_and(|s| signature_valid(sig, &s, header_value, &body));
+        if !ok {
+            tracing::warn!(task_id = %task.id, "webhook_rejected_signature");
+            return Err((StatusCode::UNAUTHORIZED, "rejected_signature".into()));
+        }
+    }
     let body_value: Value = serde_json::from_slice(&body)
         .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&body).into_owned()));
     let mut header_map = serde_json::Map::new();
@@ -479,6 +596,10 @@ pub fn schedule_options_router(rt: Arc<FondationRuntime>) -> Router {
         .route("/api/hooks/{token}", post(api_hook))
         .route("/api/schedules/{id}/rotate-webhook", post(api_rotate))
         .route(
+            "/api/schedules/{id}/webhook-signature",
+            axum::routing::put(api_put_signature).delete(api_delete_signature),
+        )
+        .route(
             "/api/database-storage",
             axum::routing::get(api_database_storage),
         )
@@ -571,6 +692,22 @@ pub fn local_at(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> chrono::DateTime<Lo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn webhook_signature_checks_hmac_sha256() {
+        // RFC 4231 test case 2.
+        let d = hmac_sha256(b"Jefe", b"what do ya want for nothing?");
+        let hex: String = d.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(hex, "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+        let gh = WebhookSignature { header: "x-hub-signature-256".into(), encoding: "hex".into(), prefix: "sha256=".into() };
+        assert!(signature_valid(&gh, b"Jefe", &format!("sha256={hex}"), b"what do ya want for nothing?"));
+        assert!(!signature_valid(&gh, b"Jefe", &hex, b"what do ya want for nothing?"));
+        assert!(!signature_valid(&gh, b"other", &format!("sha256={hex}"), b"what do ya want for nothing?"));
+        let b64 = WebhookSignature { header: "x-sig".into(), encoding: "base64".into(), prefix: String::new() };
+        use base64::Engine;
+        let enc = base64::engine::general_purpose::STANDARD.encode(d);
+        assert!(signature_valid(&b64, b"Jefe", &enc, b"what do ya want for nothing?"));
+    }
 
     fn req() -> Value {
         json!({ "body": { "action": "opened", "pr": { "id": 42 } }, "headers": { "x-delivery-id": "d1" }, "query": { "q": "1" } })

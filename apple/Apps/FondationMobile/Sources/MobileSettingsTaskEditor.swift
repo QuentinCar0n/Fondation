@@ -32,6 +32,9 @@ struct MSTaskOptions: Codable, Equatable {
     var coalesceKey = ""
     var coalesceWindowSecs: Int?
     var gateScript = ""
+    /// Contrôle de signature réglé sur le bureau ou le web (T3 schedule.signature). Gardé tel quel à l'enregistrement.
+    struct Signature: Codable, Equatable { var header: String; var encoding: String; var prefix: String? }
+    var signature: Signature?
 
     static func key(_ id: String) -> String { "schedule.\(id).options" }
 
@@ -59,6 +62,7 @@ struct MSTaskOptions: Codable, Equatable {
         coalesceKey = try c.decodeIfPresent(String.self, forKey: .coalesceKey) ?? ""
         coalesceWindowSecs = try c.decodeIfPresent(Int.self, forKey: .coalesceWindowSecs)
         gateScript = try c.decodeIfPresent(String.self, forKey: .gateScript) ?? ""
+        signature = try c.decodeIfPresent(Signature.self, forKey: .signature)
     }
 }
 
@@ -125,10 +129,15 @@ struct MobileSettingsTaskEditor: View {
     @State private var confirmRotate = false
     @State private var rotating = false
     @State private var copied = false
+    /// Saisie brute de « Skip requests older than » : T3 parseMaxDeliveryAge la valide à l'enregistrement.
+    @State private var maxAgeText = ""
+    /// T3 taskMissing : la tâche éditée n'est plus dans la liste de l'environnement.
+    @State private var taskMissing = false
+    static let maxDeliveryAgeMinutes = 24 * 60
 
     private var snapshot: String {
         let opts = (try? JSONEncoder().encode(o)).map { String(decoding: $0, as: UTF8.self) } ?? ""
-        return [title, prompt, projectId, providerId, String(enabled), intervalMinutes, opts].joined(separator: "\u{1}")
+        return [title, prompt, projectId, providerId, String(enabled), intervalMinutes, maxAgeText, opts].joined(separator: "\u{1}")
     }
     private var hasChanges: Bool { baseline != nil && baseline != snapshot }
     private var liveTask: ScheduledTask? { task.flatMap { t in store.schedules.first { $0.id == t.id } } ?? task }
@@ -138,13 +147,44 @@ struct MobileSettingsTaskEditor: View {
         return t.map { $0.title.isEmpty ? "Untitled thread" : $0.title } ?? "Untitled thread"
     }
 
+    /// T3 offersOnce : l'environnement annonce `oneTimeSchedules`, ou la tâche est déjà ponctuelle.
+    private var offersOnce: Bool {
+        store.shell?.environment.capabilities?.contains("oneTimeSchedules") == true || savedMode == "once"
+    }
+    @State private var savedMode: String?
+    /// T3 webhookDenial : la politique gérée interdit les tâches webhook.
+    private var webhookDenial: String? { MSManagedPolicy.shared.denial("webhookTasks") }
+    private var environmentUnavailable: Bool { !store.isConnected }
+    private var newTaskBlocked: String? {
+        guard task == nil else { return nil }
+        if !store.isConnected { return "Connect an environment to create a scheduled task." }
+        if let pid = MSFilter.shared.projectId, store.shell?.projects.contains(where: { $0.id == pid }) != true {
+            return "No environments match the current filters. Change the filters to create a task."
+        }
+        return nil
+    }
+
     var body: some View {
         // Chaîne découpée en étapes : chaque fonction est vérifiée séparément (temps de type-check Xcode 26).
-        alerts(chrome(page))
+        alerts(chrome(content))
+    }
+
+    @ViewBuilder private var content: some View {
+        if let blocked = newTaskBlocked {
+            MSPage { MSNote(blocked) }
+        } else {
+            page
+        }
     }
 
     private var page: some View {
         MSPage(spacing: 21) {
+            if taskMissing {
+                Text("This task no longer exists.").font(MSType.body).foregroundStyle(T3M.danger).padding(.horizontal, 4)
+            }
+            if environmentUnavailable {
+                Text("This environment is disconnected. Reconnect before saving.").font(MSType.body).foregroundStyle(T3M.danger).padding(.horizontal, 4)
+            }
             MSSection { MSRowLayout(icon: "laptopcomputer", label: "Runs on", detail: msHostLabel(store)) }
             taskSection
             contextSection
@@ -226,7 +266,7 @@ struct MobileSettingsTaskEditor: View {
 
     private var saveButton: some View {
         let label: String = saving ? "Saving…" : task == nil ? "Create task" : "Save changes"
-        let inactive: Bool = saving || !store.isConnected
+        let inactive: Bool = saving || !store.isConnected || taskMissing || (o.mode == "webhook" && enabled && webhookDenial != nil)
         return Button(action: save) {
             Text(label)
                 .font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
@@ -282,6 +322,8 @@ struct MobileSettingsTaskEditor: View {
                     .modifier(MobileHidesDock())
             }
             .task { await loadDraft() }
+            .task { await watchTask() }
+            .task { await MSManagedPolicy.shared.load(store) }
     }
 
     private var destinationFooter: String {
@@ -307,7 +349,7 @@ struct MobileSettingsTaskEditor: View {
             Text("At a time").tag("fixed_time")
             Text("Once").tag("once")
             Text("Interval").tag("interval")
-            Text("On webhook").tag("webhook")
+            if webhookDenial == nil || savedMode == "webhook" || o.mode == "webhook" { Text("On webhook").tag("webhook") }
         }
         .pickerStyle(.segmented)
         .padding(.horizontal, 16).padding(.vertical, 12)
@@ -348,13 +390,22 @@ struct MobileSettingsTaskEditor: View {
                 }
             }
         case "webhook":
-            webhookRows
+            if let denial = webhookDenial, enabled {
+                MSSeparator()
+                Text("\(denial) Switch the task to a timer, or turn it off, to save it.")
+                    .font(MSType.footnote).foregroundStyle(T3M.muted).padding(.horizontal, 16).padding(.vertical, 12)
+            } else {
+                webhookRows
+            }
         default:
             MSSeparator()
             msField("Minutes between runs", text: $intervalMinutes, placeholder: "60", keyboard: .decimalPad)
             if !((Double(intervalMinutes) ?? 0) >= 1) {
                 Text("Intervals must be at least 1 minute. Update this interval before saving.")
                     .font(MSType.footnote).foregroundStyle(T3M.danger).padding(.horizontal, 16).padding(.bottom, 12)
+            } else if let t = task, t.cronExpr != "webhook", savedMode == nil || savedMode == "interval", (1..<60).contains(t.intervalSecs) {
+                Text("This task previously ran more than once per minute. Saving requires an interval of at least 1 minute.")
+                    .font(MSType.footnote).foregroundStyle(T3M.muted).padding(.horizontal, 16).padding(.bottom, 12)
             }
         }
         if o.mode != "webhook" {
@@ -404,8 +455,7 @@ struct MobileSettingsTaskEditor: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
         MSSeparator()
-        msField("Skip requests older than (minutes)", text: Binding(get: { o.maxDeliveryAgeMinutes.map(String.init) ?? "" }, set: { o.maxDeliveryAgeMinutes = Int($0) }),
-                placeholder: "Run every request", keyboard: .numberPad)
+        msField("Skip requests older than (minutes)", text: $maxAgeText, placeholder: "Run every request", keyboard: .numberPad)
         ForEach(Array(o.filters.enumerated()), id: \.element.id) { i, f in
             MSSeparator()
             HStack {
@@ -445,6 +495,11 @@ struct MobileSettingsTaskEditor: View {
                 placeholder: "120", keyboard: .numberPad)
         Text("Coalescing runs the latest payload when the window from the first delivery closes. Empty keys run normally.")
             .font(MSType.footnote).foregroundStyle(T3M.muted).padding(.horizontal, 16).padding(.bottom, 12)
+        if o.signature != nil {
+            MSSeparator()
+            Text("Signature check configured on desktop/web.")
+                .font(MSType.footnote).foregroundStyle(T3M.muted).padding(.horizontal, 16).padding(.vertical, 12)
+        }
     }
 
     private var timeDate: Date {
@@ -518,8 +573,10 @@ struct MobileSettingsTaskEditor: View {
         loaded = true
         if let t = task {
             title = t.title; prompt = t.prompt; projectId = t.projectId; providerId = t.providerInstanceId; enabled = t.enabled
-            intervalMinutes = t.intervalSecs > 0 ? String(t.intervalSecs / 60) : "60"
-            if let saved = await MSTaskOptions.load(store, t.id) { o = saved } else {
+            intervalMinutes = t.intervalSecs <= 0 ? "60"
+                : t.intervalSecs % 60 == 0 ? String(t.intervalSecs / 60)
+                : String(format: "%g", Double(t.intervalSecs) / 60)
+            if let saved = await MSTaskOptions.load(store, t.id) { o = saved; savedMode = saved.mode } else {
                 o.mode = t.cronExpr == "webhook" ? "webhook" : "interval"
                 o.workspace = "root"
             }
@@ -527,13 +584,39 @@ struct MobileSettingsTaskEditor: View {
             projectId = MSFilter.shared.projectId ?? store.shell?.projects.first?.id ?? ""
             providerId = store.settings?.defaultProviderInstanceId ?? store.providers.first?.instanceId ?? ""
         }
+        maxAgeText = o.maxDeliveryAgeMinutes.map(String.init) ?? ""
         baseline = snapshot
+    }
+
+    /// T3 : la liste des tâches reste suivie pendant l'édition ; une tâche supprimée ailleurs ne peut plus être enregistrée.
+    private func watchTask() async {
+        guard let id = task?.id else { return }
+        while !Task.isCancelled {
+            var req = URLRequest(url: store.baseURL.appendingPathComponent("api/schedules"))
+            req.timeoutInterval = 5
+            if let (d, r) = try? await URLSession.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200,
+               let list = try? JSONDecoder().decode([ScheduledTask].self, from: d) {
+                taskMissing = !list.contains { $0.id == id }
+            }
+            try? await Task.sleep(for: .seconds(3))
+        }
     }
 
     private func save() {
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines), text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let minutes = Double(intervalMinutes) ?? 0
         if o.mode == "interval" && minutes < 1 { alert = ("Invalid interval", "Intervals must be at least 1 minute."); return }
+        if saving || taskMissing || environmentUnavailable { return }
+        if o.mode == "webhook" {
+            let raw = maxAgeText.trimmingCharacters(in: .whitespaces)
+            if raw.isEmpty { o.maxDeliveryAgeMinutes = nil }
+            else if let m = Int(raw), (1...Self.maxDeliveryAgeMinutes).contains(m) { o.maxDeliveryAgeMinutes = m }
+            else { alert = ("Invalid age limit", "Enter whole minutes from 1 to \(Self.maxDeliveryAgeMinutes), or leave it blank."); return }
+        }
+        if o.mode == "once" && !offersOnce {
+            alert = ("Once is not available here", "This environment runs an older Fondation. Update it to schedule a one-time task, or pick another schedule."); return
+        }
+        if o.mode == "webhook" && enabled && webhookDenial != nil { return }
         if o.mode == "webhook" {
             if o.filters.contains(where: { $0.path.trimmingCharacters(in: .whitespaces).isEmpty || ($0.op != "exists" && $0.value.trimmingCharacters(in: .whitespaces).isEmpty) }) {
                 alert = ("Invalid filter", "Each filter needs a path and, except for exists, a value."); return
@@ -549,6 +632,9 @@ struct MobileSettingsTaskEditor: View {
         guard !name.isEmpty, !text.isEmpty, !projectId.isEmpty, !providerId.isEmpty,
               o.workspace != "existing_worktree" || !(o.checkoutPath ?? "").trimmingCharacters(in: .whitespaces).isEmpty else {
             alert = ("Incomplete task", "Add a name, prompt, project, model, valid schedule, and checkout path if needed."); return
+        }
+        if store.shell?.projects.contains(where: { $0.id == projectId }) != true {
+            alert = ("Project unavailable", "Choose a project in this environment."); return
         }
         saving = true
         let id = task?.id ?? "sch_\(UUID().uuidString.prefix(8).lowercased())"

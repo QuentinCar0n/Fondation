@@ -18,6 +18,7 @@ pub mod mcp_bridge;
 pub mod mcp_oauth;
 pub mod mobile_pr;
 pub mod models_refresh;
+pub mod provider_sign_out;
 pub mod native_child_work;
 pub mod no_project;
 pub mod observability;
@@ -317,7 +318,7 @@ impl FondationRuntime {
             routes,
             tailscale_ip: ts_ip,
             quic_port: self.quic_port,
-            capabilities: vec![triage::TRIAGE_CAPABILITY.into()],
+            capabilities: environment_capabilities(),
         }
     }
 
@@ -1376,6 +1377,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(connection_scopes::connection_scopes_router())
         .merge(thread_task_folder::thread_task_folder_router())
         .merge(models_refresh::models_refresh_router())
+        .merge(provider_sign_out::provider_sign_out_router())
         .merge(git_actions::git_actions_router())
         .merge(clone_to_machine::clone_to_machine_router())
         .merge(thread_handoff::thread_handoff_router())
@@ -3301,4 +3303,24 @@ mod tests {
             other => panic!("unexpected QUIC frame: {other:?}"),
         }
     }
+}
+
+
+/// Capability announcing one-time scheduled tasks (T3 `capabilities.oneTimeSchedules`).
+pub const ONE_TIME_SCHEDULES_CAPABILITY: &str = "oneTimeSchedules";
+
+/// Optional features announced in the environment descriptor (T3 `environment.capabilities`).
+/// Test configuration only: `FONDATION_TEST_DROP_CAPABILITIES` (comma list) hides some of them, so a
+/// client can show the states of an older environment without an old build.
+pub fn environment_capabilities() -> Vec<String> {
+    #[allow(unused_mut)]
+    let mut caps: Vec<String> = vec![
+        triage::TRIAGE_CAPABILITY.into(),
+        ONE_TIME_SCHEDULES_CAPABILITY.into(),
+    ];
+    #[cfg(any(debug_assertions, feature = "test-faults"))]
+    if let Ok(drop) = std::env::var("FONDATION_TEST_DROP_CAPABILITIES") {
+        caps.retain(|c| !drop.split(',').any(|d| d.trim() == c));
+    }
+    caps
 }

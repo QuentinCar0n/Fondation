@@ -517,7 +517,7 @@ struct MobileProjectOverview: View {
             MSSection("Remove this project everywhere") {
                 MSActionRow(icon: "trash", label: "Remove project", description: "Deletes the project entry and its threads. Files on disk are not touched.", danger: true, chevron: false) {
                     // T3 vérifie l'accès avant toute confirmation. Réglage de test `project-fail` : accès refusé.
-                    if MSTest.on("project-fail") { error = ("Failed to remove project", "This connection cannot change projects in \(host).") } else { confirmRemove = true }
+                    if MSTest.on("project-fail") { error = ("Failed to remove project", msRemovalDeniedMessage(store)) } else { confirmRemove = true }
                 }
             }
         }
@@ -692,10 +692,10 @@ struct MobileProjectOverview: View {
     /// T3 removeMembers : 403 = « Failed to remove project / This connection cannot change projects in <env>. »,
     /// autre échec (projet toujours là) = « Failed to remove "<projet>" / An error occurred. ».
     private func remove() {
-        let host = msHostLabel(store)
+        let denied = msRemovalDeniedMessage(store)
         Task {
             let code = await store.deleteProject(project.id)
-            if code == 403 { error = ("Failed to remove project", "This connection cannot change projects in \(host).") ; return }
+            if code == 403 { error = ("Failed to remove project", denied) ; return }
             if !(200..<300).contains(code) || store.shell?.projects.contains(where: { $0.id == project.id }) == true {
                 error = ("Failed to remove \"\(project.name)\"", "An error occurred.")
                 return
@@ -834,4 +834,14 @@ struct MobileScheduledTaskEditor: View {
             dismiss()
         }
     }
+}
+
+/// T3 checkRemovalAccess : le nom de l'environnement quand il est connu, sinon « this environment ».
+/// Fondation : le nom vient de `environment.hostname` ; vide ou absent veut dire inconnu.
+@MainActor
+func msRemovalDeniedMessage(_ store: FondationStoreViewModel) -> String {
+    let name = store.shell?.environment.hostname.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    return name.isEmpty
+        ? "This connection cannot change projects in this environment."
+        : "This connection cannot change projects in \(name)."
 }

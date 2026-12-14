@@ -11,8 +11,34 @@ struct MSManagedPolicyDoc: Decodable, Equatable {
     let lockedSettings: [String]
     /// T3 ManagedPolicySummary.supportUrl : rangée « Get help from <org> » du détail d'environnement.
     var supportUrl: String? = nil
+    /// T3 ManagedPolicySummary.limits : capacités coupées (valeur false), ex. « webhookTasks ».
+    var deniedCapabilities: Set<String> = []
 
-    enum CodingKeys: String, CodingKey { case organization, lockedSettings, supportUrl }
+    enum CodingKeys: String, CodingKey { case organization, lockedSettings, supportUrl, limits }
+
+    private struct AnyKey: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
+
+    init(organization: String, lockedSettings: [String], supportUrl: String? = nil, deniedCapabilities: Set<String> = []) {
+        self.organization = organization
+        self.lockedSettings = lockedSettings
+        self.supportUrl = supportUrl
+        self.deniedCapabilities = deniedCapabilities
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        organization = try c.decode(String.self, forKey: .organization)
+        lockedSettings = try c.decodeIfPresent([String].self, forKey: .lockedSettings) ?? []
+        supportUrl = try c.decodeIfPresent(String.self, forKey: .supportUrl)
+        if let limits = try? c.nestedContainer(keyedBy: AnyKey.self, forKey: .limits) {
+            deniedCapabilities = Set(limits.allKeys.filter { (try? limits.decode(Bool.self, forKey: $0)) == false }.map(\.stringValue))
+        }
+    }
 }
 
 @Observable
@@ -25,6 +51,15 @@ final class MSManagedPolicy {
         guard let (d, r) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/managed-policy")),
               (r as? HTTPURLResponse)?.statusCode == 200 else { return }
         policy = try? JSONDecoder().decode(MSManagedPolicyDoc.self, from: d)
+    }
+
+    /// T3 managedCapabilityDenial : « <org>'s policy does not allow webhook tasks. » quand la limite vaut false.
+    func denial(_ capability: String) -> String? {
+        guard let p = policy, p.deniedCapabilities.contains(capability) else { return nil }
+        switch capability {
+        case "webhookTasks": return "\(p.organization)'s policy does not allow webhook tasks."
+        default: return "\(p.organization)'s policy does not allow \(capability)."
+        }
     }
 
     func locked(_ key: String) -> Bool { policy?.lockedSettings.contains(key) ?? false }

@@ -99,6 +99,7 @@ extension View {
 struct MobileApprovalCard: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.timelineStore) private var store
+    @Environment(\.timelineCanOperateThread) private var canOperate
     let item: TurnItem
     let callbacks: TurnItemCallbacks
     @State private var responding = false
@@ -114,17 +115,15 @@ struct MobileApprovalCard: View {
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(MT3.fg(scheme))
             if let detail = item.kind.command ?? item.kind.body, !detail.isEmpty {
-                // ApprovalTextScroll : boîte plafonnée (max-h-40) qui défile seule.
-                ScrollView {
-                    Text(detail)
-                        .font(.system(size: 14))
-                        .lineSpacing(3)
-                        .foregroundStyle(MT3.secondaryFg(scheme))
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                // ApprovalTextScroll : boîte plafonnée (max-h-40) qui défile seule ; [threads-B2] coupe au milieu.
+                let cut = ApprovalTextCut.cut(detail)
+                ApprovalTextScrollBox(text: cut.head, color: MT3.secondaryFg(scheme))
+                if cut.hidden > 0 {
+                    Text(ApprovalTextCut.notice(hidden: cut.hidden))
+                        .font(.system(size: 12))
+                        .foregroundStyle(MT3.warningFg(scheme))
+                    ApprovalTextScrollBox(text: cut.tail, fromEnd: true, color: MT3.secondaryFg(scheme))
                 }
-                .frame(maxHeight: 160)
-                .fixedSize(horizontal: false, vertical: true)
             }
             if let reason = item.kind.reason, !reason.isEmpty {
                 Text(reason)
@@ -135,10 +134,15 @@ struct MobileApprovalCard: View {
             if !live { MobileRequestGoneNotice() }
             if let reqId = item.kind.requestId {
                 VStack(spacing: 8) {
-                    MT3Button(label: "Allow once", tone: .primary, disabled: responding || !live) { respond(reqId, "once") }
-                    MT3Button(label: "Allow session", tone: .secondary, disabled: responding || !live) { respond(reqId, "session") }
-                    MT3Button(label: "Decline", tone: .danger, disabled: responding || !live) { respond(reqId, "deny") }
+                    MT3Button(label: "Allow once", tone: .primary, disabled: responding || !live || !canOperate) { respond(reqId, "once") }
+                    MT3Button(label: "Allow session", tone: .secondary, disabled: responding || !live || !canOperate) { respond(reqId, "session") }
+                    MT3Button(label: "Decline", tone: .danger, disabled: responding || !live || !canOperate) { respond(reqId, "deny") }
                 }
+            }
+            if !canOperate { // [threads-B2] T3 !canOperateThread
+                Text("This connection cannot respond to approvals.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(MT3.secondaryFg(scheme))
             }
         }
         .mt3Card()
@@ -155,6 +159,7 @@ struct MobileApprovalCard: View {
 struct MobileUserInputCard: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.timelineStore) private var store
+    @Environment(\.timelineCanOperateThread) private var canOperate
     let item: TurnItem
     let callbacks: TurnItemCallbacks
     @State private var collapsed = false
@@ -255,7 +260,7 @@ struct MobileUserInputCard: View {
                 .buttonStyle(MT3PressStyle())
                 .accessibilityLabel("Collapse user input")
                 MT3Button(label: "Submit answers", tone: answer != nil ? .primary : .secondary,
-                          disabled: responding || answer == nil || !live) {
+                          disabled: responding || answer == nil || !live || !canOperate) {
                     guard let reqId = item.kind.requestId, let a = answer else { return }
                     responding = true
                     callbacks.onAnswerQuestion(reqId, a)
@@ -265,6 +270,11 @@ struct MobileUserInputCard: View {
                 guard let reqId = item.kind.requestId else { return }
                 responding = true
                 callbacks.onAnswerQuestion(reqId, "")
+            }
+            if !canOperate { // [threads-B2] T3 !canOperateThread
+                Text("This connection cannot submit answers.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(MT3.tertiaryFg(scheme))
             }
         }
         .mt3Card()
@@ -453,6 +463,7 @@ struct MobileCommandRow: View {
     let item: TurnItem
     let output: String?
     let callbacks: TurnItemCallbacks
+    @Environment(\.timelineCommandOutputError) private var outputError
     @State private var expanded = false
 
     /// Tampon du daemon plein (COMMAND_RING_MAX_BYTES) : le début de la sortie est perdu.
@@ -523,7 +534,8 @@ struct MobileCommandRow: View {
             .padding(.top, 6)
         } else {
             // null = pas encore reçu ; vide = commande finie sans sortie.
-            Text(output == nil ? "Loading output…" : "No output.")
+            let err = item.kind.commandId.flatMap { outputError($0) }
+            Text(err.map { "Couldn't load output: \($0)" } ?? (output == nil ? "Loading output…" : "No output."))
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(MT3.secondaryFg(scheme))
                 .padding(.top, 6)

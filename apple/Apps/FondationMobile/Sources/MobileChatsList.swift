@@ -249,6 +249,8 @@ struct MobileChatsListScreen: View {
     @Bindable var store: FondationStoreViewModel
     let onOpen: (String) -> Void
     let onCompose: () -> Void
+    /// [ios-screens] Barre latérale iPad (ThreadNavigationSidebar.tsx) : états vides discrets, "Fondation, Threads".
+    var sidebar = false
     @State private var query = ""
     @State private var searching = false
     @State private var projectScope = "all"
@@ -307,7 +309,10 @@ struct MobileChatsListScreen: View {
     }
 
     @ViewBuilder private func listContent(_ model: MobileChatsListModel) -> some View {
-        if store.shell == nil && store.hasAttemptedConnection && !store.isConnected {
+        if sidebar && store.shell == nil { // [ios-screens] ThreadNavigationSidebar listEmpty
+            MobileScreensSidebarListEmpty(state: store.hasAttemptedConnection && !store.isConnected ? .noEnvironment : .loading,
+                                          onAddEnvironment: { addEnvironment = true })
+        } else if store.shell == nil && store.hasAttemptedConnection && !store.isConnected {
             unavailableState
         } else if store.shell == nil {
             loadingState
@@ -374,7 +379,7 @@ struct MobileChatsListScreen: View {
             .scrollContentBackground(.hidden)
             .background(T3M.screen.ignoresSafeArea())
             .environment(\.defaultMinListRowHeight, 1)
-            .mobileSearch(text: $query, isPresented: $searching, prompt: "Search threads")
+            .mobileSearch(text: $query, isPresented: $searching, prompt: sidebar ? "Search" : "Search threads")
             .sheet(isPresented: $addEnvironment) { MobileAddEnvironmentSheet(store: store) }
             .sheet(isPresented: $showEnvironments) { environmentsSheet }
             .onSubmit(of: .search) { searchHistory.remember(query) }
@@ -531,6 +536,7 @@ struct MobileChatsListScreen: View {
     @ToolbarContentBuilder private var listToolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
             MobileWorkspaceConnectionTitle(store: store, onPress: { showEnvironments = true }) { MobileBrandTitle() }
+                .modifier(MobileScreensSidebarHeaderLabel(on: sidebar))
         }.withoutGlass()
         ToolbarItem(placement: .topBarTrailing) {
             MobileRecentSearchesMenu(history: searchHistory,
@@ -539,7 +545,7 @@ struct MobileChatsListScreen: View {
         }
         ToolbarItem(placement: .topBarTrailing) {
             Button { searching = true } label: { Image(systemName: "magnifyingglass").foregroundStyle(T3M.fg) }
-                .accessibilityLabel("Search")
+                .accessibilityLabel(sidebar ? "Search threads" : "Search")
         }
     }
 
@@ -769,6 +775,28 @@ struct MobileChatsListScreen: View {
 
     @ViewBuilder
     private var emptyState: some View {
+        if sidebar { sidebarEmptyState } else { listEmptyState }
+    }
+
+    /// [ios-screens] ThreadNavigationSidebar.tsx listEmpty (barre latérale iPad).
+    private var sidebarEmptyState: some View {
+        let kind: MobileScreensSidebarListEmpty.Kind
+        if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+            switch messageSearch.phase {
+            case .pending, .idle: kind = .searching
+            case .failed: kind = .searchFailed
+            case .done: kind = .noMatch
+            }
+        } else if projectScope != "all" {
+            kind = .noThreadsIn(store.shell?.projects.first { $0.id == projectScope }?.name ?? projectScope)
+        } else {
+            kind = .noThreads
+        }
+        return MobileScreensSidebarListEmpty(state: kind)
+    }
+
+    @ViewBuilder
+    private var listEmptyState: some View {
         VStack(spacing: 6) {
             if query.isEmpty && projectScope == "all" {
                 Text("No threads yet").font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg)
@@ -923,6 +951,13 @@ struct MobileChatsListScreen: View {
                 onTurnIntoProject: { Task { turnFailure = await MobileThreadATurnIntoProject.run(store: store, threadId: t.id) } },
                 onArrange: { arranging = true },
                 onReorder: { order in Task { _ = await store.reorderThreads(section: "pinned", threadIds: order) } })
+            // [threads-B1] T3 « New thread on branch » : brouillon du projet, la branche du fil est checkoutée d'abord.
+            if let b = t.branch, !b.isEmpty {
+                Button {
+                    MobileThreadB1BranchCheckout.shared.pending = (t.projectId, b)
+                    NotificationCenter.default.post(name: .mobilePRStartThread, object: nil, userInfo: ["projectId": t.projectId, "text": ""])
+                } label: { Label("New thread on branch", systemImage: "arrow.triangle.branch") }
+            }
             // T3 "continue-elsewhere" : feuille ThreadHandoff (MobileThreadHandoff.swift).
             Button { handoff = t } label: { Label("Continue on another machine", systemImage: "arrow.up.forward.app") }
             Button { UIPasteboard.general.string = t.title } label: { Label("Copy thread", systemImage: "text.bubble") }

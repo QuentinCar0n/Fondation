@@ -143,12 +143,12 @@ struct MobileThreadFilesScreen: View {
                                      onOpenPath: open)
                         .overlay(alignment: .trailing) {
                             if navigatorVisible && UIDevice.current.userInterfaceIdiom == .pad {
-                                MobileFileNavigator(api: api, projectName: store.activeProject?.name ?? "", selected: selected, onOpen: open)
+                                MobileFileNavigator(api: api, projectName: MobileThreadB2.filesTitle(store.activeProject?.name), selected: selected, onOpen: open)
                                     .frame(width: 300).background(T3M.screen)
                             }
                         }
                 } else {
-                    MobileFileNavigator(api: api, projectName: store.activeProject?.name ?? "", selected: nil, onOpen: open)
+                    MobileFileNavigator(api: api, projectName: MobileThreadB2.filesTitle(store.activeProject?.name), selected: nil, onOpen: open)
                 }
             } else {
                 MobileFilesMessage(title: "Files unavailable", detail: "This thread does not have an active workspace path.")

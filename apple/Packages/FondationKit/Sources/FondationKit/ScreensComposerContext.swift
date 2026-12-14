@@ -1,5 +1,10 @@
 import Foundation
 import SwiftUI
+#if os(iOS)
+import UIKit
+#else
+import AppKit
+#endif
 
 // [ios-screens] T3 contracts ComposerContextRecord + mobile ComposerContextSheet / ComposerEditor :
 // les éléments de contexte du brouillon (sortie de terminal, commentaire de revue, fil, skill, fichier,
@@ -223,6 +228,26 @@ public struct ComposerContextChip: View {
         .buttonStyle(.plain)
         .accessibilityLabel(unavailable ? "\(label), unavailable" : label)
         .accessibilityHint("Opens context details")
+        // [threads-B2] T3 ThreadFeed.tsx 3108-3141 : appui long titré par le libellé (« Context unavailable »
+        // sans enregistrement), « Open context » et « Copy context » (le lien du contexte, grisé sans enregistrement).
+        .contextMenu {
+            Section(r?.label ?? r?.displayLabel ?? "Context unavailable") {
+                Button {
+                    if let onTap { onTap() } else { NotificationCenter.default.post(name: .fondationOpenComposerContext, object: reference) }
+                } label: { Label("Open context", systemImage: "arrow.up.right.square") }
+                Button {
+                    guard let r else { return }
+                    #if os(iOS)
+                    UIPasteboard.general.string = r.serialized
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    #else
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(r.serialized, forType: .string)
+                    #endif
+                } label: { Label("Copy context", systemImage: "doc.on.doc") }
+                .disabled(r == nil)
+            }
+        }
     }
 }
 

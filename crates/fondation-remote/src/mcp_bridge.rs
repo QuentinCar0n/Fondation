@@ -444,6 +444,10 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                     .git
                     .merge_pull_request(&root, num, method, head)
                     .map_err(|e| e.to_string())?;
+                // T3 "Auto-settle merged threads": the calling thread and the threads linked to
+                // the pull request settle (a working caller settles once its turn ends).
+                let caller = args.get("thread_id").and_then(Value::as_str);
+                crate::auto_settle::note_pull_request_terminal(rt, &root, num, true, caller);
                 Ok(json!({ "merged": true, "output": msg }))
             }
             "pull_request_review" => {

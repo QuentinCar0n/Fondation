@@ -499,7 +499,16 @@ impl ProviderAdapter for ReplayAdapter {
                     kind: TurnItemKind::ApprovalRequest {
                         request_id: req_id.clone(),
                         title: "Exécuter la commande shell".into(),
-                        command: Some("git push origin main".into()),
+                        // [threads-B2] `/approve long` (or `long1`): command past T3's 100 000 shown characters,
+                        // cut in the middle by the card (PendingApprovalCard "… N characters in the middle").
+                        command: Some(if lower.contains("/approve long") {
+                            let total: usize = if lower.contains("/approve long1") { 100_001 } else { 100_250 };
+                            let head = "echo START ";
+                            let tail = " END-OF-COMMAND";
+                            format!("{head}{}{tail}", "x".repeat(total - head.len() - tail.len()))
+                        } else {
+                            "git push origin main".into()
+                        }),
                         hook_digest: Some("b3a1f90c7d2e4411".into()),
                         subagent_name: None,
                         decision: None,

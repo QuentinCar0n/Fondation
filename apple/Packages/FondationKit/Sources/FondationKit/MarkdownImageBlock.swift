@@ -41,10 +41,20 @@ public struct MarkdownImageBlock: View {
 
     private var label: String { alt.isEmpty ? "Markdown image" : alt }
 
+    /// [threads-B2] Audio et documents : pas de légende sous la carte (T3 la remplace par la carte ou le lien).
+    private var isB2Media: Bool {
+        #if os(iOS)
+        guard let u = resolvedURL ?? URL(string: url) else { return false }
+        return MarkdownB2MediaKind.of(u) != nil
+        #else
+        return false
+        #endif
+    }
+
     public var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             content
-            if !alt.isEmpty {
+            if !alt.isEmpty && !isB2Media {
                 Text(alt).font(.system(size: 12)).foregroundStyle(.secondary).textSelection(.enabled)
             }
         }
@@ -63,6 +73,10 @@ public struct MarkdownImageBlock: View {
         #if os(iOS)
         if let u = resolvedURL, MarkdownMediaURL.isVideo(u) {
             MarkdownVideoPreview(url: u, label: alt.isEmpty ? "Markdown video" : alt) { mediaActions(u) }
+        } else if let u = resolvedURL, MarkdownB2MediaKind.of(u) == .audio {
+            MarkdownAudioPreview(url: u, alt: alt) // [threads-B2] T3 ThreadInlineFilePreview
+        } else if let u = resolvedURL ?? URL(string: url), MarkdownB2MediaKind.of(u) == .file {
+            MarkdownFileMediaLink(url: u, alt: alt) // [threads-B2] T3 « Open <name> »
         } else { imageContent }
         #else
         imageContent

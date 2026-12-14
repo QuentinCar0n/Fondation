@@ -755,7 +755,10 @@ struct MobileThreadSettingsSheet: View {
     @Binding var permission: String
     /// Composer text: "ultrathink" in it controls Claude's reasoning (T3 promptTraits.ultrathinkInBodyText).
     var promptText: String = ""
+    /// [threads-B2] T3 RefreshControl : rafraîchit le catalogue, renvoie l'erreur (« Could not refresh models »).
+    var onRefresh: (() async -> String?)? = nil
     @State private var ultrathinkAlert = false
+    @State private var b2Alert: (title: String, message: String)?
 
     static func reasoningFromPrompt(_ text: String, provider: String?) -> Bool {
         guard let p = provider?.lowercased(), p.contains("claude") else { return false }
@@ -858,6 +861,17 @@ struct MobileThreadSettingsSheet: View {
                         }
                     }
                 }
+                // [threads-B2] T3 ThreadSettingsSheet.tsx 1259-1270 : liste vide.
+                if favoriteModels.isEmpty && providers.allSatisfy({ visible($0).isEmpty }) {
+                    Section {
+                        Text(favoritesOnly && providerFilter == nil && query.trimmingCharacters(in: .whitespaces).isEmpty
+                             ? "No favorite models"
+                             : !isUnfiltered ? "No matching models" : "No available models")
+                            .font(.system(size: 14)).foregroundStyle(T3M.muted)
+                            .frame(maxWidth: .infinity).padding(.vertical, 40)
+                    }
+                    .listRowBackground(Color.clear)
+                }
                 ForEach(providers, id: \.self) { p in
                     let rows = visible(p)
                     if !rows.isEmpty {
@@ -941,6 +955,12 @@ struct MobileThreadSettingsSheet: View {
             .tint(T3M.primary)
             .navigationTitle("Thread settings")
             .navigationBarTitleDisplayMode(.inline)
+            .refreshable {
+                if let onRefresh, let err = await onRefresh() { b2Alert = ("Could not refresh models", err) }
+            }
+            .alert(b2Alert?.title ?? "", isPresented: Binding(get: { b2Alert != nil }, set: { if !$0 { b2Alert = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(b2Alert?.message ?? "") }
             // ThreadSettingsSheet.tsx : barre du bas = bouton filtres rond + champ "Find a model".
             .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
             .toolbar {
@@ -950,6 +970,11 @@ struct MobileThreadSettingsSheet: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        // [threads-B2] T3 canCommitPendingModel : un modèle masqué ne s'applique pas.
+                        if let d = draftModel, d != model, hidden.contains(d) || !models.contains(where: { $0.id == d }) {
+                            b2Alert = ("Model unavailable", "Set up this provider on web or desktop, or select another model.")
+                            return
+                        }
                         model = draftModel
                         effort = draftEffort
                         permission = draftPermission

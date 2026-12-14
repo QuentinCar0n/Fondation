@@ -557,7 +557,9 @@ struct MobileScreensAddProjectDestination: View {
                         busy = false
                         return
                     }
-                    let (pid, err) = await MobileAddProjectAPI.post(store.baseURL, "api/sources/clone", ["url": target.url, "parent": parent, "name": target.name])
+                    // [threads-B1] T3 cloneProject : le projet est ajouté tout de suite, le dépôt se clone en arrière-plan
+                    // (bannière « Cloning <nom> » du brouillon, MobileThreadB1CloneBanner).
+                    let (pid, err) = await MobileAddProjectAPI.post(store.baseURL, "api/sources/clone-background", ["url": target.url, "parent": parent, "name": target.name])
                     busy = false
                     if let pid { await MobileAddProjectFinish.open(store, projectId: pid) } else { error = err ?? "Could not start the clone." }
                 }

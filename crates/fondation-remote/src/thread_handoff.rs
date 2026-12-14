@@ -147,6 +147,13 @@ fn client() -> Option<reqwest::Client> {
     reqwest::Client::builder().timeout(std::time::Duration::from_secs(8)).build().ok()
 }
 
+/// Short health probe of a linked machine (1.5 s), for the departed card.
+async fn target_answers(rt: &FondationRuntime, env_id: &str) -> bool {
+    let Some(p) = peer(rt, env_id) else { return false };
+    let Ok(c) = reqwest::Client::builder().timeout(std::time::Duration::from_millis(1500)).build() else { return false };
+    matches!(c.get(format!("{}/api/health", base(&p.endpoint))).send().await, Ok(r) if r.status().is_success())
+}
+
 fn base(endpoint: &str) -> String {
     endpoint.trim_end_matches('/').to_string()
 }
@@ -378,7 +385,12 @@ async fn api_state(
     }
     let arrival = load_arrival(&rt, &thread_id);
     let awaits = arrival.as_ref().is_some_and(|a| a.limited);
-    Ok(Json(json!({ "handoff": h, "arrival": arrival, "awaits_adoption": awaits })))
+    // T3 "Connecting to <machine>…": the thread left, but its machine does not answer right now.
+    let target_connecting = match h.as_ref().filter(|x| x.state == "departed") {
+        Some(x) => !target_answers(&rt, &x.environment_id).await,
+        None => false,
+    };
+    Ok(Json(json!({ "handoff": h, "arrival": arrival, "awaits_adoption": awaits, "target_connecting": target_connecting })))
 }
 
 #[derive(Debug, Deserialize, Default)]

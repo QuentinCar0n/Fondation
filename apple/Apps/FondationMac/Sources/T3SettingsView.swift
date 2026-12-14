@@ -177,6 +177,8 @@ struct T3SettingsView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .scrollIndicators(.never)
+                // Proof captures: FONDATION_SETTINGS_SCROLL=bottom opens the page scrolled to its end.
+                .defaultScrollAnchor(ProcessInfo.processInfo.environment["FONDATION_SETTINGS_SCROLL"] == "bottom" ? .bottom : .top)
                 .onScrollGeometryChange(for: [CGFloat].self) { g in
                     [g.contentOffset.y, g.contentSize.height, g.containerSize.height]
                 } action: { _, v in scrollMetrics = v }

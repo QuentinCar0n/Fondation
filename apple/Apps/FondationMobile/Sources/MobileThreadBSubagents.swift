@@ -19,6 +19,9 @@ struct MobileThreadBAgent: Identifiable, Equatable {
     let provider: String?
     let startedAtMs: Int64?
     let completedAtMs: Int64?
+    /// Linked machine that runs it (task delegated there), T3 subagentThreadTarget `linked`.
+    var linkedEnvironmentId: String? = nil
+    var linkedLabel: String? = nil
 
     var live: Bool { status == "running" || status == "pending" }
     var statusLabel: String {
@@ -78,9 +81,11 @@ enum MobileThreadBAgents {
         var completed: Int64? = nil
         if let c = child, let d = c.runState.durationMs, let s = c.runState.startedAtMs { completed = s + Int64(d) }
         else if child == nil, status != "running" { completed = item.updatedAtMs > item.createdAtMs ? item.updatedAtMs : nil }
+        let remote = MobileThreadBRemoteAgents.shared.remote(threadId: item.threadId, childThreadId: item.kind.childThreadId)
         return MobileThreadBAgent(id: item.id, childThreadId: item.kind.childThreadId,
                                   title: title(child?.title, role: item.kind.role), status: status,
-                                  provider: child?.providerInstanceId, startedAtMs: started, completedAtMs: completed)
+                                  provider: child?.providerInstanceId, startedAtMs: started, completedAtMs: completed,
+                                  linkedEnvironmentId: remote?.environmentId, linkedLabel: remote?.label)
     }
 
     static func agents(of threadId: String, store: FondationStoreViewModel) -> [MobileThreadBAgent] {
@@ -186,11 +191,22 @@ struct MobileThreadBSubagentGroup: View {
                 }
             }
         }
+        // [threads-B] tasks delegated to a linked machine (T3 useLinkedThreadReach).
+        .task(id: items.first?.threadId) {
+            guard let tid = items.first?.threadId else { return }
+            while !Task.isCancelled {
+                await MobileThreadBRemoteAgents.shared.refresh(store: store, threadId: tid)
+                try? await Task.sleep(for: .seconds(agents.contains(where: \.live) ? 2 : 10))
+            }
+        }
     }
 
     private func row(_ a: MobileThreadBAgent, now: Date) -> some View {
         Button {
-            if let cid = a.childThreadId { MobileSubagents.open(cid, store: store, embedded: embedded) }
+            if let cid = a.childThreadId, let env = a.linkedEnvironmentId {
+                NotificationCenter.default.post(name: .timelineOpenLinkedThread, object: nil,
+                                                userInfo: ["environmentId": env, "threadId": cid, "title": a.title])
+            } else if let cid = a.childThreadId { MobileSubagents.open(cid, store: store, embedded: embedded) }
         } label: {
             HStack(spacing: 8) {
                 Group {
@@ -212,7 +228,8 @@ struct MobileThreadBSubagentGroup: View {
         .buttonStyle(.plain)
         .disabled(a.childThreadId == nil)
         .accessibilityElement(children: .combine)
-        .accessibilityHint(a.childThreadId == nil ? "Provider-managed agent" : "Opens this agent's thread")
+        .accessibilityHint(a.childThreadId == nil ? "Provider-managed agent"
+            : a.linkedLabel.map { "Opens a read-only view of this agent's thread on \($0)" } ?? "Opens this agent's thread")
         .accessibilityAddTraits(a.childThreadId == nil ? [] : .isLink)
     }
 }

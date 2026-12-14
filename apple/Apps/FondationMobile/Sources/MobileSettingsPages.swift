@@ -665,6 +665,26 @@ func msScopedKey(_ key: String) -> String {
     MSFilter.shared.projectId.map { "project.\($0).\(key)" } ?? key
 }
 
+/// T3 `DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS`: auto-settle is on, 7 days, while the key is absent
+/// (the daemon's ticker reads the same default). `""` turns it off.
+let msAutoSettleDefaultDays = 7
+
+/// Value shown while `autoSettleAfterDays` is absent: the global value for a project (its override
+/// inherits it), else T3's 7 days.
+@MainActor func msAutoSettleDaysDefault(_ store: FondationStoreViewModel) async -> String {
+    let fallback = String(msAutoSettleDefaultDays)
+    guard MSFilter.shared.projectId != nil, let data = await store.fetchKV("settings.autoSettleAfterDays") else { return fallback }
+    if let s = try? JSONDecoder().decode(String.self, from: data) { return s }
+    if let n = try? JSONDecoder().decode(Int.self, from: data) { return String(n) }
+    return fallback
+}
+
+/// Value shown while `autoSettleMerged` is absent: the global switch for a project, else T3's `true`.
+@MainActor func msAutoSettleMergedDefault(_ store: FondationStoreViewModel) async -> Bool {
+    guard MSFilter.shared.projectId != nil, let data = await store.fetchKV("settings.autoSettleMerged") else { return true }
+    return (try? JSONDecoder().decode(Bool.self, from: data)) ?? true
+}
+
 struct MobileThreadsSettings: View {
     @Bindable var store: FondationStoreViewModel
     @State private var prefs = MSServerPrefs()
@@ -699,8 +719,8 @@ struct MobileThreadsSettings: View {
                 MSProjectOverridesSection(store: store, keys: ["defaultThreadEnvMode", "agentBrowserAccess", "autoSettleMerged", "autoSettleAfterDays"]) {
                     prefs.loaded = false
                     Task { await prefs.load(store, bools: [msScopedKey("agentBrowserAccess"): true, "resumeAfterLimits": false, "snoozeUntilReset": false,
-                                                           msScopedKey("autoSettleMerged"): true],
-                                            strings: [msScopedKey("defaultThreadEnvMode"): "inherit", msScopedKey("autoSettleAfterDays"): ""]) }
+                                                           msScopedKey("autoSettleMerged"): await msAutoSettleMergedDefault(store)],
+                                            strings: [msScopedKey("defaultThreadEnvMode"): "inherit", msScopedKey("autoSettleAfterDays"): await msAutoSettleDaysDefault(store)]) }
                 }
                 MSSection("Default workspace") {
                     MSChoiceGroup(options: Self.workspaces.filter { $0.0 != "inherit" || filter.projectId == nil },
@@ -748,17 +768,17 @@ struct MobileThreadsSettings: View {
                 MSSection("Auto-settle") {
                     let merged = msScopedKey("autoSettleMerged")
                     MSSwitch(icon: "arrow.triangle.branch", label: "Auto-settle merged threads", isOn: Binding(
-                        get: { prefs.values[merged] ?? false },
+                        get: { prefs.values[merged] ?? true },
                         set: { prefs.bool(store, merged).wrappedValue = $0; writeAll(merged, $0) }))
                     MSSwitch(icon: "clock", label: "Auto-settle inactive threads", isOn: Binding(
                         get: { (prefs.strings[inactive] ?? "") != "" },
-                        set: { prefs.set(store, inactive, $0 ? "7" : ""); writeAll(inactive, $0 ? "7" : "") }))
+                        set: { let v = $0 ? String(msAutoSettleDefaultDays) : ""; prefs.set(store, inactive, v); writeAll(inactive, v) }))
                     if let days = Int(prefs.strings[inactive] ?? "") {
                         HStack(spacing: 16) {
                             Color.clear.frame(width: 22, height: 1)
                             Text("Inactive days").font(.system(size: 18))
                             Spacer()
-                            Stepper(value: Binding(get: { days }, set: { prefs.set(store, inactive, String(max(1, $0))); writeAll(inactive, String(max(1, $0))) }), in: 1...365) {
+                            Stepper(value: Binding(get: { days }, set: { prefs.set(store, inactive, String(max(1, $0))); writeAll(inactive, String(max(1, $0))) }), in: 1...90) {
                                 Text("\(days)").font(MSType.body).monospacedDigit()
                             }
                             .fixedSize()
@@ -780,8 +800,8 @@ struct MobileThreadsSettings: View {
             await store.refreshSettings()
             prefs.loaded = false
             await prefs.load(store, bools: [msScopedKey("agentBrowserAccess"): true, "resumeAfterLimits": false, "snoozeUntilReset": false,
-                                            msScopedKey("autoSettleMerged"): true],
-                             strings: [ws: "inherit", inactive: ""])
+                                            msScopedKey("autoSettleMerged"): await msAutoSettleMergedDefault(store)],
+                             strings: [ws: "inherit", inactive: await msAutoSettleDaysDefault(store)])
         }
     }
 }

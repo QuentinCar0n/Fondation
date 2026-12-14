@@ -46,7 +46,8 @@ enum MarkdownInlineAttributedIOS {
 
     @MainActor static func cached(_ s: String, size: CGFloat, weight: UIFont.Weight = .regular, muted: Bool = false) -> NSAttributedString {
         let v = s.contains("model:") ? MarkdownModelLabels.shared.version : 0
-        let key = "ios\(size)|\(weight.rawValue)|\(muted)|\(v)|\(s)" as NSString
+        let sv = s.contains("$") ? MarkdownSkillReferences.version : 0 // [threads-B2] liens de skill
+        let key = "ios\(size)|\(weight.rawValue)|\(muted)|\(v)|\(sv)|\(s)" as NSString
         if let hit = cache.object(forKey: key) { return hit }
         let a = make(s, size: size, weight: weight, muted: muted)
         cache.setObject(a, forKey: key)
@@ -97,6 +98,13 @@ enum MarkdownInlineAttributedIOS {
             attrs[.foregroundColor] = UIColor(FondationPalette.workingBlue)
             attrs[.fondationModelSource] = m.source
             out.replaceCharacters(in: m.range, with: NSAttributedString(string: ref.label, attributes: attrs))
+        }
+        // [threads-B2] T3 enrichedSkillLinkRegex : `$nom` d'un skill connu devient un lien (hors code).
+        for m in MarkdownSkillReferences.mentions(in: out.string).reversed() {
+            if (out.attribute(.backgroundColor, at: m.range.location, effectiveRange: nil) as? UIColor) == codeBg { continue }
+            if out.attribute(.link, at: m.range.location, effectiveRange: nil) != nil { continue }
+            guard let url = MarkdownSkillReferences.url(for: m.name) else { continue }
+            out.addAttributes([.link: url, .foregroundColor: UIColor(FondationPalette.workingBlue)], range: m.range)
         }
         return out
     }
@@ -312,6 +320,16 @@ struct SelectableMarkdownTextIOS: UIViewRepresentable {
                     Self.present(alert, from: tv)
                 }
             }
+            // [threads-B2] Skill : appui = ses instructions ; fil : ouverture du fil (openURL de l'app).
+            if case .link(let url) = textItem.content, let name = MarkdownSkillReferences.name(of: url) {
+                return UIAction { _ in
+                    if let path = MarkdownSkillReferences.instructionsPath(name) { FileLinkCommands.post(.openInFileViewer, path: path) }
+                }
+            }
+            if case .link(let url) = textItem.content, let tid = MarkdownThreadLinks.threadId(of: url) {
+                if let o = MarkdownThreadLinks.open { return UIAction { _ in o(tid) } }
+                if let openURL { return UIAction { _ in openURL(url) } }
+            }
             guard case .link(let url) = textItem.content, MarkdownView.filePath(for: url) != nil, let openURL else {
                 return defaultAction
             }
@@ -333,6 +351,7 @@ struct SelectableMarkdownTextIOS: UIViewRepresentable {
                 }
                 return UITextItem.MenuConfiguration(menu: UIMenu(title: title, children: [copy, share]))
             }
+            if let menu = Self.threadB2Menu(for: url, openURL: openURL) { return UITextItem.MenuConfiguration(menu: menu) }
             guard let path = MarkdownView.filePath(for: url) else {
                 // T3 EnrichedMarkdownText.tsx 352-362 : lien web, menu titré par l'adresse.
                 let openURL = self.openURL

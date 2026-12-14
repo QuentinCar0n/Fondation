@@ -132,10 +132,13 @@ struct MobileScreensWorkspaceEmptyDetail: View {
     }
 }
 
-/// Barre latérale + détail de l'onglet Chats sur iPad. Sur iPhone, `detail` seul.
+/// Barre latérale + détail d'un onglet à colonnes sur iPad (Chats, PRs / Issues, Settings). Sur iPhone, `detail` seul.
+/// T3 useSidebarToggle.ts : le bouton est un élément de l'en-tête du volet de contenu. Sur le détail vide il flotte
+/// en haut à gauche ; sur un écran poussé il entre dans la barre de navigation après le bouton Back
+/// (`MobileScreensSidebarToggleItem`), pour ne jamais recouvrir le titre.
 struct MobileScreensIPadChatsSplit<Sidebar: View, Detail: View>: View {
     let active: Bool
-    /// Un écran est poussé dans le détail : le bouton passe après le bouton Back.
+    /// Un écran est poussé dans le détail : le bouton passe dans sa barre de navigation.
     var detailPushed = false
     @ViewBuilder let sidebar: () -> Sidebar
     @ViewBuilder let detail: () -> Detail
@@ -157,21 +160,188 @@ struct MobileScreensIPadChatsSplit<Sidebar: View, Detail: View>: View {
                     }
                     detail()
                         .frame(maxWidth: .infinity)
+                        .environment(\.mobileScreensSplit, MobileScreensSplitInfo(active: true, wide: wide))
                         .overlay(alignment: .topLeading) {
-                            Button { withAnimation(.easeOut(duration: 0.25)) { sidebarVisible.toggle() } } label: {
-                                Image(systemName: sidebarVisible && wide ? "arrow.up.left.and.arrow.down.right" : "sidebar.left")
-                                    .font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.fg)
-                                    .frame(width: 44, height: 44)
-                                    .mobileScreensGlass(Circle(), interactive: true)
+                            if !detailPushed {
+                                MobileScreensSidebarToggleButton(wide: wide)
+                                    .padding(.leading, 12).padding(.top, 2)
                             }
-                            .buttonStyle(.plain)
-                            .padding(.leading, detailPushed ? 64 : 12).padding(.top, 2)
-                            .accessibilityLabel(sidebarVisible ? (wide ? "Maximize content" : "Hide sidebar") : "Show sidebar")
                         }
                 }
             }
         } else {
             detail()
+        }
+    }
+}
+
+/// État de la vue partagée vu depuis le détail (élément d'en-tête des écrans poussés).
+struct MobileScreensSplitInfo: Equatable {
+    var active = false
+    var wide = false
+}
+
+extension EnvironmentValues {
+    @Entry var mobileScreensSplit = MobileScreensSplitInfo()
+    /// Barre latérale d'un onglet à colonnes : une ligne ouvre sa page dans le détail au lieu de pousser
+    /// dans la barre latérale (useOpenWorkspaceDetail.ts).
+    @Entry var mobileScreensOpenDetail: MobileScreensDetailOpener? = nil
+}
+
+struct MobileScreensDetailOpener {
+    let open: (any Hashable) -> Void
+}
+
+/// Lien de liste : `NavigationLink(value:)` sur iPhone, ouverture dans le détail sur iPad.
+struct MobileScreensDetailLink<V: Hashable, Label: View>: View {
+    let value: V
+    @ViewBuilder let label: () -> Label
+    @Environment(\.mobileScreensOpenDetail) private var opener
+
+    var body: some View {
+        if let opener {
+            Button { opener.open(value) } label: { label().contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+        } else {
+            NavigationLink(value: value) { label() }
+        }
+    }
+}
+
+extension NavigationPath {
+    /// Remplace la pile du détail par une seule page (sélection d'une ligne de la barre latérale).
+    mutating func mobileScreensReplace(with value: any Hashable) {
+        self = NavigationPath()
+        append(value)
+    }
+}
+
+/// Bouton "Maximize content" (large) / "Hide sidebar" (moyen) / "Show sidebar" (useSidebarToggle.ts).
+struct MobileScreensSidebarToggleButton: View {
+    let wide: Bool
+    @AppStorage("fondation.ipad.sidebarVisible") private var sidebarVisible = true
+
+    var body: some View {
+        Button { withAnimation(.easeOut(duration: 0.25)) { sidebarVisible.toggle() } } label: {
+            Image(systemName: sidebarVisible && wide ? "arrow.up.left.and.arrow.down.right" : "sidebar.left")
+                .font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.fg)
+                .frame(width: 44, height: 44)
+                .mobileScreensGlass(Circle(), interactive: true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(sidebarVisible ? (wide ? "Maximize content" : "Hide sidebar") : "Show sidebar")
+    }
+}
+
+/// Élément d'en-tête des écrans poussés dans le détail : le bouton de la barre latérale suit le bouton Back
+/// (en-tête natif de T3), le titre commence après lui.
+struct MobileScreensSidebarToggleItem: ViewModifier {
+    @Environment(\.mobileScreensSplit) private var split
+    @AppStorage("fondation.ipad.sidebarVisible") private var sidebarVisible = true
+    func body(content: Content) -> some View {
+        if split.active {
+            content.toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    // Bouton de barre natif (style de la barre, pas de .plain : la barre gère l'appui).
+                    Button { withAnimation(.easeOut(duration: 0.25)) { sidebarVisible.toggle() } } label: {
+                        Image(systemName: sidebarVisible && split.wide ? "arrow.up.left.and.arrow.down.right" : "sidebar.left")
+                            .foregroundStyle(T3M.fg)
+                    }
+                    .accessibilityLabel(sidebarVisible ? (split.wide ? "Maximize content" : "Hide sidebar") : "Show sidebar")
+                }
+            }
+        } else {
+            content
+        }
+    }
+}
+
+// MARK: - WorkspaceNoTabs (features/layout/workspace/WorkspaceNoTabs.tsx)
+
+/// Sections de navigation (navigation-tab-order.ts NAVIGATION_TAB_ORDER) masquées par "fondation.mobile.hiddenTabs".
+/// Le réglage Navigation tabs ne masque que PRs, Issues et Usage (OPTIONAL_NAVIGATION_ENTRIES) ; comme dans
+/// T3, une préférence enregistrée peut aussi contenir Chats (Threads) : sans section, l'écran
+/// "All sections are hidden" remplace la liste.
+enum MobileScreensNavigationSections {
+    static let order = ["Chats", "PRs", "Issues", "Usage"]
+    static func enabled(_ hiddenRaw: String) -> [String] {
+        let hidden = Set(hiddenRaw.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) })
+        return order.filter { !hidden.contains($0) && !(hidden.contains("Threads") && $0 == "Chats") }
+    }
+}
+
+struct MobileScreensWorkspaceNoTabs: View {
+    let onEdit: () -> Void
+    var body: some View {
+        VStack(spacing: 12) {
+            Text("All sections are hidden").font(.system(size: 20, weight: .bold)).foregroundStyle(T3M.fg)
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+            Text("Show a section to add it back to navigation.")
+                .font(.system(size: 16)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+            Button(action: onEdit) {
+                Text("Edit navigation tabs").font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
+                    .padding(.horizontal, 20).padding(.vertical, 12)
+                    .background(T3M.primary, in: Capsule())
+            }
+            .buttonStyle(.plain).padding(.top, 6)
+        }
+        .padding(.horizontal, 40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(T3M.screen.ignoresSafeArea())
+    }
+}
+
+// MARK: - ThreadNavigationSidebar (features/threads/ThreadNavigationSidebar.tsx)
+
+/// En-tête de la barre latérale : WorkspaceListHeader accessibilityLabel "<produit>, Threads".
+struct MobileScreensSidebarHeaderLabel: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        if on {
+            content.accessibilityElement(children: .combine).accessibilityLabel("Fondation, Threads").accessibilityAddTraits(.isHeader)
+        } else {
+            content
+        }
+    }
+}
+
+/// Liste vide de la barre latérale des fils (listEmpty) : texte discret aligné à gauche, puis
+/// "Add environment" quand aucun environnement n'est prêt.
+struct MobileScreensSidebarListEmpty: View {
+    enum Kind: Equatable {
+        case loading, noEnvironment, searching, searchFailed, noMatch, noThreadsIn(String), noThreads
+    }
+    let state: Kind
+    var onAddEnvironment: (() -> Void)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(text).font(.system(size: 14)).foregroundStyle(T3M.muted)
+                .padding(.horizontal, 8).padding(.vertical, 16)
+            if state == .noEnvironment, let onAddEnvironment {
+                Button(action: onAddEnvironment) {
+                    Label("Add environment", systemImage: "plus").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(T3M.primary, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 8)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+    }
+
+    var text: String {
+        switch state {
+        case .loading: return "Loading threads…"
+        case .noEnvironment: return "No environments connected"
+        case .searching: return "Searching thread messages…"
+        case .searchFailed: return "Couldn't search thread messages"
+        case .noMatch: return "No matching threads"
+        case .noThreadsIn(let p): return "No threads in \(p)"
+        case .noThreads: return "No threads yet"
         }
     }
 }

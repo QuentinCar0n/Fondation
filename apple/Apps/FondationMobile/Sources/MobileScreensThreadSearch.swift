@@ -59,6 +59,8 @@ final class MobileThreadMessageSearch {
         let delay = 250 + max(0, UserDefaults.standard.integer(forKey: "FONDATION_SEARCH_DELAY_MS"))
         try? await Task.sleep(for: .milliseconds(delay))
         guard !Task.isCancelled else { return }
+        // Réglage de test : FONDATION_SEARCH_FAIL simule l'échec de GET /api/search ("Couldn't search thread messages").
+        if UserDefaults.standard.bool(forKey: "FONDATION_SEARCH_FAIL") { phase = .failed; return }
         var comps = URLComponents(url: base.appendingPathComponent("api/search"), resolvingAgainstBaseURL: false)
         comps?.queryItems = [URLQueryItem(name: "q", value: q)]
         guard let url = comps?.url else { phase = .failed; return }

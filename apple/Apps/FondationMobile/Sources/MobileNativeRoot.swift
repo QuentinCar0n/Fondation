@@ -42,6 +42,7 @@ struct MobileNativeRoot: View {
     @State private var paletteSheet: MobilePaletteSheet?
     @State private var screenSheet: MobileScreensRoute? // [ios-screens] GitOverview / GitBranches
     @Environment(\.horizontalSizeClass) private var sizeClass // [ios-screens] vue partagée iPad
+    @AppStorage("fondation.mobile.hiddenTabs") private var hiddenTabsRaw = "" // [ios-screens] WorkspaceNoTabs
 
     var body: some View {
         TabView(selection: tabBinding) {
@@ -55,6 +56,9 @@ struct MobileNativeRoot: View {
                     guard let id = n.object as? String, case .thread(let top)? = path.last, top == id else { return }
                     // [threads-B] T3 ThreadUnavailableScreen "Thread not found" instead of popping the route.
                     MobileThreadBRouteState.shared.notFound.insert(id)
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .mobileB2PushThread)) { n in // [threads-B2] lien de fil "Open thread"
+                    if let id = n.object as? String { tab = .chats; path.append(.thread(id)) }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .mobileReplaceThread)) { n in
                     if let id = n.object as? String { if path.isEmpty { path = [.thread(id)] } else { path[path.count - 1] = .thread(id) } }
@@ -151,14 +155,20 @@ struct MobileNativeRoot: View {
     /// [ios-screens] Pile Chats ; sur iPad, liste en barre latérale et détail à droite.
     @ViewBuilder private var chatsColumn: some View {
                 // [ios-screens] iPad : liste des fils en barre latérale, détail à droite (MobileScreensIPad.swift).
-                MobileScreensIPadChatsSplit(active: MobileScreensIPad.split(sizeClass), detailPushed: !path.isEmpty, sidebar: {
+                MobileScreensIPadChatsSplit(active: MobileScreensIPad.split(sizeClass) && !MobileScreensNavigationSections.enabled(hiddenTabsRaw).isEmpty,
+                                            detailPushed: !path.isEmpty, sidebar: {
                     NavigationStack {
-                        MobileChatsListScreen(store: store, onOpen: { path = [.thread($0)] }, onCompose: compose)
+                        MobileChatsListScreen(store: store, onOpen: { path = [.thread($0)] }, onCompose: compose, sidebar: true)
                     }
                 }) {
                 NavigationStack(path: $path) {
                     Group {
-                        if MobileScreensIPad.split(sizeClass) {
+                        if MobileScreensNavigationSections.enabled(hiddenTabsRaw).isEmpty {
+                            // [ios-screens] WorkspaceNoTabs.tsx : toutes les sections masquées.
+                            MobileScreensWorkspaceNoTabs { paletteSheet = .settings("Navigation tabs") }
+                                .navigationTitle("Navigation")
+                                .navigationBarTitleDisplayMode(.inline)
+                        } else if MobileScreensIPad.split(sizeClass) {
                             MobileScreensWorkspaceEmptyDetail(tab: .chats, onNewThread: compose,
                                                               onAddConnection: MobileEnvironmentStore.shared.saved.isEmpty && !store.isConnected
                                                                   ? { tab = .settings } : nil)
@@ -173,6 +183,7 @@ struct MobileNativeRoot: View {
                         }
                     }
                         .navigationDestination(for: MobileRoute.self) { route in
+                            Group { // [ios-screens] iPad : bouton de la barre latérale dans l'en-tête (MobileScreensSidebarToggleItem)
                             switch route {
                             case .thread(let id):
                                 // [ios-misc] Une autre route .thread remplace la vue (Watch live d'un workflow).
@@ -190,9 +201,17 @@ struct MobileNativeRoot: View {
                             case .screen(let r): // [ios-screens] MobileScreensRouter.swift
                                 MobileScreensDestination(store: store, route: r) { path = [] }
                             }
+                            }
+                            .modifier(MobileScreensSidebarToggleItem())
                         }
                 }
                 } // [ios-screens] MobileScreensIPadChatsSplit
+                // [threads-B1] partage entrant (fichier ouvert dans Fondation, fondation://share?text=) : « Start a task ».
+                .onOpenURL { url in if MobileThreadB1ShareInbox.shared.handle(url: url) { compose() } }
+                .task {
+                    MobileThreadB1ShareInbox.shared.seedFromTestHook()
+                    if MobileThreadB1ShareInbox.shared.current != nil { compose() }
+                }
     }
 
     /// T3 cache la barre d'onglets sur les écrans poussés de Chats (thread, Choose project, brouillon).

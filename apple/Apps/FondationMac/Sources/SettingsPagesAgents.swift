@@ -17,10 +17,7 @@ struct ThreadsSettingsPage: View {
     @AppStorage(Pref.snoozeOptions) private var snoozeJSON = ""
     @AppStorage(Pref.resumeAfterLimits) private var resumeAfterLimits = true
     @AppStorage(Pref.snoozeUntilLimits) private var snoozeUntilLimits = false
-    @AppStorage(Pref.autoSettleMerged) private var autoSettleMerged = true
-    @AppStorage(Pref.autoSettleInactive) private var autoSettleInactive = false
-    @AppStorage(Pref.autoSettleDays) private var autoSettleDays = 7
-    @AppStorage(Pref.keepThreadsWithPR) private var keepThreadsWithPR = true
+    @State private var autoSettle = AutoSettleSettings()
     @AppStorage(Pref.textGenerationModel) private var textGenModel = ""
     @AppStorage(Pref.textGenerationEffort) private var textGenEffort = "low"
     @AppStorage(Pref.threadTitleInstructions) private var titleInstructions = ""
@@ -30,6 +27,7 @@ struct ThreadsSettingsPage: View {
 
     var body: some View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
+            .task(id: scopeProject) { await autoSettle.load(store, scopeProject) }
         SSection("New projects") {
             SRow("Add project starts in", "Leave empty to use \"~/\" when the Add Project browser opens.") {
                 STextField(placeholder: "~/", text: $baseDir, width: 286)
@@ -106,18 +104,24 @@ struct ThreadsSettingsPage: View {
         }
         SSection("Auto-settle") {
             SRow("Auto-settle merged threads", "Settle a thread when its pull request merges. Closed pull requests still settle automatically.") {
-                SSwitch(isOn: $autoSettleMerged, label: "Auto-settle merged threads")
+                SSwitch(isOn: Binding(get: { autoSettle.merged }, set: { v in Task { await autoSettle.setMerged(store, scopeProject, v) } }),
+                        label: "Auto-settle merged threads")
             }
             SRow("Auto-settle inactive threads", "Sidebar threads with no activity for this long settle automatically.") {
-                SSwitch(isOn: $autoSettleInactive, label: "Auto-settle inactive threads")
+                SSwitch(isOn: Binding(get: { autoSettle.days != nil },
+                                      set: { v in Task { await autoSettle.setDays(store, scopeProject, v ? AutoSettleSettings.defaultDays : nil) } }),
+                        label: "Auto-settle inactive threads")
             }
-            if autoSettleInactive {
+            if let days = autoSettle.days {
                 SRow("Days of inactivity before auto-settle", "Any new activity un-settles a thread automatically.") {
-                    SStepper(value: $autoSettleDays, range: 1...90, label: "days of inactivity before auto-settle")
+                    SStepper(value: Binding(get: { days }, set: { v in Task { await autoSettle.setDays(store, scopeProject, v) } }),
+                             range: 1...90, label: "days of inactivity before auto-settle")
                 }
             }
             SRow("Keep threads with a PR", "Inactivity does not settle threads with a pull request. Merge and close still do.") {
-                SSwitch(isOn: $keepThreadsWithPR, label: "Keep threads with a PR")
+                SSwitch(isOn: Binding(get: { autoSettle.keepPullRequests },
+                                      set: { v in Task { await autoSettle.setKeepPullRequests(store, scopeProject, v) } }),
+                        label: "Keep threads with a PR")
             }
             SAdvanced {
                 SRow("Stream reasoning", "Show the model's reasoning while it thinks. Off: reasoning appears once the turn ends.") {
@@ -949,5 +953,110 @@ struct ProjectsSettingsPage: View {
             await store.openTerminal(terminalId: tid, cwd: p.rootPath)
             await store.writeTerminal(terminalId: tid, input: a.command + "\n")
         }
+    }
+}
+
+// ── Auto-settle (daemon KV, shared with iOS) ──
+
+/// T3 Settings > Threads > Auto-settle, stored in the daemon's KV under the keys iOS writes and the
+/// daemon's ticker reads: `settings.autoSettleMerged` (Bool, default true) and
+/// `settings.autoSettleAfterDays` (`"N"` days, `""` = off, absent = T3's 7 days), or
+/// `settings.project.<id>.…` for a project override (absent = inherits the global value).
+@MainActor @Observable
+final class AutoSettleSettings {
+    /// T3 `DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS`.
+    static let defaultDays = 7
+
+    /// Debug builds share the release app's UserDefaults domain: pointed at a test daemon
+    /// (`FONDATION_DAEMON_URL`), they must not move the user's local settings there and delete them.
+    static var legacyMigrationAllowed: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["FONDATION_DAEMON_URL"] == nil
+            && UserDefaults.standard.string(forKey: "FONDATION_DAEMON_URL") == nil
+        #else
+        true
+        #endif
+    }
+
+    var merged = true
+    /// T3 `sidebarAutoSettleKeepPullRequests` (default false): inactivity does not settle a thread
+    /// with a pull request; merge and close still do.
+    var keepPullRequests = false
+    /// Inactive days, or `nil` when "Auto-settle inactive threads" is off.
+    var days: Int? = AutoSettleSettings.defaultDays
+
+    private static func key(_ base: String, _ project: String) -> String {
+        project.isEmpty ? "settings.\(base)" : "settings.project.\(project).\(base)"
+    }
+
+    private static func decodeDays(_ data: Data) -> Int?? {
+        if let s = try? JSONDecoder().decode(String.self, from: data) {
+            let t = s.trimmingCharacters(in: .whitespaces)
+            if t.isEmpty { return .some(nil) }
+            return Double(t).map { .some(min(90, max(1, Int($0.rounded())))) }
+        }
+        if let n = try? JSONDecoder().decode(Double.self, from: data) { return .some(min(90, max(1, Int(n.rounded())))) }
+        if (try? JSONDecoder().decode(String?.self, from: data)) == .some(nil) { return .some(nil) }
+        return nil
+    }
+
+    func load(_ store: FondationStoreViewModel, _ project: String) async {
+        await migrateLegacyPrefs(store)
+        var mergedValue = true
+        var keepValue = false
+        var daysValue: Int? = Self.defaultDays
+        // Global first, then the project override on top (absent override = inherit).
+        for scope in project.isEmpty ? [""] : ["", project] {
+            if let d = await store.fetchKV(Self.key("autoSettleMerged", scope)), let b = try? JSONDecoder().decode(Bool.self, from: d) {
+                mergedValue = b
+            }
+            if let d = await store.fetchKV(Self.key("autoSettleKeepPullRequests", scope)), let b = try? JSONDecoder().decode(Bool.self, from: d) {
+                keepValue = b
+            }
+            if let d = await store.fetchKV(Self.key("autoSettleAfterDays", scope)), let v = Self.decodeDays(d) {
+                daysValue = v
+            }
+        }
+        merged = mergedValue
+        keepPullRequests = keepValue
+        days = daysValue
+    }
+
+    func setMerged(_ store: FondationStoreViewModel, _ project: String, _ on: Bool) async {
+        merged = on
+        _ = await store.putKV(Self.key("autoSettleMerged", project), json: (try? JSONEncoder().encode(on)) ?? Data("true".utf8))
+    }
+
+    func setKeepPullRequests(_ store: FondationStoreViewModel, _ project: String, _ on: Bool) async {
+        keepPullRequests = on
+        _ = await store.putKV(Self.key("autoSettleKeepPullRequests", project), json: (try? JSONEncoder().encode(on)) ?? Data("false".utf8))
+    }
+
+    func setDays(_ store: FondationStoreViewModel, _ project: String, _ value: Int?) async {
+        let clamped = value.map { min(90, max(1, $0)) }
+        days = clamped
+        // Same encoding as iOS (MSServerPrefs strings): "N" or "" for off.
+        let raw = clamped.map(String.init) ?? ""
+        _ = await store.putKV(Self.key("autoSettleAfterDays", project), json: (try? JSONEncoder().encode(raw)) ?? Data("\"\"".utf8))
+    }
+
+    /// Older builds kept these settings in UserDefaults (`pref.threads.autoSettle*`), where the daemon
+    /// never saw them. Copies an explicit local choice to the global KV keys when they are still
+    /// absent, then deletes the local keys (once).
+    private func migrateLegacyPrefs(_ store: FondationStoreViewModel) async {
+        let d = UserDefaults.standard
+        let keys = [Pref.autoSettleMerged, Pref.autoSettleInactive, Pref.autoSettleDays, Pref.keepThreadsWithPR]
+        guard Self.legacyMigrationAllowed, keys.contains(where: { d.object(forKey: $0) != nil }) else { return }
+        if d.object(forKey: Pref.autoSettleMerged) != nil, await store.fetchKV(Self.key("autoSettleMerged", "")) == nil {
+            await setMerged(store, "", d.bool(forKey: Pref.autoSettleMerged))
+        }
+        if d.object(forKey: Pref.autoSettleInactive) != nil, await store.fetchKV(Self.key("autoSettleAfterDays", "")) == nil {
+            let localDays = d.object(forKey: Pref.autoSettleDays) == nil ? Self.defaultDays : d.integer(forKey: Pref.autoSettleDays)
+            await setDays(store, "", d.bool(forKey: Pref.autoSettleInactive) ? localDays : nil)
+        }
+        if d.object(forKey: Pref.keepThreadsWithPR) != nil, await store.fetchKV(Self.key("autoSettleKeepPullRequests", "")) == nil {
+            await setKeepPullRequests(store, "", d.bool(forKey: Pref.keepThreadsWithPR))
+        }
+        keys.forEach { d.removeObject(forKey: $0) }
     }
 }

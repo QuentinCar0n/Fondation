@@ -32,6 +32,7 @@ struct MobileDraftContextRow: View {
     let onPickProject: (String?) -> Void
     @State private var ctx = MobileDraftContext.shared
     @State private var showBranches = false
+    @State private var loadingBranches = false // [threads-B1] T3 showBranchLoading : « Loading branches… »
 
     private var branchLabel: String {
         ctx.branch ?? store.gitRefs.first { $0.isCurrent && !$0.isRemote }?.name ?? store.gitStatus?.branch ?? "main"
@@ -53,16 +54,24 @@ struct MobileDraftContextRow: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(ctx.worktree ? "New worktree" : "Current checkout")
                 .accessibilityHint(ctx.worktree ? "Switches to the current checkout" : "Switches to a new worktree")
-                Button { showBranches = true } label: { chip("arrow.triangle.branch", branchLabel, chevron: true) }
+                let shownBranch = loadingBranches && ctx.branch == nil ? "Loading branches…" : branchLabel // T3 showBranchLoading: this project's branches are still loading
+                Button { showBranches = true } label: { chip("arrow.triangle.branch", shownBranch, chevron: true) }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(ctx.worktree ? "Base branch: \(branchLabel)" : "Branch: \(branchLabel)")
+                    .accessibilityLabel(ctx.worktree ? "Base branch: \(shownBranch)" : "Branch: \(shownBranch)")
                 // [ios-screens] T3 NewTaskRepositories : dépôts du worktree (projet à plusieurs dépôts).
                 if ctx.worktree, let pid = project?.id { MobileScreensRepositoriesChip(store: store, projectId: pid) }
             }
         }
         .task(id: project?.id) {
-            ctx.branch = nil
-            if let pid = project?.id { await store.refreshGit(projectId: pid) }
+            // [threads-B1] « New thread on branch » a déjà choisi (et checkouté) la branche.
+            if MobileThreadB1BranchCheckout.shared.pending == nil, ctx.branch == nil || MobileThreadB1BranchCheckout.shared.keepBranchFor != project?.id { ctx.branch = nil }
+            MobileThreadB1BranchCheckout.shared.keepBranchFor = nil
+            if let pid = project?.id {
+                loadingBranches = true
+                if let s = MobileThreadB1Test.value("FONDATION_TEST_BRANCHES_SLOW").flatMap(Double.init) { try? await Task.sleep(for: .seconds(s)) }
+                await store.refreshGit(projectId: pid)
+                loadingBranches = false
+            }
         }
         .sheet(isPresented: $showBranches) {
             if let project { MobileDraftBranchSheet(store: store, project: project) }
@@ -89,6 +98,7 @@ struct MobileDraftBranchSheet: View {
     @State private var query = ""
     @State private var switching: String?
     @State private var failure: String?
+    @State private var loadingRefs = false
 
     private var branches: [GitBranchRef] {
         let local = store.gitRefs.filter { !$0.isRemote }
@@ -107,8 +117,8 @@ struct MobileDraftBranchSheet: View {
                     Section { Toggle("Start from remote", isOn: $ctx.startFromRemote) }
                 }
                 Section {
-                    if branches.isEmpty {
-                        Text(query.isEmpty ? "No branches" : "No matching branches").foregroundStyle(T3M.muted)
+                    if branches.isEmpty { // [threads-B1] T3 BranchPickerScreen
+                        Text(loadingRefs ? "Loading branches…" : (query.isEmpty ? "No branches available" : "No matching branches")).foregroundStyle(T3M.muted)
                     }
                     ForEach(branches) { b in
                         Button { pick(b.name) } label: {
@@ -134,7 +144,7 @@ struct MobileDraftBranchSheet: View {
             .navigationTitle(ctx.worktree ? "Base branch" : "Branch")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
-            .task { await store.refreshGit(projectId: project.id) }
+            .task { loadingRefs = store.gitRefs.isEmpty; await store.refreshGit(projectId: project.id); loadingRefs = false }
             .alert("Could not switch branch", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: { Text(failure ?? "") }

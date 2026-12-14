@@ -40,12 +40,12 @@ struct MobileThreadBChatGptLimitCard: View {
                     pending = true
                     if workspace {
                         copied = false
-                        UIPasteboard.general.string = MobileThreadBChatGptLimit.adminRequest
-                        if UIPasteboard.general.string == MobileThreadBChatGptLimit.adminRequest { copied = true }
+                        if !MobileThreadB2Test.on("copy-fail") { UIPasteboard.general.string = MobileThreadBChatGptLimit.adminRequest }
+                        if !MobileThreadB2Test.on("copy-fail"), UIPasteboard.general.string == MobileThreadBChatGptLimit.adminRequest { copied = true }
                         else { error = "Could not copy the request. Try again." }
                         pending = false
                     } else {
-                        UIApplication.shared.open(MobileThreadBChatGptLimit.usageURL) { ok in
+                        UIApplication.shared.open(MobileThreadB2Test.on("open-fail") ? URL(string: "fondation-unregistered-test://x")! : MobileThreadBChatGptLimit.usageURL) { ok in
                             if !ok { error = "Could not open ChatGPT. Go to chatgpt.com → Settings → Usage." }
                             pending = false
                         }

@@ -36,6 +36,10 @@ enum MobileSubagents {
     static func open(_ id: String, store: FondationStoreViewModel, embedded: Bool) {
         // Un appui qui arrête l'inertie du fil n'ouvre pas de thread (bascule involontaire pendant le défilement).
         guard !MobileScrollTapGuard.shared.blocksTap else { return }
+        // [ios-screens] iPad : le fil s'ouvre dans l'inspecteur (useOpenThreadInspector, thread-inspector-header.tsx).
+        // Seuls les fils enfants (sous-agents, side chats, forks) y vont ; "Open parent" remplace le fil comme avant.
+        let isChild = store.shell?.activeThreads.first { $0.id == id }?.parentThreadId != nil
+        if embedded && isChild && MobileScreensInspectorThread.shared.open(id) { return }
         store.selectedThreadId = id
         if embedded { NotificationCenter.default.post(name: .mobileReplaceThread, object: id) }
     }

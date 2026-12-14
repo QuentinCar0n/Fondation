@@ -10,6 +10,7 @@ struct MarkdownVideoPreview<Actions: View>: View {
     let url: URL
     let label: String
     @ViewBuilder let actions: () -> Actions
+    @Environment(\.timelineCanReadHostFiles) private var canReadHostFiles
     @State private var poster: UIImage?
     @State private var failed = false
     @State private var playing = false
@@ -31,7 +32,7 @@ struct MarkdownVideoPreview<Actions: View>: View {
     }
 
     private var preview: some View {
-        Button { if !failed { playing = true } } label: {
+        Button { if !failed && !denied { playing = true } } label: {
             ZStack {
                 RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.12))
                 if let poster {
@@ -57,7 +58,7 @@ struct MarkdownVideoPreview<Actions: View>: View {
             .contentShape(RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(failed ? "\(label). Video unavailable" : "Play \(label)")
+        .accessibilityLabel(denied ? "\(label). \(Self.deniedText)" : failed ? "\(label). Video unavailable" : "Play \(label)")
         .accessibilityValue(poster == nil && !failed ? "Loading video" : "")
         .accessibilityAddTraits(.startsMediaSession)
         .accessibilityHint("Touch and hold for media actions")
@@ -67,7 +68,11 @@ struct MarkdownVideoPreview<Actions: View>: View {
             MarkdownVideoPlayerScreen(url: url) { playing = false }
         }
         .overlay {
-            if failed {
+            if denied {
+                // [threads-B2] T3 ThreadMarkdownVideo.tsx 52-56 : fichier de la machine sans portée filesystem:read.
+                Text(Self.deniedText).font(.system(size: 13)).foregroundStyle(.white.opacity(0.8))
+                    .multilineTextAlignment(.center).padding(.horizontal, 16)
+            } else if failed {
                 // MediaVideoPlayer.tsx 115-130 : "Video unavailable" + Retry (libellé "Retry video").
                 VStack(spacing: 4) {
                     Text("Video unavailable").font(.system(size: 13)).foregroundStyle(.white.opacity(0.8))
@@ -80,7 +85,14 @@ struct MarkdownVideoPreview<Actions: View>: View {
         }
     }
 
+    /// [threads-B2] Vidéo de la machine (chemin de fichier) que la connexion ne peut pas lire.
+    private var denied: Bool { url.isFileURL && !canReadHostFiles }
+    static var deniedText: String {
+        "Video unavailable. This connection cannot read host files. Pair again with a new link to view it."
+    }
+
     private func loadPoster() async {
+        if denied { failed = true; return }
         let ms = UserDefaults.standard.integer(forKey: "FONDATION_MEDIA_DELAY_MS")
         if ms > 0 { try? await Task.sleep(for: .milliseconds(ms)) }
         let gen = AVAssetImageGenerator(asset: AVURLAsset(url: url))

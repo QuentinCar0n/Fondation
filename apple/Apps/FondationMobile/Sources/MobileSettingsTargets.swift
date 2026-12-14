@@ -150,9 +150,10 @@ struct MSAutoSettleAcrossEnvironments: View {
 
     private var mismatches: [MSRemoteTarget] {
         let merged = prefs.values[mergedKey] ?? true
-        let days = prefs.strings[daysKey] ?? ""
+        let days = prefs.strings[daysKey] ?? String(msAutoSettleDefaultDays)
         return targets.remotes.filter {
-            targets.kvBool($0, mergedKey, default: true) != merged || targets.kvString($0, daysKey, default: "") != days
+            targets.kvBool($0, mergedKey, default: true) != merged
+                || targets.kvString($0, daysKey, default: String(msAutoSettleDefaultDays)) != days
         }
     }
 
@@ -166,7 +167,7 @@ struct MSAutoSettleAcrossEnvironments: View {
                     Button {
                         applying = true
                         let merged = prefs.values[mergedKey] ?? true
-                        let days = prefs.strings[daysKey] ?? ""
+                        let days = prefs.strings[daysKey] ?? String(msAutoSettleDefaultDays)
                         Task {
                             await targets.writeKV(mergedKey, json: (try? JSONEncoder().encode(merged)) ?? Data())
                             await targets.writeKV(daysKey, json: (try? JSONEncoder().encode(days)) ?? Data())

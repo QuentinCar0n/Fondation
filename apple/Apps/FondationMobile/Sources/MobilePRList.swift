@@ -261,7 +261,7 @@ struct MobilePRListContent: View {
                 emptyState.listRowBackground(T3M.screen).listRowSeparator(.hidden)
             }
             ForEach(items) { pr in
-                NavigationLink(value: pr) { MobilePRListRow(item: pr, busy: busy == pr.id) }
+                MobileScreensDetailLink(value: pr) { MobilePRListRow(item: pr, busy: busy == pr.id) } // [ios-screens] iPad : détail
                     .disabled(busy == pr.id)
                     .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 12))
                     .listRowBackground(T3M.screen)

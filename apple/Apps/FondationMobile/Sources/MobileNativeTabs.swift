@@ -13,9 +13,36 @@ struct MobileChooseProjectScreen: View {
     let onChoose: (String?) -> Void
     @State private var query = ""
     @State private var addingProject = false
+    @State private var share = MobileThreadB1ShareInbox.shared // [threads-B1] partage entrant
+    @State private var b1Failure: MobileThreadB1Failure?
+    @State private var startingScratch = false
+
+    /// [threads-B1] T3 startScratch : « No project » passe par le projet intégré du démon.
+    private func startScratch() {
+        guard !startingScratch else { return }
+        startingScratch = true
+        Task {
+            switch await MobileThreadB1Projects.startWithoutProject(store: store) {
+            case .success(let pid): choose(pid)
+            case .failure(let f): b1Failure = f
+            }
+            startingScratch = false
+        }
+    }
+
+    /// [threads-B1] Le partage entrant est réservé au projet choisi (T3 selectProject).
+    private func choose(_ pid: String?) {
+        if let pid, !share.reserve(projectId: pid) {
+            if let f = share.failure { b1Failure = .init(title: f.title, message: f.message); share.failure = nil }
+            return
+        }
+        onChoose(pid)
+    }
 
     var body: some View {
-        let projects = MobileProjectOrder.byActivity(store.shell, settled: store.settledThreads).filter {
+        // [threads-B1] T3 pickableProjectGroups : le projet intégré « No project » n'est pas listé.
+        let listed = MobileProjectOrder.byActivity(store.shell, settled: store.settledThreads).filter { $0.id != MobileThreadB1Projects.noProjectId }
+        let projects = listed.filter {
             query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.rootPath.localizedCaseInsensitiveContains(query)
         }
         ScrollView {
@@ -30,16 +57,23 @@ struct MobileChooseProjectScreen: View {
                     .padding(.vertical, 28).padding(.horizontal, 24)
                     .frame(maxWidth: .infinity)
                     .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                } else if listed.isEmpty { // [threads-B1] T3 deriveProjectEmptyState
+                    MobileThreadB1NoProjectsCard(canStartScratch: share.current == nil && store.isConnected,
+                                                 onAdd: { MobileScreens.push(.addProject) }, onScratch: startScratch)
                 } else {
-                    group {
-                        projectRow(title: "No project", subtitle: "Start a task without a project", icon: AnyView(
-                            Image(systemName: "text.bubble").font(.system(size: 18)).foregroundStyle(T3M.muted))) { onChoose(nil) }
+                    if share.current == nil {
+                        group {
+                            projectRow(title: "No project", subtitle: "Start a task without a project", icon: AnyView(
+                                Image(systemName: "text.bubble").font(.system(size: 18)).foregroundStyle(T3M.muted))) { startScratch() }
+                        }
                     }
-                    if !projects.isEmpty {
+                    if projects.isEmpty {
+                        MobileThreadB1NoMatchingProjects()
+                    } else {
                         group {
                             ForEach(Array(projects.enumerated()), id: \.element.id) { i, p in
                                 projectRow(title: p.name, subtitle: p.rootPath, icon: AnyView(MobileScreensProjectIcon(projectId: p.id, name: p.name, size: 20))) {
-                                    onChoose(p.id)
+                                    choose(p.id)
                                 }
                                 .overlay(alignment: .top) { if i > 0 { Rectangle().fill(T3M.borderSubtle).frame(height: 1) } }
                             }
@@ -55,9 +89,15 @@ struct MobileChooseProjectScreen: View {
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Text("Choose project").font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg)
-                    .fixedSize()
-                    .accessibilityAddTraits(.isHeader)
+                // [threads-B1] T3 : « Start a task » + sous-titre pour un partage entrant.
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(share.current == nil ? "Choose project" : "Start a task").font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg)
+                        .accessibilityAddTraits(.isHeader)
+                    if let sub = share.current?.subtitle {
+                        Text(sub).font(.system(size: 12)).foregroundStyle(T3M.muted)
+                    }
+                }
+                .fixedSize()
             }
             .withoutGlass()
             ToolbarItem(placement: .topBarTrailing) {
@@ -67,6 +107,9 @@ struct MobileChooseProjectScreen: View {
             }
         }
         .sheet(isPresented: $addingProject) { MobileAddProjectSheet(store: store) }
+        .alert(b1Failure?.title ?? "", isPresented: Binding(get: { b1Failure != nil }, set: { if !$0 { b1Failure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(b1Failure?.message ?? "") }
         // Champ de recherche en bas d'écran (headerSearchBarOptions placé dans la barre d'outils inférieure).
         .safeAreaInset(edge: .bottom) {
             HStack(spacing: 8) {
@@ -121,19 +164,51 @@ struct MobilePullRequestsTab: View {
     @State private var query = ""
     @State private var searching = false
     @State private var prPath = NavigationPath()
+    /// [ios-screens] iPad : pile du détail à côté de la liste (WorkspaceEmptyDetail "Select a pull request").
+    @State private var detailPath = NavigationPath()
+    @Environment(\.horizontalSizeClass) private var sizeClass
     private var router = MobilePRRouter.shared
 
     init(store: FondationStoreViewModel) { self.store = store }
+
+    private var split: Bool { MobileScreensIPad.split(sizeClass) }
 
     private func consumePendingPR() {
         guard let pr = router.pending else { return }
         router.pending = nil
         showIssues = false
+        if split { detailPath.mobileScreensReplace(with: pr); return }
         prPath = NavigationPath()
         prPath.append(pr)
     }
 
     var body: some View {
+        // [ios-screens] iPad : liste en barre latérale, page ouverte dans le détail (MobileScreensIPad.swift).
+        MobileScreensIPadChatsSplit(active: split, detailPushed: !detailPath.isEmpty, sidebar: {
+            listStack
+                .environment(\.mobileScreensOpenDetail, MobileScreensDetailOpener { detailPath.mobileScreensReplace(with: $0) })
+        }) {
+            if split {
+                NavigationStack(path: $detailPath) {
+                    MobileScreensWorkspaceEmptyDetail(tab: showIssues ? .issues : .pullRequests)
+                        .navigationTitle("")
+                        .navigationDestination(for: MobilePullRequest.self) { pr in
+                            MobilePRDetailScreen(store: store, summary: pr).modifier(MobileScreensSidebarToggleItem())
+                        }
+                        .navigationDestination(for: MobileIssueRoute.self) { r in
+                            switch r {
+                            case .issue(let i): MobileIssueDetailScreen(store: store, item: i).modifier(MobileScreensSidebarToggleItem())
+                            }
+                        }
+                }
+                .onChange(of: showIssues) { detailPath = NavigationPath() }
+            } else {
+                listStack
+            }
+        }
+    }
+
+    private var listStack: some View {
         NavigationStack(path: $prPath) {
             VStack(spacing: 0) {
                 if showIssues { MobileIssuesListContent(store: store, query: query) /* [ios-misc] */ } else { MobilePRListContent(store: store, query: query) } // [ios-pr]
@@ -367,6 +442,9 @@ struct MobileSettingsTab: View {
     @Bindable var store: FondationStoreViewModel
     @State private var query = ""
     @State private var searching = false
+    /// [ios-screens] iPad : pile du détail à côté de la liste (WorkspaceEmptyDetail "Select a setting").
+    @State private var detailPath = NavigationPath()
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     private struct Item: Identifiable {
         let title: String
@@ -400,6 +478,28 @@ struct MobileSettingsTab: View {
     }
 
     var body: some View {
+        let split = MobileScreensIPad.split(sizeClass)
+        // [ios-screens] iPad : liste en barre latérale, page ouverte dans le détail (MobileScreensIPad.swift).
+        MobileScreensIPadChatsSplit(active: split, detailPushed: !detailPath.isEmpty, sidebar: {
+            listStack
+                .environment(\.mobileScreensOpenDetail, MobileScreensDetailOpener { detailPath.mobileScreensReplace(with: $0) })
+        }) {
+            if split {
+                NavigationStack(path: $detailPath) {
+                    MobileScreensWorkspaceEmptyDetail(tab: .settings)
+                        .navigationTitle("")
+                        .navigationDestination(for: String.self) { title in
+                            MobileSettingsPage(store: store, title: title)
+                                .modifier(MobileScreensSidebarToggleItem())
+                        }
+                }
+            } else {
+                listStack
+            }
+        }
+    }
+
+    private var listStack: some View {
         NavigationStack {
             // Liste T3 sans List (MobileSettingsKit.swift) : lignes de hauteur fixe, pas d'auto-dimensionnement.
             MSIndexList(store: store, query: query)

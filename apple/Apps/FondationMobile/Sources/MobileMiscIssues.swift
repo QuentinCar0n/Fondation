@@ -208,7 +208,7 @@ struct MobileIssuesListContent: View {
                         emptyState
                     } else {
                         ForEach(rows) { i in
-                            NavigationLink(value: MobileIssueRoute.issue(i)) { MobileIssueRow(item: i) }
+                            MobileScreensDetailLink(value: MobileIssueRoute.issue(i)) { MobileIssueRow(item: i) } // [ios-screens] iPad : détail
                                 .buttonStyle(.plain)
                         }
                         // [ios-screens] IssuesScreen ListFooterComponent : spinner, échec + Try again, Load more.

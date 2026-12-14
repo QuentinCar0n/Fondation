@@ -186,7 +186,7 @@ struct MobileScreensThreadPullRequestsSheet: View {
                 T3Icon(name: .pullRequests, size: 18, color: line.pr?.state == "merged" ? T3.hex(0xA684FF) : line.isOpen ? T3M.emerald : T3M.muted, strokeScale: 0.9)
                     .frame(width: 22)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(line.pr?.title ?? "Pull request #\(line.number)")
+                    Text(line.pr?.title ?? "Waiting for host state") // [threads-B] T3 LinkedPullRequestList fallback
                         .font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(2)
                     Text(subtitle(line)).font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(1)
                 }
@@ -198,6 +198,7 @@ struct MobileScreensThreadPullRequestsSheet: View {
         .buttonStyle(.plain)
         .listRowBackground(T3M.card)
         .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(model.nounTitle) \(line.number), \(line.pr?.title ?? "waiting for host state")") // [threads-B] T3 row label
         .contextMenu { menu(line) } // [threads-B] T3 useLinkedPullRequestActions menuActions
     }
 

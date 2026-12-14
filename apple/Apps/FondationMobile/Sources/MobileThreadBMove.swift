@@ -33,6 +33,17 @@ struct MobileThreadBMoveState: Decodable, Equatable {
     let handoff: MobileThreadBMoveHandoff?
     let arrival: MobileThreadBMoveArrival?
     let awaitsAdoption: Bool
+    /// T3 "Connecting to <machine>…": departed, and the machine does not answer right now.
+    var targetConnecting: Bool = false
+
+    enum CodingKeys: String, CodingKey { case handoff, arrival, awaitsAdoption, targetConnecting }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        handoff = try c.decodeIfPresent(MobileThreadBMoveHandoff.self, forKey: .handoff)
+        arrival = try c.decodeIfPresent(MobileThreadBMoveArrival.self, forKey: .arrival)
+        awaitsAdoption = try c.decodeIfPresent(Bool.self, forKey: .awaitsAdoption) ?? false
+        targetConnecting = try c.decodeIfPresent(Bool.self, forKey: .targetConnecting) ?? false
+    }
 }
 
 struct MobileThreadBMoveOption: Decodable, Identifiable, Equatable {
@@ -160,7 +171,9 @@ struct MobileThreadBHandoffCard: View {
         switch h.state {
         case "pending": return "Moving to \(h.label) when this turn ends"
         case "departing": return "Moving to \(h.label)…"
-        case "departed": return "This thread continues on \(h.label)"
+        case "departed":
+            return MobileThreadBMoveModel.shared.states[threadId]?.targetConnecting == true
+                ? "Connecting to \(h.label)…" : "This thread continues on \(h.label)"
         default: return "Could not move to \(h.label)"
         }
     }
@@ -240,10 +253,12 @@ struct MobileThreadBMovedDivider: View {
     let arrival: MobileThreadBMoveArrival
 
     var body: some View {
-        let known = MobileEnvironmentStore.shared.saved.contains { $0.label == arrival.fromLabel }
-            && arrival.fromLabel != store.environmentLabel
+        // [threads-B2] T3 compares environment ids: the source is known when it is this machine or a saved
+        // environment; it "arrives" only on another machine. Moved back to its source: "Thread moved from".
+        let fromIsCurrent = store.shell?.environment.environmentId == arrival.fromEnvironmentId
+        let known = fromIsCurrent || MobileEnvironmentStore.shared.saved.contains { $0.label == arrival.fromLabel }
         let to = store.environmentLabel
-        let arrives = !to.isEmpty && to != arrival.fromLabel
+        let arrives = !to.isEmpty && !fromIsCurrent
         VStack(spacing: 6) {
             HStack(spacing: 8) {
                 Rectangle().fill(T3M.border).frame(height: 1)

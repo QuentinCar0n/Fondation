@@ -1,6 +1,7 @@
 pub mod activity;
 pub mod clone_to_machine;
 pub mod thread_handoff;
+pub mod thread_remote_agents;
 pub mod project_repositories;
 pub mod worktree_repositories;
 pub mod worktree_setup;
@@ -18,8 +19,11 @@ pub mod mcp_bridge;
 pub mod mcp_oauth;
 pub mod observability;
 pub mod no_project;
+pub mod project_clone;
 pub mod triage;
 pub mod usage_limit;
+pub mod auto_settle;
+pub mod pr_poll;
 pub mod force_stop;
 pub mod host_pressure;
 pub mod quic;
@@ -51,6 +55,9 @@ pub mod workflows_labs;
 pub mod native_child_work;
 pub mod extension_status;
 pub mod child_approvals;
+pub mod connection_scopes;
+pub mod thread_task_folder;
+pub mod models_refresh;
 
 use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
@@ -502,6 +509,11 @@ impl FondationRuntime {
             )),
             _ => None,
         };
+        // A merged thread that was still working settles as soon as its turn ends.
+        let turn_ended = matches!(
+            envelope.command,
+            OrchestrationCommand::CheckpointCaptured { .. } | OrchestrationCommand::ProviderTurnFailed { .. }
+        );
 
         let (receipt, committed, effects) = {
             let _guard = self.dispatch_lock.lock();
@@ -548,6 +560,10 @@ impl FondationRuntime {
             tokio::spawn(async move {
                 rt.execute_effect(eff).await;
             });
+        }
+
+        if turn_ended {
+            auto_settle::settle_merged_due(self, now_ms());
         }
 
         Ok(receipt)
@@ -1118,8 +1134,10 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     let peer_threads = peer_threads::peer_threads_router(Arc::clone(&rt));
     let shell = shell::shell_router(Arc::clone(&rt));
     let no_project = no_project::no_project_router(Arc::clone(&rt));
+    let project_clone = project_clone::project_clone_router(Arc::clone(&rt));
     let triage = triage::triage_router(Arc::clone(&rt));
     let usage_limit = usage_limit::usage_limit_router(Arc::clone(&rt));
+    auto_settle::spawn_ticker(Arc::clone(&rt));
     let force_stop = force_stop::force_stop_router(Arc::clone(&rt));
     let host_pressure = host_pressure::host_pressure_router(Arc::clone(&rt));
     let usage_prices = usage_prices::usage_prices_router(Arc::clone(&rt));
@@ -1325,9 +1343,13 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(requests::requests_router())
         .merge(extension_status::extension_status_router())
         .merge(child_approvals::child_approvals_router())
+        .merge(connection_scopes::connection_scopes_router())
+        .merge(thread_task_folder::thread_task_folder_router())
+        .merge(models_refresh::models_refresh_router())
         .merge(git_actions::git_actions_router())
         .merge(clone_to_machine::clone_to_machine_router())
         .merge(thread_handoff::thread_handoff_router())
+        .merge(thread_remote_agents::thread_remote_agents_router())
         .merge(project_repositories::project_repositories_router())
         .merge(worktree_repositories::worktree_repositories_router())
         .merge(worktree_setup::worktree_setup_router())
@@ -1347,6 +1369,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(peer_threads)
         .merge(shell)
         .merge(no_project)
+        .merge(project_clone)
         .merge(triage)
         .merge(usage_limit)
         .merge(force_stop)
@@ -1473,6 +1496,9 @@ async fn api_dispatch(
         return Err(refused);
     }
     if let Some(refused) = thread_handoff::send_refusal(&rt, &env.command) {
+        return Err(refused);
+    }
+    if let Some(refused) = connection_scopes::refusal(&env.command) {
         return Err(refused);
     }
     rt.dispatch(env)
@@ -2266,12 +2292,15 @@ async fn api_merge_pr(
     let method = req.method.unwrap_or_else(|| "squash".into());
     let gh = activity::gh_program()?;
     let head = req.expected_head_sha;
+    let merge_root = root.clone();
     let out = tokio::task::spawn_blocking(move || {
-        fondation_git::forge::guarded_merge(&gh, &root, number, &method, false, head.as_deref())
+        fondation_git::forge::guarded_merge(&gh, &merge_root, number, &method, false, head.as_deref())
     })
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
     .map_err(activity::forge_err)?;
+    // T3 "Auto-settle merged threads": the threads linked to this pull request settle.
+    auto_settle::note_pull_request_terminal(&rt, &root, number, true, None);
     Ok(Json(json!({ "merged": true, "output": out })))
 }
 

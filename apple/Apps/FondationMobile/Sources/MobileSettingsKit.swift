@@ -519,7 +519,7 @@ struct MSIndexList: View {
 struct MSIndexRow: View, Equatable {
     let item: MSIndexList.Item
     var body: some View {
-        NavigationLink(value: item.title) {
+        MobileScreensDetailLink(value: item.title) { // [ios-screens] iPad : page ouverte dans le détail
             HStack(spacing: 10.5) {
                 Image(systemName: item.icon).font(.system(size: 17)).frame(width: 21, height: 21)
                 Text(item.title).font(MSType.body)

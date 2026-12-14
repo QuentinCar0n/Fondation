@@ -22,8 +22,8 @@ struct MobileThreadHandoffSheet: View {
     @State private var starting: String?
     @State private var error: String?
 
-    /// T3 outbox: an existing thread never holds an unsent device message in Fondation (sends go straight to the daemon).
-    private let outboxWaiting = false
+    /// T3 outbox: a message sent while offline waits on this device (MobileThreadB1Outbox.swift); a moved thread refuses it.
+    private var outboxWaiting: Bool { MobileThreadOutbox.shared.has(thread.id) }
     private var chosen: MobileThreadBMoveOption? { options?.first { $0.environmentId == picked } }
 
     var body: some View {

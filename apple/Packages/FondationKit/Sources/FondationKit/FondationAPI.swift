@@ -66,9 +66,13 @@ public final class FondationStoreViewModel {
     // Live PTY & Command Output streaming state
     public var terminalSnapshots: [String: TerminalSnapshot] = [:]
     public var commandOutputs: [String: String] = [:]
+    /// T3 thread-command-output : message d'échec du chargement de la sortie, par commande.
+    public var commandOutputErrors: [String: String] = [:]
 
     // Connection state
     public var isConnected: Bool = false
+    /// [threads-B1] HTTP status of the last send_turn dispatch (0: the host did not answer).
+    public private(set) var lastSendTurnStatus: Int = 0
     public var isRealtimeStreaming: Bool = false
     public var lastError: String?
     /// Vrai tant que `shell` vient du cache disque (pas encore confirmé par le démon) ou que le
@@ -513,10 +517,19 @@ public final class FondationStoreViewModel {
     }
 
     public func fetchCommandOutput(commandId: String) async {
-        if let (data, _) = try? await session.data(from: baseURL.appendingPathComponent("api/command-output/\(commandId)")),
-           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let output = obj["output"] as? String {
-            commandOutputs[commandId] = output
+        do {
+            let (data, resp) = try await session.data(from: baseURL.appendingPathComponent("api/command-output/\(commandId)"))
+            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                commandOutputErrors[commandId] = (obj?["error"] as? String) ?? "HTTP \(http.statusCode)"
+                return
+            }
+            if let output = obj?["output"] as? String {
+                commandOutputErrors[commandId] = nil
+                commandOutputs[commandId] = output
+            }
+        } catch {
+            commandOutputErrors[commandId] = error.localizedDescription
         }
     }
 
@@ -1288,6 +1301,7 @@ public final class FondationStoreViewModel {
     private func postDispatchReportingRefusal(_ command: [String: Any]) async {
         let envelope: [String: Any] = ["idempotency_key": "k_\(UUID().uuidString)", "command": command]
         let (status, data) = await postJSONWithStatus("api/dispatch", body: envelope)
+        lastSendTurnStatus = status
         if status == 400 {
             let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             sendTurnFailure = text.isEmpty ? "An error occurred." : text

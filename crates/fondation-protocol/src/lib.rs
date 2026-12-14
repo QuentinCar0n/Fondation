@@ -486,6 +486,10 @@ pub struct ThreadSummary {
     /// [threads-A] T3 `autoSettleDisabledAt`: "Auto-settle behavior > Never" for this thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_settle_disabled_at_ms: Option<i64>,
+    /// T3 `settledOverride: "active"`: the user un-settled this thread by hand. Auto-settle skips
+    /// it until real activity (a new turn) clears the pin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_unsettled_at_ms: Option<i64>,
     pub last_seq: u64,
     pub pending_approvals: u32,
     pub diff_added: u32,
@@ -1140,6 +1144,21 @@ pub enum OrchestrationCommand {
     SetThreadAutoSettle {
         thread_id: String,
         disabled: bool,
+    },
+    /// T3 `thread.auto-settle` (internal, sent by the daemon's auto-settle ticker): settles an
+    /// inactive thread, or a merged one (T3 "Auto-settle merged threads", `merged_at_ms` set).
+    /// Rejected when the thread changed since the scan (`snapshot_updated_at_ms`) or is no longer
+    /// eligible, so a user action always wins over the ticker.
+    AutoSettleThread {
+        thread_id: String,
+        /// T3 `snapshotAt`: when the ticker judged the thread eligible.
+        snapshot_at_ms: i64,
+        snapshot_updated_at_ms: i64,
+        after_ms: i64,
+        /// Set when the thread is settled because its pull request merged or it was merged back:
+        /// the inactivity delay does not apply (`fondation_orchestrator::merge_settle_eligibility`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        merged_at_ms: Option<i64>,
     },
     RollbackCheckpoint {
         thread_id: String,

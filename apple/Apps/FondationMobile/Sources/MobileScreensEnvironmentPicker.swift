@@ -18,7 +18,7 @@ struct MobileScreensEnvironmentChip: View {
     private var label: String {
         (store.isConnected ? store.shell?.environment.name : nil)
             ?? envs.saved.first { $0.url == store.baseURL.absoluteString }?.label
-            ?? store.baseURL.host ?? "This environment"
+            ?? "Environment" // [threads-B1] T3 NewTaskDraftScreen selectedEnvironmentLabel ?? "Environment"
     }
 
     var body: some View {

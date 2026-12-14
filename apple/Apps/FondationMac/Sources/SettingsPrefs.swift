@@ -100,6 +100,7 @@ enum Pref {
     static let snoozeOptions = "pref.threads.snoozeOptions"       // JSON [SnoozeOption]
     static let resumeAfterLimits = "pref.threads.resumeAfterLimits" // Bool
     static let snoozeUntilLimits = "pref.threads.snoozeUntilLimits" // Bool
+    // Legacy local auto-settle keys: read once by AutoSettleSettings, copied to the daemon KV, deleted.
     static let autoSettleMerged = "pref.threads.autoSettleMerged" // Bool
     static let autoSettleInactive = "pref.threads.autoSettleInactive" // Bool
     static let autoSettleDays = "pref.threads.autoSettleDays"     // Int

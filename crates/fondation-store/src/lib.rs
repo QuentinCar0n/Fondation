@@ -1447,6 +1447,43 @@ impl FondationStore {
         Ok(out)
     }
 
+    /// Every link of one kind across threads, oldest first: (thread_id, url, linked_at_ms).
+    pub fn list_all_external_links_with_time(&self, kind: &str) -> Result<Vec<(String, String, i64)>, StoreError> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT thread_id, url, created_at FROM thread_external_links WHERE kind = ?1 ORDER BY created_at ASC",
+        )?;
+        let mut out = Vec::new();
+        for r in stmt.query_map(params![kind], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))? {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
+    /// T3 `latestMillis([createdAt, latestResumingMessageAt])`: the later of the thread's first
+    /// event and its latest user message (steers excluded). `None` for an unknown thread.
+    pub fn thread_resumed_at_ms(&self, thread_id: &str) -> Result<Option<i64>, StoreError> {
+        let conn = self.conn.lock();
+        let created: Option<i64> = conn
+            .query_row("SELECT MIN(created_at) FROM events WHERE thread_id = ?1", params![thread_id], |r| r.get(0))
+            .optional()?
+            .flatten();
+        let mut latest_user: Option<i64> = None;
+        let mut stmt =
+            conn.prepare("SELECT payload FROM proj_turn_items WHERE thread_id = ?1 ORDER BY ordinal DESC")?;
+        for row in stmt.query_map(params![thread_id], |r| r.get::<_, Vec<u8>>(0))? {
+            let Ok(item) = rmp_serde::from_slice::<TurnItem>(&row?) else { continue };
+            if let TurnItemKind::UserMessage { is_steer: false, .. } = item.kind {
+                latest_user = Some(item.created_at_ms);
+                break;
+            }
+        }
+        Ok(match (created, latest_user) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        })
+    }
+
     pub fn db_metrics(&self) -> Result<(u64, u64, u64, u64, u64), StoreError> {
         let conn = self.conn.lock();
         let total_events: u64 = conn.query_row("SELECT COUNT(*) FROM events", [], |r| {

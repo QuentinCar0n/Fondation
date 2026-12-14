@@ -75,7 +75,8 @@ enum ComposerTriggerKind: Character, CaseIterable, Sendable {
     }
 
     /// `#` sans pull request disponible (projet sans dépôt GitHub).
-    static let pullRequestsUnavailable = "Pull requests are not available for this project."
+    /// [threads-B2] T3 use-composer-command-menu : projet sans dépôt distant (pullRequestRepository null).
+    static let pullRequestsUnavailable = "Pull requests are unavailable for this project."
 }
 
 /// Déclencheur actif : le jeton `@quer` qui finit au curseur.
@@ -235,6 +236,8 @@ struct ComposerTriggerSources: Sendable {
     var catalog = ComposerCatalog()
     var pullRequests: [PullRequestSummary] = []
     var showSkillsInSlashMenu = true
+    /// [threads-B2] Machines liées (T3 matchComposerEnvironmentItems) : id, nom.
+    var environments: [MobileThreadB2Environment] = []
 }
 
 enum ComposerTriggerPrefs {
@@ -279,6 +282,8 @@ enum ComposerTriggerLogic {
         let q = trigger.query
         switch trigger.kind {
         case .mention:
+            // [threads-B2] T3 : machines d'abord (requête non vide), description "Machine".
+            let envRows = MobileThreadB2Environment.items(sources.environments, query: q)
             let rows = sources.paths.map { p -> (ComposerTriggerItem, String) in
                 let name = p.path.split(separator: "/").last.map(String.init) ?? p.path
                 let parent = p.path.contains("/") ? String(p.path.dropLast(name.count + 1)) : nil
@@ -291,7 +296,7 @@ enum ComposerTriggerLogic {
                     action: .insert("@" + p.path + (p.isDirectory ? "/" : "") + " ")
                 ), p.path)
             }
-            return ranked(rows, query: q)
+            return envRows + ranked(rows, query: q)
 
         case .skill:
             let rows = sources.catalog.skills.map { s in
@@ -436,6 +441,8 @@ final class ComposerTriggerController {
     private(set) var isLoading = false
     /// Vrai une fois les pull requests chargées au moins une fois pour ce projet.
     private(set) var pullRequestsLoaded = false
+    /// [threads-B2] Vrai quand le projet n'a pas de remote origin (T3 : pas de dépôt pour les PR).
+    private(set) var pullRequestRepositoryMissing = false
     var highlighted = 0
     private(set) var sources = ComposerTriggerSources()
 
@@ -459,7 +466,7 @@ final class ComposerTriggerController {
     var placeholderText: String? {
         guard let t = trigger, items.isEmpty else { return nil }
         if isLoading { return t.kind.loadingText }
-        if t.kind == .pullRequest, sources.pullRequests.isEmpty, t.query.isEmpty || pullRequestsLoaded {
+        if t.kind == .pullRequest, pullRequestRepositoryMissing {
             return ComposerTriggerKind.pullRequestsUnavailable
         }
         return t.kind.emptyText
@@ -531,8 +538,10 @@ final class ComposerTriggerController {
             pathTask = Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(120))
                 if Task.isCancelled { return }
+                let envs = await MobileThreadB2Environment.load(store)
                 let paths = await store.fetchProjectPaths(projectId: pid, query: query, limit: 80)
                 guard let self, !Task.isCancelled else { return }
+                self.sources.environments = envs
                 self.sources.paths = paths
                 self.isLoading = false
                 self.refreshItems()
@@ -553,9 +562,12 @@ final class ComposerTriggerController {
             guard let pid, prProjectId != pid else { return }
             prProjectId = pid
             isLoading = store.pullRequests.isEmpty
+            pullRequestRepositoryMissing = false
             Task { [weak self] in
+                let missing = await MobileThreadB2.remoteMissing(store, projectId: pid)
                 await store.refreshPullRequestsAndIssues(projectId: pid)
                 guard let self else { return }
+                self.pullRequestRepositoryMissing = missing
                 self.sources.pullRequests = store.pullRequests
                 self.pullRequestsLoaded = true
                 self.isLoading = false

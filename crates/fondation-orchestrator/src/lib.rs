@@ -28,6 +28,83 @@ pub enum OrchestratorError {
     InvalidOrdinal(u64),
     #[error("unknown thread list section {0}")]
     InvalidSection(String),
+    #[error("auto-settle rejected: {0}")]
+    AutoSettleRejected(&'static str),
+}
+
+/// T3 "Inactive days" default (`DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS`, contracts settings.ts).
+pub const DEFAULT_AUTO_SETTLE_AFTER_DAYS: i64 = 7;
+/// T3 `MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS` / `MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS`.
+pub const MIN_AUTO_SETTLE_AFTER_DAYS: i64 = 1;
+pub const MAX_AUTO_SETTLE_AFTER_DAYS: i64 = 90;
+pub const DAY_MS: i64 = 86_400_000;
+
+/// Whether the auto-settle ticker may settle `thread` at `now_ms` after `after_ms` of inactivity.
+/// `Err` names the first rule that keeps the thread out. Pure: the caller passes the clock.
+pub fn auto_settle_eligibility(thread: &ThreadSummary, after_ms: i64, now_ms: i64) -> Result<(), &'static str> {
+    if thread.settled_at_ms.is_some() {
+        return Err("already settled");
+    }
+    if thread.auto_settle_disabled_at_ms.is_some() {
+        return Err("auto-settle set to Never");
+    }
+    if thread.user_unsettled_at_ms.is_some() {
+        return Err("un-settled by the user since the last activity");
+    }
+    if thread.is_side_chat || thread.parent_thread_id.is_some() {
+        return Err("not a listed top-level thread");
+    }
+    if thread.pinned {
+        return Err("pinned");
+    }
+    if thread.snoozed_until_ms.is_some_and(|until| until > now_ms) {
+        return Err("snoozed");
+    }
+    if thread.pending_approvals > 0 {
+        return Err("pending approval");
+    }
+    if thread.queued_turns > 0 {
+        return Err("queued turns");
+    }
+    match thread.run_state {
+        RunState::Idle | RunState::Completed { .. } | RunState::Cancelled { .. } | RunState::Failed { .. } => {}
+        _ => return Err("turn in progress"),
+    }
+    if now_ms.saturating_sub(thread.updated_at_ms) < after_ms {
+        return Err("recently active");
+    }
+    Ok(())
+}
+
+/// T3 `resolveAutoSettlementAt` / `pullRequestSettles`: whether a thread whose linked pull request
+/// merged (with "Auto-settle merged threads" on) or closed may settle now. Same rules as T3
+/// `isAutoSettlementCandidate`: no inactivity delay, and a snooze does not hold it back (T3 checks
+/// the pull request before `isSnoozed`).
+pub fn merge_settle_eligibility(thread: &ThreadSummary, now_ms: i64) -> Result<(), &'static str> {
+    let mut probe = thread.clone();
+    probe.snoozed_until_ms = None;
+    auto_settle_eligibility(&probe, 0, now_ms)
+}
+
+/// Whether a rejection is temporary: the thread may still settle for the same merge later.
+pub fn merge_settle_retryable(reason: &str) -> bool {
+    matches!(reason, "turn in progress" | "pending approval" | "queued turns" | "thread changed since the scan")
+}
+
+/// The run a thread is on or last finished, if any.
+pub fn current_run_id(state: &RunState) -> Option<&str> {
+    match state {
+        RunState::Idle => None,
+        RunState::Starting { run_id, .. }
+        | RunState::Running { run_id, .. }
+        | RunState::AwaitingInput { run_id, .. }
+        | RunState::Compacting { run_id, .. }
+        | RunState::PausedUsageLimit { run_id, .. }
+        | RunState::AwaitingCheckpoint { run_id, .. }
+        | RunState::Completed { run_id, .. }
+        | RunState::Cancelled { run_id }
+        | RunState::Failed { run_id, .. } => Some(run_id),
+    }
 }
 
 /// Pure in-memory read view passed to `decide()`. Zero I/O, zero async, zero wall-clock reads.
@@ -200,6 +277,7 @@ pub fn decide(
                 pin_order: None,
                 active_order: None,
                 auto_settle_disabled_at_ms: None,
+                user_unsettled_at_ms: None,
                 last_seq: 0,
                 pending_approvals: 0,
                 diff_added: 0,
@@ -337,6 +415,7 @@ pub fn decide(
                 pin_order: None,
                 active_order: None,
                 auto_settle_disabled_at_ms: None,
+                user_unsettled_at_ms: None,
                 last_seq: 0,
                 pending_approvals: 0,
                 diff_added: source.diff_added,
@@ -582,6 +661,8 @@ pub fn decide(
             }
             // Active work automatically un-settles & unsnoozes a thread (T3 #53965).
             thread.settled_at_ms = None;
+            // Real activity clears a manual "keep active" pin (T3 settledOverride "active").
+            thread.user_unsettled_at_ms = None;
             thread.snoozed_until_ms = None;
             thread.run_state = RunState::Starting {
                 run_id: run_id.clone(),
@@ -1338,6 +1419,7 @@ pub fn decide(
                 pin_order: None,
                 active_order: None,
                 auto_settle_disabled_at_ms: None,
+                user_unsettled_at_ms: None,
                 last_seq: 0,
                 pending_approvals: 0,
                 diff_added: 0,
@@ -1638,6 +1720,38 @@ pub fn decide(
                 .cloned()
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
             thread.settled_at_ms = if settled { Some(now_ms) } else { None };
+            // T3 `thread.unsettle` reason "user" pins the thread active against auto-settle.
+            thread.user_unsettled_at_ms = if settled { None } else { Some(now_ms) };
+            thread.updated_at_ms = now_ms;
+            let mut d = Decision::new(Some(thread_id));
+            d.events.push(DomainEvent::ThreadUpserted(thread));
+            Ok(d)
+        }
+
+        OrchestrationCommand::AutoSettleThread {
+            thread_id,
+            snapshot_at_ms,
+            snapshot_updated_at_ms,
+            after_ms,
+            merged_at_ms,
+        } => {
+            let mut thread = state
+                .threads
+                .get(&thread_id)
+                .cloned()
+                .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+            // T3: "Rejects changes since snapshotAt or any explicit settled override".
+            if thread.updated_at_ms != snapshot_updated_at_ms {
+                return Err(OrchestratorError::AutoSettleRejected("thread changed since the scan"));
+            }
+            // Unchanged since the scan, so the scan's verdict at `snapshot_at_ms` still holds.
+            match merged_at_ms {
+                Some(_) => merge_settle_eligibility(&thread, snapshot_at_ms),
+                None => auto_settle_eligibility(&thread, after_ms, snapshot_at_ms),
+            }
+            .map_err(OrchestratorError::AutoSettleRejected)?;
+            // Same event as a manual settle, so every client moves the row to Settled live.
+            thread.settled_at_ms = Some(now_ms);
             thread.updated_at_ms = now_ms;
             let mut d = Decision::new(Some(thread_id));
             d.events.push(DomainEvent::ThreadUpserted(thread));
@@ -1790,6 +1904,125 @@ mod tests {
         let d = decide(&s, OrchestrationCommand::SetThreadAutoSettle { thread_id: "t1".into(), disabled: false }, 3003).unwrap();
         apply(&mut s, &d);
         assert_eq!(s.threads["t1"].auto_settle_disabled_at_ms, None);
+    }
+
+    fn auto_settle(s: &OrchestratorState, tid: &str, after_ms: i64, now_ms: i64) -> Result<Decision, OrchestratorError> {
+        let snapshot_updated_at_ms = s.threads[tid].updated_at_ms;
+        decide(s, OrchestrationCommand::AutoSettleThread { thread_id: tid.into(), snapshot_at_ms: now_ms, snapshot_updated_at_ms, after_ms, merged_at_ms: None }, now_ms)
+    }
+
+    #[test]
+    fn auto_settle_settles_an_inactive_thread_with_the_manual_settle_event() {
+        let mut s = base_state();
+        let updated = s.threads["t1"].updated_at_ms;
+        let after = DEFAULT_AUTO_SETTLE_AFTER_DAYS * DAY_MS;
+        // One millisecond short of the delay: still active.
+        assert_eq!(auto_settle(&s, "t1", after, updated + after - 1),
+            Err(OrchestratorError::AutoSettleRejected("recently active")));
+        let now = updated + after;
+        let d = auto_settle(&s, "t1", after, now).unwrap();
+        assert!(matches!(d.events.as_slice(), [DomainEvent::ThreadUpserted(t)] if t.settled_at_ms == Some(now)));
+        apply(&mut s, &d);
+        assert_eq!(s.threads["t1"].settled_at_ms, Some(now));
+        assert_eq!(auto_settle(&s, "t1", after, now + 1), Err(OrchestratorError::AutoSettleRejected("already settled")));
+    }
+
+    #[test]
+    fn auto_settle_never_settles_a_thread_set_to_never() {
+        let mut s = base_state();
+        let d = decide(&s, OrchestrationCommand::SetThreadAutoSettle { thread_id: "t1".into(), disabled: true }, 1002).unwrap();
+        apply(&mut s, &d);
+        assert_eq!(auto_settle(&s, "t1", DAY_MS, 1001 + 365 * DAY_MS),
+            Err(OrchestratorError::AutoSettleRejected("auto-settle set to Never")));
+    }
+
+    #[test]
+    fn auto_settle_skips_working_pinned_and_user_unsettled_threads() {
+        let mut s = base_state();
+        let late = 1001 + 30 * DAY_MS;
+        // A turn in progress.
+        let send = OrchestrationCommand::SendTurn { sender: None, model_options: None, thread_id: "t1".into(),
+            run_id: "r1".into(), text: "go".into(), attachments: vec![], model_id: None,
+            provider_instance_id: None, runtime_mode: None, interaction_mode: None };
+        let d = decide(&s, send, 2000).unwrap();
+        apply(&mut s, &d);
+        assert_eq!(auto_settle(&s, "t1", DAY_MS, late), Err(OrchestratorError::AutoSettleRejected("turn in progress")));
+        let mut t = s.threads["t1"].clone();
+        t.run_state = RunState::Idle;
+        t.pending_approvals = 1;
+        s.threads.insert("t1".into(), t.clone());
+        assert_eq!(auto_settle(&s, "t1", DAY_MS, late), Err(OrchestratorError::AutoSettleRejected("pending approval")));
+        t.pending_approvals = 0;
+        t.pinned = true;
+        s.threads.insert("t1".into(), t.clone());
+        assert_eq!(auto_settle(&s, "t1", DAY_MS, late), Err(OrchestratorError::AutoSettleRejected("pinned")));
+        t.pinned = false;
+        s.threads.insert("t1".into(), t);
+        // Settle then un-settle by hand: the ticker leaves it alone until real activity.
+        let d = decide(&s, OrchestrationCommand::SettleThread { thread_id: "t1".into(), settled: true }, 3000).unwrap();
+        apply(&mut s, &d);
+        let d = decide(&s, OrchestrationCommand::SettleThread { thread_id: "t1".into(), settled: false }, 3001).unwrap();
+        apply(&mut s, &d);
+        assert_eq!(s.threads["t1"].user_unsettled_at_ms, Some(3001));
+        assert_eq!(auto_settle(&s, "t1", DAY_MS, late),
+            Err(OrchestratorError::AutoSettleRejected("un-settled by the user since the last activity")));
+        // A stale snapshot loses to the user's change.
+        let stale = decide(&s, OrchestrationCommand::AutoSettleThread { thread_id: "t1".into(),
+            snapshot_at_ms: late, snapshot_updated_at_ms: 1001, after_ms: DAY_MS, merged_at_ms: None }, late);
+        assert_eq!(stale, Err(OrchestratorError::AutoSettleRejected("thread changed since the scan")));
+    }
+
+    fn merge_settle(s: &OrchestratorState, tid: &str, merged_at: i64, now_ms: i64) -> Result<Decision, OrchestratorError> {
+        let snapshot_updated_at_ms = s.threads[tid].updated_at_ms;
+        decide(s, OrchestrationCommand::AutoSettleThread { thread_id: tid.into(), snapshot_at_ms: now_ms,
+            snapshot_updated_at_ms, after_ms: 0, merged_at_ms: Some(merged_at) }, now_ms)
+    }
+
+    #[test]
+    fn merged_thread_settles_at_once_with_the_manual_settle_event() {
+        let mut s = base_state();
+        // Just active: the inactivity delay does not apply to a merge.
+        let d = merge_settle(&s, "t1", 1002, 1003).unwrap();
+        assert!(matches!(d.events.as_slice(), [DomainEvent::ThreadUpserted(t)] if t.settled_at_ms == Some(1003)));
+        apply(&mut s, &d);
+        assert_eq!(merge_settle(&s, "t1", 1002, 1004), Err(OrchestratorError::AutoSettleRejected("already settled")));
+    }
+
+    #[test]
+    fn merged_thread_respects_never_user_unsettle_and_ignores_snooze() {
+        let mut s = base_state();
+        let d = decide(&s, OrchestrationCommand::SetThreadAutoSettle { thread_id: "t1".into(), disabled: true }, 1002).unwrap();
+        apply(&mut s, &d);
+        assert_eq!(merge_settle(&s, "t1", 1003, 1004), Err(OrchestratorError::AutoSettleRejected("auto-settle set to Never")));
+        let d = decide(&s, OrchestrationCommand::SetThreadAutoSettle { thread_id: "t1".into(), disabled: false }, 1005).unwrap();
+        apply(&mut s, &d);
+        // T3: a snoozed thread still settles when its pull request merges.
+        s.threads.get_mut("t1").unwrap().snoozed_until_ms = Some(1_000_000);
+        assert!(merge_settle(&s, "t1", 1006, 1007).is_ok());
+        // T3 `settledOverride: "active"` (user un-settle) keeps it active until new activity.
+        let d = decide(&s, OrchestrationCommand::SettleThread { thread_id: "t1".into(), settled: false }, 1008).unwrap();
+        apply(&mut s, &d);
+        assert_eq!(merge_settle(&s, "t1", 1009, 1010),
+            Err(OrchestratorError::AutoSettleRejected("un-settled by the user since the last activity")));
+        assert!(merge_settle_retryable("turn in progress"));
+        assert!(!merge_settle_retryable("auto-settle set to Never"));
+        assert_eq!(current_run_id(&RunState::Idle), None);
+    }
+
+    #[test]
+    fn new_activity_wakes_an_auto_settled_thread_and_clears_the_user_pin() {
+        let mut s = base_state();
+        let now = 1001 + DAY_MS;
+        let d = auto_settle(&s, "t1", DAY_MS, now).unwrap();
+        apply(&mut s, &d);
+        assert!(s.threads["t1"].settled_at_ms.is_some());
+        let send = OrchestrationCommand::SendTurn { sender: None, model_options: None, thread_id: "t1".into(),
+            run_id: "r1".into(), text: "again".into(), attachments: vec![], model_id: None,
+            provider_instance_id: None, runtime_mode: None, interaction_mode: None };
+        let d = decide(&s, send, now + 1).unwrap();
+        apply(&mut s, &d);
+        assert_eq!(s.threads["t1"].settled_at_ms, None);
+        assert_eq!(s.threads["t1"].user_unsettled_at_ms, None);
     }
 
     #[test]

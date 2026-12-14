@@ -790,8 +790,6 @@ final class SidebarState {
     var anchorId: String?
     var regenerating: Set<String> = []
     var undo: SidebarUndo?
-    /// "Auto-settle behavior › Never" par thread (pas de champ serveur).
-    private(set) var autoSettleOptOut: Set<String>
 
     init() {
         scope = d.string(forKey: "fondation.sidebar.scope") ?? "all"
@@ -800,12 +798,18 @@ final class SidebarState {
         activeOrder = d.stringArray(forKey: "fondation.sidebar.activeOrder") ?? []
         recentSearches = d.stringArray(forKey: "fondation.sidebar.recentSearches") ?? []
         archived = Set(d.stringArray(forKey: "fondation.sidebar.archived") ?? [])
-        autoSettleOptOut = Set(d.stringArray(forKey: "fondation.sidebar.autoSettleOptOut") ?? [])
     }
 
-    func setAutoSettleOptOut(_ id: String, _ on: Bool) {
-        if on { autoSettleOptOut.insert(id) } else { autoSettleOptOut.remove(id) }
-        d.set(Array(autoSettleOptOut), forKey: "fondation.sidebar.autoSettleOptOut")
+    /// "Auto-settle behavior › Never" lives on the daemon (`set_thread_auto_settle`, T3
+    /// `thread.auto-settle.set`), as on iOS. Older builds kept it in this UserDefaults list: sends
+    /// each listed thread to the daemon once, then deletes the list.
+    func migrateLegacyAutoSettleOptOut(_ store: FondationStoreViewModel) async {
+        let key = "fondation.sidebar.autoSettleOptOut"
+        guard AutoSettleSettings.legacyMigrationAllowed, let ids = d.stringArray(forKey: key), store.shell != nil else { return }
+        for id in ids {
+            await store.setThreadAutoSettle(id, disabled: true)
+        }
+        d.removeObject(forKey: key)
     }
 
     func isProjectPinned(_ id: String) -> Bool { pinnedProjects.contains(id) }

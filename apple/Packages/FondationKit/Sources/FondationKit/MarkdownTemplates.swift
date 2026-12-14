@@ -125,7 +125,8 @@ struct ArtifactTemplateCard: View {
                 NotificationCenter.default.post(name: .fondationAddToChat, object: ArtifactTemplate.appendMarker + template.prompt)
             }
             .controlSize(.small)
-            .accessibilityLabel("Use template")
+            // [threads-B2] T3 ThreadFeed.tsx 1440 : libellé d'accessibilité « Use <nom> template ».
+            .accessibilityLabel("Use \(template.displayName) template")
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .background(RoundedRectangle(cornerRadius: 12).fill(FondationPalette.surfaceCard(scheme).opacity(0.6)))

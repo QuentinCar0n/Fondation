@@ -202,7 +202,7 @@ struct FondationMacRootView: View {
     @State private var showEnvCard = true
     @FocusState private var paletteFocused: Bool
     @State private var showSearchSheet = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "palette"
-    @State private var showSettledDrawer = false
+    @State private var showSettledDrawer = ProcessInfo.processInfo.environment["FONDATION_SETTLED_OPEN"] == "1"
     @State private var collapsedProjects: Set<String> = []
     @State private var searchQuery = ""
     @State private var newBranchName = ""
@@ -875,6 +875,9 @@ struct FondationMacRootView: View {
             if showSettledDrawer { Task { await store.refreshSettledThreads() } }
         }
         .onDrop(of: [.text], isTargeted: nil) { dropThread($0, onto: nil, section: "settled") }
+        // An open Settled drawer follows settles made elsewhere (auto-settle, another client) live.
+        .task(id: store.shell?.settledCount) { if showSettledDrawer { await store.refreshSettledThreads() } }
+        .task(id: store.shell != nil) { await sb.migrateLegacyAutoSettleOptOut(store) }
         if showSettledDrawer {
             let settled = store.settledThreads.filter { inScope($0) }
             if settled.isEmpty {
@@ -2997,10 +3000,10 @@ struct FondationMacRootView: View {
             items.append(SMItem(title: "Turn into project", icon: "folder.badge.plus", enabled: !running) { turnIntoProject(thread) })
         }
         items.append(SMItem(title: "Organize", icon: "square.stack", children: groupSMItems(thread)))
-        let never = sb.autoSettleOptOut.contains(thread.id)
+        let never = thread.autoSettleDisabledAtMs != nil
         items.append(SMItem(title: "Auto-settle behavior", icon: "timer", children: [
-            SMItem(title: "Follow settings", checked: !never) { sb.setAutoSettleOptOut(thread.id, false) },
-            SMItem(title: "Never", checked: never) { sb.setAutoSettleOptOut(thread.id, true) },
+            SMItem(title: "Follow settings", checked: !never) { Task { await store.setThreadAutoSettle(thread.id, disabled: false) } },
+            SMItem(title: "Never", checked: never) { Task { await store.setThreadAutoSettle(thread.id, disabled: true) } },
         ]))
         items.append(SMItem(title: "Copy", icon: "doc.on.doc", separatorBefore: true, children: copySMItems(thread)))
         items.append(SMItem(title: "Project settings", icon: "gearshape") { openSettings(.projects) })

@@ -16,7 +16,19 @@ final class MobileScreensRepositoriesModel {
 
     var selected: Set<String> {
         if let saved { return Set(saved) }
-        return Set((choices ?? []).prefix(8).map(\.repositoryPath))
+        // [threads-B1] T3 resolveWorktreeRepositorySelection : tous par défaut jusqu'à 8, aucun au-delà (choix requis).
+        let all = choices ?? []
+        return all.count <= 8 ? Set(all.map(\.repositoryPath)) : []
+    }
+
+    /// [threads-B1] T3 worktreeRepositorySelection.label.
+    var selectionLabel: String {
+        guard let choices else { return "Repositories" }
+        if needsChoice { return "Choose repositories" }
+        let n = selected.count
+        if n == 0 { return "No repositories" }
+        if n != 1 && n == choices.count { return "All repositories" }
+        return n == 1 ? "1 repository" : "\(n) repositories"
     }
 
     /// T3 selection.needsChoice : plus de 8 dépôts et aucun choix enregistré.
@@ -130,18 +142,21 @@ struct MobileScreensRepositoriesChip: View {
     @State private var open = false
 
     var body: some View {
-        Group {
+        HStack(spacing: 0) {
+            Color.clear.frame(width: 0, height: 0) // [threads-B1] keeps the view alive so the load task runs
             if (model.choices?.count ?? 0) > 1 {
                 Button { open = true } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: "folder").font(.system(size: 12))
-                        Text("\(model.selected.count)/\(model.choices?.count ?? 0)").font(.system(size: 13, weight: .medium))
+                        Image(systemName: "folder.badge.plus").font(.system(size: 12))
+                        Text(model.selectionLabel).font(.system(size: 13, weight: .medium)).lineLimit(1)
                         Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
                     }
-                    .foregroundStyle(T3M.muted).padding(.horizontal, 8).frame(height: 30).contentShape(Rectangle())
+                    .foregroundStyle(model.needsChoice ? T3M.warning : T3M.muted).padding(.horizontal, 8).frame(height: 30).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Repositories: \(model.selected.count) of \(model.choices?.count ?? 0)")
+                // [threads-B1] T3 NewTaskDraftScreen : libellé et indice de la puce des dépôts.
+                .accessibilityLabel("Repositories in the new worktree: \(model.selectionLabel)")
+                .accessibilityHint("Chooses the repositories the new worktree holds")
             }
         }
         .task(id: projectId) { model = MobileScreensRepositoriesModel(); await model.load(store: store, projectId: projectId) }

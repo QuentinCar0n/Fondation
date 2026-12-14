@@ -523,6 +523,13 @@ async fn run_action(
         ));
     }
     let gh = gh_program()?;
+    // T3 auto-settle: a merged (switch) or closed (always) pull request settles its threads.
+    let terminal = match &action {
+        GhAction::PrMerge { .. } => Some(true),
+        GhAction::PrClose { .. } => Some(false),
+        _ => None,
+    };
+    let settle_root = root.clone();
     // Fusion : la tête affichée doit être encore la tête actuelle, sinon 409 sans `gh pr merge`.
     let output = tokio::time::timeout(
         Duration::from_secs(180),
@@ -542,6 +549,9 @@ async fn run_action(
     .map_err(|_| (StatusCode::GATEWAY_TIMEOUT, "gh timed out".to_string()))?
     .map_err(internal)?
     .map_err(forge_err)?;
+    if let Some(merged) = terminal {
+        crate::auto_settle::note_pull_request_terminal(&s.rt, &settle_root, number, merged, None);
+    }
     Ok(Json(ActionOutcome {
         ok: true,
         dry_run: false,
@@ -697,7 +707,7 @@ pub struct AddedProject {
 }
 
 /// Enregistre `root` comme projet (ou renvoie le projet existant sur le même dossier).
-fn register_project(
+pub(crate) fn register_project(
     rt: &Arc<FondationRuntime>,
     root: &Path,
     name: Option<&str>,

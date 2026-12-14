@@ -383,7 +383,8 @@ struct MobileThreadGitMenuItems: View {
 
     var body: some View {
         let s = store.mobileGitState
-        let q = MobileGitLogic.quick(s, busy: MobileGitRouter.shared.busy != nil)
+        // [threads-B2] T3 ThreadGitControls.tsx 123-130 : sans source-control:write, pull et actions grisés.
+        let q = MobileThreadB2Git.scoped(MobileGitLogic.quick(s, busy: MobileGitRouter.shared.busy != nil))
         let shape = store.mobileRepositoryShape // [ios-thread] multi-dépôts (MobileThreadMergeBack.swift)
         if shape.repositoriesOnly {
             // T3 : un fil worktree d'un tel dossier garde sa branche, ses dépôts sont dessus.
@@ -409,8 +410,14 @@ struct MobileThreadGitMenuItems: View {
                 } else if let pid = store.selectedThread?.projectId {
                     MobileGitRunner.run(store, label: "Pulling…") { try await MobileGitRunner.pull(store, projectId: pid) }
                 }
-            case .openPR: MobileGitRunner.openPR(s)
-            case .run(let a): MobileGitRunner.request(store, a, state: s)
+            case .openPR: MobileThreadB2Git.openExistingPR(store) // [threads-B2] état relu à l'appui, terme MR/CR
+            case .run(let a):
+                // [threads-B2] T3 runActionWithPrompt : brouillon sur la branche par défaut -> « Choose a feature branch ».
+                if isDraft && a.confirmable && s.isDefault && s.branch != nil {
+                    MobileThreadPRLinks.alert("Choose a feature branch", "Switch branches before publishing changes from this draft.")
+                } else {
+                    MobileGitRunner.request(store, a, state: s)
+                }
             case .hint: break
             }
         } label: {
@@ -561,7 +568,8 @@ struct MobileGitOverviewSheet: View {
                 }
                 // [threads-A] T3 ThreadRepositoryRows + "Remove from this thread" (MobileThreadARepositoryPins.swift).
                 if let tid = thread?.id, let pid = thread?.projectId {
-                    MobileThreadARepositoriesSection(store: store, threadId: tid, projectId: pid)
+                    // [threads-B2] section T3 complète (dossier de tâche, Show N more, No other repositories…).
+                    MobileThreadB2RepositoryRows(store: store, threadId: tid, projectId: pid, threadFolderIsRepo: s.isRepo)
                 }
                 if let wt = thread?.worktreePath {
                     Section("Worktree") {

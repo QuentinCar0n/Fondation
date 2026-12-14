@@ -54,7 +54,12 @@ pub struct PreparedTriage {
 
 /// Composer link for a local file, as the composers serialize it: `)` and spaces encoded.
 fn file_link(path: &Path) -> String {
-    let p = path.display().to_string().replace(' ', "%20").replace(')', "%29").replace('(', "%28");
+    let p = path
+        .display()
+        .to_string()
+        .replace(' ', "%20")
+        .replace(')', "%29")
+        .replace('(', "%28");
     format!("[{TRIAGE_PROMPT_FILE_NAME}]({p})")
 }
 
@@ -62,11 +67,15 @@ fn file_link(path: &Path) -> String {
 pub fn playbook(client: &TriageClient, daemon_version: &str, os: &str) -> String {
     let client_line = match (&client.label, &client.version, &client.platform) {
         (None, None, None) => "unknown client".to_string(),
-        (l, v, p) => [l.clone(), v.clone().map(|v| format!("version {v}")), p.clone()]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(", "),
+        (l, v, p) => [
+            l.clone(),
+            v.clone().map(|v| format!("version {v}")),
+            p.clone(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(", "),
     };
     format!(
         "# Triage playbook\n\n\
@@ -85,13 +94,22 @@ pub fn playbook(client: &TriageClient, daemon_version: &str, os: &str) -> String
 }
 
 /// Writes `<root>/<id>/triage-playbook.md` and returns the prompt. Pure apart from the files.
-pub fn prepare_in(root: &Path, id: &str, client: &TriageClient, daemon_version: &str, os: &str) -> std::io::Result<PreparedTriage> {
+pub fn prepare_in(
+    root: &Path,
+    id: &str,
+    client: &TriageClient,
+    daemon_version: &str,
+    os: &str,
+) -> std::io::Result<PreparedTriage> {
     let dir = root.join(id);
     std::fs::create_dir_all(&dir)?;
     let playbook_path = dir.join(TRIAGE_PROMPT_FILE_NAME);
     std::fs::write(&playbook_path, playbook(client, daemon_version, os))?;
     Ok(PreparedTriage {
-        prompt: format!("Help me triage an issue. Follow {}.", file_link(&playbook_path)),
+        prompt: format!(
+            "Help me triage an issue. Follow {}.",
+            file_link(&playbook_path)
+        ),
         session_dir: dir.display().to_string(),
         playbook_path: playbook_path.display().to_string(),
     })
@@ -124,19 +142,42 @@ async fn api_prepare(
 ) -> Result<Json<PreparedTriage>, (StatusCode, String)> {
     let client = body.map(|b| b.0.client).unwrap_or_default();
     let root = sessions_root(rt.store.data_dir());
-    prepare_in(&root, &session_id(), &client, env!("CARGO_PKG_VERSION"), std::env::consts::OS)
-        .map(Json)
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Could not write the triage session files.".to_string()))
+    prepare_in(
+        &root,
+        &session_id(),
+        &client,
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+    )
+    .map(Json)
+    .map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not write the triage session files.".to_string(),
+        )
+    })
 }
 
 pub fn triage_router(rt: Arc<FondationRuntime>) -> Router {
-    Router::new().route("/api/triage/prepare", post(api_prepare)).with_state(rt)
+    Router::new()
+        .route("/api/triage/prepare", post(api_prepare))
+        .with_state(rt)
 }
 
 /// `fondationd triage`: same session as the app, printed for the terminal.
 pub fn prepare_for_cli(data_dir: &Path) -> std::io::Result<PreparedTriage> {
-    let client = TriageClient { label: Some("fondationd CLI".into()), version: Some(env!("CARGO_PKG_VERSION").into()), platform: Some(std::env::consts::OS.into()) };
-    prepare_in(&sessions_root(data_dir), &session_id(), &client, env!("CARGO_PKG_VERSION"), std::env::consts::OS)
+    let client = TriageClient {
+        label: Some("fondationd CLI".into()),
+        version: Some(env!("CARGO_PKG_VERSION").into()),
+        platform: Some(std::env::consts::OS.into()),
+    };
+    prepare_in(
+        &sessions_root(data_dir),
+        &session_id(),
+        &client,
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+    )
 }
 
 #[cfg(test)]
@@ -147,10 +188,18 @@ mod tests {
     fn prepare_writes_playbook_and_links_it() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("tri age");
-        let client = TriageClient { label: Some("Fondation iOS".into()), version: Some("1.2".into()), platform: Some("ios".into()) };
+        let client = TriageClient {
+            label: Some("Fondation iOS".into()),
+            version: Some("1.2".into()),
+            platform: Some("ios".into()),
+        };
         let p = prepare_in(&root, "s1", &client, "0.1.0", "macos").unwrap();
         assert!(is_triage_prompt(&p.prompt), "{}", p.prompt);
-        assert!(p.prompt.contains("tri%20age"), "spaces encoded: {}", p.prompt);
+        assert!(
+            p.prompt.contains("tri%20age"),
+            "spaces encoded: {}",
+            p.prompt
+        );
         let text = std::fs::read_to_string(&p.playbook_path).unwrap();
         assert!(text.contains("Started from: Fondation iOS, version 1.2, ios"));
         assert!(text.contains("fondationd 0.1.0 on macos"));

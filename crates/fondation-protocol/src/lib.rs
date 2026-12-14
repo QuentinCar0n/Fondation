@@ -160,6 +160,28 @@ pub struct ModelDescriptor {
     /// picker shows the "Agent" row only when the list is not empty. The first entry is the default.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agents: Vec<String>,
+    /// [wave19] T3 generic `select` option descriptors (ThreadSettingsSheet "Options" rows that open a
+    /// choice screen titled by the descriptor label, "Option" when it has none).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<ModelSelectDescriptor>,
+}
+
+/// [wave19] T3 `select` model option descriptor: an id, an optional label, and its choices (the first
+/// choice is the default unless `default` names another).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelSelectDescriptor {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    pub choices: Vec<ModelSelectChoice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelSelectChoice {
+    pub id: String,
+    pub label: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -513,6 +535,9 @@ pub struct TurnModelOptions {
     /// T3 `agent` option (OpenCode): the ACP session mode to run the turn in (`build`, `plan`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
+    /// [wave19] Choices of the model's generic `select` descriptors, by descriptor id.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub selects: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -767,6 +792,9 @@ pub enum TurnItemKind {
         prompt: String,
         options: Vec<String>,
         answer: Option<String>,
+        /// [wave19] Files attached to the answer (T3 `attachmentsByQuestionId`).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        answer_attachments: Vec<AssetRef>,
         /// T3 `question.multiSelect` ("Select all that apply"): several options can be chosen; the
         /// answer then lists them joined by ", ".
         #[serde(default)]
@@ -971,6 +999,9 @@ pub enum ApprovalDecision {
     Deny { feedback: Option<String> },
 }
 
+/// [wave19] T3 `PROVIDER_SEND_TURN_MAX_ATTACHMENTS`: most files one answer (or turn) may carry.
+pub const USER_INPUT_MAX_ATTACHMENTS: usize = 100;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AssetRef {
     pub hash_blake3: String,
@@ -1102,6 +1133,10 @@ pub enum OrchestrationCommand {
         thread_id: String,
         request_id: String,
         answer: String,
+        /// [wave19] T3 `attachmentsByQuestionId`: files attached to the custom answer (at most
+        /// `USER_INPUT_MAX_ATTACHMENTS`).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<AssetRef>,
     },
     RespondSecret {
         thread_id: String,

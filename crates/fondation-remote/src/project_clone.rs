@@ -56,27 +56,41 @@ fn jobs() -> &'static Mutex<HashMap<String, CloneJob>> {
 }
 
 pub fn clone_status(project_id: &str) -> Option<CloneStatus> {
-    jobs().lock().ok()?.get(project_id).map(|j| j.status.clone())
+    jobs()
+        .lock()
+        .ok()?
+        .get(project_id)
+        .map(|j| j.status.clone())
 }
 
 fn hook(name: &str) -> bool {
-    std::env::var(name).map(|v| !v.is_empty() && v != "0").unwrap_or(false)
+    std::env::var(name)
+        .map(|v| !v.is_empty() && v != "0")
+        .unwrap_or(false)
 }
 
 /// Starts (or restarts) the clone of `project_id`. The worker runs on a plain thread.
 fn start(project_id: &str, url: &str, target: &Path) {
     let run = {
         let mut map = jobs().lock().unwrap();
-        let job = map.entry(project_id.to_string()).or_insert_with(|| CloneJob {
-            url: url.to_string(),
-            target: target.to_path_buf(),
-            status: CloneStatus { phase: "cloning".into(), message: None },
-            run: 0,
-            child: None,
-            cancelled: false,
-        });
+        let job = map
+            .entry(project_id.to_string())
+            .or_insert_with(|| CloneJob {
+                url: url.to_string(),
+                target: target.to_path_buf(),
+                status: CloneStatus {
+                    phase: "cloning".into(),
+                    message: None,
+                },
+                run: 0,
+                child: None,
+                cancelled: false,
+            });
         job.run += 1;
-        job.status = CloneStatus { phase: "cloning".into(), message: None };
+        job.status = CloneStatus {
+            phase: "cloning".into(),
+            message: None,
+        };
         job.cancelled = false;
         job.child = None;
         job.run
@@ -101,12 +115,22 @@ fn finish(pid: &str, run: u64, status: CloneStatus) {
 }
 
 fn run_clone(pid: &str, run: u64, url: &str, target: &Path) {
-    let delay = std::env::var("FONDATION_TEST_CLONE_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+    let delay = std::env::var("FONDATION_TEST_CLONE_DELAY_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(0);
     let mut waited = 0;
     while waited < delay {
         std::thread::sleep(Duration::from_millis(100));
         waited += 100;
-        let stop = jobs().lock().map(|m| m.get(pid).map(|j| j.cancelled || j.run != run).unwrap_or(true)).unwrap_or(true);
+        let stop = jobs()
+            .lock()
+            .map(|m| {
+                m.get(pid)
+                    .map(|j| j.cancelled || j.run != run)
+                    .unwrap_or(true)
+            })
+            .unwrap_or(true);
         if stop {
             return;
         }
@@ -122,7 +146,14 @@ fn run_clone(pid: &str, run: u64, url: &str, target: &Path) {
     let child = match child {
         Ok(c) => c,
         Err(e) => {
-            finish(pid, run, CloneStatus { phase: "failed".into(), message: Some(e.to_string()) });
+            finish(
+                pid,
+                run,
+                CloneStatus {
+                    phase: "failed".into(),
+                    message: Some(e.to_string()),
+                },
+            );
             return;
         }
     };
@@ -156,10 +187,20 @@ fn run_clone(pid: &str, run: u64, url: &str, target: &Path) {
                 job.child = None;
                 if !job.cancelled {
                     job.status = if st.success() {
-                        CloneStatus { phase: "done".into(), message: None }
+                        CloneStatus {
+                            phase: "done".into(),
+                            message: None,
+                        }
                     } else {
                         let msg = stderr.trim().to_string();
-                        CloneStatus { phase: "failed".into(), message: Some(if msg.is_empty() { "The clone failed.".into() } else { msg }) }
+                        CloneStatus {
+                            phase: "failed".into(),
+                            message: Some(if msg.is_empty() {
+                                "The clone failed.".into()
+                            } else {
+                                msg
+                            }),
+                        }
                     };
                 }
                 return;
@@ -167,7 +208,10 @@ fn run_clone(pid: &str, run: u64, url: &str, target: &Path) {
             Ok(None) => {}
             Err(e) => {
                 job.child = None;
-                job.status = CloneStatus { phase: "failed".into(), message: Some(e.to_string()) };
+                job.status = CloneStatus {
+                    phase: "failed".into(),
+                    message: Some(e.to_string()),
+                };
                 return;
             }
         }
@@ -177,7 +221,9 @@ fn run_clone(pid: &str, run: u64, url: &str, target: &Path) {
 /// Stops a running clone. Errors when nothing is cloning.
 pub fn cancel(project_id: &str) -> Result<CloneStatus, String> {
     let mut map = jobs().lock().map_err(|e| e.to_string())?;
-    let job = map.get_mut(project_id).ok_or("This project has no clone.")?;
+    let job = map
+        .get_mut(project_id)
+        .ok_or("This project has no clone.")?;
     if job.status.phase != "cloning" {
         return Err("The clone is not running.".into());
     }
@@ -186,7 +232,10 @@ pub fn cancel(project_id: &str) -> Result<CloneStatus, String> {
         let _ = c.kill();
         let _ = c.wait();
     }
-    job.status = CloneStatus { phase: "cancelled".into(), message: None };
+    job.status = CloneStatus {
+        phase: "cancelled".into(),
+        message: None,
+    };
     Ok(job.status.clone())
 }
 
@@ -201,11 +250,16 @@ pub fn retry(project_id: &str) -> Result<CloneStatus, String> {
         (job.url.clone(), job.target.clone())
     };
     if target.exists() {
-        std::fs::remove_dir_all(&target).map_err(|e| format!("could not empty {}: {e}", target.display()))?;
+        std::fs::remove_dir_all(&target)
+            .map_err(|e| format!("could not empty {}: {e}", target.display()))?;
     }
-    std::fs::create_dir_all(&target).map_err(|e| format!("could not create {}: {e}", target.display()))?;
+    std::fs::create_dir_all(&target)
+        .map_err(|e| format!("could not create {}: {e}", target.display()))?;
     start(project_id, &url, &target);
-    Ok(CloneStatus { phase: "cloning".into(), message: None })
+    Ok(CloneStatus {
+        phase: "cloning".into(),
+        message: None,
+    })
 }
 
 #[derive(Deserialize)]
@@ -221,17 +275,32 @@ async fn api_clone_background(
 ) -> Result<Json<crate::activity::AddedProject>, ApiError> {
     let name = req.name.trim();
     if name.is_empty() || name.contains('/') || name == "." || name == ".." {
-        return Err((StatusCode::BAD_REQUEST, format!("invalid folder name: {name}")));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            format!("invalid folder name: {name}"),
+        ));
     }
     let url = req.url.trim();
     if url.is_empty() {
         return Err((StatusCode::BAD_REQUEST, "missing repository URL".into()));
     }
     let target = PathBuf::from(req.parent.trim()).join(name);
-    if target.exists() && std::fs::read_dir(&target).map(|mut d| d.next().is_some()).unwrap_or(true) {
-        return Err((StatusCode::CONFLICT, format!("{} already exists", target.display())));
+    if target.exists()
+        && std::fs::read_dir(&target)
+            .map(|mut d| d.next().is_some())
+            .unwrap_or(true)
+    {
+        return Err((
+            StatusCode::CONFLICT,
+            format!("{} already exists", target.display()),
+        ));
     }
-    std::fs::create_dir_all(&target).map_err(|e| (StatusCode::BAD_REQUEST, format!("could not create {}: {e}", target.display())))?;
+    std::fs::create_dir_all(&target).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("could not create {}: {e}", target.display()),
+        )
+    })?;
     let added = crate::activity::register_project(&rt, &target, Some(name))?;
     start(&added.project_id, url, &target);
     Ok(Json(added))
@@ -241,26 +310,46 @@ async fn api_clone_status(AxumPath(project_id): AxumPath<String>) -> Json<Option
     Json(clone_status(&project_id))
 }
 
-async fn api_clone_cancel(AxumPath(project_id): AxumPath<String>) -> Result<Json<CloneStatus>, ApiError> {
+async fn api_clone_cancel(
+    AxumPath(project_id): AxumPath<String>,
+) -> Result<Json<CloneStatus>, ApiError> {
     if hook("FONDATION_TEST_CLONE_CANCEL_FAIL") {
-        return Err((StatusCode::INTERNAL_SERVER_ERROR, "The clone could not be stopped.".into()));
+        return Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "The clone could not be stopped.".into(),
+        ));
     }
-    cancel(&project_id).map(Json).map_err(|e| (StatusCode::CONFLICT, e))
+    cancel(&project_id)
+        .map(Json)
+        .map_err(|e| (StatusCode::CONFLICT, e))
 }
 
-async fn api_clone_retry(AxumPath(project_id): AxumPath<String>) -> Result<Json<CloneStatus>, ApiError> {
+async fn api_clone_retry(
+    AxumPath(project_id): AxumPath<String>,
+) -> Result<Json<CloneStatus>, ApiError> {
     if hook("FONDATION_TEST_CLONE_RETRY_FAIL") {
-        return Err((StatusCode::INTERNAL_SERVER_ERROR, "The clone could not be restarted.".into()));
+        return Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "The clone could not be restarted.".into(),
+        ));
     }
-    retry(&project_id).map(Json).map_err(|e| (StatusCode::CONFLICT, e))
+    retry(&project_id)
+        .map(Json)
+        .map_err(|e| (StatusCode::CONFLICT, e))
 }
 
 pub fn project_clone_router(rt: Arc<FondationRuntime>) -> Router {
     Router::new()
         .route("/api/sources/clone-background", post(api_clone_background))
         .route("/api/projects/{project_id}/clone", get(api_clone_status))
-        .route("/api/projects/{project_id}/clone/cancel", post(api_clone_cancel))
-        .route("/api/projects/{project_id}/clone/retry", post(api_clone_retry))
+        .route(
+            "/api/projects/{project_id}/clone/cancel",
+            post(api_clone_cancel),
+        )
+        .route(
+            "/api/projects/{project_id}/clone/retry",
+            post(api_clone_retry),
+        )
         .with_state(rt)
 }
 
@@ -269,7 +358,13 @@ mod tests {
     use super::*;
 
     fn git(dir: &Path, args: &[&str]) {
-        let ok = Command::new("git").current_dir(dir).args(args).output().unwrap().status.success();
+        let ok = Command::new("git")
+            .current_dir(dir)
+            .args(args)
+            .output()
+            .unwrap()
+            .status
+            .success();
         assert!(ok, "git {args:?}");
     }
 
@@ -293,7 +388,20 @@ mod tests {
         git(&src, &["init", "-q"]);
         std::fs::write(src.join("a.txt"), "a").unwrap();
         git(&src, &["add", "."]);
-        git(&src, &["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-qm", "init"]);
+        git(
+            &src,
+            &[
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "user.name=t",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-qm",
+                "init",
+            ],
+        );
 
         let ok_target = tmp.path().join("ok");
         std::fs::create_dir_all(&ok_target).unwrap();
@@ -303,16 +411,27 @@ mod tests {
 
         let bad_target = tmp.path().join("bad");
         std::fs::create_dir_all(&bad_target).unwrap();
-        start("prj_clone_bad", tmp.path().join("missing").to_str().unwrap(), &bad_target);
+        start(
+            "prj_clone_bad",
+            tmp.path().join("missing").to_str().unwrap(),
+            &bad_target,
+        );
         let failed = wait_phase("prj_clone_bad", "failed");
         assert!(failed.message.is_some());
-        assert!(cancel("prj_clone_bad").is_err(), "a failed clone is not running");
+        assert!(
+            cancel("prj_clone_bad").is_err(),
+            "a failed clone is not running"
+        );
         // Retry with a working URL: point the job at the real source first.
-        jobs().lock().unwrap().get_mut("prj_clone_bad").unwrap().url = src.to_string_lossy().to_string();
+        jobs().lock().unwrap().get_mut("prj_clone_bad").unwrap().url =
+            src.to_string_lossy().to_string();
         assert_eq!(retry("prj_clone_bad").unwrap().phase, "cloning");
         wait_phase("prj_clone_bad", "done");
         assert!(bad_target.join("a.txt").exists());
-        assert!(retry("prj_clone_bad").is_err(), "a finished clone is not retried");
+        assert!(
+            retry("prj_clone_bad").is_err(),
+            "a finished clone is not retried"
+        );
     }
 
     #[test]
@@ -326,7 +445,10 @@ mod tests {
             CloneJob {
                 url: "x".into(),
                 target: target.clone(),
-                status: CloneStatus { phase: "cloning".into(), message: None },
+                status: CloneStatus {
+                    phase: "cloning".into(),
+                    message: None,
+                },
                 run: 1,
                 child: None,
                 cancelled: false,
@@ -335,7 +457,10 @@ mod tests {
         let s = cancel("prj_clone_cancel").unwrap();
         assert_eq!(s.phase, "cancelled");
         assert_eq!(s.message, None);
-        assert!(cancel("prj_clone_cancel").is_err(), "a cancelled clone is not running");
+        assert!(
+            cancel("prj_clone_cancel").is_err(),
+            "a cancelled clone is not running"
+        );
         assert!(clone_status("prj_unknown").is_none());
     }
 }

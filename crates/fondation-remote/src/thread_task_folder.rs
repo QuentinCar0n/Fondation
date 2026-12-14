@@ -24,9 +24,9 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
-use crate::project_repositories::{discover, ProjectRepository};
-use crate::worktree_repositories::{base_for, thread_workspace};
 use crate::FondationRuntime;
+use crate::project_repositories::{ProjectRepository, discover};
+use crate::worktree_repositories::{base_for, thread_workspace};
 
 type ApiError = (StatusCode, String);
 
@@ -46,7 +46,10 @@ pub struct TaskFolder {
 }
 
 /// The repositories of `repos` that have a worktree in `workspace`.
-pub fn folder_repositories(workspace: &Path, repos: &[ProjectRepository]) -> Vec<TaskFolderRepository> {
+pub fn folder_repositories(
+    workspace: &Path,
+    repos: &[ProjectRepository],
+) -> Vec<TaskFolderRepository> {
     repos
         .iter()
         .filter(|r| r.relative_path != ".")
@@ -69,9 +72,19 @@ struct ThreadPlace {
 }
 
 fn place(rt: &FondationRuntime, thread_id: &str) -> Result<Option<ThreadPlace>, ApiError> {
-    let st = rt.store.load_orchestrator_state().map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let t = st.threads.get(thread_id).ok_or((StatusCode::NOT_FOUND, "Thread not found.".to_string()))?;
-    let Some(root) = st.projects.get(&t.project_id).map(|p| PathBuf::from(&p.root_path)) else {
+    let st = rt
+        .store
+        .load_orchestrator_state()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let t = st
+        .threads
+        .get(thread_id)
+        .ok_or((StatusCode::NOT_FOUND, "Thread not found.".to_string()))?;
+    let Some(root) = st
+        .projects
+        .get(&t.project_id)
+        .map(|p| PathBuf::from(&p.root_path))
+    else {
         return Ok(None);
     };
     let workspace = thread_workspace(&root, thread_id);
@@ -80,14 +93,20 @@ fn place(rt: &FondationRuntime, thread_id: &str) -> Result<Option<ThreadPlace>, 
     if root.join(".git").exists() || bound.as_deref() != Some(workspace.as_path()) {
         return Ok(None);
     }
-    Ok(Some(ThreadPlace { root, workspace, branch: t.branch.clone() }))
+    Ok(Some(ThreadPlace {
+        root,
+        workspace,
+        branch: t.branch.clone(),
+    }))
 }
 
 async fn api_task_folder(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(thread_id): AxumPath<String>,
 ) -> Result<Json<Option<TaskFolder>>, ApiError> {
-    let Some(p) = place(&rt, &thread_id)? else { return Ok(Json(None)) };
+    let Some(p) = place(&rt, &thread_id)? else {
+        return Ok(Json(None));
+    };
     let folder = tokio::task::spawn_blocking(move || {
         let repos = discover(&p.root);
         TaskFolder {
@@ -111,26 +130,49 @@ async fn api_add(
     AxumPath(thread_id): AxumPath<String>,
     Json(req): Json<AddReq>,
 ) -> Result<Json<TaskFolderRepository>, ApiError> {
-    let p = place(&rt, &thread_id)?
-        .ok_or((StatusCode::CONFLICT, "This thread has no task folder.".to_string()))?;
-    if std::env::var("FONDATION_TEST_TASK_FOLDER_ADD_FAIL").map(|v| !v.is_empty() && v != "0").unwrap_or(false) {
-        return Err((StatusCode::CONFLICT, "The worktree could not be created.".into()));
+    let p = place(&rt, &thread_id)?.ok_or((
+        StatusCode::CONFLICT,
+        "This thread has no task folder.".to_string(),
+    ))?;
+    if std::env::var("FONDATION_TEST_TASK_FOLDER_ADD_FAIL")
+        .map(|v| !v.is_empty() && v != "0")
+        .unwrap_or(false)
+    {
+        return Err((
+            StatusCode::CONFLICT,
+            "The worktree could not be created.".into(),
+        ));
     }
-    let branch = p.branch.clone().filter(|b| !b.trim().is_empty())
-        .ok_or((StatusCode::CONFLICT, "This thread has no branch.".to_string()))?;
+    let branch = p.branch.clone().filter(|b| !b.trim().is_empty()).ok_or((
+        StatusCode::CONFLICT,
+        "This thread has no branch.".to_string(),
+    ))?;
     let git = rt.git.clone();
     tokio::task::spawn_blocking(move || {
         let repos = discover(&p.root);
         let repo = repos
             .iter()
             .find(|r| r.repository_path == req.repository_path && r.relative_path != ".")
-            .ok_or((StatusCode::NOT_FOUND, "This repository is not tracked by the project.".to_string()))?;
+            .ok_or((
+                StatusCode::NOT_FOUND,
+                "This repository is not tracked by the project.".to_string(),
+            ))?;
         let wt = p.workspace.join(&repo.relative_path);
         if wt.join(".git").exists() {
-            return Err((StatusCode::CONFLICT, format!("{} already has a worktree in this thread.", repo.name)));
+            return Err((
+                StatusCode::CONFLICT,
+                format!("{} already has a worktree in this thread.", repo.name),
+            ));
         }
-        if wt.exists() && std::fs::read_dir(&wt).map(|mut d| d.next().is_some()).unwrap_or(true) {
-            return Err((StatusCode::CONFLICT, format!("{} already exists.", wt.display())));
+        if wt.exists()
+            && std::fs::read_dir(&wt)
+                .map(|mut d| d.next().is_some())
+                .unwrap_or(true)
+        {
+            return Err((
+                StatusCode::CONFLICT,
+                format!("{} already exists.", wt.display()),
+            ));
         }
         let _ = std::fs::remove_dir(&wt);
         let repo_path = PathBuf::from(&repo.repository_path);
@@ -152,7 +194,10 @@ async fn api_add(
 pub fn thread_task_folder_router() -> Router<Arc<FondationRuntime>> {
     Router::new()
         .route("/api/threads/{thread_id}/task-folder", get(api_task_folder))
-        .route("/api/threads/{thread_id}/task-folder/repositories", post(api_add))
+        .route(
+            "/api/threads/{thread_id}/task-folder/repositories",
+            post(api_add),
+        )
 }
 
 #[cfg(test)]
@@ -166,9 +211,21 @@ mod tests {
         std::fs::create_dir_all(ws.join("api/.git")).unwrap();
         std::fs::create_dir_all(ws.join("web")).unwrap();
         let repos = vec![
-            ProjectRepository { name: "api".into(), relative_path: "api".into(), repository_path: "/p/api".into() },
-            ProjectRepository { name: "web".into(), relative_path: "web".into(), repository_path: "/p/web".into() },
-            ProjectRepository { name: "p".into(), relative_path: ".".into(), repository_path: "/p".into() },
+            ProjectRepository {
+                name: "api".into(),
+                relative_path: "api".into(),
+                repository_path: "/p/api".into(),
+            },
+            ProjectRepository {
+                name: "web".into(),
+                relative_path: "web".into(),
+                repository_path: "/p/web".into(),
+            },
+            ProjectRepository {
+                name: "p".into(),
+                relative_path: ".".into(),
+                repository_path: "/p".into(),
+            },
         ];
         let got = folder_repositories(&ws, &repos);
         assert_eq!(got.len(), 1);

@@ -160,6 +160,7 @@ struct MobileUserInputCard: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.timelineStore) private var store
     @Environment(\.timelineCanOperateThread) private var canOperate
+    @Environment(\.questionAnswerField) private var answerField // [wave19] T3 QuestionAttachments
     let item: TurnItem
     let callbacks: TurnItemCallbacks
     @State private var collapsed = false
@@ -189,6 +190,13 @@ struct MobileUserInputCard: View {
                 Text(ans.isEmpty ? "Dismissed" : ans)
                     .font(.system(size: 16))
                     .foregroundStyle(MT3.fg(scheme))
+                // [wave19] Fichiers joints à la réponse (T3 attachmentsByQuestionId).
+                ForEach(item.kind.answerAttachments ?? [], id: \.hashBlake3) { file in
+                    Label(file.filename, systemImage: file.mime.hasPrefix("image/") ? "photo" : "doc")
+                        .font(.system(size: 14))
+                        .foregroundStyle(MT3.secondaryFg(scheme))
+                        .accessibilityLabel("Attachment \(file.filename)")
+                }
             }
             .mt3Card()
         } else if collapsed {
@@ -238,15 +246,19 @@ struct MobileUserInputCard: View {
                     .background(MT3.grouped(scheme), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
-                // QuestionAttachments.tsx : champ de réponse libre.
-                TextField("Or type a custom answer", text: $custom, axis: .vertical)
-                    .font(.system(size: 16))
-                    .lineLimit(1...5)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .background(MT3.grouped(scheme), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .disabled(responding)
-                    .accessibilityLabel("Or type a custom answer")
+                // QuestionAttachments.tsx : champ de réponse libre (avec pièces jointes quand l'app le fournit).
+                if let answerField, let reqId = item.kind.requestId {
+                    answerField(reqId, $custom, responding || !live || !canOperate)
+                } else {
+                    TextField("Or type a custom answer", text: $custom, axis: .vertical)
+                        .font(.system(size: 16))
+                        .lineLimit(1...5)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .background(MT3.grouped(scheme), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .disabled(responding)
+                        .accessibilityLabel("Or type a custom answer")
+                }
             }
             .padding(.top, 4)
             HStack(spacing: 12) {

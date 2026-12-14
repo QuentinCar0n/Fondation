@@ -46,7 +46,10 @@ pub fn default_root() -> PathBuf {
 
 /// Returns the built-in project, creating it (and its folder) the first time.
 pub fn ensure_no_project(rt: &Arc<FondationRuntime>, root: &Path) -> Result<NoProject, String> {
-    let state = rt.store.load_orchestrator_state().map_err(|e| e.to_string())?;
+    let state = rt
+        .store
+        .load_orchestrator_state()
+        .map_err(|e| e.to_string())?;
     if let Some(p) = state.projects.get(NO_PROJECT_ID) {
         return Ok(NoProject {
             project_id: p.id.clone(),
@@ -54,7 +57,8 @@ pub fn ensure_no_project(rt: &Arc<FondationRuntime>, root: &Path) -> Result<NoPr
             root_path: p.root_path.clone(),
         });
     }
-    std::fs::create_dir_all(root).map_err(|e| format!("could not create {}: {e}", root.display()))?;
+    std::fs::create_dir_all(root)
+        .map_err(|e| format!("could not create {}: {e}", root.display()))?;
     let root_path = root.to_string_lossy().to_string();
     rt.dispatch(CommandEnvelope {
         idempotency_key: "no_project_create".into(),
@@ -135,12 +139,22 @@ mod tests {
         let b = ensure_no_project(&rt, &dir.path().join("elsewhere")).unwrap();
         assert_eq!(a, b);
         let state = rt.store.load_orchestrator_state().unwrap();
-        assert_eq!(state.projects.values().filter(|p| p.id == NO_PROJECT_ID).count(), 1);
+        assert_eq!(
+            state
+                .projects
+                .values()
+                .filter(|p| p.id == NO_PROJECT_ID)
+                .count(),
+            1
+        );
 
         // A project-less thread starts in the built-in project.
         create_thread(&rt, "thr_np", NO_PROJECT_ID).unwrap();
         let state = rt.store.load_orchestrator_state().unwrap();
-        assert_eq!(state.threads.get("thr_np").unwrap().project_id, NO_PROJECT_ID);
+        assert_eq!(
+            state.threads.get("thr_np").unwrap().project_id,
+            NO_PROJECT_ID
+        );
     }
 
     #[test]
@@ -161,8 +175,14 @@ mod tests {
         ensure_no_project(&rt, &dir.path().join("np")).unwrap();
         create_thread(&rt, "thr_np", NO_PROJECT_ID).unwrap();
         let state = rt.store.load_orchestrator_state().unwrap();
-        assert_eq!(state.threads.get("thr_real").unwrap().project_id, "prj_real");
-        assert_eq!(state.threads.get("thr_np").unwrap().project_id, NO_PROJECT_ID);
+        assert_eq!(
+            state.threads.get("thr_real").unwrap().project_id,
+            "prj_real"
+        );
+        assert_eq!(
+            state.threads.get("thr_np").unwrap().project_id,
+            NO_PROJECT_ID
+        );
         assert_eq!(state.projects.len(), 2);
         // Unknown projects are still refused.
         assert!(create_thread(&rt, "thr_bad", "prj_missing").is_err());
@@ -170,7 +190,7 @@ mod tests {
 
     #[tokio::test]
     async fn route_returns_the_built_in_project() {
-        use axum::body::{to_bytes, Body};
+        use axum::body::{Body, to_bytes};
         use axum::http::Request;
         use tower::ServiceExt;
         let dir = tempfile::tempdir().unwrap();
@@ -179,11 +199,18 @@ mod tests {
         ensure_no_project(&rt, &dir.path().join("np")).unwrap();
         let app = no_project_router(Arc::clone(&rt));
         let resp = app
-            .oneshot(Request::builder().method("POST").uri("/api/shell/no-project").body(Body::empty()).unwrap())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/shell/no-project")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
-        let v: serde_json::Value = serde_json::from_slice(&to_bytes(resp.into_body(), 1 << 16).await.unwrap()).unwrap();
+        let v: serde_json::Value =
+            serde_json::from_slice(&to_bytes(resp.into_body(), 1 << 16).await.unwrap()).unwrap();
         assert_eq!(v["project_id"], NO_PROJECT_ID);
         assert_eq!(v["name"], "No project");
     }

@@ -6,9 +6,9 @@
 
 use std::sync::Arc;
 
+use axum::Json;
 use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
-use axum::Json;
 use fondation_protocol::{TurnItem, TurnItemKind};
 use serde::Serialize;
 
@@ -58,8 +58,12 @@ fn step_of(index: usize, item: &TurnItem) -> Option<NativeStep> {
             Some(text.clone()),
             vec![],
         ),
-        TurnItemKind::Reasoning { text, .. } => ("REASONING", Some("DONE"), Some(text.clone()), vec![]),
-        TurnItemKind::CommandExecution { command, exit_code, .. } => (
+        TurnItemKind::Reasoning { text, .. } => {
+            ("REASONING", Some("DONE"), Some(text.clone()), vec![])
+        }
+        TurnItemKind::CommandExecution {
+            command, exit_code, ..
+        } => (
             "COMMAND_EXECUTION",
             Some(match exit_code {
                 None => "RUNNING",
@@ -67,10 +71,15 @@ fn step_of(index: usize, item: &TurnItem) -> Option<NativeStep> {
                 Some(_) => "FAILED",
             }),
             None,
-            vec![NativeToolCall { name: "shell".into(), input: command.clone() }],
+            vec![NativeToolCall {
+                name: "shell".into(),
+                input: command.clone(),
+            }],
         ),
         TurnItemKind::FileChange { .. } => ("FILE_CHANGE", Some("DONE"), None, vec![]),
-        TurnItemKind::Error { message, .. } => ("ERROR", Some("FAILED"), Some(message.clone()), vec![]),
+        TurnItemKind::Error { message, .. } => {
+            ("ERROR", Some("FAILED"), Some(message.clone()), vec![])
+        }
         _ => return None,
     };
     Some(NativeStep {
@@ -84,10 +93,21 @@ fn step_of(index: usize, item: &TurnItem) -> Option<NativeStep> {
 
 /// Children of a thread from its items; `child_items` reads a child thread's items (None when it
 /// does not exist).
-pub fn build(items: &[TurnItem], child_items: impl Fn(&str) -> Option<Vec<TurnItem>>) -> NativeChildWorkResult {
+pub fn build(
+    items: &[TurnItem],
+    child_items: impl Fn(&str) -> Option<Vec<TurnItem>>,
+) -> NativeChildWorkResult {
     let mut children = Vec::new();
     for item in items {
-        let TurnItemKind::Subagent { subagent_id, role, child_thread_id, .. } = &item.kind else { continue };
+        let TurnItemKind::Subagent {
+            subagent_id,
+            role,
+            child_thread_id,
+            ..
+        } = &item.kind
+        else {
+            continue;
+        };
         let child = child_thread_id.as_deref().and_then(&child_items);
         let prompt = child
             .as_ref()
@@ -101,13 +121,19 @@ pub fn build(items: &[TurnItem], child_items: impl Fn(&str) -> Option<Vec<TurnIt
         let (steps, truncated) = match child {
             None => (None, false),
             Some(its) => {
-                let all: Vec<NativeStep> = its.iter().enumerate().filter_map(|(i, it)| step_of(i, it)).collect();
+                let all: Vec<NativeStep> = its
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, it)| step_of(i, it))
+                    .collect();
                 let cut = all.len().saturating_sub(MAX_STEPS);
                 (Some(all[cut..].to_vec()), cut > 0)
             }
         };
         children.push(NativeChildWork {
-            conversation_id: child_thread_id.clone().unwrap_or_else(|| subagent_id.clone()),
+            conversation_id: child_thread_id
+                .clone()
+                .unwrap_or_else(|| subagent_id.clone()),
             role: role.clone(),
             prompt,
             truncated,
@@ -126,7 +152,9 @@ pub async fn api_native_child_work(
         .get_thread_page(&thread_id, None, 2000)
         .map_err(|e| (StatusCode::NOT_FOUND, e.to_string()))?;
     let store = rt.store.clone();
-    Ok(Json(build(&page.items, |id| store.get_thread_page(id, None, 2000).ok().map(|p| p.items))))
+    Ok(Json(build(&page.items, |id| {
+        store.get_thread_page(id, None, 2000).ok().map(|p| p.items)
+    })))
 }
 
 #[cfg(test)]
@@ -169,10 +197,26 @@ mod tests {
     #[test]
     fn child_thread_gives_prompt_and_steps() {
         let child = vec![
-            item("thr_c", TurnItemKind::UserMessage { text: "Scan the logs".into(), attachments: vec![], is_steer: false, sender: None }),
-            item("thr_c", TurnItemKind::AssistantMessage { text: "Found 3 errors".into(), streaming: false }),
+            item(
+                "thr_c",
+                TurnItemKind::UserMessage {
+                    text: "Scan the logs".into(),
+                    attachments: vec![],
+                    is_steer: false,
+                    sender: None,
+                },
+            ),
+            item(
+                "thr_c",
+                TurnItemKind::AssistantMessage {
+                    text: "Found 3 errors".into(),
+                    streaming: false,
+                },
+            ),
         ];
-        let r = build(&[sub(Some("thr_c"), "Reviewer")], |id| (id == "thr_c").then(|| child.clone()));
+        let r = build(&[sub(Some("thr_c"), "Reviewer")], |id| {
+            (id == "thr_c").then(|| child.clone())
+        });
         let c = &r.children[0];
         assert_eq!(c.prompt, "Scan the logs");
         let steps = c.steps.as_ref().unwrap();
@@ -185,7 +229,15 @@ mod tests {
     #[test]
     fn long_transcripts_are_cut() {
         let child: Vec<TurnItem> = (0..MAX_STEPS + 5)
-            .map(|i| item("thr_c", TurnItemKind::AssistantMessage { text: format!("step {i}"), streaming: false }))
+            .map(|i| {
+                item(
+                    "thr_c",
+                    TurnItemKind::AssistantMessage {
+                        text: format!("step {i}"),
+                        streaming: false,
+                    },
+                )
+            })
             .collect();
         let r = build(&[sub(Some("thr_c"), "Worker")], |_| Some(child.clone()));
         assert!(r.children[0].truncated);
@@ -194,7 +246,16 @@ mod tests {
 
     #[test]
     fn thread_without_subagents_has_no_children() {
-        let r = build(&[item("thr_parent", TurnItemKind::AssistantMessage { text: "hi".into(), streaming: false })], |_| None);
+        let r = build(
+            &[item(
+                "thr_parent",
+                TurnItemKind::AssistantMessage {
+                    text: "hi".into(),
+                    streaming: false,
+                },
+            )],
+            |_| None,
+        );
         assert!(r.children.is_empty());
     }
 }

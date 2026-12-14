@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use fondation_protocol::{AuthScope, FramePayload, WireFrame, PROTOCOL_VERSION};
+use fondation_protocol::{AuthScope, FramePayload, PROTOCOL_VERSION, WireFrame};
 use quinn::crypto::rustls::QuicServerConfig;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use tracing::{info, warn};
@@ -31,9 +31,7 @@ pub fn build_quic_server_config() -> Result<(quinn::ServerConfig, Vec<u8>), Stri
     .map_err(|e| e.to_string())?;
     let cert_der_bytes = cert.cert.der().to_vec();
     let cert_der = CertificateDer::from(cert_der_bytes.clone());
-    let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
-        cert.key_pair.serialize_der(),
-    ));
+    let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(cert.key_pair.serialize_der()));
 
     let mut tls = rustls::ServerConfig::builder()
         .with_no_client_auth()

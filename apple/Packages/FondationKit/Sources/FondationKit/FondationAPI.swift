@@ -605,7 +605,8 @@ public final class FondationStoreViewModel {
         effort: String? = nil,
         thinking: Bool? = nil,
         fastMode: Bool? = nil,
-        agent: String? = nil
+        agent: String? = nil,
+        selects: [String: String]? = nil
     ) async {
         guard let tid = threadId ?? selectedThreadId,
               (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty) else { return }
@@ -632,7 +633,8 @@ public final class FondationStoreViewModel {
             "provider_instance_id": provider as Any,
             "runtime_mode": runtimeMode as Any,
             "interaction_mode": interactionMode as Any,
-            "model_options": TurnModelOptionsPayload.json(effort: effort, thinking: thinking, fastMode: fastMode, agent: agent) as Any
+            "model_options": TurnModelOptionsPayload.json(effort: effort, thinking: thinking, fastMode: fastMode, agent: agent,
+                                                          selects: selects) as Any
         ])
         if tid == sideChatThreadId {
             await loadSideChat(tid)
@@ -781,12 +783,20 @@ public final class FondationStoreViewModel {
 
     public func respondUserInput(threadId: String? = nil, requestId: String, answer: String) async {
         guard let tid = threadId ?? selectedThreadId else { return }
-        await postDispatch([
+        // [wave19] T3 attachmentsByQuestionId : les fichiers joints à la réponse (vides pour « Dismiss »).
+        let files = QuestionAnswerAttachments.shared.take(requestId)
+        var cmd: [String: Any] = [
             "type": "respond_user_input",
             "thread_id": tid,
             "request_id": requestId,
             "answer": answer
-        ])
+        ]
+        if !answer.isEmpty, !files.isEmpty {
+            cmd["attachments"] = files.map {
+                ["hash_blake3": $0.hashBlake3, "filename": $0.filename, "mime": $0.mime, "size_bytes": $0.sizeBytes] as [String: Any]
+            }
+        }
+        await postDispatch(cmd)
         await loadThread(tid, includeDiff: false)
     }
 

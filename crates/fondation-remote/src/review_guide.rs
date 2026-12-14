@@ -103,8 +103,15 @@ pub struct ReviewGuide {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "tag")]
 pub enum GuideRun {
-    Running { head_sha: String, started_at: String },
-    Failed { head_sha: String, failed_at: String, detail: String },
+    Running {
+        head_sha: String,
+        started_at: String,
+    },
+    Failed {
+        head_sha: String,
+        failed_at: String,
+        detail: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,7 +141,12 @@ pub struct ReviewGuideSettings {
 impl Default for ReviewGuideSettings {
     fn default() -> Self {
         // T3 decodes `reviewGuidesEnabled` with a default of false.
-        Self { enabled: false, model: None, writer_model: None, instructions: String::new() }
+        Self {
+            enabled: false,
+            model: None,
+            writer_model: None,
+            instructions: String::new(),
+        }
     }
 }
 
@@ -213,7 +225,8 @@ pub fn build_prompt(input: &PromptInput) -> String {
 }
 
 /// T3 asks providers without enforced output schemas to reply with JSON only.
-const JSON_REPLY_INSTRUCTION: &str = "Reply with the JSON object only, with no prose and no Markdown fence.";
+const JSON_REPLY_INSTRUCTION: &str =
+    "Reply with the JSON object only, with no prose and no Markdown fence.";
 
 // ── Answer parsing ──
 
@@ -226,8 +239,12 @@ struct Answer {
 /// that satisfy T3's contract: non-empty titles, positive line ranges, sides new/old, known
 /// attention kinds, trimmed non-empty questions.
 pub fn parse_answer(text: &str) -> Result<Vec<GuideStop>, String> {
-    let start = text.find('{').ok_or("The agent's answer has no JSON object.")?;
-    let end = text.rfind('}').ok_or("The agent's answer has no JSON object.")?;
+    let start = text
+        .find('{')
+        .ok_or("The agent's answer has no JSON object.")?;
+    let end = text
+        .rfind('}')
+        .ok_or("The agent's answer has no JSON object.")?;
     let answer: Answer = serde_json::from_str(&text[start..=end])
         .map_err(|e| format!("The agent's answer is not a review guide: {e}"))?;
     const KINDS: [&str; 5] = ["tradeoff", "contract", "product", "risk", "accessibility"];
@@ -239,11 +256,24 @@ pub fn parse_answer(text: &str) -> Result<Vec<GuideStop>, String> {
             if s.title.is_empty() {
                 return None;
             }
-            s.attention = s.attention.filter(|a| KINDS.contains(&a.kind.as_str()) && !a.note.trim().is_empty());
-            s.excerpts.retain(|e| !e.path.is_empty() && e.start >= 1 && e.end >= e.start && (e.side == "new" || e.side == "old"));
+            s.attention = s
+                .attention
+                .filter(|a| KINDS.contains(&a.kind.as_str()) && !a.note.trim().is_empty());
+            s.excerpts.retain(|e| {
+                !e.path.is_empty()
+                    && e.start >= 1
+                    && e.end >= e.start
+                    && (e.side == "new" || e.side == "old")
+            });
             s.files.retain(|f| !f.path.is_empty());
-            s.notes.retain(|n| !n.path.is_empty() && n.line >= 1 && !n.title.trim().is_empty());
-            s.questions = s.questions.into_iter().map(|q| q.trim().to_string()).filter(|q| !q.is_empty()).collect();
+            s.notes
+                .retain(|n| !n.path.is_empty() && n.line >= 1 && !n.title.trim().is_empty());
+            s.questions = s
+                .questions
+                .into_iter()
+                .map(|q| q.trim().to_string())
+                .filter(|q| !q.is_empty())
+                .collect();
             Some(s)
         })
         .collect();
@@ -269,11 +299,19 @@ fn split_model(v: &str) -> Option<(String, Option<String>)> {
 
 /// The review guide model, else the writer model, else Codex or Claude, else the first enabled
 /// provider. Only providers registered (enabled) on this daemon qualify.
-pub fn resolve_model(settings: &ReviewGuideSettings, enabled: &[String]) -> Option<(String, Option<String>)> {
+pub fn resolve_model(
+    settings: &ReviewGuideSettings,
+    enabled: &[String],
+) -> Option<(String, Option<String>)> {
     let usable = |c: Option<(String, Option<String>)>| c.filter(|(i, _)| enabled.contains(i));
     usable(settings.model.as_deref().and_then(split_model))
         .or_else(|| usable(settings.writer_model.as_deref().and_then(split_model)))
-        .or_else(|| ["codex-default", "claude-default"].iter().find(|i| enabled.iter().any(|e| e == *i)).map(|i| (i.to_string(), None)))
+        .or_else(|| {
+            ["codex-default", "claude-default"]
+                .iter()
+                .find(|i| enabled.iter().any(|e| e == *i))
+                .map(|i| (i.to_string(), None))
+        })
         .or_else(|| {
             let mut ids = enabled.to_vec();
             ids.sort();
@@ -299,7 +337,15 @@ fn dir(rt: &FondationRuntime) -> PathBuf {
 }
 
 fn safe(s: &str) -> String {
-    s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect()
+    s.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 fn key(pid: &str, number: u64) -> String {
@@ -316,7 +362,10 @@ pub fn load_settings(data: &Path) -> ReviewGuideSettings {
 fn save_settings(data: &Path, s: &ReviewGuideSettings) -> std::io::Result<()> {
     let d = data.join("review-guides");
     std::fs::create_dir_all(&d)?;
-    std::fs::write(d.join("settings.json"), serde_json::to_vec_pretty(s).unwrap_or_default())
+    std::fs::write(
+        d.join("settings.json"),
+        serde_json::to_vec_pretty(s).unwrap_or_default(),
+    )
 }
 
 fn load_cached(rt: &FondationRuntime, k: &str) -> Cached {
@@ -329,7 +378,10 @@ fn load_cached(rt: &FondationRuntime, k: &str) -> Cached {
 fn save_cached(rt: &FondationRuntime, k: &str, c: &Cached) {
     let d = dir(rt);
     let _ = std::fs::create_dir_all(&d);
-    let _ = std::fs::write(d.join(format!("{k}.json")), serde_json::to_vec_pretty(c).unwrap_or_default());
+    let _ = std::fs::write(
+        d.join(format!("{k}.json")),
+        serde_json::to_vec_pretty(c).unwrap_or_default(),
+    );
 }
 
 fn now_iso() -> String {
@@ -347,15 +399,22 @@ struct PrFacts {
 }
 
 fn gh_bin() -> Result<PathBuf, String> {
-    crate::activity::find_binary("gh").ok_or_else(|| "GitHub CLI (gh) not found on this machine".to_string())
+    crate::activity::find_binary("gh")
+        .ok_or_else(|| "GitHub CLI (gh) not found on this machine".to_string())
 }
 
 fn pr_facts(root: &Path, number: u64) -> Result<PrFacts, String> {
     let gh = gh_bin()?;
-    let args: Vec<String> = ["pr", "view", &number.to_string(), "--json", "title,body,baseRefName,headRefOid,reviews"]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
+    let args: Vec<String> = [
+        "pr",
+        "view",
+        &number.to_string(),
+        "--json",
+        "title,body,baseRefName,headRefOid,reviews",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
     let out = fondation_git::forge::run_gh(&gh, root, &args).map_err(|e| e.to_string())?;
     let v: Value = serde_json::from_str(&out).map_err(|e| e.to_string())?;
     let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
@@ -369,8 +428,15 @@ fn pr_facts(root: &Path, number: u64) -> Result<PrFacts, String> {
                     if body.is_empty() {
                         return None;
                     }
-                    let who = r.pointer("/author/login").and_then(Value::as_str).unwrap_or("reviewer");
-                    let state = r.get("state").and_then(Value::as_str).unwrap_or("COMMENTED").to_lowercase();
+                    let who = r
+                        .pointer("/author/login")
+                        .and_then(Value::as_str)
+                        .unwrap_or("reviewer");
+                    let state = r
+                        .get("state")
+                        .and_then(Value::as_str)
+                        .unwrap_or("COMMENTED")
+                        .to_lowercase();
                     Some(format!("- {who} ({state}): {body}"))
                 })
                 .collect::<Vec<_>>()
@@ -381,7 +447,13 @@ fn pr_facts(root: &Path, number: u64) -> Result<PrFacts, String> {
     if head_sha.trim().is_empty() {
         return Err("The host did not report the pull request's head commit.".into());
     }
-    Ok(PrFacts { title: s("title"), body: s("body"), base_branch: s("baseRefName"), head_sha, settled_review })
+    Ok(PrFacts {
+        title: s("title"),
+        body: s("body"),
+        base_branch: s("baseRefName"),
+        head_sha,
+        settled_review,
+    })
 }
 
 fn git(cwd: &Path, args: &[&str]) -> Result<String, String> {
@@ -402,48 +474,115 @@ fn git(cwd: &Path, args: &[&str]) -> Result<String, String> {
 /// checkout and the base commit. Order: the head commit already in the repository, else a
 /// fetch of `pull/<n>/head` from the project's `origin`, else the host's patch applied on the
 /// base branch (forges that serve no refs).
-fn prepare_checkout(root: &Path, work: &Path, number: u64, facts: &PrFacts) -> Result<(PathBuf, String), String> {
+fn prepare_checkout(
+    root: &Path,
+    work: &Path,
+    number: u64,
+    facts: &PrFacts,
+) -> Result<(PathBuf, String), String> {
     let _ = std::fs::remove_dir_all(work);
     std::fs::create_dir_all(work.parent().unwrap_or(work)).map_err(|e| e.to_string())?;
     let src = root.to_string_lossy().to_string();
     let dst = work.to_string_lossy().to_string();
-    git(root, &["clone", "--quiet", "--shared", "--no-checkout", &src, &dst])
-        .map_err(|e| format!("Could not copy the repository: {e}"))?;
-    let base_ref = [format!("origin/{}", facts.base_branch), facts.base_branch.clone()]
-        .into_iter()
-        .find(|r| git(work, &["rev-parse", "--verify", "--quiet", &format!("{r}^{{commit}}")]).is_ok())
-        .ok_or_else(|| format!("The base branch `{}` is not in this repository.", facts.base_branch))?;
+    git(
+        root,
+        &["clone", "--quiet", "--shared", "--no-checkout", &src, &dst],
+    )
+    .map_err(|e| format!("Could not copy the repository: {e}"))?;
+    let base_ref = [
+        format!("origin/{}", facts.base_branch),
+        facts.base_branch.clone(),
+    ]
+    .into_iter()
+    .find(|r| {
+        git(
+            work,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{r}^{{commit}}"),
+            ],
+        )
+        .is_ok()
+    })
+    .ok_or_else(|| {
+        format!(
+            "The base branch `{}` is not in this repository.",
+            facts.base_branch
+        )
+    })?;
     let has = |sha: &str| git(work, &["cat-file", "-e", &format!("{sha}^{{commit}}")]).is_ok();
     let mut head_ok = has(&facts.head_sha);
     if !head_ok && std::env::var_os("FONDATION_REVIEW_GUIDE_NO_FETCH").is_none() {
         if let Ok(url) = git(root, &["remote", "get-url", "origin"]) {
-            head_ok = git(work, &["fetch", "--quiet", &url, &format!("pull/{number}/head")]).is_ok() && has(&facts.head_sha);
+            head_ok = git(
+                work,
+                &["fetch", "--quiet", &url, &format!("pull/{number}/head")],
+            )
+            .is_ok()
+                && has(&facts.head_sha);
         }
     }
     if head_ok {
-        git(work, &["checkout", "--quiet", "--detach", &facts.head_sha]).map_err(|e| format!("Could not check out the head: {e}"))?;
+        git(work, &["checkout", "--quiet", "--detach", &facts.head_sha])
+            .map_err(|e| format!("Could not check out the head: {e}"))?;
     } else {
-        git(work, &["checkout", "--quiet", "--detach", &base_ref]).map_err(|e| format!("Could not check out the base: {e}"))?;
+        git(work, &["checkout", "--quiet", "--detach", &base_ref])
+            .map_err(|e| format!("Could not check out the base: {e}"))?;
         let gh = gh_bin()?;
-        let patch = fondation_git::forge::run_gh(&gh, root, &["pr".into(), "diff".into(), number.to_string()])
-            .map_err(|e| format!("Could not read the pull request's diff: {e}"))?;
+        let patch = fondation_git::forge::run_gh(
+            &gh,
+            root,
+            &["pr".into(), "diff".into(), number.to_string()],
+        )
+        .map_err(|e| format!("Could not read the pull request's diff: {e}"))?;
         let file = work.join(".git").join("fondation-review.patch");
         std::fs::write(&file, patch).map_err(|e| e.to_string())?;
         let f = file.to_string_lossy().to_string();
-        git(work, &["apply", "--index", "--whitespace=nowarn", &f])
-            .map_err(|e| format!("The pull request's changes do not apply on `{}`: {e}", facts.base_branch))?;
-        git(work, &["-c", "user.name=Fondation", "-c", "user.email=review-guide@fondation.local", "commit", "--quiet", "--no-verify", "-m", &format!("Pull request #{number}")])
-            .map_err(|e| format!("Could not record the pull request's changes: {e}"))?;
+        git(work, &["apply", "--index", "--whitespace=nowarn", &f]).map_err(|e| {
+            format!(
+                "The pull request's changes do not apply on `{}`: {e}",
+                facts.base_branch
+            )
+        })?;
+        git(
+            work,
+            &[
+                "-c",
+                "user.name=Fondation",
+                "-c",
+                "user.email=review-guide@fondation.local",
+                "commit",
+                "--quiet",
+                "--no-verify",
+                "-m",
+                &format!("Pull request #{number}"),
+            ],
+        )
+        .map_err(|e| format!("Could not record the pull request's changes: {e}"))?;
     }
-    let base_commit = git(work, &["merge-base", "HEAD", &base_ref]).map_err(|e| format!("No merge base with `{}`: {e}", facts.base_branch))?;
+    let base_commit = git(work, &["merge-base", "HEAD", &base_ref])
+        .map_err(|e| format!("No merge base with `{}`: {e}", facts.base_branch))?;
     Ok((work.to_path_buf(), base_commit))
 }
 
 // ── Generation ──
 
-async fn run_agent(rt: &FondationRuntime, instance: &str, model: Option<String>, cwd: PathBuf, prompt: String, k: &str) -> Result<(String, String), String> {
-    let adapter = rt.providers.get(instance).ok_or_else(|| format!("The review guide model `{instance}` is not enabled on this server."))?;
-    let model_id = model.or_else(|| adapter.default_model()).unwrap_or_default();
+async fn run_agent(
+    rt: &FondationRuntime,
+    instance: &str,
+    model: Option<String>,
+    cwd: PathBuf,
+    prompt: String,
+    k: &str,
+) -> Result<(String, String), String> {
+    let adapter = rt.providers.get(instance).ok_or_else(|| {
+        format!("The review guide model `{instance}` is not enabled on this server.")
+    })?;
+    let model_id = model
+        .or_else(|| adapter.default_model())
+        .unwrap_or_default();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let thread_id = format!("review-guide-{k}");
     let req = TurnRequest {
@@ -476,7 +615,9 @@ async fn run_agent(rt: &FondationRuntime, instance: &str, model: Option<String>,
                 }
                 ProviderEvent::RequestOpened { item, .. } => {
                     let rid = match &item.kind {
-                        TurnItemKind::ApprovalRequest { request_id, .. } => Some(request_id.clone()),
+                        TurnItemKind::ApprovalRequest { request_id, .. } => {
+                            Some(request_id.clone())
+                        }
                         _ => None,
                     };
                     if let Some(rid) = rid {
@@ -485,7 +626,9 @@ async fn run_agent(rt: &FondationRuntime, instance: &str, model: Option<String>,
                 }
                 ProviderEvent::TurnCompleted { .. } => return Ok(()),
                 ProviderEvent::TurnFailed { message, .. } => return Err(message),
-                ProviderEvent::UsageLimited { .. } => return Err("The review guide model hit a usage limit.".to_string()),
+                ProviderEvent::UsageLimited { .. } => {
+                    return Err("The review guide model hit a usage limit.".to_string());
+                }
                 _ => {}
             }
         }
@@ -503,22 +646,36 @@ async fn run_agent(rt: &FondationRuntime, instance: &str, model: Option<String>,
     if let Ok(Err(e)) = turn.await {
         return Err(e.to_string());
     }
-    let text = texts.into_iter().map(|(_, t)| t).filter(|t| t.contains('{')).last().ok_or("The agent finished without an answer.")?;
+    let text = texts
+        .into_iter()
+        .map(|(_, t)| t)
+        .filter(|t| t.contains('{'))
+        .last()
+        .ok_or("The agent finished without an answer.")?;
     Ok((text, model_id))
 }
 
-async fn generate(rt: Arc<FondationRuntime>, pid: String, number: u64, root: PathBuf, facts: PrFacts) {
+async fn generate(
+    rt: Arc<FondationRuntime>,
+    pid: String,
+    number: u64,
+    root: PathBuf,
+    facts: PrFacts,
+) {
     let k = key(&pid, number);
     let settings = load_settings(rt.store.data_dir());
     let work = dir(&rt).join("work").join(&k);
     let result: Result<ReviewGuide, String> = async {
         let enabled = rt.providers.list_ids();
-        let (instance, model) = resolve_model(&settings, &enabled).ok_or("No provider is enabled on this server.")?;
+        let (instance, model) =
+            resolve_model(&settings, &enabled).ok_or("No provider is enabled on this server.")?;
         let (root2, work2) = (root.clone(), work.clone());
         let facts_title = facts.title.clone();
-        let (cwd, base_commit, facts) = tokio::task::spawn_blocking(move || prepare_checkout(&root2, &work2, number, &facts).map(|(c, b)| (c, b, facts)))
-            .await
-            .map_err(|e| e.to_string())??;
+        let (cwd, base_commit, facts) = tokio::task::spawn_blocking(move || {
+            prepare_checkout(&root2, &work2, number, &facts).map(|(c, b)| (c, b, facts))
+        })
+        .await
+        .map_err(|e| e.to_string())??;
         let prompt = build_prompt(&PromptInput {
             number,
             title: &facts_title,
@@ -531,7 +688,15 @@ async fn generate(rt: Arc<FondationRuntime>, pid: String, number: u64, root: Pat
         let _ = std::fs::write(dir(&rt).join(format!("{k}.prompt.txt")), &prompt);
         let (text, model_id) = run_agent(&rt, &instance, model, cwd, prompt, &k).await?;
         let stops = parse_answer(&text)?;
-        Ok(ReviewGuide { head_sha: facts.head_sha.clone(), generated_at: now_iso(), model_selection: ModelSelection { instance_id: instance, model: model_id }, stops })
+        Ok(ReviewGuide {
+            head_sha: facts.head_sha.clone(),
+            generated_at: now_iso(),
+            model_selection: ModelSelection {
+                instance_id: instance,
+                model: model_id,
+            },
+            stops,
+        })
     }
     .await;
     let _ = std::fs::remove_dir_all(&work);
@@ -546,17 +711,31 @@ async fn generate(rt: Arc<FondationRuntime>, pid: String, number: u64, root: Pat
         }
         Err(detail) => {
             tracing::warn!(pull_request = number, "review guide failed: {detail}");
-            cached.failed = Some(GuideRun::Failed { head_sha: head.unwrap_or_default(), failed_at: now_iso(), detail });
+            cached.failed = Some(GuideRun::Failed {
+                head_sha: head.unwrap_or_default(),
+                failed_at: now_iso(),
+                detail,
+            });
         }
     }
     save_cached(&rt, &k, &cached);
     running().lock().remove(&k);
 }
 
-fn result_for(rt: &FondationRuntime, k: &str, current_head: Option<String>, enabled: bool) -> ReviewGuideResult {
+fn result_for(
+    rt: &FondationRuntime,
+    k: &str,
+    current_head: Option<String>,
+    enabled: bool,
+) -> ReviewGuideResult {
     let cached = load_cached(rt, k);
     let run = running().lock().get(k).cloned().or(cached.failed);
-    ReviewGuideResult { guide: cached.guide, run, current_head_sha: current_head, enabled }
+    ReviewGuideResult {
+        guide: cached.guide,
+        run,
+        current_head_sha: current_head,
+        enabled,
+    }
 }
 
 // ── Routes ──
@@ -571,50 +750,80 @@ async fn api_get_settings(State(rt): State<Arc<FondationRuntime>>) -> Json<Revie
     Json(load_settings(rt.store.data_dir()))
 }
 
-async fn api_put_settings(State(rt): State<Arc<FondationRuntime>>, Json(mut s): Json<ReviewGuideSettings>) -> Result<Json<ReviewGuideSettings>, ApiError> {
+async fn api_put_settings(
+    State(rt): State<Arc<FondationRuntime>>,
+    Json(mut s): Json<ReviewGuideSettings>,
+) -> Result<Json<ReviewGuideSettings>, ApiError> {
     s.instructions = s.instructions.trim().to_string();
     s.model = s.model.filter(|m| !m.trim().is_empty());
     s.writer_model = s.writer_model.filter(|m| !m.trim().is_empty());
-    save_settings(rt.store.data_dir(), &s).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    save_settings(rt.store.data_dir(), &s)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(s))
 }
 
 async fn head_of(root: PathBuf, number: u64) -> Option<String> {
-    tokio::time::timeout(Duration::from_secs(60), tokio::task::spawn_blocking(move || pr_facts(&root, number).ok().map(|f| f.head_sha)))
-        .await
-        .ok()
-        .and_then(|r| r.ok())
-        .flatten()
+    tokio::time::timeout(
+        Duration::from_secs(60),
+        tokio::task::spawn_blocking(move || pr_facts(&root, number).ok().map(|f| f.head_sha)),
+    )
+    .await
+    .ok()
+    .and_then(|r| r.ok())
+    .flatten()
 }
 
-async fn api_get_guide(State(rt): State<Arc<FondationRuntime>>, AxumPath((pid, number)): AxumPath<(String, u64)>) -> Result<Json<ReviewGuideResult>, ApiError> {
+async fn api_get_guide(
+    State(rt): State<Arc<FondationRuntime>>,
+    AxumPath((pid, number)): AxumPath<(String, u64)>,
+) -> Result<Json<ReviewGuideResult>, ApiError> {
     let enabled = load_settings(rt.store.data_dir()).enabled;
     let k = key(&pid, number);
     if !enabled {
-        return Ok(Json(ReviewGuideResult { guide: None, run: None, current_head_sha: None, enabled }));
+        return Ok(Json(ReviewGuideResult {
+            guide: None,
+            run: None,
+            current_head_sha: None,
+            enabled,
+        }));
     }
     let root = root_of(&rt, &pid)?;
     let head = head_of(root, number).await;
     Ok(Json(result_for(&rt, &k, head, enabled)))
 }
 
-async fn api_generate(State(rt): State<Arc<FondationRuntime>>, AxumPath((pid, number)): AxumPath<(String, u64)>) -> Result<Json<ReviewGuideResult>, ApiError> {
+async fn api_generate(
+    State(rt): State<Arc<FondationRuntime>>,
+    AxumPath((pid, number)): AxumPath<(String, u64)>,
+) -> Result<Json<ReviewGuideResult>, ApiError> {
     if !load_settings(rt.store.data_dir()).enabled {
-        return Err((StatusCode::FORBIDDEN, "Review guides are disabled for this server.".into()));
+        return Err((
+            StatusCode::FORBIDDEN,
+            "Review guides are disabled for this server.".into(),
+        ));
     }
     let root = root_of(&rt, &pid)?;
     let k = key(&pid, number);
     let r2 = root.clone();
-    let facts = tokio::time::timeout(Duration::from_secs(60), tokio::task::spawn_blocking(move || pr_facts(&r2, number)))
-        .await
-        .map_err(|_| (StatusCode::GATEWAY_TIMEOUT, "gh timed out".to_string()))?
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
+    let facts = tokio::time::timeout(
+        Duration::from_secs(60),
+        tokio::task::spawn_blocking(move || pr_facts(&r2, number)),
+    )
+    .await
+    .map_err(|_| (StatusCode::GATEWAY_TIMEOUT, "gh timed out".to_string()))?
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
     let head = facts.head_sha.clone();
     {
         let mut runs = running().lock();
         if !runs.contains_key(&k) {
-            runs.insert(k.clone(), GuideRun::Running { head_sha: head.clone(), started_at: now_iso() });
+            runs.insert(
+                k.clone(),
+                GuideRun::Running {
+                    head_sha: head.clone(),
+                    started_at: now_iso(),
+                },
+            );
             tokio::spawn(generate(Arc::clone(&rt), pid.clone(), number, root, facts));
         }
     }
@@ -623,15 +832,26 @@ async fn api_generate(State(rt): State<Arc<FondationRuntime>>, AxumPath((pid, nu
 
 pub fn review_guide_router(rt: Arc<FondationRuntime>) -> Router {
     Router::new()
-        .route("/api/review-guides/settings", get(api_get_settings).put(api_put_settings))
-        .route("/api/projects/{pid}/prs/{number}/review-guide", get(api_get_guide).post(api_generate))
+        .route(
+            "/api/review-guides/settings",
+            get(api_get_settings).put(api_put_settings),
+        )
+        .route(
+            "/api/projects/{pid}/prs/{number}/review-guide",
+            get(api_get_guide).post(api_generate),
+        )
         .with_state(rt)
 }
 
 /// Paths a stop covers (T3 `stopFilePaths`), excerpts first.
 pub fn stop_file_paths(stop: &GuideStop) -> Vec<String> {
     let mut seen = HashSet::new();
-    stop.excerpts.iter().map(|e| e.path.clone()).chain(stop.files.iter().map(|f| f.path.clone())).filter(|p| seen.insert(p.clone())).collect()
+    stop.excerpts
+        .iter()
+        .map(|e| e.path.clone())
+        .chain(stop.files.iter().map(|f| f.path.clone()))
+        .filter(|p| seen.insert(p.clone()))
+        .collect()
 }
 
 #[cfg(test)]
@@ -659,14 +879,22 @@ mod tests {
         assert!(p.contains("<pr_description>\n(none)\n</pr_description>"));
         assert!(p.contains("<settled_review>\n(nothing)\n</settled_review>"));
         assert!(!p.contains("The maintainer's preferences for guides:"));
-        assert_eq!(fondation_providers::review_guide_replay::prompt_base(&p).as_deref(), Some("abc123"));
+        assert_eq!(
+            fondation_providers::review_guide_replay::prompt_base(&p).as_deref(),
+            Some("abc123")
+        );
     }
 
     #[test]
     fn instructions_reach_the_prompt() {
         let p = input("  Show tests first.  ");
-        assert!(p.contains("The maintainer's preferences for guides:\nShow tests first.\n\nFollow these for tone"));
-        assert_eq!(fondation_providers::review_guide_replay::prompt_preferences(&p).as_deref(), Some("Show tests first."));
+        assert!(p.contains(
+            "The maintainer's preferences for guides:\nShow tests first.\n\nFollow these for tone"
+        ));
+        assert_eq!(
+            fondation_providers::review_guide_replay::prompt_preferences(&p).as_deref(),
+            Some("Show tests first.")
+        );
     }
 
     #[test]
@@ -685,14 +913,30 @@ mod tests {
     #[test]
     fn model_resolution_follows_t3_fallbacks() {
         let ids = vec!["replay".to_string(), "codex-default".to_string()];
-        let mut s = ReviewGuideSettings { enabled: true, model: Some("replay/replay-v1".into()), ..Default::default() };
-        assert_eq!(resolve_model(&s, &ids), Some(("replay".into(), Some("replay-v1".into()))));
+        let mut s = ReviewGuideSettings {
+            enabled: true,
+            model: Some("replay/replay-v1".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            resolve_model(&s, &ids),
+            Some(("replay".into(), Some("replay-v1".into())))
+        );
         s.model = Some("gone/x".into());
         s.writer_model = Some("replay/replay-v1".into());
-        assert_eq!(resolve_model(&s, &ids), Some(("replay".into(), Some("replay-v1".into()))));
+        assert_eq!(
+            resolve_model(&s, &ids),
+            Some(("replay".into(), Some("replay-v1".into())))
+        );
         s.writer_model = None;
-        assert_eq!(resolve_model(&s, &ids), Some(("codex-default".into(), None)));
-        assert_eq!(resolve_model(&s, &["replay".to_string()]), Some(("replay".into(), None)));
+        assert_eq!(
+            resolve_model(&s, &ids),
+            Some(("codex-default".into(), None))
+        );
+        assert_eq!(
+            resolve_model(&s, &["replay".to_string()]),
+            Some(("replay".into(), None))
+        );
         assert_eq!(resolve_model(&s, &[]), None);
     }
 
@@ -706,20 +950,63 @@ mod tests {
         g(&["init", "-q", "-b", "main"]);
         std::fs::write(root.join("src/lib.rs"), "fn a() {}\n").unwrap();
         g(&["add", "."]);
-        g(&["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "base"]);
+        g(&[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            "base",
+        ]);
         g(&["checkout", "-q", "-b", "feature"]);
         std::fs::write(root.join("src/lib.rs"), "fn a() {}\nfn b() {}\nfn c() {}\n").unwrap();
-        g(&["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qam", "feature"]);
+        g(&[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qam",
+            "feature",
+        ]);
         let head = g(&["rev-parse", "HEAD"]);
         g(&["checkout", "-q", "main"]);
-        let facts = PrFacts { title: "t".into(), body: String::new(), base_branch: "main".into(), head_sha: head, settled_review: String::new() };
+        let facts = PrFacts {
+            title: "t".into(),
+            body: String::new(),
+            base_branch: "main".into(),
+            head_sha: head,
+            settled_review: String::new(),
+        };
         let (cwd, base) = prepare_checkout(&root, &tmp.path().join("work"), 7, &facts).unwrap();
-        let prompt = build_prompt(&PromptInput { number: 7, title: "t", description: "", base_branch: "main", base_commit: &base, settled_review: "", instructions: "Tests first." });
-        let answer = fondation_providers::review_guide_replay::replay_review_guide(&cwd, &prompt).unwrap();
+        let prompt = build_prompt(&PromptInput {
+            number: 7,
+            title: "t",
+            description: "",
+            base_branch: "main",
+            base_commit: &base,
+            settled_review: "",
+            instructions: "Tests first.",
+        });
+        let answer =
+            fondation_providers::review_guide_replay::replay_review_guide(&cwd, &prompt).unwrap();
         let stops = parse_answer(&answer).unwrap();
-        assert!(stops[0].summary.contains("Preferences applied: Tests first."));
+        assert!(
+            stops[0]
+                .summary
+                .contains("Preferences applied: Tests first.")
+        );
         assert_eq!(stops[1].excerpts[0].path, "src/lib.rs");
-        assert_eq!((stops[1].excerpts[0].start, stops[1].excerpts[0].end), (2, 3));
+        assert_eq!(
+            (stops[1].excerpts[0].start, stops[1].excerpts[0].end),
+            (2, 3)
+        );
         assert_eq!(stop_file_paths(&stops[1]), vec!["src/lib.rs".to_string()]);
     }
 
@@ -735,23 +1022,57 @@ mod tests {
 
     #[tokio::test]
     async fn settings_routes_gate_the_feature_and_replay_answers_through_the_agent_loop() {
-        use axum::body::{to_bytes, Body};
+        use axum::body::{Body, to_bytes};
         use axum::http::Request;
         use tower::ServiceExt;
         let tmp = tempfile::tempdir().unwrap();
         let rt = runtime(tmp.path());
         let app = review_guide_router(Arc::clone(&rt));
         // Disabled by default, like T3: reads say so and writes are refused.
-        let res = app.clone().oneshot(Request::get("/api/review-guides/settings").body(Body::empty()).unwrap()).await.unwrap();
-        let s: ReviewGuideSettings = serde_json::from_slice(&to_bytes(res.into_body(), 1 << 16).await.unwrap()).unwrap();
+        let res = app
+            .clone()
+            .oneshot(
+                Request::get("/api/review-guides/settings")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let s: ReviewGuideSettings =
+            serde_json::from_slice(&to_bytes(res.into_body(), 1 << 16).await.unwrap()).unwrap();
         assert!(!s.enabled);
-        let res = app.clone().oneshot(Request::post("/api/projects/p1/prs/7/review-guide").body(Body::empty()).unwrap()).await.unwrap();
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post("/api/projects/p1/prs/7/review-guide")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(res.status(), StatusCode::FORBIDDEN);
         let body = r#"{"enabled":true,"model":"replay/replay-v1","writer_model":"","instructions":"  Tests first. "}"#;
-        let res = app.clone().oneshot(Request::put("/api/review-guides/settings").header("content-type", "application/json").body(Body::from(body)).unwrap()).await.unwrap();
+        let res = app
+            .clone()
+            .oneshot(
+                Request::put("/api/review-guides/settings")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
         let s = load_settings(rt.store.data_dir());
-        assert_eq!((s.enabled, s.model.as_deref(), s.writer_model.as_deref(), s.instructions.as_str()), (true, Some("replay/replay-v1"), None, "Tests first."));
+        assert_eq!(
+            (
+                s.enabled,
+                s.model.as_deref(),
+                s.writer_model.as_deref(),
+                s.instructions.as_str()
+            ),
+            (true, Some("replay/replay-v1"), None, "Tests first.")
+        );
 
         // The agent loop: a scratch checkout, T3's prompt, the replay agent's answer, parsed.
         let root = tmp.path().join("repo");
@@ -760,20 +1081,63 @@ mod tests {
         g(&["init", "-q", "-b", "main"]);
         std::fs::write(root.join("a.txt"), "one\n").unwrap();
         g(&["add", "."]);
-        g(&["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "base"]);
+        g(&[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            "base",
+        ]);
         g(&["checkout", "-q", "-b", "f"]);
         std::fs::write(root.join("a.txt"), "one\ntwo\nthree\nfour\n").unwrap();
-        g(&["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qam", "f"]);
-        let facts = PrFacts { title: "t".into(), body: String::new(), base_branch: "main".into(), head_sha: g(&["rev-parse", "HEAD"]), settled_review: String::new() };
+        g(&[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qam",
+            "f",
+        ]);
+        let facts = PrFacts {
+            title: "t".into(),
+            body: String::new(),
+            base_branch: "main".into(),
+            head_sha: g(&["rev-parse", "HEAD"]),
+            settled_review: String::new(),
+        };
         let (cwd, base) = prepare_checkout(&root, &tmp.path().join("w"), 7, &facts).unwrap();
-        let prompt = build_prompt(&PromptInput { number: 7, title: "t", description: "", base_branch: "main", base_commit: &base, settled_review: "", instructions: &s.instructions });
+        let prompt = build_prompt(&PromptInput {
+            number: 7,
+            title: "t",
+            description: "",
+            base_branch: "main",
+            base_commit: &base,
+            settled_review: "",
+            instructions: &s.instructions,
+        });
         let (instance, model) = resolve_model(&s, &rt.providers.list_ids()).unwrap();
-        let (text, model_id) = run_agent(&rt, &instance, model, cwd, prompt, "p1-7").await.unwrap();
+        let (text, model_id) = run_agent(&rt, &instance, model, cwd, prompt, "p1-7")
+            .await
+            .unwrap();
         assert_eq!(model_id, "replay-v1");
         let stops = parse_answer(&text).unwrap();
         assert_eq!(stops.len(), 2);
-        assert_eq!((stops[1].excerpts[0].start, stops[1].excerpts[0].end), (2, 4));
-        assert!(stops[0].summary.contains("Preferences applied: Tests first."));
+        assert_eq!(
+            (stops[1].excerpts[0].start, stops[1].excerpts[0].end),
+            (2, 4)
+        );
+        assert!(
+            stops[0]
+                .summary
+                .contains("Preferences applied: Tests first.")
+        );
     }
-
 }

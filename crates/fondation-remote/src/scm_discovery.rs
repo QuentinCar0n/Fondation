@@ -19,13 +19,48 @@ pub struct HostDef {
 }
 
 pub const HOSTS: &[HostDef] = &[
-    HostDef { kind: "github", label: "GitHub", probe: "gh --version | head -1 && gh auth status 2>&1 | grep -m1 -i 'logged in'", hint: "Install the GitHub CLI (`brew install gh`), then run `gh auth login`." },
-    HostDef { kind: "origin", label: "Cursor Origin", probe: "origin --version", hint: "Install the Origin CLI with `curl -fsSL https://downloads.cursor.com/origin/install.sh | sh`, then run `origin auth login`." },
-    HostDef { kind: "gitlab", label: "GitLab", probe: "glab --version | head -1", hint: "Install the GitLab command-line tool (`glab`) from https://gitlab.com/gitlab-org/cli or your package manager (for example `brew install glab`)." },
-    HostDef { kind: "gitcafe", label: "GitCafe", probe: "cafe --version", hint: "Install the GitCafe CLI with `bun install -g @gitcafe/cli`, then run `cafe auth login --host https://git.cafe/api`." },
-    HostDef { kind: "forgejo", label: "Forgejo / Gitea", probe: "fj --version || gt --version", hint: "Install `fj` 0.6 or later from https://codeberg.org/forgejo-contrib/forgejo-cli and run `fj --host <server-url> auth add-token`, or install `gt` 2.0 or later from https://gitea.com/gitea/cli and run `gt auth login --host <server-url>` for each Forgejo or Gitea server." },
-    HostDef { kind: "bitbucket", label: "Bitbucket", probe: "bb --version", hint: "Install a Bitbucket CLI and sign in, or set an app password on the server." },
-    HostDef { kind: "azure", label: "Azure DevOps", probe: "az --version 2>/dev/null | head -1", hint: "Install the Azure CLI (`brew install azure-cli`) and the azure-devops extension, then run `az login`." },
+    HostDef {
+        kind: "github",
+        label: "GitHub",
+        probe: "gh --version | head -1 && gh auth status 2>&1 | grep -m1 -i 'logged in'",
+        hint: "Install the GitHub CLI (`brew install gh`), then run `gh auth login`.",
+    },
+    HostDef {
+        kind: "origin",
+        label: "Cursor Origin",
+        probe: "origin --version",
+        hint: "Install the Origin CLI with `curl -fsSL https://downloads.cursor.com/origin/install.sh | sh`, then run `origin auth login`.",
+    },
+    HostDef {
+        kind: "gitlab",
+        label: "GitLab",
+        probe: "glab --version | head -1",
+        hint: "Install the GitLab command-line tool (`glab`) from https://gitlab.com/gitlab-org/cli or your package manager (for example `brew install glab`).",
+    },
+    HostDef {
+        kind: "gitcafe",
+        label: "GitCafe",
+        probe: "cafe --version",
+        hint: "Install the GitCafe CLI with `bun install -g @gitcafe/cli`, then run `cafe auth login --host https://git.cafe/api`.",
+    },
+    HostDef {
+        kind: "forgejo",
+        label: "Forgejo / Gitea",
+        probe: "fj --version || gt --version",
+        hint: "Install `fj` 0.6 or later from https://codeberg.org/forgejo-contrib/forgejo-cli and run `fj --host <server-url> auth add-token`, or install `gt` 2.0 or later from https://gitea.com/gitea/cli and run `gt auth login --host <server-url>` for each Forgejo or Gitea server.",
+    },
+    HostDef {
+        kind: "bitbucket",
+        label: "Bitbucket",
+        probe: "bb --version",
+        hint: "Install a Bitbucket CLI and sign in, or set an app password on the server.",
+    },
+    HostDef {
+        kind: "azure",
+        label: "Azure DevOps",
+        probe: "az --version 2>/dev/null | head -1",
+        hint: "Install the Azure CLI (`brew install azure-cli`) and the azure-devops extension, then run `az login`.",
+    },
 ];
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -40,14 +75,20 @@ pub struct HostStatus {
 
 /// Turns a probe's output into the row T3 shows: version on the right, account or hint below.
 pub fn summarize(def: &HostDef, ok: bool, output: &str) -> HostStatus {
-    let lines: Vec<&str> = output.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let lines: Vec<&str> = output
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
     let available = ok && !lines.is_empty();
     let version = available.then(|| lines[0].to_string());
     let account = lines.iter().skip(1).find_map(|l| {
         let lower = l.to_lowercase();
         let at = lower.find("logged in to")?;
         let rest = &l[at..];
-        rest.split(" account ").nth(1).map(|a| a.split_whitespace().next().unwrap_or(a).to_string())
+        rest.split(" account ")
+            .nth(1)
+            .map(|a| a.split_whitespace().next().unwrap_or(a).to_string())
     });
     let summary = if !available {
         format!("Not available on this server: {}", def.hint)
@@ -56,7 +97,14 @@ pub fn summarize(def: &HostDef, ok: bool, output: &str) -> HostStatus {
     } else {
         "Available".to_string()
     };
-    HostStatus { kind: def.kind.into(), label: def.label.into(), available, version, account, summary }
+    HostStatus {
+        kind: def.kind.into(),
+        label: def.label.into(),
+        available,
+        version,
+        account,
+        summary,
+    }
 }
 
 async fn probe(def: &'static HostDef) -> HostStatus {
@@ -65,13 +113,20 @@ async fn probe(def: &'static HostDef) -> HostStatus {
     let daemon_path = std::env::var("PATH").unwrap_or_default();
     let run = tokio::process::Command::new("/bin/sh")
         .arg("-lc")
-        .arg(format!("PATH=\"$FONDATION_DAEMON_PATH:$PATH\"; export PATH; {}", def.probe))
+        .arg(format!(
+            "PATH=\"$FONDATION_DAEMON_PATH:$PATH\"; export PATH; {}",
+            def.probe
+        ))
         .env("FONDATION_DAEMON_PATH", daemon_path)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output();
     match tokio::time::timeout(Duration::from_secs(5), run).await {
-        Ok(Ok(out)) => summarize(def, out.status.success(), &String::from_utf8_lossy(&out.stdout)),
+        Ok(Ok(out)) => summarize(
+            def,
+            out.status.success(),
+            &String::from_utf8_lossy(&out.stdout),
+        ),
         _ => summarize(def, false, ""),
     }
 }
@@ -112,12 +167,16 @@ mod tests {
     fn missing_cli_shows_install_hint() {
         let s = summarize(&HOSTS[2], false, "");
         assert!(!s.available);
-        assert!(s.summary.starts_with("Not available on this server: Install the GitLab"));
+        assert!(
+            s.summary
+                .starts_with("Not available on this server: Install the GitLab")
+        );
     }
 
     #[test]
     fn github_reads_version_and_account() {
-        let out = "gh version 2.80.0 (2025-10-01)\n  ✓ Logged in to github.com account octo (keyring)\n";
+        let out =
+            "gh version 2.80.0 (2025-10-01)\n  ✓ Logged in to github.com account octo (keyring)\n";
         let s = summarize(&HOSTS[0], true, out);
         assert!(s.available);
         assert_eq!(s.version.as_deref(), Some("gh version 2.80.0 (2025-10-01)"));

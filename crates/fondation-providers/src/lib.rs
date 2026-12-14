@@ -168,6 +168,10 @@ pub fn replay_options_note(opts: Option<&TurnModelOptions>) -> String {
     if let Some(a) = valid_agent(opts) {
         parts.push(format!("Agent: {a}"));
     }
+    // [wave19] Generic select descriptors (T3 ThreadSettingsSheet "Options").
+    for (id, value) in opts.map(|o| &o.selects).into_iter().flatten() {
+        parts.push(format!("{id}: {value}"));
+    }
     if parts.is_empty() {
         String::new()
     } else {
@@ -265,6 +269,26 @@ impl ReplayAdapter {
     }
 }
 
+/// [wave19] The replay agent's generic `select` descriptors; it records the chosen values.
+fn replay_select_options() -> Vec<fondation_protocol::ModelSelectDescriptor> {
+    use fondation_protocol::{ModelSelectChoice, ModelSelectDescriptor};
+    let choice = |id: &str, label: &str| ModelSelectChoice { id: id.into(), label: label.into() };
+    vec![
+        ModelSelectDescriptor {
+            id: "verbosity".into(),
+            label: Some("Verbosity".into()),
+            choices: vec![choice("low", "Low"), choice("medium", "Medium"), choice("high", "High")],
+            default: Some("medium".into()),
+        },
+        ModelSelectDescriptor {
+            id: "replay_tone".into(),
+            label: None,
+            choices: vec![choice("plain", "Plain"), choice("friendly", "Friendly")],
+            default: None,
+        },
+    ]
+}
+
 #[async_trait]
 impl ProviderAdapter for ReplayAdapter {
     /// Test stand-in: `FONDATION_TEST_CHATGPT_SHARING=1` (or `=<account>`) reports a ChatGPT-plan login.
@@ -293,6 +317,9 @@ impl ProviderAdapter for ReplayAdapter {
             // The replay agent accepts every option and records it in its reasoning card.
             supports_fast_mode: true,
             agents: vec!["build".into(), "plan".into()],
+            // [wave19] Generic `select` descriptors (T3 ThreadSettingsSheet "Options"): one with a label,
+            // one without (the choice screen is then titled "Option", T3's fallback).
+            options: replay_select_options(),
         }]
     }
     fn capabilities(&self) -> ProviderCapabilities {
@@ -561,6 +588,7 @@ impl ProviderAdapter for ReplayAdapter {
                             prompt: "Quelles plateformes livrer dans cette version ?".into(),
                             options: vec!["iOS".into(), "macOS".into(), "Web".into()],
                             answer: None,
+                            answer_attachments: vec![],
                             multi_select: true,
                         }
                     } else {
@@ -572,6 +600,7 @@ impl ProviderAdapter for ReplayAdapter {
                                 "WebSocket binaire zstd".into(),
                             ],
                             answer: None,
+                            answer_attachments: vec![],
                             multi_select: false,
                         }
                     },
@@ -1134,6 +1163,7 @@ impl ProviderAdapter for ClaudeCliAdapter {
                 supports_reasoning: true,
                 supports_fast_mode: claude_model_supports_fast_mode("claude-opus-4-6"),
                 agents: vec![],
+                options: vec![],
             },
             ModelDescriptor {
                 id: "claude-sonnet-4-6".into(),
@@ -1142,6 +1172,7 @@ impl ProviderAdapter for ClaudeCliAdapter {
                 supports_reasoning: true,
                 supports_fast_mode: claude_model_supports_fast_mode("claude-sonnet-4-6"),
                 agents: vec![],
+                options: vec![],
             },
             ModelDescriptor {
                 id: "claude-haiku-4-5".into(),
@@ -1150,6 +1181,7 @@ impl ProviderAdapter for ClaudeCliAdapter {
                 supports_reasoning: true,
                 supports_fast_mode: claude_model_supports_fast_mode("claude-haiku-4-5"),
                 agents: vec![],
+                options: vec![],
             },
         ]
     }
@@ -1547,6 +1579,7 @@ impl ProviderAdapter for CodexAppServerAdapter {
                 // T3 Codex `serviceTier` select (Standard / Fast).
                 supports_fast_mode: true,
                 agents: vec![],
+                options: vec![],
             },
             ModelDescriptor {
                 id: "gpt-5.4".into(),
@@ -1556,6 +1589,7 @@ impl ProviderAdapter for CodexAppServerAdapter {
                 // T3 Codex `serviceTier` select (Standard / Fast).
                 supports_fast_mode: true,
                 agents: vec![],
+                options: vec![],
             },
         ]
     }
@@ -1861,6 +1895,7 @@ impl ProviderAdapter for AcpStdioAdapter {
             // T3: no `fastMode` descriptor for ACP agents, so the speed switch is hidden.
             supports_fast_mode: false,
             agents: self.agents(),
+            options: vec![],
         }]
     }
     fn capabilities(&self) -> ProviderCapabilities {

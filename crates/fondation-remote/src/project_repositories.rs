@@ -16,10 +16,20 @@ use serde::Serialize;
 use crate::FondationRuntime;
 
 const MAX_DEPTH: usize = 2;
-const SKIP: &[&str] = &["node_modules", "target", "build", "dist", "DerivedData", "Pods"];
+const SKIP: &[&str] = &[
+    "node_modules",
+    "target",
+    "build",
+    "dist",
+    "DerivedData",
+    "Pods",
+];
 
 pub fn project_repositories_router() -> Router<Arc<FondationRuntime>> {
-    Router::new().route("/api/projects/{project_id}/repositories", get(api_repositories))
+    Router::new().route(
+        "/api/projects/{project_id}/repositories",
+        get(api_repositories),
+    )
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -36,9 +46,15 @@ fn is_repo(dir: &Path) -> bool {
 
 fn walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<ProjectRepository>) {
     if depth > 0 && is_repo(dir) {
-        let rel = dir.strip_prefix(root).map(|p| p.display().to_string()).unwrap_or_default();
+        let rel = dir
+            .strip_prefix(root)
+            .map(|p| p.display().to_string())
+            .unwrap_or_default();
         out.push(ProjectRepository {
-            name: dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            name: dir
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
             relative_path: rel,
             repository_path: dir.display().to_string(),
         });
@@ -47,7 +63,9 @@ fn walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<ProjectRepository>)
     if depth >= MAX_DEPTH {
         return;
     }
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     let mut subdirs: Vec<_> = entries
         .flatten()
         .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
@@ -69,7 +87,10 @@ pub fn discover(root: &Path) -> Vec<ProjectRepository> {
     let mut out = Vec::new();
     if is_repo(root) {
         out.push(ProjectRepository {
-            name: root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            name: root
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
             relative_path: ".".into(),
             repository_path: root.display().to_string(),
         });
@@ -98,7 +119,14 @@ mod tests {
     #[test]
     fn finds_nested_repositories_and_skips_noise() {
         let root = tempfile::tempdir().unwrap();
-        for d in ["api/.git", "web/.git", "libs/shared/.git", "node_modules/x/.git", ".hidden/.git", "docs"] {
+        for d in [
+            "api/.git",
+            "web/.git",
+            "libs/shared/.git",
+            "node_modules/x/.git",
+            ".hidden/.git",
+            "docs",
+        ] {
             std::fs::create_dir_all(root.path().join(d)).unwrap();
         }
         let found = discover(root.path());
@@ -112,7 +140,10 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(root.path().join(".git")).unwrap();
         std::fs::create_dir_all(root.path().join("sub/.git")).unwrap();
-        let rels: Vec<_> = discover(root.path()).into_iter().map(|r| r.relative_path).collect();
+        let rels: Vec<_> = discover(root.path())
+            .into_iter()
+            .map(|r| r.relative_path)
+            .collect();
         assert_eq!(rels, vec![".".to_string(), "sub".to_string()]);
     }
 }

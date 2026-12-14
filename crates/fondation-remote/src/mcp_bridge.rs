@@ -4,12 +4,12 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use fondation_mcp::McpRuntimeBridge;
 use fondation_protocol::{
-    CommandEnvelope, InteractionMode, McpServerConfig, OrchestrationCommand, PeerLink,
-    RuntimeMode, ScheduledTask, TurnItem, TurnItemKind,
+    CommandEnvelope, InteractionMode, McpServerConfig, OrchestrationCommand, PeerLink, RuntimeMode,
+    ScheduledTask, TurnItem, TurnItemKind,
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
-use crate::{devices, now_ms, FondationRuntime};
+use crate::{FondationRuntime, devices, now_ms};
 
 pub struct RuntimeMcpBridge {
     pub rt: Arc<FondationRuntime>,
@@ -152,7 +152,8 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                 let run_id = format!("run_{}", uuid::Uuid::now_v7().simple());
                 let r = rt.dispatch(CommandEnvelope {
                     idempotency_key: format!("send_{run_id}"),
-                    command: OrchestrationCommand::SendTurn { sender: None,
+                    command: OrchestrationCommand::SendTurn {
+                        sender: None,
                         model_options: None,
                         thread_id: tid,
                         run_id,
@@ -251,10 +252,11 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                     let run_id = format!("run_{}", uuid::Uuid::now_v7().simple());
                     let _ = rt.dispatch(CommandEnvelope {
                         idempotency_key: format!("st_{run_id}"),
-                        command: OrchestrationCommand::SendTurn { sender: args
-                            .get("sender_thread_id")
-                            .and_then(Value::as_str)
-                            .map(|sid| agent_sender(rt, sid)),
+                        command: OrchestrationCommand::SendTurn {
+                            sender: args
+                                .get("sender_thread_id")
+                                .and_then(Value::as_str)
+                                .map(|sid| agent_sender(rt, sid)),
                             model_options: None,
                             thread_id: tid.clone(),
                             run_id,
@@ -267,7 +269,9 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                         },
                     });
                 }
-                Ok(json!({ "thread_id": tid, "link": format!("[{title}](fondation://thread/{tid})") }))
+                Ok(
+                    json!({ "thread_id": tid, "link": format!("[{title}](fondation://thread/{tid})") }),
+                )
             }
             "t3_thread_update" | "t3_thread_configure" | "t3_thread_group" => {
                 let tid = args
@@ -284,7 +288,10 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                             .get("provider_instance_id")
                             .and_then(Value::as_str)
                             .map(String::from),
-                        model_id: args.get("model_id").and_then(Value::as_str).map(String::from),
+                        model_id: args
+                            .get("model_id")
+                            .and_then(Value::as_str)
+                            .map(String::from),
                         runtime_mode: None,
                         interaction_mode: None,
                         pinned: args.get("pinned").and_then(Value::as_bool),
@@ -300,10 +307,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                     .and_then(Value::as_str)
                     .ok_or_else(|| "missing thread_id".to_string())?
                     .to_string();
-                let settled = args
-                    .get("settled")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(true);
+                let settled = args.get("settled").and_then(Value::as_bool).unwrap_or(true);
                 let r = rt.dispatch(CommandEnvelope {
                     idempotency_key: format!("org_{}_{}", tid, now_ms()),
                     command: OrchestrationCommand::SettleThread {
@@ -476,7 +480,11 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                     .get("url")
                     .and_then(Value::as_str)
                     .ok_or_else(|| "missing url".to_string())?;
-                let kind = if tool.contains("issue") { "issue" } else { "pr" };
+                let kind = if tool.contains("issue") {
+                    "issue"
+                } else {
+                    "pr"
+                };
                 rt.store
                     .link_external(tid, kind, url, now_ms())
                     .map_err(|e| e.to_string())?;
@@ -491,7 +499,11 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                     .get("url")
                     .and_then(Value::as_str)
                     .ok_or_else(|| "missing url".to_string())?;
-                let kind = if tool.contains("issue") { "issue" } else { "pr" };
+                let kind = if tool.contains("issue") {
+                    "issue"
+                } else {
+                    "pr"
+                };
                 rt.store
                     .unlink_external(tid, kind, url)
                     .map_err(|e| e.to_string())?;
@@ -502,7 +514,11 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                     .get("thread_id")
                     .and_then(Value::as_str)
                     .unwrap_or("default");
-                let kind = if tool.contains("issue") { "issue" } else { "pr" };
+                let kind = if tool.contains("issue") {
+                    "issue"
+                } else {
+                    "pr"
+                };
                 let urls = rt
                     .store
                     .list_external_links(tid, kind)
@@ -590,7 +606,9 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
             }
 
             // ── Preview & HTML Visuals ──
-            t if crate::preview_browser::handles(t) => crate::preview_browser::call_tool(rt, t, &args).await,
+            t if crate::preview_browser::handles(t) => {
+                crate::preview_browser::call_tool(rt, t, &args).await
+            }
             "html_preview" => {
                 let html = args.get("html").and_then(Value::as_str).unwrap_or("");
                 Ok(json!({ "ok": true, "bytes": html.len(), "contentHeight": 320 }))
@@ -723,9 +741,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                     .get("environment_id")
                     .and_then(Value::as_str)
                     .ok_or_else(|| "missing environment_id".to_string())?;
-                rt.store
-                    .delete_peer_link(eid)
-                    .map_err(|e| e.to_string())?;
+                rt.store.delete_peer_link(eid).map_err(|e| e.to_string())?;
                 Ok(json!({ "unlinked": eid }))
             }
             "schedule_task" => {
@@ -760,10 +776,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                         .get("interval_secs")
                         .and_then(Value::as_u64)
                         .unwrap_or(3600),
-                    cron_expr: args
-                        .get("cron")
-                        .and_then(Value::as_str)
-                        .map(String::from),
+                    cron_expr: args.get("cron").and_then(Value::as_str).map(String::from),
                     enabled: true,
                     webhook_token: format!("whk_{}", uuid::Uuid::new_v4().simple()),
                     last_run_at_ms: None,
@@ -863,18 +876,37 @@ mod device_access_tests {
         let id = HostIdentity::load_or_create(&dir.path().join("id.json")).unwrap();
         let store = Arc::new(FondationStore::open(dir.path()).unwrap());
         let assets = Arc::new(AssetStore::new(dir.path().join("assets")).unwrap());
-        let rt = FondationRuntime::new(id, Arc::clone(&store), assets, Arc::new(ProviderRegistry::default()), 0);
+        let rt = FondationRuntime::new(
+            id,
+            Arc::clone(&store),
+            assets,
+            Arc::new(ProviderRegistry::default()),
+            0,
+        );
         let bridge = RuntimeMcpBridge { rt };
 
-        store.put_kv(DEVICES_AGENT_ACCESS_KEY, &Value::Bool(false), now_ms()).unwrap();
+        store
+            .put_kv(DEVICES_AGENT_ACCESS_KEY, &Value::Bool(false), now_ms())
+            .unwrap();
         for tool in ["device_open", "device_screenshot", "device_close"] {
-            let err = bridge.call_tool(tool, json!({ "deviceId": "fake-udid" })).await.unwrap_err();
-            assert!(err.contains("not allowed to control devices"), "{tool}: {err}");
+            let err = bridge
+                .call_tool(tool, json!({ "deviceId": "fake-udid" }))
+                .await
+                .unwrap_err();
+            assert!(
+                err.contains("not allowed to control devices"),
+                "{tool}: {err}"
+            );
         }
 
         // Accès rétabli : la vérification laisse passer (l'appel échoue plus loin, sur l'argument manquant).
-        store.put_kv(DEVICES_AGENT_ACCESS_KEY, &Value::Bool(true), now_ms()).unwrap();
-        let err = bridge.call_tool("device_open", json!({})).await.unwrap_err();
+        store
+            .put_kv(DEVICES_AGENT_ACCESS_KEY, &Value::Bool(true), now_ms())
+            .unwrap();
+        let err = bridge
+            .call_tool("device_open", json!({}))
+            .await
+            .unwrap_err();
         assert_eq!(err, "missing deviceId");
     }
 }

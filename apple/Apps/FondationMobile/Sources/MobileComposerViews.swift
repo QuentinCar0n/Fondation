@@ -163,6 +163,8 @@ struct MobileModelOption: Identifiable, Hashable {
     var supportsFast: Bool = false
     /// Descripteur T3 `agent` (OpenCode : build, plan).
     var agents: [String] = []
+    /// [wave19] Descripteurs T3 `select` génériques du modèle.
+    var selects: [ModelSelectDescriptor] = []
     /// [threads-A] T3 usesChatGptSharing(provider): the model's provider draws on a ChatGPT plan.
     var chatGptSharing: Bool = false
     var authEmail: String? = nil
@@ -206,7 +208,8 @@ struct MobileModelOption: Identifiable, Hashable {
                 seen.insert(m.id)
                 out.append(.init(id: m.id, label: m.label, provider: provider,
                                  supportsFast: m.supportsFastMode ?? TurnModelOptionsPayload.claudeModelSupportsFastMode(m.id),
-                                 agents: m.agents ?? [], chatGptSharing: p.subscriptionSharing == true,
+                                 agents: m.agents ?? [], selects: m.options ?? [],
+                                 chatGptSharing: p.subscriptionSharing == true,
                                  authEmail: p.authEmail))
             }
         }
@@ -932,6 +935,9 @@ struct MobileThreadSettingsSheet: View {
                             LabeledContent("Agent", value: (agents.contains(agentPick) ? agentPick : agents[0]).capitalized)
                         }
                     }
+                    // [wave19] T3 ThreadSettingsSheet : descripteurs select génériques du modèle (écran de choix titré
+                    // par le libellé, « Option » sans libellé).
+                    MobileWave19ModelSelectRows(descriptors: selectedOption?.selects ?? [])
                     NavigationLink {
                         MobileSettingsChoiceList(title: "Runtime",
                                                  options: [("supervised", "Supervised"), ("auto_accept_edits", "Auto-accept edits"),
@@ -944,7 +950,7 @@ struct MobileThreadSettingsSheet: View {
                     Text("Options").textCase(nil)
                 }
                 Section {
-                    Toggle("Manage hidden models", isOn: $manageHidden)
+                    Toggle("Manage hidden models", isOn: $manageHidden).toggleStyle(.mobileRow)
                 } header: {
                     Text("Catalog").textCase(nil)
                 }

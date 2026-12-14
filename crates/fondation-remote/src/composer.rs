@@ -264,10 +264,16 @@ pub fn scan_catalog(home: &Path, project_root: Option<&Path>) -> ComposerCatalog
             e.name = format!("{plugin}:{}", e.name);
             e
         };
-        cat.skills
-            .extend(scan_skills(&dir.join("skills"), "personal").into_iter().map(prefix));
-        cat.commands
-            .extend(scan_commands(&dir.join("commands"), "personal").into_iter().map(prefix));
+        cat.skills.extend(
+            scan_skills(&dir.join("skills"), "personal")
+                .into_iter()
+                .map(prefix),
+        );
+        cat.commands.extend(
+            scan_commands(&dir.join("commands"), "personal")
+                .into_iter()
+                .map(prefix),
+        );
     }
     cat.skills
         .sort_by(|a, b| a.name.cmp(&b.name).then(a.scope.cmp(&b.scope)));
@@ -416,12 +422,12 @@ fn first_line(body: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::body::{to_bytes, Body};
+    use axum::body::{Body, to_bytes};
     use axum::http::Request;
     use fondation_auth::{AssetStore, HostIdentity};
     use fondation_providers::ProviderRegistry;
     use fondation_store::FondationStore;
-    use serde_json::{json, Value};
+    use serde_json::{Value, json};
     use tower::ServiceExt;
 
     fn write(p: &Path, text: &str) {
@@ -529,7 +535,10 @@ mod tests {
             "---\nname: ux-copy\ndescription: Write UX copy\n---\n",
         );
         write(&on.join("commands/critique.md"), "# Critique a design\n");
-        write(&off.join("skills/hidden/SKILL.md"), "---\nname: hidden\n---\n");
+        write(
+            &off.join("skills/hidden/SKILL.md"),
+            "---\nname: hidden\n---\n",
+        );
         write(
             &home.path().join(".claude/settings.json"),
             r#"{"enabledPlugins":{"design@m":true,"other@m":false}}"#,
@@ -548,7 +557,10 @@ mod tests {
             .iter()
             .map(|s| (s.name.as_str(), s.scope.as_str(), s.description.as_str()))
             .collect();
-        assert_eq!(skills, vec![("design:ux-copy", "personal", "Write UX copy")]);
+        assert_eq!(
+            skills,
+            vec![("design:ux-copy", "personal", "Write UX copy")]
+        );
         assert_eq!(cat.commands[0].name, "design:critique");
         assert_eq!(cat.commands[0].description, "Critique a design");
     }

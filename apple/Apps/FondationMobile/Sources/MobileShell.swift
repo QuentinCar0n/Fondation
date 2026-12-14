@@ -278,6 +278,7 @@ struct MobileShellView: View {
         .environment(\.timelineMobileActions, embedded)
         // [threads-B2] portées de la connexion (T3 canOperateThread) et skills du projet pour les liens d'une réponse.
         .environment(\.timelineCanOperateThread, MobileThreadB2Scopes.shared.canOperateThread)
+        .environment(\.questionAnswerField, MobileWave19QuestionAttachmentsHook.field(store: store)) // [wave19] T3 QuestionAttachments
         .environment(\.timelineCanReadHostFiles, MobileThreadB2Scopes.shared.canReadFiles)
         .environment(\.timelineCommandOutputError, { [store] cid in store.commandOutputErrors[cid] })
         .task(id: store.baseURL) { await MobileThreadB2Scopes.shared.load(store.baseURL) }
@@ -414,7 +415,10 @@ struct MobileShellView: View {
                 if let a = o.alert { contextAlert = MobileScreensContextAlert(title: a.title, message: a.message) }
                 let pasted = o.records
                 Task { // pièces jointes référencées : lisibles sur cette machine ?
-                    let missing = await MobileScreensContextPaste.missingAttachments(store: store, refs: pasted, local: pendingAttachments)
+                    // [wave19] T3 ComposerEditor : « Copying context… » pendant l'import.
+                    let missing = await MobileWave19ContextImport.shared.during {
+                        await MobileScreensContextPaste.missingAttachments(store: store, refs: pasted, local: pendingAttachments)
+                    }
                     guard !missing.isEmpty else { return }
                     for i in contextRefs.indices where missing.contains(contextRefs[i].contextId) { contextRefs[i].record?.unavailable = true }
                     if contextAlert == nil {
@@ -835,6 +839,7 @@ struct MobileShellView: View {
 
     @ViewBuilder
     private var attachmentChips: some View {
+        MobileWave19ContextImportNotice() // [wave19] « Copying context… »
         if !pendingAttachments.isEmpty || !uploads.items.isEmpty || uploads.preparing > 0 || !contextRefs.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
@@ -1295,7 +1300,7 @@ struct MobileShellView: View {
                 else { await MobileThreadB1ComposerState.shared.compactFirstIfNeeded(store, threadId: tid) } // [threads-B1]
                 await store.sendTurn(text: text, threadId: tid, attachments: files, provider: send.provider,
                                      modelId: send.model, runtimeMode: mode, effort: opts.effort, thinking: opts.thinking,
-                                     fastMode: opts.fastMode, agent: opts.agent)
+                                     fastMode: opts.fastMode, agent: opts.agent, selects: opts.selects)
                 if store.lastSendTurnStatus == 0 && files.isEmpty { // [threads-B1] l'hôte n'a pas répondu
                     MobileThreadOutbox.shared.enqueue(threadId: tid, text: text, provider: send.provider, model: send.model, runtimeMode: mode)
                     return
@@ -1338,20 +1343,21 @@ struct MobileShellView: View {
                 }
                 MobileThreadB1ShareInbox.shared.consume(projectId: pid) // [threads-B1]
                 await store.sendTurn(text: text, threadId: tid, attachments: files, runtimeMode: mode,
-                                     effort: opts.effort, thinking: opts.thinking, fastMode: opts.fastMode, agent: opts.agent)
+                                     effort: opts.effort, thinking: opts.thinking, fastMode: opts.fastMode, agent: opts.agent, selects: opts.selects)
             }
         }
     }
 
     /// Effort et Thinking du tour, même règle que le Mac (TurnModelOptionsPayload, ComposerTurnOptions).
-    private func turnOptions() -> (effort: String?, thinking: Bool?, fastMode: Bool?, agent: String?) {
+    private func turnOptions() -> (effort: String?, thinking: Bool?, fastMode: Bool?, agent: String?, selects: [String: String]?) {
         let shown = shownModelRaw.isEmpty ? fallbackModelId : shownModelRaw
         let option = modelOptions.first { $0.id == shown }
         let base = MobileComposerSend.turnOptions(effort: effort, thinking: thinking, shownModel: shown,
                                                   shownModelProvider: option?.provider)
         let extra = MobileComposerSend.fastAndAgent(fast: fastModeOn, supportsFast: option?.supportsFast ?? false,
                                                     agentPick: agentPick, agents: option?.agents ?? [])
-        return (base.effort, base.thinking, extra.fastMode, extra.agent)
+        return (base.effort, base.thinking, extra.fastMode, extra.agent,
+                MobileWave19ModelSelects.values(for: option?.selects ?? [])) // [wave19] descripteurs select
     }
 
     private func sendPlan(threadId: String?, threadProvider: String?, projectId: String? = nil) -> MobileComposerSend.Plan {
@@ -1679,6 +1685,9 @@ struct MobileShellView: View {
                         guard let data = await store.readFileData(projectId: pid, path: rel) else { MobileShareSheet.fail(); return }
                         MobileShareSheet.present(data: data, name: (rel as NSString).lastPathComponent)
                     }
+                case .openInFileViewer:
+                    // [wave19] T3 ThreadFeed « View instructions » / « Open in file viewer » : écran du fichier.
+                    MobileWave19FileOpen.open(rel)
                 case .addToChat:
                     // [ios-screens] mediaActions.ts « Add to chat » : le média devient une pièce jointe du composer.
                     guard path.hasPrefix("/"), FileManager.default.fileExists(atPath: path) else { break }

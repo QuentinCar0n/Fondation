@@ -27,7 +27,7 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Level, Subscriber};
@@ -45,8 +45,17 @@ const MAX_MESSAGE_LEN: usize = 2000;
 
 /// Span and event fields that may leave the process. Everything else is dropped.
 const ALLOWED_FIELDS: &[&str] = &[
-    "method", "route", "status", "server", "provider", "signal", "outcome", "kind", "duration_ms",
-    "count", "error_kind",
+    "method",
+    "route",
+    "status",
+    "server",
+    "provider",
+    "signal",
+    "outcome",
+    "kind",
+    "duration_ms",
+    "count",
+    "error_kind",
 ];
 
 // ── Settings ──
@@ -71,7 +80,10 @@ pub fn load_settings(data_dir: &Path) -> ObservabilitySettings {
 
 pub fn save_settings(data_dir: &Path, s: &ObservabilitySettings) -> std::io::Result<()> {
     std::fs::create_dir_all(data_dir)?;
-    std::fs::write(data_dir.join(SETTINGS_FILE), serde_json::to_vec_pretty(s).unwrap_or_default())
+    std::fs::write(
+        data_dir.join(SETTINGS_FILE),
+        serde_json::to_vec_pretty(s).unwrap_or_default(),
+    )
 }
 
 /// One OTLP endpoint as it runs: where it came from, and the variable that set it.
@@ -93,9 +105,18 @@ pub enum Signal {
 impl Signal {
     fn vars(self) -> [&'static str; 2] {
         match self {
-            Signal::Traces => ["FONDATION_OTLP_TRACES_URL", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"],
-            Signal::Metrics => ["FONDATION_OTLP_METRICS_URL", "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"],
-            Signal::Logs => ["FONDATION_OTLP_LOGS_URL", "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"],
+            Signal::Traces => [
+                "FONDATION_OTLP_TRACES_URL",
+                "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+            ],
+            Signal::Metrics => [
+                "FONDATION_OTLP_METRICS_URL",
+                "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
+            ],
+            Signal::Logs => [
+                "FONDATION_OTLP_LOGS_URL",
+                "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
+            ],
         }
     }
     fn parse(s: &str) -> Option<Self> {
@@ -116,10 +137,21 @@ impl Signal {
 }
 
 /// Environment variables win over settings, like T3.
-pub fn resolve_endpoint(signal: Signal, settings: &ObservabilitySettings, env: &dyn Fn(&str) -> Option<String>) -> Endpoint {
+pub fn resolve_endpoint(
+    signal: Signal,
+    settings: &ObservabilitySettings,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Endpoint {
     for var in signal.vars() {
-        if let Some(v) = env(var).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) {
-            return Endpoint { url: Some(v), source: Some("environment"), variable: Some(var) };
+        if let Some(v) = env(var)
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+        {
+            return Endpoint {
+                url: Some(v),
+                source: Some("environment"),
+                variable: Some(var),
+            };
         }
     }
     let s = match signal {
@@ -131,19 +163,26 @@ pub fn resolve_endpoint(signal: Signal, settings: &ObservabilitySettings, env: &
     if s.is_empty() {
         Endpoint::default()
     } else {
-        Endpoint { url: Some(s.to_string()), source: Some("settings"), variable: None }
+        Endpoint {
+            url: Some(s.to_string()),
+            source: Some("settings"),
+            variable: None,
+        }
     }
 }
 
 fn valid_endpoint(url: &str) -> bool {
     let u = url.trim();
     u.is_empty()
-        || reqwest::Url::parse(u).is_ok_and(|p| matches!(p.scheme(), "http" | "https") && p.host_str().is_some())
+        || reqwest::Url::parse(u)
+            .is_ok_and(|p| matches!(p.scheme(), "http" | "https") && p.host_str().is_some())
 }
 
 /// OTLP headers from `FONDATION_OTLP_HEADERS` or `OTEL_EXPORTER_OTLP_HEADERS` ("k=v,k2=v2").
 fn otlp_headers(env: &dyn Fn(&str) -> Option<String>) -> Vec<(String, String)> {
-    let raw = env("FONDATION_OTLP_HEADERS").or_else(|| env("OTEL_EXPORTER_OTLP_HEADERS")).unwrap_or_default();
+    let raw = env("FONDATION_OTLP_HEADERS")
+        .or_else(|| env("OTEL_EXPORTER_OTLP_HEADERS"))
+        .unwrap_or_default();
     raw.split(',')
         .filter_map(|kv| kv.split_once('='))
         .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
@@ -262,10 +301,17 @@ impl TraceHandle {
 impl TraceLayer {
     pub fn start(running: Running, headers: Vec<(String, String)>) -> (Self, TraceHandle) {
         let (tx, rx) = tokio::sync::mpsc::channel(8192);
-        let _ = std::thread::Builder::new().name("fondation-trace".into()).spawn(move || {
-            let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
-            rt.block_on(writer_loop(running, headers, rx));
-        });
+        let _ = std::thread::Builder::new()
+            .name("fondation-trace".into())
+            .spawn(move || {
+                let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                else {
+                    return;
+                };
+                rt.block_on(writer_loop(running, headers, rx));
+            });
         (Self { tx: tx.clone() }, TraceHandle { tx })
     }
 }
@@ -275,7 +321,9 @@ fn hex(b: &[u8]) -> String {
 }
 
 fn unix_nano(t: SystemTime) -> u64 {
-    t.duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0)
+    t.duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0)
 }
 
 struct FieldVisitor<'a> {
@@ -314,7 +362,9 @@ where
             return;
         }
         let parent = span.parent().and_then(|p| {
-            p.extensions().get::<SpanState>().map(|s| (s.trace_id, s.span_id))
+            p.extensions()
+                .get::<SpanState>()
+                .map(|s| (s.trace_id, s.span_id))
         });
         let mut trace_id = [0u8; 16];
         match parent {
@@ -324,7 +374,10 @@ where
         let mut span_id = [0u8; 8];
         rand::rngs::OsRng.fill_bytes(&mut span_id);
         let mut map = BTreeMap::new();
-        attrs.record(&mut FieldVisitor { attrs: &mut map, message: None });
+        attrs.record(&mut FieldVisitor {
+            attrs: &mut map,
+            message: None,
+        });
         span.extensions_mut().insert(SpanState {
             name: span.metadata().name().to_string(),
             trace_id,
@@ -342,7 +395,10 @@ where
         let Some(span) = ctx.span(id) else { return };
         let mut ext = span.extensions_mut();
         if let Some(st) = ext.get_mut::<SpanState>() {
-            values.record(&mut FieldVisitor { attrs: &mut st.attrs, message: None });
+            values.record(&mut FieldVisitor {
+                attrs: &mut st.attrs,
+                message: None,
+            });
         }
     }
 
@@ -352,7 +408,10 @@ where
             return;
         }
         let mut fields = BTreeMap::new();
-        let mut v = FieldVisitor { attrs: &mut fields, message: None };
+        let mut v = FieldVisitor {
+            attrs: &mut fields,
+            message: None,
+        };
         event.record(&mut v);
         let mut message = scrub(v.message.as_deref().unwrap_or(event.metadata().name()));
         for (k, val) in &fields {
@@ -374,12 +433,18 @@ where
                 return;
             }
         }
-        let _ = self.tx.try_send(Msg::Log(LooseLog { kind: "log".into(), span_name: "fondationd".into(), log: rec }));
+        let _ = self.tx.try_send(Msg::Log(LooseLog {
+            kind: "log".into(),
+            span_name: "fondationd".into(),
+            log: rec,
+        }));
     }
 
     fn on_close(&self, id: Id, ctx: Context<'_, S>) {
         let Some(span) = ctx.span(&id) else { return };
-        let Some(st) = span.extensions_mut().remove::<SpanState>() else { return };
+        let Some(st) = span.extensions_mut().remove::<SpanState>() else {
+            return;
+        };
         let duration = st.started.elapsed();
         let start = unix_nano(st.start);
         let rec = SpanRecord {
@@ -392,7 +457,11 @@ where
             end_unix_nano: start + duration.as_nanos() as u64,
             duration_ms: duration.as_secs_f64() * 1000.0,
             attributes: st.attrs,
-            status: if st.error.is_some() { "error".into() } else { "ok".into() },
+            status: if st.error.is_some() {
+                "error".into()
+            } else {
+                "ok".into()
+            },
             cause: st.error,
             logs: st.logs,
         };
@@ -404,8 +473,20 @@ where
 /// long opaque strings.
 pub fn scrub(s: &str) -> String {
     const KEYS: &[&str] = &[
-        "token", "access_token", "refresh_token", "code", "code_verifier", "client_secret", "secret",
-        "password", "authorization", "api_key", "apikey", "key", "state", "cookie",
+        "token",
+        "access_token",
+        "refresh_token",
+        "code",
+        "code_verifier",
+        "client_secret",
+        "secret",
+        "password",
+        "authorization",
+        "api_key",
+        "apikey",
+        "key",
+        "state",
+        "cookie",
     ];
     let mut out: Vec<String> = Vec::new();
     let mut redact_next = false;
@@ -420,8 +501,14 @@ pub fn scrub(s: &str) -> String {
             redact_next = true;
             continue;
         }
-        let bare = word.trim_end_matches([':', '=']).trim_matches('"').to_ascii_lowercase();
-        if word.len() > bare.len() && (word.ends_with(':') || word.ends_with('=')) && KEYS.contains(&bare.as_str()) {
+        let bare = word
+            .trim_end_matches([':', '='])
+            .trim_matches('"')
+            .to_ascii_lowercase();
+        if word.len() > bare.len()
+            && (word.ends_with(':') || word.ends_with('='))
+            && KEYS.contains(&bare.as_str())
+        {
             out.push(word.to_string());
             redact_next = true;
             continue;
@@ -432,9 +519,21 @@ pub fn scrub(s: &str) -> String {
             .split('&')
             .map(|p| match p.split_once('=').or_else(|| p.split_once(':')) {
                 Some((k, v)) if !v.is_empty() => {
-                    let key = k.rsplit(['?', '"', '{', ',']).next().unwrap_or(k).trim_matches('"').to_ascii_lowercase();
-                    if KEYS.iter().any(|s| key == *s || key.ends_with(&format!("_{s}"))) {
-                        let sep = if p[k.len()..].starts_with('=') { "=" } else { ":" };
+                    let key = k
+                        .rsplit(['?', '"', '{', ','])
+                        .next()
+                        .unwrap_or(k)
+                        .trim_matches('"')
+                        .to_ascii_lowercase();
+                    if KEYS
+                        .iter()
+                        .any(|s| key == *s || key.ends_with(&format!("_{s}")))
+                    {
+                        let sep = if p[k.len()..].starts_with('=') {
+                            "="
+                        } else {
+                            ":"
+                        };
                         format!("{k}{sep}[redacted]")
                     } else {
                         p.to_string()
@@ -445,7 +544,9 @@ pub fn scrub(s: &str) -> String {
             .collect();
         w = parts.join("&");
         let opaque = w.len() >= 32
-            && w.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | '+' | '='))
+            && w.chars().all(|c| {
+                c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | '+' | '=')
+            })
             && w.chars().any(|c| c.is_ascii_digit())
             && w.chars().any(|c| c.is_ascii_alphabetic())
             && !w.contains('/');
@@ -456,9 +557,16 @@ pub fn scrub(s: &str) -> String {
 
 // ── Writer and exporter ──
 
-async fn writer_loop(running: Running, headers: Vec<(String, String)>, mut rx: tokio::sync::mpsc::Receiver<Msg>) {
+async fn writer_loop(
+    running: Running,
+    headers: Vec<(String, String)>,
+    mut rx: tokio::sync::mpsc::Receiver<Msg>,
+) {
     let _ = std::fs::create_dir_all(&running.logs_dir);
-    let http = reqwest::Client::builder().timeout(Duration::from_secs(10)).build().unwrap_or_default();
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .unwrap_or_default();
     let mut spans: Vec<SpanRecord> = Vec::new();
     let mut logs: Vec<(String, LogRecord, Option<(String, String)>)> = Vec::new();
     let mut counts: HashMap<String, (u64, u64)> = HashMap::new();
@@ -510,7 +618,11 @@ fn append_line<T: Serialize>(path: &Path, rec: &T) {
     if std::fs::metadata(path).is_ok_and(|m| m.len() > MAX_TRACE_FILE_BYTES) {
         let _ = std::fs::rename(path, rotated(path));
     }
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
         if let Ok(mut line) = serde_json::to_vec(rec) {
             line.push(b'\n');
             let _ = f.write_all(&line);
@@ -532,7 +644,10 @@ fn resource() -> Value {
 }
 
 fn kv(attrs: &BTreeMap<String, String>) -> Vec<Value> {
-    attrs.iter().map(|(k, v)| json!({ "key": k, "value": { "stringValue": v } })).collect()
+    attrs
+        .iter()
+        .map(|(k, v)| json!({ "key": k, "value": { "stringValue": v } }))
+        .collect()
 }
 
 fn severity(level: &str) -> u8 {
@@ -544,8 +659,16 @@ fn severity(level: &str) -> u8 {
     }
 }
 
-async fn post_otlp(http: &reqwest::Client, url: &str, headers: &[(String, String)], body: &Value) -> bool {
-    let mut req = http.post(url).header("Content-Type", "application/json").json(body);
+async fn post_otlp(
+    http: &reqwest::Client,
+    url: &str,
+    headers: &[(String, String)],
+    body: &Value,
+) -> bool {
+    let mut req = http
+        .post(url)
+        .header("Content-Type", "application/json")
+        .json(body);
     for (k, v) in headers {
         req = req.header(k.as_str(), v.as_str());
     }
@@ -562,8 +685,16 @@ async fn post_otlp(http: &reqwest::Client, url: &str, headers: &[(String, String
     }
 }
 
-async fn export_spans(http: &reqwest::Client, r: &Running, h: &[(String, String)], spans: &mut Vec<SpanRecord>) {
-    let Some(url) = &r.traces.url else { spans.clear(); return };
+async fn export_spans(
+    http: &reqwest::Client,
+    r: &Running,
+    h: &[(String, String)],
+    spans: &mut Vec<SpanRecord>,
+) {
+    let Some(url) = &r.traces.url else {
+        spans.clear();
+        return;
+    };
     if spans.is_empty() {
         return;
     }
@@ -600,7 +731,10 @@ async fn export_logs(
     h: &[(String, String)],
     logs: &mut Vec<(String, LogRecord, Option<(String, String)>)>,
 ) {
-    let Some(url) = &r.logs.url else { logs.clear(); return };
+    let Some(url) = &r.logs.url else {
+        logs.clear();
+        return;
+    };
     if logs.is_empty() {
         return;
     }
@@ -639,17 +773,21 @@ async fn export_metrics(
     let points = |pick: fn(&(u64, u64)) -> u64| -> Vec<Value> {
         counts
             .iter()
-            .map(|(name, c)| json!({
-                "attributes": [{ "key": "span.name", "value": { "stringValue": name } }],
-                "startTimeUnixNano": started.to_string(), "timeUnixNano": now,
-                "asInt": pick(c).to_string(),
-            }))
+            .map(|(name, c)| {
+                json!({
+                    "attributes": [{ "key": "span.name", "value": { "stringValue": name } }],
+                    "startTimeUnixNano": started.to_string(), "timeUnixNano": now,
+                    "asInt": pick(c).to_string(),
+                })
+            })
             .collect()
     };
-    let sum = |name: &str, desc: &str, pts: Vec<Value>| json!({
-        "name": name, "description": desc, "unit": "1",
-        "sum": { "aggregationTemporality": 2, "isMonotonic": true, "dataPoints": pts }
-    });
+    let sum = |name: &str, desc: &str, pts: Vec<Value>| {
+        json!({
+            "name": name, "description": desc, "unit": "1",
+            "sum": { "aggregationTemporality": 2, "isMonotonic": true, "dataPoints": pts }
+        })
+    };
     let body = json!({ "resourceMetrics": [{ "resource": resource(), "scopeMetrics": [{
         "scope": { "name": "fondationd" },
         "metrics": [
@@ -685,9 +823,15 @@ pub fn read_diagnostics(trace_path: &Path, slow_ms: u64) -> Value {
     let read_at = iso(unix_nano(SystemTime::now()));
     if scanned.is_empty() {
         let (kind, message) = if read_failed {
-            ("trace-file-read-failed", "The trace file could not be read.")
+            (
+                "trace-file-read-failed",
+                "The trace file could not be read.",
+            )
         } else {
-            ("trace-file-not-found", "No trace file yet. The daemon writes one once it records a span.")
+            (
+                "trace-file-not-found",
+                "No trace file yet. The daemon writes one once it records a span.",
+            )
         };
         return json!({
             "trace_file_path": trace_path.display().to_string(), "scanned_file_paths": [], "read_at": read_at,
@@ -719,9 +863,16 @@ pub fn read_diagnostics(trace_path: &Path, slow_ms: u64) -> Value {
     let failures: Vec<&SpanRecord> = spans.iter().filter(|s| s.status == "error").collect();
     let interruptions = failures
         .iter()
-        .filter(|s| s.cause.as_deref().is_some_and(|c| c.contains("interrupt") || c.contains("cancel")))
+        .filter(|s| {
+            s.cause
+                .as_deref()
+                .is_some_and(|c| c.contains("interrupt") || c.contains("cancel"))
+        })
         .count();
-    let slow_count = spans.iter().filter(|s| s.duration_ms >= slow_ms as f64).count();
+    let slow_count = spans
+        .iter()
+        .filter(|s| s.duration_ms >= slow_ms as f64)
+        .count();
 
     let mut by_name: BTreeMap<&str, (u64, u64, f64, f64)> = BTreeMap::new();
     for s in &spans {
@@ -734,14 +885,16 @@ pub fn read_diagnostics(trace_path: &Path, slow_ms: u64) -> Value {
         e.3 = e.3.max(s.duration_ms);
     }
     let mut top: Vec<_> = by_name.into_iter().collect();
-    top.sort_by(|a, b| b.1 .0.cmp(&a.1 .0).then(a.0.cmp(b.0)));
+    top.sort_by(|a, b| b.1.0.cmp(&a.1.0).then(a.0.cmp(b.0)));
     let top: Vec<Value> = top
         .into_iter()
         .take(10)
-        .map(|(n, (c, f, t, m))| json!({
-            "name": n, "count": c, "failure_count": f, "total_duration_ms": t,
-            "average_duration_ms": t / c as f64, "max_duration_ms": m,
-        }))
+        .map(|(n, (c, f, t, m))| {
+            json!({
+                "name": n, "count": c, "failure_count": f, "total_duration_ms": t,
+                "average_duration_ms": t / c as f64, "max_duration_ms": m,
+            })
+        })
         .collect();
 
     let mut slowest: Vec<&SpanRecord> = spans.iter().collect();
@@ -754,7 +907,10 @@ pub fn read_diagnostics(trace_path: &Path, slow_ms: u64) -> Value {
 
     let mut groups: BTreeMap<(String, String), (u64, &SpanRecord)> = BTreeMap::new();
     for s in &failures {
-        let key = (s.name.clone(), s.cause.clone().unwrap_or_else(|| "Failure".into()));
+        let key = (
+            s.name.clone(),
+            s.cause.clone().unwrap_or_else(|| "Failure".into()),
+        );
         let e = groups.entry(key).or_insert((0, s));
         e.0 += 1;
         if s.end_unix_nano > e.1.end_unix_nano {
@@ -762,7 +918,7 @@ pub fn read_diagnostics(trace_path: &Path, slow_ms: u64) -> Value {
         }
     }
     let mut common: Vec<_> = groups.into_iter().filter(|(_, (c, _))| *c > 1).collect();
-    common.sort_by(|a, b| b.1 .0.cmp(&a.1 .0));
+    common.sort_by(|a, b| b.1.0.cmp(&a.1.0));
     let common: Vec<Value> = common
         .into_iter()
         .take(10)
@@ -887,14 +1043,22 @@ async fn api_put_settings(
         if !valid_endpoint(u) {
             return Err((
                 StatusCode::BAD_REQUEST,
-                Json(json!({ "detail": "Enter an HTTP or HTTPS endpoint, or leave empty to disable export." })),
+                Json(
+                    json!({ "detail": "Enter an HTTP or HTTPS endpoint, or leave empty to disable export." }),
+                ),
             ));
         }
     }
-    save_settings(rt.store.data_dir(), &s)
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "detail": "Could not save the settings." }))))?;
+    save_settings(rt.store.data_dir(), &s).map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "detail": "Could not save the settings." })),
+        )
+    })?;
     tracing::info!("observability_settings_saved");
-    Ok(Json(json!({ "saved": true, "restart_required": true, "settings": s })))
+    Ok(Json(
+        json!({ "saved": true, "restart_required": true, "settings": s }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -906,12 +1070,17 @@ struct CheckInput {
 /// T3 "Test": posts an empty OTLP payload and reports Accepted / Rejected / Unreachable.
 async fn api_check(Json(i): Json<CheckInput>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let Some(signal) = Signal::parse(&i.signal) else {
-        return Err((StatusCode::BAD_REQUEST, Json(json!({ "detail": "Unknown signal." }))));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "detail": "Unknown signal." })),
+        ));
     };
     if i.url.trim().is_empty() || !valid_endpoint(&i.url) {
         return Err((
             StatusCode::BAD_REQUEST,
-            Json(json!({ "detail": "Enter an HTTP or HTTPS endpoint, or leave empty to disable export." })),
+            Json(
+                json!({ "detail": "Enter an HTTP or HTTPS endpoint, or leave empty to disable export." }),
+            ),
         ));
     }
     let http = reqwest::Client::builder()
@@ -921,12 +1090,17 @@ async fn api_check(Json(i): Json<CheckInput>) -> Result<Json<Value>, (StatusCode
         .unwrap_or_default();
     let env = |k: &str| std::env::var(k).ok();
     let t0 = Instant::now();
-    let mut req = http.post(i.url.trim()).header("Content-Type", "application/json").json(&signal.empty_payload());
+    let mut req = http
+        .post(i.url.trim())
+        .header("Content-Type", "application/json")
+        .json(&signal.empty_payload());
     for (k, v) in otlp_headers(&env) {
         req = req.header(k, v);
     }
     let out = match req.send().await {
-        Ok(r) if r.status().is_success() => json!({ "_tag": "Accepted", "latency_ms": t0.elapsed().as_secs_f64() * 1000.0 }),
+        Ok(r) if r.status().is_success() => {
+            json!({ "_tag": "Accepted", "latency_ms": t0.elapsed().as_secs_f64() * 1000.0 })
+        }
         Ok(r) => json!({ "_tag": "Rejected", "status": r.status().as_u16() }),
         Err(e) => json!({ "_tag": "Unreachable", "timed_out": e.is_timeout() }),
     };
@@ -947,7 +1121,9 @@ mod tests {
 
     #[test]
     fn scrub_removes_credentials() {
-        let s = scrub("sign-in failed: Bearer abc.def code=XYZ123 client_secret=shh token: t0k user=bob");
+        let s = scrub(
+            "sign-in failed: Bearer abc.def code=XYZ123 client_secret=shh token: t0k user=bob",
+        );
         assert!(!s.contains("abc.def"));
         assert!(!s.contains("XYZ123"));
         assert!(!s.contains("shh"));
@@ -962,15 +1138,23 @@ mod tests {
 
     #[test]
     fn environment_wins_over_settings() {
-        let settings = ObservabilitySettings { otlp_traces_url: "http://127.0.0.1:1/v1/traces".into(), ..Default::default() };
+        let settings = ObservabilitySettings {
+            otlp_traces_url: "http://127.0.0.1:1/v1/traces".into(),
+            ..Default::default()
+        };
         let none = |_: &str| None;
         let e = resolve_endpoint(Signal::Traces, &settings, &none);
         assert_eq!(e.source, Some("settings"));
-        let env = |k: &str| (k == "FONDATION_OTLP_TRACES_URL").then(|| "http://127.0.0.1:2/v1/traces".to_string());
+        let env = |k: &str| {
+            (k == "FONDATION_OTLP_TRACES_URL").then(|| "http://127.0.0.1:2/v1/traces".to_string())
+        };
         let e = resolve_endpoint(Signal::Traces, &settings, &env);
         assert_eq!(e.source, Some("environment"));
         assert_eq!(e.variable, Some("FONDATION_OTLP_TRACES_URL"));
-        assert_eq!(resolve_endpoint(Signal::Logs, &settings, &none), Endpoint::default());
+        assert_eq!(
+            resolve_endpoint(Signal::Logs, &settings, &none),
+            Endpoint::default()
+        );
         assert!(valid_endpoint(""));
         assert!(valid_endpoint("https://otel.example.com/v1/traces"));
         assert!(!valid_endpoint("otel.example.com"));
@@ -1015,15 +1199,30 @@ mod tests {
         assert_eq!(d["failure_count"], 1);
         assert_eq!(d["top_spans_by_count"][0]["count"], 3);
         assert_eq!(d["latest_failures"][0]["name"], "mcp_oauth.sign_in_start");
-        assert_eq!(d["latest_failures"][0]["cause"], "token refused Bearer [redacted]");
+        assert_eq!(
+            d["latest_failures"][0]["cause"],
+            "token refused Bearer [redacted]"
+        );
         assert_eq!(d["log_level_counts"]["WARN"], 2);
         assert_eq!(d["log_level_counts"]["ERROR"], 1);
-        assert_eq!(d["latest_warning_and_error_logs"].as_array().unwrap().len(), 3);
+        assert_eq!(
+            d["latest_warning_and_error_logs"].as_array().unwrap().len(),
+            3
+        );
         // Children share their parent's trace id.
-        let spans: Vec<SpanRecord> = raw.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+        let spans: Vec<SpanRecord> = raw
+            .lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect();
         let child = spans.iter().find(|s| s.name == "store.read").unwrap();
-        let parent = spans.iter().find(|s| Some(&s.span_id) == child.parent_span_id.as_ref()).unwrap();
+        let parent = spans
+            .iter()
+            .find(|s| Some(&s.span_id) == child.parent_span_id.as_ref())
+            .unwrap();
         assert_eq!(child.trace_id, parent.trace_id);
-        assert_eq!(read_diagnostics(&dir.path().join("none.ndjson"), 1000)["error"]["kind"], "trace-file-not-found");
+        assert_eq!(
+            read_diagnostics(&dir.path().join("none.ndjson"), 1000)["error"]["kind"],
+            "trace-file-not-found"
+        );
     }
 }

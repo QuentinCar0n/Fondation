@@ -30,6 +30,9 @@ pub enum OrchestratorError {
     InvalidSection(String),
     #[error("auto-settle rejected: {0}")]
     AutoSettleRejected(&'static str),
+    /// [wave19] An answer carries more files than T3's PROVIDER_SEND_TURN_MAX_ATTACHMENTS.
+    #[error("Too many attachments.")]
+    TooManyAttachments,
 }
 
 /// T3 "Inactive days" default (`DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS`, contracts settings.ts).
@@ -1104,7 +1107,12 @@ pub fn decide(
             thread_id,
             request_id,
             answer,
+            attachments,
         } => {
+            // [wave19] T3 UserInputAttachments: at most PROVIDER_SEND_TURN_MAX_ATTACHMENTS files.
+            if attachments.len() > fondation_protocol::USER_INPUT_MAX_ATTACHMENTS {
+                return Err(OrchestratorError::TooManyAttachments);
+            }
             let mut thread = state
                 .threads
                 .get(&thread_id)
@@ -1130,10 +1138,12 @@ pub fn decide(
             if let Some(mut req_item) = state.open_requests.get(&request_id).cloned() {
                 if let TurnItemKind::UserInputRequest {
                     answer: ref mut ans,
+                    ref mut answer_attachments,
                     ..
                 } = req_item.kind
                 {
                     *ans = Some(answer.clone());
+                    *answer_attachments = attachments.clone();
                     req_item.updated_at_ms = now_ms;
                     d.events.push(DomainEvent::TurnItemUpserted(req_item));
                 }
@@ -1143,11 +1153,21 @@ pub fn decide(
 
             thread.updated_at_ms = now_ms;
             d.events.push(DomainEvent::ThreadUpserted(thread));
+            // [wave19] The agent reads the attached files' names with the answer.
+            let text = if attachments.is_empty() {
+                answer
+            } else {
+                let names: Vec<String> = attachments
+                    .iter()
+                    .map(|a| format!("- {} ({}, {} bytes, asset {})", a.filename, a.mime, a.size_bytes, a.hash_blake3))
+                    .collect();
+                format!("{answer}\n\nAttached files:\n{}", names.join("\n"))
+            };
             d.effects.push(OutboxEffect::ResolveProviderRequest {
                 thread_id,
                 request_id,
                 approved: true,
-                text: Some(answer),
+                text: Some(text),
             });
             Ok(d)
         }
@@ -2358,5 +2378,61 @@ mod tests {
         assert!(d.effects.is_empty());
         // Idempotent : rejouer la même troncature est accepté.
         assert!(decide(&s, invalid(2), 5005).is_ok());
+    }
+
+    /// [wave19] T3 attachmentsByQuestionId: the answer keeps its files (at most 100) and the agent
+    /// reads their names with the answer.
+    #[test]
+    fn user_input_answer_keeps_attachments() {
+        let mut s = base_state();
+        let item = TurnItem {
+            id: "itm_q".into(),
+            thread_id: "t1".into(),
+            run_id: "r1".into(),
+            ordinal: 5,
+            created_at_ms: 2000,
+            updated_at_ms: 2000,
+            kind: TurnItemKind::UserInputRequest {
+                request_id: "req_q".into(),
+                prompt: "Which logo?".into(),
+                options: vec![],
+                answer: None,
+                answer_attachments: vec![],
+                multi_select: false,
+            },
+        };
+        s.open_requests.insert("req_q".into(), item);
+        let asset = |n: usize| fondation_protocol::AssetRef {
+            hash_blake3: format!("h{n}"),
+            filename: format!("logo{n}.png"),
+            mime: "image/png".into(),
+            size_bytes: 10,
+        };
+        let respond = |count: usize| OrchestrationCommand::RespondUserInput {
+            thread_id: "t1".into(),
+            request_id: "req_q".into(),
+            answer: "This one".into(),
+            attachments: (0..count).map(asset).collect(),
+        };
+        assert!(matches!(
+            decide(&s, respond(fondation_protocol::USER_INPUT_MAX_ATTACHMENTS + 1), 3000),
+            Err(OrchestratorError::TooManyAttachments)
+        ));
+        let d = decide(&s, respond(2), 3000).unwrap();
+        let kept = d.events.iter().find_map(|e| match e {
+            DomainEvent::TurnItemUpserted(TurnItem {
+                kind: TurnItemKind::UserInputRequest { answer_attachments, .. },
+                ..
+            }) => Some(answer_attachments.clone()),
+            _ => None,
+        });
+        assert_eq!(kept.map(|a| a.len()), Some(2));
+        let text = d.effects.iter().find_map(|e| match e {
+            OutboxEffect::ResolveProviderRequest { text, .. } => text.clone(),
+            _ => None,
+        });
+        let text = text.unwrap();
+        assert!(text.starts_with("This one"));
+        assert!(text.contains("logo1.png"));
     }
 }

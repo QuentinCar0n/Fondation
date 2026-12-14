@@ -157,6 +157,10 @@ struct MobileThreadFilesScreen: View {
         .overlay(alignment: .bottom) { if let toast { MobileFilesToast(text: toast) } }
         .task {
             if let p = ComposerDebug.value("FONDATION_FILES_OPEN"), !p.isEmpty { selected = p }
+            if let p = MobileWave19FileOpen.shared.take() { selected = p } // [wave19] View instructions
+        }
+        .onChange(of: MobileWave19FileOpen.shared.pending) { _, _ in
+            if let p = MobileWave19FileOpen.shared.take() { selected = p }
         }
     }
 

@@ -36,7 +36,9 @@ pub struct HostPressure {
 
 fn run(cmd: &str, args: &[&str]) -> Option<String> {
     let out = Command::new(cmd).args(args).output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 /// Kinds forced by `FONDATION_HOST_PRESSURE`, in T3's order (memory, disk, cpu, io).
@@ -50,13 +52,19 @@ pub fn forced_kinds(value: &str) -> Vec<&'static str> {
 /// `df -k` free kilobytes (4th column of the second line) to bytes.
 pub fn parse_df_free(out: &str) -> Option<u64> {
     let line = out.lines().nth(1)?;
-    line.split_whitespace().nth(3)?.parse::<u64>().ok().map(|kb| kb * 1024)
+    line.split_whitespace()
+        .nth(3)?
+        .parse::<u64>()
+        .ok()
+        .map(|kb| kb * 1024)
 }
 
 fn measured_kinds(disk_free: Option<u64>) -> Vec<&'static str> {
     let mut kinds = Vec::new();
     // 1 normal, 2 warning, 4 critical.
-    if let Some(level) = run("sysctl", &["-n", "kern.memorystatus_vm_pressure_level"]).and_then(|s| s.parse::<u32>().ok()) {
+    if let Some(level) = run("sysctl", &["-n", "kern.memorystatus_vm_pressure_level"])
+        .and_then(|s| s.parse::<u32>().ok())
+    {
         if level >= 2 {
             kinds.push("memory");
         }
@@ -64,9 +72,14 @@ fn measured_kinds(disk_free: Option<u64>) -> Vec<&'static str> {
     if disk_free.is_some_and(|b| b < DISK_LOW_BYTES) {
         kinds.push("disk");
     }
-    let cpus = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1) as f64;
+    let cpus = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1) as f64;
     let load = run("sysctl", &["-n", "vm.loadavg"]).and_then(|s| {
-        s.trim_matches(|c| c == '{' || c == '}').split_whitespace().next().and_then(|v| v.parse::<f64>().ok())
+        s.trim_matches(|c| c == '{' || c == '}')
+            .split_whitespace()
+            .next()
+            .and_then(|v| v.parse::<f64>().ok())
     });
     if load.is_some_and(|l| l > cpus * 2.0) {
         kinds.push("cpu");
@@ -89,22 +102,42 @@ async fn api_host_pressure(State(rt): State<Arc<FondationRuntime>>) -> Json<Host
         if let Ok(state) = rt.store.load_orchestrator_state() {
             for (id, t) in state.threads.iter() {
                 use fondation_protocol::RunState;
-                if !matches!(t.run_state, RunState::Starting { .. } | RunState::Running { .. } | RunState::AwaitingInput { .. } | RunState::Compacting { .. }) {
+                if !matches!(
+                    t.run_state,
+                    RunState::Starting { .. }
+                        | RunState::Running { .. }
+                        | RunState::AwaitingInput { .. }
+                        | RunState::Compacting { .. }
+                ) {
                     continue;
                 }
-                let Some(pid) = rt.thread_provider(id) else { continue };
-                let Some(adapter) = rt.providers.get(&pid) else { continue };
-                let Some(proc_pid) = adapter.running_pid(id) else { continue };
+                let Some(pid) = rt.thread_provider(id) else {
+                    continue;
+                };
+                let Some(adapter) = rt.providers.get(&pid) else {
+                    continue;
+                };
+                let Some(proc_pid) = adapter.running_pid(id) else {
+                    continue;
+                };
                 let rss_kb = run("ps", &["-o", "rss=", "-p", &proc_pid.to_string()])
                     .and_then(|s| s.trim().parse::<u64>().ok())
                     .unwrap_or(0);
-                agents.push(HostPressureAgent { thread_id: Some(id.clone()), agent: adapter.label().to_string(), memory_bytes: rss_kb * 1024 });
+                agents.push(HostPressureAgent {
+                    thread_id: Some(id.clone()),
+                    agent: adapter.label().to_string(),
+                    memory_bytes: rss_kb * 1024,
+                });
             }
         }
         agents.sort_by(|a, b| b.memory_bytes.cmp(&a.memory_bytes));
         agents.truncate(3);
     }
-    Json(HostPressure { kinds, disk_free_bytes: disk_free, heaviest_agents: agents })
+    Json(HostPressure {
+        kinds,
+        disk_free_bytes: disk_free,
+        heaviest_agents: agents,
+    })
 }
 
 #[derive(Debug, serde::Deserialize)]

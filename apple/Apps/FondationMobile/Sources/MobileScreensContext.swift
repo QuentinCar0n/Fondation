@@ -118,6 +118,13 @@ struct MobileScreensContextSheet: View {
         case "skill":
             field("Skill", r.name)
             field("Description", r.skillDescription ?? "No description is available for this skill.")
+            // [wave19] T3 ComposerContextSheet onOpenSkill : « View instructions » quand le skill a un fichier.
+            if let name = r.name, let path = MarkdownSkillReferences.instructionsPath(name) {
+                secondaryButton("View instructions") {
+                    dismiss()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { FileLinkCommands.post(.openInFileViewer, path: path) }
+                }
+            }
         default:
             EmptyView()
         }

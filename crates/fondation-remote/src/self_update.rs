@@ -31,13 +31,13 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
-pub use fondation_update::{
-    compare_versions, evaluate, install_binary, platform_target, resolve_url, sha256_hex, signed_message,
-    verify_artifact, Artifact, Manifest, ReleaseCheck, EMBEDDED_PUBKEY,
-};
 use fondation_update::Channel as ReleaseChannel;
+pub use fondation_update::{
+    Artifact, EMBEDDED_PUBKEY, Manifest, ReleaseCheck, compare_versions, evaluate, install_binary,
+    platform_target, resolve_url, sha256_hex, signed_message, verify_artifact,
+};
 
 use crate::FondationRuntime;
 
@@ -60,12 +60,17 @@ pub fn manifest_url() -> Option<String> {
 
 /// Release channel followed by this daemon (`FONDATION_UPDATE_CHANNEL`, default stable).
 pub fn release_channel() -> ReleaseChannel {
-    std::env::var("FONDATION_UPDATE_CHANNEL").ok().and_then(|c| c.parse().ok()).unwrap_or_default()
+    std::env::var("FONDATION_UPDATE_CHANNEL")
+        .ok()
+        .and_then(|c| c.parse().ok())
+        .unwrap_or_default()
 }
 
 /// The macOS app owns updates of its embedded daemon (Sparkle).
 pub fn managed_by_app() -> bool {
-    std::env::current_exe().map(|exe| fondation_update::is_embedded_in_app(&exe)).unwrap_or(false)
+    std::env::current_exe()
+        .map(|exe| fondation_update::is_embedded_in_app(&exe))
+        .unwrap_or(false)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -103,7 +108,13 @@ struct Channel {
 fn channel() -> &'static Mutex<Channel> {
     static C: OnceLock<Mutex<Channel>> = OnceLock::new();
     C.get_or_init(|| {
-        Mutex::new(Channel { state: UpdateState { status: "idle".into(), ..Default::default() }, ..Default::default() })
+        Mutex::new(Channel {
+            state: UpdateState {
+                status: "idle".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
     })
 }
 
@@ -114,18 +125,39 @@ fn channel() -> &'static Mutex<Channel> {
 /// Classifies a provider update command's result.
 pub fn provider_outcome(success: bool, output: &str) -> ProviderUpdateState {
     let lower = output.to_ascii_lowercase();
-    let last = output.lines().rev().find(|l| !l.trim().is_empty()).map(|l| l.trim().chars().take(200).collect());
+    let last = output
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .map(|l| l.trim().chars().take(200).collect());
     if !success {
-        return ProviderUpdateState { status: "failed".into(), message: last };
+        return ProviderUpdateState {
+            status: "failed".into(),
+            message: last,
+        };
     }
-    if lower.contains("up to date") || lower.contains("up-to-date") || lower.contains("already") || lower.contains("unchanged") {
-        return ProviderUpdateState { status: "unchanged".into(), message: None };
+    if lower.contains("up to date")
+        || lower.contains("up-to-date")
+        || lower.contains("already")
+        || lower.contains("unchanged")
+    {
+        return ProviderUpdateState {
+            status: "unchanged".into(),
+            message: None,
+        };
     }
-    ProviderUpdateState { status: "succeeded".into(), message: None }
+    ProviderUpdateState {
+        status: "succeeded".into(),
+        message: None,
+    }
 }
 
 /// Command used to update one provider (`None` when the driver cannot be updated from Fondation).
-pub fn provider_update_command(driver_kind: &str, binary: Option<&str>, override_cmd: Option<&str>) -> Option<String> {
+pub fn provider_update_command(
+    driver_kind: &str,
+    binary: Option<&str>,
+    override_cmd: Option<&str>,
+) -> Option<String> {
     if let Some(cmd) = override_cmd.filter(|c| !c.trim().is_empty()) {
         return Some(cmd.to_string());
     }
@@ -144,8 +176,14 @@ pub fn provider_update_command(driver_kind: &str, binary: Option<&str>, override
 async fn fetch_manifest() -> Result<(Manifest, fondation_update::Source), String> {
     let key = EMBEDDED_PUBKEY.ok_or("No update signing key is built into this daemon.")?;
     let token = fondation_update::fetch::token_from_env();
-    let source = fondation_update::resolve_source(release_channel(), manifest_url().as_deref(), token.as_deref()).await?;
-    let manifest = fondation_update::fetch_verified_manifest(&source, key, token.as_deref()).await?;
+    let source = fondation_update::resolve_source(
+        release_channel(),
+        manifest_url().as_deref(),
+        token.as_deref(),
+    )
+    .await?;
+    let manifest =
+        fondation_update::fetch_verified_manifest(&source, key, token.as_deref()).await?;
     Ok((manifest, source))
 }
 
@@ -168,7 +206,9 @@ fn set_stage(stage: &str, target: &str) {
 
 async fn run_update(target_version: String) -> Result<(), String> {
     if managed_by_app() {
-        return Err("The Fondation app updates this daemon. Use Check for Updates in the app.".into());
+        return Err(
+            "The Fondation app updates this daemon. Use Check for Updates in the app.".into(),
+        );
     }
     let key = EMBEDDED_PUBKEY.ok_or("No update signing key is built into this daemon.")?;
     set_stage("downloading", &target_version);
@@ -179,15 +219,26 @@ async fn run_update(target_version: String) -> Result<(), String> {
     }
     fondation_update::ensure_upgrade(CURRENT_VERSION, &manifest.version)?;
     let target = platform_target();
-    let artifact = manifest.artifacts.iter().find(|a| a.target == target).ok_or("No update is published for this platform.")?;
-    let bytes = fondation_update::fetch_bytes(&source.artifact_url(&artifact.url), token.as_deref(), source.api_download, Duration::from_secs(600))
-        .await
-        .map_err(|_| "Could not download the update.".to_string())?;
+    let artifact = manifest
+        .artifacts
+        .iter()
+        .find(|a| a.target == target)
+        .ok_or("No update is published for this platform.")?;
+    let bytes = fondation_update::fetch_bytes(
+        &source.artifact_url(&artifact.url),
+        token.as_deref(),
+        source.api_download,
+        Duration::from_secs(600),
+    )
+    .await
+    .map_err(|_| "Could not download the update.".to_string())?;
     set_stage("installing", &target_version);
     verify_artifact(&bytes, &manifest.version, artifact, key)?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let version = manifest.version.clone();
-    fondation_update::install_with_rollback(&exe, &bytes, &|p| fondation_update::version_health_check(p, &version))?;
+    fondation_update::install_with_rollback(&exe, &bytes, &|p| {
+        fondation_update::version_health_check(p, &version)
+    })?;
     set_stage("resuming", &target_version);
     tracing::info!(target_version = %target_version, "self_update_installed");
     tokio::time::sleep(Duration::from_millis(600)).await;
@@ -212,18 +263,35 @@ fn restart(_exe: &Path) -> Result<(), String> {
 
 async fn run_provider_update(rt: Arc<FondationRuntime>, instance_id: String, command: String) {
     tokio::time::sleep(Duration::from_millis(1200)).await;
-    channel().lock().providers.insert(instance_id.clone(), ProviderUpdateState { status: "running".into(), message: None });
+    channel().lock().providers.insert(
+        instance_id.clone(),
+        ProviderUpdateState {
+            status: "running".into(),
+            message: None,
+        },
+    );
     let id = instance_id.clone();
     let out = tokio::task::spawn_blocking(move || {
-        std::process::Command::new("/bin/sh").arg("-c").arg(&command).env("FONDATION_PROVIDER_ID", &id).output()
+        std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(&command)
+            .env("FONDATION_PROVIDER_ID", &id)
+            .output()
     })
     .await;
     let state = match out {
         Ok(Ok(o)) => {
-            let text = format!("{}\n{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+            let text = format!(
+                "{}\n{}",
+                String::from_utf8_lossy(&o.stdout),
+                String::from_utf8_lossy(&o.stderr)
+            );
             provider_outcome(o.status.success(), &text)
         }
-        _ => ProviderUpdateState { status: "failed".into(), message: Some("Could not run the update command.".into()) },
+        _ => ProviderUpdateState {
+            status: "failed".into(),
+            message: Some("Could not run the update command.".into()),
+        },
     };
     tracing::info!(instance_id = %instance_id, status = %state.status, "provider_update_finished");
     channel().lock().providers.insert(instance_id, state);
@@ -249,8 +317,17 @@ async fn api_status(State(rt): State<Arc<FondationRuntime>>) -> Json<Value> {
         .await
         .into_iter()
         .filter(|s| {
-            let binary = configs.iter().find(|c| c.instance_id == s.instance_id).and_then(|c| c.binary_path.clone());
-            s.available && provider_update_command(&s.driver_kind, binary.as_deref(), override_cmd.as_deref()).is_some()
+            let binary = configs
+                .iter()
+                .find(|c| c.instance_id == s.instance_id)
+                .and_then(|c| c.binary_path.clone());
+            s.available
+                && provider_update_command(
+                    &s.driver_kind,
+                    binary.as_deref(),
+                    override_cmd.as_deref(),
+                )
+                .is_some()
         })
         .map(|s| s.instance_id)
         .collect();
@@ -271,7 +348,10 @@ async fn api_status(State(rt): State<Arc<FondationRuntime>>) -> Json<Value> {
 }
 
 async fn api_check() -> Result<Json<ReleaseCheck>, ApiErr> {
-    check().await.map(Json).map_err(|m| err(StatusCode::BAD_GATEWAY, m))
+    check()
+        .await
+        .map(Json)
+        .map_err(|m| err(StatusCode::BAD_GATEWAY, m))
 }
 
 #[derive(Deserialize)]
@@ -282,10 +362,16 @@ struct UpdateBody {
 
 async fn api_update(Json(body): Json<UpdateBody>) -> Result<(StatusCode, Json<Value>), ApiErr> {
     if EMBEDDED_PUBKEY.is_none() {
-        return Err(err(StatusCode::PRECONDITION_FAILED, "No update signing key is built into this daemon."));
+        return Err(err(
+            StatusCode::PRECONDITION_FAILED,
+            "No update signing key is built into this daemon.",
+        ));
     }
     if managed_by_app() {
-        return Err(err(StatusCode::PRECONDITION_FAILED, "The Fondation app updates this daemon. Use Check for Updates in the app."));
+        return Err(err(
+            StatusCode::PRECONDITION_FAILED,
+            "The Fondation app updates this daemon. Use Check for Updates in the app.",
+        ));
     }
     {
         let mut c = channel().lock();
@@ -315,34 +401,66 @@ async fn api_update(Json(body): Json<UpdateBody>) -> Result<(StatusCode, Json<Va
             };
         }
     });
-    Ok((StatusCode::ACCEPTED, Json(json!({ "targetVersion": body.target_version, "fromVersion": CURRENT_VERSION }))))
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(json!({ "targetVersion": body.target_version, "fromVersion": CURRENT_VERSION })),
+    ))
 }
 
 async fn api_provider_update(
     State(rt): State<Arc<FondationRuntime>>,
     AxPath(instance_id): AxPath<String>,
 ) -> Result<(StatusCode, Json<Value>), ApiErr> {
-    let configs = rt.store.list_provider_configs().map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let configs = rt
+        .store
+        .list_provider_configs()
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let statuses = rt.providers.list_statuses().await;
     let driver = configs
         .iter()
         .find(|c| c.instance_id == instance_id)
         .map(|c| (c.driver_kind.clone(), c.binary_path.clone()))
-        .or_else(|| statuses.iter().find(|s| s.instance_id == instance_id).map(|s| (s.driver_kind.clone(), None)))
+        .or_else(|| {
+            statuses
+                .iter()
+                .find(|s| s.instance_id == instance_id)
+                .map(|s| (s.driver_kind.clone(), None))
+        })
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "Unknown provider."))?;
     let override_cmd = std::env::var("FONDATION_PROVIDER_UPDATE_COMMAND").ok();
-    let Some(command) = provider_update_command(&driver.0, driver.1.as_deref(), override_cmd.as_deref()) else {
-        return Err(err(StatusCode::BAD_REQUEST, "Update this provider on the environment's machine."));
+    let Some(command) =
+        provider_update_command(&driver.0, driver.1.as_deref(), override_cmd.as_deref())
+    else {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "Update this provider on the environment's machine.",
+        ));
     };
     {
         let mut c = channel().lock();
-        if c.providers.get(&instance_id).is_some_and(|s| s.status == "queued" || s.status == "running") {
+        if c.providers
+            .get(&instance_id)
+            .is_some_and(|s| s.status == "queued" || s.status == "running")
+        {
             return Err(err(StatusCode::CONFLICT, "An update is already running."));
         }
-        c.providers.insert(instance_id.clone(), ProviderUpdateState { status: "queued".into(), message: None });
+        c.providers.insert(
+            instance_id.clone(),
+            ProviderUpdateState {
+                status: "queued".into(),
+                message: None,
+            },
+        );
     }
-    tokio::spawn(run_provider_update(Arc::clone(&rt), instance_id.clone(), command));
-    Ok((StatusCode::ACCEPTED, Json(json!({ "instanceId": instance_id, "status": "queued" }))))
+    tokio::spawn(run_provider_update(
+        Arc::clone(&rt),
+        instance_id.clone(),
+        command,
+    ));
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(json!({ "instanceId": instance_id, "status": "queued" })),
+    ))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -367,15 +485,22 @@ pub struct ManagedPolicy {
 pub fn managed_policy_path() -> PathBuf {
     std::env::var("FONDATION_MANAGED_POLICY")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("/Library/Application Support/Fondation/managed-policy.json"))
+        .unwrap_or_else(|_| {
+            PathBuf::from("/Library/Application Support/Fondation/managed-policy.json")
+        })
 }
 
 pub fn load_managed_policy(path: &Path) -> Option<ManagedPolicy> {
     let raw = std::fs::read_to_string(path).ok()?;
-    let mut policy = serde_json::from_str::<ManagedPolicy>(&raw).ok().filter(|p| !p.organization.trim().is_empty())?;
+    let mut policy = serde_json::from_str::<ManagedPolicy>(&raw)
+        .ok()
+        .filter(|p| !p.organization.trim().is_empty())?;
     policy.organization = policy.organization.trim().to_string();
     // T3 TrimmedNonEmptyString: a blank support URL is no support URL.
-    policy.support_url = policy.support_url.map(|u| u.trim().to_string()).filter(|u| !u.is_empty());
+    policy.support_url = policy
+        .support_url
+        .map(|u| u.trim().to_string())
+        .filter(|u| !u.is_empty());
     Some(policy)
 }
 
@@ -393,7 +518,10 @@ fn policy_runtime_mode(raw: &str) -> Option<fondation_protocol::RuntimeMode> {
 
 /// T3 `managedRuntimeModeDenial` (packages/contracts/src/managedPolicy.ts:192): why `mode` is
 /// refused by the policy, "<org> limits threads to <mode>.", or None when it is allowed.
-pub fn managed_runtime_mode_denial(policy: Option<&ManagedPolicy>, mode: fondation_protocol::RuntimeMode) -> Option<String> {
+pub fn managed_runtime_mode_denial(
+    policy: Option<&ManagedPolicy>,
+    mode: fondation_protocol::RuntimeMode,
+) -> Option<String> {
     use fondation_protocol::RuntimeMode as M;
     let policy = policy?;
     let ceiling = policy
@@ -411,7 +539,10 @@ pub fn managed_runtime_mode_denial(policy: Option<&ManagedPolicy>, mode: fondati
         M::Auto => "Auto",
         M::FullAccess => "Full access",
     };
-    Some(format!("{} limits threads to {label}.", policy.organization))
+    Some(format!(
+        "{} limits threads to {label}.",
+        policy.organization
+    ))
 }
 
 /// Refusal of a `SendTurn` whose runtime mode (the turn's, else the thread's) is above the
@@ -421,7 +552,12 @@ pub fn managed_turn_denial(
     command: &fondation_protocol::OrchestrationCommand,
     policy: Option<&ManagedPolicy>,
 ) -> Option<String> {
-    let fondation_protocol::OrchestrationCommand::SendTurn { thread_id, runtime_mode, .. } = command else {
+    let fondation_protocol::OrchestrationCommand::SendTurn {
+        thread_id,
+        runtime_mode,
+        ..
+    } = command
+    else {
         return None;
     };
     let mode = runtime_mode.or_else(|| state.threads.get(thread_id).map(|t| t.runtime_mode))?;
@@ -438,19 +574,31 @@ pub fn setting_name(kv_key: &str) -> Option<&str> {
 pub fn locked_setting_reason(kv_key: &str) -> Option<String> {
     let name = setting_name(kv_key)?;
     let policy = load_managed_policy(&managed_policy_path())?;
-    policy.locked_settings.iter().any(|k| k == name).then(|| format!("Managed by {}.", policy.organization))
+    policy
+        .locked_settings
+        .iter()
+        .any(|k| k == name)
+        .then(|| format!("Managed by {}.", policy.organization))
 }
 
 async fn api_managed_policy() -> Result<Json<ManagedPolicy>, StatusCode> {
-    load_managed_policy(&managed_policy_path()).map(Json).ok_or(StatusCode::NOT_FOUND)
+    load_managed_policy(&managed_policy_path())
+        .map(Json)
+        .ok_or(StatusCode::NOT_FOUND)
 }
 
 /// GitHub App used for "Sign in" on the source control page (device flow, public client id only).
 async fn api_app_sign_in() -> Json<Value> {
-    let name = std::env::var("FONDATION_GITHUB_APP_NAME").ok().filter(|s| !s.trim().is_empty());
-    let client = std::env::var("FONDATION_GITHUB_APP_CLIENT_ID").ok().filter(|s| !s.trim().is_empty());
+    let name = std::env::var("FONDATION_GITHUB_APP_NAME")
+        .ok()
+        .filter(|s| !s.trim().is_empty());
+    let client = std::env::var("FONDATION_GITHUB_APP_CLIENT_ID")
+        .ok()
+        .filter(|s| !s.trim().is_empty());
     match (name, client) {
-        (Some(app_name), Some(client_id)) => Json(json!({ "github": { "appName": app_name, "clientId": client_id } })),
+        (Some(app_name), Some(client_id)) => {
+            Json(json!({ "github": { "appName": app_name, "clientId": client_id } }))
+        }
         _ => Json(json!({})),
     }
 }
@@ -467,8 +615,14 @@ pub const LEGAL_HTML: &str = r#"<!DOCTYPE html>
 <p>Fondation keeps no account and sends no analytics from this app.</p>
 </body></html>"#;
 
-async fn legal_page() -> ([(axum::http::header::HeaderName, &'static str); 1], &'static str) {
-    ([(axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8")], LEGAL_HTML)
+async fn legal_page() -> (
+    [(axum::http::header::HeaderName, &'static str); 1],
+    &'static str,
+) {
+    (
+        [(axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8")],
+        LEGAL_HTML,
+    )
 }
 
 pub fn self_update_router(rt: Arc<FondationRuntime>) -> Router {
@@ -478,7 +632,10 @@ pub fn self_update_router(rt: Arc<FondationRuntime>) -> Router {
         .route("/api/source-control/app-sign-in", get(api_app_sign_in))
         .route("/api/server/update", get(api_status).post(api_update))
         .route("/api/server/update/check", post(api_check))
-        .route("/api/providers/{instance_id}/update", post(api_provider_update))
+        .route(
+            "/api/providers/{instance_id}/update",
+            post(api_provider_update),
+        )
         .with_state(rt)
 }
 #[cfg(test)]
@@ -489,7 +646,12 @@ mod tests {
     use std::cmp::Ordering;
 
     fn policy(limits: serde_json::Value) -> ManagedPolicy {
-        ManagedPolicy { organization: "Acme".into(), support_url: None, locked_settings: vec![], limits: Some(limits) }
+        ManagedPolicy {
+            organization: "Acme".into(),
+            support_url: None,
+            locked_settings: vec![],
+            limits: Some(limits),
+        }
     }
 
     #[test]
@@ -500,11 +662,23 @@ mod tests {
             managed_runtime_mode_denial(Some(&p), RuntimeMode::FullAccess).as_deref(),
             Some("Acme limits threads to Auto-accept edits.")
         );
-        assert_eq!(managed_runtime_mode_denial(Some(&p), RuntimeMode::AutoAcceptEdits), None);
-        assert_eq!(managed_runtime_mode_denial(Some(&p), RuntimeMode::Supervised), None);
-        assert_eq!(managed_runtime_mode_denial(None, RuntimeMode::FullAccess), None);
+        assert_eq!(
+            managed_runtime_mode_denial(Some(&p), RuntimeMode::AutoAcceptEdits),
+            None
+        );
+        assert_eq!(
+            managed_runtime_mode_denial(Some(&p), RuntimeMode::Supervised),
+            None
+        );
+        assert_eq!(
+            managed_runtime_mode_denial(None, RuntimeMode::FullAccess),
+            None
+        );
         let open = policy(serde_json::json!({}));
-        assert_eq!(managed_runtime_mode_denial(Some(&open), RuntimeMode::FullAccess), None);
+        assert_eq!(
+            managed_runtime_mode_denial(Some(&open), RuntimeMode::FullAccess),
+            None
+        );
         let sup = policy(serde_json::json!({ "maxRuntimeMode": "approval-required" }));
         assert_eq!(
             managed_runtime_mode_denial(Some(&sup), RuntimeMode::Auto).as_deref(),
@@ -515,7 +689,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = fondation_store::FondationStore::open(&dir.path().join("db")).unwrap();
         for (i, cmd) in [
-            OrchestrationCommand::CreateProject { project_id: "p1".into(), name: "F".into(), root_path: "/tmp/f".into() },
+            OrchestrationCommand::CreateProject {
+                project_id: "p1".into(),
+                name: "F".into(),
+                root_path: "/tmp/f".into(),
+            },
             OrchestrationCommand::CreateThread {
                 thread_id: "t1".into(),
                 project_id: "p1".into(),
@@ -555,7 +733,10 @@ mod tests {
             managed_turn_denial(&st, &send(None), Some(&p)).as_deref(),
             Some("Acme limits threads to Auto-accept edits.")
         );
-        assert_eq!(managed_turn_denial(&st, &send(Some(RuntimeMode::Supervised)), Some(&p)), None);
+        assert_eq!(
+            managed_turn_denial(&st, &send(Some(RuntimeMode::Supervised)), Some(&p)),
+            None
+        );
         assert_eq!(managed_turn_denial(&st, &send(None), None), None);
     }
 
@@ -613,21 +794,39 @@ mod tests {
         let a = artifact(&sk, bytes, "0.2.0", "aarch64-macos");
         assert!(verify_artifact(bytes, "0.2.0", &a, &pk).is_ok());
         // Wrong bytes: checksum fails.
-        assert_eq!(verify_artifact(b"other", "0.2.0", &a, &pk).unwrap_err(), "The downloaded update does not match its checksum.");
+        assert_eq!(
+            verify_artifact(b"other", "0.2.0", &a, &pk).unwrap_err(),
+            "The downloaded update does not match its checksum."
+        );
         // Signature replayed for another version.
-        assert_eq!(verify_artifact(bytes, "0.3.0", &a, &pk).unwrap_err(), "The update signature is invalid.");
+        assert_eq!(
+            verify_artifact(bytes, "0.3.0", &a, &pk).unwrap_err(),
+            "The update signature is invalid."
+        );
         // Signed by another key.
         let other = SigningKey::from_bytes(&[9u8; 32]);
         let forged = artifact(&other, bytes, "0.2.0", "aarch64-macos");
-        assert_eq!(verify_artifact(bytes, "0.2.0", &forged, &pk).unwrap_err(), "The update signature is invalid.");
+        assert_eq!(
+            verify_artifact(bytes, "0.2.0", &forged, &pk).unwrap_err(),
+            "The update signature is invalid."
+        );
         // Garbage key.
-        assert_eq!(verify_artifact(bytes, "0.2.0", &a, "nope").unwrap_err(), "The update signing key is invalid.");
+        assert_eq!(
+            verify_artifact(bytes, "0.2.0", &a, "nope").unwrap_err(),
+            "The update signing key is invalid."
+        );
     }
 
     #[test]
     fn urls_resolve_relative_to_manifest() {
-        assert_eq!(resolve_url("http://h:1/rel/manifest.json", "fondationd-0.2.0"), "http://h:1/rel/fondationd-0.2.0");
-        assert_eq!(resolve_url("http://h/m.json", "https://cdn/x"), "https://cdn/x");
+        assert_eq!(
+            resolve_url("http://h:1/rel/manifest.json", "fondationd-0.2.0"),
+            "http://h:1/rel/fondationd-0.2.0"
+        );
+        assert_eq!(
+            resolve_url("http://h/m.json", "https://cdn/x"),
+            "https://cdn/x"
+        );
     }
 
     #[test]
@@ -641,31 +840,56 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(std::fs::metadata(&exe).unwrap().permissions().mode() & 0o777, 0o755);
+            assert_eq!(
+                std::fs::metadata(&exe).unwrap().permissions().mode() & 0o777,
+                0o755
+            );
         }
     }
 
     #[test]
     fn provider_outcomes_and_commands() {
-        assert_eq!(provider_outcome(true, "added 1 package").status, "succeeded");
-        assert_eq!(provider_outcome(true, "Claude Code is up to date (2.1.0)").status, "unchanged");
+        assert_eq!(
+            provider_outcome(true, "added 1 package").status,
+            "succeeded"
+        );
+        assert_eq!(
+            provider_outcome(true, "Claude Code is up to date (2.1.0)").status,
+            "unchanged"
+        );
         let f = provider_outcome(false, "npm ERR! network\nnpm ERR! timeout\n");
         assert_eq!(f.status, "failed");
         assert_eq!(f.message.as_deref(), Some("npm ERR! timeout"));
-        assert_eq!(provider_update_command("claude", Some("/opt/claude"), None).as_deref(), Some("/opt/claude update"));
+        assert_eq!(
+            provider_update_command("claude", Some("/opt/claude"), None).as_deref(),
+            Some("/opt/claude update")
+        );
         assert_eq!(provider_update_command("replay", None, None), None);
-        assert_eq!(provider_update_command("replay", None, Some("echo ok")).as_deref(), Some("echo ok"));
+        assert_eq!(
+            provider_update_command("replay", None, Some("echo ok")).as_deref(),
+            Some("echo ok")
+        );
     }
 
     #[test]
     fn managed_policy_locks_settings() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("policy.json");
-        std::fs::write(&path, r#"{"organization":"Acme","lockedSettings":["agentBrowserAccess"]}"#).unwrap();
+        std::fs::write(
+            &path,
+            r#"{"organization":"Acme","lockedSettings":["agentBrowserAccess"]}"#,
+        )
+        .unwrap();
         let p = load_managed_policy(&path).unwrap();
         assert_eq!(p.organization, "Acme");
-        assert_eq!(setting_name("settings.agentBrowserAccess"), Some("agentBrowserAccess"));
-        assert_eq!(setting_name("settings.project.p1.autoPullDefault"), Some("autoPullDefault"));
+        assert_eq!(
+            setting_name("settings.agentBrowserAccess"),
+            Some("agentBrowserAccess")
+        );
+        assert_eq!(
+            setting_name("settings.project.p1.autoPullDefault"),
+            Some("autoPullDefault")
+        );
         assert_eq!(setting_name("other.key"), None);
         std::fs::write(&path, r#"{"organization":"","lockedSettings":[]}"#).unwrap();
         assert!(load_managed_policy(&path).is_none());
@@ -689,7 +913,12 @@ mod tests {
         std::fs::write(&path, r#"{"organization":"Acme","supportUrl":"  "}"#).unwrap();
         let p = load_managed_policy(&path).unwrap();
         assert!(p.support_url.is_none());
-        assert!(serde_json::to_value(&p).unwrap().get("supportUrl").is_none());
+        assert!(
+            serde_json::to_value(&p)
+                .unwrap()
+                .get("supportUrl")
+                .is_none()
+        );
     }
 
     #[test]

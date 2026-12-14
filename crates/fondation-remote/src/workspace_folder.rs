@@ -39,7 +39,9 @@ pub struct WorkspaceFolderResult {
 }
 
 fn home_dir() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/"))
 }
 
 /// Resolves `~`, rejects relative paths, hidden components and missing folders.
@@ -55,15 +57,23 @@ pub fn validate_folder(raw: &str, home: &Path) -> Result<PathBuf, ApiError> {
     if !p.is_absolute() {
         return Err((StatusCode::BAD_REQUEST, "Choose an absolute folder.".into()));
     }
-    let canon = p
-        .canonicalize()
-        .map_err(|_| (StatusCode::BAD_REQUEST, format!("This folder does not exist: {raw}")))?;
+    let canon = p.canonicalize().map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("This folder does not exist: {raw}"),
+        )
+    })?;
     if !canon.is_dir() {
         return Err((StatusCode::BAD_REQUEST, format!("Not a folder: {raw}")));
     }
-    let hidden = canon.components().any(|c| matches!(c, Component::Normal(n) if n.to_string_lossy().starts_with('.')));
+    let hidden = canon
+        .components()
+        .any(|c| matches!(c, Component::Normal(n) if n.to_string_lossy().starts_with('.')));
     if hidden {
-        return Err((StatusCode::BAD_REQUEST, "Hidden folders cannot be a workspace.".into()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Hidden folders cannot be a workspace.".into(),
+        ));
     }
     Ok(canon)
 }
@@ -92,11 +102,10 @@ pub fn change_folder(
         .store
         .load_orchestrator_state()
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let thread = state
-        .threads
-        .get(thread_id)
-        .cloned()
-        .ok_or((StatusCode::NOT_FOUND, format!("thread {thread_id} not found")))?;
+    let thread = state.threads.get(thread_id).cloned().ok_or((
+        StatusCode::NOT_FOUND,
+        format!("thread {thread_id} not found"),
+    ))?;
     let path = folder.to_string_lossy().to_string();
     let command = match body.mode.as_str() {
         "project-directory" => OrchestrationCommand::UpdateProject {
@@ -111,7 +120,9 @@ pub fn change_folder(
         },
         "directory" => OrchestrationCommand::WorktreeBound {
             thread_id: thread_id.into(),
-            branch: git_branch(&folder).or(thread.branch.clone()).unwrap_or_default(),
+            branch: git_branch(&folder)
+                .or(thread.branch.clone())
+                .unwrap_or_default(),
             worktree_path: path.clone(),
         },
         other => return Err((StatusCode::BAD_REQUEST, format!("unknown mode {other}"))),
@@ -121,7 +132,10 @@ pub fn change_folder(
         command,
     })
     .map_err(|e| (StatusCode::CONFLICT, e))?;
-    Ok(WorkspaceFolderResult { mode: body.mode.clone(), path })
+    Ok(WorkspaceFolderResult {
+        mode: body.mode.clone(),
+        path,
+    })
 }
 
 async fn api_post(
@@ -142,8 +156,15 @@ pub fn workspace_folder_router() -> Router<Arc<FondationRuntime>> {
 pub fn move_refusal(rt: &FondationRuntime, cmd: &OrchestrationCommand) -> Option<ApiError> {
     // A move to a project, or a new worktree thread of a project (the worktree is made from its folder).
     let pid = match cmd {
-        OrchestrationCommand::UpdateThread { project_id: Some(pid), .. } => pid,
-        OrchestrationCommand::CreateThread { project_id, use_worktree: true, .. } => project_id,
+        OrchestrationCommand::UpdateThread {
+            project_id: Some(pid),
+            ..
+        } => pid,
+        OrchestrationCommand::CreateThread {
+            project_id,
+            use_worktree: true,
+            ..
+        } => project_id,
         _ => return None,
     };
     if pid == crate::no_project::NO_PROJECT_ID {
@@ -154,7 +175,10 @@ pub fn move_refusal(rt: &FondationRuntime, cmd: &OrchestrationCommand) -> Option
     if Path::new(&project.root_path).is_dir() {
         return None;
     }
-    Some((StatusCode::CONFLICT, format!("The project folder is missing: {}", project.root_path)))
+    Some((
+        StatusCode::CONFLICT,
+        format!("The project folder is missing: {}", project.root_path),
+    ))
 }
 
 #[cfg(test)]
@@ -175,7 +199,11 @@ mod tests {
     fn seed(rt: &Arc<FondationRuntime>, root: &Path) {
         rt.dispatch(CommandEnvelope {
             idempotency_key: "cp".into(),
-            command: OrchestrationCommand::CreateProject { project_id: "prj".into(), name: "p".into(), root_path: root.join("gone").to_string_lossy().into() },
+            command: OrchestrationCommand::CreateProject {
+                project_id: "prj".into(),
+                name: "p".into(),
+                root_path: root.join("gone").to_string_lossy().into(),
+            },
         })
         .unwrap();
         rt.dispatch(CommandEnvelope {
@@ -201,81 +229,170 @@ mod tests {
     #[test]
     fn validates_folders() {
         // tempfile names start with ".tmp" (hidden): use a visible prefix.
-        let dir = tempfile::Builder::new().prefix("wsfolder").tempdir().unwrap();
+        let dir = tempfile::Builder::new()
+            .prefix("wsfolder")
+            .tempdir()
+            .unwrap();
         let home = dir.path().canonicalize().unwrap();
         std::fs::create_dir_all(home.join("code/app")).unwrap();
         std::fs::create_dir_all(home.join(".secret/inner")).unwrap();
         std::fs::write(home.join("file.txt"), "x").unwrap();
-        assert_eq!(validate_folder("~/code/app", &home).unwrap(), home.join("code/app"));
+        assert_eq!(
+            validate_folder("~/code/app", &home).unwrap(),
+            home.join("code/app")
+        );
         assert_eq!(validate_folder("~", &home).unwrap(), home);
-        assert_eq!(validate_folder("code/app", &home).unwrap_err().0, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            validate_folder("code/app", &home).unwrap_err().0,
+            StatusCode::BAD_REQUEST
+        );
         assert!(validate_folder("~/nope", &home).is_err());
         assert!(validate_folder("~/file.txt", &home).is_err());
-        assert!(validate_folder("~/.secret/inner", &home).is_err(), "hidden component");
-        assert!(validate_folder("~/code/app/../../.secret", &home).is_err(), "dot-dot resolved first");
+        assert!(
+            validate_folder("~/.secret/inner", &home).is_err(),
+            "hidden component"
+        );
+        assert!(
+            validate_folder("~/code/app/../../.secret", &home).is_err(),
+            "dot-dot resolved first"
+        );
     }
 
     #[tokio::test]
     async fn project_directory_moves_the_project_and_directory_binds_the_thread() {
         // tempfile names start with ".tmp" (hidden): use a visible prefix.
-        let dir = tempfile::Builder::new().prefix("wsfolder").tempdir().unwrap();
+        let dir = tempfile::Builder::new()
+            .prefix("wsfolder")
+            .tempdir()
+            .unwrap();
         let home = dir.path().canonicalize().unwrap();
         let rt = runtime(&home);
         seed(&rt, &home);
         std::fs::create_dir_all(home.join("moved")).unwrap();
         std::fs::create_dir_all(home.join("wt")).unwrap();
 
-        let r = change_folder(&rt, "thr", &WorkspaceFolderBody { mode: "project-directory".into(), path: "~/moved".into() }, &home).unwrap();
+        let r = change_folder(
+            &rt,
+            "thr",
+            &WorkspaceFolderBody {
+                mode: "project-directory".into(),
+                path: "~/moved".into(),
+            },
+            &home,
+        )
+        .unwrap();
         assert_eq!(r.path, home.join("moved").to_string_lossy());
         let st = rt.store.load_orchestrator_state().unwrap();
-        assert_eq!(st.projects["prj"].root_path, home.join("moved").to_string_lossy());
+        assert_eq!(
+            st.projects["prj"].root_path,
+            home.join("moved").to_string_lossy()
+        );
         let ws = crate::worktree_setup::thread_workspace(&rt, "thr").unwrap();
         assert!(ws.exists && ws.change_project);
 
-        change_folder(&rt, "thr", &WorkspaceFolderBody { mode: "directory".into(), path: home.join("wt").to_string_lossy().into() }, &home).unwrap();
+        change_folder(
+            &rt,
+            "thr",
+            &WorkspaceFolderBody {
+                mode: "directory".into(),
+                path: home.join("wt").to_string_lossy().into(),
+            },
+            &home,
+        )
+        .unwrap();
         let st = rt.store.load_orchestrator_state().unwrap();
-        assert_eq!(st.threads["thr"].worktree_path.as_deref(), Some(home.join("wt").to_string_lossy().as_ref()));
+        assert_eq!(
+            st.threads["thr"].worktree_path.as_deref(),
+            Some(home.join("wt").to_string_lossy().as_ref())
+        );
         let ws = crate::worktree_setup::thread_workspace(&rt, "thr").unwrap();
         assert!(ws.exists && !ws.change_project);
 
-        let bad = change_folder(&rt, "thr", &WorkspaceFolderBody { mode: "elsewhere".into(), path: "~".into() }, &home).unwrap_err();
+        let bad = change_folder(
+            &rt,
+            "thr",
+            &WorkspaceFolderBody {
+                mode: "elsewhere".into(),
+                path: "~".into(),
+            },
+            &home,
+        )
+        .unwrap_err();
         assert_eq!(bad.0, StatusCode::BAD_REQUEST);
-        let missing = change_folder(&rt, "nope", &WorkspaceFolderBody { mode: "directory".into(), path: "~".into() }, &home).unwrap_err();
+        let missing = change_folder(
+            &rt,
+            "nope",
+            &WorkspaceFolderBody {
+                mode: "directory".into(),
+                path: "~".into(),
+            },
+            &home,
+        )
+        .unwrap_err();
         assert_eq!(missing.0, StatusCode::NOT_FOUND);
     }
     #[test]
     fn moving_to_a_project_without_folder_is_refused() {
-        let dir = tempfile::Builder::new().prefix("wsfolder").tempdir().unwrap();
+        let dir = tempfile::Builder::new()
+            .prefix("wsfolder")
+            .tempdir()
+            .unwrap();
         let home = dir.path().canonicalize().unwrap();
         let rt = runtime(&home);
         seed(&rt, &home);
         let mv = |pid: &str| OrchestrationCommand::UpdateThread {
-            thread_id: "thr".into(), title: None, provider_instance_id: None, model_id: None,
-            runtime_mode: None, interaction_mode: None, pinned: None, group_name: None,
+            thread_id: "thr".into(),
+            title: None,
+            provider_instance_id: None,
+            model_id: None,
+            runtime_mode: None,
+            interaction_mode: None,
+            pinned: None,
+            group_name: None,
             project_id: Some(pid.into()),
         };
         // "prj" points at `gone`, which does not exist.
-        assert_eq!(move_refusal(&rt, &mv("prj")).unwrap().0, StatusCode::CONFLICT);
+        assert_eq!(
+            move_refusal(&rt, &mv("prj")).unwrap().0,
+            StatusCode::CONFLICT
+        );
         std::fs::create_dir_all(home.join("gone")).unwrap();
         assert!(move_refusal(&rt, &mv("prj")).is_none());
-        assert!(move_refusal(&rt, &mv("prj_unknown")).is_none(), "the orchestrator reports unknown projects");
+        assert!(
+            move_refusal(&rt, &mv("prj_unknown")).is_none(),
+            "the orchestrator reports unknown projects"
+        );
     }
 
     #[test]
     fn new_worktree_thread_in_a_project_without_folder_is_refused() {
-        let dir = tempfile::Builder::new().prefix("wsfolder").tempdir().unwrap();
+        let dir = tempfile::Builder::new()
+            .prefix("wsfolder")
+            .tempdir()
+            .unwrap();
         let home = dir.path().canonicalize().unwrap();
         let rt = runtime(&home);
         seed(&rt, &home);
         let create = |worktree: bool| OrchestrationCommand::CreateThread {
-            thread_id: "thr_new".into(), project_id: "prj".into(), title: "t".into(),
-            provider_instance_id: "replay".into(), model_id: None, runtime_mode: RuntimeMode::Auto,
-            interaction_mode: InteractionMode::Default, use_worktree: worktree, base_branch: None,
-            parent_thread_id: None, link_origin: None, is_side_chat: false,
+            thread_id: "thr_new".into(),
+            project_id: "prj".into(),
+            title: "t".into(),
+            provider_instance_id: "replay".into(),
+            model_id: None,
+            runtime_mode: RuntimeMode::Auto,
+            interaction_mode: InteractionMode::Default,
+            use_worktree: worktree,
+            base_branch: None,
+            parent_thread_id: None,
+            link_origin: None,
+            is_side_chat: false,
         };
         let refused = move_refusal(&rt, &create(true)).unwrap();
         assert_eq!(refused.0, StatusCode::CONFLICT);
         assert!(refused.1.starts_with("The project folder is missing"));
-        assert!(move_refusal(&rt, &create(false)).is_none(), "a local thread opens without a worktree");
+        assert!(
+            move_refusal(&rt, &create(false)).is_none(),
+            "a local thread opens without a worktree"
+        );
     }
 }

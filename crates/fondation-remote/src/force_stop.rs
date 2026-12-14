@@ -41,7 +41,10 @@ pub fn force_stop_outcome(shared_with: Vec<String>, still_alive: bool) -> ForceS
     } else {
         "stopped"
     };
-    ForceStopResult { outcome, shared_with_thread_ids: shared_with }
+    ForceStopResult {
+        outcome,
+        shared_with_thread_ids: shared_with,
+    }
 }
 
 /// Test hook for proof runs on a private daemon: `FONDATION_TEST_SHARED_AGENT=1` makes every other
@@ -62,15 +65,23 @@ fn pid_exists(pid: u32) -> bool {
 
 /// Commands that end a live run as cancelled, from its current state. Empty when nothing runs.
 pub fn cancel_commands(thread_id: &str, state: &RunState) -> Vec<OrchestrationCommand> {
-    let cancel = OrchestrationCommand::CancelRun { thread_id: thread_id.into(), reason: "force_stop".into() };
+    let cancel = OrchestrationCommand::CancelRun {
+        thread_id: thread_id.into(),
+        reason: "force_stop".into(),
+    };
     match state {
         // The provider never confirmed the turn: ask for the cancel, then confirm the start so the
         // orchestrator turns the pending cancel into `Cancelled`.
         RunState::Starting { run_id, .. } => vec![
             cancel,
-            OrchestrationCommand::ProviderTurnStarted { thread_id: thread_id.into(), run_id: run_id.clone() },
+            OrchestrationCommand::ProviderTurnStarted {
+                thread_id: thread_id.into(),
+                run_id: run_id.clone(),
+            },
         ],
-        RunState::Running { .. } | RunState::AwaitingInput { .. } | RunState::Compacting { .. } => vec![cancel],
+        RunState::Running { .. } | RunState::AwaitingInput { .. } | RunState::Compacting { .. } => {
+            vec![cancel]
+        }
         _ => vec![],
     }
 }
@@ -83,14 +94,17 @@ async fn api_force_stop(
         .store
         .load_orchestrator_state()
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let thread = state
-        .threads
-        .get(&body.thread_id)
-        .ok_or((StatusCode::NOT_FOUND, format!("thread {} not found", body.thread_id)))?;
+    let thread = state.threads.get(&body.thread_id).ok_or((
+        StatusCode::NOT_FOUND,
+        format!("thread {} not found", body.thread_id),
+    ))?;
     let commands = cancel_commands(&body.thread_id, &thread.run_state);
     let mut shared_with = Vec::new();
     let mut killed_pid = None;
-    if let Some(adapter) = rt.thread_provider(&body.thread_id).and_then(|pid| rt.providers.get(&pid)) {
+    if let Some(adapter) = rt
+        .thread_provider(&body.thread_id)
+        .and_then(|pid| rt.providers.get(&pid))
+    {
         let pid = adapter.running_pid(&body.thread_id);
         if let Some(pid) = pid {
             shared_with = state
@@ -101,7 +115,8 @@ async fn api_force_stop(
                         && !cancel_commands(id, &t.run_state).is_empty()
                         && (adapter.running_pid(id) == Some(pid)
                             || (simulate_shared_process()
-                                && rt.thread_provider(id).as_deref() == Some(adapter.instance_id())))
+                                && rt.thread_provider(id).as_deref()
+                                    == Some(adapter.instance_id())))
                 })
                 .map(|(id, _)| id.clone())
                 .collect();
@@ -130,7 +145,9 @@ async fn api_force_stop(
 }
 
 pub fn force_stop_router(rt: Arc<FondationRuntime>) -> Router {
-    Router::new().route("/api/shell/force-stop", post(api_force_stop)).with_state(rt)
+    Router::new()
+        .route("/api/shell/force-stop", post(api_force_stop))
+        .with_state(rt)
 }
 
 #[cfg(test)]
@@ -148,20 +165,31 @@ mod tests {
         };
         let cmds = cancel_commands("t1", &starting);
         assert_eq!(cmds.len(), 2);
-        assert!(matches!(&cmds[0], OrchestrationCommand::CancelRun { reason, .. } if reason == "force_stop"));
-        assert!(matches!(&cmds[1], OrchestrationCommand::ProviderTurnStarted { run_id, .. } if run_id == "r1"));
+        assert!(
+            matches!(&cmds[0], OrchestrationCommand::CancelRun { reason, .. } if reason == "force_stop")
+        );
+        assert!(
+            matches!(&cmds[1], OrchestrationCommand::ProviderTurnStarted { run_id, .. } if run_id == "r1")
+        );
     }
 
     #[test]
     fn force_stop_outcome_prefers_shared_then_releasing() {
-        assert_eq!(force_stop_outcome(vec!["t2".into()], true).outcome, "shared");
+        assert_eq!(
+            force_stop_outcome(vec!["t2".into()], true).outcome,
+            "shared"
+        );
         assert_eq!(force_stop_outcome(vec![], true).outcome, "releasing");
         assert_eq!(force_stop_outcome(vec![], false).outcome, "stopped");
     }
 
     #[test]
     fn force_stop_cancels_a_running_run_and_ignores_idle_threads() {
-        let running = RunState::Running { run_id: "r2".into(), started_at_ms: 1, pending_steers: vec![] };
+        let running = RunState::Running {
+            run_id: "r2".into(),
+            started_at_ms: 1,
+            pending_steers: vec![],
+        };
         assert_eq!(cancel_commands("t1", &running).len(), 1);
         assert!(cancel_commands("t1", &RunState::Idle).is_empty());
     }

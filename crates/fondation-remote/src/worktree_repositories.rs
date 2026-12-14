@@ -22,8 +22,8 @@ use axum::{Json, Router};
 use fondation_git::{GitError, GitService};
 use serde::{Deserialize, Serialize};
 
-use crate::project_repositories::{discover, ProjectRepository};
 use crate::FondationRuntime;
+use crate::project_repositories::{ProjectRepository, discover};
 
 /// Présélection T3 : au plus 8 dépôts sont cochés d'office.
 pub const AUTO_SELECT_LIMIT: usize = 8;
@@ -69,7 +69,10 @@ pub fn plan(
 ) -> Vec<PlannedWorktree> {
     let root_is_repo = repos.iter().any(|r| r.relative_path == ".");
     let selected: Vec<&ProjectRepository> = match chosen {
-        Some(c) => repos.iter().filter(|r| c.iter().any(|p| p == &r.repository_path)).collect(),
+        Some(c) => repos
+            .iter()
+            .filter(|r| c.iter().any(|p| p == &r.repository_path))
+            .collect(),
         None if root_is_repo => repos.iter().filter(|r| r.relative_path == ".").collect(),
         None if repos.len() <= AUTO_SELECT_LIMIT => repos.iter().collect(),
         None => Vec::new(),
@@ -80,11 +83,19 @@ pub fn plan(
         .map(|r| PlannedWorktree {
             repository_path: PathBuf::from(&r.repository_path),
             relative_path: r.relative_path.clone(),
-            worktree_path: if r.relative_path == "." { ws.clone() } else { ws.join(&r.relative_path) },
+            worktree_path: if r.relative_path == "." {
+                ws.clone()
+            } else {
+                ws.join(&r.relative_path)
+            },
         })
         .collect();
     out.sort_by_key(|p| {
-        let depth = if p.relative_path == "." { 0 } else { p.relative_path.matches('/').count() + 1 };
+        let depth = if p.relative_path == "." {
+            0
+        } else {
+            p.relative_path.matches('/').count() + 1
+        };
         (depth, p.relative_path.clone())
     });
     out
@@ -130,14 +141,18 @@ pub fn create_thread_worktrees(
     let repos = discover(project_root);
     let planned = plan(project_root, thread_id, &repos, chosen);
     if planned.is_empty() {
-        return Err(GitError::Command("no repository selected for the worktree".into()));
+        return Err(GitError::Command(
+            "no repository selected for the worktree".into(),
+        ));
     }
     let ws = thread_workspace(project_root, thread_id);
     let mut created = 0usize;
     let mut first_err = None;
     for p in &planned {
         if p.worktree_path != ws && p.worktree_path.exists() {
-            let occupied = std::fs::read_dir(&p.worktree_path).map(|mut d| d.next().is_some()).unwrap_or(true);
+            let occupied = std::fs::read_dir(&p.worktree_path)
+                .map(|mut d| d.next().is_some())
+                .unwrap_or(true);
             if occupied {
                 tracing::warn!(repo = %p.relative_path, "worktree_path_occupied");
                 continue;
@@ -145,7 +160,12 @@ pub fn create_thread_worktrees(
             let _ = std::fs::remove_dir(&p.worktree_path);
         }
         let start = base_for(&p.repository_path, base);
-        match git.create_worktree(&p.repository_path, &p.worktree_path, branch, start.as_deref()) {
+        match git.create_worktree(
+            &p.repository_path,
+            &p.worktree_path,
+            branch,
+            start.as_deref(),
+        ) {
             Ok(()) => {
                 created += 1;
                 if let Err(e) = git.init_submodules(&p.worktree_path, submodules) {
@@ -170,9 +190,12 @@ pub fn create_thread_worktrees(
 impl FondationRuntime {
     /// Choix de dépôts enregistré pour le projet du thread (`None` si jamais choisi).
     pub fn worktree_repositories_for_thread(&self, thread_id: &str) -> Option<Vec<String>> {
-        let project_id = self.with_locations(|idx| idx.threads.get(thread_id).map(|t| t.project_id.clone()))?;
+        let project_id =
+            self.with_locations(|idx| idx.threads.get(thread_id).map(|t| t.project_id.clone()))?;
         let v = self.store.get_kv(&kv_key(&project_id)).ok().flatten()?;
-        serde_json::from_value::<WorktreeRepositoriesChoice>(v).ok()?.repositories
+        serde_json::from_value::<WorktreeRepositoriesChoice>(v)
+            .ok()?
+            .repositories
     }
 }
 
@@ -183,7 +206,10 @@ async fn api_get(
     rt.resolve_project_root(&project_id)
         .ok_or((StatusCode::NOT_FOUND, "project not found".to_string()))?;
     let v = rt.store.get_kv(&kv_key(&project_id)).ok().flatten();
-    Ok(Json(v.and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()))
+    Ok(Json(
+        v.and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default(),
+    ))
 }
 
 async fn api_put(
@@ -206,7 +232,8 @@ async fn api_put(
             .repositories
             .map(|v| v.into_iter().filter(|p| known.contains(p)).collect()),
     };
-    let value = serde_json::to_value(&clean).map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    let value =
+        serde_json::to_value(&clean).map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
     rt.store
         .put_kv(&kv_key(&project_id), &value, chrono_now_ms())
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -231,11 +258,23 @@ mod tests {
             let o = Command::new("git")
                 .arg("-C")
                 .arg(dir)
-                .args(["-c", "user.email=t@t", "-c", "user.name=t", "-c", "init.defaultBranch=main"])
+                .args([
+                    "-c",
+                    "user.email=t@t",
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "init.defaultBranch=main",
+                ])
                 .args(args)
                 .output()
                 .unwrap();
-            assert!(o.status.success(), "{:?}: {}", args, String::from_utf8_lossy(&o.stderr));
+            assert!(
+                o.status.success(),
+                "{:?}: {}",
+                args,
+                String::from_utf8_lossy(&o.stderr)
+            );
         };
         run(&["init", "-q"]);
         std::fs::write(dir.join("README.md"), dir.display().to_string()).unwrap();
@@ -247,12 +286,21 @@ mod tests {
     }
 
     fn head_branch(dir: &Path) -> String {
-        let o = Command::new("git").arg("-C").arg(dir).args(["rev-parse", "--abbrev-ref", "HEAD"]).output().unwrap();
+        let o = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["rev-parse", "--abbrev-ref", "HEAD"])
+            .output()
+            .unwrap();
         String::from_utf8_lossy(&o.stdout).trim().to_string()
     }
 
     fn repo(root: &Path, rel: &str) -> ProjectRepository {
-        let p = if rel == "." { root.to_path_buf() } else { root.join(rel) };
+        let p = if rel == "." {
+            root.to_path_buf()
+        } else {
+            root.join(rel)
+        };
         ProjectRepository {
             name: p.file_name().unwrap().to_string_lossy().into_owned(),
             relative_path: rel.into(),
@@ -266,27 +314,47 @@ mod tests {
         let repos = vec![repo(root, "."), repo(root, "sub")];
         let p = plan(root, "thr_1", &repos, None);
         assert_eq!(p.len(), 1);
-        assert_eq!(p[0].worktree_path, PathBuf::from("/p/.fondation-worktrees/thr_1"));
+        assert_eq!(
+            p[0].worktree_path,
+            PathBuf::from("/p/.fondation-worktrees/thr_1")
+        );
     }
 
     #[test]
     fn plan_preselects_up_to_eight_nested_repositories_and_orders_parents_first() {
         let root = Path::new("/p");
-        let repos = vec![repo(root, "libs/shared"), repo(root, "api"), repo(root, "web")];
+        let repos = vec![
+            repo(root, "libs/shared"),
+            repo(root, "api"),
+            repo(root, "web"),
+        ];
         let p = plan(root, "thr_1", &repos, None);
         let rels: Vec<_> = p.iter().map(|x| x.relative_path.as_str()).collect();
         assert_eq!(rels, vec!["api", "web", "libs/shared"]);
-        assert_eq!(p[2].worktree_path, PathBuf::from("/p/.fondation-worktrees/thr_1/libs/shared"));
+        assert_eq!(
+            p[2].worktree_path,
+            PathBuf::from("/p/.fondation-worktrees/thr_1/libs/shared")
+        );
         let many: Vec<_> = (0..9).map(|i| repo(root, &format!("r{i}"))).collect();
-        assert!(plan(root, "thr_1", &many, None).is_empty(), "plus de 8 dépôts : choix requis");
+        assert!(
+            plan(root, "thr_1", &many, None).is_empty(),
+            "plus de 8 dépôts : choix requis"
+        );
     }
 
     #[test]
     fn plan_follows_the_saved_choice() {
         let root = Path::new("/p");
         let repos = vec![repo(root, "."), repo(root, "api"), repo(root, "web")];
-        let chosen = vec!["/p/web".to_string(), "/p".to_string(), "/elsewhere".to_string()];
-        let rels: Vec<_> = plan(root, "t", &repos, Some(&chosen)).into_iter().map(|x| x.relative_path).collect();
+        let chosen = vec![
+            "/p/web".to_string(),
+            "/p".to_string(),
+            "/elsewhere".to_string(),
+        ];
+        let rels: Vec<_> = plan(root, "t", &repos, Some(&chosen))
+            .into_iter()
+            .map(|x| x.relative_path)
+            .collect();
         assert_eq!(rels, vec![".".to_string(), "web".to_string()]);
         assert!(plan(root, "t", &repos, Some(&[])).is_empty());
     }
@@ -299,10 +367,20 @@ mod tests {
         init_repo(&root.join("web"), None);
         init_repo(&root.join("libs/shared"), Some("release"));
         let git = GitService::default();
-        let chosen: Vec<String> =
-            ["api", "libs/shared"].iter().map(|r| root.join(r).display().to_string()).collect();
-        let ws = create_thread_worktrees(&git, &root, "thr_multi", "fondation/thr_mult", Some("release"), Some(&chosen), "none")
-            .unwrap();
+        let chosen: Vec<String> = ["api", "libs/shared"]
+            .iter()
+            .map(|r| root.join(r).display().to_string())
+            .collect();
+        let ws = create_thread_worktrees(
+            &git,
+            &root,
+            "thr_multi",
+            "fondation/thr_mult",
+            Some("release"),
+            Some(&chosen),
+            "none",
+        )
+        .unwrap();
         assert_eq!(ws, root.join(".fondation-worktrees/thr_multi"));
         for rel in ["api", "libs/shared"] {
             let wt = ws.join(rel);
@@ -310,7 +388,10 @@ mod tests {
             assert!(wt.join("README.md").exists());
             assert_eq!(head_branch(&wt), "fondation/thr_mult");
         }
-        assert!(!ws.join("web").exists(), "dépôt non coché : pas de worktree");
+        assert!(
+            !ws.join("web").exists(),
+            "dépôt non coché : pas de worktree"
+        );
         // Chaque worktree part de la branche "release" de son dépôt.
         let o = Command::new("git")
             .arg("-C")
@@ -337,8 +418,16 @@ mod tests {
         init_repo(&root.join("a"), Some("develop"));
         init_repo(&root.join("b"), None);
         let git = GitService::default();
-        let ws = create_thread_worktrees(&git, &root, "thr_base", "fondation/thr_base", Some("develop"), None, "none")
-            .unwrap();
+        let ws = create_thread_worktrees(
+            &git,
+            &root,
+            "thr_base",
+            "fondation/thr_base",
+            Some("develop"),
+            None,
+            "none",
+        )
+        .unwrap();
         assert_eq!(head_branch(&ws.join("a")), "fondation/thr_base");
         assert_eq!(head_branch(&ws.join("b")), "fondation/thr_base");
     }
@@ -351,13 +440,34 @@ mod tests {
         std::fs::write(root.join(".gitignore"), "tools/\n").unwrap();
         init_repo(&root.join("tools"), None);
         let git = GitService::default();
-        let all: Vec<String> = discover(&root).into_iter().map(|r| r.repository_path).collect();
+        let all: Vec<String> = discover(&root)
+            .into_iter()
+            .map(|r| r.repository_path)
+            .collect();
         assert_eq!(all.len(), 2);
-        let ws = create_thread_worktrees(&git, &root, "thr_mono", "fondation/thr_mono", None, Some(&all), "none").unwrap();
+        let ws = create_thread_worktrees(
+            &git,
+            &root,
+            "thr_mono",
+            "fondation/thr_mono",
+            None,
+            Some(&all),
+            "none",
+        )
+        .unwrap();
         assert_eq!(head_branch(&ws), "fondation/thr_mono");
         assert_eq!(head_branch(&ws.join("tools")), "fondation/thr_mono");
         // Sans choix, seule la racine reçoit un worktree (comportement d'avant).
-        let ws2 = create_thread_worktrees(&git, &root, "thr_mono2", "fondation/thr_mon2", None, None, "none").unwrap();
+        let ws2 = create_thread_worktrees(
+            &git,
+            &root,
+            "thr_mono2",
+            "fondation/thr_mon2",
+            None,
+            None,
+            "none",
+        )
+        .unwrap();
         assert!(ws2.join(".git").is_file());
         assert!(!ws2.join("tools/.git").exists());
     }
@@ -365,7 +475,7 @@ mod tests {
     /// De bout en bout : choix enregistré par la route PUT, puis effet `EnsureWorktree` du daemon.
     #[tokio::test]
     async fn ensure_worktree_effect_uses_the_saved_repositories() {
-        use axum::body::{to_bytes, Body};
+        use axum::body::{Body, to_bytes};
         use axum::http::Request;
         use fondation_auth::{AssetStore, HostIdentity};
         use fondation_orchestrator::decide;
@@ -385,44 +495,71 @@ mod tests {
         let assets = Arc::new(AssetStore::new(data.join("assets")).unwrap());
         let rt = FondationRuntime::new(id, store, assets, Arc::new(ProviderRegistry::default()), 0);
         let st = rt.store.load_orchestrator_state().unwrap();
-        let d = decide(&st, OrchestrationCommand::CreateProject {
-            project_id: "pm".into(),
-            name: "multi".into(),
-            root_path: root.display().to_string(),
-        }, 100).unwrap();
+        let d = decide(
+            &st,
+            OrchestrationCommand::CreateProject {
+                project_id: "pm".into(),
+                name: "multi".into(),
+                root_path: root.display().to_string(),
+            },
+            100,
+        )
+        .unwrap();
         rt.store.commit_decision("k1", &d, 100).unwrap();
 
-        let body = serde_json::json!({ "repositories": [root.join("web").display().to_string(), "/etc"] }).to_string();
+        let body =
+            serde_json::json!({ "repositories": [root.join("web").display().to_string(), "/etc"] })
+                .to_string();
         let resp = worktree_repositories_router()
             .with_state(Arc::clone(&rt))
-            .oneshot(Request::put("/api/projects/pm/worktree-repositories")
-                .header("content-type", "application/json")
-                .body(Body::from(body)).unwrap())
+            .oneshot(
+                Request::put("/api/projects/pm/worktree-repositories")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
         let saved: WorktreeRepositoriesChoice =
             serde_json::from_slice(&to_bytes(resp.into_body(), usize::MAX).await.unwrap()).unwrap();
-        assert_eq!(saved.repositories, Some(vec![root.join("web").display().to_string()]), "chemin hors projet écarté");
+        assert_eq!(
+            saved.repositories,
+            Some(vec![root.join("web").display().to_string()]),
+            "chemin hors projet écarté"
+        );
 
         let st = rt.store.load_orchestrator_state().unwrap();
-        let d = decide(&st, OrchestrationCommand::CreateThread {
-            thread_id: "thr_e2e00".into(),
-            project_id: "pm".into(),
-            title: "multi".into(),
-            provider_instance_id: "replay".into(),
-            model_id: None,
-            runtime_mode: fondation_protocol::RuntimeMode::Auto,
-            interaction_mode: fondation_protocol::InteractionMode::Default,
-            use_worktree: true,
-            base_branch: None,
-            parent_thread_id: None,
-            link_origin: None,
-            is_side_chat: false,
-        }, 100).unwrap();
+        let d = decide(
+            &st,
+            OrchestrationCommand::CreateThread {
+                thread_id: "thr_e2e00".into(),
+                project_id: "pm".into(),
+                title: "multi".into(),
+                provider_instance_id: "replay".into(),
+                model_id: None,
+                runtime_mode: fondation_protocol::RuntimeMode::Auto,
+                interaction_mode: fondation_protocol::InteractionMode::Default,
+                use_worktree: true,
+                base_branch: None,
+                parent_thread_id: None,
+                link_origin: None,
+                is_side_chat: false,
+            },
+            100,
+        )
+        .unwrap();
         rt.store.commit_decision("k2", &d, 100).unwrap();
-        assert_eq!(rt.worktree_repositories_for_thread("thr_e2e00").map(|v| v.len()), Some(1));
-        let effect = d.effects.into_iter().find(|e| matches!(e, OutboxEffect::EnsureWorktree { .. })).unwrap();
+        assert_eq!(
+            rt.worktree_repositories_for_thread("thr_e2e00")
+                .map(|v| v.len()),
+            Some(1)
+        );
+        let effect = d
+            .effects
+            .into_iter()
+            .find(|e| matches!(e, OutboxEffect::EnsureWorktree { .. }))
+            .unwrap();
         Arc::clone(&rt).execute_effect(effect).await;
 
         let ws = root.join(".fondation-worktrees/thr_e2e00");
@@ -430,7 +567,10 @@ mod tests {
         assert!(!ws.join("api").exists());
         let st = rt.store.load_orchestrator_state().unwrap();
         let t = st.threads.get("thr_e2e00").unwrap();
-        assert_eq!(t.worktree_path.as_deref(), Some(ws.display().to_string().as_str()));
+        assert_eq!(
+            t.worktree_path.as_deref(),
+            Some(ws.display().to_string().as_str())
+        );
     }
 
     #[test]
@@ -439,7 +579,10 @@ mod tests {
         let root = tmp.path().join("p");
         init_repo(&root.join("a"), None);
         let git = GitService::default();
-        assert!(create_thread_worktrees(&git, &root, "t", "fondation/t", None, Some(&[]), "none").is_err());
+        assert!(
+            create_thread_worktrees(&git, &root, "t", "fondation/t", None, Some(&[]), "none")
+                .is_err()
+        );
         assert!(!root.join(".fondation-worktrees/t").exists());
     }
 }

@@ -25,12 +25,12 @@ use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use fondation_orchestrator::Decision;
 use fondation_protocol::{
     CommandEnvelope, DomainEvent, OrchestrationCommand, RunState, TurnItem, TurnItemKind,
 };
-use fondation_orchestrator::Decision;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::FondationRuntime;
 
@@ -38,7 +38,10 @@ type ApiErr = (StatusCode, String);
 
 pub fn thread_handoff_router() -> Router<Arc<FondationRuntime>> {
     Router::new()
-        .route("/api/threads/{thread_id}/handoff", get(api_state).post(api_start))
+        .route(
+            "/api/threads/{thread_id}/handoff",
+            get(api_state).post(api_start),
+        )
         .route("/api/threads/{thread_id}/handoff/options", get(api_options))
         .route("/api/threads/{thread_id}/handoff/cancel", post(api_cancel))
         .route("/api/threads/{thread_id}/handoff/adopt", post(api_adopt))
@@ -88,7 +91,11 @@ fn arrival_key(thread_id: &str) -> String {
 }
 
 pub fn load(rt: &FondationRuntime, thread_id: &str) -> Option<Handoff> {
-    rt.store.get_kv(&key(thread_id)).ok().flatten().and_then(|v| serde_json::from_value(v).ok())
+    rt.store
+        .get_kv(&key(thread_id))
+        .ok()
+        .flatten()
+        .and_then(|v| serde_json::from_value(v).ok())
 }
 fn save(rt: &FondationRuntime, thread_id: &str, h: Option<&Handoff>) {
     match h {
@@ -101,7 +108,11 @@ fn save(rt: &FondationRuntime, thread_id: &str, h: Option<&Handoff>) {
     }
 }
 pub fn load_arrival(rt: &FondationRuntime, thread_id: &str) -> Option<Arrival> {
-    rt.store.get_kv(&arrival_key(thread_id)).ok().flatten().and_then(|v| serde_json::from_value(v).ok())
+    rt.store
+        .get_kv(&arrival_key(thread_id))
+        .ok()
+        .flatten()
+        .and_then(|v| serde_json::from_value(v).ok())
 }
 
 fn thread_items(rt: &FondationRuntime, thread_id: &str) -> Result<Vec<TurnItem>, ApiErr> {
@@ -111,7 +122,12 @@ fn thread_items(rt: &FondationRuntime, thread_id: &str) -> Result<Vec<TurnItem>,
         let page = rt
             .store
             .get_thread_page(thread_id, before, 200)
-            .map_err(|_| (StatusCode::NOT_FOUND, format!("Thread not found: {thread_id}")))?;
+            .map_err(|_| {
+                (
+                    StatusCode::NOT_FOUND,
+                    format!("Thread not found: {thread_id}"),
+                )
+            })?;
         let first = page.items.first().map(|i| i.ordinal);
         let mut items = page.items;
         items.append(&mut all);
@@ -135,22 +151,40 @@ fn turn_running(rt: &FondationRuntime, thread_id: &str) -> Option<bool> {
     let page = rt.store.get_thread_page(thread_id, None, 1).ok()?;
     Some(matches!(
         page.thread.run_state,
-        RunState::Starting { .. } | RunState::Running { .. } | RunState::AwaitingInput { .. } | RunState::Compacting { .. } | RunState::AwaitingCheckpoint { .. }
+        RunState::Starting { .. }
+            | RunState::Running { .. }
+            | RunState::AwaitingInput { .. }
+            | RunState::Compacting { .. }
+            | RunState::AwaitingCheckpoint { .. }
     ))
 }
 
 fn peer(rt: &FondationRuntime, env_id: &str) -> Option<fondation_protocol::PeerLink> {
-    rt.store.list_peer_links().ok()?.into_iter().find(|p| p.environment_id == env_id)
+    rt.store
+        .list_peer_links()
+        .ok()?
+        .into_iter()
+        .find(|p| p.environment_id == env_id)
 }
 
 fn client() -> Option<reqwest::Client> {
-    reqwest::Client::builder().timeout(std::time::Duration::from_secs(8)).build().ok()
+    reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(8))
+        .build()
+        .ok()
 }
 
 /// Short health probe of a linked machine (1.5 s), for the departed card.
 async fn target_answers(rt: &FondationRuntime, env_id: &str) -> bool {
-    let Some(p) = peer(rt, env_id) else { return false };
-    let Ok(c) = reqwest::Client::builder().timeout(std::time::Duration::from_millis(1500)).build() else { return false };
+    let Some(p) = peer(rt, env_id) else {
+        return false;
+    };
+    let Ok(c) = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_millis(1500))
+        .build()
+    else {
+        return false;
+    };
     matches!(c.get(format!("{}/api/health", base(&p.endpoint))).send().await, Ok(r) if r.status().is_success())
 }
 
@@ -209,30 +243,58 @@ async fn api_options(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(thread_id): AxumPath<String>,
 ) -> Result<Json<Value>, ApiErr> {
-    let st = rt.store.load_orchestrator_state().map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let thread = st.threads.get(&thread_id).ok_or((StatusCode::NOT_FOUND, format!("Thread not found: {thread_id}")))?;
-    let project_name = st.projects.get(&thread.project_id).map(|p| p.name.clone()).unwrap_or_default();
+    let st = rt
+        .store
+        .load_orchestrator_state()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let thread = st.threads.get(&thread_id).ok_or((
+        StatusCode::NOT_FOUND,
+        format!("Thread not found: {thread_id}"),
+    ))?;
+    let project_name = st
+        .projects
+        .get(&thread.project_id)
+        .map(|p| p.name.clone())
+        .unwrap_or_default();
     let peers = rt.store.list_peer_links().unwrap_or_default();
     let mut options = vec![];
     for p in peers {
         let projects = match client() {
-            Some(c) => match c.get(format!("{}/api/handoff/projects", base(&p.endpoint))).send().await {
+            Some(c) => match c
+                .get(format!("{}/api/handoff/projects", base(&p.endpoint)))
+                .send()
+                .await
+            {
                 Ok(r) if r.status().is_success() => r.json::<Vec<ProjectChoice>>().await.ok(),
                 _ => None,
             },
             None => None,
         };
-        options.push(option_for(&p.environment_id, &p.name, &project_name, projects));
+        options.push(option_for(
+            &p.environment_id,
+            &p.name,
+            &project_name,
+            projects,
+        ));
     }
     Ok(Json(json!({ "options": options })))
 }
 
-async fn api_projects(State(rt): State<Arc<FondationRuntime>>) -> Result<Json<Vec<ProjectChoice>>, ApiErr> {
-    let st = rt.store.load_orchestrator_state().map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+async fn api_projects(
+    State(rt): State<Arc<FondationRuntime>>,
+) -> Result<Json<Vec<ProjectChoice>>, ApiErr> {
+    let st = rt
+        .store
+        .load_orchestrator_state()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let mut list: Vec<ProjectChoice> = st
         .projects
         .values()
-        .map(|p| ProjectChoice { id: p.id.clone(), name: p.name.clone(), root_path: p.root_path.clone() })
+        .map(|p| ProjectChoice {
+            id: p.id.clone(),
+            name: p.name.clone(),
+            root_path: p.root_path.clone(),
+        })
         .collect();
     list.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(Json(list))
@@ -255,17 +317,29 @@ async fn api_start(
     AxumPath(thread_id): AxumPath<String>,
     Json(body): Json<StartBody>,
 ) -> Result<Json<Value>, ApiErr> {
-    let running = turn_running(&rt, &thread_id).ok_or((StatusCode::NOT_FOUND, format!("Thread not found: {thread_id}")))?;
+    let running = turn_running(&rt, &thread_id).ok_or((
+        StatusCode::NOT_FOUND,
+        format!("Thread not found: {thread_id}"),
+    ))?;
     if let Some(h) = load(&rt, &thread_id) {
         if h.state != "failed" {
-            return Err((StatusCode::CONFLICT, format!("This thread is already moving to {}.", h.label)));
+            return Err((
+                StatusCode::CONFLICT,
+                format!("This thread is already moving to {}.", h.label),
+            ));
         }
     }
-    let p = peer(&rt, &body.environment_id)
-        .ok_or((StatusCode::NOT_FOUND, "That machine is not linked to this one.".to_string()))?;
+    let p = peer(&rt, &body.environment_id).ok_or((
+        StatusCode::NOT_FOUND,
+        "That machine is not linked to this one.".to_string(),
+    ))?;
     let h = Handoff {
         handoff_id: format!("ho_{}", uuid::Uuid::new_v4().simple()),
-        state: if running { "pending".into() } else { "departing".into() },
+        state: if running {
+            "pending".into()
+        } else {
+            "departing".into()
+        },
         environment_id: p.environment_id.clone(),
         label: p.name.clone(),
         thread_id: None,
@@ -314,25 +388,50 @@ pub fn exported_messages(items: &[TurnItem]) -> Vec<ImportedMessage> {
     items
         .iter()
         .filter_map(|i| match &i.kind {
-            TurnItemKind::UserMessage { text, .. } => Some(ImportedMessage { role: "user".into(), text: text.clone() }),
+            TurnItemKind::UserMessage { text, .. } => Some(ImportedMessage {
+                role: "user".into(),
+                text: text.clone(),
+            }),
             TurnItemKind::AssistantMessage { text, .. } if !text.trim().is_empty() => {
-                Some(ImportedMessage { role: "assistant".into(), text: text.clone() })
+                Some(ImportedMessage {
+                    role: "assistant".into(),
+                    text: text.clone(),
+                })
             }
             _ => None,
         })
         .collect()
 }
 
-async fn send_to_peer(rt: &Arc<FondationRuntime>, thread_id: &str, h: &Handoff) -> Result<String, String> {
-    let p = peer(rt, &h.environment_id).ok_or_else(|| format!("{} is no longer linked to this machine.", h.label))?;
-    let st = rt.store.load_orchestrator_state().map_err(|e| e.to_string())?;
-    let thread = st.threads.get(thread_id).ok_or_else(|| "The thread no longer exists.".to_string())?;
-    let project_name = st.projects.get(&thread.project_id).map(|p| p.name.clone()).unwrap_or_default();
+async fn send_to_peer(
+    rt: &Arc<FondationRuntime>,
+    thread_id: &str,
+    h: &Handoff,
+) -> Result<String, String> {
+    let p = peer(rt, &h.environment_id)
+        .ok_or_else(|| format!("{} is no longer linked to this machine.", h.label))?;
+    let st = rt
+        .store
+        .load_orchestrator_state()
+        .map_err(|e| e.to_string())?;
+    let thread = st
+        .threads
+        .get(thread_id)
+        .ok_or_else(|| "The thread no longer exists.".to_string())?;
+    let project_name = st
+        .projects
+        .get(&thread.project_id)
+        .map(|p| p.name.clone())
+        .unwrap_or_default();
     let items = thread_items(rt, thread_id).map_err(|e| e.1)?;
     let me = rt.descriptor();
     let limited = !matches!(p.access.as_deref(), None | Some("full-access"));
     let clone_remote_url = if h.add_project {
-        let root = st.projects.get(&thread.project_id).map(|p| p.root_path.clone()).unwrap_or_default();
+        let root = st
+            .projects
+            .get(&thread.project_id)
+            .map(|p| p.root_path.clone())
+            .unwrap_or_default();
         let url = std::process::Command::new("git")
             .args(["-C", &root, "remote", "get-url", "origin"])
             .output()
@@ -362,20 +461,35 @@ async fn send_to_peer(rt: &Arc<FondationRuntime>, thread_id: &str, h: &Handoff) 
         .json(&body)
         .send()
         .await
-        .map_err(|_| format!("{} did not answer. Check that it is on and try again.", h.label))?;
+        .map_err(|_| {
+            format!(
+                "{} did not answer. Check that it is on and try again.",
+                h.label
+            )
+        })?;
     let status = resp.status();
     let v: Value = resp.json().await.unwrap_or(Value::Null);
     if !status.is_success() {
-        return Err(v.get("message").and_then(Value::as_str).map(String::from).unwrap_or_else(|| format!("{} refused the move.", h.label)));
+        return Err(v
+            .get("message")
+            .and_then(Value::as_str)
+            .map(String::from)
+            .unwrap_or_else(|| format!("{} refused the move.", h.label)));
     }
-    v.get("thread_id").and_then(Value::as_str).map(String::from).ok_or_else(|| format!("{} refused the move.", h.label))
+    v.get("thread_id")
+        .and_then(Value::as_str)
+        .map(String::from)
+        .ok_or_else(|| format!("{} refused the move.", h.label))
 }
 
 async fn api_state(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(thread_id): AxumPath<String>,
 ) -> Result<Json<Value>, ApiErr> {
-    let running = turn_running(&rt, &thread_id).ok_or((StatusCode::NOT_FOUND, format!("Thread not found: {thread_id}")))?;
+    let running = turn_running(&rt, &thread_id).ok_or((
+        StatusCode::NOT_FOUND,
+        format!("Thread not found: {thread_id}"),
+    ))?;
     let mut h = load(&rt, &thread_id);
     if let Some(cur) = h.clone() {
         if cur.state == "pending" && !running {
@@ -390,7 +504,9 @@ async fn api_state(
         Some(x) => !target_answers(&rt, &x.environment_id).await,
         None => false,
     };
-    Ok(Json(json!({ "handoff": h, "arrival": arrival, "awaits_adoption": awaits, "target_connecting": target_connecting })))
+    Ok(Json(
+        json!({ "handoff": h, "arrival": arrival, "awaits_adoption": awaits, "target_connecting": target_connecting }),
+    ))
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -405,10 +521,16 @@ async fn api_cancel(
     body: Option<Json<CancelBody>>,
 ) -> Result<Json<Value>, ApiErr> {
     let body = body.map(|b| b.0).unwrap_or_default();
-    let h = load(&rt, &thread_id).ok_or((StatusCode::CONFLICT, "There is no move to cancel.".to_string()))?;
+    let h = load(&rt, &thread_id).ok_or((
+        StatusCode::CONFLICT,
+        "There is no move to cancel.".to_string(),
+    ))?;
     if let Some(id) = &body.handoff_id {
         if id != &h.handoff_id {
-            return Err((StatusCode::CONFLICT, "That move is already over.".to_string()));
+            return Err((
+                StatusCode::CONFLICT,
+                "That move is already over.".to_string(),
+            ));
         }
     }
     match h.state.as_str() {
@@ -416,7 +538,10 @@ async fn api_cancel(
             save(&rt, &thread_id, None);
             Ok(Json(json!({ "ok": true })))
         }
-        _ => Err((StatusCode::CONFLICT, format!("The thread is already moving to {}.", h.label))),
+        _ => Err((
+            StatusCode::CONFLICT,
+            format!("The thread is already moving to {}.", h.label),
+        )),
     }
 }
 
@@ -424,14 +549,20 @@ async fn api_adopt(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(thread_id): AxumPath<String>,
 ) -> Result<Json<Value>, ApiErr> {
-    let mut a = load_arrival(&rt, &thread_id)
-        .filter(|a| a.limited)
-        .ok_or((StatusCode::CONFLICT, "This thread is already a normal thread.".to_string()))?;
+    let mut a = load_arrival(&rt, &thread_id).filter(|a| a.limited).ok_or((
+        StatusCode::CONFLICT,
+        "This thread is already a normal thread.".to_string(),
+    ))?;
     if std::env::var("FONDATION_TEST_ADOPT_FAIL").is_ok_and(|v| v == "1") {
-        return Err((StatusCode::FORBIDDEN, "Only someone who may run agents on this machine can take this thread over.".into()));
+        return Err((
+            StatusCode::FORBIDDEN,
+            "Only someone who may run agents on this machine can take this thread over.".into(),
+        ));
     }
     a.limited = false;
-    let _ = rt.store.put_kv(&arrival_key(&thread_id), &json!(a), now_ms());
+    let _ = rt
+        .store
+        .put_kv(&arrival_key(&thread_id), &json!(a), now_ms());
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -463,9 +594,19 @@ fn refuse(msg: &str) -> (StatusCode, Json<Value>) {
 
 /// "Add project and move": clones the repository under `~/Fondation/<name>` and adds the project.
 fn clone_project(rt: &Arc<FondationRuntime>, url: &str, name: &str) -> Result<(), String> {
-    let home = std::env::var("HOME").map(std::path::PathBuf::from).map_err(|_| "No home folder.".to_string())?;
-    let dir_name = url.trim_end_matches('/').rsplit('/').next().unwrap_or(name).trim_end_matches(".git").to_string();
-    let dest = home.join("Fondation").join(if dir_name.is_empty() { name } else { &dir_name });
+    let home = std::env::var("HOME")
+        .map(std::path::PathBuf::from)
+        .map_err(|_| "No home folder.".to_string())?;
+    let dir_name = url
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or(name)
+        .trim_end_matches(".git")
+        .to_string();
+    let dest = home
+        .join("Fondation")
+        .join(if dir_name.is_empty() { name } else { &dir_name });
     if !dest.exists() {
         std::fs::create_dir_all(dest.parent().unwrap_or(&home)).map_err(|e| e.to_string())?;
         let out = std::process::Command::new("git")
@@ -474,7 +615,10 @@ fn clone_project(rt: &Arc<FondationRuntime>, url: &str, name: &str) -> Result<()
             .output()
             .map_err(|e| e.to_string())?;
         if !out.status.success() {
-            return Err(format!("Could not clone {name}: {}", String::from_utf8_lossy(&out.stderr).trim()));
+            return Err(format!(
+                "Could not clone {name}: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
         }
     }
     rt.dispatch(CommandEnvelope {
@@ -491,13 +635,19 @@ fn clone_project(rt: &Arc<FondationRuntime>, url: &str, name: &str) -> Result<()
 pub fn receive(rt: &Arc<FondationRuntime>, body: ReceiveBody) -> Result<String, String> {
     if body.project_id.is_none() {
         if let Some(url) = &body.clone_remote_url {
-            let st = rt.store.load_orchestrator_state().map_err(|e| e.to_string())?;
+            let st = rt
+                .store
+                .load_orchestrator_state()
+                .map_err(|e| e.to_string())?;
             if !st.projects.values().any(|p| p.name == body.project_name) {
                 clone_project(rt, url, &body.project_name)?;
             }
         }
     }
-    let st = rt.store.load_orchestrator_state().map_err(|e| e.to_string())?;
+    let st = rt
+        .store
+        .load_orchestrator_state()
+        .map_err(|e| e.to_string())?;
     let project = match &body.project_id {
         Some(id) => st.projects.get(id),
         None => st.projects.values().find(|p| p.name == body.project_name),
@@ -547,16 +697,27 @@ pub fn receive(rt: &Arc<FondationRuntime>, body: ReceiveBody) -> Result<String, 
             created_at_ms: now,
             updated_at_ms: now,
             kind: if m.role == "user" {
-                TurnItemKind::UserMessage { text: m.text.clone(), attachments: vec![], is_steer: false, sender: None }
+                TurnItemKind::UserMessage {
+                    text: m.text.clone(),
+                    attachments: vec![],
+                    is_steer: false,
+                    sender: None,
+                }
             } else {
-                TurnItemKind::AssistantMessage { text: m.text.clone(), streaming: false }
+                TurnItemKind::AssistantMessage {
+                    text: m.text.clone(),
+                    streaming: false,
+                }
             },
         })
         .collect();
     let n = items.last().map(|i| i.ordinal).unwrap_or(0);
     if !items.is_empty() {
         let d = Decision {
-            events: items.into_iter().map(DomainEvent::TurnItemUpserted).collect(),
+            events: items
+                .into_iter()
+                .map(DomainEvent::TurnItemUpserted)
+                .collect(),
             effects: vec![],
             affected_thread_id: Some(thread_id.clone()),
         };
@@ -574,7 +735,9 @@ pub fn receive(rt: &Arc<FondationRuntime>, body: ReceiveBody) -> Result<String, 
         after_ordinal: n,
         limited: body.limited,
     };
-    let _ = rt.store.put_kv(&arrival_key(&thread_id), &json!(arrival), now);
+    let _ = rt
+        .store
+        .put_kv(&arrival_key(&thread_id), &json!(arrival), now);
     Ok(thread_id)
 }
 
@@ -582,7 +745,9 @@ async fn api_receive(
     State(rt): State<Arc<FondationRuntime>>,
     Json(body): Json<ReceiveBody>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    receive(&rt, body).map(|id| Json(json!({ "thread_id": id }))).map_err(|e| refuse(&e))
+    receive(&rt, body)
+        .map(|id| Json(json!({ "thread_id": id })))
+        .map_err(|e| refuse(&e))
 }
 
 // ── Dispatch hook ──
@@ -590,7 +755,9 @@ async fn api_receive(
 /// A message sent while the move waits keeps the thread here (T3 "Sending a message keeps it here
 /// instead."); a moved thread refuses new messages.
 pub fn send_refusal(rt: &FondationRuntime, cmd: &OrchestrationCommand) -> Option<ApiErr> {
-    let OrchestrationCommand::SendTurn { thread_id, .. } = cmd else { return None };
+    let OrchestrationCommand::SendTurn { thread_id, .. } = cmd else {
+        return None;
+    };
     let h = load(rt, thread_id)?;
     match h.state.as_str() {
         "pending" => {
@@ -611,14 +778,28 @@ mod tests {
 
     #[test]
     fn option_asks_for_a_project_only_without_one_of_the_same_name() {
-        let p = |n: &str| ProjectChoice { id: format!("prj_{n}"), name: n.into(), root_path: format!("/r/{n}") };
-        let o = option_for("env_b", "Build box", "Demo", Some(vec![p("Demo"), p("Other")]));
-        assert!(!o.project_selection_required && o.reason.is_none() && o.project_choices.is_empty());
+        let p = |n: &str| ProjectChoice {
+            id: format!("prj_{n}"),
+            name: n.into(),
+            root_path: format!("/r/{n}"),
+        };
+        let o = option_for(
+            "env_b",
+            "Build box",
+            "Demo",
+            Some(vec![p("Demo"), p("Other")]),
+        );
+        assert!(
+            !o.project_selection_required && o.reason.is_none() && o.project_choices.is_empty()
+        );
         let o = option_for("env_b", "Build box", "Demo", Some(vec![p("Other")]));
         assert!(o.project_selection_required);
         assert_eq!(o.project_choices.len(), 1);
         let o = option_for("env_b", "Build box", "Demo", None);
-        assert_eq!(o.reason.as_deref(), Some("Build box is not reachable right now."));
+        assert_eq!(
+            o.reason.as_deref(),
+            Some("Build box is not reachable right now.")
+        );
     }
 
     #[test]
@@ -633,10 +814,25 @@ mod tests {
             kind: k,
         };
         let items = vec![
-            it(TurnItemKind::UserMessage { text: "hi".into(), attachments: vec![], is_steer: false, sender: None }),
-            it(TurnItemKind::Reasoning { text: "think".into(), duration_ms: None, collapsed: false }),
-            it(TurnItemKind::AssistantMessage { text: "hello".into(), streaming: false }),
-            it(TurnItemKind::AssistantMessage { text: " ".into(), streaming: false }),
+            it(TurnItemKind::UserMessage {
+                text: "hi".into(),
+                attachments: vec![],
+                is_steer: false,
+                sender: None,
+            }),
+            it(TurnItemKind::Reasoning {
+                text: "think".into(),
+                duration_ms: None,
+                collapsed: false,
+            }),
+            it(TurnItemKind::AssistantMessage {
+                text: "hello".into(),
+                streaming: false,
+            }),
+            it(TurnItemKind::AssistantMessage {
+                text: " ".into(),
+                streaming: false,
+            }),
         ];
         let m = exported_messages(&items);
         assert_eq!(m.len(), 2);
@@ -647,7 +843,13 @@ mod tests {
         let id = fondation_auth::HostIdentity::load_or_create(&dir.join("id.json")).unwrap();
         let store = Arc::new(fondation_store::FondationStore::open(&dir.join("db")).unwrap());
         let assets = Arc::new(fondation_auth::AssetStore::new(dir.join("assets")).unwrap());
-        FondationRuntime::new(id, store, assets, Arc::new(fondation_providers::ProviderRegistry::default()), 0)
+        FondationRuntime::new(
+            id,
+            store,
+            assets,
+            Arc::new(fondation_providers::ProviderRegistry::default()),
+            0,
+        )
     }
 
     #[test]
@@ -656,7 +858,11 @@ mod tests {
         let rt = runtime(dir.path());
         rt.dispatch(CommandEnvelope {
             idempotency_key: "p".into(),
-            command: OrchestrationCommand::CreateProject { project_id: "prj_d".into(), name: "Demo".into(), root_path: dir.path().display().to_string() },
+            command: OrchestrationCommand::CreateProject {
+                project_id: "prj_d".into(),
+                name: "Demo".into(),
+                root_path: dir.path().display().to_string(),
+            },
         })
         .unwrap();
         let body = ReceiveBody {
@@ -668,24 +874,41 @@ mod tests {
             provider_instance_id: None,
             model_id: None,
             messages: vec![
-                ImportedMessage { role: "user".into(), text: "hi".into() },
-                ImportedMessage { role: "assistant".into(), text: "hello".into() },
+                ImportedMessage {
+                    role: "user".into(),
+                    text: "hi".into(),
+                },
+                ImportedMessage {
+                    role: "assistant".into(),
+                    text: "hello".into(),
+                },
             ],
             limited: true,
             clone_remote_url: None,
         };
         let tid = receive(&rt, body).unwrap();
         let page = rt.store.get_thread_page(&tid, None, 50).unwrap();
-        let texts: Vec<_> = page.items.iter().filter_map(|i| match &i.kind {
-            TurnItemKind::UserMessage { text, .. } | TurnItemKind::AssistantMessage { text, .. } => Some(text.clone()),
-            _ => None,
-        }).collect();
+        let texts: Vec<_> = page
+            .items
+            .iter()
+            .filter_map(|i| match &i.kind {
+                TurnItemKind::UserMessage { text, .. }
+                | TurnItemKind::AssistantMessage { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect();
         assert_eq!(texts, vec!["hi".to_string(), "hello".to_string()]);
         let a = load_arrival(&rt, &tid).unwrap();
         assert!(a.limited);
         assert_eq!(a.after_ordinal, page.items.last().unwrap().ordinal);
         // Unknown project name: the user must choose one.
-        let mut b2 = ReceiveBody { project_name: "Other".into(), ..serde_json::from_value(json!({"source_environment_id":"e","source_label":"S","title":"t","messages":[]})).unwrap() };
+        let mut b2 = ReceiveBody {
+            project_name: "Other".into(),
+            ..serde_json::from_value(
+                json!({"source_environment_id":"e","source_label":"S","title":"t","messages":[]}),
+            )
+            .unwrap()
+        };
         b2.limited = false;
         assert!(receive(&rt, b2).is_err());
     }
@@ -695,8 +918,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let rt = runtime(dir.path());
         let h = |state: &str| Handoff {
-            handoff_id: "ho_1".into(), state: state.into(), environment_id: "env_b".into(), label: "Build box".into(),
-            thread_id: None, project_id: None, add_project: false, last_error: None, after_ordinal: 0,
+            handoff_id: "ho_1".into(),
+            state: state.into(),
+            environment_id: "env_b".into(),
+            label: "Build box".into(),
+            thread_id: None,
+            project_id: None,
+            add_project: false,
+            last_error: None,
+            after_ordinal: 0,
         };
         let send = serde_json::from_value::<OrchestrationCommand>(json!({"type":"send_turn","thread_id":"t1","run_id":"r","text":"x","attachments":[],"model_id":null,"provider_instance_id":null,"runtime_mode":null,"interaction_mode":null})).unwrap();
         save(&rt, "t1", Some(&h("pending")));

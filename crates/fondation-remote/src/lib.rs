@@ -1,63 +1,63 @@
 pub mod activity;
+pub mod auto_settle;
+pub mod child_approvals;
 pub mod clone_to_machine;
-pub mod thread_handoff;
-pub mod thread_remote_agents;
-pub mod project_repositories;
-pub mod worktree_repositories;
-pub mod worktree_setup;
-pub mod usage_limits;
-pub mod screens_extras;
-pub mod composer;
-pub mod devices;
-pub mod device_approval;
 pub mod cloud_certs;
 pub mod cloud_relay;
-pub mod pr_code;
-pub mod mobile_pr;
+pub mod composer;
+pub mod connection_scopes;
+pub mod device_approval;
+pub mod devices;
+pub mod extension_status;
+pub mod faults;
+pub mod force_stop;
 pub mod git_actions;
+pub mod host_pressure;
+pub mod linked_threads;
 pub mod mcp_bridge;
 pub mod mcp_oauth;
-pub mod observability;
+pub mod mobile_pr;
+pub mod models_refresh;
+pub mod native_child_work;
 pub mod no_project;
-pub mod project_clone;
-pub mod triage;
-pub mod usage_limit;
-pub mod auto_settle;
+pub mod observability;
+pub mod peer_threads;
+pub mod pr_code;
 pub mod pr_poll;
-pub mod force_stop;
-pub mod host_pressure;
-pub mod quic;
-pub mod requests;
-pub mod review_guide;
-pub mod settings_extras;
-pub mod scm_discovery;
 pub mod preview_browser;
 pub mod preview_control;
 pub mod preview_host;
 pub mod preview_stream;
-pub mod secret_requests;
+pub mod project_clone;
+pub mod project_repositories;
+pub mod quic;
+pub mod requests;
+pub mod review_guide;
 pub mod schedule_options;
+pub mod scm_discovery;
+pub mod screens_extras;
+pub mod secret_requests;
 pub mod self_update;
-pub mod faults;
-pub mod speech_models;
+pub mod settings_extras;
 pub mod shell;
-pub mod timeline;
-pub mod thread_links;
+pub mod speech_models;
 pub mod thread_goals;
+pub mod thread_handoff;
+pub mod thread_links;
 pub mod thread_merge_back;
-pub mod workspace_folder;
-pub mod linked_threads;
-pub mod peer_threads;
-pub mod turn_queue;
+pub mod thread_remote_agents;
+pub mod thread_task_folder;
+pub mod timeline;
+pub mod triage;
 mod turn_options;
+pub mod turn_queue;
+pub mod usage_limit;
+pub mod usage_limits;
 pub mod usage_prices;
 pub mod workflows_labs;
-pub mod native_child_work;
-pub mod extension_status;
-pub mod child_approvals;
-pub mod connection_scopes;
-pub mod thread_task_folder;
-pub mod models_refresh;
+pub mod workspace_folder;
+pub mod worktree_repositories;
+pub mod worktree_setup;
 
 use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
@@ -68,31 +68,31 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use axum::body::Bytes;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path as AxumPath, Query, State};
-use axum::http::{header, StatusCode};
+use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use fondation_auth::{AssetStore, HostIdentity, PairingPayload, TicketStore};
 use fondation_git::{GitError, GitService};
-use fondation_mcp::{mcp_router, McpState};
+use fondation_mcp::{McpState, mcp_router};
 use fondation_orchestrator::decide;
 use fondation_protocol::{
     AssetRef, AuthScope, CommandEnvelope, CommandReceipt, ContentSearchMatch, DeviceInfo,
-    DiagnosticsReport, DomainEvent, EnvironmentDescriptor, FileContent, FileEntry,
-    FramePayload, GitBranchRef, GitCommitInfo, GitStatusInfo, InteractionMode, IssueSummary,
-    McpServerConfig, OrchestrationCommand, OutboxEffect, PeerLink, PreviewTabInfo,
+    DiagnosticsReport, DomainEvent, EnvironmentDescriptor, FileContent, FileEntry, FramePayload,
+    GitBranchRef, GitCommitInfo, GitStatusInfo, InteractionMode, IssueSummary, McpServerConfig,
+    OrchestrationCommand, OutboxEffect, PROTOCOL_VERSION, PeerLink, PreviewTabInfo,
     ProviderInstanceConfig, ProviderInstanceStatus, PullRequestDetail, PullRequestSummary,
-    ReviewComment, ScheduledTask, SearchHit, ServerSettings, ShellSnapshot,
-    TerminalSnapshot, ThreadSummary, TimelinePage, TurnItem, TurnItemKind, WireFrame, WorkflowDefinition, WorktreeInfo,
-    PROTOCOL_VERSION,
+    ReviewComment, ScheduledTask, SearchHit, ServerSettings, ShellSnapshot, TerminalSnapshot,
+    ThreadSummary, TimelinePage, TurnItem, TurnItemKind, WireFrame, WorkflowDefinition,
+    WorktreeInfo,
 };
-use fondation_providers::{default_acp_registry, ProviderEvent, ProviderRegistry, TurnRequest};
+use fondation_providers::{ProviderEvent, ProviderRegistry, TurnRequest, default_acp_registry};
 use fondation_pty::PtyManager;
 use fondation_store::FondationStore;
 use futures_util::{SinkExt, StreamExt};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
 use tower_http::cors::CorsLayer;
 use tracing::{error, info, warn};
@@ -467,7 +467,8 @@ impl FondationRuntime {
         let rid = format!("run_{}", uuid::Uuid::now_v7().simple());
         self.dispatch(CommandEnvelope {
             idempotency_key: format!("sch_st_{rid}"),
-            command: OrchestrationCommand::SendTurn { sender: Some(fondation_protocol::QueuedSender {
+            command: OrchestrationCommand::SendTurn {
+                sender: Some(fondation_protocol::QueuedSender {
                     attribution: "automation".into(),
                     label: Some(task.title.clone()),
                     thread_id: None,
@@ -492,10 +493,7 @@ impl FondationRuntime {
     }
 
     /// Serializes decision + SQLite commit, notifies subscribers, and spawns outbox effects.
-    pub fn dispatch(
-        self: &Arc<Self>,
-        envelope: CommandEnvelope,
-    ) -> Result<CommandReceipt, String> {
+    pub fn dispatch(self: &Arc<Self>, envelope: CommandEnvelope) -> Result<CommandReceipt, String> {
         let fork_info = match &envelope.command {
             OrchestrationCommand::ForkThread {
                 new_thread_id,
@@ -512,7 +510,8 @@ impl FondationRuntime {
         // A merged thread that was still working settles as soon as its turn ends.
         let turn_ended = matches!(
             envelope.command,
-            OrchestrationCommand::CheckpointCaptured { .. } | OrchestrationCommand::ProviderTurnFailed { .. }
+            OrchestrationCommand::CheckpointCaptured { .. }
+                | OrchestrationCommand::ProviderTurnFailed { .. }
         );
 
         let (receipt, committed, effects) = {
@@ -528,7 +527,9 @@ impl FondationRuntime {
             // (managedRuntimeModeDenial), whatever the client sent.
             if matches!(envelope.command, OrchestrationCommand::SendTurn { .. }) {
                 let policy = self_update::load_managed_policy(&self_update::managed_policy_path());
-                if let Some(reason) = self_update::managed_turn_denial(&state, &envelope.command, policy.as_ref()) {
+                if let Some(reason) =
+                    self_update::managed_turn_denial(&state, &envelope.command, policy.as_ref())
+                {
                     return Err(reason);
                 }
             }
@@ -618,13 +619,13 @@ impl FondationRuntime {
                     // Latest `streaming: true` snapshot not yet committed (see `stream_coalesce`).
                     let mut pending: Option<TurnItem> = None;
                     let window = stream_coalesce();
-                    let mut last_flush = Instant::now().checked_sub(window).unwrap_or_else(Instant::now);
+                    let mut last_flush = Instant::now()
+                        .checked_sub(window)
+                        .unwrap_or_else(Instant::now);
                     loop {
                         let ev = match pending.as_ref() {
                             Some(_) => {
-                                let deadline = tokio::time::Instant::from_std(
-                                    last_flush + window,
-                                );
+                                let deadline = tokio::time::Instant::from_std(last_flush + window);
                                 tokio::select! {
                                     ev = rx.recv() => ev,
                                     _ = tokio::time::sleep_until(deadline) => {
@@ -694,7 +695,10 @@ impl FondationRuntime {
                                 }
                                 let streaming = matches!(
                                     item.kind,
-                                    TurnItemKind::AssistantMessage { streaming: true, .. }
+                                    TurnItemKind::AssistantMessage {
+                                        streaming: true,
+                                        ..
+                                    }
                                 );
                                 let same = pending.as_ref().is_some_and(|p| p.id == item.id);
                                 if !same {
@@ -764,7 +768,11 @@ impl FondationRuntime {
                                     },
                                 });
                             }
-                            ProviderEvent::ExtensionStatus { thread_id, key, text } => {
+                            ProviderEvent::ExtensionStatus {
+                                thread_id,
+                                key,
+                                text,
+                            } => {
                                 extension_status::apply(&thread_id, &key, &text);
                             }
                             ProviderEvent::TurnFailed {
@@ -800,7 +808,8 @@ impl FondationRuntime {
                     (_, h) => h,
                 };
                 // "Merge back to source" : le dernier tour d'un fork passe avant le prompt.
-                let handoff_context = thread_merge_back::take_context(&self.store, &thread_id, handoff_context);
+                let handoff_context =
+                    thread_merge_back::take_context(&self.store, &thread_id, handoff_context);
                 let req = TurnRequest {
                     thread_id: thread_id.clone(),
                     run_id: run_id.clone(),
@@ -948,7 +957,8 @@ impl FondationRuntime {
                 if let Ok(Some(q)) = self.store.pop_queued_turn(&thread_id) {
                     let _ = self.dispatch(CommandEnvelope {
                         idempotency_key: format!("drain_{}", q.run_id),
-                        command: OrchestrationCommand::SendTurn { sender: q.sender,
+                        command: OrchestrationCommand::SendTurn {
+                            sender: q.sender,
                             model_options: None,
                             thread_id,
                             run_id: q.run_id,
@@ -977,7 +987,10 @@ impl FondationRuntime {
             } => {
                 // Projet multi-dépôts : un worktree par dépôt choisi (worktree_repositories.rs).
                 let chosen = self.worktree_repositories_for_thread(&thread_id);
-                let wt_path = worktree_repositories::thread_workspace(std::path::Path::new(&project_root), &thread_id);
+                let wt_path = worktree_repositories::thread_workspace(
+                    std::path::Path::new(&project_root),
+                    &thread_id,
+                );
                 let branch = format!("fondation/{}", &thread_id[..8.min(thread_id.len())]);
                 let git = Arc::clone(&self.git);
                 let root = PathBuf::from(project_root);
@@ -997,7 +1010,11 @@ impl FondationRuntime {
                     st.projects.get(&pid)?.setup_script.clone()
                 });
                 let tracker = worktree_setup::SetupTracker::begin(
-                    &thread_id, &branch, base_branch.as_deref(), &wt_path, setup_script.as_deref(),
+                    &thread_id,
+                    &branch,
+                    base_branch.as_deref(),
+                    &wt_path,
+                    setup_script.as_deref(),
                 );
                 let tr = tracker.clone();
                 let res = tokio::task::spawn_blocking(move || {
@@ -1008,16 +1025,30 @@ impl FondationRuntime {
                         Some(Err(e)) => tr.stage("fetch", "warning", Some(e)),
                     }
                     tr.stage("checkout", "running", None);
-                    let tid = wt_clone.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    let tid = wt_clone
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
                     let r = worktree_repositories::create_thread_worktrees(
-                        &git, &root, &tid, &br_clone, base_branch.as_deref(), chosen.as_deref(), &submodules,
+                        &git,
+                        &root,
+                        &tid,
+                        &br_clone,
+                        base_branch.as_deref(),
+                        chosen.as_deref(),
+                        &submodules,
                     )
                     .map(|_| ())
                     .map_err(|e| e.to_string());
                     match &r {
                         Ok(()) => {
                             tr.stage("checkout", "done", None);
-                            let sub = if submodules == "none" || !worktree_setup::has_submodules(&root) { "skipped" } else { "done" };
+                            let sub =
+                                if submodules == "none" || !worktree_setup::has_submodules(&root) {
+                                    "skipped"
+                                } else {
+                                    "done"
+                                };
                             tr.stage("submodules", sub, None);
                         }
                         Err(_) => tr.stage("checkout", "failed", None),
@@ -1044,7 +1075,11 @@ impl FondationRuntime {
                                 Some(cmd) => {
                                     tr.stage("setup-script", "running", None);
                                     let ok = worktree_setup::run_setup_script(&tr, &cwd, &cmd);
-                                    tr.stage("setup-script", if ok { "done" } else { "failed" }, None);
+                                    tr.stage(
+                                        "setup-script",
+                                        if ok { "done" } else { "failed" },
+                                        None,
+                                    );
                                 }
                                 None => tr.stage("setup-script", "skipped", None),
                             }
@@ -1147,9 +1182,10 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     let pr_code = pr_code::pr_code_router(Arc::clone(&rt));
     let mobile_pr = mobile_pr::mobile_pr_router(Arc::clone(&rt));
     let review_guide = review_guide::review_guide_router(Arc::clone(&rt));
-    let workflows_routes = workflows_labs::workflows_labs_router(Some(Arc::new(
-        workflows_labs::RuntimeAgentHost { rt: Arc::clone(&rt) },
-    )));
+    let workflows_routes =
+        workflows_labs::workflows_labs_router(Some(Arc::new(workflows_labs::RuntimeAgentHost {
+            rt: Arc::clone(&rt),
+        })));
     let mcp_oauth_routes = mcp_oauth::mcp_oauth_router(Arc::clone(&rt));
     let observability_routes = observability::observability_router(Arc::clone(&rt));
     let cloud_relay_routes = cloud_relay::cloud_relay_router(Arc::clone(&rt));
@@ -1172,9 +1208,15 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .route("/api/search", get(api_search))
         .route("/api/threads/{thread_id}", get(api_thread_page))
         .route("/api/threads/{thread_id}/family", get(api_thread_family))
-        .route("/api/threads/{thread_id}/native-child-work", get(native_child_work::api_native_child_work))
+        .route(
+            "/api/threads/{thread_id}/native-child-work",
+            get(native_child_work::api_native_child_work),
+        )
         .route("/api/threads/{thread_id}/diff", get(api_thread_diff))
-        .route("/api/threads/{thread_id}/repositories", get(api_thread_repositories))
+        .route(
+            "/api/threads/{thread_id}/repositories",
+            get(api_thread_repositories),
+        )
         .route(
             "/api/threads/{thread_id}/requests/{request_id}/secret",
             post(api_respond_secret),
@@ -1212,10 +1254,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
             post(api_open_editor),
         )
         // Git & Worktrees
-        .route(
-            "/api/projects/{project_id}/git/status",
-            get(api_git_status),
-        )
+        .route("/api/projects/{project_id}/git/status", get(api_git_status))
         .route("/api/projects/{project_id}/git/refs", get(api_git_refs))
         .route(
             "/api/projects/{project_id}/git/switch",
@@ -1248,10 +1287,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
             "/api/projects/{project_id}/prs",
             get(api_list_prs).post(api_create_pr),
         )
-        .route(
-            "/api/projects/{project_id}/prs/{number}",
-            get(api_get_pr),
-        )
+        .route("/api/projects/{project_id}/prs/{number}", get(api_get_pr))
         .route(
             "/api/projects/{project_id}/prs/{number}/merge",
             post(api_merge_pr),
@@ -1291,20 +1327,14 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
             "/api/providers",
             get(api_list_providers).post(api_upsert_provider),
         )
-        .route(
-            "/api/providers/{instance_id}",
-            delete(api_delete_provider),
-        )
+        .route("/api/providers/{instance_id}", delete(api_delete_provider))
         .route("/api/providers/acp-registry", get(api_acp_registry))
         .route("/api/providers/configs", get(api_list_provider_configs))
         .route(
             "/api/kv/{key}",
             get(api_get_kv).put(api_put_kv).delete(api_delete_kv),
         )
-        .route(
-            "/api/settings",
-            get(api_get_settings).put(api_put_settings),
-        )
+        .route("/api/settings", get(api_get_settings).put(api_put_settings))
         .route(
             "/api/mcp-servers",
             get(api_list_mcp_servers).post(api_upsert_mcp_server),
@@ -1327,15 +1357,15 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .route("/api/assets/{hash}", get(api_get_asset))
         .route("/api/devices", get(api_list_devices))
         .route("/api/devices/{device_id}/boot", post(api_boot_device))
-        .route("/api/devices/{device_id}/shutdown", post(api_shutdown_device))
+        .route(
+            "/api/devices/{device_id}/shutdown",
+            post(api_shutdown_device),
+        )
         .route(
             "/api/devices/{device_id}/screenshot",
             get(api_device_screenshot),
         )
-        .route(
-            "/api/preview",
-            get(api_list_preview).post(api_open_preview),
-        )
+        .route("/api/preview", get(api_list_preview).post(api_open_preview))
         .route("/api/preview/{tab_id}", delete(api_close_preview))
         // Real-Time WebSockets (Binary rmp+zstd & UTF-8 JSON)
         .route("/ws", get(ws_binary_upgrade))
@@ -1426,7 +1456,9 @@ async fn api_reclaim_db(
     rt.store
         .reclaim_space()
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({ "reclaimed": true, "diagnostics": rt.diagnostics() })))
+    Ok(Json(
+        json!({ "reclaimed": true, "diagnostics": rt.diagnostics() }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -1473,7 +1505,10 @@ async fn api_archived_threads(
     let offset = q.offset.unwrap_or(0);
     // Test hook: an older page fails, so the client shows "Could not load older threads. Retry".
     if offset > 0 && std::env::var("FONDATION_TEST_ARCHIVED_PAGE_FAIL").as_deref() == Ok("1") {
-        return Err((StatusCode::SERVICE_UNAVAILABLE, "older settled threads unavailable".into()));
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "older settled threads unavailable".into(),
+        ));
     }
     rt.store
         .get_settled_threads_page(q.limit.unwrap_or(200).min(500), offset)
@@ -1489,7 +1524,13 @@ async fn api_dispatch(
     if let Some((tid, text, n)) = thread_goals::turn_text(&env.command) {
         let tid = tid.to_string();
         if let Some(r) = thread_goals::apply_text_command(&rt, &tid, text, n) {
-            return r.map(|_| Json(CommandReceipt { idempotency_key: env.idempotency_key.clone(), committed_seq: 0, thread_id: Some(tid) }));
+            return r.map(|_| {
+                Json(CommandReceipt {
+                    idempotency_key: env.idempotency_key.clone(),
+                    committed_seq: 0,
+                    thread_id: Some(tid),
+                })
+            });
         }
     }
     if let Some(refused) = workspace_folder::move_refusal(&rt, &env.command) {
@@ -1594,7 +1635,10 @@ async fn api_thread_diff(
             let repos = project_repositories::discover(&root);
             let mut out = Vec::new();
             let mut label = String::from("HEAD");
-            for r in repos.iter().filter(|r| only.as_ref().is_none_or(|o| o == &r.relative_path)) {
+            for r in repos
+                .iter()
+                .filter(|r| only.as_ref().is_none_or(|o| o == &r.relative_path))
+            {
                 let path = std::path::PathBuf::from(&r.repository_path);
                 let base = requested
                     .clone()
@@ -1607,7 +1651,11 @@ async fn api_thread_diff(
                     "turn" => Ok(Vec::new()),
                     _ => git.diff_with_options(&path, &base, None, true, ignore_ws),
                 };
-                label = if scope == "uncommitted" { "HEAD".into() } else { base };
+                label = if scope == "uncommitted" {
+                    "HEAD".into()
+                } else {
+                    base
+                };
                 let Ok(files) = res else { continue };
                 for mut f in files {
                     if only.is_none() && r.relative_path != "." && !r.relative_path.is_empty() {
@@ -1678,9 +1726,13 @@ async fn api_respond_secret(
     Json(req): Json<secret_requests::SecretAnswerBody>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let fail = |code: StatusCode, reason: &str| {
-        (code, Json(json!({ "reason": reason, "message": secret_requests::failure_message(reason) })))
+        (
+            code,
+            Json(json!({ "reason": reason, "message": secret_requests::failure_message(reason) })),
+        )
     };
-    let answer = secret_requests::parse_answer(req).map_err(|r| fail(StatusCode::BAD_REQUEST, r))?;
+    let answer =
+        secret_requests::parse_answer(req).map_err(|r| fail(StatusCode::BAD_REQUEST, r))?;
     match secret_requests::answer(&thread_id, &request_id, answer) {
         Ok(secret_requests::Delivered::Waiter) => Ok(Json(json!({ "ok": true }))),
         Ok(secret_requests::Delivered::NoWaiter(answer)) => {
@@ -1689,7 +1741,9 @@ async fn api_respond_secret(
                 secret_requests::Answer::Secret(v) => {
                     rt.secret_vault.lock().insert(request_id.clone(), v);
                 }
-                secret_requests::Answer::Values(_) => return Err(fail(StatusCode::CONFLICT, "fields_mismatch")),
+                secret_requests::Answer::Values(_) => {
+                    return Err(fail(StatusCode::CONFLICT, "fields_mismatch"));
+                }
                 secret_requests::Answer::Declined => {}
             }
             let res = rt.dispatch(CommandEnvelope {
@@ -1697,7 +1751,11 @@ async fn api_respond_secret(
                 command: OrchestrationCommand::RespondSecret {
                     thread_id,
                     request_id: request_id.clone(),
-                    delivered_via: if declined { "declined".into() } else { format!("memory:{request_id}") },
+                    delivered_via: if declined {
+                        "declined".into()
+                    } else {
+                        format!("memory:{request_id}")
+                    },
                 },
             });
             match res {
@@ -1738,13 +1796,15 @@ async fn api_thread_checkpoints(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(
         rows.into_iter()
-            .map(|(checkpoint_id, git_ref, added, removed, created_at_ms)| CheckpointSummaryDto {
-                checkpoint_id,
-                git_ref,
-                added,
-                removed,
-                created_at_ms,
-            })
+            .map(
+                |(checkpoint_id, git_ref, added, removed, created_at_ms)| CheckpointSummaryDto {
+                    checkpoint_id,
+                    git_ref,
+                    added,
+                    removed,
+                    created_at_ms,
+                },
+            )
             .collect(),
     ))
 }
@@ -1993,7 +2053,9 @@ async fn api_open_editor(
         .map(|s| s.preferred_editor)
         .unwrap_or_else(|_| "cursor".into());
     let _ = std::process::Command::new(&editor).arg(&root).spawn();
-    Ok(Json(json!({ "opened": root.display().to_string(), "editor": editor })))
+    Ok(Json(
+        json!({ "opened": root.display().to_string(), "editor": editor }),
+    ))
 }
 
 // ── Git VCS & Worktrees ──
@@ -2119,7 +2181,11 @@ async fn api_git_push(
     let root_str = root.display().to_string();
     let hooks = rt.git.inspect_push_hooks(&root).ok().flatten();
     let approved = hooks.as_ref().and_then(|(d, _)| {
-        if rt.store.is_push_hook_approved(&root_str, d).unwrap_or(false) {
+        if rt
+            .store
+            .is_push_hook_approved(&root_str, d)
+            .unwrap_or(false)
+        {
             Some(d.clone())
         } else {
             None
@@ -2133,8 +2199,10 @@ async fn api_git_push(
         Ok(out) => Ok(Json(json!({ "pushed": true, "output": out }))),
         Err(GitError::HooksNeedApproval { digest, hooks }) => Err((
             StatusCode::PRECONDITION_REQUIRED,
-            serde_json::to_string(&json!({ "error": "hooks_need_approval", "digest": digest, "hooks": hooks }))
-                .unwrap_or_default(),
+            serde_json::to_string(
+                &json!({ "error": "hooks_need_approval", "digest": digest, "hooks": hooks }),
+            )
+            .unwrap_or_default(),
         )),
         Err(e) => Err((StatusCode::BAD_REQUEST, e.to_string())),
     }
@@ -2285,7 +2353,8 @@ async fn api_merge_pr(
     Json(req): Json<MergePrReq>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     // Refus immédiat (409) sans tête attendue, avant même de chercher le projet ou gh.
-    fondation_git::forge::merge_expected_head(req.expected_head_sha.as_deref()).map_err(activity::forge_err)?;
+    fondation_git::forge::merge_expected_head(req.expected_head_sha.as_deref())
+        .map_err(activity::forge_err)?;
     let root = rt
         .resolve_project_root(&project_id)
         .ok_or_else(|| (StatusCode::NOT_FOUND, "project not found".into()))?;
@@ -2294,7 +2363,14 @@ async fn api_merge_pr(
     let head = req.expected_head_sha;
     let merge_root = root.clone();
     let out = tokio::task::spawn_blocking(move || {
-        fondation_git::forge::guarded_merge(&gh, &merge_root, number, &method, false, head.as_deref())
+        fondation_git::forge::guarded_merge(
+            &gh,
+            &merge_root,
+            number,
+            &method,
+            false,
+            head.as_deref(),
+        )
     })
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
@@ -2614,7 +2690,10 @@ async fn api_delete_mcp_server(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(name): AxumPath<String>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
-    mcp_oauth::shared(rt.store.data_dir()).sign_out(&name).await.ok();
+    mcp_oauth::shared(rt.store.data_dir())
+        .sign_out(&name)
+        .await
+        .ok();
     rt.store
         .delete_mcp_server(&name)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -2635,8 +2714,13 @@ async fn api_upsert_schedule(
     Json(task): Json<ScheduledTask>,
 ) -> Result<Json<ScheduledTask>, (StatusCode, String)> {
     // T3 refuses interval schedules under one minute (no "Every 0 days" task).
-    schedule_options::validate_interval(&rt.store, &task.id, task.cron_expr.as_deref(), task.interval_secs)
-        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    schedule_options::validate_interval(
+        &rt.store,
+        &task.id,
+        task.cron_expr.as_deref(),
+        task.interval_secs,
+    )
+    .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     rt.store
         .upsert_scheduled_task(&task, now_ms())
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -2733,9 +2817,7 @@ async fn api_upload_asset(
     body: Bytes,
 ) -> Result<Json<AssetRef>, (StatusCode, String)> {
     let filename = q.filename.unwrap_or_else(|| "attachment.bin".into());
-    let mime = q
-        .mime
-        .unwrap_or_else(|| "application/octet-stream".into());
+    let mime = q.mime.unwrap_or_else(|| "application/octet-stream".into());
     rt.assets
         .put_bytes(&filename, &mime, &body)
         .map(Json)
@@ -2917,7 +2999,9 @@ async fn handle_ws(socket: WebSocket, rt: Arc<FondationRuntime>, json_mode: bool
     while let Some(Ok(msg)) = ws_rx.next().await {
         let decoded = match msg {
             Message::Binary(bin) => WireFrame::decode(&bin).map_err(|e| e.to_string()),
-            Message::Text(txt) => serde_json::from_str::<WireFrame>(&txt).map_err(|e| e.to_string()),
+            Message::Text(txt) => {
+                serde_json::from_str::<WireFrame>(&txt).map_err(|e| e.to_string())
+            }
             Message::Close(_) => break,
             _ => continue,
         };
@@ -3127,7 +3211,10 @@ mod tests {
         let store = Arc::new(FondationStore::open(&dir.path().join("db")).unwrap());
         let assets = Arc::new(AssetStore::new(dir.path().join("assets")).unwrap());
         let rt = FondationRuntime::new(id, store, assets, Arc::new(ProviderRegistry::default()), 0);
-        for body in [r#"{"method":"squash"}"#, r#"{"method":"squash","expected_head_sha":"not-a-sha"}"#] {
+        for body in [
+            r#"{"method":"squash"}"#,
+            r#"{"method":"squash","expected_head_sha":"not-a-sha"}"#,
+        ] {
             let req = axum::http::Request::builder()
                 .method("POST")
                 .uri("/api/projects/prj_x/prs/7/merge")
@@ -3136,8 +3223,13 @@ mod tests {
                 .unwrap();
             let resp = build_router(Arc::clone(&rt)).oneshot(req).await.unwrap();
             assert_eq!(resp.status(), StatusCode::CONFLICT);
-            let b = axum::body::to_bytes(resp.into_body(), 1 << 16).await.unwrap();
-            assert_eq!(String::from_utf8_lossy(&b), fondation_git::forge::MERGE_HEAD_CHANGED);
+            let b = axum::body::to_bytes(resp.into_body(), 1 << 16)
+                .await
+                .unwrap();
+            assert_eq!(
+                String::from_utf8_lossy(&b),
+                fondation_git::forge::MERGE_HEAD_CHANGED
+            );
         }
     }
 
@@ -3153,7 +3245,9 @@ mod tests {
         let rt = FondationRuntime::new(id, store, assets, reg, 0);
 
         // Exercise MCP bridge directly
-        let bridge = RuntimeMcpBridge { rt: Arc::clone(&rt) };
+        let bridge = RuntimeMcpBridge {
+            rt: Arc::clone(&rt),
+        };
         let created = bridge
             .call_tool(
                 "t3_project_create",

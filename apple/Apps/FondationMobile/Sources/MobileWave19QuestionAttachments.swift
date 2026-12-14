@@ -1,0 +1,178 @@
+import FondationKit
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+// [wave19] T3 iOS QuestionAttachments.tsx : la réponse libre d'une question accepte des fichiers.
+// - bouton « Add attachment » (menu Photo Library / Choose Files, ComposerAttachmentButton) ;
+// - bande des pièces jointes (« Remove <nom> ») ;
+// - collage d'images dans le champ (useNativePaste) ;
+// - erreurs T3 : « Could not attach file » (« Too many attachments. » ou la raison) et « Could not paste image »
+//   (raison de lecture, puis « Too many attachments. » quand des images ne tiennent plus).
+// Les fichiers partent avec la réponse (respond_user_input.attachments, T3 attachmentsByQuestionId).
+// Réglage de test (Debug) : FONDATION_TEST_MAX_ATTACHMENTS abaisse la limite de 100.
+
+enum MobileWave19QuestionAttachmentsHook {
+    /// Champ fourni à la carte de question (FondationKit) par l'environnement.
+    @MainActor static func field(store: FondationStoreViewModel) -> QuestionAnswerFieldBuilder {
+        { requestId, text, disabled in
+            AnyView(MobileWave19QuestionAnswerField(store: store, requestId: requestId, text: text, disabled: disabled))
+        }
+    }
+
+    static var limit: Int {
+        #if DEBUG
+        if let raw = UserDefaults.standard.string(forKey: "FONDATION_TEST_MAX_ATTACHMENTS"), let n = Int(raw) { return max(0, n) }
+        #endif
+        return QuestionAnswerAttachments.maxAttachments
+    }
+}
+
+struct MobileWave19QuestionAnswerField: View {
+    let store: FondationStoreViewModel
+    let requestId: String
+    @Binding var text: String
+    let disabled: Bool
+    @Environment(\.colorScheme) private var scheme
+    @State private var drafts = QuestionAnswerAttachments.shared
+    @State private var photoItems: [PhotosPickerItem] = []
+    @State private var showPhotos = false
+    @State private var showFiles = false
+    @State private var uploading = 0
+    @State private var failure: (title: String, message: String)?
+
+    private var attachments: [AssetRef] { drafts.attachments(requestId) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Menu {
+                    Button { showPhotos = true } label: { Label("Photo Library", systemImage: "photo") }
+                    Button { showFiles = true } label: { Label("Choose Files", systemImage: "folder") }
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(T3M.fg)
+                        .frame(width: 36, height: 36)
+                        .background(T3M.groupedCard, in: Circle())
+                }
+                .disabled(disabled)
+                .accessibilityLabel("Add attachment")
+                if uploading > 0 {
+                    ProgressView().controlSize(.small)
+                    Text("Preparing attachment").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                }
+                Spacer(minLength: 0)
+            }
+            if !attachments.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(attachments, id: \.hashBlake3) { file in chip(file) }
+                    }
+                }
+            }
+            MobilePasteTextField(text: $text, placeholder: "Or type a custom answer", focusOnAppear: false) { result in
+                pasted(result)
+            }
+            .frame(minHeight: 44, maxHeight: 120)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .disabled(disabled)
+        }
+        .onAppear {
+            #if DEBUG
+            MobilePasteFixture.installIfRequested() // preuve robot : FONDATION_PASTE_FIXTURE broken|image
+            #endif
+        }
+        .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 10, matching: .images)
+        .onChange(of: photoItems) { _, items in
+            guard !items.isEmpty else { return }
+            photoItems = []
+            Task { await pickPhotos(items) }
+        }
+        .sheet(isPresented: $showFiles) {
+            MobileDocumentPicker { urls in Task { await pickFiles(urls) } }
+                .ignoresSafeArea()
+                .presentationDetents([.medium, .large])
+        }
+        .alert(failure?.title ?? "", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(failure?.message ?? "") }
+    }
+
+    private func chip(_ file: AssetRef) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: file.mime.hasPrefix("image/") ? "photo" : "doc").font(.system(size: 12))
+            Text(file.filename).font(.system(size: 13)).lineLimit(1)
+            Button { drafts.remove(requestId, hash: file.hashBlake3) } label: {
+                Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
+            }
+            .buttonStyle(.plain)
+            .disabled(disabled)
+            .accessibilityLabel("Remove \(file.filename)")
+        }
+        .foregroundStyle(T3M.fg)
+        .padding(.horizontal, 10)
+        .frame(height: 30)
+        .background(T3M.groupedCard, in: Capsule())
+    }
+
+    private var room: Int { max(0, MobileWave19QuestionAttachmentsHook.limit - attachments.count) }
+
+    /// Envoie au démon puis ajoute au brouillon ; renvoie (refusés par la limite, erreur d'envoi).
+    private func add(_ files: [(name: String, mime: String, data: Data)]) async -> (rejected: Int, error: String?) {
+        let fitting = Array(files.prefix(room))
+        var rejected = files.count - fitting.count
+        var error: String?
+        uploading += fitting.count
+        defer { uploading -= fitting.count }
+        for f in fitting {
+            if let ref = await store.uploadAttachment(filename: f.name, mime: f.mime, data: f.data) {
+                rejected += drafts.append(requestId, [ref], limit: MobileWave19QuestionAttachmentsHook.limit)
+            } else {
+                error = "The upload failed. Check the connection and try again."
+            }
+        }
+        return (rejected, error)
+    }
+
+    private func pickPhotos(_ items: [PhotosPickerItem]) async {
+        var files: [(name: String, mime: String, data: Data)] = []
+        for (i, item) in items.enumerated() {
+            guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
+            let type = item.supportedContentTypes.first ?? .jpeg
+            let ext = type.preferredFilenameExtension ?? "jpg"
+            files.append(("image-\(i + 1).\(ext)", type.preferredMIMEType ?? "image/jpeg", data))
+        }
+        let r = await add(files)
+        if r.error != nil || r.rejected > 0 { failure = ("Could not attach file", r.error ?? "Too many attachments.") }
+    }
+
+    private func pickFiles(_ urls: [URL]) async {
+        var files: [(name: String, mime: String, data: Data)] = []
+        for url in urls {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url) else {
+                failure = ("Could not attach file", "Try again.")
+                return
+            }
+            let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+            files.append((url.lastPathComponent, mime, data))
+        }
+        let r = await add(files)
+        if r.error != nil || r.rejected > 0 { failure = ("Could not attach file", r.error ?? "Too many attachments.") }
+    }
+
+    private func pasted(_ result: MobilePastedImages.Result) {
+        guard !disabled else { return }
+        Task {
+            let files = result.images.enumerated().map { (name: "pasted-image-\($0.offset + 1).png", mime: "image/png", data: $0.element) }
+            let r = files.isEmpty ? (rejected: 0, error: nil) : await add(files)
+            // T3 : erreurs de lecture puis « Too many attachments. », séparées par une ligne vide.
+            let problems = [result.error, r.error, r.rejected > 0 ? "Too many attachments." : nil].compactMap { $0 }
+            if !problems.isEmpty { failure = ("Could not paste image", problems.joined(separator: "\n\n")) }
+        }
+    }
+}

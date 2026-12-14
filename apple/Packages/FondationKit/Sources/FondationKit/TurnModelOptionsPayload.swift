@@ -23,8 +23,10 @@ public enum TurnModelOptionsPayload {
     /// JSON object for `send_turn.model_options`, nil when there is nothing to send.
     /// `fastMode` and `agent` are only passed for a model that has them (T3 hides the controls
     /// otherwise, so nothing is sent).
-    public static func json(effort: String?, thinking: Bool?, fastMode: Bool? = nil, agent: String? = nil) -> [String: Any]? {
+    public static func json(effort: String?, thinking: Bool?, fastMode: Bool? = nil, agent: String? = nil,
+                            selects: [String: String]? = nil) -> [String: Any]? {
         var o: [String: Any] = [:]
+        if let selects, !selects.isEmpty { o["selects"] = selects } // [wave19] T3 descripteurs select génériques
         if let effort, effortLevels.contains(effort) { o["reasoning_effort"] = effort }
         if let thinking { o["thinking"] = thinking }
         if let fastMode { o["fast_mode"] = fastMode }

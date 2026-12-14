@@ -223,6 +223,8 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
     public let prompt: String?
     public let options: [String]?
     public let answer: String?
+    /// [wave19] `user_input_request` : fichiers joints à la réponse (T3 attachmentsByQuestionId).
+    public let answerAttachments: [AssetRef]?
     /// `user_input_request` : question à choix multiples (T3 `multiSelect`, "Select all that apply").
     public let multiSelect: Bool?
     public let label: String?
@@ -294,6 +296,7 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
         case prompt, options, answer, label, delivery, answered, response, added, removed, reason, html
         case isSteer = "is_steer"
         case multiSelect = "multi_select"
+        case answerAttachments = "answer_attachments"
         case commandId = "command_id"
         case exitCode = "exit_code"
         case durationMs = "duration_ms"
@@ -682,13 +685,29 @@ public struct ModelDescriptor: Codable, Identifiable, Sendable, Equatable {
     public let supportsFastMode: Bool?
     /// T3 `agent` (OpenCode : `build`, `plan`) : ligne "Agent" du sélecteur, le premier par défaut.
     public let agents: [String]?
+    /// [wave19] T3 descripteurs `select` génériques (lignes de la section Options de Thread settings).
+    public let options: [ModelSelectDescriptor]?
 
     enum CodingKeys: String, CodingKey {
-        case id, label, agents
+        case id, label, agents, options
         case contextWindow = "context_window"
         case supportsReasoning = "supports_reasoning"
         case supportsFastMode = "supports_fast_mode"
     }
+}
+
+/// [wave19] T3 descripteur d'option `select` d'un modèle : libellé facultatif (écran de choix titré
+/// « Option » sans libellé), choix, choix par défaut (le premier sinon).
+public struct ModelSelectDescriptor: Codable, Sendable, Hashable, Identifiable {
+    public struct Choice: Codable, Sendable, Hashable, Identifiable {
+        public let id: String
+        public let label: String
+    }
+    public let id: String
+    public let label: String?
+    public let choices: [Choice]
+    public let `default`: String?
+    public var defaultChoice: String? { `default` ?? choices.first?.id }
 }
 
 /// T3 `WorkflowOpening` (ReadOnlyThreadTimeline `z1`).

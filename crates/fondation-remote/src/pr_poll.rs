@@ -78,7 +78,10 @@ impl PrSnapshot {
     /// T3 quiet read: open, last updated 30 minutes or more before the read, read under 5 minutes ago.
     pub fn is_quiet(&self, now_ms: i64) -> bool {
         self.read.is_open()
-            && self.read.updated_at_ms.is_some_and(|u| self.read_at_ms - u >= QUIET_AFTER_MS)
+            && self
+                .read
+                .updated_at_ms
+                .is_some_and(|u| self.read_at_ms - u >= QUIET_AFTER_MS)
             && now_ms - self.read_at_ms < QUIET_FOR_MS
     }
 }
@@ -101,18 +104,33 @@ impl GhSource {
 }
 
 pub fn pr_state_args(url: &str) -> Vec<String> {
-    ["pr", "view", url, "--json", "state,mergedAt,closedAt,updatedAt"].iter().map(|s| s.to_string()).collect()
+    [
+        "pr",
+        "view",
+        url,
+        "--json",
+        "state,mergedAt,closedAt,updatedAt",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
 }
 
 fn parse_time(v: &Value, key: &str) -> Option<i64> {
     let s = v.get(key)?.as_str()?;
-    chrono::DateTime::parse_from_rfc3339(s).ok().map(|d| d.timestamp_millis())
+    chrono::DateTime::parse_from_rfc3339(s)
+        .ok()
+        .map(|d| d.timestamp_millis())
 }
 
 /// Parses `gh pr view --json state,mergedAt,closedAt,updatedAt`.
 pub fn parse_pr_state(raw: &str) -> Result<PrRead, String> {
     let v: Value = serde_json::from_str(raw).map_err(|e| e.to_string())?;
-    let state = v.get("state").and_then(Value::as_str).ok_or("missing state")?.to_ascii_lowercase();
+    let state = v
+        .get("state")
+        .and_then(Value::as_str)
+        .ok_or("missing state")?
+        .to_ascii_lowercase();
     if !matches!(state.as_str(), "open" | "merged" | "closed") {
         return Err(format!("unknown pull request state: {state}"));
     }
@@ -126,7 +144,8 @@ pub fn parse_pr_state(raw: &str) -> Result<PrRead, String> {
 
 impl PrStateSource for GhSource {
     fn read(&self, root: &Path, url: &str) -> Result<PrRead, String> {
-        let raw = fondation_git::forge::run_gh(&self.program, root, &pr_state_args(url)).map_err(|e| e.to_string())?;
+        let raw = fondation_git::forge::run_gh(&self.program, root, &pr_state_args(url))
+            .map_err(|e| e.to_string())?;
         parse_pr_state(&raw)
     }
 }
@@ -157,7 +176,11 @@ impl PrVerdict {
 /// T3 `settlementPullRequestLinks` + the pull request part of `resolveAutoSettlementAt` and
 /// `pullRequestSettles`. `links` = (linked_at_ms, snapshot) for each pull request linked to the
 /// thread; `resumed_at_ms` = later of the thread's creation and its latest user message.
-pub fn pull_request_verdict(links: &[(i64, Option<&PrRead>)], resumed_at_ms: Option<i64>, on_merge: bool) -> PrVerdict {
+pub fn pull_request_verdict(
+    links: &[(i64, Option<&PrRead>)],
+    resumed_at_ms: Option<i64>,
+    on_merge: bool,
+) -> PrVerdict {
     let counted: Vec<&(i64, Option<&PrRead>)> = links
         .iter()
         .filter(|(linked_at, snap)| match snap {
@@ -174,7 +197,11 @@ pub fn pull_request_verdict(links: &[(i64, Option<&PrRead>)], resumed_at_ms: Opt
     if counted.iter().any(|(_, s)| s.is_some_and(PrRead::is_open)) {
         return PrVerdict::Open;
     }
-    let Some(latest) = counted.iter().filter_map(|(_, s)| *s).max_by_key(|r| r.terminal_at_ms()) else {
+    let Some(latest) = counted
+        .iter()
+        .filter_map(|(_, s)| *s)
+        .max_by_key(|r| r.terminal_at_ms())
+    else {
         return PrVerdict::NoPullRequest;
     };
     let merged = latest.state == "merged";
@@ -188,7 +215,12 @@ pub fn pull_request_verdict(links: &[(i64, Option<&PrRead>)], resumed_at_ms: Opt
 }
 
 pub fn load_snapshots(store: &FondationStore) -> BTreeMap<String, PrSnapshot> {
-    store.get_kv(SNAPSHOTS_KEY).ok().flatten().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
+    store
+        .get_kv(SNAPSHOTS_KEY)
+        .ok()
+        .flatten()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default()
 }
 
 fn save_snapshots(store: &FondationStore, snaps: &BTreeMap<String, PrSnapshot>, now_ms: i64) {
@@ -202,15 +234,25 @@ fn save_snapshots(store: &FondationStore, snaps: &BTreeMap<String, PrSnapshot>, 
 /// Pull request links per thread: thread_id -> [(url, linked_at_ms)].
 fn links_by_thread(store: &FondationStore) -> BTreeMap<String, Vec<(String, i64)>> {
     let mut out: BTreeMap<String, Vec<(String, i64)>> = BTreeMap::new();
-    for (tid, url, at) in store.list_all_external_links_with_time("pr").unwrap_or_default() {
+    for (tid, url, at) in store
+        .list_all_external_links_with_time("pr")
+        .unwrap_or_default()
+    {
         out.entry(tid).or_default().push((url, at));
     }
     out
 }
 
 /// The verdict for one thread from the stored snapshots.
-pub fn thread_verdict(rt: &FondationRuntime, thread: &ThreadSummary, snaps: &BTreeMap<String, PrSnapshot>) -> PrVerdict {
-    let links = rt.store.list_all_external_links_with_time("pr").unwrap_or_default();
+pub fn thread_verdict(
+    rt: &FondationRuntime,
+    thread: &ThreadSummary,
+    snaps: &BTreeMap<String, PrSnapshot>,
+) -> PrVerdict {
+    let links = rt
+        .store
+        .list_all_external_links_with_time("pr")
+        .unwrap_or_default();
     let mine: Vec<(i64, Option<&PrRead>)> = links
         .iter()
         .filter(|(tid, _, _)| tid == &thread.id)
@@ -220,13 +262,23 @@ pub fn thread_verdict(rt: &FondationRuntime, thread: &ThreadSummary, snaps: &BTr
         return PrVerdict::NoPullRequest;
     }
     let resumed = rt.store.thread_resumed_at_ms(&thread.id).ok().flatten();
-    pull_request_verdict(&mine, resumed, crate::auto_settle::on_merge(&rt.store, &thread.project_id))
+    pull_request_verdict(
+        &mine,
+        resumed,
+        crate::auto_settle::on_merge(&rt.store, &thread.project_id),
+    )
 }
 
 /// One sweep: reads the pull requests linked to auto-settle candidates, stores their state, and
 /// settles the threads whose pull requests say so. Returns the ids it settled.
-pub fn poll_linked_pull_requests(rt: &Arc<FondationRuntime>, source: &dyn PrStateSource, now_ms: i64) -> Vec<String> {
-    let Ok(state) = rt.store.load_orchestrator_state() else { return vec![] };
+pub fn poll_linked_pull_requests(
+    rt: &Arc<FondationRuntime>,
+    source: &dyn PrStateSource,
+    now_ms: i64,
+) -> Vec<String> {
+    let Ok(state) = rt.store.load_orchestrator_state() else {
+        return vec![];
+    };
     let links = links_by_thread(&rt.store);
     let mut snaps = load_snapshots(&rt.store);
     // Forget pull requests no thread links any more.
@@ -243,7 +295,9 @@ pub fn poll_linked_pull_requests(rt: &Arc<FondationRuntime>, source: &dyn PrStat
     let mut failed: BTreeSet<String> = BTreeSet::new();
     let mut read: BTreeSet<String> = BTreeSet::new();
     for thread in &candidates {
-        let Some(root) = rt.resolve_project_root(&thread.project_id) else { continue };
+        let Some(root) = rt.resolve_project_root(&thread.project_id) else {
+            continue;
+        };
         for (url, _) in &links[&thread.id] {
             if read.contains(url) || failed.contains(url) {
                 continue;
@@ -253,7 +307,13 @@ pub fn poll_linked_pull_requests(rt: &Arc<FondationRuntime>, source: &dyn PrStat
             }
             match source.read(&root, url) {
                 Ok(r) => {
-                    snaps.insert(url.clone(), PrSnapshot { read: r, read_at_ms: now_ms });
+                    snaps.insert(
+                        url.clone(),
+                        PrSnapshot {
+                            read: r,
+                            read_at_ms: now_ms,
+                        },
+                    );
                     read.insert(url.clone());
                 }
                 Err(e) => {
@@ -271,13 +331,21 @@ pub fn poll_linked_pull_requests(rt: &Arc<FondationRuntime>, source: &dyn PrStat
         if thread_links.iter().any(|(u, _)| failed.contains(u)) {
             continue;
         }
-        let mine: Vec<(i64, Option<&PrRead>)> =
-            thread_links.iter().map(|(u, at)| (*at, snaps.get(u).map(|s| &s.read))).collect();
+        let mine: Vec<(i64, Option<&PrRead>)> = thread_links
+            .iter()
+            .map(|(u, at)| (*at, snaps.get(u).map(|s| &s.read)))
+            .collect();
         let resumed = rt.store.thread_resumed_at_ms(&thread.id).ok().flatten();
         let on_merge = crate::auto_settle::on_merge(&rt.store, &thread.project_id);
-        let PrVerdict::Settles { at_ms, .. } = pull_request_verdict(&mine, resumed, on_merge) else { continue };
+        let PrVerdict::Settles { at_ms, .. } = pull_request_verdict(&mine, resumed, on_merge)
+        else {
+            continue;
+        };
         let res = rt.dispatch(CommandEnvelope {
-            idempotency_key: format!("auto_settle_prpoll_{}_{}_{}", thread.id, at_ms, thread.updated_at_ms),
+            idempotency_key: format!(
+                "auto_settle_prpoll_{}_{}_{}",
+                thread.id, at_ms, thread.updated_at_ms
+            ),
             command: OrchestrationCommand::AutoSettleThread {
                 thread_id: thread.id.clone(),
                 snapshot_at_ms: now_ms,
@@ -288,7 +356,9 @@ pub fn poll_linked_pull_requests(rt: &Arc<FondationRuntime>, source: &dyn PrStat
         });
         match res {
             Ok(_) => settled.push(thread.id.clone()),
-            Err(e) => tracing::debug!(thread_id = %thread.id, error = %e, "linked_pull_request_settle_rejected"),
+            Err(e) => {
+                tracing::debug!(thread_id = %thread.id, error = %e, "linked_pull_request_settle_rejected")
+            }
         }
     }
     settled
@@ -319,18 +389,37 @@ mod tests {
     impl PrStateSource for FakeForge {
         fn read(&self, _root: &Path, url: &str) -> Result<PrRead, String> {
             self.reads.lock().push(url.into());
-            self.states.lock().get(url).cloned().unwrap_or_else(|| Err("not found".into()))
+            self.states
+                .lock()
+                .get(url)
+                .cloned()
+                .unwrap_or_else(|| Err("not found".into()))
         }
     }
 
     fn open(updated: i64) -> PrRead {
-        PrRead { state: "open".into(), merged_at_ms: None, closed_at_ms: None, updated_at_ms: Some(updated) }
+        PrRead {
+            state: "open".into(),
+            merged_at_ms: None,
+            closed_at_ms: None,
+            updated_at_ms: Some(updated),
+        }
     }
     fn merged(at: i64) -> PrRead {
-        PrRead { state: "merged".into(), merged_at_ms: Some(at), closed_at_ms: Some(at), updated_at_ms: Some(at) }
+        PrRead {
+            state: "merged".into(),
+            merged_at_ms: Some(at),
+            closed_at_ms: Some(at),
+            updated_at_ms: Some(at),
+        }
     }
     fn closed(at: i64) -> PrRead {
-        PrRead { state: "closed".into(), merged_at_ms: None, closed_at_ms: Some(at), updated_at_ms: Some(at) }
+        PrRead {
+            state: "closed".into(),
+            merged_at_ms: None,
+            closed_at_ms: Some(at),
+            updated_at_ms: Some(at),
+        }
     }
 
     fn runtime(dir: &Path) -> Arc<FondationRuntime> {
@@ -341,7 +430,13 @@ mod tests {
     }
 
     fn thread(rt: &Arc<FondationRuntime>, tid: &str) {
-        if !rt.store.load_orchestrator_state().unwrap().projects.contains_key("p1") {
+        if !rt
+            .store
+            .load_orchestrator_state()
+            .unwrap()
+            .projects
+            .contains_key("p1")
+        {
             rt.dispatch(CommandEnvelope {
                 idempotency_key: "cp".into(),
                 command: OrchestrationCommand::CreateProject {
@@ -387,26 +482,68 @@ mod tests {
         let o = parse_pr_state(r#"{"state":"OPEN","mergedAt":null,"closedAt":null,"updatedAt":"2026-12-13T09:00:01Z"}"#).unwrap();
         assert!(o.is_open() && o.terminal_at_ms().is_none());
         assert!(parse_pr_state(r#"{"state":"DRAFT"}"#).is_err());
-        assert_eq!(pr_state_args(A), ["pr", "view", A, "--json", "state,mergedAt,closedAt,updatedAt"]);
+        assert_eq!(
+            pr_state_args(A),
+            [
+                "pr",
+                "view",
+                A,
+                "--json",
+                "state,mergedAt,closedAt,updatedAt"
+            ]
+        );
     }
 
     #[test]
     fn verdict_follows_t3_resolve_auto_settlement_at() {
         let (m, c, o) = (merged(500), closed(600), open(100));
         // Unknown snapshot holds everything.
-        assert_eq!(pull_request_verdict(&[(0, None), (0, Some(&m))], Some(10), true), PrVerdict::Unknown);
+        assert_eq!(
+            pull_request_verdict(&[(0, None), (0, Some(&m))], Some(10), true),
+            PrVerdict::Unknown
+        );
         // Any other linked pull request still open keeps the thread.
-        assert_eq!(pull_request_verdict(&[(0, Some(&m)), (0, Some(&o))], Some(10), true), PrVerdict::Open);
+        assert_eq!(
+            pull_request_verdict(&[(0, Some(&m)), (0, Some(&o))], Some(10), true),
+            PrVerdict::Open
+        );
         // Merge settles with the switch on, not with it off; a close always settles.
-        assert_eq!(pull_request_verdict(&[(0, Some(&m))], Some(10), true), PrVerdict::Settles { merged: true, at_ms: 500 });
-        assert_eq!(pull_request_verdict(&[(0, Some(&m))], Some(10), false), PrVerdict::Kept);
-        assert_eq!(pull_request_verdict(&[(0, Some(&c))], Some(10), false), PrVerdict::Settles { merged: false, at_ms: 600 });
+        assert_eq!(
+            pull_request_verdict(&[(0, Some(&m))], Some(10), true),
+            PrVerdict::Settles {
+                merged: true,
+                at_ms: 500
+            }
+        );
+        assert_eq!(
+            pull_request_verdict(&[(0, Some(&m))], Some(10), false),
+            PrVerdict::Kept
+        );
+        assert_eq!(
+            pull_request_verdict(&[(0, Some(&c))], Some(10), false),
+            PrVerdict::Settles {
+                merged: false,
+                at_ms: 600
+            }
+        );
         // Latest terminal pull request wins.
-        assert_eq!(pull_request_verdict(&[(0, Some(&m)), (0, Some(&c))], Some(10), false), PrVerdict::Settles { merged: false, at_ms: 600 });
+        assert_eq!(
+            pull_request_verdict(&[(0, Some(&m)), (0, Some(&c))], Some(10), false),
+            PrVerdict::Settles {
+                merged: false,
+                at_ms: 600
+            }
+        );
         // A user message after the merge keeps the thread (T3 latestResumingMessageAt).
-        assert_eq!(pull_request_verdict(&[(0, Some(&m))], Some(501), true), PrVerdict::Kept);
+        assert_eq!(
+            pull_request_verdict(&[(0, Some(&m))], Some(501), true),
+            PrVerdict::Kept
+        );
         // A pull request linked after it merged does not count.
-        assert_eq!(pull_request_verdict(&[(900, Some(&m))], Some(10), true), PrVerdict::NoPullRequest);
+        assert_eq!(
+            pull_request_verdict(&[(900, Some(&m))], Some(10), true),
+            PrVerdict::NoPullRequest
+        );
         assert!(!pull_request_verdict(&[], None, true).has_pull_request());
         assert!(PrVerdict::Open.has_pull_request());
     }
@@ -424,7 +561,10 @@ mod tests {
         assert_eq!(settled_at(&rt, "t1"), None);
         // Merged on github.com one minute later.
         forge.set(A, Ok(merged(now + 1_000)));
-        assert_eq!(poll_linked_pull_requests(&rt, &forge, now + 60_000), vec!["t1".to_string()]);
+        assert_eq!(
+            poll_linked_pull_requests(&rt, &forge, now + 60_000),
+            vec!["t1".to_string()]
+        );
         assert!(settled_at(&rt, "t1").is_some());
         assert_eq!(load_snapshots(&rt.store)[A].read.state, "merged");
         // Settled: no longer a candidate, so no more reads.
@@ -449,11 +589,20 @@ mod tests {
         assert!(poll_linked_pull_requests(&rt, &forge, now + 1).is_empty());
         assert_eq!(settled_at(&rt, "t1"), None);
         // Switch off: B merged does not settle; then B closed settles t2 (always).
-        rt.store.put_kv(crate::auto_settle::ON_MERGE_KEY, &serde_json::json!(false), 0).unwrap();
+        rt.store
+            .put_kv(
+                crate::auto_settle::ON_MERGE_KEY,
+                &serde_json::json!(false),
+                0,
+            )
+            .unwrap();
         forge.set(B, Ok(merged(now + 5)));
         assert!(poll_linked_pull_requests(&rt, &forge, now + 10).is_empty());
         forge.set(B, Ok(closed(now + 20)));
-        assert_eq!(poll_linked_pull_requests(&rt, &forge, now + 30), vec!["t1".to_string(), "t2".to_string()]);
+        assert_eq!(
+            poll_linked_pull_requests(&rt, &forge, now + 30),
+            vec!["t1".to_string(), "t2".to_string()]
+        );
     }
 
     #[test]
@@ -466,7 +615,10 @@ mod tests {
         rt.store.link_external("t_fail", "pr", B, 1).unwrap();
         rt.dispatch(CommandEnvelope {
             idempotency_key: "never".into(),
-            command: OrchestrationCommand::SetThreadAutoSettle { thread_id: "t_never".into(), disabled: true },
+            command: OrchestrationCommand::SetThreadAutoSettle {
+                thread_id: "t_never".into(),
+                disabled: true,
+            },
         })
         .unwrap();
         let forge = FakeForge::default();
@@ -479,7 +631,10 @@ mod tests {
         assert!(!load_snapshots(&rt.store).contains_key(B));
         // Next sweep retries the failed read.
         forge.set(B, Ok(closed(now)));
-        assert_eq!(poll_linked_pull_requests(&rt, &forge, now + 60_000), vec!["t_fail".to_string()]);
+        assert_eq!(
+            poll_linked_pull_requests(&rt, &forge, now + 60_000),
+            vec!["t_fail".to_string()]
+        );
     }
 
     #[test]

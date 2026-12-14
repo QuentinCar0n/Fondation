@@ -46,14 +46,25 @@ pub fn parse_faults(raw: &str) -> Vec<FaultRule> {
             };
             let route = route.trim();
             let (method, path) = match route.split_once(char::is_whitespace) {
-                Some((m, p)) => (Some(Method::from_bytes(m.trim().to_ascii_uppercase().as_bytes()).ok()?), p.trim()),
+                Some((m, p)) => (
+                    Some(Method::from_bytes(m.trim().to_ascii_uppercase().as_bytes()).ok()?),
+                    p.trim(),
+                ),
                 None => (None, route),
             };
             if !path.starts_with('/') {
                 return None;
             }
-            let segments = path.split('/').filter(|s| !s.is_empty()).map(str::to_string).collect();
-            Some(FaultRule { method, segments, fault })
+            let segments = path
+                .split('/')
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect();
+            Some(FaultRule {
+                method,
+                segments,
+                fault,
+            })
         })
         .collect()
 }
@@ -66,7 +77,10 @@ pub fn match_fault(rules: &[FaultRule], method: &Method, path: &str) -> Option<F
         .find(|r| {
             r.method.as_ref().is_none_or(|m| m == method)
                 && r.segments.len() <= parts.len()
-                && r.segments.iter().zip(&parts).all(|(want, got)| want == "*" || want == got)
+                && r.segments
+                    .iter()
+                    .zip(&parts)
+                    .all(|(want, got)| want == "*" || want == got)
         })
         .map(|r| r.fault)
 }
@@ -75,9 +89,14 @@ pub fn match_fault(rules: &[FaultRule], method: &Method, path: &str) -> Option<F
 fn rules() -> &'static [FaultRule] {
     static RULES: std::sync::OnceLock<Vec<FaultRule>> = std::sync::OnceLock::new();
     RULES.get_or_init(|| {
-        let rules = std::env::var("FONDATION_FAULTS").map(|raw| parse_faults(&raw)).unwrap_or_default();
+        let rules = std::env::var("FONDATION_FAULTS")
+            .map(|raw| parse_faults(&raw))
+            .unwrap_or_default();
         if !rules.is_empty() {
-            tracing::warn!(count = rules.len(), "test fault injection active (FONDATION_FAULTS)");
+            tracing::warn!(
+                count = rules.len(),
+                "test fault injection active (FONDATION_FAULTS)"
+            );
         }
         rules
     })
@@ -103,12 +122,23 @@ mod tests {
 
     #[test]
     fn parses_and_matches_rules() {
-        let rules = parse_faults("POST /api/projects/*:500, /api/speech/models:503, bad, /x:1000, GET nopath:500, POST /api/schedules:delay2500");
+        let rules = parse_faults(
+            "POST /api/projects/*:500, /api/speech/models:503, bad, /x:1000, GET nopath:500, POST /api/schedules:delay2500",
+        );
         assert_eq!(rules.len(), 3);
-        assert_eq!(match_fault(&rules, &Method::POST, "/api/projects/p1/rename"), Some(Fault::Status(StatusCode::INTERNAL_SERVER_ERROR)));
+        assert_eq!(
+            match_fault(&rules, &Method::POST, "/api/projects/p1/rename"),
+            Some(Fault::Status(StatusCode::INTERNAL_SERVER_ERROR))
+        );
         assert_eq!(match_fault(&rules, &Method::GET, "/api/projects/p1"), None);
-        assert_eq!(match_fault(&rules, &Method::DELETE, "/api/speech/models/base"), Some(Fault::Status(StatusCode::SERVICE_UNAVAILABLE)));
-        assert_eq!(match_fault(&rules, &Method::POST, "/api/schedules"), Some(Fault::DelayMs(2500)));
+        assert_eq!(
+            match_fault(&rules, &Method::DELETE, "/api/speech/models/base"),
+            Some(Fault::Status(StatusCode::SERVICE_UNAVAILABLE))
+        );
+        assert_eq!(
+            match_fault(&rules, &Method::POST, "/api/schedules"),
+            Some(Fault::DelayMs(2500))
+        );
         assert_eq!(match_fault(&rules, &Method::GET, "/api/speech"), None);
         assert_eq!(match_fault(&rules, &Method::GET, "/api/health"), None);
         assert!(parse_faults("").is_empty());

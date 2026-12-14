@@ -27,14 +27,14 @@ use axum::{Json, Router};
 use futures_util::{SinkExt, StreamExt};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::sync::{mpsc, Notify};
+use tokio::sync::{Notify, mpsc};
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{info, warn};
 
 use crate::cloud_certs as certs;
-use crate::{device_approval, now_ms, FondationRuntime};
+use crate::{FondationRuntime, device_approval, now_ms};
 
 pub const NOISE_PARAMS: &str = "Noise_IK_25519_ChaChaPoly_SHA256";
 const FRAME_OPEN: u8 = 1;
@@ -128,7 +128,9 @@ impl CloudState {
         let (private, public) = match std::fs::read(&key_path) {
             Ok(b) if b.len() == 64 => (b[..32].to_vec(), b[32..].to_vec()),
             _ => {
-                let kp = snow::Builder::new(NOISE_PARAMS.parse().expect("noise params")).generate_keypair().expect("noise keypair");
+                let kp = snow::Builder::new(NOISE_PARAMS.parse().expect("noise params"))
+                    .generate_keypair()
+                    .expect("noise keypair");
                 let mut both = kp.private.clone();
                 both.extend_from_slice(&kp.public);
                 if let Err(e) = write_private(&key_path, &both) {
@@ -140,7 +142,10 @@ impl CloudState {
         let cfg: CloudConfig = std::fs::read(data_dir.join("cloud.json"))
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_else(|| CloudConfig { status: unlinked(), ..Default::default() });
+            .unwrap_or_else(|| CloudConfig {
+                status: unlinked(),
+                ..Default::default()
+            });
         Arc::new(Self {
             data_dir: data_dir.to_path_buf(),
             cfg: Mutex::new(cfg),
@@ -153,7 +158,10 @@ impl CloudState {
             noise_public: public,
             tunnel_addr: Mutex::new(None),
             wake: Notify::new(),
-            http: reqwest::Client::builder().timeout(Duration::from_secs(15)).build().expect("http client"),
+            http: reqwest::Client::builder()
+                .timeout(Duration::from_secs(15))
+                .build()
+                .expect("http client"),
         })
     }
 
@@ -239,14 +247,17 @@ pub fn cloud_relay_router(rt: Arc<FondationRuntime>) -> Router {
 async fn api_status(State(c): State<Ctx>) -> Json<Value> {
     let cfg = c.st.config();
     let devices: Vec<AccountDevice> = c.st.devices.lock().values().cloned().collect();
-    let connected: Vec<Value> = c
-        .st
-        .connected
-        .lock()
-        .values()
-        .map(|(d, t)| json!({ "device_id": d, "since_ms": t }))
-        .collect();
-    let root_fpr = cfg.root_sign_pub.as_deref().and_then(certs::unb64).map(|p| certs::root_fingerprint(&p));
+    let connected: Vec<Value> =
+        c.st.connected
+            .lock()
+            .values()
+            .map(|(d, t)| json!({ "device_id": d, "since_ms": t }))
+            .collect();
+    let root_fpr = cfg
+        .root_sign_pub
+        .as_deref()
+        .and_then(certs::unb64)
+        .map(|p| certs::root_fingerprint(&p));
     let code = certs::approval_code(&host_sign_pub(&c.rt), &c.st.noise_public);
     Json(json!({
         "enabled": cfg.enabled,
@@ -275,12 +286,18 @@ struct IdentityQuery {
 }
 
 /// Public keys and a proof of possession for one of two fixed purposes.
-async fn api_identity(State(c): State<Ctx>, Query(q): Query<IdentityQuery>) -> Result<Json<Value>, (StatusCode, String)> {
+async fn api_identity(
+    State(c): State<Ctx>,
+    Query(q): Query<IdentityQuery>,
+) -> Result<Json<Value>, (StatusCode, String)> {
     if q.purpose != "enroll" && q.purpose != "host-request" {
         return Err((StatusCode::BAD_REQUEST, "Unknown purpose.".into()));
     }
     let id = host_id_of(&c.rt);
-    let pop = sign(&c.rt, &certs::proof_of_possession(&q.purpose, &id, &certs::sha256(q.bound.as_bytes())));
+    let pop = sign(
+        &c.rt,
+        &certs::proof_of_possession(&q.purpose, &id, &certs::sha256(q.bound.as_bytes())),
+    );
     Ok(Json(json!({
         "host_id": id,
         "name": machine_name(),
@@ -304,7 +321,10 @@ struct LinkBody {
 
 /// Called by the Mac right after it enrolled this machine: the Mac passes the account root
 /// over the local connection, so the daemon pins it without trusting the cloud.
-async fn api_link(State(c): State<Ctx>, Json(b): Json<LinkBody>) -> Result<Json<Value>, (StatusCode, String)> {
+async fn api_link(
+    State(c): State<Ctx>,
+    Json(b): Json<LinkBody>,
+) -> Result<Json<Value>, (StatusCode, String)> {
     let mut cfg = c.st.config();
     cfg.account_url = b.account_url.trim_end_matches('/').to_string();
     cfg.host_token = Some(b.host_token);
@@ -333,11 +353,17 @@ struct RequestBody {
 
 /// `fondationd connect --for <email>` equivalent: files a join request that appears in
 /// "Machines waiting to join" on the account's devices.
-async fn api_request(State(c): State<Ctx>, Json(b): Json<RequestBody>) -> Result<Json<Value>, (StatusCode, String)> {
+async fn api_request(
+    State(c): State<Ctx>,
+    Json(b): Json<RequestBody>,
+) -> Result<Json<Value>, (StatusCode, String)> {
     let url = b.account_url.trim_end_matches('/').to_string();
     let address = b.address.trim().to_lowercase();
     let id = host_id_of(&c.rt);
-    let pop = sign(&c.rt, &certs::proof_of_possession("host-request", &id, &certs::sha256(address.as_bytes())));
+    let pop = sign(
+        &c.rt,
+        &certs::proof_of_possession("host-request", &id, &certs::sha256(address.as_bytes())),
+    );
     let body = json!({
         "address": address,
         "name": machine_name(),
@@ -348,11 +374,20 @@ async fn api_request(State(c): State<Ctx>, Json(b): Json<RequestBody>) -> Result
         "sign_pub": c.rt.identity.public_key_b64(),
         "pop_sig": pop,
     });
-    let resp = c.st.http.post(format!("{url}/v1/hosts/requests")).json(&body).send().await.map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
+    let resp =
+        c.st.http
+            .post(format!("{url}/v1/hosts/requests"))
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
     let status = resp.status();
     let v: Value = resp.json().await.unwrap_or(Value::Null);
     if !status.is_success() {
-        let msg = v["error"]["message"].as_str().unwrap_or("Could not reach Fondation Connect.").to_string();
+        let msg = v["error"]["message"]
+            .as_str()
+            .unwrap_or("Could not reach Fondation Connect.")
+            .to_string();
         return Err((StatusCode::BAD_GATEWAY, msg));
     }
     let mut cfg = c.st.config();
@@ -365,7 +400,9 @@ async fn api_request(State(c): State<Ctx>, Json(b): Json<RequestBody>) -> Result
     cfg.root_sign_pub = None;
     cfg.status = "pending".into();
     c.st.save(cfg);
-    Ok(Json(json!({ "status": "pending", "code": v["code"], "request_id": v["request_id"] })))
+    Ok(Json(
+        json!({ "status": "pending", "code": v["code"], "request_id": v["request_id"] }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -385,7 +422,10 @@ async fn api_enabled(State(c): State<Ctx>, Json(b): Json<EnabledBody>) -> Json<V
 
 /// Forgets the link on this machine only (the account keeps the host until Deregister).
 async fn api_forget(State(c): State<Ctx>) -> Json<Value> {
-    c.st.save(CloudConfig { status: unlinked(), ..Default::default() });
+    c.st.save(CloudConfig {
+        status: unlinked(),
+        ..Default::default()
+    });
     c.st.devices.lock().clear();
     c.st.set_relay("disabled");
     Json(json!({ "forgotten": true }))
@@ -421,9 +461,18 @@ pub async fn refresh(rt: &FondationRuntime, st: &CloudState) -> Result<(), Strin
     let mut info: HashMap<String, (String, String, String)> = HashMap::new();
     for d in v["devices"].as_array().cloned().unwrap_or_default() {
         let id = d["id"].as_str().unwrap_or_default().to_string();
-        let noise = d["noise_pub"].as_str().and_then(certs::unb64).unwrap_or_default();
-        let sign_pub = d["sign_pub"].as_str().and_then(certs::unb64).unwrap_or_default();
-        let sig = d["cert_sig"].as_str().and_then(certs::unb64).unwrap_or_default();
+        let noise = d["noise_pub"]
+            .as_str()
+            .and_then(certs::unb64)
+            .unwrap_or_default();
+        let sign_pub = d["sign_pub"]
+            .as_str()
+            .and_then(certs::unb64)
+            .unwrap_or_default();
+        let sig = d["cert_sig"]
+            .as_str()
+            .and_then(certs::unb64)
+            .unwrap_or_default();
         let issuer = d["issuer"].as_str().unwrap_or_default().to_string();
         info.insert(
             id.clone(),
@@ -433,31 +482,60 @@ pub async fn refresh(rt: &FondationRuntime, st: &CloudState) -> Result<(), Strin
                 d["status"].as_str().unwrap_or_default().to_string(),
             ),
         );
-        chain.insert(id.clone(), certs::ChainDevice { id, noise, sign: sign_pub, issuer, cert_sig: sig });
+        chain.insert(
+            id.clone(),
+            certs::ChainDevice {
+                id,
+                noise,
+                sign: sign_pub,
+                issuer,
+                cert_sig: sig,
+            },
+        );
     }
     let root_id = v["root_device_id"].as_str().unwrap_or_default().to_string();
-    let root = chain.get(&root_id).ok_or("The account has no root device.")?;
+    let root = chain
+        .get(&root_id)
+        .ok_or("The account has no root device.")?;
     let mut cfg = st.config();
     match (&cfg.root_sign_pub, &cfg.expected_root_fingerprint) {
         (Some(pinned), _) => {
-            if certs::unb64(pinned).as_deref() != Some(root.sign.as_slice()) || cfg.root_device_id.as_deref() != Some(root_id.as_str()) {
+            if certs::unb64(pinned).as_deref() != Some(root.sign.as_slice())
+                || cfg.root_device_id.as_deref() != Some(root_id.as_str())
+            {
                 return Err("The account root does not match the one this machine trusts.".into());
             }
         }
         (None, Some(fpr)) => {
             if &certs::root_fingerprint(&root.sign) != fpr {
-                return Err("The account fingerprint does not match. Check the command you copied.".into());
+                return Err(
+                    "The account fingerprint does not match. Check the command you copied.".into(),
+                );
             }
         }
         (None, None) => {} // trust on first use, shown in Settings for comparison
     }
     // The host certificate must come from a device that chains to the root.
     let host_issuer = v["issuer"].as_str().unwrap_or_default();
-    let host_sig = v["cert_sig"].as_str().and_then(certs::unb64).unwrap_or_default();
+    let host_sig = v["cert_sig"]
+        .as_str()
+        .and_then(certs::unb64)
+        .unwrap_or_default();
     let host_ok = certs::verify_chain(&chain, host_issuer, &root_id)
         && chain
             .get(host_issuer)
-            .map(|i| certs::verify(&i.sign, &certs::host_cert(&host_id_of(rt), &st.noise_public, &host_sign_pub(rt), host_issuer), &host_sig))
+            .map(|i| {
+                certs::verify(
+                    &i.sign,
+                    &certs::host_cert(
+                        &host_id_of(rt),
+                        &st.noise_public,
+                        &host_sign_pub(rt),
+                        host_issuer,
+                    ),
+                    &host_sig,
+                )
+            })
             .unwrap_or(false);
     if !host_ok {
         return Err("This machine's certificate does not verify.".into());
@@ -467,7 +545,19 @@ pub async fn refresh(rt: &FondationRuntime, st: &CloudState) -> Result<(), Strin
         let (name, platform, status) = info.get(id).cloned().unwrap_or_default();
         let verified = certs::verify_chain(&chain, id, &root_id);
         let approval_code = certs::approval_code(&d.sign, &d.noise);
-        devices.insert(id.clone(), AccountDevice { id: id.clone(), name, platform, noise: d.noise.clone(), sign: d.sign.clone(), approval_code, status, verified });
+        devices.insert(
+            id.clone(),
+            AccountDevice {
+                id: id.clone(),
+                name,
+                platform,
+                noise: d.noise.clone(),
+                sign: d.sign.clone(),
+                approval_code,
+                status,
+                verified,
+            },
+        );
     }
     *st.devices.lock() = devices;
     if cfg.root_sign_pub.is_none() {
@@ -495,7 +585,8 @@ pub fn spawn(rt: Arc<FondationRuntime>) {
             Ok(listener) => {
                 let addr = listener.local_addr().ok();
                 *st2.tunnel_addr.lock() = addr;
-                let app = crate::build_router(rt2).layer(axum::middleware::from_fn(block_cloud_routes));
+                let app =
+                    crate::build_router(rt2).layer(axum::middleware::from_fn(block_cloud_routes));
                 let _ = axum::serve(listener, app).await;
             }
             Err(e) => warn!("cloud tunnel listener: {e}"),
@@ -505,9 +596,15 @@ pub fn spawn(rt: Arc<FondationRuntime>) {
 }
 
 /// The tunnel never exposes the linking routes to remote devices.
-async fn block_cloud_routes(req: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
+async fn block_cloud_routes(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
     if req.uri().path().starts_with("/api/cloud/") {
-        return axum::response::IntoResponse::into_response((StatusCode::FORBIDDEN, "Not available through Fondation Connect."));
+        return axum::response::IntoResponse::into_response((
+            StatusCode::FORBIDDEN,
+            "Not available through Fondation Connect.",
+        ));
     }
     next.run(req).await
 }
@@ -549,7 +646,11 @@ async fn supervise(rt: Arc<FondationRuntime>, st: Arc<CloudState>) {
         st.set_relay("offline");
         st.connected.lock().clear();
         let jitter = rand::random::<u64>() % 500;
-        let _ = tokio::time::timeout(Duration::from_millis(backoff * 1000 + jitter), st.wake.notified()).await;
+        let _ = tokio::time::timeout(
+            Duration::from_millis(backoff * 1000 + jitter),
+            st.wake.notified(),
+        )
+        .await;
         backoff = (backoff * 2).min(60);
     }
 }
@@ -572,9 +673,13 @@ impl Channel {
         plain.extend_from_slice(&stream.to_be_bytes());
         plain.extend_from_slice(payload);
         let mut guard = self.transport.lock().await;
-        let Some(t) = guard.as_mut() else { return false };
+        let Some(t) = guard.as_mut() else {
+            return false;
+        };
         let mut buf = vec![0u8; plain.len() + 64];
-        let Ok(n) = t.write_message(&plain, &mut buf) else { return false };
+        let Ok(n) = t.write_message(&plain, &mut buf) else {
+            return false;
+        };
         let mut frame = Vec::with_capacity(16 + n);
         frame.extend_from_slice(&self.id);
         frame.extend_from_slice(&buf[..n]);
@@ -584,7 +689,11 @@ impl Channel {
 }
 
 fn close_msg(ch: &[u8; 16]) -> Message {
-    Message::Text(json!({ "type": "close", "channel": hex16(ch) }).to_string().into())
+    Message::Text(
+        json!({ "type": "close", "channel": hex16(ch) })
+            .to_string()
+            .into(),
+    )
 }
 
 fn hex16(b: &[u8; 16]) -> String {
@@ -606,18 +715,35 @@ fn parse_ch(s: &str) -> Option<[u8; 16]> {
 async fn run_session(rt: &Arc<FondationRuntime>, st: &Arc<CloudState>) -> Result<(), String> {
     let cfg = st.config();
     let token = cfg.host_token.clone().ok_or("Not linked.")?;
-    let ws_url = format!("{}/v1/relay/host", cfg.account_url.replacen("http", "ws", 1));
-    let (ws, _) = tokio_tungstenite::connect_async(&ws_url).await.map_err(|e| format!("Relay offline: {e}"))?;
+    let ws_url = format!(
+        "{}/v1/relay/host",
+        cfg.account_url.replacen("http", "ws", 1)
+    );
+    let (ws, _) = tokio_tungstenite::connect_async(&ws_url)
+        .await
+        .map_err(|e| format!("Relay offline: {e}"))?;
     let (mut sink, mut stream) = ws.split();
     let challenge = match stream.next().await {
-        Some(Ok(Message::Text(t))) => serde_json::from_str::<Value>(&t).map_err(|e| e.to_string())?,
+        Some(Ok(Message::Text(t))) => {
+            serde_json::from_str::<Value>(&t).map_err(|e| e.to_string())?
+        }
         _ => return Err("Relay closed during login.".into()),
     };
-    let nonce = challenge["nonce"].as_str().and_then(certs::unb64).ok_or("Bad relay challenge.")?;
-    let sig = sign(rt, &certs::proof_of_possession("relay-host", &host_id_of(rt), &nonce));
-    sink.send(Message::Text(json!({ "type": "auth", "token": token, "sig": sig }).to_string().into()))
-        .await
-        .map_err(|e| e.to_string())?;
+    let nonce = challenge["nonce"]
+        .as_str()
+        .and_then(certs::unb64)
+        .ok_or("Bad relay challenge.")?;
+    let sig = sign(
+        rt,
+        &certs::proof_of_possession("relay-host", &host_id_of(rt), &nonce),
+    );
+    sink.send(Message::Text(
+        json!({ "type": "auth", "token": token, "sig": sig })
+            .to_string()
+            .into(),
+    ))
+    .await
+    .map_err(|e| e.to_string())?;
     match stream.next().await {
         Some(Ok(Message::Text(t))) if t.contains("\"ready\"") => {}
         Some(Ok(Message::Text(t))) => return Err(format!("Relay refused this machine: {t}")),
@@ -671,14 +797,26 @@ pub struct FrameRouter {
 
 impl FrameRouter {
     pub fn new(rt: Arc<FondationRuntime>, st: Arc<CloudState>, out: Out) -> Self {
-        Self { rt, st, out, channels: Mutex::new(HashMap::new()) }
+        Self {
+            rt,
+            st,
+            out,
+            channels: Mutex::new(HashMap::new()),
+        }
     }
 
     pub async fn on_text(&self, t: &str) {
-        let Ok(v) = serde_json::from_str::<Value>(t) else { return };
+        let Ok(v) = serde_json::from_str::<Value>(t) else {
+            return;
+        };
         match v["type"].as_str() {
             Some("open") => {
-                let (Some(ch), Some(dev)) = (v["channel"].as_str().and_then(parse_ch), v["device"].as_str()) else { return };
+                let (Some(ch), Some(dev)) = (
+                    v["channel"].as_str().and_then(parse_ch),
+                    v["device"].as_str(),
+                ) else {
+                    return;
+                };
                 let prologue = format!("fondation-relay/1\n{}\n{dev}", host_id_of(&self.rt));
                 let hs = snow::Builder::new(NOISE_PARAMS.parse().expect("noise params"))
                     .local_private_key(&self.st.noise_private)
@@ -714,7 +852,10 @@ impl FrameRouter {
         let devices = self.st.devices.lock().clone();
         let mut gone = vec![];
         self.channels.lock().retain(|ch, c| {
-            let ok = devices.get(&c.device_id).map(|d| d.verified && d.status == "approved").unwrap_or(false);
+            let ok = devices
+                .get(&c.device_id)
+                .map(|d| d.verified && d.status == "approved")
+                .unwrap_or(false);
             if !ok {
                 gone.push(*ch);
             }
@@ -732,7 +873,9 @@ impl FrameRouter {
         }
         let mut ch = [0u8; 16];
         ch.copy_from_slice(&b[..16]);
-        let Some(channel) = self.channels.lock().get(&ch).cloned() else { return };
+        let Some(channel) = self.channels.lock().get(&ch).cloned() else {
+            return;
+        };
         let msg = &b[16..];
         let handshake = channel.handshake.lock().take();
         if let Some(hs) = handshake {
@@ -778,20 +921,35 @@ impl FrameRouter {
         }
     }
 
-    async fn answer_handshake(&self, channel: &Arc<Channel>, mut hs: snow::HandshakeState, msg: &[u8]) {
+    async fn answer_handshake(
+        &self,
+        channel: &Arc<Channel>,
+        mut hs: snow::HandshakeState,
+        msg: &[u8],
+    ) {
         let mut payload = vec![0u8; msg.len()];
         if hs.read_message(msg, &mut payload).is_err() {
             self.reject(channel).await;
             return;
         }
-        let remote = hs.get_remote_static().map(|s| s.to_vec()).unwrap_or_default();
+        let remote = hs
+            .get_remote_static()
+            .map(|s| s.to_vec())
+            .unwrap_or_default();
         let device = self.st.devices.lock().get(&channel.device_id).cloned();
-        let Some(device) = device.filter(|d| d.verified && d.status == "approved" && d.noise == remote) else {
+        let Some(device) =
+            device.filter(|d| d.verified && d.status == "approved" && d.noise == remote)
+        else {
             warn!("fondation connect: refused a device whose key does not verify");
             self.reject(channel).await;
             return;
         };
-        let require = self.rt.store.get_settings().map(|s| s.require_device_approval).unwrap_or(false);
+        let require = self
+            .rt
+            .store
+            .get_settings()
+            .map(|s| s.require_device_approval)
+            .unwrap_or(false);
         let allowed = self.st.config().allowed_devices.contains(&device.id);
         let (status, code) = if !require || allowed || self.approval_state(&device) {
             ("ok", String::new())
@@ -814,7 +972,10 @@ impl FrameRouter {
         };
         if status == "ok" {
             *channel.transport.lock().await = Some(t);
-            self.st.connected.lock().insert(hex16(&channel.id), (device.id.clone(), now_ms()));
+            self.st
+                .connected
+                .lock()
+                .insert(hex16(&channel.id), (device.id.clone(), now_ms()));
         } else {
             self.channels.lock().remove(&channel.id);
             let _ = self.out.send(close_msg(&channel.id)).await;
@@ -895,7 +1056,8 @@ impl FrameRouter {
     pub async fn broadcast_control(&self, v: &Value) {
         let chans: Vec<Arc<Channel>> = self.channels.lock().values().cloned().collect();
         for c in chans {
-            c.send_frame(FRAME_CONTROL, 0, v.to_string().as_bytes()).await;
+            c.send_frame(FRAME_CONTROL, 0, v.to_string().as_bytes())
+                .await;
         }
     }
 }

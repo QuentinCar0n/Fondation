@@ -3,8 +3,8 @@
 
 use std::collections::HashMap;
 
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
 
@@ -37,11 +37,21 @@ pub fn root_fingerprint(root_sign_pub: &[u8]) -> String {
 }
 
 pub fn device_cert(id: &str, noise: &[u8], sign: &[u8], issuer: &str) -> Vec<u8> {
-    format!("fondation-device-cert/1\ndevice:{id}\nnoise:{}\nsign:{}\nissuer:{issuer}", b64(noise), b64(sign)).into_bytes()
+    format!(
+        "fondation-device-cert/1\ndevice:{id}\nnoise:{}\nsign:{}\nissuer:{issuer}",
+        b64(noise),
+        b64(sign)
+    )
+    .into_bytes()
 }
 
 pub fn host_cert(id: &str, noise: &[u8], sign: &[u8], issuer: &str) -> Vec<u8> {
-    format!("fondation-host-cert/1\nhost:{id}\nnoise:{}\nsign:{}\nissuer:{issuer}", b64(noise), b64(sign)).into_bytes()
+    format!(
+        "fondation-host-cert/1\nhost:{id}\nnoise:{}\nsign:{}\nissuer:{issuer}",
+        b64(noise),
+        b64(sign)
+    )
+    .into_bytes()
 }
 
 pub fn proof_of_possession(purpose: &str, id: &str, nonce: &[u8]) -> Vec<u8> {
@@ -55,7 +65,8 @@ pub fn approval_code(sign: &[u8], noise: &[u8]) -> String {
     h.update(sign);
     h.update(noise);
     let sum = h.finalize();
-    let v = (u64::from(sum[0]) << 32) | u64::from(u32::from_be_bytes([sum[1], sum[2], sum[3], sum[4]]));
+    let v =
+        (u64::from(sum[0]) << 32) | u64::from(u32::from_be_bytes([sum[1], sum[2], sum[3], sum[4]]));
     const A: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
     let mut out = String::with_capacity(9);
     for i in (0..8).rev() {
@@ -91,12 +102,20 @@ pub fn verify_chain(devices: &HashMap<String, ChainDevice>, id: &str, root: &str
     let mut cur = id.to_string();
     let mut seen = std::collections::HashSet::new();
     for _ in 0..64 {
-        let Some(d) = devices.get(&cur) else { return false };
+        let Some(d) = devices.get(&cur) else {
+            return false;
+        };
         if !seen.insert(cur.clone()) || device_id(&d.sign) != d.id {
             return false;
         }
-        let Some(issuer) = devices.get(&d.issuer) else { return false };
-        if !verify(&issuer.sign, &device_cert(&d.id, &d.noise, &d.sign, &d.issuer), &d.cert_sig) {
+        let Some(issuer) = devices.get(&d.issuer) else {
+            return false;
+        };
+        if !verify(
+            &issuer.sign,
+            &device_cert(&d.id, &d.noise, &d.sign, &d.issuer),
+            &d.cert_sig,
+        ) {
             return false;
         }
         if cur == root {
@@ -133,14 +152,26 @@ mod tests {
             let sign = k.verifying_key().to_bytes().to_vec();
             let id = device_id(&sign);
             let noise = vec![7u8; 32];
-            let sig = issuer_key.sign(&device_cert(&id, &noise, &sign, issuer)).to_bytes().to_vec();
-            ChainDevice { id, noise, sign, issuer: issuer.into(), cert_sig: sig }
+            let sig = issuer_key
+                .sign(&device_cert(&id, &noise, &sign, issuer))
+                .to_bytes()
+                .to_vec();
+            ChainDevice {
+                id,
+                noise,
+                sign,
+                issuer: issuer.into(),
+                cert_sig: sig,
+            }
         };
         let root_id = device_id(&root.verifying_key().to_bytes());
         let r = mk(&root, &root, &root_id);
         let c = mk(&child, &root, &root_id);
         let x = mk(&rogue, &rogue, &root_id);
-        let map: HashMap<String, ChainDevice> = [r, c.clone(), x.clone()].into_iter().map(|d| (d.id.clone(), d)).collect();
+        let map: HashMap<String, ChainDevice> = [r, c.clone(), x.clone()]
+            .into_iter()
+            .map(|d| (d.id.clone(), d))
+            .collect();
         assert!(verify_chain(&map, &c.id, &root_id));
         assert!(verify_chain(&map, &root_id, &root_id));
         assert!(!verify_chain(&map, &x.id, &root_id));

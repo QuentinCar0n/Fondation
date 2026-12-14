@@ -10,14 +10,21 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
-use crate::{now_ms, FondationRuntime};
+use crate::{FondationRuntime, now_ms};
 
 pub fn thread_links_router() -> Router<Arc<FondationRuntime>> {
     Router::new()
         .route("/api/thread-links", get(api_list_links))
-        .route("/api/threads/{thread_id}/links", post(api_link).delete(api_unlink))
+        .route(
+            "/api/threads/{thread_id}/links",
+            post(api_link).delete(api_unlink),
+        )
         .route("/api/threads/{thread_id}/links/watch", post(api_watch))
-        .route("/api/threads/{thread_id}/links/dismissed", get(api_dismissed))
+        .route("/api/threads/{thread_id}/links/watched", get(api_watched))
+        .route(
+            "/api/threads/{thread_id}/links/dismissed",
+            get(api_dismissed),
+        )
 }
 
 fn dismiss_key(thread_id: &str) -> String {
@@ -25,7 +32,10 @@ fn dismiss_key(thread_id: &str) -> String {
 }
 
 /// [threads-B] Pull requests found from the thread's branch that the user dismissed (T3 "Dismiss from thread").
-async fn api_dismissed(State(rt): State<Arc<FondationRuntime>>, AxumPath(thread_id): AxumPath<String>) -> Json<Vec<String>> {
+async fn api_dismissed(
+    State(rt): State<Arc<FondationRuntime>>,
+    AxumPath(thread_id): AxumPath<String>,
+) -> Json<Vec<String>> {
     Json(
         rt.store
             .get_kv(&dismiss_key(&thread_id))
@@ -53,18 +63,57 @@ async fn api_watch(
     Json(body): Json<WatchBody>,
 ) -> Result<StatusCode, (StatusCode, String)> {
     let url = body.url.trim();
-    let linked = rt.store.list_all_external_links("pr").unwrap_or_default().into_iter().any(|(t, u)| t == thread_id && u == url);
-    if !linked {
-        return Err((StatusCode::NOT_FOUND, "This pull request is not linked to the thread.".into()));
+    if url.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "A pull request URL is required.".into()));
     }
-    let key = watch_key(&thread_id, url);
-    let r = if body.watching {
-        rt.store.put_kv(&key, &serde_json::json!(true), now_ms())
+    let linked = rt
+        .store
+        .list_all_external_links("pr")
+        .unwrap_or_default()
+        .into_iter()
+        .any(|(t, u)| t == thread_id && u == url);
+    let ise = |e: fondation_store::StoreError| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
+    if linked {
+        let key = watch_key(&thread_id, url);
+        if body.watching {
+            rt.store.put_kv(&key, &serde_json::json!(true), now_ms()).map_err(ise)?;
+        } else {
+            rt.store.delete_kv(&key).map_err(ise)?;
+        }
     } else {
-        rt.store.delete_kv(&key)
-    };
-    r.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        // [wave19] T3 also watches a pull request found from the thread's branch (link source "stack").
+        let mut list = branch_watched(&rt, &thread_id);
+        list.retain(|u| u != url);
+        if body.watching {
+            list.push(url.to_string());
+        }
+        rt.store
+            .put_kv(&branch_watch_key(&thread_id), &serde_json::json!(list), now_ms())
+            .map_err(ise)?;
+    }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// [wave19] Watched pull requests of the thread's branch (not linked by hand).
+fn branch_watch_key(thread_id: &str) -> String {
+    format!("pr_watch_branch:{thread_id}")
+}
+
+fn branch_watched(rt: &FondationRuntime, thread_id: &str) -> Vec<String> {
+    rt.store
+        .get_kv(&branch_watch_key(thread_id))
+        .ok()
+        .flatten()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default()
+}
+
+/// [wave19] URLs of the branch pull requests the thread watches.
+async fn api_watched(
+    State(rt): State<Arc<FondationRuntime>>,
+    AxumPath(thread_id): AxumPath<String>,
+) -> Json<Vec<String>> {
+    Json(branch_watched(&rt, &thread_id))
 }
 
 #[derive(Debug, Deserialize)]
@@ -110,12 +159,20 @@ async fn api_list_links(
     Query(q): Query<KindQuery>,
 ) -> Result<Json<Vec<ThreadLink>>, StatusCode> {
     let kind = normalized_kind(q.kind.as_deref())?;
-    let rows = rt.store.list_all_external_links(kind).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let rows = rt
+        .store
+        .list_all_external_links(kind)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(
         rows.into_iter()
             .map(|(thread_id, url)| ThreadLink {
                 number: link_number(&url),
-                watching: rt.store.get_kv(&watch_key(&thread_id, &url)).ok().flatten().is_some(),
+                watching: rt
+                    .store
+                    .get_kv(&watch_key(&thread_id, &url))
+                    .ok()
+                    .flatten()
+                    .is_some(),
                 thread_id,
                 kind: kind.into(),
                 url,
@@ -146,17 +203,32 @@ async fn api_unlink(
 ) -> Result<StatusCode, StatusCode> {
     let kind = normalized_kind(body.kind.as_deref())?;
     let url = body.url.trim();
-    let linked = rt.store.list_all_external_links(kind).unwrap_or_default().into_iter().any(|(t, u)| t == thread_id && u == url);
+    let linked = rt
+        .store
+        .list_all_external_links(kind)
+        .unwrap_or_default()
+        .into_iter()
+        .any(|(t, u)| t == thread_id && u == url);
     if linked {
-        rt.store.unlink_external(&thread_id, kind, url).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        rt.store
+            .unlink_external(&thread_id, kind, url)
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         let _ = rt.store.delete_kv(&watch_key(&thread_id, url));
     } else if kind == "pr" {
         // Not linked by hand: a pull request of the thread's branch, dismissed from this thread.
-        let mut list: Vec<String> = rt.store.get_kv(&dismiss_key(&thread_id)).ok().flatten().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+        let mut list: Vec<String> = rt
+            .store
+            .get_kv(&dismiss_key(&thread_id))
+            .ok()
+            .flatten()
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default();
         if !list.iter().any(|u| u == url) {
             list.push(url.to_string());
         }
-        rt.store.put_kv(&dismiss_key(&thread_id), &serde_json::json!(list), now_ms()).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        rt.store
+            .put_kv(&dismiss_key(&thread_id), &serde_json::json!(list), now_ms())
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     }
     Ok(StatusCode::NO_CONTENT)
 }

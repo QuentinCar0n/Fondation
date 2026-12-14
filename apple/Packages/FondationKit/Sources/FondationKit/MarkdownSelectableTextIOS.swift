@@ -351,7 +351,7 @@ struct SelectableMarkdownTextIOS: UIViewRepresentable {
                 }
                 return UITextItem.MenuConfiguration(menu: UIMenu(title: title, children: [copy, share]))
             }
-            if let menu = Self.threadB2Menu(for: url, openURL: openURL) { return UITextItem.MenuConfiguration(menu: menu) }
+            if let menu = Self.threadB2Menu(for: url, openURL: openURL) { return UITextItem.MenuConfiguration(preview: nil, menu: menu) }
             guard let path = MarkdownView.filePath(for: url) else {
                 // T3 EnrichedMarkdownText.tsx 352-362 : lien web, menu titré par l'adresse.
                 let openURL = self.openURL
@@ -369,7 +369,7 @@ struct SelectableMarkdownTextIOS: UIViewRepresentable {
                     sheet.popoverPresentationController?.sourceView = tv
                     top.present(sheet, animated: true)
                 }
-                return UITextItem.MenuConfiguration(menu: UIMenu(title: url.absoluteString, children: [open, copy, share]))
+                return UITextItem.MenuConfiguration(preview: nil, menu: UIMenu(title: url.absoluteString, children: [open, copy, share]))
             }
             let openURL = self.openURL
             let actions = FileLinkCommands.mobileFileMenu(for: path).map { entry in

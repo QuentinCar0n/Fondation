@@ -61,9 +61,13 @@ final class MobileScreensThreadPRModel {
         var dismissed: [String] = []
         if let (d, r) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/threads/\(threadId)/links/dismissed")),
            (r as? HTTPURLResponse)?.statusCode == 200 { dismissed = (try? JSONDecoder().decode([String].self, from: d)) ?? [] }
+        // [wave19] T3 : une PR trouvée par la branche du fil peut aussi être suivie (Watch for changes).
+        var watched: [String] = []
+        if let (d, r) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/threads/\(threadId)/links/watched")),
+           (r as? HTTPURLResponse)?.statusCode == 200 { watched = (try? JSONDecoder().decode([String].self, from: d)) ?? [] }
         if let branch = thread?.branch, !branch.isEmpty {
             for pr in mine where pr.headBranch == branch && !out.contains(where: { $0.number == pr.number }) && !dismissed.contains(pr.url) {
-                out.append(Line(number: pr.number, url: pr.url, pr: pr))
+                out.append(Line(number: pr.number, url: pr.url, pr: pr, watching: watched.contains(pr.url)))
             }
         }
         lines = out
@@ -209,7 +213,7 @@ struct MobileScreensThreadPullRequestsSheet: View {
             if let u = URL(string: url), u.scheme != nil { UIApplication.shared.open(u) }
             else { failure = ("Unable to open \(model.term == .merge ? "MR" : model.term == .change ? "change request" : "PR")", "The \(model.noun) could not be opened.") }
         } label: { Label("Open in browser", systemImage: "safari") }
-        if line.explicit && line.isOpen {
+        if line.isOpen { // [wave19] T3 menuActions : liée à la main ou trouvée par la branche
             Button { act(line, "Couldn't change watching", "api/threads/\(threadId)/links/watch", "POST", ["url": line.url, "watching": !line.watching]) } label: {
                 Label(line.watching ? "Stop watching" : "Watch for changes", systemImage: line.watching ? "eye.slash" : "eye")
             }

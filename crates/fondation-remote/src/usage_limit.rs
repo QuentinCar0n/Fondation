@@ -31,17 +31,29 @@ pub struct AutoResumeBody {
 }
 
 /// Turns auto-resume on or off for a thread paused on a usage limit.
-pub fn set_auto_resume(rt: &Arc<FondationRuntime>, thread_id: &str, auto_resume: bool) -> Result<(), (StatusCode, String)> {
+pub fn set_auto_resume(
+    rt: &Arc<FondationRuntime>,
+    thread_id: &str,
+    auto_resume: bool,
+) -> Result<(), (StatusCode, String)> {
     let state = rt
         .store
         .load_orchestrator_state()
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let thread = state
-        .threads
-        .get(thread_id)
-        .ok_or((StatusCode::NOT_FOUND, format!("thread {thread_id} not found")))?;
-    let RunState::PausedUsageLimit { run_id, reset_at_ms, .. } = &thread.run_state else {
-        return Err((StatusCode::CONFLICT, "thread is not paused on a usage limit".into()));
+    let thread = state.threads.get(thread_id).ok_or((
+        StatusCode::NOT_FOUND,
+        format!("thread {thread_id} not found"),
+    ))?;
+    let RunState::PausedUsageLimit {
+        run_id,
+        reset_at_ms,
+        ..
+    } = &thread.run_state
+    else {
+        return Err((
+            StatusCode::CONFLICT,
+            "thread is not paused on a usage limit".into(),
+        ));
     };
     rt.dispatch(CommandEnvelope {
         idempotency_key: format!("auto_resume_{}", uuid::Uuid::now_v7().simple()),
@@ -59,10 +71,19 @@ pub fn set_auto_resume(rt: &Arc<FondationRuntime>, thread_id: &str, auto_resume:
 /// Resumes every paused thread whose reset time has passed and whose auto-resume is on.
 /// Returns the ids of the threads it resumed.
 pub fn resume_due(rt: &Arc<FondationRuntime>, now_ms: i64) -> Vec<String> {
-    let Ok(state) = rt.store.load_orchestrator_state() else { return vec![] };
+    let Ok(state) = rt.store.load_orchestrator_state() else {
+        return vec![];
+    };
     let mut resumed = vec![];
     for thread in state.threads.values() {
-        let RunState::PausedUsageLimit { run_id, reset_at_ms, auto_resume, snoozed, .. } = &thread.run_state else {
+        let RunState::PausedUsageLimit {
+            run_id,
+            reset_at_ms,
+            auto_resume,
+            snoozed,
+            ..
+        } = &thread.run_state
+        else {
             continue;
         };
         let thread_snoozed = thread.snoozed_until_ms.is_some_and(|until| until > now_ms);
@@ -71,7 +92,8 @@ pub fn resume_due(rt: &Arc<FondationRuntime>, now_ms: i64) -> Vec<String> {
         }
         let ok = rt.dispatch(CommandEnvelope {
             idempotency_key: format!("auto_resume_turn_{run_id}_{reset_at_ms}"),
-            command: OrchestrationCommand::SendTurn { sender: None,
+            command: OrchestrationCommand::SendTurn {
+                sender: None,
                 model_options: None,
                 thread_id: thread.id.clone(),
                 run_id: format!("run_{}", uuid::Uuid::now_v7().simple()),
@@ -172,7 +194,15 @@ mod tests {
     }
 
     fn auto_resume_of(rt: &Arc<FondationRuntime>, tid: &str) -> Option<bool> {
-        match rt.store.load_orchestrator_state().unwrap().threads.get(tid).unwrap().run_state {
+        match rt
+            .store
+            .load_orchestrator_state()
+            .unwrap()
+            .threads
+            .get(tid)
+            .unwrap()
+            .run_state
+        {
             RunState::PausedUsageLimit { auto_resume, .. } => Some(auto_resume),
             _ => None,
         }
@@ -189,7 +219,10 @@ mod tests {
         assert_eq!(auto_resume_of(&rt, "thr_ul"), Some(false));
         // Not before the reset time.
         assert!(resume_due(&rt, crate::now_ms()).is_empty());
-        assert_eq!(set_auto_resume(&rt, "thr_missing", true).unwrap_err().0, StatusCode::NOT_FOUND);
+        assert_eq!(
+            set_auto_resume(&rt, "thr_missing", true).unwrap_err().0,
+            StatusCode::NOT_FOUND
+        );
     }
 
     #[tokio::test]
@@ -201,7 +234,11 @@ mod tests {
         paused_thread(&rt, "thr_off", past, false);
         let resumed = resume_due(&rt, crate::now_ms());
         assert_eq!(resumed, vec!["thr_on".to_string()]);
-        assert_eq!(auto_resume_of(&rt, "thr_on"), None, "thr_on left the paused state");
+        assert_eq!(
+            auto_resume_of(&rt, "thr_on"),
+            None,
+            "thr_on left the paused state"
+        );
         assert_eq!(auto_resume_of(&rt, "thr_off"), Some(false));
         // Once resumed it is no longer paused: a second pass does nothing.
         assert!(resume_due(&rt, crate::now_ms()).is_empty());
@@ -224,10 +261,17 @@ mod tests {
                 .body(Body::from(body.to_string()))
                 .unwrap()
         };
-        let ok = app.clone().oneshot(req(r#"{"thread_id":"thr_r","auto_resume":true}"#)).await.unwrap();
+        let ok = app
+            .clone()
+            .oneshot(req(r#"{"thread_id":"thr_r","auto_resume":true}"#))
+            .await
+            .unwrap();
         assert_eq!(ok.status(), StatusCode::NO_CONTENT);
         assert_eq!(auto_resume_of(&rt, "thr_r"), Some(true));
-        let missing = app.oneshot(req(r#"{"thread_id":"thr_x","auto_resume":true}"#)).await.unwrap();
+        let missing = app
+            .oneshot(req(r#"{"thread_id":"thr_x","auto_resume":true}"#))
+            .await
+            .unwrap();
         assert_eq!(missing.status(), StatusCode::NOT_FOUND);
     }
 }

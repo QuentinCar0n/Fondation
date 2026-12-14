@@ -75,8 +75,17 @@ pub struct SetupTracker {
 }
 
 impl SetupTracker {
-    pub fn begin(thread_id: &str, branch: &str, base: Option<&str>, path: &Path, script: Option<&str>) -> Self {
-        let script = script.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    pub fn begin(
+        thread_id: &str,
+        branch: &str,
+        base: Option<&str>,
+        path: &Path,
+        script: Option<&str>,
+    ) -> Self {
+        let script = script
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
         let snap = SetupSnapshot {
             phase: "running".into(),
             branch: Some(branch.to_string()),
@@ -86,7 +95,12 @@ impl SetupTracker {
             setup_script_command: script,
             stages: STAGES
                 .iter()
-                .map(|id| SetupStage { id: (*id).into(), status: "pending".into(), detail: None, tail: vec![] })
+                .map(|id| SetupStage {
+                    id: (*id).into(),
+                    status: "pending".into(),
+                    detail: None,
+                    tail: vec![],
+                })
                 .collect(),
             error: None,
             updated_at_ms: now_ms(),
@@ -96,7 +110,9 @@ impl SetupTracker {
         if let Ok(mut t) = table().lock() {
             t.insert(thread_id.to_string(), snap);
         }
-        Self { thread_id: thread_id.to_string() }
+        Self {
+            thread_id: thread_id.to_string(),
+        }
     }
 
     fn edit(&self, f: impl FnOnce(&mut SetupSnapshot)) {
@@ -249,9 +265,10 @@ async fn api_get(
     State(_rt): State<Arc<FondationRuntime>>,
     AxumPath(thread_id): AxumPath<String>,
 ) -> Result<Json<SetupSnapshot>, (StatusCode, String)> {
-    snapshot(&thread_id)
-        .map(Json)
-        .ok_or((StatusCode::NOT_FOUND, "no worktree setup for this thread".into()))
+    snapshot(&thread_id).map(Json).ok_or((
+        StatusCode::NOT_FOUND,
+        "no worktree setup for this thread".into(),
+    ))
 }
 
 #[cfg(test)]
@@ -262,7 +279,13 @@ mod tests {
     fn tracker_records_stages_tail_and_phase() {
         let dir = std::env::temp_dir().join(format!("wtsetup_{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
-        let t = SetupTracker::begin("thr_wtsetup_test", "fondation/x", Some("main"), &dir, Some("echo one; echo two"));
+        let t = SetupTracker::begin(
+            "thr_wtsetup_test",
+            "fondation/x",
+            Some("main"),
+            &dir,
+            Some("echo one; echo two"),
+        );
         assert_eq!(snapshot("thr_wtsetup_test").unwrap().phase, "running");
         t.stage("fetch", "skipped", None);
         t.stage("setup-script", "running", None);
@@ -282,7 +305,12 @@ mod tests {
     fn fetch_is_skipped_without_origin() {
         let dir = std::env::temp_dir().join(format!("wtfetch_{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
-        let _ = Command::new("git").arg("-C").arg(&dir).arg("init").arg("-q").status();
+        let _ = Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .arg("init")
+            .arg("-q")
+            .status();
         assert!(fetch_base(&dir, Some("main")).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }

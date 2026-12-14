@@ -64,8 +64,16 @@ impl WfChoiceDef {
     }
     fn info(&self) -> WfChoice {
         match self {
-            Self::Plain(v) => WfChoice { value: v.clone(), description: None, needs_reason: false },
-            Self::Full { value, description, needs_reason } => WfChoice {
+            Self::Plain(v) => WfChoice {
+                value: v.clone(),
+                description: None,
+                needs_reason: false,
+            },
+            Self::Full {
+                value,
+                description,
+                needs_reason,
+            } => WfChoice {
                 value: value.clone(),
                 description: description.clone().filter(|d| !d.trim().is_empty()),
                 needs_reason: *needs_reason,
@@ -126,7 +134,11 @@ pub struct WfDefinition {
     pub steps: Vec<WfStep>,
     /// Délais de reprise automatique après la 1re, 2e, ... pause d'affilée (T3 `resumeAfter`),
     /// en mots : "5 minutes", "30 seconds", "2 hours". Absent : 5, 20 puis 80 minutes. `[]` : jamais.
-    #[serde(default, alias = "resumeAfter", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        alias = "resumeAfter",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub resume_after: Option<Vec<String>>,
 }
 
@@ -156,7 +168,10 @@ impl WfDefinition {
     pub fn resume_after_ms(&self) -> Vec<i64> {
         match &self.resume_after {
             Some(v) => v.iter().filter_map(|d| duration_ms(d)).collect(),
-            None => DEFAULT_RESUME_AFTER.iter().filter_map(|d| duration_ms(d)).collect(),
+            None => DEFAULT_RESUME_AFTER
+                .iter()
+                .filter_map(|d| duration_ms(d))
+                .collect(),
         }
     }
 }
@@ -372,7 +387,11 @@ pub fn safe_file(name: &str) -> Result<String, ApiError> {
     if n.is_empty() || n.contains('/') || n.contains('\\') || n.starts_with('.') {
         return Err(bad("File name must be a plain name such as nightly.json"));
     }
-    Ok(if n.ends_with(".json") { n.to_string() } else { format!("{n}.json") })
+    Ok(if n.ends_with(".json") {
+        n.to_string()
+    } else {
+        format!("{n}.json")
+    })
 }
 
 fn check_step(s: &WfStep, at: &str, nested: bool) -> Result<(), String> {
@@ -385,7 +404,9 @@ fn check_step(s: &WfStep, at: &str, nested: bool) -> Result<(), String> {
         "run" if !s.file.trim().is_empty() => safe_file(&s.file).map(|_| ()).map_err(|e| e.1),
         "run" => Err(format!("step {at}: a run step needs a file")),
         "parallel" if nested => Err(format!("step {at}: parallel steps cannot nest")),
-        "parallel" if s.steps.len() < 2 => Err(format!("step {at}: parallel needs two steps or more")),
+        "parallel" if s.steps.len() < 2 => {
+            Err(format!("step {at}: parallel needs two steps or more"))
+        }
         "parallel" => {
             for (j, sub) in s.steps.iter().enumerate() {
                 check_step(sub, &format!("{at}.{}", j + 1), true)?;
@@ -492,14 +513,21 @@ struct RunsQuery {
 async fn list_runs(State(s): State<LabsState>, Query(q): Query<RunsQuery>) -> Json<Vec<WfRun>> {
     let mut v = s.runs.lock().unwrap().clone();
     // Un run arrêté ou en échec ne reprend que si sa définition se charge encore.
-    for r in v.iter_mut().filter(|r| r.status == "stopped" || r.status == "failed") {
+    for r in v
+        .iter_mut()
+        .filter(|r| r.status == "stopped" || r.status == "failed")
+    {
         r.unregistered = std::fs::read_to_string(s.dir.join(&r.file))
             .ok()
             .and_then(|c| parse_definition(&c).ok())
             .is_none();
     }
     if let Some(sub) = q.subject.as_deref() {
-        v.retain(|r| r.subject.as_ref().is_some_and(|x| format!("{}:{}", x.kind, x.number) == sub));
+        v.retain(|r| {
+            r.subject
+                .as_ref()
+                .is_some_and(|x| format!("{}:{}", x.kind, x.number) == sub)
+        });
     }
     v.sort_by(|a, b| b.started_ms.cmp(&a.started_ms));
     Json(v)
@@ -512,7 +540,12 @@ struct StartBody {
     subject: Option<WfSubject>,
 }
 
-fn new_run(dir: &Path, file: &str, parent: Option<String>, subject: Option<WfSubject>) -> Result<WfRun, ApiError> {
+fn new_run(
+    dir: &Path,
+    file: &str,
+    parent: Option<String>,
+    subject: Option<WfSubject>,
+) -> Result<WfRun, ApiError> {
     let f = safe_file(file)?;
     let content = std::fs::read_to_string(dir.join(&f)).map_err(bad)?;
     let def = parse_definition(&content).map_err(bad)?;
@@ -527,7 +560,10 @@ fn new_run(dir: &Path, file: &str, parent: Option<String>, subject: Option<WfSub
         step: 0,
         started_ms: now,
         updated_ms: now,
-        transcript: vec![WfEvent { at_ms: now, text: format!("Started {}", def.name) }],
+        transcript: vec![WfEvent {
+            at_ms: now,
+            text: format!("Started {}", def.name),
+        }],
         questions: vec![],
         beats: vec![],
         detail: None,
@@ -565,7 +601,9 @@ pub struct TickOut {
 fn spawn_driver(s: LabsState, id: String) {
     let generation = {
         let mut g = s.runs.lock().unwrap();
-        let Some(r) = g.iter_mut().find(|r| r.id == id) else { return };
+        let Some(r) = g.iter_mut().find(|r| r.id == id) else {
+            return;
+        };
         r.driver += 1;
         r.driver
     };
@@ -573,7 +611,9 @@ fn spawn_driver(s: LabsState, id: String) {
         loop {
             let out: Option<TickOut> = {
                 let mut g = s.runs.lock().unwrap();
-                let Some(r) = g.iter_mut().find(|r| r.id == id) else { return };
+                let Some(r) = g.iter_mut().find(|r| r.id == id) else {
+                    return;
+                };
                 if r.driver != generation {
                     return;
                 }
@@ -660,7 +700,14 @@ fn beat_name(s: &WfStep, i: usize) -> String {
     }
 }
 
-fn open_beat(r: &mut WfRun, s: &WfStep, name: String, parallel: bool, now: i64, queued: Option<usize>) {
+fn open_beat(
+    r: &mut WfRun,
+    s: &WfStep,
+    name: String,
+    parallel: bool,
+    now: i64,
+    queued: Option<usize>,
+) {
     let kind = match s.kind.as_str() {
         "wait" => "sleep",
         "until" => "wait",
@@ -670,13 +717,23 @@ fn open_beat(r: &mut WfRun, s: &WfStep, name: String, parallel: bool, now: i64, 
     .to_string();
     r.beats.push(WfBeat {
         kind,
-        status: if queued.is_some() { "queued".into() } else { "running".into() },
+        status: if queued.is_some() {
+            "queued".into()
+        } else {
+            "running".into()
+        },
         start_ms: now,
         end_ms: now,
         step: r.step,
         parallel,
         ahead: queued,
-        provider: (s.kind == "agent").then(|| if s.provider.is_empty() { "replay".into() } else { s.provider.clone() }),
+        provider: (s.kind == "agent").then(|| {
+            if s.provider.is_empty() {
+                "replay".into()
+            } else {
+                s.provider.clone()
+            }
+        }),
         attempts: r.tries.get(&name).copied().unwrap_or(0) + 1,
         name,
         ..Default::default()
@@ -688,7 +745,10 @@ pub fn pause_failed(r: &mut WfRun, now: i64) {
     r.status = "failed".into();
     r.pauses += 1;
     r.updated_ms = now;
-    r.resumes_at_ms = r.resume_after_ms.get(r.pauses as usize - 1).map(|d| now + d);
+    r.resumes_at_ms = r
+        .resume_after_ms
+        .get(r.pauses as usize - 1)
+        .map(|d| now + d);
 }
 
 /// Vrai quand un run en pause doit reprendre tout seul maintenant.
@@ -700,28 +760,52 @@ pub fn retry_due(r: &WfRun, now: i64) -> bool {
 /// avant est gardé. `by_itself` : reprise automatique.
 pub fn resume_failed(r: &mut WfRun, now: i64, by_itself: bool) {
     let step = r.step;
-    for b in r.beats.iter().filter(|x| x.step == step && x.status == "failed") {
+    for b in r
+        .beats
+        .iter()
+        .filter(|x| x.step == step && x.status == "failed")
+    {
         r.tries.insert(b.name.clone(), b.attempts.max(1));
     }
-    r.beats.retain(|x| !(x.step == step && x.status == "failed"));
+    r.beats
+        .retain(|x| !(x.step == step && x.status == "failed"));
     r.status = "running".into();
     r.detail = None;
     r.resumes_at_ms = None;
     r.updated_ms = now;
-    r.transcript.push(WfEvent { at_ms: now, text: if by_itself { "Tried again by itself".into() } else { "Resumed".into() } });
+    r.transcript.push(WfEvent {
+        at_ms: now,
+        text: if by_itself {
+            "Tried again by itself".into()
+        } else {
+            "Resumed".into()
+        },
+    });
 }
 
 fn fail_beat(r: &mut WfRun, name: &str, why: &str, now: i64) {
-    if let Some(b) = r.beats.iter_mut().rev().find(|b| b.name == name && b.status != "done") {
+    if let Some(b) = r
+        .beats
+        .iter_mut()
+        .rev()
+        .find(|b| b.name == name && b.status != "done")
+    {
         b.status = "failed".into();
         b.detail = Some(why.to_string());
         b.end_ms = now;
     }
-    r.transcript.push(WfEvent { at_ms: now, text: format!("{name} failed: {why}") });
+    r.transcript.push(WfEvent {
+        at_ms: now,
+        text: format!("{name} failed: {why}"),
+    });
 }
 
 fn settle_children(r: &mut WfRun, states: &HashMap<String, (String, Option<String>)>, now: i64) {
-    for b in r.beats.iter_mut().filter(|b| b.kind == "run" && b.status == "running") {
+    for b in r
+        .beats
+        .iter_mut()
+        .filter(|b| b.kind == "run" && b.status == "running")
+    {
         let Some(cid) = &b.child_run else { continue };
         match states.get(cid).map(|(s, d)| (s.as_str(), d.clone())) {
             Some(("completed", _)) => {
@@ -762,7 +846,10 @@ fn drive_beat(
             b.status = "done".into();
             b.said = Some(s.text.clone()).filter(|t| !t.is_empty());
             b.end_ms = now;
-            r.transcript.push(WfEvent { at_ms: now, text: s.text.clone() });
+            r.transcript.push(WfEvent {
+                at_ms: now,
+                text: s.text.clone(),
+            });
             true
         }
         "wait" | "step" => {
@@ -776,26 +863,50 @@ fn drive_beat(
             b.status = "done".into();
             b.end_ms = now;
             if s.kind == "wait" {
-                r.transcript.push(WfEvent { at_ms: now, text: format!("Waited {} s", s.seconds) });
+                r.transcript.push(WfEvent {
+                    at_ms: now,
+                    text: format!("Waited {} s", s.seconds),
+                });
             } else {
                 b.said = Some(s.text.clone()).filter(|t| !t.is_empty());
-                r.transcript.push(WfEvent { at_ms: now, text: s.text.clone() });
+                r.transcript.push(WfEvent {
+                    at_ms: now,
+                    text: s.text.clone(),
+                });
             }
             true
         }
         // T3 "wait" : attend un signal extérieur (POST .../signal), sans délai.
         "until" => false,
         "question" => {
-            if !r.questions.iter().any(|q| q.beat == name && q.step == step_idx) {
+            if !r
+                .questions
+                .iter()
+                .any(|q| q.beat == name && q.step == step_idx)
+            {
                 let thread = (!s.from_agent.is_empty())
-                    .then(|| r.beats.iter().rev().find(|b| b.name == s.from_agent).and_then(|b| b.thread_id.clone()))
+                    .then(|| {
+                        r.beats
+                            .iter()
+                            .rev()
+                            .find(|b| b.name == s.from_agent)
+                            .and_then(|b| b.thread_id.clone())
+                    })
                     .flatten();
                 r.questions.push(WfQuestion {
                     step: step_idx,
                     beat: name.clone(),
-                    title: if s.title.is_empty() { s.text.clone() } else { s.title.clone() },
+                    title: if s.title.is_empty() {
+                        s.text.clone()
+                    } else {
+                        s.title.clone()
+                    },
                     body: Some(s.body.clone()).filter(|b| !b.trim().is_empty()),
-                    kind: if s.kind_of_question.is_empty() { "Other".into() } else { s.kind_of_question.clone() },
+                    kind: if s.kind_of_question.is_empty() {
+                        "Other".into()
+                    } else {
+                        s.kind_of_question.clone()
+                    },
                     choices: s.choices.iter().map(|c| c.value().to_string()).collect(),
                     choice_info: s.choices.iter().map(WfChoiceDef::info).collect(),
                     asked_ms: now,
@@ -809,9 +920,16 @@ fn drive_beat(
                     skipped: false,
                     thread_id: thread,
                 });
-                r.transcript.push(WfEvent { at_ms: now, text: "Waiting on you".into() });
+                r.transcript.push(WfEvent {
+                    at_ms: now,
+                    text: "Waiting on you".into(),
+                });
             }
-            let q = r.questions.iter().find(|q| q.beat == name && q.step == step_idx).unwrap();
+            let q = r
+                .questions
+                .iter()
+                .find(|q| q.beat == name && q.step == step_idx)
+                .unwrap();
             if q.is_open() {
                 return false;
             }
@@ -827,11 +945,18 @@ fn drive_beat(
             };
             let thread = r.beats[b_idx].thread_id.clone();
             match thread {
-                None => match host.start(&format!("{} · {}", r.workflow, name), r.beats[b_idx].provider.as_deref().unwrap_or("replay"), &s.prompt) {
+                None => match host.start(
+                    &format!("{} · {}", r.workflow, name),
+                    r.beats[b_idx].provider.as_deref().unwrap_or("replay"),
+                    &s.prompt,
+                ) {
                     Ok((tid, run_id)) => {
                         agents.insert(tid.clone(), run_id);
                         r.beats[b_idx].thread_id = Some(tid);
-                        r.transcript.push(WfEvent { at_ms: now, text: format!("{name} started") });
+                        r.transcript.push(WfEvent {
+                            at_ms: now,
+                            text: format!("{name} started"),
+                        });
                         false
                     }
                     Err(e) => {
@@ -848,7 +973,10 @@ fn drive_beat(
                             b.status = "done".into();
                             b.said = said.filter(|t| !t.trim().is_empty());
                             b.end_ms = now;
-                            r.transcript.push(WfEvent { at_ms: now, text: format!("{name} finished") });
+                            r.transcript.push(WfEvent {
+                                at_ms: now,
+                                text: format!("{name} finished"),
+                            });
                             true
                         }
                         AgentPoll::Failed(why) => {
@@ -871,7 +999,12 @@ fn drive_beat(
 }
 
 /// Un tour de moteur : avance l'étape de premier niveau courante.
-pub fn tick(r: &mut WfRun, host: Option<&dyn WfAgentHost>, agents: &mut HashMap<String, String>, now: i64) -> TickOut {
+pub fn tick(
+    r: &mut WfRun,
+    host: Option<&dyn WfAgentHost>,
+    agents: &mut HashMap<String, String>,
+    now: i64,
+) -> TickOut {
     let mut out = TickOut::default();
     loop {
         r.updated_ms = now;
@@ -879,20 +1012,34 @@ pub fn tick(r: &mut WfRun, host: Option<&dyn WfAgentHost>, agents: &mut HashMap<
             r.status = "completed".into();
             r.pauses = 0;
             r.resumes_at_ms = None;
-            r.transcript.push(WfEvent { at_ms: now, text: "Finished".into() });
+            r.transcript.push(WfEvent {
+                at_ms: now,
+                text: "Finished".into(),
+            });
             return out;
         };
-        let here: Vec<usize> = (0..r.beats.len()).filter(|&i| r.beats[i].step == r.step).collect();
+        let here: Vec<usize> = (0..r.beats.len())
+            .filter(|&i| r.beats[i].step == r.step)
+            .collect();
         let finished = if step.kind == "parallel" {
             if here.is_empty() {
-                let limit = if step.limit == 0 { usize::MAX } else { step.limit };
+                let limit = if step.limit == 0 {
+                    usize::MAX
+                } else {
+                    step.limit
+                };
                 for (j, sub) in step.steps.iter().enumerate() {
                     let queued = (j >= limit).then(|| j - limit);
                     open_beat(r, sub, beat_name(sub, j), true, now, queued);
                 }
-                r.transcript.push(WfEvent { at_ms: now, text: format!("{} in parallel", step.steps.len()) });
+                r.transcript.push(WfEvent {
+                    at_ms: now,
+                    text: format!("{} in parallel", step.steps.len()),
+                });
             }
-            let here: Vec<usize> = (0..r.beats.len()).filter(|&i| r.beats[i].step == r.step).collect();
+            let here: Vec<usize> = (0..r.beats.len())
+                .filter(|&i| r.beats[i].step == r.step)
+                .collect();
             let mut all = true;
             let mut first_done: Option<String> = None;
             for (j, &bi) in here.iter().enumerate() {
@@ -904,8 +1051,15 @@ pub fn tick(r: &mut WfRun, host: Option<&dyn WfAgentHost>, agents: &mut HashMap<
                 all &= done;
             }
             // Places libérées : la file avance.
-            let limit = if step.limit == 0 { usize::MAX } else { step.limit };
-            let busy = here.iter().filter(|&&bi| r.beats[bi].status == "running").count();
+            let limit = if step.limit == 0 {
+                usize::MAX
+            } else {
+                step.limit
+            };
+            let busy = here
+                .iter()
+                .filter(|&&bi| r.beats[bi].status == "running")
+                .count();
             let mut free = limit.saturating_sub(busy);
             let mut ahead = 0;
             for &bi in &here {
@@ -931,9 +1085,17 @@ pub fn tick(r: &mut WfRun, host: Option<&dyn WfAgentHost>, agents: &mut HashMap<
                         .map(|q| q.beat.clone())
                         .collect();
                     for beat in open {
-                        withdraw(r, Some(&beat), &winner, Some(format!("{winner} finished first")), now);
+                        withdraw(
+                            r,
+                            Some(&beat),
+                            &winner,
+                            Some(format!("{winner} finished first")),
+                            now,
+                        );
                     }
-                    all = here.iter().all(|&bi| matches!(r.beats[bi].status.as_str(), "done" | "failed"));
+                    all = here
+                        .iter()
+                        .all(|&bi| matches!(r.beats[bi].status.as_str(), "done" | "failed"));
                 }
             }
             all
@@ -947,7 +1109,9 @@ pub fn tick(r: &mut WfRun, host: Option<&dyn WfAgentHost>, agents: &mut HashMap<
             };
             drive_beat(r, bi, &step, host, agents, &mut out, now)
         };
-        let here: Vec<usize> = (0..r.beats.len()).filter(|&i| r.beats[i].step == r.step).collect();
+        let here: Vec<usize> = (0..r.beats.len())
+            .filter(|&i| r.beats[i].step == r.step)
+            .collect();
         if let Some(&bi) = here.iter().find(|&&bi| r.beats[bi].status == "failed") {
             if finished {
                 r.detail = r.beats[bi].detail.clone();
@@ -957,7 +1121,11 @@ pub fn tick(r: &mut WfRun, host: Option<&dyn WfAgentHost>, agents: &mut HashMap<
         }
         if !finished {
             let waits = r.questions.iter().any(|q| q.step == r.step && q.is_open());
-            r.status = if waits { "waiting".into() } else { "running".into() };
+            r.status = if waits {
+                "waiting".into()
+            } else {
+                "running".into()
+            };
             return out;
         }
         r.step += 1;
@@ -975,7 +1143,13 @@ pub fn tick(r: &mut WfRun, host: Option<&dyn WfAgentHost>, agents: &mut HashMap<
 }
 
 /// Retire une question ouverte (T3 `withdrawn`) ; `beat = None` : la première ouverte.
-pub fn withdraw(r: &mut WfRun, beat: Option<&str>, by: &str, reason: Option<String>, now: i64) -> bool {
+pub fn withdraw(
+    r: &mut WfRun,
+    beat: Option<&str>,
+    by: &str,
+    reason: Option<String>,
+    now: i64,
+) -> bool {
     let step = r.step;
     let Some(q) = r
         .questions
@@ -987,11 +1161,19 @@ pub fn withdraw(r: &mut WfRun, beat: Option<&str>, by: &str, reason: Option<Stri
     q.withdrawn_by = Some(by.to_string());
     q.withdrawn_reason = reason.filter(|s| !s.trim().is_empty());
     let name = q.beat.clone();
-    if let Some(b) = r.beats.iter_mut().rev().find(|b| b.name == name && b.step == step) {
+    if let Some(b) = r
+        .beats
+        .iter_mut()
+        .rev()
+        .find(|b| b.name == name && b.step == step)
+    {
         b.status = "done".into();
         b.end_ms = now;
     }
-    r.transcript.push(WfEvent { at_ms: now, text: format!("Withdrawn by {by}") });
+    r.transcript.push(WfEvent {
+        at_ms: now,
+        text: format!("Withdrawn by {by}"),
+    });
     true
 }
 
@@ -1031,7 +1213,9 @@ async fn run_action(
                 .and_then(|c| parse_definition(&c).ok());
             r.unregistered = loads.is_none();
             if r.unregistered {
-                return Err(bad("It cannot go on until its workflow version is registered again."));
+                return Err(bad(
+                    "It cannot go on until its workflow version is registered again.",
+                ));
             }
         }
         let threads: Vec<String> = if action == "cancel" || action == "stop" {
@@ -1066,12 +1250,19 @@ fn apply_action(r: &mut WfRun, action: &str, b: ActionBody) -> Result<bool, Stri
             r.status = "cancelled".into();
             r.pauses = 0;
             r.resumes_at_ms = None;
-            for beat in r.beats.iter_mut().filter(|x| x.status == "running" || x.status == "queued") {
+            for beat in r
+                .beats
+                .iter_mut()
+                .filter(|x| x.status == "running" || x.status == "queued")
+            {
                 beat.status = "failed".into();
                 beat.detail = Some("Cancelled".into());
                 beat.end_ms = now;
             }
-            r.transcript.push(WfEvent { at_ms: now, text: "Cancelled".into() });
+            r.transcript.push(WfEvent {
+                at_ms: now,
+                text: "Cancelled".into(),
+            });
             Ok(false)
         }
         "stop" if r.status == "running" || r.status == "waiting" || r.status == "failed" => {
@@ -1079,7 +1270,10 @@ fn apply_action(r: &mut WfRun, action: &str, b: ActionBody) -> Result<bool, Stri
             r.status = "stopped".into();
             r.resumes_at_ms = None;
             r.detail = Some("The run was stopped.".into());
-            r.transcript.push(WfEvent { at_ms: now, text: "Stopped".into() });
+            r.transcript.push(WfEvent {
+                at_ms: now,
+                text: "Stopped".into(),
+            });
             Ok(false)
         }
         "resume" if r.status == "stopped" || r.status == "failed" => {
@@ -1093,13 +1287,25 @@ fn apply_action(r: &mut WfRun, action: &str, b: ActionBody) -> Result<bool, Stri
             let q = r
                 .questions
                 .iter_mut()
-                .find(|q| q.step == step && q.is_open() && target.as_deref().is_none_or(|t| q.beat == t))
+                .find(|q| {
+                    q.step == step && q.is_open() && target.as_deref().is_none_or(|t| q.beat == t)
+                })
                 .ok_or("no open question")?;
             if action == "answer" {
                 let c = b.choice.ok_or("choice is required")?;
-                let Some(info) = q.choice_info.iter().find(|x| x.value == c).cloned().or_else(|| {
-                    q.choices.contains(&c).then(|| WfChoice { value: c.clone(), description: None, needs_reason: false })
-                }) else {
+                let Some(info) = q
+                    .choice_info
+                    .iter()
+                    .find(|x| x.value == c)
+                    .cloned()
+                    .or_else(|| {
+                        q.choices.contains(&c).then(|| WfChoice {
+                            value: c.clone(),
+                            description: None,
+                            needs_reason: false,
+                        })
+                    })
+                else {
                     return Err(format!("{c:?} is not one of the choices"));
                 };
                 let reason = b.reason.filter(|s| !s.trim().is_empty());
@@ -1111,11 +1317,17 @@ fn apply_action(r: &mut WfRun, action: &str, b: ActionBody) -> Result<bool, Stri
                 q.answered_by = b.by.filter(|s| !s.trim().is_empty());
                 q.answered_session = b.session.filter(|s| !s.trim().is_empty());
                 q.answered_ms = Some(now);
-                r.transcript.push(WfEvent { at_ms: now, text: format!("Answered: {c}") });
+                r.transcript.push(WfEvent {
+                    at_ms: now,
+                    text: format!("Answered: {c}"),
+                });
             } else {
                 q.skipped = true;
                 q.answered_ms = Some(now);
-                r.transcript.push(WfEvent { at_ms: now, text: "Skipped".into() });
+                r.transcript.push(WfEvent {
+                    at_ms: now,
+                    text: "Skipped".into(),
+                });
             }
             r.status = "running".into();
             Ok(true)
@@ -1125,18 +1337,27 @@ fn apply_action(r: &mut WfRun, action: &str, b: ActionBody) -> Result<bool, Stri
             let beat = r
                 .beats
                 .iter_mut()
-                .find(|x| x.kind == "wait" && x.status == "running" && target.as_deref().is_none_or(|t| x.name == t))
+                .find(|x| {
+                    x.kind == "wait"
+                        && x.status == "running"
+                        && target.as_deref().is_none_or(|t| x.name == t)
+                })
                 .ok_or("no step waits for a signal")?;
             beat.status = "done".into();
             beat.end_ms = now;
             beat.said = b.reason.filter(|s| !s.trim().is_empty());
             let name = beat.name.clone();
-            r.transcript.push(WfEvent { at_ms: now, text: format!("{name} got its signal") });
+            r.transcript.push(WfEvent {
+                at_ms: now,
+                text: format!("{name} got its signal"),
+            });
             r.status = "running".into();
             Ok(true)
         }
         "withdraw" if r.status == "waiting" || r.status == "running" => {
-            let by = b.by.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "Fondation".into());
+            let by =
+                b.by.filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "Fondation".into());
             if !withdraw(r, b.step.as_deref(), &by, b.reason, now) {
                 return Err("no open question".into());
             }
@@ -1165,7 +1386,9 @@ pub struct RuntimeAgentHost {
 
 impl WfAgentHost for RuntimeAgentHost {
     fn start(&self, title: &str, provider: &str, prompt: &str) -> Result<(String, String), String> {
-        use fondation_protocol::{CommandEnvelope, InteractionMode, OrchestrationCommand, RuntimeMode};
+        use fondation_protocol::{
+            CommandEnvelope, InteractionMode, OrchestrationCommand, RuntimeMode,
+        };
         let rt = &self.rt;
         let project_id = rt
             .store
@@ -1219,16 +1442,23 @@ impl WfAgentHost for RuntimeAgentHost {
         };
         let said = || {
             page.items.iter().rev().find_map(|i| match &i.kind {
-                TurnItemKind::AssistantMessage { text, streaming: false } if i.run_id == run_id || run_id.is_empty() => {
-                    Some(text.clone())
-                }
+                TurnItemKind::AssistantMessage {
+                    text,
+                    streaming: false,
+                } if i.run_id == run_id || run_id.is_empty() => Some(text.clone()),
                 _ => None,
             })
         };
         match &page.thread.run_state {
-            RunState::Completed { run_id: r, .. } if r == run_id || run_id.is_empty() => AgentPoll::Done(said()),
-            RunState::Failed { run_id: r, code, .. } if r == run_id || run_id.is_empty() => AgentPoll::Failed(code.clone()),
-            RunState::Cancelled { run_id: r } if r == run_id || run_id.is_empty() => AgentPoll::Failed("The agent was stopped".into()),
+            RunState::Completed { run_id: r, .. } if r == run_id || run_id.is_empty() => {
+                AgentPoll::Done(said())
+            }
+            RunState::Failed {
+                run_id: r, code, ..
+            } if r == run_id || run_id.is_empty() => AgentPoll::Failed(code.clone()),
+            RunState::Cancelled { run_id: r } if r == run_id || run_id.is_empty() => {
+                AgentPoll::Failed("The agent was stopped".into())
+            }
             _ => AgentPoll::Running,
         }
     }
@@ -1237,7 +1467,10 @@ impl WfAgentHost for RuntimeAgentHost {
         use fondation_protocol::{CommandEnvelope, OrchestrationCommand};
         let _ = self.rt.dispatch(CommandEnvelope {
             idempotency_key: format!("wf_cancel_{}_{}", thread_id, now_ms()),
-            command: OrchestrationCommand::CancelRun { thread_id: thread_id.to_string(), reason: "workflow_cancel".into() },
+            command: OrchestrationCommand::CancelRun {
+                thread_id: thread_id.to_string(),
+                reason: "workflow_cancel".into(),
+            },
         });
     }
 }
@@ -1248,14 +1481,35 @@ mod tests {
 
     fn run_of(steps: Vec<WfStep>) -> WfRun {
         WfRun {
-            id: "r".into(), workflow: "w".into(), file: "w.json".into(), status: "running".into(), step: 0,
-            started_ms: 0, updated_ms: 0, transcript: vec![], questions: vec![], beats: vec![], detail: None,
-            unregistered: false, parent_run: None, subject: None, pauses: 0, resumes_at_ms: None, steps,
-            resume_after_ms: vec![], tries: HashMap::new(), driver: 0,
+            id: "r".into(),
+            workflow: "w".into(),
+            file: "w.json".into(),
+            status: "running".into(),
+            step: 0,
+            started_ms: 0,
+            updated_ms: 0,
+            transcript: vec![],
+            questions: vec![],
+            beats: vec![],
+            detail: None,
+            unregistered: false,
+            parent_run: None,
+            subject: None,
+            pauses: 0,
+            resumes_at_ms: None,
+            steps,
+            resume_after_ms: vec![],
+            tries: HashMap::new(),
+            driver: 0,
         }
     }
 
-    fn body(choice: Option<&str>, reason: Option<&str>, step: Option<&str>, by: Option<&str>) -> ActionBody {
+    fn body(
+        choice: Option<&str>,
+        reason: Option<&str>,
+        step: Option<&str>,
+        by: Option<&str>,
+    ) -> ActionBody {
         ActionBody {
             choice: choice.map(String::from),
             reason: reason.map(String::from),
@@ -1272,11 +1526,19 @@ mod tests {
     }
     impl FakeHost {
         fn new() -> Self {
-            Self { polls: Mutex::new(HashMap::new()), cancelled: Mutex::new(vec![]) }
+            Self {
+                polls: Mutex::new(HashMap::new()),
+                cancelled: Mutex::new(vec![]),
+            }
         }
     }
     impl WfAgentHost for FakeHost {
-        fn start(&self, _title: &str, provider: &str, prompt: &str) -> Result<(String, String), String> {
+        fn start(
+            &self,
+            _title: &str,
+            provider: &str,
+            prompt: &str,
+        ) -> Result<(String, String), String> {
             if provider != "replay" {
                 return Err(format!("{provider} is disabled"));
             }
@@ -1318,17 +1580,31 @@ mod tests {
         tick(&mut r, None, &mut a, 1);
         assert_eq!(r.status, "waiting");
         assert!(apply_action(&mut r, "answer", body(Some("Nope"), None, None, None)).is_err());
-        assert!(apply_action(&mut r, "answer", body(Some("Ship"), Some("tests pass"), None, Some("Mac"))).unwrap());
+        assert!(
+            apply_action(
+                &mut r,
+                "answer",
+                body(Some("Ship"), Some("tests pass"), None, Some("Mac"))
+            )
+            .unwrap()
+        );
         assert_eq!(r.questions[0].answer.as_deref(), Some("Ship"));
         assert_eq!(r.questions[0].answered_by.as_deref(), Some("Mac"));
         tick(&mut r, None, &mut a, 2);
         assert_eq!(r.status, "completed");
-        assert_eq!(r.beats.iter().map(|b| b.kind.as_str()).collect::<Vec<_>>(), ["note", "ask"]);
+        assert_eq!(
+            r.beats.iter().map(|b| b.kind.as_str()).collect::<Vec<_>>(),
+            ["note", "ask"]
+        );
     }
 
     #[test]
     fn stop_resume_cancel() {
-        let mut r = run_of(vec![WfStep { kind: "wait".into(), seconds: 9, ..Default::default() }]);
+        let mut r = run_of(vec![WfStep {
+            kind: "wait".into(),
+            seconds: 9,
+            ..Default::default()
+        }]);
         assert!(!apply_action(&mut r, "stop", body(None, None, None, None)).unwrap());
         assert_eq!(r.status, "stopped");
         assert!(apply_action(&mut r, "resume", body(None, None, None, None)).unwrap());
@@ -1341,20 +1617,30 @@ mod tests {
         assert!(parse_definition(r#"{"name":"","steps":[]}"#).is_err());
         assert!(parse_definition(r#"{"name":"x","steps":[{"kind":"shell"}]}"#).is_err());
         assert!(parse_definition(r#"{"name":"x","steps":[{"kind":"agent"}]}"#).is_err());
-        assert!(parse_definition(r#"{"name":"x","steps":[{"kind":"parallel","steps":[{"kind":"note"}]}]}"#).is_err());
+        assert!(
+            parse_definition(
+                r#"{"name":"x","steps":[{"kind":"parallel","steps":[{"kind":"note"}]}]}"#
+            )
+            .is_err()
+        );
         assert!(parse_definition(r#"{"name":"x","steps":[{"kind":"parallel","steps":[{"kind":"note"},{"kind":"parallel","steps":[]}]}]}"#).is_err());
-        assert!(parse_definition(r#"{"name":"x","steps":[{"kind":"run","file":"../a"}]}"#).is_err());
+        assert!(
+            parse_definition(r#"{"name":"x","steps":[{"kind":"run","file":"../a"}]}"#).is_err()
+        );
         assert!(safe_file("../x").is_err());
         assert_eq!(safe_file("nightly").unwrap(), "nightly.json");
     }
 
     #[test]
     fn parallel_branches_run_together_and_wait_for_all() {
-        let def = parse_definition(r#"{"name":"P","steps":[{"kind":"parallel","steps":[
+        let def = parse_definition(
+            r#"{"name":"P","steps":[{"kind":"parallel","steps":[
             {"kind":"step","name":"Lint","seconds":1,"text":"0 warnings"},
             {"kind":"step","name":"Test","seconds":3,"text":"212 passed"},
             {"kind":"agent","name":"Review","prompt":"review"}]},
-            {"kind":"note","text":"Merged"}]}"#).unwrap();
+            {"kind":"note","text":"Merged"}]}"#,
+        )
+        .unwrap();
         let host = FakeHost::new();
         let mut r = run_of(def.steps);
         let mut a = HashMap::new();
@@ -1381,8 +1667,14 @@ mod tests {
         let mut a = HashMap::new();
         tick(&mut r, None, &mut a, 0);
         assert_eq!(r.beats[0].status, "running");
-        assert_eq!((r.beats[1].status.as_str(), r.beats[1].ahead), ("queued", Some(0)));
-        assert_eq!((r.beats[2].status.as_str(), r.beats[2].ahead), ("queued", Some(1)));
+        assert_eq!(
+            (r.beats[1].status.as_str(), r.beats[1].ahead),
+            ("queued", Some(0))
+        );
+        assert_eq!(
+            (r.beats[2].status.as_str(), r.beats[2].ahead),
+            ("queued", Some(1))
+        );
         tick(&mut r, None, &mut a, 1000);
         assert_eq!(r.beats[1].status, "running");
         assert_eq!(r.beats[2].ahead, Some(0));
@@ -1418,9 +1710,27 @@ mod tests {
         tick(&mut r, None, &mut a, 0);
         assert_eq!(r.questions.len(), 2);
         assert_eq!(r.status, "waiting");
-        assert!(apply_action(&mut r, "answer", body(Some("No"), None, Some("Q2"), None)).unwrap_err().contains("needs a reason"));
-        assert!(apply_action(&mut r, "answer", body(Some("No"), Some("flaky"), Some("Q2"), Some("iPhone"))).unwrap());
-        assert!(apply_action(&mut r, "withdraw", body(None, Some("superseded"), Some("Q1"), Some("Release bot"))).unwrap());
+        assert!(
+            apply_action(&mut r, "answer", body(Some("No"), None, Some("Q2"), None))
+                .unwrap_err()
+                .contains("needs a reason")
+        );
+        assert!(
+            apply_action(
+                &mut r,
+                "answer",
+                body(Some("No"), Some("flaky"), Some("Q2"), Some("iPhone"))
+            )
+            .unwrap()
+        );
+        assert!(
+            apply_action(
+                &mut r,
+                "withdraw",
+                body(None, Some("superseded"), Some("Q1"), Some("Release bot"))
+            )
+            .unwrap()
+        );
         tick(&mut r, None, &mut a, 10);
         assert_eq!(r.status, "completed");
         assert_eq!(r.questions[0].withdrawn_by.as_deref(), Some("Release bot"));
@@ -1430,7 +1740,10 @@ mod tests {
 
     #[test]
     fn failed_agent_fails_the_run_and_resume_retries() {
-        let def = parse_definition(r#"{"name":"F","steps":[{"kind":"agent","name":"Fix","prompt":"fail"}]}"#).unwrap();
+        let def = parse_definition(
+            r#"{"name":"F","steps":[{"kind":"agent","name":"Fix","prompt":"fail"}]}"#,
+        )
+        .unwrap();
         let host = FakeHost::new();
         let mut r = run_of(def.steps);
         drive(&mut r, &host, 0, 2000);
@@ -1443,7 +1756,10 @@ mod tests {
 
     #[test]
     fn agent_refuses_a_disabled_provider_and_no_host_fails() {
-        let def = parse_definition(r#"{"name":"F","steps":[{"kind":"agent","provider":"claude-default","prompt":"x"}]}"#).unwrap();
+        let def = parse_definition(
+            r#"{"name":"F","steps":[{"kind":"agent","provider":"claude-default","prompt":"x"}]}"#,
+        )
+        .unwrap();
         let host = FakeHost::new();
         let mut r = run_of(def.steps.clone());
         drive(&mut r, &host, 0, 1000);
@@ -1467,10 +1783,16 @@ mod tests {
 
     #[test]
     fn child_run_beat_settles_with_its_child() {
-        let def = parse_definition(r#"{"name":"Parent","steps":[{"kind":"run","name":"Nightly","file":"nightly.json"}]}"#).unwrap();
+        let def = parse_definition(
+            r#"{"name":"Parent","steps":[{"kind":"run","name":"Nightly","file":"nightly.json"}]}"#,
+        )
+        .unwrap();
         let mut r = run_of(def.steps);
         let out = tick(&mut r, None, &mut HashMap::new(), 0);
-        assert_eq!(out.children, vec![("Nightly".to_string(), "nightly.json".to_string())]);
+        assert_eq!(
+            out.children,
+            vec![("Nightly".to_string(), "nightly.json".to_string())]
+        );
         r.beats[0].child_run = Some("run_c".into());
         let mut st = HashMap::new();
         st.insert("run_c".to_string(), ("completed".to_string(), None));
@@ -1510,7 +1832,8 @@ mod tests {
         assert_eq!(def.resume_after_ms(), vec![300_000, 1_200_000, 4_800_000]);
         let off = parse_definition(r#"{"name":"D","resumeAfter":[],"steps":[]}"#).unwrap();
         assert!(off.resume_after_ms().is_empty());
-        let err = parse_definition(r#"{"name":"D","resumeAfter":["later"],"steps":[]}"#).unwrap_err();
+        let err =
+            parse_definition(r#"{"name":"D","resumeAfter":["later"],"steps":[]}"#).unwrap_err();
         assert!(err.contains("resumeAfter"), "{err}");
     }
 
@@ -1558,7 +1881,10 @@ mod tests {
         let (mut r, host) = failing_run(r#"["5 minutes"]"#);
         drive(&mut r, &host, 0, 2_000);
         apply_action(&mut r, "cancel", body(None, None, None, None)).unwrap();
-        assert_eq!((r.status.as_str(), r.resumes_at_ms, r.pauses), ("cancelled", None, 0));
+        assert_eq!(
+            (r.status.as_str(), r.resumes_at_ms, r.pauses),
+            ("cancelled", None, 0)
+        );
     }
 
     #[test]
@@ -1568,11 +1894,17 @@ mod tests {
         let mut r = run_of(def.steps.clone());
         r.resume_after_ms = def.resume_after_ms();
         drive(&mut r, &host, 0, 1_000);
-        assert_eq!((r.pauses, r.resumes_at_ms), (1, Some(r.updated_ms + 300_000)));
+        assert_eq!(
+            (r.pauses, r.resumes_at_ms),
+            (1, Some(r.updated_ms + 300_000))
+        );
         // La 2e pause d'affilée attend 20 minutes.
         resume_failed(&mut r, 2_000, true);
         drive(&mut r, &host, 2_000, 3_000);
-        assert_eq!((r.pauses, r.resumes_at_ms), (2, Some(r.updated_ms + 1_200_000)));
+        assert_eq!(
+            (r.pauses, r.resumes_at_ms),
+            (2, Some(r.updated_ms + 1_200_000))
+        );
         // L'étape réussit cette fois : le compteur repart de zéro.
         r.steps[0].prompt = "ok".into();
         resume_failed(&mut r, 4_000, false);
@@ -1590,7 +1922,14 @@ mod tests {
         assert_eq!(r.beats[0].kind, "wait");
         assert_eq!(r.beats[0].status, "running");
         assert!(apply_action(&mut r, "signal", body(None, None, Some("Other"), None)).is_err());
-        assert!(apply_action(&mut r, "signal", body(None, Some("Build 812 passed"), Some("CI green"), None)).unwrap());
+        assert!(
+            apply_action(
+                &mut r,
+                "signal",
+                body(None, Some("Build 812 passed"), Some("CI green"), None)
+            )
+            .unwrap()
+        );
         tick(&mut r, None, &mut HashMap::new(), 61_000);
         assert_eq!(r.beats[0].said.as_deref(), Some("Build 812 passed"));
         assert_eq!(r.status, "completed");

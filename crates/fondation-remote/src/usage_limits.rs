@@ -132,7 +132,11 @@ fn parse_window(id: &str, v: &Value, observed_ms: i64) -> Option<LimitWindow> {
                 .and_then(Value::as_i64)
                 .map(|s| observed_ms + s * 1000)
         });
-    let fallback = if id == "primary" { "Session limit" } else { "Weekly limit" };
+    let fallback = if id == "primary" {
+        "Session limit"
+    } else {
+        "Weekly limit"
+    };
     Some(LimitWindow {
         id: id.into(),
         label: window_label(minutes, fallback),
@@ -149,7 +153,9 @@ pub fn latest_codex_limits(text: &str) -> Option<(i64, Vec<LimitWindow>, Option<
         if !line.contains("rate_limits") {
             continue;
         }
-        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
         let ts = v
             .get("timestamp")
             .and_then(Value::as_str)
@@ -171,7 +177,10 @@ pub fn latest_codex_limits(text: &str) -> Option<(i64, Vec<LimitWindow>, Option<
         if windows.is_empty() {
             continue;
         }
-        let plan = rl.get("plan_type").and_then(Value::as_str).map(String::from);
+        let plan = rl
+            .get("plan_type")
+            .and_then(Value::as_str)
+            .map(String::from);
         if best.as_ref().is_none_or(|(t, ..)| ts >= *t) {
             best = Some((ts, windows, plan));
         }
@@ -183,13 +192,18 @@ fn collect_logs(dir: &Path, out: &mut Vec<(std::time::SystemTime, PathBuf)>, dep
     if depth > 5 {
         return;
     }
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     for e in entries.flatten() {
         let p = e.path();
         if p.is_dir() {
             collect_logs(&p, out, depth + 1);
         } else if p.extension().is_some_and(|x| x == "jsonl") {
-            let m = e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+            let m = e
+                .metadata()
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::UNIX_EPOCH);
             out.push((m, p));
         }
     }
@@ -203,7 +217,9 @@ fn read_codex_sessions(dir: &Path) -> Option<(i64, Vec<LimitWindow>, Option<Stri
     let mut best: Option<(i64, Vec<LimitWindow>, Option<String>)> = None;
     // The newest few logs are enough: limits are account-wide.
     for (_, p) in logs.into_iter().take(12) {
-        let Ok(text) = std::fs::read_to_string(&p) else { continue };
+        let Ok(text) = std::fs::read_to_string(&p) else {
+            continue;
+        };
         if let Some(found) = latest_codex_limits(&text) {
             if best.as_ref().is_none_or(|(t, ..)| found.0 > *t) {
                 best = Some(found);
@@ -231,11 +247,19 @@ fn read_codex_profiles(home: &Path) -> Vec<CodexProfile> {
         .unwrap_or_default()
 }
 
-fn codex_account(key: String, label: Option<String>, found: (i64, Vec<LimitWindow>, Option<String>)) -> LimitAccount {
+fn codex_account(
+    key: String,
+    label: Option<String>,
+    found: (i64, Vec<LimitWindow>, Option<String>),
+) -> LimitAccount {
     let (ts, windows, plan) = found;
     LimitAccount {
         key,
-        label: label.unwrap_or_else(|| plan.clone().map(|p| format!("ChatGPT {p}")).unwrap_or_else(|| "Codex".into())),
+        label: label.unwrap_or_else(|| {
+            plan.clone()
+                .map(|p| format!("ChatGPT {p}"))
+                .unwrap_or_else(|| "Codex".into())
+        }),
         plan,
         windows,
         observed_at_ms: ts,
@@ -259,7 +283,11 @@ pub fn read_limits(home: &Path) -> LimitsReport {
     }
     let mut report = LimitsReport::default();
     if !accounts.is_empty() {
-        report.pools.push(LimitPool { driver: "codex".into(), label: "Codex".into(), accounts });
+        report.pools.push(LimitPool {
+            driver: "codex".into(),
+            label: "Codex".into(),
+            accounts,
+        });
     }
     let extras = read_extras(home);
     for pool in &mut report.pools {
@@ -283,7 +311,10 @@ pub struct ResetCreditRequest {
 async fn api_reset_credit(Json(req): Json<ResetCreditRequest>) -> (StatusCode, String) {
     (
         StatusCode::NOT_IMPLEMENTED,
-        format!("Fondation cannot redeem resets for {} yet. Use the provider's app to redeem it.", req.account),
+        format!(
+            "Fondation cannot redeem resets for {} yet. Use the provider's app to redeem it.",
+            req.account
+        ),
     )
 }
 
@@ -292,7 +323,11 @@ async fn api_limits(State(_rt): State<Arc<FondationRuntime>>) -> Json<LimitsRepo
     Json(
         tokio::task::spawn_blocking(move || {
             let mut r = read_limits(&home);
-            r.can_manage_providers = Some(std::env::var("FONDATION_PROVIDERS_MANAGE").map(|v| v != "0").unwrap_or(true));
+            r.can_manage_providers = Some(
+                std::env::var("FONDATION_PROVIDERS_MANAGE")
+                    .map(|v| v != "0")
+                    .unwrap_or(true),
+            );
             r
         })
         .await
@@ -330,7 +365,8 @@ mod tests {
 
     #[test]
     fn pools_extra_codex_profiles() {
-        let dir = std::env::temp_dir().join(format!("fondation-limits-pool-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("fondation-limits-pool-{}", std::process::id()));
         let line = |pct: f64| {
             format!(
                 r#"{{"timestamp":"2026-12-13T09:00:00.000Z","type":"event_msg","payload":{{"type":"token_count","rate_limits":{{"primary":{{"used_percent":{pct},"window_minutes":300,"resets_in_seconds":600}}}}}}}}"#
@@ -341,7 +377,10 @@ mod tests {
         std::fs::create_dir_all(dir.join("work/sessions")).unwrap();
         std::fs::write(dir.join("work/sessions/b.jsonl"), line(70.0)).unwrap();
         std::fs::create_dir_all(dir.join(".fondation")).unwrap();
-        let profiles = format!(r#"[{{"key":"codex-work","label":"Work","codex_home":"{}"}}]"#, dir.join("work").display());
+        let profiles = format!(
+            r#"[{{"key":"codex-work","label":"Work","codex_home":"{}"}}]"#,
+            dir.join("work").display()
+        );
         std::fs::write(dir.join(".fondation/codex-accounts.json"), profiles).unwrap();
         let report = read_limits(&dir);
         let _ = std::fs::remove_dir_all(&dir);

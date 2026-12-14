@@ -9,7 +9,7 @@ use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::FondationRuntime;
 
@@ -21,17 +21,28 @@ pub struct PeerPageQuery {
 
 pub fn peer_threads_router(rt: Arc<FondationRuntime>) -> Router {
     Router::new()
-        .route("/api/peers/{env_id}/threads/{thread_id}", get(api_peer_thread_page))
+        .route(
+            "/api/peers/{env_id}/threads/{thread_id}",
+            get(api_peer_thread_page),
+        )
         .with_state(rt)
 }
 
 /// Peer URL of one thread page, or `None` when the endpoint is not an http(s) address.
-pub fn peer_page_url(endpoint: &str, thread_id: &str, before: Option<u64>, limit: u32) -> Option<String> {
+pub fn peer_page_url(
+    endpoint: &str,
+    thread_id: &str,
+    before: Option<u64>,
+    limit: u32,
+) -> Option<String> {
     let base = endpoint.trim().trim_end_matches('/');
     if !(base.starts_with("http://") || base.starts_with("https://")) {
         return None;
     }
-    let tid: String = thread_id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').collect();
+    let tid: String = thread_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .collect();
     if tid.is_empty() {
         return None;
     }
@@ -55,7 +66,12 @@ async fn api_peer_thread_page(
     let Some(peer) = peers.into_iter().find(|p| p.environment_id == env_id) else {
         return Err(failure(StatusCode::NOT_FOUND, "not_linked", &env_id));
     };
-    let Some(url) = peer_page_url(&peer.endpoint, &thread_id, q.before_ordinal, q.limit.unwrap_or(80).min(200)) else {
+    let Some(url) = peer_page_url(
+        &peer.endpoint,
+        &thread_id,
+        q.before_ordinal,
+        q.limit.unwrap_or(80).min(200),
+    ) else {
         return Err(failure(StatusCode::BAD_GATEWAY, "unreachable", &peer.name));
     };
     let client = reqwest::Client::builder()
@@ -68,7 +84,11 @@ async fn api_peer_thread_page(
         .await
         .map_err(|_| failure(StatusCode::BAD_GATEWAY, "unreachable", &peer.name))?;
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
-        return Err(failure(StatusCode::NOT_FOUND, "thread_not_found", &peer.name));
+        return Err(failure(
+            StatusCode::NOT_FOUND,
+            "thread_not_found",
+            &peer.name,
+        ));
     }
     if !resp.status().is_success() {
         return Err(failure(StatusCode::BAD_GATEWAY, "peer_error", &peer.name));

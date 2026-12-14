@@ -24,10 +24,10 @@ use fondation_protocol::McpServerConfig;
 use parking_lot::Mutex;
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::{now_ms, FondationRuntime};
+use crate::{FondationRuntime, now_ms};
 
 /// Where the browser lands after approving. Nothing listens there: the user pastes the
 /// address of that page back (T3 "Address of the page your browser opened").
@@ -160,7 +160,9 @@ impl McpOAuth {
     }
 
     fn save(&self, f: &GrantsFile) {
-        let Ok(bytes) = serde_json::to_vec(f) else { return };
+        let Ok(bytes) = serde_json::to_vec(f) else {
+            return;
+        };
         let tmp = self.path.with_extension("json.tmp");
         if std::fs::write(&tmp, bytes).is_ok() {
             #[cfg(unix)]
@@ -194,62 +196,105 @@ impl McpOAuth {
     pub async fn start(&self, cfg: &McpServerConfig) -> Result<String, SignInError> {
         let name = cfg.name.as_str();
         if cfg.transport != "http" {
-            return Err(err(format!("{name} runs on this machine and doesn't use a sign-in.")));
+            return Err(err(format!(
+                "{name} runs on this machine and doesn't use a sign-in."
+            )));
         }
         let resource = cfg.command_or_url.trim().to_string();
-        let url = reqwest::Url::parse(&resource).map_err(|_| err(format!("{name} has no valid URL.")))?;
+        let url =
+            reqwest::Url::parse(&resource).map_err(|_| err(format!("{name} has no valid URL.")))?;
         if !secure_enough(&url) {
-            return Err(err(format!("Plain HTTP to another machine; Fondation won't send {name} a sign-in.")));
+            return Err(err(format!(
+                "Plain HTTP to another machine; Fondation won't send {name} a sign-in."
+            )));
         }
-        let manual = cfg.oauth.as_ref().filter(|o| !o.client_id.trim().is_empty());
+        let manual = cfg
+            .oauth
+            .as_ref()
+            .filter(|o| !o.client_id.trim().is_empty());
 
         // Protected resource metadata names the authorization server and the scopes.
         let prm = self.protected_resource_metadata(&url).await;
         let mut issuer = prm
             .as_ref()
-            .and_then(|m| m["authorization_servers"].as_array()?.first()?.as_str().map(String::from))
+            .and_then(|m| {
+                m["authorization_servers"]
+                    .as_array()?
+                    .first()?
+                    .as_str()
+                    .map(String::from)
+            })
             .unwrap_or_else(|| origin(&url));
-        if let Some(i) = manual.and_then(|o| o.issuer.clone()).filter(|i| !i.trim().is_empty()) {
+        if let Some(i) = manual
+            .and_then(|o| o.issuer.clone())
+            .filter(|i| !i.trim().is_empty())
+        {
             issuer = i.trim().to_string();
         }
         let issuer = issuer.trim_end_matches('/').to_string();
         let scope = prm
             .as_ref()
             .and_then(|m| m["scopes_supported"].as_array())
-            .map(|a| a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join(" "))
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
             .filter(|s| !s.is_empty());
 
         let meta = self
             .authorization_server_metadata(&issuer)
             .await
             .ok_or_else(|| err(format!("Couldn't find how to sign in to {name}.")))?;
-        let auth_ep = meta["authorization_endpoint"].as_str().unwrap_or_default().to_string();
-        let mut token_ep = meta["token_endpoint"].as_str().unwrap_or_default().to_string();
-        if let Some(t) = manual.and_then(|o| o.token_endpoint.clone()).filter(|t| !t.trim().is_empty()) {
+        let auth_ep = meta["authorization_endpoint"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let mut token_ep = meta["token_endpoint"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        if let Some(t) = manual
+            .and_then(|o| o.token_endpoint.clone())
+            .filter(|t| !t.trim().is_empty())
+        {
             token_ep = t.trim().to_string();
         }
         for ep in [&auth_ep, &token_ep] {
-            let ok = reqwest::Url::parse(ep).map(|u| secure_enough(&u)).unwrap_or(false);
+            let ok = reqwest::Url::parse(ep)
+                .map(|u| secure_enough(&u))
+                .unwrap_or(false);
             if !ok {
                 return Err(err(format!("Couldn't find how to sign in to {name}.")));
             }
         }
         if let Some(methods) = meta["code_challenge_methods_supported"].as_array() {
             if !methods.iter().any(|m| m.as_str() == Some("S256")) {
-                return Err(err(format!("{name} doesn't support a secure sign-in (PKCE).")));
+                return Err(err(format!(
+                    "{name} doesn't support a secure sign-in (PKCE)."
+                )));
             }
         }
         let revocation = meta["revocation_endpoint"].as_str().map(String::from);
         let methods: Vec<String> = meta["token_endpoint_auth_methods_supported"]
             .as_array()
-            .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(String::from))
+                    .collect()
+            })
             .unwrap_or_default();
 
         let (client_id, client_secret, auth_method) = if let Some(o) = manual {
             // T3: a client secret goes only to the issuer's origin or the exact token endpoint set here.
             let secret_ok = same_origin(&token_ep, &issuer)
                 || o.token_endpoint.as_deref().map(str::trim) == Some(token_ep.as_str());
-            let secret = if secret_ok { o.client_secret.clone() } else { String::new() };
+            let secret = if secret_ok {
+                o.client_secret.clone()
+            } else {
+                String::new()
+            };
             let method = if secret.is_empty() {
                 "none"
             } else if methods.iter().any(|m| m == "client_secret_basic") || methods.is_empty() {
@@ -266,8 +311,8 @@ impl McpOAuth {
         let verifier = random_token(48);
         let challenge = pkce_challenge(&verifier);
         let state = random_token(16);
-        let mut auth_url =
-            reqwest::Url::parse(&auth_ep).map_err(|_| err(format!("Couldn't find how to sign in to {name}.")))?;
+        let mut auth_url = reqwest::Url::parse(&auth_ep)
+            .map_err(|_| err(format!("Couldn't find how to sign in to {name}.")))?;
         {
             let mut q = auth_url.query_pairs_mut();
             q.append_pair("response_type", "code")
@@ -296,7 +341,13 @@ impl McpOAuth {
         pending.retain(|_, p| now - p.created_ms < PENDING_TTL_MS);
         pending.insert(
             name.to_string(),
-            Pending { server: name.to_string(), state, verifier, grant, created_ms: now },
+            Pending {
+                server: name.to_string(),
+                state,
+                verifier,
+                grant,
+                created_ms: now,
+            },
         );
         tracing::info!(server = name, "mcp_oauth_sign_in_started");
         Ok(auth_url.to_string())
@@ -304,8 +355,9 @@ impl McpOAuth {
 
     /// Step 2: the pasted address carries the code; exchange it and keep the tokens.
     pub async fn complete(&self, server: &str, callback_url: &str) -> Result<i64, SignInError> {
-        let cb = reqwest::Url::parse(callback_url.trim())
-            .map_err(|_| err("This address has no sign-in code. Paste the full address of the page."))?;
+        let cb = reqwest::Url::parse(callback_url.trim()).map_err(|_| {
+            err("This address has no sign-in code. Paste the full address of the page.")
+        })?;
         let q: HashMap<String, String> = cb.query_pairs().into_owned().collect();
         let pending = self
             .pending
@@ -326,10 +378,9 @@ impl McpOAuth {
             self.pending.lock().remove(server);
             return Err(err(format!("{server} didn't allow the sign-in.")));
         }
-        let code = q
-            .get("code")
-            .filter(|c| !c.is_empty())
-            .ok_or_else(|| err("This address has no sign-in code. Paste the full address of the page."))?;
+        let code = q.get("code").filter(|c| !c.is_empty()).ok_or_else(|| {
+            err("This address has no sign-in code. Paste the full address of the page.")
+        })?;
         let mut grant = pending.grant.clone();
         let form = vec![
             ("grant_type", "authorization_code".to_string()),
@@ -368,7 +419,9 @@ impl McpOAuth {
     pub async fn refresh(&self, server: &str) -> Result<String, SignInError> {
         let before = self.grant(server).map(|g| g.access_token);
         let _one = self.refresh_lock.lock().await;
-        let mut grant = self.grant(server).ok_or_else(|| err(format!("{server} isn't signed in.")))?;
+        let mut grant = self
+            .grant(server)
+            .ok_or_else(|| err(format!("{server} isn't signed in.")))?;
         if before.as_deref() != Some(grant.access_token.as_str()) {
             // Another caller refreshed while this one waited.
             return Ok(grant.access_token);
@@ -393,13 +446,17 @@ impl McpOAuth {
                 tracing::warn!(server, "mcp_oauth_refresh_refused");
                 Err(err(format!("{server} needs a new sign-in.")))
             }
-            Err(TokenError::Unreachable) => Err(err(format!("Couldn't reach {server} to renew its sign-in."))),
+            Err(TokenError::Unreachable) => Err(err(format!(
+                "Couldn't reach {server} to renew its sign-in."
+            ))),
         }
     }
 
     /// Revokes the tokens when the server allows it, then forgets them.
     pub async fn sign_out(&self, server: &str) -> Result<(), SignInError> {
-        let Some(grant) = self.grant(server) else { return Ok(()) };
+        let Some(grant) = self.grant(server) else {
+            return Ok(());
+        };
         if let Some(ep) = grant.revocation_endpoint.clone() {
             let mut hints: Vec<(&str, String)> = Vec::new();
             if let Some(rt) = &grant.refresh_token {
@@ -444,10 +501,20 @@ impl McpOAuth {
             out.unavailable = Some("insecure-address".into());
         }
         if out.unavailable.is_some() {
-            out.sign_in = if grant.is_some() { "signed-in" } else { "no-sign-in" }.into();
+            out.sign_in = if grant.is_some() {
+                "signed-in"
+            } else {
+                "no-sign-in"
+            }
+            .into();
             return out;
         }
-        if cfg.headers.keys().any(|k| k.eq_ignore_ascii_case("authorization")) && grant.is_none() {
+        if cfg
+            .headers
+            .keys()
+            .any(|k| k.eq_ignore_ascii_case("authorization"))
+            && grant.is_none()
+        {
             out.unavailable = Some("uses-headers".into());
             return out;
         }
@@ -502,14 +569,22 @@ impl McpOAuth {
         }
         match req.send().await {
             Ok(r) if r.status() == reqwest::StatusCode::UNAUTHORIZED => Probe::NeedsAuth,
-            Ok(r) if r.status() == reqwest::StatusCode::FORBIDDEN && token.is_some() => Probe::NeedsAuth,
+            Ok(r) if r.status() == reqwest::StatusCode::FORBIDDEN && token.is_some() => {
+                Probe::NeedsAuth
+            }
             Ok(_) => Probe::Accepted,
             Err(_) => Probe::Unreachable,
         }
     }
 
     async fn get_json(&self, url: &str) -> Option<Value> {
-        let r = self.http.get(url).header("Accept", "application/json").send().await.ok()?;
+        let r = self
+            .http
+            .get(url)
+            .header("Accept", "application/json")
+            .send()
+            .await
+            .ok()?;
         if !r.status().is_success() {
             return None;
         }
@@ -527,7 +602,11 @@ impl McpOAuth {
             .send()
             .await
         {
-            if let Some(h) = r.headers().get("www-authenticate").and_then(|v| v.to_str().ok()) {
+            if let Some(h) = r
+                .headers()
+                .get("www-authenticate")
+                .and_then(|v| v.to_str().ok())
+            {
                 if let Some(u) = auth_param(h, "resource_metadata") {
                     candidates.push(u);
                 }
@@ -540,7 +619,9 @@ impl McpOAuth {
         }
         candidates.push(format!("{o}/.well-known/oauth-protected-resource"));
         for c in candidates {
-            let ok = reqwest::Url::parse(&c).map(|u| secure_enough(&u)).unwrap_or(false);
+            let ok = reqwest::Url::parse(&c)
+                .map(|u| secure_enough(&u))
+                .unwrap_or(false);
             if !ok {
                 continue;
             }
@@ -582,7 +663,12 @@ impl McpOAuth {
     }
 
     /// RFC 7591 dynamic client registration, cached per issuer.
-    async fn registration(&self, name: &str, issuer: &str, meta: &Value) -> Result<Registration, SignInError> {
+    async fn registration(
+        &self,
+        name: &str,
+        issuer: &str,
+        meta: &Value,
+    ) -> Result<Registration, SignInError> {
         if let Some(r) = self.load().registrations.get(issuer).cloned() {
             return Ok(r);
         }
@@ -591,7 +677,9 @@ impl McpOAuth {
                 "{name} doesn't let Fondation register itself. Set Client registration to Manual."
             )));
         };
-        let ok = reqwest::Url::parse(ep).map(|u| secure_enough(&u)).unwrap_or(false);
+        let ok = reqwest::Url::parse(ep)
+            .map(|u| secure_enough(&u))
+            .unwrap_or(false);
         if !ok {
             return Err(err(format!("{name} refused to register this app.")));
         }
@@ -612,7 +700,10 @@ impl McpOAuth {
         if !resp.status().is_success() {
             return Err(err(format!("{name} refused to register this app.")));
         }
-        let v: Value = resp.json().await.map_err(|_| err(format!("{name} refused to register this app.")))?;
+        let v: Value = resp
+            .json()
+            .await
+            .map_err(|_| err(format!("{name} refused to register this app.")))?;
         let client_id = v["client_id"]
             .as_str()
             .filter(|s| !s.is_empty())
@@ -622,8 +713,18 @@ impl McpOAuth {
         let auth_method = v["token_endpoint_auth_method"]
             .as_str()
             .map(String::from)
-            .unwrap_or_else(|| if client_secret.is_empty() { "none".into() } else { "client_secret_basic".into() });
-        let reg = Registration { client_id, client_secret, auth_method };
+            .unwrap_or_else(|| {
+                if client_secret.is_empty() {
+                    "none".into()
+                } else {
+                    "client_secret_basic".into()
+                }
+            });
+        let reg = Registration {
+            client_id,
+            client_secret,
+            auth_method,
+        };
         let issuer = issuer.to_string();
         let saved = reg.clone();
         self.update(move |f| f.registrations.insert(issuer, saved));
@@ -631,10 +732,21 @@ impl McpOAuth {
         Ok(reg)
     }
 
-    async fn token_request(&self, grant: &Grant, mut form: Vec<(&str, String)>) -> Result<Value, TokenError> {
-        let mut req = self.http.post(&grant.token_endpoint).header("Accept", "application/json");
+    async fn token_request(
+        &self,
+        grant: &Grant,
+        mut form: Vec<(&str, String)>,
+    ) -> Result<Value, TokenError> {
+        let mut req = self
+            .http
+            .post(&grant.token_endpoint)
+            .header("Accept", "application/json");
         req = add_client_auth(req, grant, &mut form);
-        let resp = req.form(&form).send().await.map_err(|_| TokenError::Unreachable)?;
+        let resp = req
+            .form(&form)
+            .send()
+            .await
+            .map_err(|_| TokenError::Unreachable)?;
         if !resp.status().is_success() {
             return Err(TokenError::Refused);
         }
@@ -661,7 +773,10 @@ fn add_client_auth(
         form.push(("client_secret", grant.client_secret.clone()));
         return req;
     }
-    req.basic_auth(form_encode(&grant.client_id), Some(form_encode(&grant.client_secret)))
+    req.basic_auth(
+        form_encode(&grant.client_id),
+        Some(form_encode(&grant.client_secret)),
+    )
 }
 
 /// RFC 6749 2.3.1: client id and secret are form-encoded before Basic auth.
@@ -691,7 +806,10 @@ fn apply_tokens(grant: &mut Grant, v: &Value) -> Option<()> {
 pub fn secure_enough(u: &reqwest::Url) -> bool {
     match u.scheme() {
         "https" => true,
-        "http" => matches!(u.host_str(), Some("127.0.0.1" | "localhost" | "[::1]" | "::1")),
+        "http" => matches!(
+            u.host_str(),
+            Some("127.0.0.1" | "localhost" | "[::1]" | "::1")
+        ),
         _ => false,
     }
 }
@@ -751,16 +869,24 @@ struct CompleteInput {
 type ApiResult = Result<Json<Value>, (StatusCode, Json<Value>)>;
 
 fn api_err(code: StatusCode, server: &str, detail: impl Into<String>) -> (StatusCode, Json<Value>) {
-    (code, Json(json!({ "server": server, "detail": detail.into() })))
+    (
+        code,
+        Json(json!({ "server": server, "detail": detail.into() })),
+    )
 }
 
 fn config(rt: &FondationRuntime, name: &str) -> Option<McpServerConfig> {
-    rt.store.list_mcp_servers().ok()?.into_iter().find(|s| s.name == name)
+    rt.store
+        .list_mcp_servers()
+        .ok()?
+        .into_iter()
+        .find(|s| s.name == name)
 }
 
 /// One shared sign-in holder per data directory, so every router built for it agrees.
 pub fn shared(data_dir: &Path) -> Arc<McpOAuth> {
-    static ALL: std::sync::OnceLock<Mutex<HashMap<PathBuf, Arc<McpOAuth>>>> = std::sync::OnceLock::new();
+    static ALL: std::sync::OnceLock<Mutex<HashMap<PathBuf, Arc<McpOAuth>>>> =
+        std::sync::OnceLock::new();
     let map = ALL.get_or_init(|| Mutex::new(HashMap::new()));
     map.lock()
         .entry(data_dir.to_path_buf())
@@ -787,20 +913,32 @@ async fn api_servers(State(s): State<OAuthState>) -> Json<Value> {
 }
 
 async fn api_check(State(s): State<OAuthState>, Json(i): Json<ServerInput>) -> ApiResult {
-    let cfg = config(&s.rt, &i.server)
-        .ok_or_else(|| api_err(StatusCode::NOT_FOUND, &i.server, format!("{} is not configured on this environment.", i.server)))?;
+    let cfg = config(&s.rt, &i.server).ok_or_else(|| {
+        api_err(
+            StatusCode::NOT_FOUND,
+            &i.server,
+            format!("{} is not configured on this environment.", i.server),
+        )
+    })?;
     let span = tracing::info_span!("mcp_oauth.check", server = %i.server);
     let st = tracing::Instrument::instrument(s.oauth.status(&cfg), span).await;
     Ok(Json(serde_json::to_value(st).unwrap_or_default()))
 }
 
 async fn api_start(State(s): State<OAuthState>, Json(i): Json<ServerInput>) -> ApiResult {
-    let cfg = config(&s.rt, &i.server)
-        .ok_or_else(|| api_err(StatusCode::NOT_FOUND, &i.server, format!("{} is not configured on this environment.", i.server)))?;
+    let cfg = config(&s.rt, &i.server).ok_or_else(|| {
+        api_err(
+            StatusCode::NOT_FOUND,
+            &i.server,
+            format!("{} is not configured on this environment.", i.server),
+        )
+    })?;
     let span = tracing::info_span!("mcp_oauth.sign_in_start", server = %i.server);
     let r = tracing::Instrument::instrument(s.oauth.start(&cfg), span).await;
     match r {
-        Ok(url) => Ok(Json(json!({ "authorization_url": url, "redirect_uri": REDIRECT_URI, "signed_in_at_ms": null }))),
+        Ok(url) => Ok(Json(
+            json!({ "authorization_url": url, "redirect_uri": REDIRECT_URI, "signed_in_at_ms": null }),
+        )),
         Err(e) => {
             tracing::warn!(server = %i.server, "mcp_oauth_sign_in_start_failed");
             Err(api_err(StatusCode::BAD_GATEWAY, &i.server, e.0))
@@ -810,10 +948,15 @@ async fn api_start(State(s): State<OAuthState>, Json(i): Json<ServerInput>) -> A
 
 async fn api_complete(State(s): State<OAuthState>, Json(i): Json<CompleteInput>) -> ApiResult {
     if config(&s.rt, &i.server).is_none() {
-        return Err(api_err(StatusCode::NOT_FOUND, &i.server, format!("{} is no longer configured.", i.server)));
+        return Err(api_err(
+            StatusCode::NOT_FOUND,
+            &i.server,
+            format!("{} is no longer configured.", i.server),
+        ));
     }
     let span = tracing::info_span!("mcp_oauth.sign_in_complete", server = %i.server);
-    let r = tracing::Instrument::instrument(s.oauth.complete(&i.server, &i.callback_url), span).await;
+    let r =
+        tracing::Instrument::instrument(s.oauth.complete(&i.server, &i.callback_url), span).await;
     match r {
         Ok(at) => Ok(Json(json!({ "signed_in_at_ms": at }))),
         Err(e) => Err(api_err(StatusCode::BAD_REQUEST, &i.server, e.0)),
@@ -867,12 +1010,21 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let o = McpOAuth::new(dir.path());
         o.update(|f| {
-            f.grants.insert("x".into(), Grant { access_token: "t".into(), ..Default::default() })
+            f.grants.insert(
+                "x".into(),
+                Grant {
+                    access_token: "t".into(),
+                    ..Default::default()
+                },
+            )
         });
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(dir.path().join(GRANTS_FILE)).unwrap().permissions().mode();
+            let mode = std::fs::metadata(dir.path().join(GRANTS_FILE))
+                .unwrap()
+                .permissions()
+                .mode();
             assert_eq!(mode & 0o777, 0o600);
         }
         assert_eq!(o.grant("x").unwrap().access_token, "t");

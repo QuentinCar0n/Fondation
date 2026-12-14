@@ -16,9 +16,11 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use fondation_orchestrator::Decision;
-use fondation_protocol::{CommandEnvelope, DomainEvent, OrchestrationCommand, TurnItem, TurnItemKind};
+use fondation_protocol::{
+    CommandEnvelope, DomainEvent, OrchestrationCommand, TurnItem, TurnItemKind,
+};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::FondationRuntime;
 
@@ -26,7 +28,10 @@ type ApiErr = (StatusCode, String);
 
 pub fn thread_remote_agents_router() -> Router<Arc<FondationRuntime>> {
     Router::new()
-        .route("/api/threads/{thread_id}/remote-agents", get(api_list).post(api_delegate))
+        .route(
+            "/api/threads/{thread_id}/remote-agents",
+            get(api_list).post(api_delegate),
+        )
         .route("/api/remote-agents/start", post(api_start))
 }
 
@@ -80,7 +85,10 @@ pub fn status_of(rs: &Value) -> String {
 }
 
 fn client(ms: u64) -> Option<reqwest::Client> {
-    reqwest::Client::builder().timeout(std::time::Duration::from_millis(ms)).build().ok()
+    reqwest::Client::builder()
+        .timeout(std::time::Duration::from_millis(ms))
+        .build()
+        .ok()
 }
 
 fn upsert_item(rt: &FondationRuntime, item: TurnItem) -> Result<(), String> {
@@ -92,7 +100,11 @@ fn upsert_item(rt: &FondationRuntime, item: TurnItem) -> Result<(), String> {
     };
     let (_, committed) = rt
         .store
-        .commit_decision(&format!("remote_agent_{}", uuid::Uuid::now_v7().simple()), &d, now_ms())
+        .commit_decision(
+            &format!("remote_agent_{}", uuid::Uuid::now_v7().simple()),
+            &d,
+            now_ms(),
+        )
         .map_err(|e| e.to_string())?;
     for (seq, ev) in committed {
         let _ = rt.events_tx.send((seq, ev));
@@ -112,19 +124,37 @@ async fn api_delegate(
     AxumPath(thread_id): AxumPath<String>,
     Json(body): Json<DelegateBody>,
 ) -> Result<Json<Value>, ApiErr> {
-    let page = rt
-        .store
-        .get_thread_page(&thread_id, None, 1)
-        .map_err(|_| (StatusCode::NOT_FOUND, format!("Thread not found: {thread_id}")))?;
+    let page = rt.store.get_thread_page(&thread_id, None, 1).map_err(|_| {
+        (
+            StatusCode::NOT_FOUND,
+            format!("Thread not found: {thread_id}"),
+        )
+    })?;
     let peer = rt
         .store
         .list_peer_links()
         .ok()
-        .and_then(|l| l.into_iter().find(|p| p.environment_id == body.environment_id))
-        .ok_or((StatusCode::NOT_FOUND, "That machine is not linked.".to_string()))?;
-    let st = rt.store.load_orchestrator_state().map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let project_name = st.projects.get(&page.thread.project_id).map(|p| p.name.clone()).unwrap_or_default();
-    let c = client(8000).ok_or((StatusCode::INTERNAL_SERVER_ERROR, "Could not start the agent.".to_string()))?;
+        .and_then(|l| {
+            l.into_iter()
+                .find(|p| p.environment_id == body.environment_id)
+        })
+        .ok_or((
+            StatusCode::NOT_FOUND,
+            "That machine is not linked.".to_string(),
+        ))?;
+    let st = rt
+        .store
+        .load_orchestrator_state()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let project_name = st
+        .projects
+        .get(&page.thread.project_id)
+        .map(|p| p.name.clone())
+        .unwrap_or_default();
+    let c = client(8000).ok_or((
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "Could not start the agent.".to_string(),
+    ))?;
     let resp = c
         .post(format!("{}/api/remote-agents/start", peer.endpoint.trim_end_matches('/')))
         .json(&json!({ "project_name": project_name, "title": body.title, "prompt": body.prompt, "provider_instance_id": page.thread.provider_instance_id, "model_id": page.thread.model_id }))
@@ -137,7 +167,13 @@ async fn api_delegate(
         .get("thread_id")
         .and_then(Value::as_str)
         .filter(|_| ok)
-        .ok_or((StatusCode::BAD_GATEWAY, v.get("message").and_then(Value::as_str).unwrap_or("Could not start the agent.").to_string()))?
+        .ok_or((
+            StatusCode::BAD_GATEWAY,
+            v.get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("Could not start the agent.")
+                .to_string(),
+        ))?
         .to_string();
     let now = now_ms();
     let ordinal = rt
@@ -185,16 +221,37 @@ async fn api_list(
 ) -> Result<Json<Value>, ApiErr> {
     let mut list = load(&rt, &thread_id);
     let mut changed = false;
-    for a in list.iter_mut().filter(|a| a.status == "running" || a.status == "waiting") {
-        let Some(peer) = rt.store.list_peer_links().ok().and_then(|l| l.into_iter().find(|p| p.environment_id == a.environment_id)) else { continue };
+    for a in list
+        .iter_mut()
+        .filter(|a| a.status == "running" || a.status == "waiting")
+    {
+        let Some(peer) = rt
+            .store
+            .list_peer_links()
+            .ok()
+            .and_then(|l| l.into_iter().find(|p| p.environment_id == a.environment_id))
+        else {
+            continue;
+        };
         let Some(c) = client(1500) else { continue };
-        let Ok(r) = c.get(format!("{}/api/shell", peer.endpoint.trim_end_matches('/'))).send().await else { continue };
+        let Ok(r) = c
+            .get(format!("{}/api/shell", peer.endpoint.trim_end_matches('/')))
+            .send()
+            .await
+        else {
+            continue;
+        };
         let shell: Value = r.json().await.unwrap_or(Value::Null);
         let Some(t) = shell
             .get("active_threads")
             .and_then(Value::as_array)
-            .and_then(|ts| ts.iter().find(|t| t.get("id").and_then(Value::as_str) == Some(&a.child_thread_id)))
-        else { continue };
+            .and_then(|ts| {
+                ts.iter()
+                    .find(|t| t.get("id").and_then(Value::as_str) == Some(&a.child_thread_id))
+            })
+        else {
+            continue;
+        };
         let s = status_of(t.get("run_state").unwrap_or(&Value::Null));
         if s != a.status {
             a.status = s.clone();
@@ -231,14 +288,23 @@ pub struct StartBody {
     pub model_id: Option<String>,
 }
 
-async fn api_start(State(rt): State<Arc<FondationRuntime>>, Json(body): Json<StartBody>) -> Result<Json<Value>, ApiErr> {
-    let st = rt.store.load_orchestrator_state().map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+async fn api_start(
+    State(rt): State<Arc<FondationRuntime>>,
+    Json(body): Json<StartBody>,
+) -> Result<Json<Value>, ApiErr> {
+    let st = rt
+        .store
+        .load_orchestrator_state()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let project = st
         .projects
         .values()
         .find(|p| p.name == body.project_name)
         .or_else(|| st.projects.values().next())
-        .ok_or((StatusCode::CONFLICT, "This machine has no project for the agent.".to_string()))?
+        .ok_or((
+            StatusCode::CONFLICT,
+            "This machine has no project for the agent.".to_string(),
+        ))?
         .clone();
     let provider = body
         .provider_instance_id

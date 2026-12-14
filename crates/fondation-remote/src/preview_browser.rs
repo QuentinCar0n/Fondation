@@ -13,15 +13,15 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use fondation_browser::page::Notice;
-use fondation_browser::{find_browser, Browser, Page, INSTALL_COMMAND};
+use fondation_browser::{Browser, INSTALL_COMMAND, Page, find_browser};
 use fondation_protocol::{
     CommandEnvelope, OrchestrationCommand, PreviewTabInfo, TurnItem, TurnItemKind,
 };
 use parking_lot::Mutex;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::preview_control;
-use crate::{now_ms, FondationRuntime};
+use crate::{FondationRuntime, now_ms};
 
 pub struct Session {
     pub page: Arc<Page>,
@@ -46,7 +46,9 @@ fn browser_slot() -> &'static tokio::sync::Mutex<Option<Arc<Browser>>> {
 
 /// T3 `unavailable` reason when the host has no browser.
 pub fn unavailable_message() -> String {
-    format!("This server's host has no browser for previews. Run this once on the host, then try again: {INSTALL_COMMAND}")
+    format!(
+        "This server's host has no browser for previews. Run this once on the host, then try again: {INSTALL_COMMAND}"
+    )
 }
 
 pub async fn ensure_browser() -> Result<Arc<Browser>, String> {
@@ -401,7 +403,9 @@ fn status_for(rt: &FondationRuntime, s: Option<&Session>, thread: Option<&str>) 
         let visible = s.page.viewers() > 0;
         out["visible"] = json!(visible);
         if !visible {
-            out["notVisibleReason"] = json!("No device shows this tab. The user opens it from the thread's browser button on the Mac or iPhone.");
+            out["notVisibleReason"] = json!(
+                "No device shows this tab. The user opens it from the thread's browser button on the Mac or iPhone."
+            );
         }
         out["tabId"] = json!(s.tab_id);
         for k in [

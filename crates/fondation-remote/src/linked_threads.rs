@@ -13,8 +13,16 @@ use crate::FondationRuntime;
 /// Thread ids an item links to, with the title and the side-chat flag to create them with.
 pub fn link_targets(item: &TurnItem) -> Vec<(String, String, bool)> {
     match &item.kind {
-        TurnItemKind::CreatedThread { environment_id: Some(_), .. } => vec![],
-        TurnItemKind::CreatedThread { target_thread_id, title, side_chat, .. } => vec![(
+        TurnItemKind::CreatedThread {
+            environment_id: Some(_),
+            ..
+        } => vec![],
+        TurnItemKind::CreatedThread {
+            target_thread_id,
+            title,
+            side_chat,
+            ..
+        } => vec![(
             target_thread_id.clone(),
             title.clone().unwrap_or_else(|| "Created thread".into()),
             *side_chat,
@@ -24,7 +32,11 @@ pub fn link_targets(item: &TurnItem) -> Vec<(String, String, bool)> {
             .iter()
             .flat_map(|p| p.members.iter())
             .chain(workflow.unphased_members.iter())
-            .filter_map(|m| m.child_thread_id.clone().map(|id| (id, m.title.clone(), false)))
+            .filter_map(|m| {
+                m.child_thread_id
+                    .clone()
+                    .map(|id| (id, m.title.clone(), false))
+            })
             .collect(),
         _ => vec![],
     }
@@ -36,8 +48,12 @@ pub fn ensure_link_targets(rt: &Arc<FondationRuntime>, item: &TurnItem) {
     if targets.is_empty() {
         return;
     }
-    let Ok(state) = rt.store.load_orchestrator_state() else { return };
-    let Some(source) = state.threads.get(&item.thread_id).cloned() else { return };
+    let Ok(state) = rt.store.load_orchestrator_state() else {
+        return;
+    };
+    let Some(source) = state.threads.get(&item.thread_id).cloned() else {
+        return;
+    };
     for (thread_id, title, side_chat) in targets {
         if state.threads.contains_key(&thread_id) {
             continue;
@@ -55,7 +71,11 @@ pub fn ensure_link_targets(rt: &Arc<FondationRuntime>, item: &TurnItem) {
                 use_worktree: false,
                 base_branch: None,
                 parent_thread_id: Some(source.id.clone()),
-                link_origin: Some(if side_chat { "side_chat".into() } else { "created_by_tool".into() }),
+                link_origin: Some(if side_chat {
+                    "side_chat".into()
+                } else {
+                    "created_by_tool".into()
+                }),
                 is_side_chat: side_chat,
             },
         });
@@ -78,35 +98,53 @@ mod tests {
         registry.register(Arc::new(ReplayAdapter::new("replay")));
         let rt = FondationRuntime::new(id, store, assets, registry, 0);
         let cmd = |k: &str, c: OrchestrationCommand| {
-            rt.dispatch(CommandEnvelope { idempotency_key: k.into(), command: c }).unwrap();
+            rt.dispatch(CommandEnvelope {
+                idempotency_key: k.into(),
+                command: c,
+            })
+            .unwrap();
         };
-        cmd("p", OrchestrationCommand::CreateProject {
-            project_id: "p1".into(),
-            name: "P".into(),
-            root_path: dir.display().to_string(),
-        });
-        for (tid, title) in [("t1", "Main"), ("t2", "Planner")] {
-            cmd(tid, OrchestrationCommand::CreateThread {
-                thread_id: tid.into(),
+        cmd(
+            "p",
+            OrchestrationCommand::CreateProject {
                 project_id: "p1".into(),
-                title: title.into(),
-                provider_instance_id: "replay".into(),
-                model_id: None,
-                runtime_mode: RuntimeMode::Auto,
-                interaction_mode: InteractionMode::Default,
-                use_worktree: false,
-                base_branch: None,
-                parent_thread_id: None,
-                link_origin: None,
-                is_side_chat: false,
-            });
+                name: "P".into(),
+                root_path: dir.display().to_string(),
+            },
+        );
+        for (tid, title) in [("t1", "Main"), ("t2", "Planner")] {
+            cmd(
+                tid,
+                OrchestrationCommand::CreateThread {
+                    thread_id: tid.into(),
+                    project_id: "p1".into(),
+                    title: title.into(),
+                    provider_instance_id: "replay".into(),
+                    model_id: None,
+                    runtime_mode: RuntimeMode::Auto,
+                    interaction_mode: InteractionMode::Default,
+                    use_worktree: false,
+                    base_branch: None,
+                    parent_thread_id: None,
+                    link_origin: None,
+                    is_side_chat: false,
+                },
+            );
         }
         rt
     }
 
-    async fn wait_items(rt: &FondationRuntime, tid: &str, pred: impl Fn(&[TurnItem]) -> bool) -> Vec<TurnItem> {
+    async fn wait_items(
+        rt: &FondationRuntime,
+        tid: &str,
+        pred: impl Fn(&[TurnItem]) -> bool,
+    ) -> Vec<TurnItem> {
         for _ in 0..400 {
-            let items = rt.store.get_thread_page(tid, None, 200).map(|p| p.items).unwrap_or_default();
+            let items = rt
+                .store
+                .get_thread_page(tid, None, 200)
+                .map(|p| p.items)
+                .unwrap_or_default();
             if pred(&items) {
                 return items;
             }
@@ -139,7 +177,8 @@ mod tests {
         })
         .unwrap();
         let items = wait_items(&rt, "t1", |i| {
-            i.iter().any(|x| matches!(x.kind, TurnItemKind::UserMessage { .. }))
+            i.iter()
+                .any(|x| matches!(x.kind, TurnItemKind::UserMessage { .. }))
         })
         .await;
         let got = items.iter().find_map(|x| match &x.kind {
@@ -148,7 +187,14 @@ mod tests {
         });
         assert_eq!(got, Some(Some(sender)));
         // JSON for the clients: `sender.thread_id` is what "Open thread" opens.
-        let json = serde_json::to_value(&items.iter().find(|x| matches!(x.kind, TurnItemKind::UserMessage { .. })).unwrap().kind).unwrap();
+        let json = serde_json::to_value(
+            &items
+                .iter()
+                .find(|x| matches!(x.kind, TurnItemKind::UserMessage { .. }))
+                .unwrap()
+                .kind,
+        )
+        .unwrap();
         assert_eq!(json["sender"]["thread_id"], "t2");
         assert_eq!(json["sender"]["attribution"], "agent");
     }
@@ -159,8 +205,17 @@ mod tests {
     async fn created_thread_and_workflow_members_are_real_threads() {
         let dir = tempfile::tempdir().unwrap();
         let rt = runtime(dir.path());
-        for (k, text) in [("a", "/createdthread"), ("b", "/sidechat"), ("c", "/workflow")] {
-            let before = rt.store.get_thread_page("t1", None, 200).map(|p| p.items).unwrap_or_default().len();
+        for (k, text) in [
+            ("a", "/createdthread"),
+            ("b", "/sidechat"),
+            ("c", "/workflow"),
+        ] {
+            let before = rt
+                .store
+                .get_thread_page("t1", None, 200)
+                .map(|p| p.items)
+                .unwrap_or_default()
+                .len();
             rt.dispatch(CommandEnvelope {
                 idempotency_key: k.into(),
                 command: OrchestrationCommand::SendTurn {
@@ -180,7 +235,9 @@ mod tests {
             let run = format!("run_{k}");
             wait_items(&rt, "t1", |i| {
                 i.len() > before
-                    && i.iter().any(|x| x.run_id == run && matches!(x.kind, TurnItemKind::Checkpoint { .. }))
+                    && i.iter().any(|x| {
+                        x.run_id == run && matches!(x.kind, TurnItemKind::Checkpoint { .. })
+                    })
             })
             .await;
         }
@@ -189,9 +246,12 @@ mod tests {
         let created: Vec<_> = items
             .iter()
             .filter_map(|x| match &x.kind {
-                TurnItemKind::CreatedThread { target_thread_id, title, side_chat, .. } => {
-                    Some((target_thread_id.clone(), title.clone(), *side_chat))
-                }
+                TurnItemKind::CreatedThread {
+                    target_thread_id,
+                    title,
+                    side_chat,
+                    ..
+                } => Some((target_thread_id.clone(), title.clone(), *side_chat)),
                 _ => None,
             })
             .collect();
@@ -216,9 +276,15 @@ mod tests {
         assert_eq!(wf.phases.len(), 3);
         assert!(wf.phases[2].members.is_empty());
         assert_eq!(wf.phases[0].settled_count(), 1);
-        assert!(wf.script.lines().count() > 12, "long script folds behind Show full script");
+        assert!(
+            wf.script.lines().count() > 12,
+            "long script folds behind Show full script"
+        );
         for m in wf.phases.iter().flat_map(|p| p.members.iter()) {
-            let t = state.threads.get(m.child_thread_id.as_ref().unwrap()).expect("member thread exists");
+            let t = state
+                .threads
+                .get(m.child_thread_id.as_ref().unwrap())
+                .expect("member thread exists");
             assert_eq!(t.title, m.title);
             assert_eq!(t.parent_thread_id.as_deref(), Some("t1"));
         }

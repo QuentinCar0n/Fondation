@@ -8,10 +8,10 @@ use std::time::Duration;
 use fondation_auth::{AssetStore, HostIdentity};
 use fondation_protocol::{CommandEnvelope, InteractionMode, OrchestrationCommand, RuntimeMode};
 use fondation_providers::{ProviderRegistry, ReplayAdapter};
-use fondation_remote::{build_router, FondationRuntime};
+use fondation_remote::{FondationRuntime, build_router};
 use fondation_store::FondationStore;
 use futures_util::{SinkExt, StreamExt};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::Message;
@@ -80,7 +80,10 @@ async fn serve_fixtures() -> u16 {
                     .trim_start_matches('/')
                     .to_string();
                 let body = std::fs::read(root.join(&path)).unwrap_or_default();
-                let head = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
                 let _ = sock.write_all(head.as_bytes()).await;
                 let _ = sock.write_all(&body).await;
             });
@@ -169,10 +172,12 @@ async fn agent_browser_intervention_secret_stream_and_handoff() {
         .await
         .unwrap();
     assert!(snap["accessibilityTree"].to_string().contains("textbox"));
-    assert!(snap["screenshot"]["url"]
-        .as_str()
-        .unwrap()
-        .starts_with("/api/assets/"));
+    assert!(
+        snap["screenshot"]["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("/api/assets/")
+    );
     mcp(
         &host,
         "preview_act",
@@ -283,9 +288,11 @@ async fn agent_browser_intervention_secret_stream_and_handoff() {
         "{}",
         th["thread"]["run_state"]
     );
-    assert!(!serde_json::to_string(&timeline(&host).await)
-        .unwrap()
-        .contains("pw-ZZTOP-123"));
+    assert!(
+        !serde_json::to_string(&timeline(&host).await)
+            .unwrap()
+            .contains("pw-ZZTOP-123")
+    );
     // The agent types it through the secretRef, once.
     let typed = mcp(
         &host,
@@ -312,7 +319,9 @@ async fn agent_browser_intervention_secret_stream_and_handoff() {
     );
 
     // 5. The iPhone opens the stream: frames, viewport, control.
-    let ws_url = format!("ws://{host}/api/preview-stream/ws?threadId={THREAD}&tabId={tab}&maxWidth=780&maxHeight=1688&viewer=ios:test");
+    let ws_url = format!(
+        "ws://{host}/api/preview-stream/ws?threadId={THREAD}&tabId={tab}&maxWidth=780&maxHeight=1688&viewer=ios:test"
+    );
     let (mut ws, _) = tokio_tungstenite::connect_async(&ws_url).await.unwrap();
     let mut got_frame = false;
     let mut got_viewport = false;
@@ -491,10 +500,12 @@ async fn secret_decline_and_timeout_notes() {
         .unwrap();
     let res = asking.await.unwrap().unwrap();
     assert_eq!(res["status"], "declined");
-    assert!(res["note"]
-        .as_str()
-        .unwrap()
-        .starts_with("The user declined."));
+    assert!(
+        res["note"]
+            .as_str()
+            .unwrap()
+            .starts_with("The user declined.")
+    );
     wait_item(&host, |i| {
         i["kind"]["type"] == "secret_request" && i["kind"]["status"] == "declined"
     })
@@ -503,11 +514,13 @@ async fn secret_decline_and_timeout_notes() {
     let timed = mcp(&host, "request_secret", json!({ "thread_id": THREAD, "label": "Code", "reason": "2FA", "timeoutMs": 1000, "delivery": "file" })).await.unwrap();
     assert_eq!(timed["status"], "timed_out");
     // A bad url is refused before any card.
-    assert!(mcp(
-        &host,
-        "request_secret",
-        json!({ "thread_id": THREAD, "label": "x", "url": "javascript:alert(1)" })
-    )
-    .await
-    .is_err());
+    assert!(
+        mcp(
+            &host,
+            "request_secret",
+            json!({ "thread_id": THREAD, "label": "x", "url": "javascript:alert(1)" })
+        )
+        .await
+        .is_err()
+    );
 }

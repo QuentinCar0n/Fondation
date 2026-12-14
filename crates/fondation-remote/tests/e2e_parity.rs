@@ -4,10 +4,10 @@ use std::time::Duration;
 use fondation_auth::{AssetStore, HostIdentity};
 use fondation_protocol::{
     ApprovalDecision, CommandEnvelope, FramePayload, InteractionMode, OrchestrationCommand,
-    RuntimeMode, WireFrame, PROTOCOL_VERSION,
+    PROTOCOL_VERSION, RuntimeMode, WireFrame,
 };
 use fondation_providers::{ProviderRegistry, ReplayAdapter};
-use fondation_remote::{build_router, FondationRuntime};
+use fondation_remote::{FondationRuntime, build_router};
 use fondation_store::FondationStore;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
@@ -122,7 +122,8 @@ async fn full_1_to_1_t3_parity_e2e_over_ws_mcp_pty_git_and_assets() {
 
     rt.dispatch(CommandEnvelope {
         idempotency_key: "e2e_turn1".into(),
-        command: OrchestrationCommand::SendTurn { sender: None,
+        command: OrchestrationCommand::SendTurn {
+            sender: None,
             model_options: None,
             thread_id: "t_e2e".into(),
             run_id: "r_1".into(),
@@ -138,28 +139,36 @@ async fn full_1_to_1_t3_parity_e2e_over_ws_mcp_pty_git_and_assets() {
 
     tokio::time::sleep(Duration::from_millis(120)).await;
     let page = rt.store.get_thread_page("t_e2e", None, 50).unwrap();
-    assert!(page.items.len() >= 7, "expected rich multi-card timeline, got {}", page.items.len());
+    assert!(
+        page.items.len() >= 7,
+        "expected rich multi-card timeline, got {}",
+        page.items.len()
+    );
 
     // 4. Interactive Approval flow (`/approve`) -> AwaitingInput -> RespondApproval -> Completed
     // Le tour précédent peut encore capturer son checkpoint git : on réessaie tant que le thread est occupé.
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     loop {
         match rt.dispatch(CommandEnvelope {
-        idempotency_key: "e2e_turn_apr".into(),
-        command: OrchestrationCommand::SendTurn { sender: None,
-            model_options: None,
-            thread_id: "t_e2e".into(),
-            run_id: "r_apr".into(),
-            text: "Please /approve git push".into(),
-            attachments: vec![],
-            model_id: None,
-            provider_instance_id: None,
-            runtime_mode: None,
-            interaction_mode: None,
-        },
-    }) {
+            idempotency_key: "e2e_turn_apr".into(),
+            command: OrchestrationCommand::SendTurn {
+                sender: None,
+                model_options: None,
+                thread_id: "t_e2e".into(),
+                run_id: "r_apr".into(),
+                text: "Please /approve git push".into(),
+                attachments: vec![],
+                model_id: None,
+                provider_instance_id: None,
+                runtime_mode: None,
+                interaction_mode: None,
+            },
+        }) {
             Ok(_) => break,
-            Err(e) if e.to_string().contains("thread is busy") && std::time::Instant::now() < deadline => {
+            Err(e)
+                if e.to_string().contains("thread is busy")
+                    && std::time::Instant::now() < deadline =>
+            {
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
             Err(e) => panic!("send /approve turn: {e}"),
@@ -191,12 +200,7 @@ async fn full_1_to_1_t3_parity_e2e_over_ws_mcp_pty_git_and_assets() {
 
     // 5. Real PTY spawn, execute command, verify output lands in ScreenGrid snapshot
     rt.pty
-        .open(
-            "term_e2e".into(),
-            &dir.path().display().to_string(),
-            80,
-            24,
-        )
+        .open("term_e2e".into(), &dir.path().display().to_string(), 80, 24)
         .unwrap();
     rt.pty
         .write("term_e2e", b"echo FONDATION_PTY_OK\n")
@@ -215,7 +219,10 @@ async fn full_1_to_1_t3_parity_e2e_over_ws_mcp_pty_git_and_assets() {
         .assets
         .put_bytes("screenshot.png", "image/png", b"PNGDATA123")
         .unwrap();
-    assert_eq!(rt.assets.get_bytes(&asset.hash_blake3).unwrap(), b"PNGDATA123");
+    assert_eq!(
+        rt.assets.get_bytes(&asset.hash_blake3).unwrap(),
+        b"PNGDATA123"
+    );
 
     // 7. Diagnostics report & WAL reclaim
     let diag = rt.diagnostics();

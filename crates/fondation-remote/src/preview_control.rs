@@ -211,14 +211,16 @@ mod tests {
         )
         .unwrap();
         assert_eq!(control_of("t_x").controller, "unclaimed");
-        assert!(apply(
-            "t_x",
-            &ControlRequest {
-                action: "steal".into(),
-                viewer: None
-            }
-        )
-        .is_err());
+        assert!(
+            apply(
+                "t_x",
+                &ControlRequest {
+                    action: "steal".into(),
+                    viewer: None
+                }
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -236,14 +238,16 @@ mod tests {
         .unwrap();
         assert_eq!(claim_for_agent("t_h").unwrap_err(), HUMAN_CONTROLS);
         // Another viewer cannot release it.
-        assert!(apply(
-            "t_h",
-            &ControlRequest {
-                action: "release".into(),
-                viewer: Some("mac:2".into())
-            }
-        )
-        .is_err());
+        assert!(
+            apply(
+                "t_h",
+                &ControlRequest {
+                    action: "release".into(),
+                    viewer: Some("mac:2".into())
+                }
+            )
+            .is_err()
+        );
         viewer_gone("t_h", "ios:1");
         assert_eq!(control_of("t_h").controller, "unclaimed");
         assert_eq!(claim_for_agent("t_h").unwrap().controller, "agent");

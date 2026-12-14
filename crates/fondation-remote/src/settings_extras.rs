@@ -16,9 +16,9 @@ use fondation_auth::PairingPayload;
 use fondation_protocol::AuthScope;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
-use crate::{detect_tailscale_ip_passive, now_ms, FondationRuntime};
+use crate::{FondationRuntime, detect_tailscale_ip_passive, now_ms};
 
 /// One row of the live process tree.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -42,7 +42,14 @@ pub fn parse_ps(out: &str) -> Vec<ProcessRow> {
             let rss_kb = it.next()?.parse().ok()?;
             let elapsed = it.next()?.to_string();
             let command = it.collect::<Vec<_>>().join(" ");
-            Some(ProcessRow { pid, ppid, cpu, rss_kb, elapsed, command })
+            Some(ProcessRow {
+                pid,
+                ppid,
+                cpu,
+                rss_kb,
+                elapsed,
+                command,
+            })
         })
         .collect()
 }
@@ -74,7 +81,10 @@ fn ps_snapshot() -> Vec<ProcessRow> {
         .output();
     match out {
         // La commande `ps` elle-même est un enfant du serveur : on la retire de la liste.
-        Ok(o) => parse_ps(&String::from_utf8_lossy(&o.stdout)).into_iter().filter(|r| !r.command.starts_with("ps -axo pid=")).collect(),
+        Ok(o) => parse_ps(&String::from_utf8_lossy(&o.stdout))
+            .into_iter()
+            .filter(|r| !r.command.starts_with("ps -axo pid="))
+            .collect(),
         Err(_) => Vec::new(),
     }
 }
@@ -91,11 +101,19 @@ pub fn scopes_for(names: &str) -> Vec<AuthScope> {
                 AuthScope::FilesystemRead,
                 AuthScope::TerminalRead,
             ],
-            "threads" => &[AuthScope::OrchestrationRead, AuthScope::OrchestrationOperate, AuthScope::ReviewWrite],
+            "threads" => &[
+                AuthScope::OrchestrationRead,
+                AuthScope::OrchestrationOperate,
+                AuthScope::ReviewWrite,
+            ],
             "terminals" => &[AuthScope::TerminalRead, AuthScope::TerminalOperate],
             "files" => &[AuthScope::FilesystemRead, AuthScope::FilesystemWrite],
             "source-control" => &[AuthScope::SourceControlWrite],
-            "settings" => &[AuthScope::SettingsWrite, AuthScope::ProvidersManage, AuthScope::EnvironmentMaintain],
+            "settings" => &[
+                AuthScope::SettingsWrite,
+                AuthScope::ProvidersManage,
+                AuthScope::EnvironmentMaintain,
+            ],
             "preview" => &[AuthScope::PreviewOperate],
             "access" => &[AuthScope::AccessRead, AuthScope::AccessWrite],
             "all" => AuthScope::ALL,
@@ -128,7 +146,9 @@ const RETAIN: usize = 720; // one hour at 5 s
 fn sampler() -> &'static Arc<Sampler> {
     static S: OnceLock<Arc<Sampler>> = OnceLock::new();
     S.get_or_init(|| {
-        let s = Arc::new(Sampler { samples: Mutex::new(VecDeque::new()) });
+        let s = Arc::new(Sampler {
+            samples: Mutex::new(VecDeque::new()),
+        });
         let weak = Arc::downgrade(&s);
         // Samples only once diagnostics has asked for history (T3: "samples only while diagnostics is open").
         tokio::spawn(async move {
@@ -138,11 +158,18 @@ fn sampler() -> &'static Arc<Sampler> {
                 let rows = ps_snapshot();
                 let own = rows.iter().find(|r| r.pid == root).cloned();
                 let kids = descendants(&rows, root);
-                let cpu = kids.iter().map(|r| r.cpu).sum::<f64>() + own.as_ref().map_or(0.0, |r| r.cpu);
-                let rss = kids.iter().map(|r| r.rss_kb).sum::<u64>() + own.as_ref().map_or(0, |r| r.rss_kb);
+                let cpu =
+                    kids.iter().map(|r| r.cpu).sum::<f64>() + own.as_ref().map_or(0.0, |r| r.cpu);
+                let rss = kids.iter().map(|r| r.rss_kb).sum::<u64>()
+                    + own.as_ref().map_or(0, |r| r.rss_kb);
                 {
                     let mut q = s.samples.lock();
-                    q.push_back(ResourceSample { t_ms: now_ms(), cpu, rss_kb: rss, processes: kids.len() + 1 });
+                    q.push_back(ResourceSample {
+                        t_ms: now_ms(),
+                        cpu,
+                        rss_kb: rss,
+                        processes: kids.len() + 1,
+                    });
                     while q.len() > RETAIN {
                         q.pop_front();
                     }
@@ -157,7 +184,9 @@ fn sampler() -> &'static Arc<Sampler> {
 
 async fn api_processes() -> Json<Value> {
     let root = std::process::id();
-    let rows = tokio::task::spawn_blocking(ps_snapshot).await.unwrap_or_default();
+    let rows = tokio::task::spawn_blocking(ps_snapshot)
+        .await
+        .unwrap_or_default();
     Json(json!({ "server_pid": root, "processes": descendants(&rows, root) }))
 }
 
@@ -167,18 +196,29 @@ struct SignalBody {
 }
 
 /// T3 "Kill" with SIGINT or SIGKILL; refuses anything that is not a descendant of the daemon.
-async fn api_signal(Path(pid): Path<u32>, Json(b): Json<SignalBody>) -> Result<Json<Value>, (StatusCode, String)> {
+async fn api_signal(
+    Path(pid): Path<u32>,
+    Json(b): Json<SignalBody>,
+) -> Result<Json<Value>, (StatusCode, String)> {
     let sig = match b.signal.as_str() {
         "SIGINT" => "INT",
         "SIGKILL" => "KILL",
-        _ => return Err((StatusCode::BAD_REQUEST, "signal must be SIGINT or SIGKILL".into())),
+        _ => {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "signal must be SIGINT or SIGKILL".into(),
+            ));
+        }
     };
     let root = std::process::id();
-    let rows = tokio::task::spawn_blocking(ps_snapshot).await.unwrap_or_default();
+    let rows = tokio::task::spawn_blocking(ps_snapshot)
+        .await
+        .unwrap_or_default();
     if !descendants(&rows, root).iter().any(|r| r.pid == pid) {
         return Err((
             StatusCode::NOT_FOUND,
-            "The process is not a child of the Fondation server. It might already have exited.".into(),
+            "The process is not a child of the Fondation server. It might already have exited."
+                .into(),
         ));
     }
     let ok = std::process::Command::new("kill")
@@ -202,8 +242,16 @@ async fn api_resources(Query(q): Query<HistoryQuery>) -> Json<Value> {
     let s = sampler();
     let window = q.window_secs.unwrap_or(900).clamp(60, 3600);
     let since = now_ms() - (window as i64) * 1000;
-    let samples: Vec<ResourceSample> = s.samples.lock().iter().filter(|x| x.t_ms >= since).cloned().collect();
-    Json(json!({ "interval_secs": SAMPLE_EVERY.as_secs(), "window_secs": window, "samples": samples }))
+    let samples: Vec<ResourceSample> = s
+        .samples
+        .lock()
+        .iter()
+        .filter(|x| x.t_ms >= since)
+        .cloned()
+        .collect();
+    Json(
+        json!({ "interval_secs": SAMPLE_EVERY.as_secs(), "window_secs": window, "samples": samples }),
+    )
 }
 
 #[derive(Deserialize)]
@@ -220,10 +268,19 @@ async fn api_scoped_pair(
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let scopes = scopes_for(q.scopes.as_deref().unwrap_or("all"));
     if scopes.is_empty() {
-        return Err((StatusCode::BAD_REQUEST, "Choose at least one permission.".into()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Choose at least one permission.".into(),
+        ));
     }
-    let label = q.label.filter(|l| !l.trim().is_empty()).unwrap_or_else(|| "paired-client".into());
-    let host = q.host.or_else(detect_tailscale_ip_passive).unwrap_or_else(|| "127.0.0.1".into());
+    let label = q
+        .label
+        .filter(|l| !l.trim().is_empty())
+        .unwrap_or_else(|| "paired-client".into());
+    let host = q
+        .host
+        .or_else(detect_tailscale_ip_passive)
+        .unwrap_or_else(|| "127.0.0.1".into());
     let secret = rt.tickets.mint(label.clone(), scopes.clone(), 3600);
     let payload = PairingPayload {
         environment_id: rt.identity.environment_id.clone(),
@@ -231,8 +288,15 @@ async fn api_scoped_pair(
         host_pubkey_b64: rt.identity.public_key_b64(),
         secret: secret.clone(),
     };
-    let code: String = secret.trim_start_matches("tkt_").chars().take(8).collect::<String>().to_uppercase();
-    codes().lock().insert(code.clone(), (payload.to_uri(), now_ms() + 3_600_000));
+    let code: String = secret
+        .trim_start_matches("tkt_")
+        .chars()
+        .take(8)
+        .collect::<String>()
+        .to_uppercase();
+    codes()
+        .lock()
+        .insert(code.clone(), (payload.to_uri(), now_ms() + 3_600_000));
     Ok(Json(json!({
         "uri": payload.to_uri(),
         "code": code,
@@ -264,7 +328,10 @@ struct RedeemQuery {
 async fn api_redeem(Query(q): Query<RedeemQuery>) -> Result<Json<Value>, (StatusCode, String)> {
     redeem_code(&q.code)
         .map(|uri| Json(json!({ "uri": uri })))
-        .ok_or((StatusCode::NOT_FOUND, "Unknown or expired pairing code.".into()))
+        .ok_or((
+            StatusCode::NOT_FOUND,
+            "Unknown or expired pairing code.".into(),
+        ))
 }
 
 pub fn settings_extras_router(rt: Arc<FondationRuntime>) -> Router {
@@ -303,14 +370,28 @@ mod tests {
         assert_eq!(scopes_for("all").len(), AuthScope::ALL.len());
         // duplicates collapse
         let t = scopes_for("read-only,threads");
-        assert_eq!(t.iter().filter(|x| **x == AuthScope::OrchestrationRead).count(), 1);
+        assert_eq!(
+            t.iter()
+                .filter(|x| **x == AuthScope::OrchestrationRead)
+                .count(),
+            1
+        );
     }
 
     #[test]
     fn pairing_code_is_single_use_and_case_insensitive() {
-        codes().lock().insert("ABCD1234".into(), ("fondation://pair?env=x".into(), now_ms() + 60_000));
-        codes().lock().insert("OLD00000".into(), ("fondation://pair?env=old".into(), now_ms() - 1));
-        assert_eq!(redeem_code(" abcd1234 ").as_deref(), Some("fondation://pair?env=x"));
+        codes().lock().insert(
+            "ABCD1234".into(),
+            ("fondation://pair?env=x".into(), now_ms() + 60_000),
+        );
+        codes().lock().insert(
+            "OLD00000".into(),
+            ("fondation://pair?env=old".into(), now_ms() - 1),
+        );
+        assert_eq!(
+            redeem_code(" abcd1234 ").as_deref(),
+            Some("fondation://pair?env=x")
+        );
         assert!(redeem_code("ABCD1234").is_none());
         assert!(redeem_code("OLD00000").is_none());
     }
@@ -318,22 +399,43 @@ mod tests {
     #[tokio::test]
     async fn signal_refuses_non_descendant() {
         // pid 1 (launchd/init) is never a child of the test process.
-        let r = api_signal(Path(1), Json(SignalBody { signal: "SIGKILL".into() })).await;
+        let r = api_signal(
+            Path(1),
+            Json(SignalBody {
+                signal: "SIGKILL".into(),
+            }),
+        )
+        .await;
         assert_eq!(r.unwrap_err().0, StatusCode::NOT_FOUND);
-        let r = api_signal(Path(1), Json(SignalBody { signal: "SIGHUP".into() })).await;
+        let r = api_signal(
+            Path(1),
+            Json(SignalBody {
+                signal: "SIGHUP".into(),
+            }),
+        )
+        .await;
         assert_eq!(r.unwrap_err().0, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]
     async fn signal_kills_own_child() {
-        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
         let pid = child.id();
         if !ps_snapshot().iter().any(|r| r.pid == pid) {
             // `ps` is restricted (sandboxed runner): nothing to verify here.
             let _ = child.kill();
             return;
         }
-        let r = api_signal(Path(pid), Json(SignalBody { signal: "SIGKILL".into() })).await;
+        let r = api_signal(
+            Path(pid),
+            Json(SignalBody {
+                signal: "SIGKILL".into(),
+            }),
+        )
+        .await;
         assert!(r.is_ok(), "{:?}", r.err());
         let status = child.wait().unwrap();
         assert!(!status.success());

@@ -16,7 +16,7 @@ use fondation_protocol::{AssetRef, CommandEnvelope, OrchestrationCommand, TurnIt
 use fondation_store::FondationStore;
 use serde::{Deserialize, Serialize};
 
-use crate::{now_ms, FondationRuntime};
+use crate::{FondationRuntime, now_ms};
 
 type ApiError = (StatusCode, String);
 
@@ -81,7 +81,11 @@ pub fn context_replay_key(thread_id: &str) -> String {
 
 /// Marque `thread_id` : son prochain tour (session neuve) recevra la conversation conservée.
 pub fn mark_context_replay(store: &FondationStore, thread_id: &str) {
-    let _ = store.put_kv(&context_replay_key(thread_id), &serde_json::json!(true), now_ms());
+    let _ = store.put_kv(
+        &context_replay_key(thread_id),
+        &serde_json::json!(true),
+        now_ms(),
+    );
 }
 
 /// Texte rejoué à une session neuve : messages utilisateur et réponses, hors tour `run_id`.
@@ -113,7 +117,11 @@ pub fn build_replay_context(items: &[TurnItem], run_id: &str) -> Option<String> 
 
 /// Si `thread_id` est marqué (troncature ou fork), consomme la marque et renvoie la
 /// conversation conservée à donner à la session neuve.
-pub fn take_replay_context(store: &FondationStore, thread_id: &str, run_id: &str) -> Option<String> {
+pub fn take_replay_context(
+    store: &FondationStore,
+    thread_id: &str,
+    run_id: &str,
+) -> Option<String> {
     let key = context_replay_key(thread_id);
     store.get_kv(&key).ok().flatten()?;
     let _ = store.delete_kv(&key);
@@ -121,7 +129,10 @@ pub fn take_replay_context(store: &FondationStore, thread_id: &str, run_id: &str
     build_replay_context(&items, run_id)
 }
 
-pub(crate) fn load_all_items(store: &FondationStore, thread_id: &str) -> Result<Vec<TurnItem>, String> {
+pub(crate) fn load_all_items(
+    store: &FondationStore,
+    thread_id: &str,
+) -> Result<Vec<TurnItem>, String> {
     let mut out: Vec<TurnItem> = Vec::new();
     let mut before: Option<u64> = None;
     loop {
@@ -278,7 +289,7 @@ async fn api_edit_from_here(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::body::{to_bytes, Body};
+    use axum::body::{Body, to_bytes};
     use axum::http::Request;
     use fondation_auth::{AssetStore, HostIdentity};
     use fondation_providers::ProviderRegistry;
@@ -323,7 +334,7 @@ mod tests {
         assert_eq!(checkpoint_before(&[], 10), None);
     }
 
-    use fondation_orchestrator::{decide, Decision};
+    use fondation_orchestrator::{Decision, decide};
     use fondation_protocol::{DomainEvent, InteractionMode, RuntimeMode};
 
     fn runtime(dir: &std::path::Path) -> Arc<FondationRuntime> {
@@ -398,10 +409,17 @@ mod tests {
         ];
         for i in &mut items {
             i.thread_id = "t1".into();
-            i.run_id = if i.ordinal < 5 { "r1".into() } else { "r2".into() };
+            i.run_id = if i.ordinal < 5 {
+                "r1".into()
+            } else {
+                "r2".into()
+            };
         }
         let d = Decision {
-            events: items.into_iter().map(DomainEvent::TurnItemUpserted).collect(),
+            events: items
+                .into_iter()
+                .map(DomainEvent::TurnItemUpserted)
+                .collect(),
             effects: vec![],
             affected_thread_id: Some("t1".into()),
         };
@@ -512,7 +530,8 @@ mod tests {
         commit(
             &rt,
             "k_send",
-            OrchestrationCommand::SendTurn { sender: None,
+            OrchestrationCommand::SendTurn {
+                sender: None,
                 model_options: None,
                 thread_id: "t1".into(),
                 run_id: "r3".into(),
@@ -528,24 +547,33 @@ mod tests {
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(ordinals(&rt), vec![1, 2, 3, 4, 5, 6, 7, 8]);
         let st = rt.store.load_orchestrator_state().unwrap();
-        assert_eq!(st.threads["t1"].provider_session_id.as_deref(), Some("sess_1"));
+        assert_eq!(
+            st.threads["t1"].provider_session_id.as_deref(),
+            Some("sess_1")
+        );
     }
 
     #[test]
     fn replay_context_skips_current_run_and_keeps_tail() {
-        let mut a = item(2, TurnItemKind::UserMessage {
-            text: "old".into(),
-            attachments: vec![],
-            is_steer: false,
-            sender: None,
-        });
+        let mut a = item(
+            2,
+            TurnItemKind::UserMessage {
+                text: "old".into(),
+                attachments: vec![],
+                is_steer: false,
+                sender: None,
+            },
+        );
         a.run_id = "r1".into();
-        let mut b = item(3, TurnItemKind::UserMessage {
-            text: "current".into(),
-            attachments: vec![],
-            is_steer: false,
-            sender: None,
-        });
+        let mut b = item(
+            3,
+            TurnItemKind::UserMessage {
+                text: "current".into(),
+                attachments: vec![],
+                is_steer: false,
+                sender: None,
+            },
+        );
         b.run_id = "r2".into();
         let ctx = build_replay_context(&[a.clone(), b.clone()], "r2").unwrap();
         assert!(ctx.contains("User: old") && !ctx.contains("current"));

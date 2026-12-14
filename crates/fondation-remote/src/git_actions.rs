@@ -12,17 +12,26 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::FondationRuntime;
 
 pub fn git_actions_router() -> Router<Arc<FondationRuntime>> {
     Router::new()
-        .route("/api/projects/{project_id}/git/changed-files", get(api_changed_files))
-        .route("/api/projects/{project_id}/git/commit-selected", post(api_commit_selected))
+        .route(
+            "/api/projects/{project_id}/git/changed-files",
+            get(api_changed_files),
+        )
+        .route(
+            "/api/projects/{project_id}/git/commit-selected",
+            post(api_commit_selected),
+        )
         .route("/api/projects/{project_id}/git/init", post(api_init))
         .route("/api/projects/{project_id}/git/publish", post(api_publish))
-        .route("/api/threads/{thread_id}/worktree", post(api_thread_worktree))
+        .route(
+            "/api/threads/{thread_id}/worktree",
+            post(api_thread_worktree),
+        )
 }
 
 #[derive(Debug, Deserialize)]
@@ -41,7 +50,10 @@ async fn api_thread_worktree(
     let base = req.base_branch.trim().to_string();
     let branch = req.branch.trim().to_string();
     if base.is_empty() || branch.is_empty() {
-        return Err((StatusCode::BAD_REQUEST, "Enter a base branch and a new branch.".into()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Enter a base branch and a new branch.".into(),
+        ));
     }
     let root = rt
         .thread_project_root(&thread_id)
@@ -63,7 +75,9 @@ async fn api_thread_worktree(
         },
     })
     .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
-    Ok(Json(json!({ "branch": branch, "worktree_path": worktree_path })))
+    Ok(Json(
+        json!({ "branch": branch, "worktree_path": worktree_path }),
+    ))
 }
 
 type ApiErr = (StatusCode, String);
@@ -124,8 +138,16 @@ pub fn changed_files(root: &Path) -> Result<Vec<ChangedFile>, String> {
         .lines()
         .filter(|l| l.len() > 3)
         .map(|l| {
-            let path = l[3..].rsplit(" -> ").next().unwrap_or(&l[3..]).trim_matches('"').to_string();
-            ChangedFile { path, status: l[..2].to_string() }
+            let path = l[3..]
+                .rsplit(" -> ")
+                .next()
+                .unwrap_or(&l[3..])
+                .trim_matches('"')
+                .to_string();
+            ChangedFile {
+                path,
+                status: l[..2].to_string(),
+            }
         })
         .collect())
 }
@@ -148,7 +170,11 @@ pub fn commit_selected(root: &Path, req: &CommitSelectedReq) -> Result<String, S
     let mut add = vec!["add", "--"];
     add.extend(req.files.iter().map(String::as_str));
     git(root, &add)?;
-    let msg = if req.message.trim().is_empty() { auto_message(&req.files) } else { req.message.trim().to_string() };
+    let msg = if req.message.trim().is_empty() {
+        auto_message(&req.files)
+    } else {
+        req.message.trim().to_string()
+    };
     let mut commit = vec!["commit", "-m", msg.as_str(), "--"];
     commit.extend(req.files.iter().map(String::as_str));
     git(root, &commit)?;
@@ -160,7 +186,11 @@ pub fn init_repo(root: &Path) -> Result<(), String> {
 }
 
 pub fn publish(root: &Path, req: &PublishReq) -> Result<String, String> {
-    let remote = if req.remote.trim().is_empty() { "origin" } else { req.remote.trim() };
+    let remote = if req.remote.trim().is_empty() {
+        "origin"
+    } else {
+        req.remote.trim()
+    };
     if req.repository.trim().is_empty() {
         if req.provider != "github" || req.name.trim().is_empty() {
             return Err("Enter a repository to push to.".into());
@@ -168,7 +198,17 @@ pub fn publish(root: &Path, req: &PublishReq) -> Result<String, String> {
         let vis = if req.public { "--public" } else { "--private" };
         let out = Command::new("gh")
             .current_dir(root)
-            .args(["repo", "create", req.name.trim(), vis, "--source", ".", "--remote", remote, "--push"])
+            .args([
+                "repo",
+                "create",
+                req.name.trim(),
+                vis,
+                "--source",
+                ".",
+                "--remote",
+                remote,
+                "--push",
+            ])
             .output()
             .map_err(|e| e.to_string())?;
         return if out.status.success() {
@@ -265,12 +305,35 @@ mod tests {
         std::fs::write(d.path().join("b.txt"), "new").unwrap();
         let files = changed_files(d.path()).unwrap();
         assert_eq!(files.len(), 2);
-        let req = CommitSelectedReq { message: String::new(), files: vec!["b.txt".into()], new_branch: Some("feat/x".into()) };
+        let req = CommitSelectedReq {
+            message: String::new(),
+            files: vec!["b.txt".into()],
+            new_branch: Some("feat/x".into()),
+        };
         assert_eq!(commit_selected(d.path(), &req).unwrap(), "Update b.txt");
-        assert_eq!(git(d.path(), &["branch", "--show-current"]).unwrap().trim(), "feat/x");
+        assert_eq!(
+            git(d.path(), &["branch", "--show-current"]).unwrap().trim(),
+            "feat/x"
+        );
         let left = changed_files(d.path()).unwrap();
-        assert_eq!(left, vec![ChangedFile { path: "a.txt".into(), status: " M".into() }]);
-        assert!(commit_selected(d.path(), &CommitSelectedReq { message: "x".into(), files: vec![], new_branch: None }).is_err());
+        assert_eq!(
+            left,
+            vec![ChangedFile {
+                path: "a.txt".into(),
+                status: " M".into()
+            }]
+        );
+        assert!(
+            commit_selected(
+                d.path(),
+                &CommitSelectedReq {
+                    message: "x".into(),
+                    files: vec![],
+                    new_branch: None
+                }
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -281,9 +344,31 @@ mod tests {
         let src = repo();
         let bare = tempfile::tempdir().unwrap();
         git(bare.path(), &["init", "-q", "--bare"]).unwrap();
-        let req = PublishReq { repository: bare.path().display().to_string(), remote: "origin".into(), provider: String::new(), name: String::new(), public: false };
+        let req = PublishReq {
+            repository: bare.path().display().to_string(),
+            remote: "origin".into(),
+            provider: String::new(),
+            name: String::new(),
+            public: false,
+        };
         publish(src.path(), &req).unwrap();
-        assert!(git(bare.path(), &["log", "--oneline", "main"]).unwrap().contains("init"));
-        assert!(publish(src.path(), &PublishReq { repository: String::new(), remote: String::new(), provider: "gitlab".into(), name: String::new(), public: false }).is_err());
+        assert!(
+            git(bare.path(), &["log", "--oneline", "main"])
+                .unwrap()
+                .contains("init")
+        );
+        assert!(
+            publish(
+                src.path(),
+                &PublishReq {
+                    repository: String::new(),
+                    remote: String::new(),
+                    provider: "gitlab".into(),
+                    name: String::new(),
+                    public: false
+                }
+            )
+            .is_err()
+        );
     }
 }

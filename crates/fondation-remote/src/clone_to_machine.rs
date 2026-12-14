@@ -30,9 +30,18 @@ const MAX_LISTED: usize = 500;
 
 pub fn clone_to_machine_router() -> Router<Arc<FondationRuntime>> {
     Router::new()
-        .route("/api/projects/{project_id}/clone-source", get(api_clone_source))
-        .route("/api/projects/{project_id}/ignored-files/read", post(api_read_files))
-        .route("/api/projects/{project_id}/ignored-files/write", post(api_write_files))
+        .route(
+            "/api/projects/{project_id}/clone-source",
+            get(api_clone_source),
+        )
+        .route(
+            "/api/projects/{project_id}/ignored-files/read",
+            post(api_read_files),
+        )
+        .route(
+            "/api/projects/{project_id}/ignored-files/write",
+            post(api_write_files),
+        )
 }
 
 type ApiErr = (StatusCode, String);
@@ -81,8 +90,15 @@ fn root_of(rt: &FondationRuntime, project_id: &str) -> Result<PathBuf, ApiErr> {
 }
 
 fn git_out(root: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("git").arg("-C").arg(root).args(args).output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 /// Forme SSH et HTTPS d'une URL de remote GitHub/GitLab (`git@host:o/r.git` ou `https://host/o/r`).
@@ -95,7 +111,11 @@ pub fn remote_forms(url: &str) -> (Option<String>, Option<String>) {
     }
     if let Some(rest) = u.strip_prefix("https://") {
         if let Some((host, path)) = rest.split_once('/') {
-            let path = if path.ends_with(".git") { path.to_string() } else { format!("{path}.git") };
+            let path = if path.ends_with(".git") {
+                path.to_string()
+            } else {
+                format!("{path}.git")
+            };
             return (Some(format!("git@{host}:{path}")), Some(u.to_string()));
         }
     }
@@ -116,7 +136,11 @@ pub fn confined(root: &Path, rel: &str) -> Option<PathBuf> {
 
 /// Fichiers ignorés par git (hors `.git`), filtrés par `query` (sans casse), triés par chemin.
 pub fn ignored_files(root: &Path, query: &str) -> (Vec<IgnoredFile>, usize) {
-    let raw = git_out(root, &["ls-files", "--others", "--ignored", "--exclude-standard"]).unwrap_or_default();
+    let raw = git_out(
+        root,
+        &["ls-files", "--others", "--ignored", "--exclude-standard"],
+    )
+    .unwrap_or_default();
     let q = query.trim().to_lowercase();
     let mut all: Vec<IgnoredFile> = raw
         .lines()
@@ -124,7 +148,9 @@ pub fn ignored_files(root: &Path, query: &str) -> (Vec<IgnoredFile>, usize) {
         .filter(|l| q.is_empty() || l.to_lowercase().contains(&q))
         .map(|l| IgnoredFile {
             path: l.to_string(),
-            size: std::fs::metadata(root.join(l)).map(|m| m.len()).unwrap_or(0),
+            size: std::fs::metadata(root.join(l))
+                .map(|m| m.len())
+                .unwrap_or(0),
         })
         .collect();
     all.sort_by(|a, b| a.path.cmp(&b.path));
@@ -165,13 +191,20 @@ async fn api_read_files(
     let root = root_of(&rt, &project_id)?;
     let mut out = Vec::new();
     for rel in req.paths {
-        let p = confined(&root, &rel).ok_or((StatusCode::BAD_REQUEST, format!("bad path: {rel}")))?;
-        let len = std::fs::metadata(&p).map_err(|e| (StatusCode::NOT_FOUND, format!("{rel}: {e}")))?.len();
+        let p =
+            confined(&root, &rel).ok_or((StatusCode::BAD_REQUEST, format!("bad path: {rel}")))?;
+        let len = std::fs::metadata(&p)
+            .map_err(|e| (StatusCode::NOT_FOUND, format!("{rel}: {e}")))?
+            .len();
         if len > MAX_COPY_BYTES {
             return Err((StatusCode::PAYLOAD_TOO_LARGE, format!("{rel}: over 1 MB")));
         }
-        let bytes = std::fs::read(&p).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-        out.push(FileContent { path: rel, content_b64: base64::engine::general_purpose::STANDARD.encode(bytes) });
+        let bytes =
+            std::fs::read(&p).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        out.push(FileContent {
+            path: rel,
+            content_b64: base64::engine::general_purpose::STANDARD.encode(bytes),
+        });
     }
     Ok(Json(out))
 }
@@ -216,11 +249,17 @@ mod tests {
     fn remote_forms_convert_both_ways() {
         assert_eq!(
             remote_forms("git@github.com:o/r.git"),
-            (Some("git@github.com:o/r.git".into()), Some("https://github.com/o/r.git".into()))
+            (
+                Some("git@github.com:o/r.git".into()),
+                Some("https://github.com/o/r.git".into())
+            )
         );
         assert_eq!(
             remote_forms("https://github.com/o/r"),
-            (Some("git@github.com:o/r.git".into()), Some("https://github.com/o/r".into()))
+            (
+                Some("git@github.com:o/r.git".into()),
+                Some("https://github.com/o/r".into())
+            )
         );
         assert_eq!(remote_forms("/local/path"), (None, None));
     }
@@ -238,7 +277,17 @@ mod tests {
     #[test]
     fn lists_ignored_files_and_round_trips_copy() {
         let src = tempfile::tempdir().unwrap();
-        let ok = |args: &[&str]| assert!(Command::new("git").arg("-C").arg(src.path()).args(args).status().unwrap().success());
+        let ok = |args: &[&str]| {
+            assert!(
+                Command::new("git")
+                    .arg("-C")
+                    .arg(src.path())
+                    .args(args)
+                    .status()
+                    .unwrap()
+                    .success()
+            )
+        };
         ok(&["init", "-q"]);
         std::fs::write(src.path().join(".gitignore"), ".env\nlocal/\n").unwrap();
         std::fs::write(src.path().join(".env"), "TOKEN=x").unwrap();
@@ -248,7 +297,10 @@ mod tests {
 
         let (files, total) = ignored_files(src.path(), "");
         assert_eq!(total, 2);
-        assert_eq!(files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), vec![".env", "local/notes.txt"]);
+        assert_eq!(
+            files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(),
+            vec![".env", "local/notes.txt"]
+        );
         assert_eq!(files[0].size, 7);
         assert_eq!(ignored_files(src.path(), "NOTES").0.len(), 1);
 
@@ -258,8 +310,14 @@ mod tests {
             content_b64: base64::engine::general_purpose::STANDARD.encode("hi"),
         }];
         assert_eq!(write_files(dst.path(), &payload), Ok(1));
-        assert_eq!(std::fs::read_to_string(dst.path().join("local/notes.txt")).unwrap(), "hi");
-        let bad = vec![FileContent { path: "../x".into(), content_b64: String::new() }];
+        assert_eq!(
+            std::fs::read_to_string(dst.path().join("local/notes.txt")).unwrap(),
+            "hi"
+        );
+        let bad = vec![FileContent {
+            path: "../x".into(),
+            content_b64: String::new(),
+        }];
         assert!(write_files(dst.path(), &bad).is_err());
     }
 }

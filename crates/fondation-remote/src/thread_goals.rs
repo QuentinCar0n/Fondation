@@ -26,7 +26,7 @@ use axum::{Json, Router};
 use fondation_protocol::{CommandEnvelope, OrchestrationCommand, RunState, ThreadSummary};
 use serde::{Deserialize, Serialize};
 
-use crate::{now_ms, FondationRuntime};
+use crate::{FondationRuntime, now_ms};
 
 type ApiError = (StatusCode, String);
 
@@ -101,7 +101,8 @@ pub fn load(rt: &FondationRuntime, thread_id: &str) -> Option<ThreadGoal> {
 }
 
 fn save(rt: &FondationRuntime, thread_id: &str, goal: &ThreadGoal) -> Result<(), ApiError> {
-    let v = serde_json::to_value(goal).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let v = serde_json::to_value(goal)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     rt.store
         .put_kv(&kv_key(thread_id), &v, now_ms())
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
@@ -137,7 +138,11 @@ fn format_duration(seconds: u64) -> String {
         return format!("{minutes}m");
     }
     let (h, m) = (minutes / 60, minutes % 60);
-    if m == 0 { format!("{h}h") } else { format!("{h}h {m}m") }
+    if m == 0 {
+        format!("{h}h")
+    } else {
+        format!("{h}h {m}m")
+    }
 }
 
 /// T3 `presentProviderGoal`: title by status ("Goal set" when active and idle) and usage line.
@@ -153,7 +158,11 @@ pub fn present(goal: &ThreadGoal, working: bool) -> (String, Option<String>) {
         usage.push(format_duration(s));
     }
     if let Some(c) = goal.checks.filter(|c| *c > 0) {
-        usage.push(if c == 1 { "1 check".into() } else { format!("{c} checks") });
+        usage.push(if c == 1 {
+            "1 check".into()
+        } else {
+            format!("{c} checks")
+        });
     }
     let title = match goal.status {
         GoalStatus::Active if !working => "Goal set",
@@ -164,7 +173,14 @@ pub fn present(goal: &ThreadGoal, working: bool) -> (String, Option<String>) {
         GoalStatus::BudgetLimited => "Goal reached its token budget",
         GoalStatus::Complete => "Goal complete",
     };
-    (title.to_string(), if usage.is_empty() { None } else { Some(usage.join(" · ")) })
+    (
+        title.to_string(),
+        if usage.is_empty() {
+            None
+        } else {
+            Some(usage.join(" · "))
+        },
+    )
 }
 
 /// T3 `providerGoalControls`: clear is always offered; resume waits for the thread to go idle
@@ -172,7 +188,8 @@ pub fn present(goal: &ThreadGoal, working: bool) -> (String, Option<String>) {
 /// Claude has no native goal resume; Fondation resumes by sending a turn, so every provider can.)
 pub fn controls(goal: &ThreadGoal, busy: bool) -> (bool, bool) {
     let can_clear = true;
-    let can_resume = !busy && goal.status != GoalStatus::Active && goal.status != GoalStatus::Complete;
+    let can_resume =
+        !busy && goal.status != GoalStatus::Active && goal.status != GoalStatus::Complete;
     (can_clear, can_resume)
 }
 
@@ -190,22 +207,33 @@ fn thread_of(rt: &FondationRuntime, thread_id: &str) -> Result<ThreadSummary, Ap
         .store
         .load_orchestrator_state()
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    state
-        .threads
-        .get(thread_id)
-        .cloned()
-        .ok_or((StatusCode::NOT_FOUND, format!("thread {thread_id} not found")))
+    state.threads.get(thread_id).cloned().ok_or((
+        StatusCode::NOT_FOUND,
+        format!("thread {thread_id} not found"),
+    ))
 }
 
 pub fn view(rt: &FondationRuntime, thread_id: &str) -> Result<GoalView, ApiError> {
     let thread = thread_of(rt, thread_id)?;
     let busy = thread_busy(&thread);
     Ok(match load(rt, thread_id) {
-        None => GoalView { goal: None, title: None, usage: None, can_clear: false, can_resume: false },
+        None => GoalView {
+            goal: None,
+            title: None,
+            usage: None,
+            can_clear: false,
+            can_resume: false,
+        },
         Some(goal) => {
             let (title, usage) = present(&goal, busy);
             let (can_clear, can_resume) = controls(&goal, busy);
-            GoalView { goal: Some(goal), title: Some(title), usage, can_clear, can_resume }
+            GoalView {
+                goal: Some(goal),
+                title: Some(title),
+                usage,
+                can_clear,
+                can_resume,
+            }
         }
     })
 }
@@ -257,7 +285,11 @@ fn start_turn(rt: &Arc<FondationRuntime>, thread_id: &str, text: String) -> Resu
 }
 
 /// Applies one goal command. Returns the new view.
-pub fn apply(rt: &Arc<FondationRuntime>, thread_id: &str, body: GoalBody) -> Result<GoalView, ApiError> {
+pub fn apply(
+    rt: &Arc<FondationRuntime>,
+    thread_id: &str,
+    body: GoalBody,
+) -> Result<GoalView, ApiError> {
     let thread = thread_of(rt, thread_id)?;
     let busy = thread_busy(&thread);
     let now = now_ms();
@@ -265,7 +297,10 @@ pub fn apply(rt: &Arc<FondationRuntime>, thread_id: &str, body: GoalBody) -> Res
         "set" => {
             let objective = body.objective.unwrap_or_default().trim().to_string();
             if objective.is_empty() {
-                return Err((StatusCode::BAD_REQUEST, "The goal needs an objective.".into()));
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    "The goal needs an objective.".into(),
+                ));
             }
             let goal = ThreadGoal {
                 objective: objective.clone(),
@@ -288,21 +323,30 @@ pub fn apply(rt: &Arc<FondationRuntime>, thread_id: &str, body: GoalBody) -> Res
                 .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
         }
         "pause" => {
-            let mut goal = load(rt, thread_id).ok_or((StatusCode::NOT_FOUND, "This thread has no goal.".into()))?;
+            let mut goal = load(rt, thread_id)
+                .ok_or((StatusCode::NOT_FOUND, "This thread has no goal.".into()))?;
             if goal.status != GoalStatus::Active {
-                return Err((StatusCode::CONFLICT, "Only an active goal can be paused.".into()));
+                return Err((
+                    StatusCode::CONFLICT,
+                    "Only an active goal can be paused.".into(),
+                ));
             }
             goal.status = GoalStatus::Paused;
             goal.updated_at_ms = now;
             save(rt, thread_id, &goal)?;
         }
         "resume" => {
-            let mut goal = load(rt, thread_id).ok_or((StatusCode::NOT_FOUND, "This thread has no goal.".into()))?;
+            let mut goal = load(rt, thread_id)
+                .ok_or((StatusCode::NOT_FOUND, "This thread has no goal.".into()))?;
             let (_, can_resume) = controls(&goal, busy);
             if !can_resume {
                 return Err((
                     StatusCode::CONFLICT,
-                    if busy { "Wait for the thread to finish before resuming the goal.".into() } else { "This goal cannot be resumed.".into() },
+                    if busy {
+                        "Wait for the thread to finish before resuming the goal.".into()
+                    } else {
+                        "This goal cannot be resumed.".into()
+                    },
                 ));
             }
             goal.status = GoalStatus::Active;
@@ -311,11 +355,16 @@ pub fn apply(rt: &Arc<FondationRuntime>, thread_id: &str, body: GoalBody) -> Res
             start_turn(rt, thread_id, goal_turn_text(&goal.objective, true))?;
         }
         "update" => {
-            let mut goal = load(rt, thread_id).ok_or((StatusCode::NOT_FOUND, "This thread has no goal.".into()))?;
+            let mut goal = load(rt, thread_id)
+                .ok_or((StatusCode::NOT_FOUND, "This thread has no goal.".into()))?;
             if let Some(s) = body.status {
                 goal.status = s;
             }
-            if let Some(o) = body.objective.map(|o| o.trim().to_string()).filter(|o| !o.is_empty()) {
+            if let Some(o) = body
+                .objective
+                .map(|o| o.trim().to_string())
+                .filter(|o| !o.is_empty())
+            {
                 goal.objective = o;
             }
             goal.tokens_used = body.tokens_used.or(goal.tokens_used);
@@ -325,7 +374,12 @@ pub fn apply(rt: &Arc<FondationRuntime>, thread_id: &str, body: GoalBody) -> Res
             goal.updated_at_ms = now;
             save(rt, thread_id, &goal)?;
         }
-        other => return Err((StatusCode::BAD_REQUEST, format!("unknown goal command {other}"))),
+        other => {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                format!("unknown goal command {other}"),
+            ));
+        }
     }
     view(rt, thread_id)
 }
@@ -341,10 +395,23 @@ pub fn apply_text_command(
     let cmd = parse_goal_command(text, attachment_count)?;
     let body = match cmd {
         GoalCommand::Show => return Some(view(rt, thread_id)),
-        GoalCommand::Clear => GoalBody { command: "clear".into(), ..Default::default() },
-        GoalCommand::Pause => GoalBody { command: "pause".into(), ..Default::default() },
-        GoalCommand::Resume => GoalBody { command: "resume".into(), ..Default::default() },
-        GoalCommand::Set(o) => GoalBody { command: "set".into(), objective: Some(o), ..Default::default() },
+        GoalCommand::Clear => GoalBody {
+            command: "clear".into(),
+            ..Default::default()
+        },
+        GoalCommand::Pause => GoalBody {
+            command: "pause".into(),
+            ..Default::default()
+        },
+        GoalCommand::Resume => GoalBody {
+            command: "resume".into(),
+            ..Default::default()
+        },
+        GoalCommand::Set(o) => GoalBody {
+            command: "set".into(),
+            objective: Some(o),
+            ..Default::default()
+        },
     };
     Some(apply(rt, thread_id, body))
 }
@@ -352,12 +419,18 @@ pub fn apply_text_command(
 /// The thread and text of a turn command, when the envelope sends one.
 pub fn turn_text(command: &OrchestrationCommand) -> Option<(&str, &str, usize)> {
     match command {
-        OrchestrationCommand::SendTurn { thread_id, text, attachments, .. } => {
-            Some((thread_id.as_str(), text.as_str(), attachments.len()))
-        }
-        OrchestrationCommand::QueueTurn { thread_id, text, attachments, .. } => {
-            Some((thread_id.as_str(), text.as_str(), attachments.len()))
-        }
+        OrchestrationCommand::SendTurn {
+            thread_id,
+            text,
+            attachments,
+            ..
+        } => Some((thread_id.as_str(), text.as_str(), attachments.len())),
+        OrchestrationCommand::QueueTurn {
+            thread_id,
+            text,
+            attachments,
+            ..
+        } => Some((thread_id.as_str(), text.as_str(), attachments.len())),
         _ => None,
     }
 }
@@ -428,20 +501,42 @@ mod tests {
     }
 
     fn body(command: &str) -> GoalBody {
-        GoalBody { command: command.into(), ..Default::default() }
+        GoalBody {
+            command: command.into(),
+            ..Default::default()
+        }
     }
 
     #[test]
     fn parses_goal_commands_like_t3() {
         assert_eq!(parse_goal_command("/goal", 0), Some(GoalCommand::Show));
-        assert_eq!(parse_goal_command("  /goal edit ", 0), Some(GoalCommand::Show));
-        assert_eq!(parse_goal_command("/goal CLEAR", 0), Some(GoalCommand::Clear));
-        assert_eq!(parse_goal_command("/goal pause", 0), Some(GoalCommand::Pause));
-        assert_eq!(parse_goal_command("/goal resume", 0), Some(GoalCommand::Resume));
-        assert_eq!(parse_goal_command("/goal ship the release\nnow", 0), Some(GoalCommand::Set("ship the release\nnow".into())));
+        assert_eq!(
+            parse_goal_command("  /goal edit ", 0),
+            Some(GoalCommand::Show)
+        );
+        assert_eq!(
+            parse_goal_command("/goal CLEAR", 0),
+            Some(GoalCommand::Clear)
+        );
+        assert_eq!(
+            parse_goal_command("/goal pause", 0),
+            Some(GoalCommand::Pause)
+        );
+        assert_eq!(
+            parse_goal_command("/goal resume", 0),
+            Some(GoalCommand::Resume)
+        );
+        assert_eq!(
+            parse_goal_command("/goal ship the release\nnow", 0),
+            Some(GoalCommand::Set("ship the release\nnow".into()))
+        );
         assert_eq!(parse_goal_command("/goals", 0), None);
         assert_eq!(parse_goal_command("hello /goal", 0), None);
-        assert_eq!(parse_goal_command("/goal clear", 1), None, "attachments make it a prompt");
+        assert_eq!(
+            parse_goal_command("/goal clear", 1),
+            None,
+            "attachments make it a prompt"
+        );
     }
 
     #[test]
@@ -456,14 +551,26 @@ mod tests {
             set_at_ms: 0,
             updated_at_ms: 0,
         };
-        assert_eq!(present(&g, false), ("Goal set".into(), Some("12k / 200k tokens · 1h 5m · 3 checks".into())));
+        assert_eq!(
+            present(&g, false),
+            (
+                "Goal set".into(),
+                Some("12k / 200k tokens · 1h 5m · 3 checks".into())
+            )
+        );
         assert_eq!(present(&g, true).0, "Pursuing goal");
         g.status = GoalStatus::BudgetLimited;
         g.token_budget = None;
         g.tokens_used = Some(1_500_000);
         g.time_used_seconds = Some(30);
         g.checks = Some(1);
-        assert_eq!(present(&g, false), ("Goal reached its token budget".into(), Some("1.5m tokens · 1 check".into())));
+        assert_eq!(
+            present(&g, false),
+            (
+                "Goal reached its token budget".into(),
+                Some("1.5m tokens · 1 check".into())
+            )
+        );
         g.tokens_used = None;
         g.checks = None;
         assert_eq!(present(&g, false).1, None);
@@ -498,9 +605,21 @@ mod tests {
         thread(&rt, dir.path(), "thr_g");
         assert_eq!(view(&rt, "thr_g").unwrap().goal, None);
 
-        let v = apply(&rt, "thr_g", GoalBody { command: "set".into(), objective: Some("  Ship it  ".into()), ..Default::default() }).unwrap();
+        let v = apply(
+            &rt,
+            "thr_g",
+            GoalBody {
+                command: "set".into(),
+                objective: Some("  Ship it  ".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
         let g = v.goal.unwrap();
-        assert_eq!((g.objective.as_str(), g.status), ("Ship it", GoalStatus::Active));
+        assert_eq!(
+            (g.objective.as_str(), g.status),
+            ("Ship it", GoalStatus::Active)
+        );
         assert!(v.can_clear && !v.can_resume);
         // Setting a goal on an idle thread starts a turn that carries the objective.
         let st = rt.store.load_orchestrator_state().unwrap();
@@ -509,25 +628,55 @@ mod tests {
         // Busy thread: pause works, resume waits.
         apply(&rt, "thr_g", body("pause")).unwrap();
         assert_eq!(load(&rt, "thr_g").unwrap().status, GoalStatus::Paused);
-        assert_eq!(apply(&rt, "thr_g", body("resume")).unwrap_err().0, StatusCode::CONFLICT);
-        assert_eq!(apply(&rt, "thr_g", body("pause")).unwrap_err().0, StatusCode::CONFLICT);
+        assert_eq!(
+            apply(&rt, "thr_g", body("resume")).unwrap_err().0,
+            StatusCode::CONFLICT
+        );
+        assert_eq!(
+            apply(&rt, "thr_g", body("pause")).unwrap_err().0,
+            StatusCode::CONFLICT
+        );
 
         let v = apply(
             &rt,
             "thr_g",
-            GoalBody { command: "update".into(), status: Some(GoalStatus::Blocked), tokens_used: Some(4_000), checks: Some(2), ..Default::default() },
+            GoalBody {
+                command: "update".into(),
+                status: Some(GoalStatus::Blocked),
+                tokens_used: Some(4_000),
+                checks: Some(2),
+                ..Default::default()
+            },
         )
         .unwrap();
         assert_eq!(v.title.as_deref(), Some("Goal blocked"));
         assert_eq!(v.usage.as_deref(), Some("4k tokens · 2 checks"));
 
         apply(&rt, "thr_g", body("clear")).unwrap();
-        assert_eq!(view(&rt, "thr_g").unwrap(), GoalView { goal: None, title: None, usage: None, can_clear: false, can_resume: false });
+        assert_eq!(
+            view(&rt, "thr_g").unwrap(),
+            GoalView {
+                goal: None,
+                title: None,
+                usage: None,
+                can_clear: false,
+                can_resume: false
+            }
+        );
         // Clear is idempotent; pause without a goal is 404; empty objective is 400.
         apply(&rt, "thr_g", body("clear")).unwrap();
-        assert_eq!(apply(&rt, "thr_g", body("pause")).unwrap_err().0, StatusCode::NOT_FOUND);
-        assert_eq!(apply(&rt, "thr_g", body("set")).unwrap_err().0, StatusCode::BAD_REQUEST);
-        assert_eq!(apply(&rt, "thr_none", body("clear")).unwrap_err().0, StatusCode::NOT_FOUND);
+        assert_eq!(
+            apply(&rt, "thr_g", body("pause")).unwrap_err().0,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            apply(&rt, "thr_g", body("set")).unwrap_err().0,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            apply(&rt, "thr_none", body("clear")).unwrap_err().0,
+            StatusCode::NOT_FOUND
+        );
     }
 
     #[tokio::test]
@@ -564,15 +713,24 @@ mod tests {
         let rt = runtime(dir.path());
         thread(&rt, dir.path(), "thr_t");
         assert!(apply_text_command(&rt, "thr_t", "hello", 0).is_none());
-        let v = apply_text_command(&rt, "thr_t", "/goal Reach 90% coverage", 0).unwrap().unwrap();
+        let v = apply_text_command(&rt, "thr_t", "/goal Reach 90% coverage", 0)
+            .unwrap()
+            .unwrap();
         assert_eq!(v.goal.unwrap().objective, "Reach 90% coverage");
-        let v = apply_text_command(&rt, "thr_t", "/goal", 0).unwrap().unwrap();
+        let v = apply_text_command(&rt, "thr_t", "/goal", 0)
+            .unwrap()
+            .unwrap();
         assert!(v.goal.is_some(), "show leaves the goal alone");
 
         let app = thread_goals_router().with_state(Arc::clone(&rt));
         let get = app
             .clone()
-            .oneshot(Request::builder().uri("/api/threads/thr_t/goal").body(Body::empty()).unwrap())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/threads/thr_t/goal")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(get.status(), StatusCode::OK);
@@ -584,7 +742,11 @@ mod tests {
                 .body(Body::from(b.to_string()))
                 .unwrap()
         };
-        let cleared = app.clone().oneshot(post(r#"{"command":"clear"}"#)).await.unwrap();
+        let cleared = app
+            .clone()
+            .oneshot(post(r#"{"command":"clear"}"#))
+            .await
+            .unwrap();
         assert_eq!(cleared.status(), StatusCode::OK);
         assert!(load(&rt, "thr_t").is_none());
         let bad = app.oneshot(post(r#"{"command":"explode"}"#)).await.unwrap();

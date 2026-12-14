@@ -17,7 +17,7 @@ use axum::{Json, Router};
 use fondation_protocol::{CommandEnvelope, ContentSearchMatch, OrchestrationCommand};
 use serde::{Deserialize, Serialize};
 
-use crate::{now_ms, FondationRuntime};
+use crate::{FondationRuntime, now_ms};
 
 type ApiError = (StatusCode, String);
 
@@ -151,7 +151,11 @@ pub struct MoveResult {
     pub project_id: String,
 }
 
-fn move_thread(rt: &Arc<FondationRuntime>, thread_id: &str, project_id: &str) -> Result<(), ApiError> {
+fn move_thread(
+    rt: &Arc<FondationRuntime>,
+    thread_id: &str,
+    project_id: &str,
+) -> Result<(), ApiError> {
     let st = rt
         .store
         .load_orchestrator_state()
@@ -161,7 +165,13 @@ fn move_thread(rt: &Arc<FondationRuntime>, thread_id: &str, project_id: &str) ->
         .get(thread_id)
         .ok_or_else(|| (StatusCode::NOT_FOUND, "thread not found".to_string()))?;
     // T3 : "Move to project…" est désactivé pendant un tour.
-    if !matches!(t.run_state, fondation_protocol::RunState::Idle | fondation_protocol::RunState::Cancelled { .. } | fondation_protocol::RunState::Completed { .. } | fondation_protocol::RunState::Failed { .. }) {
+    if !matches!(
+        t.run_state,
+        fondation_protocol::RunState::Idle
+            | fondation_protocol::RunState::Cancelled { .. }
+            | fondation_protocol::RunState::Completed { .. }
+            | fondation_protocol::RunState::Failed { .. }
+    ) {
         return Err((
             StatusCode::CONFLICT,
             "Stop the thread before moving it.".into(),
@@ -257,13 +267,13 @@ async fn api_turn_into_project(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::body::{to_bytes, Body};
+    use axum::body::{Body, to_bytes};
     use axum::http::Request;
     use fondation_auth::{AssetStore, HostIdentity};
     use fondation_protocol::{InteractionMode, RuntimeMode};
     use fondation_providers::ProviderRegistry;
     use fondation_store::FondationStore;
-    use serde_json::{json, Value};
+    use serde_json::{Value, json};
     use tower::ServiceExt;
 
     fn git(dir: &Path, args: &[&str]) {
@@ -278,7 +288,12 @@ mod tests {
         assert!(ok, "git {args:?}");
     }
 
-    async fn call(app: Router, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+    async fn call(
+        app: Router,
+        method: &str,
+        uri: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
         let mut req = Request::builder().method(method).uri(uri);
         let body = match body {
             Some(b) => {
@@ -299,18 +314,29 @@ mod tests {
     fn content_search_honours_case_word_and_regex() {
         let d = tempfile::tempdir().unwrap();
         git(d.path(), &["init", "-q"]);
-        std::fs::write(d.path().join("a.txt"), "Hello world\nhello there\nhelloworld\n").unwrap();
+        std::fs::write(
+            d.path().join("a.txt"),
+            "Hello world\nhello there\nhelloworld\n",
+        )
+        .unwrap();
         let r = content_search(d.path(), "hello", false, false, false, 50).unwrap();
         assert_eq!(r.len(), 3);
         let r = content_search(d.path(), "hello", true, false, false, 50).unwrap();
         assert_eq!(r.len(), 2);
         let r = content_search(d.path(), "hello", false, true, false, 50).unwrap();
-        assert_eq!(r.iter().map(|m| m.line_number).collect::<Vec<_>>(), vec![1, 2]);
+        assert_eq!(
+            r.iter().map(|m| m.line_number).collect::<Vec<_>>(),
+            vec![1, 2]
+        );
         let r = content_search(d.path(), "^h.*e$", true, false, true, 50).unwrap();
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].line_text, "hello there");
         assert!(content_search(d.path(), "(", false, false, true, 50).is_err());
-        assert!(content_search(d.path(), "zzz", false, false, false, 50).unwrap().is_empty());
+        assert!(
+            content_search(d.path(), "zzz", false, false, false, 50)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[tokio::test]
@@ -356,27 +382,69 @@ mod tests {
         .unwrap();
         let app = shell_router(Arc::clone(&rt));
 
-        let (s, v) = call(app.clone(), "GET", "/api/shell/projects/prj_a/content-search?q=NEEDLE&case=0", None).await;
+        let (s, v) = call(
+            app.clone(),
+            "GET",
+            "/api/shell/projects/prj_a/content-search?q=NEEDLE&case=0",
+            None,
+        )
+        .await;
         assert_eq!(s, StatusCode::OK);
         assert_eq!(v.as_array().unwrap().len(), 1);
-        let (s, v) = call(app.clone(), "GET", "/api/shell/projects/prj_a/content-search?q=NEEDLE&case=1", None).await;
+        let (s, v) = call(
+            app.clone(),
+            "GET",
+            "/api/shell/projects/prj_a/content-search?q=NEEDLE&case=1",
+            None,
+        )
+        .await;
         assert_eq!(s, StatusCode::OK);
         assert!(v.as_array().unwrap().is_empty());
-        let (s, _) = call(app.clone(), "GET", "/api/shell/projects/prj_a/content-search?q=(&regex=1", None).await;
+        let (s, _) = call(
+            app.clone(),
+            "GET",
+            "/api/shell/projects/prj_a/content-search?q=(&regex=1",
+            None,
+        )
+        .await;
         assert_eq!(s, StatusCode::BAD_REQUEST);
 
-        let (s, v) = call(app.clone(), "POST", "/api/shell/threads/thr_1/move", Some(json!({"project_id": "prj_b"}))).await;
+        let (s, v) = call(
+            app.clone(),
+            "POST",
+            "/api/shell/threads/thr_1/move",
+            Some(json!({"project_id": "prj_b"})),
+        )
+        .await;
         assert_eq!(s, StatusCode::OK, "{v}");
         let st = rt.store.load_orchestrator_state().unwrap();
         assert_eq!(st.threads["thr_1"].project_id, "prj_b");
         assert_eq!(rt.resolve_thread_cwd("thr_1").unwrap(), b.path());
 
-        let (s, _) = call(app.clone(), "POST", "/api/shell/threads/thr_1/move", Some(json!({"project_id": "prj_zzz"}))).await;
+        let (s, _) = call(
+            app.clone(),
+            "POST",
+            "/api/shell/threads/thr_1/move",
+            Some(json!({"project_id": "prj_zzz"})),
+        )
+        .await;
         assert_eq!(s, StatusCode::BAD_REQUEST);
-        let (s, _) = call(app.clone(), "POST", "/api/shell/threads/nope/move", Some(json!({"project_id": "prj_a"}))).await;
+        let (s, _) = call(
+            app.clone(),
+            "POST",
+            "/api/shell/threads/nope/move",
+            Some(json!({"project_id": "prj_a"})),
+        )
+        .await;
         assert_eq!(s, StatusCode::NOT_FOUND);
         // Sans worktree propre, "Turn into project" est refusé.
-        let (s, _) = call(app.clone(), "POST", "/api/shell/threads/thr_1/turn-into-project", None).await;
+        let (s, _) = call(
+            app.clone(),
+            "POST",
+            "/api/shell/threads/thr_1/turn-into-project",
+            None,
+        )
+        .await;
         assert_eq!(s, StatusCode::BAD_REQUEST);
     }
 }

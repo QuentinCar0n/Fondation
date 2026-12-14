@@ -11,7 +11,9 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use fondation_orchestrator::OrchestratorState;
-use fondation_protocol::{ApprovalDecision, CommandEnvelope, OrchestrationCommand, TurnItem, TurnItemKind};
+use fondation_protocol::{
+    ApprovalDecision, CommandEnvelope, OrchestrationCommand, TurnItem, TurnItemKind,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::FondationRuntime;
@@ -30,7 +32,10 @@ pub fn child_approvals(state: &OrchestratorState, thread_id: &str) -> Vec<ChildA
     for _ in 0..64 {
         let before = family.len();
         for t in state.threads.values() {
-            if t.parent_thread_id.as_ref().is_some_and(|p| family.contains(p)) {
+            if t.parent_thread_id
+                .as_ref()
+                .is_some_and(|p| family.contains(p))
+            {
                 family.insert(t.id.clone());
             }
         }
@@ -43,10 +48,19 @@ pub fn child_approvals(state: &OrchestratorState, thread_id: &str) -> Vec<ChildA
         .open_requests
         .values()
         .filter(|item| family.contains(&item.thread_id))
-        .filter(|item| matches!(&item.kind, TurnItemKind::ApprovalRequest { decision: None, .. }))
+        .filter(|item| {
+            matches!(
+                &item.kind,
+                TurnItemKind::ApprovalRequest { decision: None, .. }
+            )
+        })
         .filter_map(|item| {
             let t = state.threads.get(&item.thread_id)?;
-            Some(ChildApproval { thread_id: t.id.clone(), title: t.title.clone(), item: item.clone() })
+            Some(ChildApproval {
+                thread_id: t.id.clone(),
+                title: t.title.clone(),
+                item: item.clone(),
+            })
         })
         .collect();
     out.sort_by_key(|c| (c.item.created_at_ms, c.item.id.clone()));
@@ -57,7 +71,10 @@ async fn api_child_approvals(
     State(rt): State<Arc<FondationRuntime>>,
     Path(thread_id): Path<String>,
 ) -> Result<Json<Vec<ChildApproval>>, (StatusCode, String)> {
-    let state = rt.store.load_orchestrator_state().map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let state = rt
+        .store
+        .load_orchestrator_state()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(child_approvals(&state, &thread_id)))
 }
 
@@ -81,11 +98,20 @@ async fn api_respond(
         "accept" => ApprovalDecision::ApproveOnce,
         "acceptForSession" => ApprovalDecision::ApproveSession,
         "decline" => ApprovalDecision::Deny { feedback: None },
-        _ => return Err((StatusCode::BAD_REQUEST, Bytes::from_static(b"Unknown approval decision."))),
+        _ => {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                Bytes::from_static(b"Unknown approval decision."),
+            ));
+        }
     };
     rt.dispatch(CommandEnvelope {
         idempotency_key: format!("child_apr_{request_id}"),
-        command: OrchestrationCommand::RespondApproval { thread_id, request_id, decision },
+        command: OrchestrationCommand::RespondApproval {
+            thread_id,
+            request_id,
+            decision,
+        },
     })
     .map(|_| StatusCode::NO_CONTENT)
     .map_err(|e| (StatusCode::BAD_REQUEST, Bytes::from(e)))
@@ -93,8 +119,14 @@ async fn api_respond(
 
 pub fn child_approvals_router() -> Router<Arc<FondationRuntime>> {
     Router::new()
-        .route("/api/threads/{thread_id}/child-approvals", get(api_child_approvals))
-        .route("/api/threads/{thread_id}/child-approvals/{request_id}", post(api_respond))
+        .route(
+            "/api/threads/{thread_id}/child-approvals",
+            get(api_child_approvals),
+        )
+        .route(
+            "/api/threads/{thread_id}/child-approvals/{request_id}",
+            post(api_respond),
+        )
 }
 
 #[cfg(test)]
@@ -148,7 +180,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = FondationStore::open(&dir.path().join("db")).unwrap();
         let cmds = vec![
-            OrchestrationCommand::CreateProject { project_id: "p1".into(), name: "F".into(), root_path: "/tmp/f".into() },
+            OrchestrationCommand::CreateProject {
+                project_id: "p1".into(),
+                name: "F".into(),
+                root_path: "/tmp/f".into(),
+            },
             create("par", None),
             create("kid", Some("par")),
             create("grand", Some("kid")),
@@ -164,10 +200,18 @@ mod tests {
             store.commit_decision(&format!("k{i}"), &d, 1).unwrap();
         }
         let st = store.load_orchestrator_state().unwrap();
-        let mut got: Vec<(String, String)> =
-            child_approvals(&st, "par").into_iter().map(|c| (c.thread_id, c.title)).collect();
+        let mut got: Vec<(String, String)> = child_approvals(&st, "par")
+            .into_iter()
+            .map(|c| (c.thread_id, c.title))
+            .collect();
         got.sort();
-        assert_eq!(got, vec![("grand".into(), "Thread grand".into()), ("kid".into(), "Thread kid".into())]);
+        assert_eq!(
+            got,
+            vec![
+                ("grand".into(), "Thread grand".into()),
+                ("kid".into(), "Thread kid".into())
+            ]
+        );
         assert_eq!(child_approvals(&st, "kid").len(), 1);
         assert!(child_approvals(&st, "other").is_empty());
     }

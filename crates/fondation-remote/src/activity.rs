@@ -12,24 +12,24 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use fondation_git::forge::{
-    fetch_issue_detail, fetch_issue_list_extras, fetch_labels, fetch_pr_detail, fetch_pr_diff, fetch_pr_diff_page,
-    fetch_pr_list_extras, fetch_viewer_login, run_gh, ForgeLabel, GhAction, IssueFullDetail,
-    IssueListExtras, PrDiffPage, PrFullDetail, PrListExtras,
+    ForgeLabel, GhAction, IssueFullDetail, IssueListExtras, PrDiffPage, PrFullDetail, PrListExtras,
+    fetch_issue_detail, fetch_issue_list_extras, fetch_labels, fetch_pr_detail, fetch_pr_diff,
+    fetch_pr_diff_page, fetch_pr_list_extras, fetch_viewer_login, run_gh,
 };
 use fondation_git::sources::{
-    clone_repo, discover_projects, init_new_project, list_github_repos, view_github_repo, DiscoveredProject,
-    GithubRepo,
+    DiscoveredProject, GithubRepo, clone_repo, discover_projects, init_new_project,
+    list_github_repos, view_github_repo,
 };
 use fondation_protocol::{
     CommandEnvelope, DiffFile, IssueSummary, OrchestrationCommand, ProviderInstanceConfig,
     PullRequestSummary,
 };
 use fondation_providers::default_acp_registry;
-use fondation_store::usage::{merge_claude_usage_with_prices, UsageReport};
+use fondation_store::usage::{UsageReport, merge_claude_usage_with_prices};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
-use crate::{now_ms, FondationRuntime};
+use crate::{FondationRuntime, now_ms};
 
 type ApiError = (StatusCode, String);
 
@@ -52,15 +52,36 @@ pub fn activity_router_with_home(rt: Arc<FondationRuntime>, home: PathBuf) -> Ro
     Router::new()
         .route("/api/activity/pull-requests", get(api_all_prs))
         .route("/api/activity/issues", get(api_all_issues))
-        .route("/api/activity/projects/{pid}/prs/{number}", get(api_pr_detail))
-        .route("/api/activity/projects/{pid}/prs/{number}/diff", get(api_pr_diff))
-        .route("/api/activity/projects/{pid}/prs/{number}/diff-page", get(api_pr_diff_page))
-        .route("/api/activity/projects/{pid}/prs/{number}/action", post(api_pr_action))
-        .route("/api/activity/projects/{pid}/issues/{number}", get(api_issue_detail))
-        .route("/api/activity/projects/{pid}/issues/{number}/action", post(api_issue_action))
+        .route(
+            "/api/activity/projects/{pid}/prs/{number}",
+            get(api_pr_detail),
+        )
+        .route(
+            "/api/activity/projects/{pid}/prs/{number}/diff",
+            get(api_pr_diff),
+        )
+        .route(
+            "/api/activity/projects/{pid}/prs/{number}/diff-page",
+            get(api_pr_diff_page),
+        )
+        .route(
+            "/api/activity/projects/{pid}/prs/{number}/action",
+            post(api_pr_action),
+        )
+        .route(
+            "/api/activity/projects/{pid}/issues/{number}",
+            get(api_issue_detail),
+        )
+        .route(
+            "/api/activity/projects/{pid}/issues/{number}/action",
+            post(api_issue_action),
+        )
         .route("/api/activity/projects/{pid}/labels", get(api_labels))
         .route("/api/activity/projects/{pid}/assignees", get(api_assignees))
-        .route("/api/activity/projects/{pid}/issues/{number}/comments", get(api_issue_comments))
+        .route(
+            "/api/activity/projects/{pid}/issues/{number}/comments",
+            get(api_issue_comments),
+        )
         .route("/api/usage", get(api_usage))
         .route("/api/sources/discover", get(api_discover))
         .route("/api/sources/github-repos", get(api_github_repos))
@@ -289,10 +310,15 @@ async fn api_all_issues(
             tracker_readable: None,
         }));
     }
-    if let (Some(g), Ok(Some((_, root)))) = (find_binary("gh"), unique_projects(&s.rt).map(|v| v.into_iter().next())) {
-        let readable = tokio::task::spawn_blocking(move || fondation_git::forge::gh_tracker_readable(&g, &root))
-            .await
-            .unwrap_or(true);
+    if let (Some(g), Ok(Some((_, root)))) = (
+        find_binary("gh"),
+        unique_projects(&s.rt).map(|v| v.into_iter().next()),
+    ) {
+        let readable = tokio::task::spawn_blocking(move || {
+            fondation_git::forge::gh_tracker_readable(&g, &root)
+        })
+        .await
+        .unwrap_or(true);
         if !readable {
             return Ok(Json(AggregatedList {
                 items: vec![],
@@ -307,7 +333,9 @@ async fn api_all_issues(
     let git = Arc::clone(&s.rt.git);
     let gh = find_binary("gh");
     let (ok, errors, n) = fan_out(&s.rt, move |root| {
-        let list = git.list_issues(root, &state, limit).map_err(|e| e.to_string())?;
+        let list = git
+            .list_issues(root, &state, limit)
+            .map_err(|e| e.to_string())?;
         let extras = gh
             .as_deref()
             .map(|g| fetch_issue_list_extras(g, root, &state, limit))
@@ -325,11 +353,12 @@ async fn api_all_issues(
     let mut items: Vec<AggregatedIssue> = ok
         .into_iter()
         .flat_map(|(p, list)| {
-            list.into_iter().map(move |(issue, extras)| AggregatedIssue {
-                project: p.clone(),
-                issue,
-                extras,
-            })
+            list.into_iter()
+                .map(move |(issue, extras)| AggregatedIssue {
+                    project: p.clone(),
+                    issue,
+                    extras,
+                })
         })
         .collect();
     items.sort_by(|a, b| b.issue.updated_at.cmp(&a.issue.updated_at));
@@ -351,7 +380,10 @@ async fn viewer_login(rt: &FondationRuntime) -> Option<String> {
     }
     let gh = find_binary("gh")?;
     let root = unique_projects(rt).ok()?.into_iter().next()?.1;
-    let v = tokio::task::spawn_blocking(move || fetch_viewer_login(&gh, &root)).await.ok().flatten();
+    let v = tokio::task::spawn_blocking(move || fetch_viewer_login(&gh, &root))
+        .await
+        .ok()
+        .flatten();
     let _ = VIEWER.set(v.clone());
     v
 }
@@ -363,7 +395,10 @@ fn project_root(rt: &FondationRuntime, pid: &str) -> Result<PathBuf, ApiError> {
         .resolve_project_root(pid)
         .ok_or_else(|| (StatusCode::NOT_FOUND, format!("unknown project: {pid}")))?;
     if !root.is_dir() {
-        return Err((StatusCode::NOT_FOUND, format!("project folder missing: {}", root.display())));
+        return Err((
+            StatusCode::NOT_FOUND,
+            format!("project folder missing: {}", root.display()),
+        ));
     }
     Ok(root)
 }
@@ -468,8 +503,12 @@ async fn api_issue_comments(
     let root = project_root(&s.rt, &pid)?;
     let gh = gh_program()?;
     let before = q.before.unwrap_or(0);
-    let limit = q.limit.unwrap_or(fondation_git::forge::ISSUE_COMMENT_PAGE).clamp(1, 100);
-    gh_read(move || fondation_git::forge::fetch_issue_comments(&gh, &root, number, before, limit)).await
+    let limit = q
+        .limit
+        .unwrap_or(fondation_git::forge::ISSUE_COMMENT_PAGE)
+        .clamp(1, 100);
+    gh_read(move || fondation_git::forge::fetch_issue_comments(&gh, &root, number, before, limit))
+        .await
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -494,14 +533,24 @@ async fn run_action(
     let obj = body
         .as_object_mut()
         .ok_or_else(|| bad("expected a JSON object"))?;
-    let confirm = obj.remove("confirm").and_then(|v| v.as_bool()).unwrap_or(false);
-    let dry_run = obj.remove("dry_run").and_then(|v| v.as_bool()).unwrap_or(false);
+    let confirm = obj
+        .remove("confirm")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let dry_run = obj
+        .remove("dry_run")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     obj.insert("number".into(), json!(number));
     let action: GhAction = serde_json::from_value(body).map_err(bad)?;
     if action.is_pull_request() != pull_request {
         return Err(bad(format!(
             "action does not apply to {}",
-            if pull_request { "a pull request" } else { "an issue" }
+            if pull_request {
+                "a pull request"
+            } else {
+                "an issue"
+            }
         )));
     }
     let args = action.args().map_err(forge_err)?;
@@ -534,14 +583,29 @@ async fn run_action(
     let output = tokio::time::timeout(
         Duration::from_secs(180),
         tokio::task::spawn_blocking(move || match &action {
-            GhAction::PrMerge { expected_head_sha, .. } => {
-                fondation_git::forge::check_merge_head(&gh, &root, number, expected_head_sha.as_deref())?;
+            GhAction::PrMerge {
+                expected_head_sha, ..
+            } => {
+                fondation_git::forge::check_merge_head(
+                    &gh,
+                    &root,
+                    number,
+                    expected_head_sha.as_deref(),
+                )?;
                 run_gh(&gh, &root, &args)
             }
             // Update branch : mutation GraphQL avec expectedHeadOid, après la même vérification.
-            GhAction::PrUpdateBranch { rebase, expected_head_sha, .. } => {
-                fondation_git::forge::guarded_update_branch(&gh, &root, number, *rebase, expected_head_sha.as_deref())
-            }
+            GhAction::PrUpdateBranch {
+                rebase,
+                expected_head_sha,
+                ..
+            } => fondation_git::forge::guarded_update_branch(
+                &gh,
+                &root,
+                number,
+                *rebase,
+                expected_head_sha.as_deref(),
+            ),
             _ => run_gh(&gh, &root, &args),
         }),
     )
@@ -604,7 +668,11 @@ async fn api_usage(
     let report = tokio::task::spawn_blocking(move || -> Result<UsageReport, String> {
         let mut rep = store.usage_report(since_ms).map_err(|e| e.to_string())?;
         if agents {
-            merge_claude_usage_with_prices(&mut rep, &home, &crate::usage_prices::load_prices(&store));
+            merge_claude_usage_with_prices(
+                &mut rep,
+                &home,
+                &crate::usage_prices::load_prices(&store),
+            );
         }
         Ok(rep)
     })
@@ -661,9 +729,7 @@ async fn api_discover(
     ))
 }
 
-async fn api_github_repos(
-    Query(q): Query<LimitQuery>,
-) -> Result<Json<Vec<GithubRepo>>, ApiError> {
+async fn api_github_repos(Query(q): Query<LimitQuery>) -> Result<Json<Vec<GithubRepo>>, ApiError> {
     if !gh_available() {
         return Err((StatusCode::SERVICE_UNAVAILABLE, "gh CLI not found".into()));
     }
@@ -852,7 +918,14 @@ pub fn browse_dir(home: &std::path::Path, raw: Option<&str>) -> BrowseListing {
     // Chemins relatifs refusés ; `..` et liens résolus avant de lister (jamais le contenu des fichiers).
     if !path.is_absolute() {
         let home_s = home.to_string_lossy().to_string();
-        return BrowseListing { path: raw.to_string(), parent: None, home: home_s, exists: false, entries: Vec::new(), truncated: false };
+        return BrowseListing {
+            path: raw.to_string(),
+            parent: None,
+            home: home_s,
+            exists: false,
+            entries: Vec::new(),
+            truncated: false,
+        };
     }
     let path = path.canonicalize().unwrap_or(path);
     let mut entries: Vec<BrowseEntry> = std::fs::read_dir(&path)
@@ -864,7 +937,10 @@ pub fn browse_dir(home: &std::path::Path, raw: Option<&str>) -> BrowseListing {
                     if name.starts_with('.') {
                         return None;
                     }
-                    Some(BrowseEntry { path: e.path().to_string_lossy().to_string(), name })
+                    Some(BrowseEntry {
+                        path: e.path().to_string_lossy().to_string(),
+                        name,
+                    })
                 })
                 .collect()
         })
@@ -882,11 +958,21 @@ pub fn browse_dir(home: &std::path::Path, raw: Option<&str>) -> BrowseListing {
     }
 }
 
-async fn api_browse(State(s): State<ActivityState>, Query(q): Query<BrowseQuery>) -> Json<BrowseListing> {
+async fn api_browse(
+    State(s): State<ActivityState>,
+    Query(q): Query<BrowseQuery>,
+) -> Json<BrowseListing> {
     let home = s.home.clone();
     let listing = tokio::task::spawn_blocking(move || browse_dir(&home, q.path.as_deref()))
         .await
-        .unwrap_or(BrowseListing { path: String::new(), parent: None, home: String::new(), exists: false, entries: Vec::new(), truncated: false });
+        .unwrap_or(BrowseListing {
+            path: String::new(),
+            parent: None,
+            home: String::new(),
+            exists: false,
+            entries: Vec::new(),
+            truncated: false,
+        });
     Json(listing)
 }
 
@@ -909,7 +995,10 @@ mod browse_tests {
         let missing = browse_dir(&dir, Some("~/nope"));
         assert!(!missing.exists && missing.entries.is_empty());
         let relative = browse_dir(&dir, Some("alpha"));
-        assert!(!relative.exists && relative.entries.is_empty(), "relative paths are refused");
+        assert!(
+            !relative.exists && relative.entries.is_empty(),
+            "relative paths are refused"
+        );
         let up = browse_dir(&dir, Some(&format!("{}/alpha/..", dir.display())));
         assert_eq!(up.entries.len(), 2, "dot-dot is resolved");
         assert!(!up.path.ends_with(".."));
@@ -1075,16 +1164,20 @@ pub fn find_binary(name: &str) -> Option<PathBuf> {
         .map(|p| std::env::split_paths(&p).collect())
         .unwrap_or_default();
     if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-        for d in [".local/bin", ".npm-global/bin", ".bun/bin", ".cargo/bin", ".claude/local"] {
+        for d in [
+            ".local/bin",
+            ".npm-global/bin",
+            ".bun/bin",
+            ".cargo/bin",
+            ".claude/local",
+        ] {
             dirs.push(home.join(d));
         }
     }
     for d in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
         dirs.push(PathBuf::from(d));
     }
-    dirs.into_iter()
-        .map(|d| d.join(name))
-        .find(|p| p.is_file())
+    dirs.into_iter().map(|d| d.join(name)).find(|p| p.is_file())
 }
 
 /// `binary` peut lister des alias séparés par `|` (ex. "antigravity|agy").
@@ -1104,9 +1197,7 @@ fn catalog() -> Vec<AgentEntry> {
                 binary: a.binary.split('|').next().unwrap_or(a.binary).into(),
                 installed: path.is_some(),
                 binary_path: path.map(|p| p.to_string_lossy().to_string()),
-                install_command: a
-                    .install
-                    .map(|c| c.iter().map(|s| s.to_string()).collect()),
+                install_command: a.install.map(|c| c.iter().map(|s| s.to_string()).collect()),
                 docs_url: a.docs.map(String::from),
                 acp_instance_id: a.acp.map(String::from),
             }
@@ -1204,7 +1295,12 @@ async fn api_agent_enable(
     let mut cfg: ProviderInstanceConfig = default_acp_registry()
         .into_iter()
         .find(|c| c.instance_id == acp)
-        .ok_or_else(|| (StatusCode::NOT_FOUND, format!("{acp} missing from ACP registry")))?;
+        .ok_or_else(|| {
+            (
+                StatusCode::NOT_FOUND,
+                format!("{acp} missing from ACP registry"),
+            )
+        })?;
     cfg.enabled = true;
     s.rt.store
         .upsert_provider_config(&cfg, now_ms())
@@ -1216,7 +1312,7 @@ async fn api_agent_enable(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::body::{to_bytes, Body};
+    use axum::body::{Body, to_bytes};
     use axum::http::Request;
     use fondation_auth::{AssetStore, HostIdentity};
     use fondation_providers::ProviderRegistry;
@@ -1249,7 +1345,12 @@ mod tests {
         }
     }
 
-    async fn call(app: Router, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+    async fn call(
+        app: Router,
+        method: &str,
+        uri: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
         let mut req = Request::builder().method(method).uri(uri);
         let body = match body {
             Some(b) => {
@@ -1261,9 +1362,8 @@ mod tests {
         let resp = app.oneshot(req.body(body).unwrap()).await.unwrap();
         let status = resp.status();
         let bytes = to_bytes(resp.into_body(), 4 << 20).await.unwrap();
-        let v = serde_json::from_slice(&bytes).unwrap_or(Value::String(
-            String::from_utf8_lossy(&bytes).to_string(),
-        ));
+        let v = serde_json::from_slice(&bytes)
+            .unwrap_or(Value::String(String::from_utf8_lossy(&bytes).to_string()));
         (status, v)
     }
 
@@ -1331,9 +1431,25 @@ mod tests {
         std::fs::write(src.join("a.txt"), "a").unwrap();
         for args in [
             vec!["add", "."],
-            vec!["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "c"],
+            vec![
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-qm",
+                "c",
+            ],
         ] {
-            assert!(Command::new("git").arg("-C").arg(&src).args(&args).status().unwrap().success());
+            assert!(
+                Command::new("git")
+                    .arg("-C")
+                    .arg(&src)
+                    .args(&args)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
         }
         let dest = ws.path().join("dest");
         std::fs::create_dir_all(&dest).unwrap();
@@ -1390,7 +1506,10 @@ mod tests {
         let h = harness();
         let pdir = h.home.path().join(".claude/projects/-p");
         std::fs::create_dir_all(&pdir).unwrap();
-        let ts = format!("{}T12:00:00Z", fondation_store::usage::day_from_ms(now_ms()));
+        let ts = format!(
+            "{}T12:00:00Z",
+            fondation_store::usage::day_from_ms(now_ms())
+        );
         std::fs::write(
             pdir.join("s.jsonl"),
             format!("{{\"type\":\"assistant\",\"timestamp\":\"{ts}\",\"message\":{{\"id\":\"m\",\"model\":\"claude-haiku-4-5\",\"usage\":{{\"input_tokens\":10,\"output_tokens\":5}}}}}}\n"),
@@ -1420,27 +1539,50 @@ mod tests {
 
         let (st, v) = call(h.app(), "GET", "/api/agents/catalog", None).await;
         assert_eq!(st, StatusCode::OK);
-        let ids: Vec<&str> = v.as_array().unwrap().iter().map(|a| a["id"].as_str().unwrap()).collect();
+        let ids: Vec<&str> = v
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["id"].as_str().unwrap())
+            .collect();
         assert!(ids.contains(&"claude") && ids.contains(&"opencode"));
 
         // Jamais d'installation sans confirmation explicite (aucune install réelle ici).
-        let (st, _) = call(h.app(), "POST", "/api/agents/codex/install", Some(json!({}))).await;
+        let (st, _) = call(
+            h.app(),
+            "POST",
+            "/api/agents/codex/install",
+            Some(json!({})),
+        )
+        .await;
         assert_eq!(st, StatusCode::PRECONDITION_REQUIRED);
-        let (st, _) = call(h.app(), "POST", "/api/agents/nope/install", Some(json!({ "confirm": true }))).await;
+        let (st, _) = call(
+            h.app(),
+            "POST",
+            "/api/agents/nope/install",
+            Some(json!({ "confirm": true })),
+        )
+        .await;
         assert_eq!(st, StatusCode::NOT_FOUND);
-        let (st, _) = call(h.app(), "POST", "/api/agents/fx/install", Some(json!({ "confirm": true }))).await;
+        let (st, _) = call(
+            h.app(),
+            "POST",
+            "/api/agents/fx/install",
+            Some(json!({ "confirm": true })),
+        )
+        .await;
         assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
 
         // "Turn on" ACP.
         let (st, v) = call(h.app(), "POST", "/api/agents/kiro/enable", None).await;
         assert_eq!(st, StatusCode::OK, "{v}");
-        assert!(h
-            .rt
-            .store
-            .list_provider_configs()
-            .unwrap()
-            .iter()
-            .any(|c| c.instance_id == "kiro-acp" && c.enabled));
+        assert!(
+            h.rt.store
+                .list_provider_configs()
+                .unwrap()
+                .iter()
+                .any(|c| c.instance_id == "kiro-acp" && c.enabled)
+        );
     }
 
     #[tokio::test]
@@ -1468,7 +1610,18 @@ mod tests {
         .await;
         assert_eq!(st, StatusCode::OK, "{v}");
         assert_eq!(v["dry_run"], true);
-        assert_eq!(v["command"], json!(["gh", "pr", "merge", "7", "--rebase", "--match-head-commit", "0f9e8d7c6b5a"]));
+        assert_eq!(
+            v["command"],
+            json!([
+                "gh",
+                "pr",
+                "merge",
+                "7",
+                "--rebase",
+                "--match-head-commit",
+                "0f9e8d7c6b5a"
+            ])
+        );
 
         // Garde de fusion : sans tête attendue, 409 et rien n'est lancé (même confirmé).
         for body in [
@@ -1478,7 +1631,12 @@ mod tests {
         ] {
             let (st, v) = call(h.app(), "POST", &pr(7), Some(body)).await;
             assert_eq!(st, StatusCode::CONFLICT, "{v}");
-            assert!(v.as_str().unwrap_or("").starts_with("The pull request changed. Refresh before"), "{v}");
+            assert!(
+                v.as_str()
+                    .unwrap_or("")
+                    .starts_with("The pull request changed. Refresh before"),
+                "{v}"
+            );
         }
 
         let (_, v) = call(
@@ -1488,9 +1646,18 @@ mod tests {
             Some(json!({ "action": "pr_review", "event": "approve", "body": "LGTM", "dry_run": true })),
         )
         .await;
-        assert_eq!(v["command"], json!(["gh", "pr", "review", "7", "--approve", "--body=LGTM"]));
+        assert_eq!(
+            v["command"],
+            json!(["gh", "pr", "review", "7", "--approve", "--body=LGTM"])
+        );
 
-        let (_, v) = call(h.app(), "POST", &pr(7), Some(json!({ "action": "pr_checkout", "dry_run": true }))).await;
+        let (_, v) = call(
+            h.app(),
+            "POST",
+            &pr(7),
+            Some(json!({ "action": "pr_checkout", "dry_run": true })),
+        )
+        .await;
         assert_eq!(v["command"], json!(["gh", "pr", "checkout", "7"]));
 
         let (_, v) = call(
@@ -1500,7 +1667,10 @@ mod tests {
             Some(json!({ "action": "issue_edit_labels", "add": ["bug"], "dry_run": true })),
         )
         .await;
-        assert_eq!(v["command"], json!(["gh", "issue", "edit", "3", "--add-label=bug"]));
+        assert_eq!(
+            v["command"],
+            json!(["gh", "issue", "edit", "3", "--add-label=bug"])
+        );
 
         let (_, v) = call(
             h.app(),
@@ -1509,37 +1679,94 @@ mod tests {
             Some(json!({ "action": "issue_close", "reason": "completed", "dry_run": true })),
         )
         .await;
-        assert_eq!(v["command"], json!(["gh", "issue", "close", "3", "--reason=completed"]));
+        assert_eq!(
+            v["command"],
+            json!(["gh", "issue", "close", "3", "--reason=completed"])
+        );
 
         // Actions ajoutées (vague 2) : auto-merge, update branch, description, labels/reviewers, assignees.
         for (path, body, cmd) in [
-            (pr(7), json!({ "action": "pr_auto_merge", "method": "squash", "enable": true, "dry_run": true }), json!(["gh", "pr", "merge", "7", "--auto", "--squash"])),
-            (pr(7), json!({ "action": "pr_auto_merge", "enable": false, "dry_run": true }), json!(["gh", "pr", "merge", "7", "--disable-auto"])),
-            (pr(7), json!({ "action": "pr_edit_body", "body": "New", "dry_run": true }), json!(["gh", "pr", "edit", "7", "--body=New"])),
-            (pr(7), json!({ "action": "pr_edit_meta", "add_reviewers": ["bob"], "dry_run": true }), json!(["gh", "pr", "edit", "7", "--add-reviewer=bob"])),
-            (issue(3), json!({ "action": "issue_edit_body", "body": "B", "dry_run": true }), json!(["gh", "issue", "edit", "3", "--body=B"])),
-            (issue(3), json!({ "action": "issue_edit_assignees", "add": ["ana"], "dry_run": true }), json!(["gh", "issue", "edit", "3", "--add-assignee=ana"])),
+            (
+                pr(7),
+                json!({ "action": "pr_auto_merge", "method": "squash", "enable": true, "dry_run": true }),
+                json!(["gh", "pr", "merge", "7", "--auto", "--squash"]),
+            ),
+            (
+                pr(7),
+                json!({ "action": "pr_auto_merge", "enable": false, "dry_run": true }),
+                json!(["gh", "pr", "merge", "7", "--disable-auto"]),
+            ),
+            (
+                pr(7),
+                json!({ "action": "pr_edit_body", "body": "New", "dry_run": true }),
+                json!(["gh", "pr", "edit", "7", "--body=New"]),
+            ),
+            (
+                pr(7),
+                json!({ "action": "pr_edit_meta", "add_reviewers": ["bob"], "dry_run": true }),
+                json!(["gh", "pr", "edit", "7", "--add-reviewer=bob"]),
+            ),
+            (
+                issue(3),
+                json!({ "action": "issue_edit_body", "body": "B", "dry_run": true }),
+                json!(["gh", "issue", "edit", "3", "--body=B"]),
+            ),
+            (
+                issue(3),
+                json!({ "action": "issue_edit_assignees", "add": ["ana"], "dry_run": true }),
+                json!(["gh", "issue", "edit", "3", "--add-assignee=ana"]),
+            ),
         ] {
             let (_, v) = call(h.app(), "POST", &path, Some(body)).await;
             assert_eq!(v["command"], cmd);
             assert_eq!(v["dry_run"], true);
         }
         // Sans confirmation explicite, une écriture réelle est refusée (428).
-        let (st, _) = call(h.app(), "POST", &pr(7), Some(json!({ "action": "pr_update_branch", "expected_head_sha": "0f9e8d7c6b5a" }))).await;
+        let (st, _) = call(
+            h.app(),
+            "POST",
+            &pr(7),
+            Some(json!({ "action": "pr_update_branch", "expected_head_sha": "0f9e8d7c6b5a" })),
+        )
+        .await;
         assert_eq!(st, StatusCode::PRECONDITION_REQUIRED);
 
         // Écriture sans confirmation : refusée avant tout lancement de gh.
-        let (st, _) = call(h.app(), "POST", &pr(7), Some(json!({ "action": "pr_close" }))).await;
+        let (st, _) = call(
+            h.app(),
+            "POST",
+            &pr(7),
+            Some(json!({ "action": "pr_close" })),
+        )
+        .await;
         assert_eq!(st, StatusCode::PRECONDITION_REQUIRED);
-        let (st, _) = call(h.app(), "POST", &issue(3), Some(json!({ "action": "issue_reopen", "confirm": false }))).await;
+        let (st, _) = call(
+            h.app(),
+            "POST",
+            &issue(3),
+            Some(json!({ "action": "issue_reopen", "confirm": false })),
+        )
+        .await;
         assert_eq!(st, StatusCode::PRECONDITION_REQUIRED);
 
         // Mauvaise ressource, action inconnue, paramètres invalides.
         let (st, _) = call(h.app(), "POST", &issue(3), Some(json!({ "action": "pr_merge", "method": "squash", "expected_head_sha": "0f9e8d7c6b5a", "dry_run": true }))).await;
         assert_eq!(st, StatusCode::BAD_REQUEST);
-        let (st, _) = call(h.app(), "POST", &pr(7), Some(json!({ "action": "pr_explode", "dry_run": true }))).await;
+        let (st, _) = call(
+            h.app(),
+            "POST",
+            &pr(7),
+            Some(json!({ "action": "pr_explode", "dry_run": true })),
+        )
+        .await;
         assert_eq!(st, StatusCode::BAD_REQUEST);
-        let (st, _) = call(h.app(), "POST", &pr(7), Some(json!({ "action": "pr_merge", "method": "octopus", "dry_run": true }))).await;
+        let (st, _) = call(
+            h.app(),
+            "POST",
+            &pr(7),
+            Some(json!({ "action": "pr_merge", "method": "octopus", "dry_run": true })),
+        )
+        .await;
         assert_eq!(st, StatusCode::BAD_REQUEST);
 
         // Projet inconnu : 404 avant toute lecture gh.

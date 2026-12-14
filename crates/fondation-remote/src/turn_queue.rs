@@ -27,9 +27,18 @@ use crate::FondationRuntime;
 pub fn turn_queue_router() -> Router<Arc<FondationRuntime>> {
     Router::new()
         .route("/api/threads/{thread_id}/queue", get(api_list))
-        .route("/api/threads/{thread_id}/queue/{run_id}", patch(api_edit).delete(api_remove))
-        .route("/api/threads/{thread_id}/queue/{run_id}/move", post(api_move))
-        .route("/api/threads/{thread_id}/queue/{run_id}/send-now", post(api_send_now))
+        .route(
+            "/api/threads/{thread_id}/queue/{run_id}",
+            patch(api_edit).delete(api_remove),
+        )
+        .route(
+            "/api/threads/{thread_id}/queue/{run_id}/move",
+            post(api_move),
+        )
+        .route(
+            "/api/threads/{thread_id}/queue/{run_id}/send-now",
+            post(api_send_now),
+        )
         .route("/api/threads/{thread_id}/queue/resume", post(api_resume))
 }
 
@@ -39,7 +48,10 @@ pub fn queue_held(state: &RunState, queued: usize) -> bool {
     queued > 0
         && matches!(
             state,
-            RunState::Idle | RunState::Cancelled { .. } | RunState::Failed { .. } | RunState::PausedUsageLimit { .. }
+            RunState::Idle
+                | RunState::Cancelled { .. }
+                | RunState::Failed { .. }
+                | RunState::PausedUsageLimit { .. }
         )
 }
 
@@ -71,16 +83,19 @@ pub fn send_now_mode(state: &RunState) -> SendNowMode {
         RunState::Starting { .. }
         | RunState::AwaitingInput { .. }
         | RunState::Compacting { .. }
-        | RunState::AwaitingCheckpoint { .. } => {
-            SendNowMode::Blocked
-        }
+        | RunState::AwaitingCheckpoint { .. } => SendNowMode::Blocked,
     }
 }
 
 /// Command that sends one queued message now, or None when the thread cannot take it.
-pub fn send_now_command(thread_id: &str, q: &QueuedTurn, state: &RunState) -> Option<OrchestrationCommand> {
+pub fn send_now_command(
+    thread_id: &str,
+    q: &QueuedTurn,
+    state: &RunState,
+) -> Option<OrchestrationCommand> {
     match send_now_mode(state) {
-        SendNowMode::Turn => Some(OrchestrationCommand::SendTurn { sender: q.sender.clone(),
+        SendNowMode::Turn => Some(OrchestrationCommand::SendTurn {
+            sender: q.sender.clone(),
             model_options: None,
             thread_id: thread_id.into(),
             run_id: q.run_id.clone(),
@@ -128,7 +143,10 @@ fn run_state(rt: &FondationRuntime, thread_id: &str) -> Result<RunState, ApiErro
         .threads
         .get(thread_id)
         .map(|t| t.run_state.clone())
-        .ok_or((StatusCode::NOT_FOUND, format!("thread {thread_id} not found")))
+        .ok_or((
+            StatusCode::NOT_FOUND,
+            format!("thread {thread_id} not found"),
+        ))
 }
 
 async fn api_list(
@@ -151,7 +169,11 @@ async fn api_remove(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath((thread_id, run_id)): AxumPath<(String, String)>,
 ) -> Result<StatusCode, ApiError> {
-    match rt.store.take_queued_turn(&thread_id, &run_id).map_err(internal)? {
+    match rt
+        .store
+        .take_queued_turn(&thread_id, &run_id)
+        .map_err(internal)?
+    {
         Some(_) => Ok(StatusCode::NO_CONTENT),
         None => Err((StatusCode::NOT_FOUND, "queued message not found".into())),
     }
@@ -181,7 +203,11 @@ async fn api_edit(
     if body.text.trim().is_empty() && !keeps_files {
         return Err((StatusCode::BAD_REQUEST, "empty message".into()));
     }
-    if rt.store.update_queued_turn(&thread_id, &run_id, &body.text, body.attachments.as_deref()).map_err(internal)? {
+    if rt
+        .store
+        .update_queued_turn(&thread_id, &run_id, &body.text, body.attachments.as_deref())
+        .map_err(internal)?
+    {
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err((StatusCode::NOT_FOUND, "queued message not found".into()))
@@ -198,10 +224,17 @@ async fn api_move(
     AxumPath((thread_id, run_id)): AxumPath<(String, String)>,
     Json(body): Json<MoveBody>,
 ) -> Result<StatusCode, ApiError> {
-    if rt.store.move_queued_turn(&thread_id, &run_id, body.before_run_id.as_deref()).map_err(internal)? {
+    if rt
+        .store
+        .move_queued_turn(&thread_id, &run_id, body.before_run_id.as_deref())
+        .map_err(internal)?
+    {
         Ok(StatusCode::NO_CONTENT)
     } else {
-        Err((StatusCode::NOT_FOUND, "Could not save the queued message".into()))
+        Err((
+            StatusCode::NOT_FOUND,
+            "Could not save the queued message".into(),
+        ))
     }
 }
 
@@ -218,9 +251,14 @@ async fn api_send_now(
     let command = send_now_command(&thread_id, &q, &state)
         .ok_or((StatusCode::CONFLICT, "Could not send queued message".into()))?;
     // Send first, then take it out: a failed send leaves the message in the queue.
-    rt.dispatch(CommandEnvelope { idempotency_key: format!("queue_send_now_{run_id}"), command })
-        .map_err(|e| (StatusCode::CONFLICT, e))?;
-    rt.store.take_queued_turn(&thread_id, &run_id).map_err(internal)?;
+    rt.dispatch(CommandEnvelope {
+        idempotency_key: format!("queue_send_now_{run_id}"),
+        command,
+    })
+    .map_err(|e| (StatusCode::CONFLICT, e))?;
+    rt.store
+        .take_queued_turn(&thread_id, &run_id)
+        .map_err(internal)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -236,19 +274,27 @@ async fn api_resume(
     if !queue_held(&state, queued.len()) {
         return Err((StatusCode::CONFLICT, "The queue is not paused.".into()));
     }
-    let q = queued.into_iter().next().ok_or((StatusCode::CONFLICT, "No messages waiting in this queue.".into()))?;
+    let q = queued.into_iter().next().ok_or((
+        StatusCode::CONFLICT,
+        "No messages waiting in this queue.".into(),
+    ))?;
     let command = send_now_command(&thread_id, &q, &state)
         .ok_or((StatusCode::CONFLICT, "Could not resume queue".into()))?;
-    rt.dispatch(CommandEnvelope { idempotency_key: format!("queue_resume_{}", q.run_id), command })
-        .map_err(|e| (StatusCode::CONFLICT, e))?;
-    rt.store.take_queued_turn(&thread_id, &q.run_id).map_err(internal)?;
+    rt.dispatch(CommandEnvelope {
+        idempotency_key: format!("queue_resume_{}", q.run_id),
+        command,
+    })
+    .map_err(|e| (StatusCode::CONFLICT, e))?;
+    rt.store
+        .take_queued_turn(&thread_id, &q.run_id)
+        .map_err(internal)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::body::{to_bytes, Body};
+    use axum::body::{Body, to_bytes};
     use axum::http::Request;
     use fondation_auth::{AssetStore, HostIdentity};
     use fondation_orchestrator::decide;
@@ -272,62 +318,107 @@ mod tests {
 
     /// Thread t1 (provider replay) with a running turn and three queued follow-ups q1, q2, q3.
     fn seed(rt: &FondationRuntime) {
-        commit(rt, "k1", OrchestrationCommand::CreateProject {
-            project_id: "p1".into(),
-            name: "Fondation".into(),
-            root_path: "/tmp/f".into(),
-        });
-        commit(rt, "k2", OrchestrationCommand::CreateThread {
-            thread_id: "t1".into(),
-            project_id: "p1".into(),
-            title: "Queue".into(),
-            provider_instance_id: "replay".into(),
-            model_id: None,
-            runtime_mode: RuntimeMode::Auto,
-            interaction_mode: InteractionMode::Default,
-            use_worktree: false,
-            base_branch: None,
-            parent_thread_id: None,
-            link_origin: None,
-            is_side_chat: false,
-        });
-        commit(rt, "k3", OrchestrationCommand::SendTurn { sender: None,
-            model_options: None,
-            thread_id: "t1".into(),
-            run_id: "r1".into(),
-            text: "first".into(),
-            attachments: vec![],
-            model_id: None,
-            provider_instance_id: None,
-            runtime_mode: None,
-            interaction_mode: None,
-        });
-        commit(rt, "k4", OrchestrationCommand::ProviderTurnStarted { thread_id: "t1".into(), run_id: "r1".into() });
-        for (i, text) in ["one", "two", "three"].iter().enumerate() {
-            commit(rt, &format!("kq{i}"), OrchestrationCommand::QueueTurn {
+        commit(
+            rt,
+            "k1",
+            OrchestrationCommand::CreateProject {
+                project_id: "p1".into(),
+                name: "Fondation".into(),
+                root_path: "/tmp/f".into(),
+            },
+        );
+        commit(
+            rt,
+            "k2",
+            OrchestrationCommand::CreateThread {
                 thread_id: "t1".into(),
-                run_id: format!("q{}", i + 1),
-                text: (*text).into(),
+                project_id: "p1".into(),
+                title: "Queue".into(),
+                provider_instance_id: "replay".into(),
+                model_id: None,
+                runtime_mode: RuntimeMode::Auto,
+                interaction_mode: InteractionMode::Default,
+                use_worktree: false,
+                base_branch: None,
+                parent_thread_id: None,
+                link_origin: None,
+                is_side_chat: false,
+            },
+        );
+        commit(
+            rt,
+            "k3",
+            OrchestrationCommand::SendTurn {
+                sender: None,
+                model_options: None,
+                thread_id: "t1".into(),
+                run_id: "r1".into(),
+                text: "first".into(),
                 attachments: vec![],
-                sender: (i == 1).then(|| fondation_protocol::QueuedSender { attribution: "app".into(), label: None, thread_id: None, task_id: None }),
-            });
+                model_id: None,
+                provider_instance_id: None,
+                runtime_mode: None,
+                interaction_mode: None,
+            },
+        );
+        commit(
+            rt,
+            "k4",
+            OrchestrationCommand::ProviderTurnStarted {
+                thread_id: "t1".into(),
+                run_id: "r1".into(),
+            },
+        );
+        for (i, text) in ["one", "two", "three"].iter().enumerate() {
+            commit(
+                rt,
+                &format!("kq{i}"),
+                OrchestrationCommand::QueueTurn {
+                    thread_id: "t1".into(),
+                    run_id: format!("q{}", i + 1),
+                    text: (*text).into(),
+                    attachments: vec![],
+                    sender: (i == 1).then(|| fondation_protocol::QueuedSender {
+                        attribution: "app".into(),
+                        label: None,
+                        thread_id: None,
+                        task_id: None,
+                    }),
+                },
+            );
         }
     }
 
-    async fn call(rt: &Arc<FondationRuntime>, method: &str, uri: &str, body: Option<&str>) -> (StatusCode, String) {
+    async fn call(
+        rt: &Arc<FondationRuntime>,
+        method: &str,
+        uri: &str,
+        body: Option<&str>,
+    ) -> (StatusCode, String) {
         let app = turn_queue_router().with_state(Arc::clone(rt));
         let mut req = Request::builder().method(method).uri(uri);
         if body.is_some() {
             req = req.header("content-type", "application/json");
         }
-        let res = app.oneshot(req.body(Body::from(body.unwrap_or("").to_string())).unwrap()).await.unwrap();
+        let res = app
+            .oneshot(
+                req.body(Body::from(body.unwrap_or("").to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         let status = res.status();
         let bytes = to_bytes(res.into_body(), 1 << 20).await.unwrap();
         (status, String::from_utf8_lossy(&bytes).into_owned())
     }
 
     fn queued_ids(rt: &FondationRuntime) -> Vec<String> {
-        rt.store.list_queued_turns("t1").unwrap().into_iter().map(|q| q.run_id).collect()
+        rt.store
+            .list_queued_turns("t1")
+            .unwrap()
+            .into_iter()
+            .map(|q| q.run_id)
+            .collect()
     }
 
     #[tokio::test]
@@ -338,12 +429,20 @@ mod tests {
         let (s, body) = call(&rt, "GET", "/api/threads/t1/queue", None).await;
         assert_eq!(s, StatusCode::OK);
         let v: serde_json::Value = serde_json::from_str(&body).unwrap();
-        let texts: Vec<&str> = v["queued"].as_array().unwrap().iter().map(|q| q["text"].as_str().unwrap()).collect();
+        let texts: Vec<&str> = v["queued"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|q| q["text"].as_str().unwrap())
+            .collect();
         assert_eq!(texts, ["one", "two", "three"]);
         assert_eq!(v["send_now"], "steer");
         assert_eq!(v["can_promote_to_steer"], true);
         assert_eq!(v["can_send_now"], false);
-        assert_eq!(call(&rt, "GET", "/api/threads/nope/queue", None).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(
+            call(&rt, "GET", "/api/threads/nope/queue", None).await.0,
+            StatusCode::NOT_FOUND
+        );
     }
 
     #[tokio::test]
@@ -351,11 +450,27 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let rt = runtime(dir.path());
         seed(&rt);
-        assert_eq!(rt.store.load_orchestrator_state().unwrap().threads["t1"].queued_turns, 3);
-        assert_eq!(call(&rt, "DELETE", "/api/threads/t1/queue/q2", None).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(
+            rt.store.load_orchestrator_state().unwrap().threads["t1"].queued_turns,
+            3
+        );
+        assert_eq!(
+            call(&rt, "DELETE", "/api/threads/t1/queue/q2", None)
+                .await
+                .0,
+            StatusCode::NO_CONTENT
+        );
         assert_eq!(queued_ids(&rt), ["q1", "q3"]);
-        assert_eq!(rt.store.load_orchestrator_state().unwrap().threads["t1"].queued_turns, 2);
-        assert_eq!(call(&rt, "DELETE", "/api/threads/t1/queue/q2", None).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(
+            rt.store.load_orchestrator_state().unwrap().threads["t1"].queued_turns,
+            2
+        );
+        assert_eq!(
+            call(&rt, "DELETE", "/api/threads/t1/queue/q2", None)
+                .await
+                .0,
+            StatusCode::NOT_FOUND
+        );
     }
 
     #[tokio::test]
@@ -363,16 +478,62 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let rt = runtime(dir.path());
         seed(&rt);
-        assert_eq!(call(&rt, "PATCH", "/api/threads/t1/queue/q1", Some(r#"{"text":"one, edited"}"#)).await.0, StatusCode::NO_CONTENT);
-        assert_eq!(call(&rt, "PATCH", "/api/threads/t1/queue/q1", Some(r#"{"text":"  "}"#)).await.0, StatusCode::BAD_REQUEST);
-        assert_eq!(rt.store.list_queued_turns("t1").unwrap()[0].text, "one, edited");
+        assert_eq!(
+            call(
+                &rt,
+                "PATCH",
+                "/api/threads/t1/queue/q1",
+                Some(r#"{"text":"one, edited"}"#)
+            )
+            .await
+            .0,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            call(
+                &rt,
+                "PATCH",
+                "/api/threads/t1/queue/q1",
+                Some(r#"{"text":"  "}"#)
+            )
+            .await
+            .0,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            rt.store.list_queued_turns("t1").unwrap()[0].text,
+            "one, edited"
+        );
         // Move up: q3 before q2.
-        assert_eq!(call(&rt, "POST", "/api/threads/t1/queue/q3/move", Some(r#"{"before_run_id":"q2"}"#)).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(
+            call(
+                &rt,
+                "POST",
+                "/api/threads/t1/queue/q3/move",
+                Some(r#"{"before_run_id":"q2"}"#)
+            )
+            .await
+            .0,
+            StatusCode::NO_CONTENT
+        );
         assert_eq!(queued_ids(&rt), ["q1", "q3", "q2"]);
         // Move down to the end.
-        assert_eq!(call(&rt, "POST", "/api/threads/t1/queue/q1/move", Some(r#"{"before_run_id":null}"#)).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(
+            call(
+                &rt,
+                "POST",
+                "/api/threads/t1/queue/q1/move",
+                Some(r#"{"before_run_id":null}"#)
+            )
+            .await
+            .0,
+            StatusCode::NO_CONTENT
+        );
         assert_eq!(queued_ids(&rt), ["q3", "q2", "q1"]);
-        assert_eq!(rt.store.load_orchestrator_state().unwrap().threads["t1"].queued_turns, 3);
+        assert_eq!(
+            rt.store.load_orchestrator_state().unwrap().threads["t1"].queued_turns,
+            3
+        );
     }
 
     #[tokio::test]
@@ -384,7 +545,10 @@ mod tests {
         let (s, _) = call(&rt, "POST", "/api/threads/t1/queue/q2/send-now", None).await;
         assert_eq!(s, StatusCode::NO_CONTENT);
         assert_eq!(queued_ids(&rt), ["q1", "q3"]);
-        assert_eq!(rt.store.load_orchestrator_state().unwrap().threads["t1"].queued_turns, 2);
+        assert_eq!(
+            rt.store.load_orchestrator_state().unwrap().threads["t1"].queued_turns,
+            2
+        );
         let st = rt.store.load_orchestrator_state().unwrap();
         match &st.threads["t1"].run_state {
             RunState::Running { pending_steers, .. } => assert_eq!(pending_steers[0].text, "two"),
@@ -394,15 +558,30 @@ mod tests {
 
     #[test]
     fn send_now_starts_a_turn_on_the_thread_provider_when_idle() {
-        let q = QueuedTurn { run_id: "q1".into(), text: "hi".into(), attachments: vec![], queued_at_ms: 0, sender: None };
+        let q = QueuedTurn {
+            run_id: "q1".into(),
+            text: "hi".into(),
+            attachments: vec![],
+            queued_at_ms: 0,
+            sender: None,
+        };
         match send_now_command("t1", &q, &RunState::Idle) {
-            Some(OrchestrationCommand::SendTurn { run_id, provider_instance_id, model_id, .. }) => {
+            Some(OrchestrationCommand::SendTurn {
+                run_id,
+                provider_instance_id,
+                model_id,
+                ..
+            }) => {
                 assert_eq!(run_id, "q1");
                 assert!(provider_instance_id.is_none() && model_id.is_none());
             }
             other => panic!("expected SendTurn, got {other:?}"),
         }
-        let waiting = RunState::Compacting { run_id: "r".into(), fork_session_id: "f".into(), started_at_ms: 0 };
+        let waiting = RunState::Compacting {
+            run_id: "r".into(),
+            fork_session_id: "f".into(),
+            started_at_ms: 0,
+        };
         assert!(send_now_command("t1", &q, &waiting).is_none());
     }
 
@@ -417,15 +596,35 @@ mod tests {
         assert!(v["queued"][0].get("sender").is_none());
         assert_eq!(v["queued"][1]["sender"]["attribution"], "app");
         // Working: nothing to resume.
-        assert_eq!(call(&rt, "POST", "/api/threads/t1/queue/resume", None).await.0, StatusCode::CONFLICT);
-        commit(&rt, "kc", OrchestrationCommand::CancelRun { thread_id: "t1".into(), reason: "user".into() });
+        assert_eq!(
+            call(&rt, "POST", "/api/threads/t1/queue/resume", None)
+                .await
+                .0,
+            StatusCode::CONFLICT
+        );
+        commit(
+            &rt,
+            "kc",
+            OrchestrationCommand::CancelRun {
+                thread_id: "t1".into(),
+                reason: "user".into(),
+            },
+        );
         let (_, body) = call(&rt, "GET", "/api/threads/t1/queue", None).await;
         let v: serde_json::Value = serde_json::from_str(&body).unwrap();
         assert_eq!(v["is_held"], true);
         assert_eq!(v["can_send_now"], true);
-        assert_eq!(call(&rt, "POST", "/api/threads/t1/queue/resume", None).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(
+            call(&rt, "POST", "/api/threads/t1/queue/resume", None)
+                .await
+                .0,
+            StatusCode::NO_CONTENT
+        );
         assert_eq!(queued_ids(&rt), ["q2", "q3"]);
-        assert!(!queue_held(&rt.store.load_orchestrator_state().unwrap().threads["t1"].run_state, 2));
+        assert!(!queue_held(
+            &rt.store.load_orchestrator_state().unwrap().threads["t1"].run_state,
+            2
+        ));
     }
 
     #[tokio::test]
@@ -433,26 +632,57 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let rt = runtime(dir.path());
         seed(&rt);
-        let file = |h: &str| fondation_protocol::AssetRef { hash_blake3: h.into(), filename: format!("{h}.png"), mime: "image/png".into(), size_bytes: 3 };
-        commit(&rt, "kqa", OrchestrationCommand::QueueTurn {
-            thread_id: "t1".into(),
-            run_id: "q4".into(),
-            text: String::new(),
-            attachments: vec![file("a"), file("b")],
-            sender: None,
-        });
+        let file = |h: &str| fondation_protocol::AssetRef {
+            hash_blake3: h.into(),
+            filename: format!("{h}.png"),
+            mime: "image/png".into(),
+            size_bytes: 3,
+        };
+        commit(
+            &rt,
+            "kqa",
+            OrchestrationCommand::QueueTurn {
+                thread_id: "t1".into(),
+                run_id: "q4".into(),
+                text: String::new(),
+                attachments: vec![file("a"), file("b")],
+                sender: None,
+            },
+        );
         let body = r#"{"text":"","attachments":["b"]}"#;
-        assert_eq!(call(&rt, "PATCH", "/api/threads/t1/queue/q4", Some(body)).await.0, StatusCode::NO_CONTENT);
-        let q = rt.store.list_queued_turns("t1").unwrap().into_iter().find(|q| q.run_id == "q4").unwrap();
+        assert_eq!(
+            call(&rt, "PATCH", "/api/threads/t1/queue/q4", Some(body))
+                .await
+                .0,
+            StatusCode::NO_CONTENT
+        );
+        let q = rt
+            .store
+            .list_queued_turns("t1")
+            .unwrap()
+            .into_iter()
+            .find(|q| q.run_id == "q4")
+            .unwrap();
         assert_eq!(q.attachments, vec![file("b")]);
         // Nothing left to send: refused.
         let empty = r#"{"text":" ","attachments":[]}"#;
-        assert_eq!(call(&rt, "PATCH", "/api/threads/t1/queue/q4", Some(empty)).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            call(&rt, "PATCH", "/api/threads/t1/queue/q4", Some(empty))
+                .await
+                .0,
+            StatusCode::BAD_REQUEST
+        );
     }
 
     #[test]
     fn a_usage_limit_keeps_the_queue_paused() {
-        let limited = RunState::PausedUsageLimit { run_id: "r".into(), reset_at_ms: 0, auto_resume: true, snoozed: false, delivered_steers: vec![] };
+        let limited = RunState::PausedUsageLimit {
+            run_id: "r".into(),
+            reset_at_ms: 0,
+            auto_resume: true,
+            snoozed: false,
+            delivered_steers: vec![],
+        };
         assert!(queue_held(&limited, 1));
         assert!(!queue_held(&limited, 0));
     }
@@ -471,6 +701,7 @@ mod tests {
             prompt: "Platforms?".into(),
             options: vec!["iOS".into(), "macOS".into()],
             answer: None,
+            answer_attachments: vec![],
             multi_select: true,
         };
         let json = serde_json::to_value(&multi).unwrap();

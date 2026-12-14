@@ -25,7 +25,7 @@ use fondation_orchestrator::Decision;
 use fondation_protocol::{DomainEvent, RunState, TurnItem, TurnItemKind};
 use serde::{Deserialize, Serialize};
 
-use crate::{now_ms, FondationRuntime};
+use crate::{FondationRuntime, now_ms};
 
 type ApiError = (StatusCode, String);
 
@@ -40,10 +40,22 @@ pub fn requests_router() -> Router<Arc<FondationRuntime>> {
             "/api/threads/{thread_id}/requests/{request_id}/link",
             post(api_respond_link),
         )
-        .route("/api/threads/{thread_id}/fresh-session", post(api_fresh_session))
-        .route("/api/threads/{thread_id}/work-locally", post(api_work_locally))
-        .route("/api/threads/{thread_id}/prompt-suggestion", get(api_prompt_suggestion))
-        .route("/api/threads/{thread_id}/provider-feedback", post(api_provider_feedback))
+        .route(
+            "/api/threads/{thread_id}/fresh-session",
+            post(api_fresh_session),
+        )
+        .route(
+            "/api/threads/{thread_id}/work-locally",
+            post(api_work_locally),
+        )
+        .route(
+            "/api/threads/{thread_id}/prompt-suggestion",
+            get(api_prompt_suggestion),
+        )
+        .route(
+            "/api/threads/{thread_id}/provider-feedback",
+            post(api_provider_feedback),
+        )
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -65,8 +77,14 @@ pub fn provider_feedback_target(driver: &str) -> Result<&'static str, (StatusCod
     match driver {
         // The replay agent stands in for a provider upload service in tests.
         "replay" => Ok("Replay"),
-        "codex" => Err((StatusCode::NOT_IMPLEMENTED, "Codex feedback upload is not available from Fondation yet.")),
-        _ => Err((StatusCode::UNPROCESSABLE_ENTITY, "This provider does not accept feedback.")),
+        "codex" => Err((
+            StatusCode::NOT_IMPLEMENTED,
+            "Codex feedback upload is not available from Fondation yet.",
+        )),
+        _ => Err((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "This provider does not accept feedback.",
+        )),
     }
 }
 
@@ -77,14 +95,24 @@ async fn api_provider_feedback(
     AxumPath(thread_id): AxumPath<String>,
     Json(req): Json<ProviderFeedbackRequest>,
 ) -> Result<Json<ProviderFeedbackResult>, ApiError> {
-    let pid = rt
-        .thread_provider(&thread_id)
-        .ok_or_else(|| (StatusCode::NOT_FOUND, format!("thread not found: {thread_id}")))?;
-    let driver = rt.providers.get(&pid).map(|a| a.driver_kind().to_string()).unwrap_or_default();
+    let pid = rt.thread_provider(&thread_id).ok_or_else(|| {
+        (
+            StatusCode::NOT_FOUND,
+            format!("thread not found: {thread_id}"),
+        )
+    })?;
+    let driver = rt
+        .providers
+        .get(&pid)
+        .map(|a| a.driver_kind().to_string())
+        .unwrap_or_default();
     let vendor = provider_feedback_target(&driver).map_err(|(c, m)| (c, m.to_string()))?;
     // Replay: a reason containing "reject" stands for an upload the service refuses.
     if driver == "replay" && req.reason.to_lowercase().contains("reject") {
-        return Err((StatusCode::BAD_GATEWAY, "The feedback service rejected the upload.".into()));
+        return Err((
+            StatusCode::BAD_GATEWAY,
+            "The feedback service rejected the upload.".into(),
+        ));
     }
     Ok(Json(ProviderFeedbackResult {
         feedback_id: format!("fb_{}", uuid::Uuid::now_v7().simple()),
@@ -110,36 +138,57 @@ pub fn handoff_status(action: &str, target: Option<&str>) -> Option<String> {
     match action {
         "decline" => Some("declined".into()),
         // "Move", "Link and move" et "Add project and move" acceptent tous vers la cible.
-        "move" | "link_move" | "clone_move" => Some(format!("accepted:{}", target.unwrap_or_default())),
+        "move" | "link_move" | "clone_move" => {
+            Some(format!("accepted:{}", target.unwrap_or_default()))
+        }
         _ => None,
     }
 }
 
 fn request_id_of(kind: &TurnItemKind) -> Option<&str> {
     match kind {
-        TurnItemKind::HandoffRequest { request_id, .. } | TurnItemKind::LinkRequest { request_id, .. } => Some(request_id),
+        TurnItemKind::HandoffRequest { request_id, .. }
+        | TurnItemKind::LinkRequest { request_id, .. } => Some(request_id),
         _ => None,
     }
 }
 
-fn find_request(rt: &FondationRuntime, thread_id: &str, request_id: &str) -> Result<TurnItem, ApiError> {
+fn find_request(
+    rt: &FondationRuntime,
+    thread_id: &str,
+    request_id: &str,
+) -> Result<TurnItem, ApiError> {
     let mut before: Option<u64> = None;
     loop {
         let page = rt
             .store
             .get_thread_page(thread_id, before, 200)
             .map_err(|e| (StatusCode::NOT_FOUND, e.to_string()))?;
-        if let Some(item) = page.items.iter().find(|i| request_id_of(&i.kind) == Some(request_id)) {
+        if let Some(item) = page
+            .items
+            .iter()
+            .find(|i| request_id_of(&i.kind) == Some(request_id))
+        {
             return Ok(item.clone());
         }
         match (page.has_earlier, page.items.first().map(|i| i.ordinal)) {
             (true, Some(e)) if e > 1 => before = Some(e),
-            _ => return Err((StatusCode::NOT_FOUND, format!("request not found: {request_id}"))),
+            _ => {
+                return Err((
+                    StatusCode::NOT_FOUND,
+                    format!("request not found: {request_id}"),
+                ));
+            }
         }
     }
 }
 
-fn commit(rt: &FondationRuntime, key: String, thread_id: &str, events: Vec<DomainEvent>) -> Result<(), ApiError> {
+fn commit(
+    rt: &FondationRuntime,
+    key: String,
+    thread_id: &str,
+    events: Vec<DomainEvent>,
+) -> Result<(), ApiError> {
     let d = Decision {
         events,
         effects: vec![],
@@ -160,16 +209,27 @@ async fn api_respond_handoff(
     AxumPath((thread_id, request_id)): AxumPath<(String, String)>,
     Json(req): Json<HandoffResponse>,
 ) -> Result<Json<HandoffResult>, ApiError> {
-    let status = handoff_status(&req.action, req.target_env_id.as_deref())
-        .ok_or_else(|| (StatusCode::UNPROCESSABLE_ENTITY, format!("unknown action: {}", req.action)))?;
+    let status = handoff_status(&req.action, req.target_env_id.as_deref()).ok_or_else(|| {
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!("unknown action: {}", req.action),
+        )
+    })?;
     let mut item = find_request(&rt, &thread_id, &request_id)?;
-    if let TurnItemKind::HandoffRequest { status: s, target_env_id, .. } = &mut item.kind {
+    if let TurnItemKind::HandoffRequest {
+        status: s,
+        target_env_id,
+        ..
+    } = &mut item.kind
+    {
         if s != "pending" {
             return Ok(Json(HandoffResult { status: s.clone() }));
         }
         // Test hook (off by default): the target machine does not answer, so a move fails with no
         // message and the card shows T3's generic "The thread could not be moved."
-        if req.action != "decline" && std::env::var("FONDATION_TEST_HANDOFF_FAIL").is_ok_and(|v| v == "1") {
+        if req.action != "decline"
+            && std::env::var("FONDATION_TEST_HANDOFF_FAIL").is_ok_and(|v| v == "1")
+        {
             return Err((StatusCode::SERVICE_UNAVAILABLE, String::new()));
         }
         *s = status.clone();
@@ -177,7 +237,10 @@ async fn api_respond_handoff(
             *target_env_id = t.clone();
         }
     } else {
-        return Err((StatusCode::UNPROCESSABLE_ENTITY, format!("not a handoff request: {request_id}")));
+        return Err((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!("not a handoff request: {request_id}"),
+        ));
     }
     item.updated_at_ms = now_ms();
     commit(
@@ -206,7 +269,10 @@ async fn api_respond_link(
         }
         *approved = Some(req.approved);
     } else {
-        return Err((StatusCode::UNPROCESSABLE_ENTITY, format!("not a link request: {request_id}")));
+        return Err((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!("not a link request: {request_id}"),
+        ));
     }
     item.updated_at_ms = now_ms();
     commit(
@@ -230,12 +296,23 @@ pub fn suggest_next_prompt(answer: &str) -> Option<String> {
         .unwrap_or(0);
     let q = text[start..].trim().to_lowercase();
     const EN: [&str; 8] = [
-        "want me to", "should i ", "shall i ", "would you like me to", "do you want me to",
-        "let me know if you want me to", "should we ", "want me ",
+        "want me to",
+        "should i ",
+        "shall i ",
+        "would you like me to",
+        "do you want me to",
+        "let me know if you want me to",
+        "should we ",
+        "want me ",
     ];
     const FR: [&str; 7] = [
-        "tu veux que je", "veux-tu que je", "voulez-vous que je", "vous voulez que je",
-        "je le fais", "je m'en occupe", "je lance",
+        "tu veux que je",
+        "veux-tu que je",
+        "voulez-vous que je",
+        "vous voulez que je",
+        "je le fais",
+        "je m'en occupe",
+        "je lance",
     ];
     if FR.iter().any(|p| q.contains(p)) {
         return Some("Oui, vas-y.".into());
@@ -268,12 +345,24 @@ async fn api_prompt_suggestion(
     }
     // Dernier élément conversationnel : la suggestion n'a de sens que juste après une réponse.
     let last = page.items.iter().rev().find(|i| {
-        matches!(i.kind, TurnItemKind::UserMessage { .. } | TurnItemKind::AssistantMessage { .. })
+        matches!(
+            i.kind,
+            TurnItemKind::UserMessage { .. } | TurnItemKind::AssistantMessage { .. }
+        )
     });
     Ok(Json(match last {
-        Some(TurnItem { run_id, kind: TurnItemKind::AssistantMessage { text, streaming: false }, .. }) => {
-            suggest_next_prompt(text).map(|t| PromptSuggestion { run_id: run_id.clone(), text: t })
-        }
+        Some(TurnItem {
+            run_id,
+            kind:
+                TurnItemKind::AssistantMessage {
+                    text,
+                    streaming: false,
+                },
+            ..
+        }) => suggest_next_prompt(text).map(|t| PromptSuggestion {
+            run_id: run_id.clone(),
+            text: t,
+        }),
         _ => None,
     }))
 }
@@ -292,14 +381,18 @@ async fn api_fresh_session(
         .store
         .load_orchestrator_state()
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let mut thread = state
-        .threads
-        .get(&thread_id)
-        .cloned()
-        .ok_or_else(|| (StatusCode::NOT_FOUND, format!("thread not found: {thread_id}")))?;
+    let mut thread = state.threads.get(&thread_id).cloned().ok_or_else(|| {
+        (
+            StatusCode::NOT_FOUND,
+            format!("thread not found: {thread_id}"),
+        )
+    })?;
     if matches!(
         thread.run_state,
-        RunState::Starting { .. } | RunState::Running { .. } | RunState::AwaitingInput { .. } | RunState::Compacting { .. }
+        RunState::Starting { .. }
+            | RunState::Running { .. }
+            | RunState::AwaitingInput { .. }
+            | RunState::Compacting { .. }
     ) {
         return Err((StatusCode::CONFLICT, format!("thread is busy: {thread_id}")));
     }
@@ -323,7 +416,10 @@ async fn api_fresh_session(
         ordinal,
         created_at_ms: now_ms(),
         updated_at_ms: now_ms(),
-        kind: fondation_protocol::TurnItemKind::SystemNotice { level: "fresh_session".into(), message: "New session".into() },
+        kind: fondation_protocol::TurnItemKind::SystemNotice {
+            level: "fresh_session".into(),
+            message: "New session".into(),
+        },
     };
     let _ = rt.dispatch(fondation_protocol::CommandEnvelope {
         idempotency_key: format!("fresh_notice_{}", item.id),
@@ -346,12 +442,18 @@ async fn api_work_locally(
         .store
         .load_orchestrator_state()
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let mut thread = state
-        .threads
-        .get(&thread_id)
-        .cloned()
-        .ok_or_else(|| (StatusCode::NOT_FOUND, format!("thread not found: {thread_id}")))?;
-    if thread.worktree_path.is_none() && thread.branch.as_deref().map_or(true, |b| !b.starts_with("fondation/")) {
+    let mut thread = state.threads.get(&thread_id).cloned().ok_or_else(|| {
+        (
+            StatusCode::NOT_FOUND,
+            format!("thread not found: {thread_id}"),
+        )
+    })?;
+    if thread.worktree_path.is_none()
+        && thread
+            .branch
+            .as_deref()
+            .map_or(true, |b| !b.starts_with("fondation/"))
+    {
         return Ok(Json(WorkLocallyResult { changed: false }));
     }
     thread.worktree_path = None;
@@ -369,7 +471,7 @@ async fn api_work_locally(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::body::{to_bytes, Body};
+    use axum::body::{Body, to_bytes};
     use axum::http::Request;
     use fondation_auth::{AssetStore, HostIdentity};
     use fondation_orchestrator::decide;
@@ -449,33 +551,59 @@ mod tests {
         rt.store.commit_decision("k4", &d, 101).unwrap();
     }
 
-    async fn post(rt: &Arc<FondationRuntime>, uri: &str, body: &str) -> (StatusCode, serde_json::Value) {
+    async fn post(
+        rt: &Arc<FondationRuntime>,
+        uri: &str,
+        body: &str,
+    ) -> (StatusCode, serde_json::Value) {
         let req = Request::builder()
             .method("POST")
             .uri(uri)
             .header("content-type", "application/json")
             .body(Body::from(body.to_string()))
             .unwrap();
-        let resp = requests_router().with_state(Arc::clone(rt)).oneshot(req).await.unwrap();
+        let resp = requests_router()
+            .with_state(Arc::clone(rt))
+            .oneshot(req)
+            .await
+            .unwrap();
         let status = resp.status();
         let bytes = to_bytes(resp.into_body(), 1 << 20).await.unwrap();
-        (status, serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null))
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null),
+        )
     }
 
     #[test]
     fn suggests_agreement_only_after_an_offer() {
-        assert_eq!(suggest_next_prompt("Done. Want me to add the tests?").as_deref(), Some("Yes, go ahead."));
-        assert_eq!(suggest_next_prompt("C'est prêt.\nTu veux que je pousse la branche ?").as_deref(), Some("Oui, vas-y."));
+        assert_eq!(
+            suggest_next_prompt("Done. Want me to add the tests?").as_deref(),
+            Some("Yes, go ahead.")
+        );
+        assert_eq!(
+            suggest_next_prompt("C'est prêt.\nTu veux que je pousse la branche ?").as_deref(),
+            Some("Oui, vas-y.")
+        );
         assert_eq!(suggest_next_prompt("Which file is it?"), None);
-        assert_eq!(suggest_next_prompt("Want me to add tests? I already did."), None);
+        assert_eq!(
+            suggest_next_prompt("Want me to add tests? I already did."),
+            None
+        );
         assert_eq!(suggest_next_prompt(""), None);
     }
 
     #[test]
     fn provider_feedback_goes_to_replay_only() {
         assert_eq!(provider_feedback_target("replay"), Ok("Replay"));
-        assert_eq!(provider_feedback_target("codex").unwrap_err().0, StatusCode::NOT_IMPLEMENTED);
-        assert_eq!(provider_feedback_target("claude").unwrap_err().0, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            provider_feedback_target("codex").unwrap_err().0,
+            StatusCode::NOT_IMPLEMENTED
+        );
+        assert_eq!(
+            provider_feedback_target("claude").unwrap_err().0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
     }
 
     #[tokio::test]
@@ -483,7 +611,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let rt = runtime(dir.path());
         seed(&rt);
-        let (s, _) = post(&rt, "/api/threads/nope/provider-feedback", r#"{"reason":"x"}"#).await;
+        let (s, _) = post(
+            &rt,
+            "/api/threads/nope/provider-feedback",
+            r#"{"reason":"x"}"#,
+        )
+        .await;
         assert_eq!(s, StatusCode::NOT_FOUND);
         // t1 runs on "replay", which the default registry of this test does not hold.
         let (s, _) = post(&rt, "/api/threads/t1/provider-feedback", "{}").await;
@@ -496,7 +629,12 @@ mod tests {
         let rt = runtime(dir.path());
         seed(&rt);
         unsafe { std::env::set_var("FONDATION_TEST_HANDOFF_FAIL", "1") };
-        let (s, _) = post(&rt, "/api/threads/t1/requests/req_h/handoff", r#"{"action":"move","target_env_id":"env_2"}"#).await;
+        let (s, _) = post(
+            &rt,
+            "/api/threads/t1/requests/req_h/handoff",
+            r#"{"action":"move","target_env_id":"env_2"}"#,
+        )
+        .await;
         unsafe { std::env::remove_var("FONDATION_TEST_HANDOFF_FAIL") };
         assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
         let page = rt.store.get_thread_page("t1", None, 50).unwrap();
@@ -510,9 +648,18 @@ mod tests {
     #[test]
     fn handoff_status_maps_actions() {
         assert_eq!(handoff_status("decline", None).as_deref(), Some("declined"));
-        assert_eq!(handoff_status("move", Some("env_2")).as_deref(), Some("accepted:env_2"));
-        assert_eq!(handoff_status("link_move", Some("env_3")).as_deref(), Some("accepted:env_3"));
-        assert_eq!(handoff_status("clone_move", Some("env_4")).as_deref(), Some("accepted:env_4"));
+        assert_eq!(
+            handoff_status("move", Some("env_2")).as_deref(),
+            Some("accepted:env_2")
+        );
+        assert_eq!(
+            handoff_status("link_move", Some("env_3")).as_deref(),
+            Some("accepted:env_3")
+        );
+        assert_eq!(
+            handoff_status("clone_move", Some("env_4")).as_deref(),
+            Some("accepted:env_4")
+        );
         assert_eq!(handoff_status("explode", None), None);
     }
 
@@ -521,7 +668,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let rt = runtime(dir.path());
         seed(&rt);
-        let (s, v) = post(&rt, "/api/threads/t1/requests/req_h/handoff", r#"{"action":"decline"}"#).await;
+        let (s, v) = post(
+            &rt,
+            "/api/threads/t1/requests/req_h/handoff",
+            r#"{"action":"decline"}"#,
+        )
+        .await;
         assert_eq!(s, StatusCode::OK);
         assert_eq!(v["status"], "declined");
         let page = rt.store.get_thread_page("t1", None, 50).unwrap();
@@ -531,9 +683,19 @@ mod tests {
         });
         assert_eq!(st.as_deref(), Some("declined"));
         // Déjà répondu : un "Move" tardif ne change rien.
-        let (_, v) = post(&rt, "/api/threads/t1/requests/req_h/handoff", r#"{"action":"move","target_env_id":"env_2"}"#).await;
+        let (_, v) = post(
+            &rt,
+            "/api/threads/t1/requests/req_h/handoff",
+            r#"{"action":"move","target_env_id":"env_2"}"#,
+        )
+        .await;
         assert_eq!(v["status"], "declined");
-        let (s, _) = post(&rt, "/api/threads/t1/requests/nope/handoff", r#"{"action":"decline"}"#).await;
+        let (s, _) = post(
+            &rt,
+            "/api/threads/t1/requests/nope/handoff",
+            r#"{"action":"decline"}"#,
+        )
+        .await;
         assert_eq!(s, StatusCode::NOT_FOUND);
     }
 
@@ -556,13 +718,34 @@ mod tests {
                 url: None,
             },
         };
-        commit(&rt, "kl".into(), "t1", vec![DomainEvent::TurnItemUpserted(item)]).unwrap();
-        let (s, v) = post(&rt, "/api/threads/t1/requests/req_l/link", r#"{"approved":true}"#).await;
+        commit(
+            &rt,
+            "kl".into(),
+            "t1",
+            vec![DomainEvent::TurnItemUpserted(item)],
+        )
+        .unwrap();
+        let (s, v) = post(
+            &rt,
+            "/api/threads/t1/requests/req_l/link",
+            r#"{"approved":true}"#,
+        )
+        .await;
         assert_eq!(s, StatusCode::OK);
         assert_eq!(v["approved"], true);
-        let (_, v) = post(&rt, "/api/threads/t1/requests/req_l/link", r#"{"approved":false}"#).await;
+        let (_, v) = post(
+            &rt,
+            "/api/threads/t1/requests/req_l/link",
+            r#"{"approved":false}"#,
+        )
+        .await;
         assert_eq!(v["approved"], true);
-        let (s, _) = post(&rt, "/api/threads/t1/requests/req_h/link", r#"{"approved":true}"#).await;
+        let (s, _) = post(
+            &rt,
+            "/api/threads/t1/requests/req_h/link",
+            r#"{"approved":true}"#,
+        )
+        .await;
         assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
     }
 
@@ -595,18 +778,34 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let rt = runtime(dir.path());
         seed(&rt);
-        let before = rt.store.get_thread_page("t1", None, 50).unwrap().total_items;
+        let before = rt
+            .store
+            .get_thread_page("t1", None, 50)
+            .unwrap()
+            .total_items;
         let (s, v) = post(&rt, "/api/threads/t1/fresh-session", "{}").await;
         assert_eq!(s, StatusCode::OK);
         assert_eq!(v["reset"], true);
         let st = rt.store.load_orchestrator_state().unwrap();
         assert_eq!(st.threads["t1"].provider_session_id, None);
         // Timeline kept: only the T3 "New session" divider is added.
-        assert_eq!(rt.store.get_thread_page("t1", None, 50).unwrap().total_items, before + 1);
+        assert_eq!(
+            rt.store
+                .get_thread_page("t1", None, 50)
+                .unwrap()
+                .total_items,
+            before + 1
+        );
         let (_, v) = post(&rt, "/api/threads/t1/fresh-session", "{}").await;
         assert_eq!(v["reset"], false);
         // No second divider when there was no session to reset.
-        assert_eq!(rt.store.get_thread_page("t1", None, 50).unwrap().total_items, before + 1);
+        assert_eq!(
+            rt.store
+                .get_thread_page("t1", None, 50)
+                .unwrap()
+                .total_items,
+            before + 1
+        );
     }
 
     /// T3 "Choose models" : un envoi multi-modèles crée un thread par modèle, chacun avec son
@@ -620,14 +819,21 @@ mod tests {
         let mut worktrees = Vec::new();
         for (i, m) in models.iter().enumerate() {
             let st = rt.store.load_orchestrator_state().unwrap();
-            let d = decide(&st, create_thread(&format!("m{i}"), Some(m), true), 200 + i as i64).unwrap();
+            let d = decide(
+                &st,
+                create_thread(&format!("m{i}"), Some(m), true),
+                200 + i as i64,
+            )
+            .unwrap();
             for e in &d.effects {
                 if let OutboxEffect::EnsureWorktree { thread_id, .. } = e {
                     worktrees.push(thread_id.clone());
                 }
             }
             // Commit sans exécuter les effets : aucun worktree n'est créé pendant le test.
-            rt.store.commit_decision(&format!("mm{i}"), &d, 200).unwrap();
+            rt.store
+                .commit_decision(&format!("mm{i}"), &d, 200)
+                .unwrap();
         }
         assert_eq!(worktrees, vec!["m0", "m1", "m2"]);
         let st = rt.store.load_orchestrator_state().unwrap();

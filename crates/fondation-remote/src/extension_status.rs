@@ -51,7 +51,10 @@ pub fn apply(thread_id: &str, key: &str, raw_text: &str) {
         }
         Some(i) => list[i].text = text,
         None if text.is_empty() || list.len() >= MAX_STATUSES => {}
-        None => list.push(ExtensionStatus { key: key.to_string(), text }),
+        None => list.push(ExtensionStatus {
+            key: key.to_string(),
+            text,
+        }),
     }
 }
 
@@ -64,7 +67,10 @@ async fn api_statuses(Path(thread_id): Path<String>) -> Json<Vec<ExtensionStatus
 }
 
 pub fn extension_status_router() -> Router<Arc<FondationRuntime>> {
-    Router::new().route("/api/threads/{thread_id}/extension-statuses", get(api_statuses))
+    Router::new().route(
+        "/api/threads/{thread_id}/extension-statuses",
+        get(api_statuses),
+    )
 }
 
 #[cfg(test)]
@@ -78,13 +84,25 @@ mod tests {
         assert_eq!(
             statuses("t_ext"),
             vec![
-                ExtensionStatus { key: "build".into(), text: "Indexing  3 files".into() },
-                ExtensionStatus { key: "lint".into(), text: "2 warnings".into() },
+                ExtensionStatus {
+                    key: "build".into(),
+                    text: "Indexing  3 files".into()
+                },
+                ExtensionStatus {
+                    key: "lint".into(),
+                    text: "2 warnings".into()
+                },
             ]
         );
         apply("t_ext", "build", "Indexed");
         apply("t_ext", "lint", "");
-        assert_eq!(statuses("t_ext"), vec![ExtensionStatus { key: "build".into(), text: "Indexed".into() }]);
+        assert_eq!(
+            statuses("t_ext"),
+            vec![ExtensionStatus {
+                key: "build".into(),
+                text: "Indexed".into()
+            }]
+        );
         apply("t_ext", " ", "ignored");
         apply("t_ext", "new", "");
         assert_eq!(statuses("t_ext").len(), 1);

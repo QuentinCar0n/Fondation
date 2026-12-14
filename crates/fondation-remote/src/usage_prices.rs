@@ -8,10 +8,10 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
-use fondation_store::usage::ModelPrice;
 use fondation_store::FondationStore;
+use fondation_store::usage::ModelPrice;
 
-use crate::{now_ms, FondationRuntime};
+use crate::{FondationRuntime, now_ms};
 
 const KEY: &str = "usage.model_prices";
 
@@ -36,7 +36,10 @@ pub fn validate_prices(prices: &[ModelPrice]) -> Result<(), String> {
         if !seen.insert(id.to_string()) {
             return Err("This model already has a row. Edit its prices there.".into());
         }
-        for v in [p.input, p.output, p.cache_read, p.cache_write].into_iter().flatten() {
+        for v in [p.input, p.output, p.cache_read, p.cache_write]
+            .into_iter()
+            .flatten()
+        {
             if !(v.is_finite() && v >= 0.0) {
                 return Err("Use non-negative numbers for prices.".into());
             }
@@ -53,7 +56,10 @@ pub fn validate_prices(prices: &[ModelPrice]) -> Result<(), String> {
         {
             hops += 1;
             if next == p.model_id || hops > prices.len() {
-                return Err(format!("Model mappings cannot form a cycle on {}.", p.model_id));
+                return Err(format!(
+                    "Model mappings cannot form a cycle on {}.",
+                    p.model_id
+                ));
             }
             cur = next;
         }
@@ -70,7 +76,8 @@ async fn put_prices(
     Json(prices): Json<Vec<ModelPrice>>,
 ) -> Result<Json<Vec<ModelPrice>>, (StatusCode, String)> {
     validate_prices(&prices).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
-    let v = serde_json::to_value(&prices).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let v = serde_json::to_value(&prices)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     rt.store
         .put_kv(KEY, &v, now_ms())
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -88,17 +95,35 @@ mod tests {
     use super::*;
 
     fn p(id: &str, map: Option<&str>) -> ModelPrice {
-        ModelPrice { model_id: id.into(), map_to: map.map(Into::into), ..Default::default() }
+        ModelPrice {
+            model_id: id.into(),
+            map_to: map.map(Into::into),
+            ..Default::default()
+        }
     }
 
     #[test]
     fn validation_matches_t3_messages() {
         assert!(validate_prices(&[p("a", None), p("b", Some("a"))]).is_ok());
-        assert_eq!(validate_prices(&[p(" ", None)]).unwrap_err(), "Enter a model ID.");
-        assert!(validate_prices(&[p("a", None), p("a", None)]).unwrap_err().contains("already has a row"));
-        assert!(validate_prices(&[p("a", Some("b")), p("b", Some("a"))]).unwrap_err().contains("cycle"));
+        assert_eq!(
+            validate_prices(&[p(" ", None)]).unwrap_err(),
+            "Enter a model ID."
+        );
+        assert!(
+            validate_prices(&[p("a", None), p("a", None)])
+                .unwrap_err()
+                .contains("already has a row")
+        );
+        assert!(
+            validate_prices(&[p("a", Some("b")), p("b", Some("a"))])
+                .unwrap_err()
+                .contains("cycle")
+        );
         let mut neg = p("a", None);
         neg.input = Some(-1.0);
-        assert_eq!(validate_prices(&[neg]).unwrap_err(), "Use non-negative numbers for prices.");
+        assert_eq!(
+            validate_prices(&[neg]).unwrap_err(),
+            "Use non-negative numbers for prices."
+        );
     }
 }

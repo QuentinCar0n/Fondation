@@ -117,6 +117,16 @@ struct MobilePasteTextField: UIViewRepresentable {
             }
             super.paste(sender)
         }
+
+        /// Suggestion "Coller" du clavier : même chemin que le menu Coller.
+        override func paste(itemProviders: [NSItemProvider]) {
+            let pb = UIPasteboard.general
+            if MobilePastedImages.hasImages(pb) {
+                onPasteImages?(MobilePastedImages.read(pb))
+                return
+            }
+            super.paste(itemProviders: itemProviders)
+        }
     }
 }
 

@@ -13,15 +13,15 @@
 
 use std::collections::HashMap;
 
+use axum::Router;
 use axum::body::Body;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Multipart, Query};
-use axum::http::{header, StatusCode};
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::Router;
 use fondation_browser::page::{Frame, Notice};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::preview_browser::{self, Session};
 use crate::preview_control::{self, ControlRequest, PreviewControl};

@@ -17,7 +17,7 @@ use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
 use fondation_protocol::{AuthScope, OrchestrationCommand};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::FondationRuntime;
 
@@ -48,12 +48,14 @@ pub fn has(scope: AuthScope) -> bool {
 /// The scope a dispatched command needs, when it is not plain reading.
 fn needed(command: &OrchestrationCommand) -> Option<(AuthScope, &'static str)> {
     match command {
-        OrchestrationCommand::RespondApproval { .. } => {
-            Some((AuthScope::OrchestrationOperate, "This connection cannot respond to approvals."))
-        }
-        OrchestrationCommand::RespondUserInput { .. } => {
-            Some((AuthScope::OrchestrationOperate, "This connection cannot submit answers."))
-        }
+        OrchestrationCommand::RespondApproval { .. } => Some((
+            AuthScope::OrchestrationOperate,
+            "This connection cannot respond to approvals.",
+        )),
+        OrchestrationCommand::RespondUserInput { .. } => Some((
+            AuthScope::OrchestrationOperate,
+            "This connection cannot submit answers.",
+        )),
         _ => None,
     }
 }
@@ -82,15 +84,29 @@ mod tests {
         assert!(s.contains(&AuthScope::OrchestrationRead));
         assert!(!s.contains(&AuthScope::OrchestrationOperate));
         let s = parse("orchestration:read,source-control:write");
-        assert_eq!(s, vec![AuthScope::OrchestrationRead, AuthScope::SourceControlWrite]);
+        assert_eq!(
+            s,
+            vec![AuthScope::OrchestrationRead, AuthScope::SourceControlWrite]
+        );
         assert!(parse("nonsense").is_empty());
     }
 
     #[test]
     fn approvals_need_operate() {
-        let cmd = OrchestrationCommand::CancelRun { thread_id: "t".into(), reason: "x".into() };
+        let cmd = OrchestrationCommand::CancelRun {
+            thread_id: "t".into(),
+            reason: "x".into(),
+        };
         assert!(needed(&cmd).is_none());
-        let cmd = OrchestrationCommand::RespondUserInput { thread_id: "t".into(), request_id: "r".into(), answer: "a".into() };
-        assert_eq!(needed(&cmd).map(|n| n.0), Some(AuthScope::OrchestrationOperate));
+        let cmd = OrchestrationCommand::RespondUserInput {
+            thread_id: "t".into(),
+            request_id: "r".into(),
+            answer: "a".into(),
+            attachments: vec![],
+        };
+        assert_eq!(
+            needed(&cmd).map(|n| n.0),
+            Some(AuthScope::OrchestrationOperate)
+        );
     }
 }

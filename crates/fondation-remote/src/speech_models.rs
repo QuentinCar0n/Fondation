@@ -17,7 +17,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use parking_lot::Mutex;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 pub struct CatalogEntry {
     pub id: &'static str,
@@ -30,9 +30,30 @@ pub struct CatalogEntry {
 
 /// Whisper models T3 offers (names and sizes of the ggml files).
 pub const CATALOG: &[CatalogEntry] = &[
-    CatalogEntry { id: "whisper-base-en", name: "Whisper Base (English)", file: "ggml-base.en.bin", size: 147_951_465, description: "Fast, English only", language: Some("en") },
-    CatalogEntry { id: "whisper-small", name: "Whisper Small", file: "ggml-small.bin", size: 487_601_967, description: "Multilingual", language: None },
-    CatalogEntry { id: "whisper-large-v3-turbo", name: "Whisper Large v3 Turbo", file: "ggml-large-v3-turbo.bin", size: 1_624_555_275, description: "Most accurate, multilingual", language: None },
+    CatalogEntry {
+        id: "whisper-base-en",
+        name: "Whisper Base (English)",
+        file: "ggml-base.en.bin",
+        size: 147_951_465,
+        description: "Fast, English only",
+        language: Some("en"),
+    },
+    CatalogEntry {
+        id: "whisper-small",
+        name: "Whisper Small",
+        file: "ggml-small.bin",
+        size: 487_601_967,
+        description: "Multilingual",
+        language: None,
+    },
+    CatalogEntry {
+        id: "whisper-large-v3-turbo",
+        name: "Whisper Large v3 Turbo",
+        file: "ggml-large-v3-turbo.bin",
+        size: 1_624_555_275,
+        description: "Most accurate, multilingual",
+        language: None,
+    },
 ];
 
 #[derive(Clone)]
@@ -76,7 +97,14 @@ fn catalog() -> &'static [CatalogEntry] {
         #[allow(unused_mut)]
         let mut all: Vec<CatalogEntry> = CATALOG
             .iter()
-            .map(|e| CatalogEntry { id: e.id, name: e.name, file: e.file, size: e.size, description: e.description, language: e.language })
+            .map(|e| CatalogEntry {
+                id: e.id,
+                name: e.name,
+                file: e.file,
+                size: e.size,
+                description: e.description,
+                language: e.language,
+            })
             .collect();
         #[cfg(any(debug_assertions, feature = "test-faults"))]
         if let Ok(path) = std::env::var("FONDATION_SPEECH_TEST_CATALOG") {
@@ -88,7 +116,10 @@ fn catalog() -> &'static [CatalogEntry] {
     })
 }
 
-#[cfg_attr(not(any(debug_assertions, feature = "test-faults", test)), allow(dead_code))]
+#[cfg_attr(
+    not(any(debug_assertions, feature = "test-faults", test)),
+    allow(dead_code)
+)]
 fn parse_test_catalog(raw: &str) -> Vec<CatalogEntry> {
     fn leak(s: &str) -> &'static str {
         Box::leak(s.to_string().into_boxed_str())
@@ -127,7 +158,10 @@ fn active_id() -> Option<String> {
 }
 
 fn active_id_at(dir: &std::path::Path) -> Option<String> {
-    std::fs::read_to_string(dir.join("active")).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    std::fs::read_to_string(dir.join("active"))
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
 }
 
 /// Catalog in the T3 shape the clients read.
@@ -148,7 +182,14 @@ pub fn catalog_json_at(dir: &std::path::Path) -> Value {
                 if d.size > 0 {
                     size = d.size;
                 }
-                (if d.verifying { "verifying" } else { "downloading" }, Some(d.downloaded))
+                (
+                    if d.verifying {
+                        "verifying"
+                    } else {
+                        "downloading"
+                    },
+                    Some(d.downloaded),
+                )
             } else if installed {
                 if let Ok(m) = std::fs::metadata(&path) {
                     size = m.len();
@@ -176,7 +217,9 @@ async fn api_list() -> Json<Value> {
     Json(catalog_json())
 }
 
-async fn api_install(AxPath(id): AxPath<String>) -> Result<(StatusCode, Json<Value>), (StatusCode, String)> {
+async fn api_install(
+    AxPath(id): AxPath<String>,
+) -> Result<(StatusCode, Json<Value>), (StatusCode, String)> {
     let e = entry(&id).ok_or((StatusCode::NOT_FOUND, "Unknown model".into()))?;
     if installed_path(e).exists() {
         return Ok((StatusCode::OK, Json(catalog_json())));
@@ -187,7 +230,15 @@ async fn api_install(AxPath(id): AxPath<String>) -> Result<(StatusCode, Json<Val
         if map.contains_key(e.id) {
             return Err((StatusCode::CONFLICT, "Download already running".into()));
         }
-        map.insert(e.id.to_string(), Download { downloaded: 0, size: e.size, verifying: false, cancel: cancel.clone() });
+        map.insert(
+            e.id.to_string(),
+            Download {
+                downloaded: 0,
+                size: e.size,
+                verifying: false,
+                cancel: cancel.clone(),
+            },
+        );
     }
     let url = format!("{}/{}", base_url(), e.file);
     tokio::spawn(async move {
@@ -227,7 +278,9 @@ async fn fetch(e: &'static CatalogEntry, url: &str) -> Result<(), String> {
     if let Some(d) = downloads().lock().get_mut(e.id) {
         d.verifying = true;
     }
-    let len = std::fs::metadata(&part).map_err(|err| err.to_string())?.len();
+    let len = std::fs::metadata(&part)
+        .map_err(|err| err.to_string())?
+        .len();
     if len == 0 {
         return Err("empty download".into());
     }
@@ -239,7 +292,11 @@ async fn fetch(e: &'static CatalogEntry, url: &str) -> Result<(), String> {
 }
 
 async fn api_cancel(AxPath(id): AxPath<String>) -> Result<Json<Value>, (StatusCode, String)> {
-    let d = downloads().lock().get(&id).cloned().ok_or((StatusCode::NOT_FOUND, "No download running".into()))?;
+    let d = downloads()
+        .lock()
+        .get(&id)
+        .cloned()
+        .ok_or((StatusCode::NOT_FOUND, "No download running".into()))?;
     d.cancel.notify_one();
     downloads().lock().remove(&id);
     Ok(Json(catalog_json()))
@@ -250,7 +307,8 @@ async fn api_select(AxPath(id): AxPath<String>) -> Result<Json<Value>, (StatusCo
     if !installed_path(e).exists() {
         return Err((StatusCode::CONFLICT, "Model not installed".into()));
     }
-    std::fs::write(models_dir().join("active"), e.id).map_err(|err| (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?;
+    std::fs::write(models_dir().join("active"), e.id)
+        .map_err(|err| (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?;
     Ok(Json(catalog_json()))
 }
 
@@ -279,7 +337,10 @@ mod tests {
         assert_eq!(small["state"], "installed");
         assert_eq!(small["active"], true);
         assert_eq!(small["size"], 5);
-        let base = models.iter().find(|m| m["id"] == "whisper-base-en").unwrap();
+        let base = models
+            .iter()
+            .find(|m| m["id"] == "whisper-base-en")
+            .unwrap();
         assert_eq!(base["state"], "available");
         assert_eq!(base["active"], false);
         let _ = std::fs::remove_dir_all(&dir);

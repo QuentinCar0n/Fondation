@@ -52,8 +52,12 @@ async fn api_commit_diff(
         .resolve_project_root(&pid)
         .filter(|p| p.is_dir())
         .ok_or_else(|| (StatusCode::NOT_FOUND, format!("unknown project: {pid}")))?;
-    let gh = crate::activity::find_binary("gh")
-        .ok_or_else(|| (StatusCode::FAILED_DEPENDENCY, "GitHub CLI (gh) not found on this machine".to_string()))?;
+    let gh = crate::activity::find_binary("gh").ok_or_else(|| {
+        (
+            StatusCode::FAILED_DEPENDENCY,
+            "GitHub CLI (gh) not found on this machine".to_string(),
+        )
+    })?;
     let args = commit_diff_args(&sha);
     let job = tokio::task::spawn_blocking(move || fondation_git::forge::run_gh(&gh, &root, &args));
     let raw = tokio::time::timeout(Duration::from_secs(60), job)
@@ -95,14 +99,32 @@ pub fn parse_comment_meta(v: &Value, viewer: Option<String>) -> PrCommentMeta {
         .map(|a| {
             a.iter()
                 .map(|c| {
-                    let url = c.get("url").and_then(Value::as_str).unwrap_or_default().to_string();
+                    let url = c
+                        .get("url")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string();
                     CommentMeta {
                         comment_id: comment_rest_id(&url),
                         url,
-                        author: c.pointer("/author/login").and_then(Value::as_str).unwrap_or_default().to_string(),
-                        created_at: c.get("createdAt").and_then(Value::as_str).unwrap_or_default().to_string(),
-                        minimized: c.get("isMinimized").and_then(Value::as_bool).unwrap_or(false),
-                        reason: c.get("minimizedReason").and_then(Value::as_str).map(str::to_string),
+                        author: c
+                            .pointer("/author/login")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
+                        created_at: c
+                            .get("createdAt")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
+                        minimized: c
+                            .get("isMinimized")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
+                        reason: c
+                            .get("minimizedReason")
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
                     }
                 })
                 .collect()
@@ -111,13 +133,21 @@ pub fn parse_comment_meta(v: &Value, viewer: Option<String>) -> PrCommentMeta {
     PrCommentMeta { viewer, comments }
 }
 
-async fn gh_blocking(rt: &FondationRuntime, pid: &str, args: Vec<String>) -> Result<String, ApiError> {
+async fn gh_blocking(
+    rt: &FondationRuntime,
+    pid: &str,
+    args: Vec<String>,
+) -> Result<String, ApiError> {
     let root: PathBuf = rt
         .resolve_project_root(pid)
         .filter(|p| p.is_dir())
         .ok_or_else(|| (StatusCode::NOT_FOUND, format!("unknown project: {pid}")))?;
-    let gh = crate::activity::find_binary("gh")
-        .ok_or_else(|| (StatusCode::FAILED_DEPENDENCY, "GitHub CLI (gh) not found on this machine".to_string()))?;
+    let gh = crate::activity::find_binary("gh").ok_or_else(|| {
+        (
+            StatusCode::FAILED_DEPENDENCY,
+            "GitHub CLI (gh) not found on this machine".to_string(),
+        )
+    })?;
     let job = tokio::task::spawn_blocking(move || fondation_git::forge::run_gh(&gh, &root, &args));
     tokio::time::timeout(Duration::from_secs(60), job)
         .await
@@ -133,10 +163,17 @@ async fn api_comment_meta(
     let raw = gh_blocking(
         &rt,
         &pid,
-        vec!["pr".into(), "view".into(), number.to_string(), "--json".into(), "comments".into()],
+        vec![
+            "pr".into(),
+            "view".into(),
+            number.to_string(),
+            "--json".into(),
+            "comments".into(),
+        ],
     )
     .await?;
-    let v: Value = serde_json::from_str(&raw).map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
+    let v: Value =
+        serde_json::from_str(&raw).map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
     let viewer = gh_blocking(&rt, &pid, vec!["api".into(), "user".into()])
         .await
         .ok()
@@ -170,7 +207,10 @@ async fn api_edit_comment(
     Json(b): Json<EditBody>,
 ) -> Result<Json<Value>, ApiError> {
     if !b.confirmed {
-        return Err((StatusCode::PRECONDITION_REQUIRED, "Editing a comment needs confirmed: true.".into()));
+        return Err((
+            StatusCode::PRECONDITION_REQUIRED,
+            "Editing a comment needs confirmed: true.".into(),
+        ));
     }
     if b.body.trim().is_empty() {
         return Err((StatusCode::BAD_REQUEST, "The comment is empty.".into()));
@@ -208,9 +248,13 @@ async fn api_react(
     Json(b): Json<ReactBody>,
 ) -> Result<Json<Value>, ApiError> {
     if !b.confirmed {
-        return Err((StatusCode::PRECONDITION_REQUIRED, "Reacting needs confirmed: true.".into()));
+        return Err((
+            StatusCode::PRECONDITION_REQUIRED,
+            "Reacting needs confirmed: true.".into(),
+        ));
     }
-    let content = reaction_content(&b.reaction).ok_or((StatusCode::BAD_REQUEST, "Unknown reaction.".to_string()))?;
+    let content = reaction_content(&b.reaction)
+        .ok_or((StatusCode::BAD_REQUEST, "Unknown reaction.".to_string()))?;
     let args = vec![
         "api".into(),
         "-X".into(),
@@ -276,18 +320,32 @@ pub fn parse_review_threads(v: &Value) -> Vec<ReviewThread> {
     nodes
         .iter()
         .map(|t| {
-            let s = |k: &str| t.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+            let s = |k: &str| {
+                t.get(k)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string()
+            };
             let comments: Vec<ReviewComment> = t
                 .pointer("/comments/nodes")
                 .and_then(Value::as_array)
                 .map(|a| {
                     a.iter()
                         .map(|c| {
-                            let cs = |k: &str| c.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+                            let cs = |k: &str| {
+                                c.get(k)
+                                    .and_then(Value::as_str)
+                                    .unwrap_or_default()
+                                    .to_string()
+                            };
                             ReviewComment {
                                 id: cs("id"),
                                 database_id: c.get("databaseId").and_then(Value::as_u64),
-                                author: c.pointer("/author/login").and_then(Value::as_str).unwrap_or("ghost").to_string(),
+                                author: c
+                                    .pointer("/author/login")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("ghost")
+                                    .to_string(),
                                 body: cs("body"),
                                 created_at: cs("createdAt"),
                                 url: cs("url"),
@@ -298,12 +356,24 @@ pub fn parse_review_threads(v: &Value) -> Vec<ReviewThread> {
                 .unwrap_or_default();
             ReviewThread {
                 id: s("id"),
-                resolved: t.get("isResolved").and_then(Value::as_bool).unwrap_or(false),
-                outdated: t.get("isOutdated").and_then(Value::as_bool).unwrap_or(false),
+                resolved: t
+                    .get("isResolved")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                outdated: t
+                    .get("isOutdated")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
                 path: s("path"),
-                line: t.get("line").and_then(Value::as_u64).or_else(|| t.get("originalLine").and_then(Value::as_u64)),
+                line: t
+                    .get("line")
+                    .and_then(Value::as_u64)
+                    .or_else(|| t.get("originalLine").and_then(Value::as_u64)),
                 side: s("diffSide"),
-                total_comments: t.pointer("/comments/totalCount").and_then(Value::as_u64).unwrap_or(comments.len() as u64),
+                total_comments: t
+                    .pointer("/comments/totalCount")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(comments.len() as u64),
                 comments,
             }
         })
@@ -323,24 +393,40 @@ async fn api_review_threads(
 ) -> Result<Json<Vec<ReviewThread>>, ApiError> {
     let n = q.comments.unwrap_or(20).clamp(1, 100);
     let raw = gh_blocking(&rt, &pid, review_threads_args(number, n)).await?;
-    let v: Value = serde_json::from_str(&raw).map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
+    let v: Value =
+        serde_json::from_str(&raw).map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
     Ok(Json(parse_review_threads(&v)))
 }
 
 /// A GraphQL node id (`PRRT_kwDO...`): letters, digits, `_`, `-`, `=`.
 pub fn valid_node_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 128 && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '='))
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '='))
 }
 
 /// `gh api graphql` mutation for one thread action: reply, resolve or unresolve.
 pub fn thread_action_args(thread: &str, action: &str, body: &str) -> Option<Vec<String>> {
     let mutation = match action {
-        "reply" => "mutation($id:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$id,body:$body}){comment{id}}}",
-        "resolve" => "mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}",
-        "unresolve" => "mutation($id:ID!){unresolveReviewThread(input:{threadId:$id}){thread{isResolved}}}",
+        "reply" => {
+            "mutation($id:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$id,body:$body}){comment{id}}}"
+        }
+        "resolve" => {
+            "mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}"
+        }
+        "unresolve" => {
+            "mutation($id:ID!){unresolveReviewThread(input:{threadId:$id}){thread{isResolved}}}"
+        }
         _ => return None,
     };
-    let mut a: Vec<String> = vec!["api".into(), "graphql".into(), "-f".into(), format!("id={thread}")];
+    let mut a: Vec<String> = vec![
+        "api".into(),
+        "graphql".into(),
+        "-f".into(),
+        format!("id={thread}"),
+    ];
     if action == "reply" {
         a.push("-f".into());
         a.push(format!("body={body}"));
@@ -365,7 +451,10 @@ async fn api_thread_action(
     Json(b): Json<ThreadActionBody>,
 ) -> Result<Json<Value>, ApiError> {
     if !b.confirmed {
-        return Err((StatusCode::PRECONDITION_REQUIRED, "This action needs confirmed: true.".into()));
+        return Err((
+            StatusCode::PRECONDITION_REQUIRED,
+            "This action needs confirmed: true.".into(),
+        ));
     }
     if !valid_node_id(&thread) {
         return Err((StatusCode::BAD_REQUEST, "Not a review thread id.".into()));
@@ -373,7 +462,8 @@ async fn api_thread_action(
     if b.action == "reply" && b.body.trim().is_empty() {
         return Err((StatusCode::BAD_REQUEST, "The reply is empty.".into()));
     }
-    let args = thread_action_args(&thread, &b.action, &b.body).ok_or((StatusCode::BAD_REQUEST, "Unknown action.".to_string()))?;
+    let args = thread_action_args(&thread, &b.action, &b.body)
+        .ok_or((StatusCode::BAD_REQUEST, "Unknown action.".to_string()))?;
     gh_blocking(&rt, &pid, args).await?;
     Ok(Json(serde_json::json!({ "ok": true })))
 }
@@ -396,7 +486,10 @@ async fn api_edit_review_comment(
     Json(b): Json<EditBody>,
 ) -> Result<Json<Value>, ApiError> {
     if !b.confirmed {
-        return Err((StatusCode::PRECONDITION_REQUIRED, "Editing a comment needs confirmed: true.".into()));
+        return Err((
+            StatusCode::PRECONDITION_REQUIRED,
+            "Editing a comment needs confirmed: true.".into(),
+        ));
     }
     if b.body.trim().is_empty() {
         return Err((StatusCode::BAD_REQUEST, "The comment is empty.".into()));
@@ -407,13 +500,34 @@ async fn api_edit_review_comment(
 
 pub fn pr_code_router(rt: Arc<FondationRuntime>) -> Router {
     Router::new()
-        .route("/api/activity/projects/{pid}/commits/{sha}/diff", get(api_commit_diff))
-        .route("/api/activity/projects/{pid}/prs/{number}/comment-meta", get(api_comment_meta))
-        .route("/api/activity/projects/{pid}/comments/{id}/edit", post(api_edit_comment))
-        .route("/api/activity/projects/{pid}/comments/{id}/reactions", post(api_react))
-        .route("/api/activity/projects/{pid}/prs/{number}/review-threads", get(api_review_threads))
-        .route("/api/activity/projects/{pid}/review-threads/{thread}/action", post(api_thread_action))
-        .route("/api/activity/projects/{pid}/review-comments/{id}/edit", post(api_edit_review_comment))
+        .route(
+            "/api/activity/projects/{pid}/commits/{sha}/diff",
+            get(api_commit_diff),
+        )
+        .route(
+            "/api/activity/projects/{pid}/prs/{number}/comment-meta",
+            get(api_comment_meta),
+        )
+        .route(
+            "/api/activity/projects/{pid}/comments/{id}/edit",
+            post(api_edit_comment),
+        )
+        .route(
+            "/api/activity/projects/{pid}/comments/{id}/reactions",
+            post(api_react),
+        )
+        .route(
+            "/api/activity/projects/{pid}/prs/{number}/review-threads",
+            get(api_review_threads),
+        )
+        .route(
+            "/api/activity/projects/{pid}/review-threads/{thread}/action",
+            post(api_thread_action),
+        )
+        .route(
+            "/api/activity/projects/{pid}/review-comments/{id}/edit",
+            post(api_edit_review_comment),
+        )
         .with_state(rt)
 }
 
@@ -436,7 +550,10 @@ mod tests {
 
     #[test]
     fn comment_meta_reads_rest_id_and_minimized_state() {
-        assert_eq!(comment_rest_id("https://github.com/o/r/pull/39#issuecomment-1234567"), Some(1234567));
+        assert_eq!(
+            comment_rest_id("https://github.com/o/r/pull/39#issuecomment-1234567"),
+            Some(1234567)
+        );
         assert_eq!(comment_rest_id("https://forge.local/c/1"), None);
         let v = serde_json::json!({"comments": [
             {"author": {"login": "ana"}, "url": "u#issuecomment-1001", "createdAt": "t1", "isMinimized": false},
@@ -449,7 +566,15 @@ mod tests {
         assert!(m.comments[1].minimized);
         assert_eq!(m.comments[1].reason.as_deref(), Some("RESOLVED"));
         let e = edit_comment_args(1001, "new text");
-        assert_eq!(e[..4], ["api", "-X", "PATCH", "repos/{owner}/{repo}/issues/comments/1001"]);
+        assert_eq!(
+            e[..4],
+            [
+                "api",
+                "-X",
+                "PATCH",
+                "repos/{owner}/{repo}/issues/comments/1001"
+            ]
+        );
         assert_eq!(e[5], "body=new text");
         assert_eq!(reaction_content("thumbs-up"), Some("+1"));
         assert_eq!(reaction_content("eyes"), Some("eyes"));
@@ -476,10 +601,29 @@ mod tests {
         assert!(!valid_node_id("PRRT 1;rm"));
         let r = thread_action_args("PRRT_1", "reply", "ok").unwrap();
         assert!(r.contains(&"body=ok".to_string()));
-        assert!(r.last().unwrap().contains("addPullRequestReviewThreadReply"));
-        assert!(thread_action_args("PRRT_1", "resolve", "").unwrap().last().unwrap().contains("resolveReviewThread"));
-        assert!(thread_action_args("PRRT_1", "unresolve", "").unwrap().last().unwrap().contains("unresolveReviewThread"));
+        assert!(
+            r.last()
+                .unwrap()
+                .contains("addPullRequestReviewThreadReply")
+        );
+        assert!(
+            thread_action_args("PRRT_1", "resolve", "")
+                .unwrap()
+                .last()
+                .unwrap()
+                .contains("resolveReviewThread")
+        );
+        assert!(
+            thread_action_args("PRRT_1", "unresolve", "")
+                .unwrap()
+                .last()
+                .unwrap()
+                .contains("unresolveReviewThread")
+        );
         assert!(thread_action_args("PRRT_1", "delete", "").is_none());
-        assert_eq!(edit_review_comment_args(2001, "x")[3], "repos/{owner}/{repo}/pulls/comments/2001");
+        assert_eq!(
+            edit_review_comment_args(2001, "x")[3],
+            "repos/{owner}/{repo}/pulls/comments/2001"
+        );
     }
 }

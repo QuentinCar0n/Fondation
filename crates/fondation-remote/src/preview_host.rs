@@ -103,13 +103,18 @@ pub fn find_headless_shell(p: &HostProbe) -> Option<PathBuf> {
         .flatten()
         .filter_map(|e| {
             let name = e.file_name().to_string_lossy().into_owned();
-            let rev = name.strip_prefix("chromium_headless_shell-")?.parse::<u64>().ok()?;
+            let rev = name
+                .strip_prefix("chromium_headless_shell-")?
+                .parse::<u64>()
+                .ok()?;
             Some((rev, e.path()))
         })
         .collect();
     revs.sort_by(|a, b| b.0.cmp(&a.0));
     for (_, rev_dir) in revs {
-        let Ok(platforms) = std::fs::read_dir(&rev_dir) else { continue };
+        let Ok(platforms) = std::fs::read_dir(&rev_dir) else {
+            continue;
+        };
         for plat in platforms.flatten() {
             let exe = plat.path().join("chrome-headless-shell");
             if exe.is_file() {
@@ -184,7 +189,13 @@ pub fn diagnose(p: &HostProbe) -> PreviewHostStatus {
 async fn api_host() -> Json<PreviewHostStatus> {
     let status = tokio::task::spawn_blocking(|| diagnose(&HostProbe::from_host()))
         .await
-        .unwrap_or_else(|_| missing("browser", BROWSER_COMMAND, "Could not check the preview browser."));
+        .unwrap_or_else(|_| {
+            missing(
+                "browser",
+                BROWSER_COMMAND,
+                "Could not check the preview browser.",
+            )
+        });
     Json(status)
 }
 
@@ -208,7 +219,9 @@ mod tests {
     }
 
     fn install_shell(cache: &Path, rev: u32, plat: &str) -> PathBuf {
-        let dir = cache.join(format!("chromium_headless_shell-{rev}")).join(plat);
+        let dir = cache
+            .join(format!("chromium_headless_shell-{rev}"))
+            .join(plat);
         std::fs::create_dir_all(&dir).unwrap();
         let exe = dir.join("chrome-headless-shell");
         std::fs::write(&exe, b"#!/bin/sh\n").unwrap();
@@ -230,7 +243,11 @@ mod tests {
     #[test]
     fn override_path_that_does_not_exist_simulates_absence() {
         let home = tempfile::tempdir().unwrap();
-        install_shell(&home.path().join("Library/Caches/ms-playwright"), 1208, "chrome-headless-shell-mac-arm64");
+        install_shell(
+            &home.path().join("Library/Caches/ms-playwright"),
+            1208,
+            "chrome-headless-shell-mac-arm64",
+        );
         let mut p = probe("macos", home.path());
         p.browser_override = Some(home.path().join("nope/chrome-headless-shell"));
         assert_eq!(diagnose(&p).need.as_deref(), Some("browser"));
@@ -251,7 +268,11 @@ mod tests {
     #[test]
     fn linux_apparmor_restriction_needs_sandbox_command() {
         let home = tempfile::tempdir().unwrap();
-        install_shell(&home.path().join(".cache/ms-playwright"), 1255, "chrome-headless-shell-linux64");
+        install_shell(
+            &home.path().join(".cache/ms-playwright"),
+            1255,
+            "chrome-headless-shell-linux64",
+        );
         let mut p = probe("linux", home.path());
         p.userns_restricted = Some("1\n".into());
         let s = diagnose(&p);
@@ -262,7 +283,11 @@ mod tests {
     #[test]
     fn linux_missing_libraries_are_listed() {
         let home = tempfile::tempdir().unwrap();
-        install_shell(&home.path().join(".cache/ms-playwright"), 1255, "chrome-headless-shell-linux64");
+        install_shell(
+            &home.path().join(".cache/ms-playwright"),
+            1255,
+            "chrome-headless-shell-linux64",
+        );
         let mut p = probe("linux", home.path());
         p.userns_restricted = Some("0".into());
         p.ldd = Box::new(|_| {
@@ -271,6 +296,9 @@ mod tests {
         let s = diagnose(&p);
         assert_eq!(s.need.as_deref(), Some("libraries"));
         assert_eq!(s.command.as_deref(), Some(LIBRARIES_COMMAND));
-        assert_eq!(s.libraries, vec!["libnss3.so".to_string(), "libgbm.so.1".to_string()]);
+        assert_eq!(
+            s.libraries,
+            vec!["libnss3.so".to_string(), "libgbm.so.1".to_string()]
+        );
     }
 }

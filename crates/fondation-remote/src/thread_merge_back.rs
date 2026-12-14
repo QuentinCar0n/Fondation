@@ -21,11 +21,13 @@ use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
-use fondation_protocol::{CommandEnvelope, OrchestrationCommand, ThreadSummary, TurnItem, TurnItemKind};
+use fondation_protocol::{
+    CommandEnvelope, OrchestrationCommand, ThreadSummary, TurnItem, TurnItemKind,
+};
 use fondation_store::FondationStore;
 use serde::{Deserialize, Serialize};
 
-use crate::{now_ms, timeline, FondationRuntime};
+use crate::{FondationRuntime, now_ms, timeline};
 
 type ApiError = (StatusCode, String);
 
@@ -44,7 +46,13 @@ pub struct MergeBackInfo {
 
 impl MergeBackInfo {
     fn no(reason: &str) -> Self {
-        Self { available: false, target_thread_id: None, target_title: None, run_id: None, reason: Some(reason.into()) }
+        Self {
+            available: false,
+            target_thread_id: None,
+            target_title: None,
+            run_id: None,
+            reason: Some(reason.into()),
+        }
     }
 }
 
@@ -58,7 +66,8 @@ fn done_key(source_thread_id: &str, run_id: &str) -> String {
 
 /// Latest run made in the fork itself (absent from the source's timeline) that has an answer.
 pub fn latest_fork_run(fork_items: &[TurnItem], source_items: &[TurnItem]) -> Option<String> {
-    let inherited: std::collections::HashSet<&str> = source_items.iter().map(|i| i.run_id.as_str()).collect();
+    let inherited: std::collections::HashSet<&str> =
+        source_items.iter().map(|i| i.run_id.as_str()).collect();
     fork_items
         .iter()
         .rev()
@@ -72,7 +81,9 @@ pub fn run_transcript(items: &[TurnItem], run_id: &str) -> Option<String> {
     let mut lines: Vec<String> = Vec::new();
     for i in items.iter().filter(|i| i.run_id == run_id) {
         match &i.kind {
-            TurnItemKind::UserMessage { text, .. } if !text.trim().is_empty() => lines.push(format!("User: {}", text.trim())),
+            TurnItemKind::UserMessage { text, .. } if !text.trim().is_empty() => {
+                lines.push(format!("User: {}", text.trim()))
+            }
             TurnItemKind::AssistantMessage { text, .. } if !text.trim().is_empty() => {
                 lines.push(format!("Assistant: {}", text.trim()))
             }
@@ -84,43 +95,63 @@ pub fn run_transcript(items: &[TurnItem], run_id: &str) -> Option<String> {
     }
     let mut body = lines.join("\n\n");
     if body.chars().count() > MERGE_BACK_MAX_CHARS {
-        body = format!("{}\n[…]", body.chars().take(MERGE_BACK_MAX_CHARS).collect::<String>());
+        body = format!(
+            "{}\n[…]",
+            body.chars().take(MERGE_BACK_MAX_CHARS).collect::<String>()
+        );
     }
     Some(body)
 }
 
 fn threads(rt: &FondationRuntime) -> Result<fondation_orchestrator::OrchestratorState, ApiError> {
-    rt.store.load_orchestrator_state().map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+    rt.store
+        .load_orchestrator_state()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
 pub fn info(rt: &FondationRuntime, thread_id: &str) -> Result<MergeBackInfo, ApiError> {
     let state = threads(rt)?;
-    let fork = state
-        .threads
-        .get(thread_id)
-        .ok_or((StatusCode::NOT_FOUND, format!("thread {thread_id} not found")))?;
+    let fork = state.threads.get(thread_id).ok_or((
+        StatusCode::NOT_FOUND,
+        format!("thread {thread_id} not found"),
+    ))?;
     Ok(info_for(rt, &state, fork))
 }
 
-fn info_for(rt: &FondationRuntime, state: &fondation_orchestrator::OrchestratorState, fork: &ThreadSummary) -> MergeBackInfo {
+fn info_for(
+    rt: &FondationRuntime,
+    state: &fondation_orchestrator::OrchestratorState,
+    fork: &ThreadSummary,
+) -> MergeBackInfo {
     if fork.link_origin.as_deref() != Some("fork") {
         return MergeBackInfo::no("not a fork");
     }
-    let Some(target) = fork.parent_thread_id.as_deref().and_then(|p| state.threads.get(p)) else {
+    let Some(target) = fork
+        .parent_thread_id
+        .as_deref()
+        .and_then(|p| state.threads.get(p))
+    else {
         return MergeBackInfo::no("source thread missing");
     };
     if crate::thread_goals::thread_busy(fork) {
         return MergeBackInfo::no("fork is working");
     }
-    let (Ok(fork_items), Ok(source_items)) =
-        (timeline::load_all_items(&rt.store, &fork.id), timeline::load_all_items(&rt.store, &target.id))
-    else {
+    let (Ok(fork_items), Ok(source_items)) = (
+        timeline::load_all_items(&rt.store, &fork.id),
+        timeline::load_all_items(&rt.store, &target.id),
+    ) else {
         return MergeBackInfo::no("timeline unavailable");
     };
     let Some(run_id) = latest_fork_run(&fork_items, &source_items) else {
         return MergeBackInfo::no("no finished turn in the fork");
     };
-    if rt.store.get_kv(&done_key(&fork.id, &run_id)).ok().flatten().is_some() {
+    if rt
+        .store
+        .get_kv(&done_key(&fork.id, &run_id))
+        .ok()
+        .flatten()
+        .is_some()
+    {
         return MergeBackInfo::no("latest turn already merged back");
     }
     MergeBackInfo {
@@ -144,24 +175,39 @@ pub struct MergeBackResult {
     pub run_id: String,
 }
 
-pub fn merge_back(rt: &Arc<FondationRuntime>, thread_id: &str, body: MergeBackBody) -> Result<MergeBackResult, ApiError> {
+pub fn merge_back(
+    rt: &Arc<FondationRuntime>,
+    thread_id: &str,
+    body: MergeBackBody,
+) -> Result<MergeBackResult, ApiError> {
     let state = threads(rt)?;
-    let fork = state
-        .threads
-        .get(thread_id)
-        .cloned()
-        .ok_or((StatusCode::NOT_FOUND, format!("thread {thread_id} not found")))?;
+    let fork = state.threads.get(thread_id).cloned().ok_or((
+        StatusCode::NOT_FOUND,
+        format!("thread {thread_id} not found"),
+    ))?;
     let i = info_for(rt, &state, &fork);
     if !i.available {
-        return Err((StatusCode::CONFLICT, format!("Couldn't merge back: {}", i.reason.unwrap_or_default())));
+        return Err((
+            StatusCode::CONFLICT,
+            format!("Couldn't merge back: {}", i.reason.unwrap_or_default()),
+        ));
     }
-    let (target_id, run_id) = (i.target_thread_id.unwrap_or_default(), i.run_id.unwrap_or_default());
+    let (target_id, run_id) = (
+        i.target_thread_id.unwrap_or_default(),
+        i.run_id.unwrap_or_default(),
+    );
     if body.run_id.as_deref().is_some_and(|r| r != run_id) {
-        return Err((StatusCode::CONFLICT, "Couldn't merge back: the fork has a newer turn".into()));
+        return Err((
+            StatusCode::CONFLICT,
+            "Couldn't merge back: the fork has a newer turn".into(),
+        ));
     }
-    let fork_items = timeline::load_all_items(&rt.store, &fork.id).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    let transcript = run_transcript(&fork_items, &run_id)
-        .ok_or((StatusCode::CONFLICT, "Couldn't merge back: the turn has no text".to_string()))?;
+    let fork_items = timeline::load_all_items(&rt.store, &fork.id)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let transcript = run_transcript(&fork_items, &run_id).ok_or((
+        StatusCode::CONFLICT,
+        "Couldn't merge back: the turn has no text".to_string(),
+    ))?;
 
     // Context for the source's next turn (several merges stack in order).
     let mut pending: Vec<String> = rt
@@ -171,13 +217,20 @@ pub fn merge_back(rt: &Arc<FondationRuntime>, thread_id: &str, body: MergeBackBo
         .flatten()
         .and_then(|v| serde_json::from_value(v).ok())
         .unwrap_or_default();
-    pending.push(format!("Merged back from the fork \"{}\" (its latest turn):\n\n{transcript}", fork.title));
+    pending.push(format!(
+        "Merged back from the fork \"{}\" (its latest turn):\n\n{transcript}",
+        fork.title
+    ));
     let now = now_ms();
     rt.store
         .put_kv(&context_key(&target_id), &serde_json::json!(pending), now)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     rt.store
-        .put_kv(&done_key(&fork.id, &run_id), &serde_json::json!(target_id), now)
+        .put_kv(
+            &done_key(&fork.id, &run_id),
+            &serde_json::json!(target_id),
+            now,
+        )
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     let ordinal = *state.next_ordinal.get(&target_id).unwrap_or(&1);
@@ -193,19 +246,33 @@ pub fn merge_back(rt: &Arc<FondationRuntime>, thread_id: &str, body: MergeBackBo
                 updated_at_ms: now,
                 kind: TurnItemKind::SystemNotice {
                     level: "info".into(),
-                    message: format!("Merged back from {}. Its latest turn goes with the next message.", fork.title),
+                    message: format!(
+                        "Merged back from {}. Its latest turn goes with the next message.",
+                        fork.title
+                    ),
                 },
             },
         },
     })
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    Ok(MergeBackResult { target_thread_id: target_id, run_id })
+    Ok(MergeBackResult {
+        target_thread_id: target_id,
+        run_id,
+    })
 }
 
 /// Puts the pending merged-back turns in front of `context` and clears them (one delivery).
-pub fn take_context(store: &FondationStore, thread_id: &str, context: Option<String>) -> Option<String> {
+pub fn take_context(
+    store: &FondationStore,
+    thread_id: &str,
+    context: Option<String>,
+) -> Option<String> {
     let key = context_key(thread_id);
-    let pending: Vec<String> = store.get_kv(&key).ok().flatten().and_then(|v| serde_json::from_value(v).ok())?;
+    let pending: Vec<String> = store
+        .get_kv(&key)
+        .ok()
+        .flatten()
+        .and_then(|v| serde_json::from_value(v).ok())?;
     let _ = store.delete_kv(&key);
     if pending.is_empty() {
         return context;
@@ -233,7 +300,10 @@ async fn api_post(
 }
 
 pub fn thread_merge_back_router() -> Router<Arc<FondationRuntime>> {
-    Router::new().route("/api/threads/{thread_id}/merge-back", get(api_get).post(api_post))
+    Router::new().route(
+        "/api/threads/{thread_id}/merge-back",
+        get(api_get).post(api_post),
+    )
 }
 
 #[cfg(test)]
@@ -252,7 +322,11 @@ mod tests {
     }
 
     fn cmd(rt: &Arc<FondationRuntime>, key: &str, command: OrchestrationCommand) {
-        rt.dispatch(CommandEnvelope { idempotency_key: key.into(), command }).unwrap();
+        rt.dispatch(CommandEnvelope {
+            idempotency_key: key.into(),
+            command,
+        })
+        .unwrap();
     }
 
     fn msg(rt: &Arc<FondationRuntime>, tid: &str, run: &str, ordinal: u64, kind: TurnItemKind) {
@@ -274,16 +348,32 @@ mod tests {
     }
 
     fn user(text: &str) -> TurnItemKind {
-        TurnItemKind::UserMessage { text: text.into(), attachments: vec![], is_steer: false, sender: None }
+        TurnItemKind::UserMessage {
+            text: text.into(),
+            attachments: vec![],
+            is_steer: false,
+            sender: None,
+        }
     }
 
     fn assistant(text: &str) -> TurnItemKind {
-        TurnItemKind::AssistantMessage { text: text.into(), streaming: false }
+        TurnItemKind::AssistantMessage {
+            text: text.into(),
+            streaming: false,
+        }
     }
 
     /// Source thread with one turn, fork of it with one turn of its own.
     fn seed(rt: &Arc<FondationRuntime>, dir: &Path) {
-        cmd(rt, "cp", OrchestrationCommand::CreateProject { project_id: "prj".into(), name: "p".into(), root_path: dir.to_string_lossy().into() });
+        cmd(
+            rt,
+            "cp",
+            OrchestrationCommand::CreateProject {
+                project_id: "prj".into(),
+                name: "p".into(),
+                root_path: dir.to_string_lossy().into(),
+            },
+        );
         cmd(
             rt,
             "ct",
@@ -325,10 +415,19 @@ mod tests {
         // Only inherited turns so far: nothing to merge.
         let i = info(&rt, "thr_fork").unwrap();
         assert!(!i.available, "{i:?}");
-        assert!(!info(&rt, "thr_src").unwrap().available, "a source thread is not a fork");
+        assert!(
+            !info(&rt, "thr_src").unwrap().available,
+            "a source thread is not a fork"
+        );
 
         msg(&rt, "thr_fork", "run_f", 20, user("Use GraphQL instead"));
-        msg(&rt, "thr_fork", "run_f", 21, assistant("Switched to a GraphQL schema."));
+        msg(
+            &rt,
+            "thr_fork",
+            "run_f",
+            21,
+            assistant("Switched to a GraphQL schema."),
+        );
         let i = info(&rt, "thr_fork").unwrap();
         assert!(i.available, "{i:?}");
         assert_eq!(i.target_thread_id.as_deref(), Some("thr_src"));
@@ -336,24 +435,57 @@ mod tests {
         assert_eq!(i.run_id.as_deref(), Some("run_f"));
 
         // A stale run id is refused.
-        let stale = merge_back(&rt, "thr_fork", MergeBackBody { run_id: Some("run_old".into()) }).unwrap_err();
+        let stale = merge_back(
+            &rt,
+            "thr_fork",
+            MergeBackBody {
+                run_id: Some("run_old".into()),
+            },
+        )
+        .unwrap_err();
         assert_eq!(stale.0, StatusCode::CONFLICT);
 
-        let r = merge_back(&rt, "thr_fork", MergeBackBody { run_id: Some("run_f".into()) }).unwrap();
-        assert_eq!(r, MergeBackResult { target_thread_id: "thr_src".into(), run_id: "run_f".into() });
+        let r = merge_back(
+            &rt,
+            "thr_fork",
+            MergeBackBody {
+                run_id: Some("run_f".into()),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            r,
+            MergeBackResult {
+                target_thread_id: "thr_src".into(),
+                run_id: "run_f".into()
+            }
+        );
 
         // Notice in the source thread.
         let items = timeline::load_all_items(&rt.store, "thr_src").unwrap();
         assert!(items.iter().any(|i| matches!(&i.kind, TurnItemKind::SystemNotice { message, .. } if message.starts_with("Merged back from Try GraphQL"))));
         // Merged once.
         assert!(!info(&rt, "thr_fork").unwrap().available);
-        assert_eq!(merge_back(&rt, "thr_fork", MergeBackBody::default()).unwrap_err().0, StatusCode::CONFLICT);
+        assert_eq!(
+            merge_back(&rt, "thr_fork", MergeBackBody::default())
+                .unwrap_err()
+                .0,
+            StatusCode::CONFLICT
+        );
 
         // The source's next turn receives the fork's turn, then the context is consumed.
         let ctx = take_context(&rt.store, "thr_src", None).unwrap();
-        assert!(ctx.contains("User: Use GraphQL instead") && ctx.contains("Assistant: Switched to a GraphQL schema."), "{ctx}");
+        assert!(
+            ctx.contains("User: Use GraphQL instead")
+                && ctx.contains("Assistant: Switched to a GraphQL schema."),
+            "{ctx}"
+        );
         assert!(!ctx.contains("Plan the API"), "only the fork's own turn");
-        assert_eq!(take_context(&rt.store, "thr_src", Some("replay".into())), None, "delivered once");
+        assert_eq!(
+            take_context(&rt.store, "thr_src", Some("replay".into())),
+            None,
+            "delivered once"
+        );
     }
 
     #[test]
@@ -361,8 +493,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = FondationStore::open(&dir.path().join("db")).unwrap();
         assert_eq!(take_context(&store, "t", Some("ctx".into())), None);
-        store.put_kv(&context_key("t"), &serde_json::json!(["A", "B"]), 1).unwrap();
-        assert_eq!(take_context(&store, "t", Some("ctx".into())).unwrap(), "A\n\n---\n\nB\n\n---\n\nctx");
+        store
+            .put_kv(&context_key("t"), &serde_json::json!(["A", "B"]), 1)
+            .unwrap();
+        assert_eq!(
+            take_context(&store, "t", Some("ctx".into())).unwrap(),
+            "A\n\n---\n\nB\n\n---\n\nctx"
+        );
     }
 
     #[test]
@@ -375,7 +512,10 @@ mod tests {
             ordinal: 1,
             created_at_ms: 0,
             updated_at_ms: 0,
-            kind: TurnItemKind::AssistantMessage { text: long, streaming: false },
+            kind: TurnItemKind::AssistantMessage {
+                text: long,
+                streaming: false,
+            },
         }];
         let t = run_transcript(&items, "r").unwrap();
         assert!(t.ends_with("[…]") && t.chars().count() <= MERGE_BACK_MAX_CHARS + 4);
@@ -395,7 +535,12 @@ mod tests {
         let app = thread_merge_back_router().with_state(Arc::clone(&rt));
         let get = app
             .clone()
-            .oneshot(Request::builder().uri("/api/threads/thr_fork/merge-back").body(Body::empty()).unwrap())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/threads/thr_fork/merge-back")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(get.status(), StatusCode::OK);
@@ -405,8 +550,17 @@ mod tests {
             .header("content-type", "application/json")
             .body(Body::from(r#"{"run_id":"run_f"}"#))
             .unwrap();
-        assert_eq!(app.clone().oneshot(post).await.unwrap().status(), StatusCode::OK);
-        let missing = Request::builder().uri("/api/threads/thr_x/merge-back").body(Body::empty()).unwrap();
-        assert_eq!(app.oneshot(missing).await.unwrap().status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            app.clone().oneshot(post).await.unwrap().status(),
+            StatusCode::OK
+        );
+        let missing = Request::builder()
+            .uri("/api/threads/thr_x/merge-back")
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            app.oneshot(missing).await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
     }
 }

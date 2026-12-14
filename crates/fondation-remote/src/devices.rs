@@ -12,14 +12,14 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::{
+    Json, Router,
     extract::Path as AxumPath,
     http::StatusCode,
     routing::{get, post},
-    Json, Router,
 };
 use fondation_protocol::DeviceInfo;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// Commande simctl : `xcrun simctl <args>`, ou `$FONDATION_SIMCTL <args>` si défini.
 fn simctl() -> Command {
@@ -34,7 +34,9 @@ fn simctl() -> Command {
 }
 
 fn simctl_overridden() -> bool {
-    std::env::var("FONDATION_SIMCTL").map(|v| !v.is_empty()).unwrap_or(false)
+    std::env::var("FONDATION_SIMCTL")
+        .map(|v| !v.is_empty())
+        .unwrap_or(false)
 }
 
 fn run_simctl(args: &[String], stdin: Option<&[u8]>) -> Result<String, String> {
@@ -58,7 +60,11 @@ fn run_simctl(args: &[String], stdin: Option<&[u8]>) -> Result<String, String> {
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
     } else {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        Err(if err.is_empty() { format!("simctl exited with {}", out.status) } else { err })
+        Err(if err.is_empty() {
+            format!("simctl exited with {}", out.status)
+        } else {
+            err
+        })
     }
 }
 
@@ -88,11 +94,15 @@ fn parse_device_list(json_bytes: &[u8]) -> Result<Vec<DeviceInfo>, String> {
             continue;
         }
         for d in arr.as_array().into_iter().flatten() {
-            let is_avail = d.get("isAvailable").and_then(Value::as_bool).unwrap_or(true);
+            let is_avail = d
+                .get("isAvailable")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
             if !is_avail {
                 continue;
             }
-            let s = |k: &str, dflt: &str| d.get(k).and_then(Value::as_str).unwrap_or(dflt).to_string();
+            let s =
+                |k: &str, dflt: &str| d.get(k).and_then(Value::as_str).unwrap_or(dflt).to_string();
             devices.push(DeviceInfo {
                 id: s("udid", ""),
                 name: s("name", "Simulator"),
@@ -179,7 +189,10 @@ fn first_display_id(stderr: &str) -> Option<String> {
             (!id.is_empty()).then(|| (id, l.contains("(primary)")))
         })
         .collect();
-    ids.iter().find(|(_, p)| *p).or(ids.first()).map(|(id, _)| id.clone())
+    ids.iter()
+        .find(|(_, p)| *p)
+        .or(ids.first())
+        .map(|(id, _)| id.clone())
 }
 
 // ── Actions (feuille "Tools" et rail de contrôles de T3) ──
@@ -188,22 +201,51 @@ fn first_display_id(stderr: &str) -> Option<String> {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum DeviceAction {
-    SetAppearance { value: String },
-    SetTextSize { value: String },
-    SetToggle { setting: String, value: bool },
-    SetLocation { latitude: f64, longitude: f64 },
+    SetAppearance {
+        value: String,
+    },
+    SetTextSize {
+        value: String,
+    },
+    SetToggle {
+        setting: String,
+        value: bool,
+    },
+    SetLocation {
+        latitude: f64,
+        longitude: f64,
+    },
     ClearLocation,
     #[serde(rename_all = "camelCase")]
-    SendPush { app_id: String, payload: String },
+    SendPush {
+        app_id: String,
+        payload: String,
+    },
     #[serde(rename_all = "camelCase")]
-    SetPermission { app_id: String, permission: String, decision: String },
+    SetPermission {
+        app_id: String,
+        permission: String,
+        decision: String,
+    },
     #[serde(rename_all = "camelCase")]
-    LaunchApp { app_id: String, #[serde(default)] relaunch: bool },
+    LaunchApp {
+        app_id: String,
+        #[serde(default)]
+        relaunch: bool,
+    },
     #[serde(rename_all = "camelCase")]
-    TerminateApp { app_id: String },
-    OpenUrl { url: String },
-    PressButton { button: String },
-    SetOrientation { value: String },
+    TerminateApp {
+        app_id: String,
+    },
+    OpenUrl {
+        url: String,
+    },
+    PressButton {
+        button: String,
+    },
+    SetOrientation {
+        value: String,
+    },
     Rotate,
 }
 
@@ -219,7 +261,10 @@ fn args(a: &[&str]) -> Vec<String> {
 }
 
 fn call(a: &[&str]) -> SimctlCall {
-    SimctlCall { args: args(a), stdin: None }
+    SimctlCall {
+        args: args(a),
+        stdin: None,
+    }
 }
 
 /// Tailles T3 (Small/Default/Large/Extra large) -> catégories `simctl ui content_size`.
@@ -258,7 +303,9 @@ pub fn privacy_service(permission: &str) -> Result<&'static str, String> {
         "motion" => "motion",
         "media-library" => "media-library",
         "notifications" | "faceid" => {
-            return Err(format!("simctl privacy does not support the \"{permission}\" permission"))
+            return Err(format!(
+                "simctl privacy does not support the \"{permission}\" permission"
+            ));
         }
         other => return Err(format!("Unknown permission \"{other}\"")),
     })
@@ -285,7 +332,8 @@ pub fn build_calls(udid: &str, action: &DeviceAction) -> Result<Vec<SimctlCall>,
             _ => return Err(format!("Unknown appearance \"{value}\"")),
         },
         DeviceAction::SetTextSize { value } => {
-            let cat = text_size_to_simctl(value).ok_or_else(|| format!("Unknown text size \"{value}\""))?;
+            let cat = text_size_to_simctl(value)
+                .ok_or_else(|| format!("Unknown text size \"{value}\""))?;
             vec![call(&["ui", udid, "content_size", cat])]
         }
         DeviceAction::SetToggle { setting, value } => match setting.as_str() {
@@ -307,7 +355,10 @@ pub fn build_calls(udid: &str, action: &DeviceAction) -> Result<Vec<SimctlCall>,
             ])],
             other => return Err(format!("simctl cannot change \"{other}\"")),
         },
-        DeviceAction::SetLocation { latitude, longitude } => {
+        DeviceAction::SetLocation {
+            latitude,
+            longitude,
+        } => {
             if latitude.abs() > 90.0 || longitude.abs() > 180.0 {
                 return Err("Latitude must be within ±90 and longitude within ±180".into());
             }
@@ -322,14 +373,20 @@ pub fn build_calls(udid: &str, action: &DeviceAction) -> Result<Vec<SimctlCall>,
                 stdin: Some(push_payload(payload)),
             }]
         }
-        DeviceAction::SetPermission { app_id, permission, decision } => {
+        DeviceAction::SetPermission {
+            app_id,
+            permission,
+            decision,
+        } => {
             let service = privacy_service(permission)?;
             match decision.as_str() {
                 "grant" | "revoke" => {
                     require_bundle(app_id)?;
                     vec![call(&["privacy", udid, decision, service, app_id])]
                 }
-                "reset" if app_id.trim().is_empty() => vec![call(&["privacy", udid, "reset", service])],
+                "reset" if app_id.trim().is_empty() => {
+                    vec![call(&["privacy", udid, "reset", service])]
+                }
                 "reset" => vec![call(&["privacy", udid, "reset", service, app_id])],
                 other => return Err(format!("Unknown permission decision \"{other}\"")),
             }
@@ -337,7 +394,12 @@ pub fn build_calls(udid: &str, action: &DeviceAction) -> Result<Vec<SimctlCall>,
         DeviceAction::LaunchApp { app_id, relaunch } => {
             require_bundle(app_id)?;
             if *relaunch {
-                vec![call(&["launch", "--terminate-running-process", udid, app_id])]
+                vec![call(&[
+                    "launch",
+                    "--terminate-running-process",
+                    udid,
+                    app_id,
+                ])]
             } else {
                 vec![call(&["launch", udid, app_id])]
             }
@@ -349,19 +411,23 @@ pub fn build_calls(udid: &str, action: &DeviceAction) -> Result<Vec<SimctlCall>,
         DeviceAction::OpenUrl { url } => {
             let u = url.trim();
             if !u.contains(':') {
-                return Err(format!("\"{u}\" is not a URL (expected https://… or myapp://)"));
+                return Err(format!(
+                    "\"{u}\" is not a URL (expected https://… or myapp://)"
+                ));
             }
             vec![call(&["openurl", udid, u])]
         }
-        DeviceAction::PressButton { .. } | DeviceAction::SetOrientation { .. } | DeviceAction::Rotate => {
-            return Err(UNSUPPORTED_INPUT.into())
-        }
+        DeviceAction::PressButton { .. }
+        | DeviceAction::SetOrientation { .. }
+        | DeviceAction::Rotate => return Err(UNSUPPORTED_INPUT.into()),
     })
 }
 
 fn require_bundle(app_id: &str) -> Result<(), String> {
     let ok = !app_id.trim().is_empty()
-        && app_id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
+        && app_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
     if ok {
         Ok(())
     } else {
@@ -377,13 +443,23 @@ pub fn summarize(action: &DeviceAction) -> String {
         DeviceAction::SetToggle { setting, value } => {
             format!("{setting} → {}", if *value { "on" } else { "off" })
         }
-        DeviceAction::SetLocation { latitude, longitude } => format!("Location → {latitude}, {longitude}"),
+        DeviceAction::SetLocation {
+            latitude,
+            longitude,
+        } => format!("Location → {latitude}, {longitude}"),
         DeviceAction::ClearLocation => "Location cleared".into(),
         DeviceAction::SendPush { app_id, .. } => format!("Push → {app_id}"),
-        DeviceAction::SetPermission { app_id, permission, decision } => {
-            format!("Permission {decision} {permission} {app_id}").trim_end().to_string()
-        }
-        DeviceAction::LaunchApp { app_id, relaunch: true } => format!("Relaunch {app_id}"),
+        DeviceAction::SetPermission {
+            app_id,
+            permission,
+            decision,
+        } => format!("Permission {decision} {permission} {app_id}")
+            .trim_end()
+            .to_string(),
+        DeviceAction::LaunchApp {
+            app_id,
+            relaunch: true,
+        } => format!("Relaunch {app_id}"),
         DeviceAction::LaunchApp { app_id, .. } => format!("Launch {app_id}"),
         DeviceAction::TerminateApp { app_id } => format!("Terminate {app_id}"),
         DeviceAction::OpenUrl { url } => format!("Open {url}"),
@@ -474,9 +550,16 @@ pub fn device_detail(udid: &str) -> DeviceDetail {
     let reduce_motion = if appearance.is_some() {
         // Clé absente = réglage par défaut (désactivé).
         Some(
-            get(&["spawn", udid, "defaults", "read", "com.apple.Accessibility", "ReduceMotionEnabled"])
-                .and_then(|v| parse_enabled(&v))
-                .unwrap_or(false),
+            get(&[
+                "spawn",
+                udid,
+                "defaults",
+                "read",
+                "com.apple.Accessibility",
+                "ReduceMotionEnabled",
+            ])
+            .and_then(|v| parse_enabled(&v))
+            .unwrap_or(false),
         )
     } else {
         None
@@ -490,7 +573,12 @@ pub fn device_detail(udid: &str) -> DeviceDetail {
         _ => running.last().cloned(),
     };
     DeviceDetail {
-        settings: DeviceSettings { appearance, text_size, increase_contrast, reduce_motion },
+        settings: DeviceSettings {
+            appearance,
+            text_size,
+            increase_contrast,
+            reduce_motion,
+        },
         foreground_app,
     }
 }
@@ -517,7 +605,10 @@ fn foreground_map() -> &'static Mutex<HashMap<String, String>> {
 
 fn record(udid: &str, summary: &str, ok: bool) {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    let ts_ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    let ts_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
     let mut m = events_map().lock().unwrap();
     let list = m.entry(udid.to_string()).or_default();
     list.push(DeviceEvent {
@@ -533,7 +624,12 @@ fn record(udid: &str, summary: &str, ok: bool) {
 }
 
 pub fn device_events(udid: &str) -> Vec<DeviceEvent> {
-    events_map().lock().unwrap().get(udid).cloned().unwrap_or_default()
+    events_map()
+        .lock()
+        .unwrap()
+        .get(udid)
+        .cloned()
+        .unwrap_or_default()
 }
 
 // ── Routes HTTP ajoutées par le panneau Device ──
@@ -597,7 +693,11 @@ mod tests {
     }
 
     fn calls(action: DeviceAction) -> Vec<Vec<String>> {
-        build_calls(U, &action).unwrap().into_iter().map(|c| c.args).collect()
+        build_calls(U, &action)
+            .unwrap()
+            .into_iter()
+            .map(|c| c.args)
+            .collect()
     }
 
     fn parse(j: Value) -> DeviceAction {
@@ -634,111 +734,258 @@ mod tests {
     fn decodes_t3_action_vocabulary() {
         assert_eq!(
             parse(json!({"type":"setAppearance","value":"dark"})),
-            DeviceAction::SetAppearance { value: "dark".into() }
+            DeviceAction::SetAppearance {
+                value: "dark".into()
+            }
         );
         assert_eq!(
-            parse(json!({"type":"setPermission","appId":"com.x","permission":"camera","decision":"grant"})),
-            DeviceAction::SetPermission { app_id: "com.x".into(), permission: "camera".into(), decision: "grant".into() }
+            parse(
+                json!({"type":"setPermission","appId":"com.x","permission":"camera","decision":"grant"})
+            ),
+            DeviceAction::SetPermission {
+                app_id: "com.x".into(),
+                permission: "camera".into(),
+                decision: "grant".into()
+            }
         );
         assert_eq!(
             parse(json!({"type":"launchApp","appId":"com.x"})),
-            DeviceAction::LaunchApp { app_id: "com.x".into(), relaunch: false }
+            DeviceAction::LaunchApp {
+                app_id: "com.x".into(),
+                relaunch: false
+            }
         );
-        assert_eq!(parse(json!({"type":"clearLocation"})), DeviceAction::ClearLocation);
+        assert_eq!(
+            parse(json!({"type":"clearLocation"})),
+            DeviceAction::ClearLocation
+        );
         assert_eq!(parse(json!({"type":"rotate"})), DeviceAction::Rotate);
     }
 
     #[test]
     fn builds_ui_commands() {
         assert_eq!(
-            calls(DeviceAction::SetAppearance { value: "light".into() }),
+            calls(DeviceAction::SetAppearance {
+                value: "light".into()
+            }),
             [a(&["ui", U, "appearance", "light"])]
         );
-        assert!(build_calls(U, &DeviceAction::SetAppearance { value: "blue".into() }).is_err());
+        assert!(
+            build_calls(
+                U,
+                &DeviceAction::SetAppearance {
+                    value: "blue".into()
+                }
+            )
+            .is_err()
+        );
         assert_eq!(
-            calls(DeviceAction::SetTextSize { value: "extra-large".into() }),
+            calls(DeviceAction::SetTextSize {
+                value: "extra-large".into()
+            }),
             [a(&["ui", U, "content_size", "extra-extra-large"])]
         );
         assert_eq!(
-            calls(DeviceAction::SetTextSize { value: "default".into() }),
+            calls(DeviceAction::SetTextSize {
+                value: "default".into()
+            }),
             [a(&["ui", U, "content_size", "large"])]
         );
         assert_eq!(
-            calls(DeviceAction::SetToggle { setting: "increaseContrast".into(), value: true }),
+            calls(DeviceAction::SetToggle {
+                setting: "increaseContrast".into(),
+                value: true
+            }),
             [a(&["ui", U, "increase_contrast", "enabled"])]
         );
         assert_eq!(
-            calls(DeviceAction::SetToggle { setting: "reduceMotion".into(), value: false }),
-            [a(&["spawn", U, "defaults", "write", "com.apple.Accessibility", "ReduceMotionEnabled", "-bool", "false"])]
+            calls(DeviceAction::SetToggle {
+                setting: "reduceMotion".into(),
+                value: false
+            }),
+            [a(&[
+                "spawn",
+                U,
+                "defaults",
+                "write",
+                "com.apple.Accessibility",
+                "ReduceMotionEnabled",
+                "-bool",
+                "false"
+            ])]
         );
-        assert!(build_calls(U, &DeviceAction::SetToggle { setting: "voiceOver".into(), value: true }).is_err());
+        assert!(
+            build_calls(
+                U,
+                &DeviceAction::SetToggle {
+                    setting: "voiceOver".into(),
+                    value: true
+                }
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn text_size_round_trips() {
         for t in ["small", "default", "large", "extra-large"] {
-            assert_eq!(text_size_from_simctl(text_size_to_simctl(t).unwrap()), Some(t));
+            assert_eq!(
+                text_size_from_simctl(text_size_to_simctl(t).unwrap()),
+                Some(t)
+            );
         }
-        assert_eq!(text_size_from_simctl("accessibility-large"), Some("extra-large"));
+        assert_eq!(
+            text_size_from_simctl("accessibility-large"),
+            Some("extra-large")
+        );
         assert_eq!(text_size_from_simctl("unsupported"), None);
     }
 
     #[test]
     fn builds_app_commands() {
         assert_eq!(
-            calls(DeviceAction::LaunchApp { app_id: "com.ex.app".into(), relaunch: false }),
+            calls(DeviceAction::LaunchApp {
+                app_id: "com.ex.app".into(),
+                relaunch: false
+            }),
             [a(&["launch", U, "com.ex.app"])]
         );
         assert_eq!(
-            calls(DeviceAction::LaunchApp { app_id: "com.ex.app".into(), relaunch: true }),
-            [a(&["launch", "--terminate-running-process", U, "com.ex.app"])]
+            calls(DeviceAction::LaunchApp {
+                app_id: "com.ex.app".into(),
+                relaunch: true
+            }),
+            [a(&[
+                "launch",
+                "--terminate-running-process",
+                U,
+                "com.ex.app"
+            ])]
         );
         assert_eq!(
-            calls(DeviceAction::TerminateApp { app_id: "com.ex.app".into() }),
+            calls(DeviceAction::TerminateApp {
+                app_id: "com.ex.app".into()
+            }),
             [a(&["terminate", U, "com.ex.app"])]
         );
         assert_eq!(
-            calls(DeviceAction::OpenUrl { url: " myapp://home ".into() }),
+            calls(DeviceAction::OpenUrl {
+                url: " myapp://home ".into()
+            }),
             [a(&["openurl", U, "myapp://home"])]
         );
         assert!(build_calls(U, &DeviceAction::OpenUrl { url: "nope".into() }).is_err());
-        assert!(build_calls(U, &DeviceAction::LaunchApp { app_id: "bad id; rm".into(), relaunch: false }).is_err());
+        assert!(
+            build_calls(
+                U,
+                &DeviceAction::LaunchApp {
+                    app_id: "bad id; rm".into(),
+                    relaunch: false
+                }
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn builds_location_push_privacy() {
         assert_eq!(
-            calls(DeviceAction::SetLocation { latitude: 37.7749, longitude: -122.4194 }),
+            calls(DeviceAction::SetLocation {
+                latitude: 37.7749,
+                longitude: -122.4194
+            }),
             [a(&["location", U, "set", "37.7749,-122.4194"])]
         );
-        assert!(build_calls(U, &DeviceAction::SetLocation { latitude: 91.0, longitude: 0.0 }).is_err());
-        assert_eq!(calls(DeviceAction::ClearLocation), [a(&["location", U, "clear"])]);
+        assert!(
+            build_calls(
+                U,
+                &DeviceAction::SetLocation {
+                    latitude: 91.0,
+                    longitude: 0.0
+                }
+            )
+            .is_err()
+        );
+        assert_eq!(
+            calls(DeviceAction::ClearLocation),
+            [a(&["location", U, "clear"])]
+        );
 
-        let push = build_calls(U, &DeviceAction::SendPush { app_id: "com.ex.app".into(), payload: "Hello".into() }).unwrap();
+        let push = build_calls(
+            U,
+            &DeviceAction::SendPush {
+                app_id: "com.ex.app".into(),
+                payload: "Hello".into(),
+            },
+        )
+        .unwrap();
         assert_eq!(push[0].args, a(&["push", U, "com.ex.app", "-"]));
         let body: Value = serde_json::from_str(push[0].stdin.as_deref().unwrap()).unwrap();
         assert_eq!(body["aps"]["alert"], "Hello");
-        assert_eq!(push_payload(r#"{"aps":{"badge":3}}"#), r#"{"aps":{"badge":3}}"#);
+        assert_eq!(
+            push_payload(r#"{"aps":{"badge":3}}"#),
+            r#"{"aps":{"badge":3}}"#
+        );
 
         assert_eq!(
-            calls(DeviceAction::SetPermission { app_id: "com.ex.app".into(), permission: "photos".into(), decision: "grant".into() }),
+            calls(DeviceAction::SetPermission {
+                app_id: "com.ex.app".into(),
+                permission: "photos".into(),
+                decision: "grant".into()
+            }),
             [a(&["privacy", U, "grant", "photos", "com.ex.app"])]
         );
         assert_eq!(
-            calls(DeviceAction::SetPermission { app_id: "com.ex.app".into(), permission: "media-library".into(), decision: "revoke".into() }),
+            calls(DeviceAction::SetPermission {
+                app_id: "com.ex.app".into(),
+                permission: "media-library".into(),
+                decision: "revoke".into()
+            }),
             [a(&["privacy", U, "revoke", "media-library", "com.ex.app"])]
         );
         assert_eq!(
-            calls(DeviceAction::SetPermission { app_id: "".into(), permission: "location".into(), decision: "reset".into() }),
+            calls(DeviceAction::SetPermission {
+                app_id: "".into(),
+                permission: "location".into(),
+                decision: "reset".into()
+            }),
             [a(&["privacy", U, "reset", "location"])]
         );
-        assert!(build_calls(U, &DeviceAction::SetPermission { app_id: "com.x".into(), permission: "faceid".into(), decision: "grant".into() }).is_err());
-        assert!(build_calls(U, &DeviceAction::SetPermission { app_id: "".into(), permission: "camera".into(), decision: "grant".into() }).is_err());
+        assert!(
+            build_calls(
+                U,
+                &DeviceAction::SetPermission {
+                    app_id: "com.x".into(),
+                    permission: "faceid".into(),
+                    decision: "grant".into()
+                }
+            )
+            .is_err()
+        );
+        assert!(
+            build_calls(
+                U,
+                &DeviceAction::SetPermission {
+                    app_id: "".into(),
+                    permission: "camera".into(),
+                    decision: "grant".into()
+                }
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn input_actions_are_unsupported() {
-        for act in [DeviceAction::PressButton { button: "home".into() }, DeviceAction::Rotate, DeviceAction::SetOrientation { value: "portrait".into() }] {
+        for act in [
+            DeviceAction::PressButton {
+                button: "home".into(),
+            },
+            DeviceAction::Rotate,
+            DeviceAction::SetOrientation {
+                value: "portrait".into(),
+            },
+        ] {
             assert_eq!(build_calls(U, &act).unwrap_err(), UNSUPPORTED_INPUT);
         }
     }

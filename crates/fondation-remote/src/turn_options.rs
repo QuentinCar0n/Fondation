@@ -11,8 +11,8 @@ mod tests {
         ProviderCapabilities, RuntimeMode, TurnItemKind, TurnModelOptions,
     };
     use fondation_providers::{
-        claude_option_args, codex_effort, ProviderAdapter, ProviderError, ProviderEvent,
-        ProviderRegistry, ReplayAdapter, TurnRequest,
+        ProviderAdapter, ProviderError, ProviderEvent, ProviderRegistry, ReplayAdapter,
+        TurnRequest, claude_option_args, codex_effort,
     };
     use fondation_store::FondationStore;
     use parking_lot::Mutex;
@@ -63,7 +63,11 @@ mod tests {
     }
 
     fn opts(effort: &str, thinking: bool) -> TurnModelOptions {
-        TurnModelOptions { reasoning_effort: Some(effort.into()), thinking: Some(thinking), ..Default::default() }
+        TurnModelOptions {
+            reasoning_effort: Some(effort.into()),
+            thinking: Some(thinking),
+            ..Default::default()
+        }
     }
 
     #[tokio::test]
@@ -74,42 +78,58 @@ mod tests {
         let assets = Arc::new(AssetStore::new(dir.path().join("assets")).unwrap());
         let registry = Arc::new(ProviderRegistry::default());
         let seen = Arc::new(Mutex::new(None));
-        registry.register(Arc::new(Recorder { seen: Arc::clone(&seen) }));
+        registry.register(Arc::new(Recorder {
+            seen: Arc::clone(&seen),
+        }));
         let rt = FondationRuntime::new(id, store, assets, registry, 0);
 
         let send = |key: &str, command: OrchestrationCommand| {
-            rt.dispatch(CommandEnvelope { idempotency_key: key.into(), command }).unwrap();
+            rt.dispatch(CommandEnvelope {
+                idempotency_key: key.into(),
+                command,
+            })
+            .unwrap();
         };
-        send("p", OrchestrationCommand::CreateProject {
-            project_id: "p1".into(),
-            name: "P".into(),
-            root_path: dir.path().display().to_string(),
-        });
-        send("t", OrchestrationCommand::CreateThread {
-            thread_id: "t1".into(),
-            project_id: "p1".into(),
-            title: "Options".into(),
-            provider_instance_id: "rec".into(),
-            model_id: None,
-            runtime_mode: RuntimeMode::Auto,
-            interaction_mode: InteractionMode::Default,
-            use_worktree: false,
-            base_branch: None,
-            parent_thread_id: None,
-            link_origin: None,
-            is_side_chat: false,
-        });
-        send("s", OrchestrationCommand::SendTurn { sender: None,
-            thread_id: "t1".into(),
-            run_id: "r1".into(),
-            text: "hello".into(),
-            attachments: vec![],
-            model_id: None,
-            provider_instance_id: None,
-            runtime_mode: None,
-            interaction_mode: None,
-            model_options: Some(opts("high", false)),
-        });
+        send(
+            "p",
+            OrchestrationCommand::CreateProject {
+                project_id: "p1".into(),
+                name: "P".into(),
+                root_path: dir.path().display().to_string(),
+            },
+        );
+        send(
+            "t",
+            OrchestrationCommand::CreateThread {
+                thread_id: "t1".into(),
+                project_id: "p1".into(),
+                title: "Options".into(),
+                provider_instance_id: "rec".into(),
+                model_id: None,
+                runtime_mode: RuntimeMode::Auto,
+                interaction_mode: InteractionMode::Default,
+                use_worktree: false,
+                base_branch: None,
+                parent_thread_id: None,
+                link_origin: None,
+                is_side_chat: false,
+            },
+        );
+        send(
+            "s",
+            OrchestrationCommand::SendTurn {
+                sender: None,
+                thread_id: "t1".into(),
+                run_id: "r1".into(),
+                text: "hello".into(),
+                attachments: vec![],
+                model_id: None,
+                provider_instance_id: None,
+                runtime_mode: None,
+                interaction_mode: None,
+                model_options: Some(opts("high", false)),
+            },
+        );
 
         for _ in 0..200 {
             if seen.lock().is_some() {
@@ -131,7 +151,9 @@ mod tests {
         let assets = Arc::new(AssetStore::new(dir.path().join("assets")).unwrap());
         let registry = Arc::new(ProviderRegistry::default());
         let seen = Arc::new(Mutex::new(None));
-        registry.register(Arc::new(Recorder { seen: Arc::clone(&seen) }));
+        registry.register(Arc::new(Recorder {
+            seen: Arc::clone(&seen),
+        }));
         let rt = FondationRuntime::new(id, store, assets, registry, 0);
         let v = serde_json::json!([
             {"idempotency_key": "p", "command": {"type": "create_project", "project_id": "p1", "name": "P",
@@ -145,7 +167,8 @@ mod tests {
              "model_options": {"reasoning_effort": "high", "fast_mode": true, "agent": "plan"}}}
         ]);
         for env in v.as_array().unwrap() {
-            rt.dispatch(serde_json::from_value::<CommandEnvelope>(env.clone()).unwrap()).unwrap();
+            rt.dispatch(serde_json::from_value::<CommandEnvelope>(env.clone()).unwrap())
+                .unwrap();
         }
         for _ in 0..200 {
             if seen.lock().is_some() {
@@ -153,7 +176,12 @@ mod tests {
             }
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
-        let o = seen.lock().clone().expect("adapter received the turn").model_options.unwrap();
+        let o = seen
+            .lock()
+            .clone()
+            .expect("adapter received the turn")
+            .model_options
+            .unwrap();
         assert_eq!(o.fast_mode, Some(true));
         assert_eq!(o.agent.as_deref(), Some("plan"));
         assert_eq!(o.reasoning_effort.as_deref(), Some("high"));
@@ -162,13 +190,22 @@ mod tests {
             " Effort: high. Speed: fast. Agent: plan."
         );
         // Claude CLI: fastMode goes in the same --settings JSON as Thinking.
-        assert_eq!(claude_option_args(Some(&o)), vec!["--effort", "high", "--settings", "{\"fastMode\":true}"]);
-        assert_eq!(fondation_providers::codex_service_tier(Some(&o)), Some("fast"));
+        assert_eq!(
+            claude_option_args(Some(&o)),
+            vec!["--effort", "high", "--settings", "{\"fastMode\":true}"]
+        );
+        assert_eq!(
+            fondation_providers::codex_service_tier(Some(&o)),
+            Some("fast")
+        );
         let set_mode = fondation_providers::acp_set_mode_request("s1", Some(&o), 4).unwrap();
         assert_eq!(set_mode["method"], "session/set_mode");
         assert_eq!(set_mode["params"]["modeId"], "plan");
         // An unsafe agent name is never sent.
-        let bad = TurnModelOptions { agent: Some("plan; rm".into()), ..Default::default() };
+        let bad = TurnModelOptions {
+            agent: Some("plan; rm".into()),
+            ..Default::default()
+        };
         assert!(fondation_providers::acp_set_mode_request("s1", Some(&bad), 4).is_none());
     }
 
@@ -193,7 +230,12 @@ mod tests {
         let o = opts("xhigh", false);
         assert_eq!(
             claude_option_args(Some(&o)),
-            vec!["--effort", "xhigh", "--settings", "{\"alwaysThinkingEnabled\":false}"]
+            vec![
+                "--effort",
+                "xhigh",
+                "--settings",
+                "{\"alwaysThinkingEnabled\":false}"
+            ]
         );
         assert_eq!(codex_effort(Some(&opts("max", true))), Some("xhigh"));
         assert!(claude_option_args(None).is_empty());

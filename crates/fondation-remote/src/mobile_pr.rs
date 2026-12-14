@@ -16,7 +16,7 @@ use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use fondation_git::forge::{parse_pr_detail, run_gh, PrFullDetail, PR_VIEW_FIELDS};
+use fondation_git::forge::{PR_VIEW_FIELDS, PrFullDetail, parse_pr_detail, run_gh};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -189,7 +189,11 @@ pub fn repo_from_url(url: &str) -> (String, String) {
     let host = parts.next().unwrap_or_default().to_string();
     let owner = parts.next().unwrap_or_default();
     let name = parts.next().unwrap_or_default();
-    let repo = if owner.is_empty() { String::new() } else { format!("{owner}/{name}") };
+    let repo = if owner.is_empty() {
+        String::new()
+    } else {
+        format!("{owner}/{name}")
+    };
     (host, repo)
 }
 
@@ -238,7 +242,10 @@ pub fn t3_check_status(status: &str, conclusion: Option<&str>) -> &'static str {
 }
 
 fn s(v: &Value, k: &str) -> String {
-    v.get(k).and_then(Value::as_str).unwrap_or_default().to_string()
+    v.get(k)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
 }
 
 fn labels(v: Option<&Value>) -> Vec<MobilePrLabel> {
@@ -260,7 +267,12 @@ fn labels(v: Option<&Value>) -> Vec<MobilePrLabel> {
 }
 
 /// Une ligne de `gh pr list --json LIST_FIELDS` au format T3.
-pub fn parse_entry(v: &Value, project_id: &str, project_title: &str, viewer: Option<&str>) -> MobilePrEntry {
+pub fn parse_entry(
+    v: &Value,
+    project_id: &str,
+    project_title: &str,
+    viewer: Option<&str>,
+) -> MobilePrEntry {
     let url = s(v, "url");
     let (host, repository) = repo_from_url(&url);
     let checks = fondation_git::forge::summarize_checks(v.get("statusCheckRollup"));
@@ -269,7 +281,9 @@ pub fn parse_entry(v: &Value, project_id: &str, project_title: &str, viewer: Opt
         .and_then(Value::as_array)
         .map(|a| {
             a.iter().any(|r| {
-                r.get("login").and_then(Value::as_str).is_some_and(|l| Some(l) == viewer)
+                r.get("login")
+                    .and_then(Value::as_str)
+                    .is_some_and(|l| Some(l) == viewer)
             })
         })
         .unwrap_or(false);
@@ -281,7 +295,10 @@ pub fn parse_entry(v: &Value, project_id: &str, project_title: &str, viewer: Opt
         number: v.get("number").and_then(Value::as_u64).unwrap_or(0),
         title: s(v, "title"),
         url,
-        author: v.pointer("/author/login").and_then(Value::as_str).map(str::to_string),
+        author: v
+            .pointer("/author/login")
+            .and_then(Value::as_str)
+            .map(str::to_string),
         head_branch: s(v, "headRefName"),
         base_branch: s(v, "baseRefName"),
         state: t3_state(&s(v, "state")),
@@ -346,13 +363,17 @@ pub fn stack_chains(prs: &[(u64, String, String, bool)]) -> HashMap<u64, (Vec<u6
 pub fn apply_stacks(entries: &mut [MobilePrEntry]) {
     let mut by_project: HashMap<String, Vec<(u64, String, String, bool)>> = HashMap::new();
     for e in entries.iter() {
-        by_project
-            .entry(e.project_id.clone())
-            .or_default()
-            .push((e.number, e.head_branch.clone(), e.base_branch.clone(), e.state == "open"));
+        by_project.entry(e.project_id.clone()).or_default().push((
+            e.number,
+            e.head_branch.clone(),
+            e.base_branch.clone(),
+            e.state == "open",
+        ));
     }
-    let chains: HashMap<String, HashMap<u64, (Vec<u64>, String)>> =
-        by_project.into_iter().map(|(k, v)| (k, stack_chains(&v))).collect();
+    let chains: HashMap<String, HashMap<u64, (Vec<u64>, String)>> = by_project
+        .into_iter()
+        .map(|(k, v)| (k, stack_chains(&v)))
+        .collect();
     for e in entries.iter_mut() {
         if let Some((chain, base)) = chains.get(&e.project_id).and_then(|m| m.get(&e.number)) {
             let position = chain.iter().position(|n| *n == e.number).unwrap_or(0) as u32 + 1;
@@ -386,7 +407,10 @@ pub fn t3_checks(v: &Value) -> Vec<MobileCheck> {
                             .unwrap_or("check")
                             .to_string(),
                         status: t3_check_status(status, conclusion).into(),
-                        description: c.get("description").and_then(Value::as_str).map(str::to_string),
+                        description: c
+                            .get("description")
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
                         url: c
                             .get("detailsUrl")
                             .or_else(|| c.get("targetUrl"))
@@ -400,19 +424,30 @@ pub fn t3_checks(v: &Value) -> Vec<MobileCheck> {
 }
 
 /// Candidats relecteurs depuis `gh api repos/<r>/collaborators` et `gh api repos/<r>/teams`.
-pub fn reviewer_candidates(owner: &str, users: &Value, teams: Option<&Value>) -> Vec<ReviewerCandidate> {
+pub fn reviewer_candidates(
+    owner: &str,
+    users: &Value,
+    teams: Option<&Value>,
+) -> Vec<ReviewerCandidate> {
     let mut out: Vec<ReviewerCandidate> = users
         .as_array()
         .map(|a| {
             a.iter()
                 .filter_map(|u| u.get("login").and_then(Value::as_str))
-                .map(|l| ReviewerCandidate { id: l.into(), login: l.into(), name: None, kind: "user".into() })
+                .map(|l| ReviewerCandidate {
+                    id: l.into(),
+                    login: l.into(),
+                    name: None,
+                    kind: "user".into(),
+                })
                 .collect()
         })
         .unwrap_or_default();
     if let Some(arr) = teams.and_then(Value::as_array) {
         for t in arr {
-            let Some(slug) = t.get("slug").and_then(Value::as_str) else { continue };
+            let Some(slug) = t.get("slug").and_then(Value::as_str) else {
+                continue;
+            };
             out.push(ReviewerCandidate {
                 id: format!("{owner}/{slug}"),
                 login: slug.into(),
@@ -430,8 +465,16 @@ pub fn listing_refused(message: &str) -> bool {
     m.contains("http 403") || m.contains("http 404") || m.contains("must have push access")
 }
 
-pub fn reviewers_args(number: u64, add: &[String], remove: &[String]) -> Result<Vec<String>, String> {
-    let ok = |l: &String| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || "-_/.".contains(c));
+pub fn reviewers_args(
+    number: u64,
+    add: &[String],
+    remove: &[String],
+) -> Result<Vec<String>, String> {
+    let ok = |l: &String| {
+        !l.is_empty()
+            && l.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_/.".contains(c))
+    };
     if add.is_empty() && remove.is_empty() {
         return Err("Nothing to change.".into());
     }
@@ -450,7 +493,11 @@ pub fn reviewers_args(number: u64, add: &[String], remove: &[String]) -> Result<
 
 /// « Remove from queue » : mutation GraphQL `dequeuePullRequest` sur l'id de nœud de la PR.
 pub fn dequeue_args(node_id: &str) -> Result<Vec<String>, String> {
-    if node_id.is_empty() || !node_id.chars().all(|c| c.is_ascii_alphanumeric() || "-_=".contains(c)) {
+    if node_id.is_empty()
+        || !node_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_=".contains(c))
+    {
         return Err("Invalid pull request id.".into());
     }
     Ok(vec![
@@ -466,8 +513,12 @@ pub fn dequeue_args(node_id: &str) -> Result<Vec<String>, String> {
 // ── Accès `gh` ──
 
 fn gh() -> Result<PathBuf, ApiError> {
-    crate::activity::find_binary("gh")
-        .ok_or_else(|| (StatusCode::FAILED_DEPENDENCY, "GitHub CLI (gh) not found on this machine".to_string()))
+    crate::activity::find_binary("gh").ok_or_else(|| {
+        (
+            StatusCode::FAILED_DEPENDENCY,
+            "GitHub CLI (gh) not found on this machine".to_string(),
+        )
+    })
 }
 
 fn root_of(rt: &FondationRuntime, pid: &str) -> Result<PathBuf, ApiError> {
@@ -476,7 +527,9 @@ fn root_of(rt: &FondationRuntime, pid: &str) -> Result<PathBuf, ApiError> {
         .ok_or_else(|| (StatusCode::NOT_FOUND, format!("unknown project: {pid}")))
 }
 
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, ApiError> {
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, ApiError> {
     tokio::time::timeout(Duration::from_secs(60), tokio::task::spawn_blocking(f))
         .await
         .map_err(|_| (StatusCode::GATEWAY_TIMEOUT, "gh timed out".to_string()))?
@@ -490,7 +543,9 @@ fn gh_json(gh: &Path, root: &Path, args: &[String]) -> Result<Value, String> {
 
 fn viewer(gh: &Path, root: &Path) -> Option<String> {
     static VIEWER: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    VIEWER.get_or_init(|| fondation_git::forge::fetch_viewer_login(gh, root)).clone()
+    VIEWER
+        .get_or_init(|| fondation_git::forge::fetch_viewer_login(gh, root))
+        .clone()
 }
 
 fn projects(rt: &FondationRuntime) -> Result<Vec<(String, String, PathBuf)>, ApiError> {
@@ -525,7 +580,13 @@ async fn api_list(
     let state = q.state.unwrap_or_else(|| "open".into());
     let limit = q.limit.unwrap_or(30).clamp(1, 200);
     let Some(gh) = crate::activity::find_binary("gh") else {
-        return Ok(Json(MobilePrList { items: vec![], errors: vec![], gh_available: false, viewer: None, has_more: false }));
+        return Ok(Json(MobilePrList {
+            items: vec![],
+            errors: vec![],
+            gh_available: false,
+            viewer: None,
+            has_more: false,
+        }));
     };
     let projects = projects(&rt)?;
     let result = blocking(move || {
@@ -538,7 +599,10 @@ async fn api_list(
                 Ok(v) => {
                     let arr = v.as_array().cloned().unwrap_or_default();
                     has_more |= arr.len() >= limit;
-                    items.extend(arr.iter().map(|x| parse_entry(x, pid, name, viewer.as_deref())));
+                    items.extend(
+                        arr.iter()
+                            .map(|x| parse_entry(x, pid, name, viewer.as_deref())),
+                    );
                 }
                 Err(message) => errors.push(MobilePrListError {
                     project_id: pid.clone(),
@@ -549,7 +613,13 @@ async fn api_list(
         }
         apply_stacks(&mut items);
         items.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-        MobilePrList { items, errors, gh_available: true, viewer, has_more }
+        MobilePrList {
+            items,
+            errors,
+            gh_available: true,
+            viewer,
+            has_more,
+        }
     })
     .await?;
     Ok(Json(result))
@@ -562,7 +632,13 @@ async fn api_detail(
     let root = root_of(&rt, &pid)?;
     let gh = gh()?;
     let detail = blocking(move || -> Result<MobilePrDetail, String> {
-        let view = vec!["pr".into(), "view".into(), number.to_string(), "--json".into(), format!("{PR_VIEW_FIELDS},{DETAIL_EXTRA_FIELDS}")];
+        let view = vec![
+            "pr".into(),
+            "view".into(),
+            number.to_string(),
+            "--json".into(),
+            format!("{PR_VIEW_FIELDS},{DETAIL_EXTRA_FIELDS}"),
+        ];
         let v = gh_json(&gh, &root, &view)?;
         let detail = parse_pr_detail(&v);
         let (host, repository) = repo_from_url(&detail.url);
@@ -573,7 +649,14 @@ async fn api_detail(
             let arr = l.as_array().cloned().unwrap_or_default();
             let rows: Vec<(u64, String, String, bool)> = arr
                 .iter()
-                .map(|x| (x.get("number").and_then(Value::as_u64).unwrap_or(0), s(x, "headRefName"), s(x, "baseRefName"), true))
+                .map(|x| {
+                    (
+                        x.get("number").and_then(Value::as_u64).unwrap_or(0),
+                        s(x, "headRefName"),
+                        s(x, "baseRefName"),
+                        true,
+                    )
+                })
                 .collect();
             let chains = stack_chains(&rows);
             let (chain, base) = chains.get(&number)?.clone();
@@ -581,7 +664,10 @@ async fn api_detail(
                 base,
                 layers: chain
                     .iter()
-                    .filter_map(|n| arr.iter().find(|x| x.get("number").and_then(Value::as_u64) == Some(*n)))
+                    .filter_map(|n| {
+                        arr.iter()
+                            .find(|x| x.get("number").and_then(Value::as_u64) == Some(*n))
+                    })
                     .map(|x| StackLayer {
                         number: x.get("number").and_then(Value::as_u64).unwrap_or(0),
                         title: Some(s(x, "title")),
@@ -599,12 +685,18 @@ async fn api_detail(
             host,
             repository,
             mergeability: t3_mergeability(&s(&v, "mergeable")),
-            workflow_approvals_required: checks.iter().filter(|c| c.status == "action-required").count() as u32,
+            workflow_approvals_required: checks
+                .iter()
+                .filter(|c| c.status == "action-required")
+                .count() as u32,
             t3_checks: checks,
             stack,
             viewer: viewer(&gh, &root),
             visibility: None,
-            head_sha: v.get("headRefOid").and_then(Value::as_str).map(str::to_string),
+            head_sha: v
+                .get("headRefOid")
+                .and_then(Value::as_str)
+                .map(str::to_string),
             maintainer_can_modify: v.get("maintainerCanModify").and_then(Value::as_bool),
             auto_merge_enabled: v.get("autoMergeRequest").map(|a| !a.is_null()),
             auto_merge_method: auto
@@ -645,9 +737,13 @@ async fn api_reviewers(
     AxumPath((pid, number)): AxumPath<(String, u64)>,
     Json(b): Json<ReviewersBody>,
 ) -> Result<Json<Value>, ApiError> {
-    let args = reviewers_args(number, &b.add, &b.remove).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let args =
+        reviewers_args(number, &b.add, &b.remove).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     if !b.confirm {
-        return Err((StatusCode::PRECONDITION_REQUIRED, "this action requires explicit confirmation (confirm: true)".into()));
+        return Err((
+            StatusCode::PRECONDITION_REQUIRED,
+            "this action requires explicit confirmation (confirm: true)".into(),
+        ));
     }
     let root = root_of(&rt, &pid)?;
     let gh = gh()?;
@@ -669,13 +765,30 @@ async fn api_dequeue(
     Json(b): Json<DequeueBody>,
 ) -> Result<Json<Value>, ApiError> {
     if !b.confirm {
-        return Err((StatusCode::PRECONDITION_REQUIRED, "this action requires explicit confirmation (confirm: true)".into()));
+        return Err((
+            StatusCode::PRECONDITION_REQUIRED,
+            "this action requires explicit confirmation (confirm: true)".into(),
+        ));
     }
     let root = root_of(&rt, &pid)?;
     let gh = gh()?;
     blocking(move || -> Result<(), String> {
-        let v = gh_json(&gh, &root, &["pr".into(), "view".into(), number.to_string(), "--json".into(), "id".into()])?;
-        let id = v.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+        let v = gh_json(
+            &gh,
+            &root,
+            &[
+                "pr".into(),
+                "view".into(),
+                number.to_string(),
+                "--json".into(),
+                "id".into(),
+            ],
+        )?;
+        let id = v
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
         run_gh(&gh, &root, &dequeue_args(&id)?).map_err(|e| e.to_string())?;
         Ok(())
     })
@@ -691,15 +804,41 @@ async fn api_reviewer_candidates(
     let root = root_of(&rt, &pid)?;
     let gh = gh()?;
     blocking(move || -> Result<ReviewerCandidates, String> {
-        let v = gh_json(&gh, &root, &["pr".into(), "view".into(), number.to_string(), "--json".into(), "url".into()])?;
-        let (_, repository) = repo_from_url(v.get("url").and_then(Value::as_str).unwrap_or_default());
+        let v = gh_json(
+            &gh,
+            &root,
+            &[
+                "pr".into(),
+                "view".into(),
+                number.to_string(),
+                "--json".into(),
+                "url".into(),
+            ],
+        )?;
+        let (_, repository) =
+            repo_from_url(v.get("url").and_then(Value::as_str).unwrap_or_default());
         let owner = repository.split('/').next().unwrap_or_default().to_string();
-        match gh_json(&gh, &root, &["api".into(), format!("repos/{repository}/collaborators")]) {
+        match gh_json(
+            &gh,
+            &root,
+            &["api".into(), format!("repos/{repository}/collaborators")],
+        ) {
             Ok(users) => {
-                let teams = gh_json(&gh, &root, &["api".into(), format!("repos/{repository}/teams")]).ok();
-                Ok(ReviewerCandidates { list_candidates: true, candidates: reviewer_candidates(&owner, &users, teams.as_ref()) })
+                let teams = gh_json(
+                    &gh,
+                    &root,
+                    &["api".into(), format!("repos/{repository}/teams")],
+                )
+                .ok();
+                Ok(ReviewerCandidates {
+                    list_candidates: true,
+                    candidates: reviewer_candidates(&owner, &users, teams.as_ref()),
+                })
             }
-            Err(e) if listing_refused(&e) => Ok(ReviewerCandidates { list_candidates: false, candidates: vec![] }),
+            Err(e) if listing_refused(&e) => Ok(ReviewerCandidates {
+                list_candidates: false,
+                candidates: vec![],
+            }),
             Err(e) => Err(e),
         }
     })
@@ -724,11 +863,31 @@ async fn api_authors(
     blocking(move || -> Result<Vec<String>, String> {
         let mut out: Vec<String> = Vec::new();
         for (_, _, root) in &projects {
-            let remote = run_gh(&gh, root, &["repo".into(), "view".into(), "--json".into(), "nameWithOwner".into(), "-q".into(), ".nameWithOwner".into()])
-                .map_err(|e| e.to_string())?;
-            let users = gh_json(&gh, root, &["api".into(), format!("repos/{}/collaborators", remote.trim())])?;
+            let remote = run_gh(
+                &gh,
+                root,
+                &[
+                    "repo".into(),
+                    "view".into(),
+                    "--json".into(),
+                    "nameWithOwner".into(),
+                    "-q".into(),
+                    ".nameWithOwner".into(),
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+            let users = gh_json(
+                &gh,
+                root,
+                &[
+                    "api".into(),
+                    format!("repos/{}/collaborators", remote.trim()),
+                ],
+            )?;
             for c in reviewer_candidates("", &users, None) {
-                if (query.is_empty() || c.login.to_ascii_lowercase().contains(&query)) && !out.contains(&c.login) {
+                if (query.is_empty() || c.login.to_ascii_lowercase().contains(&query))
+                    && !out.contains(&c.login)
+                {
                     out.push(c.login);
                 }
             }
@@ -745,9 +904,18 @@ pub fn mobile_pr_router(rt: Arc<FondationRuntime>) -> Router {
     Router::new()
         .route("/api/mobile/pull-requests", get(api_list))
         .route("/api/mobile/projects/{pid}/prs/{number}", get(api_detail))
-        .route("/api/mobile/projects/{pid}/prs/{number}/reviewers", post(api_reviewers))
-        .route("/api/mobile/projects/{pid}/prs/{number}/dequeue", post(api_dequeue))
-        .route("/api/mobile/projects/{pid}/prs/{number}/reviewer-candidates", get(api_reviewer_candidates))
+        .route(
+            "/api/mobile/projects/{pid}/prs/{number}/reviewers",
+            post(api_reviewers),
+        )
+        .route(
+            "/api/mobile/projects/{pid}/prs/{number}/dequeue",
+            post(api_dequeue),
+        )
+        .route(
+            "/api/mobile/projects/{pid}/prs/{number}/reviewer-candidates",
+            get(api_reviewer_candidates),
+        )
         .route("/api/mobile/authors", get(api_authors))
         .with_state(rt)
 }
@@ -783,8 +951,18 @@ mod tests {
     fn stacks_follow_base_and_head_branches() {
         let rows = vec![
             (42, "feat/passkeys".to_string(), "main".to_string(), true),
-            (44, "feat/passkeys-ui".to_string(), "feat/passkeys".to_string(), true),
-            (45, "feat/passkeys-docs".to_string(), "feat/passkeys-ui".to_string(), true),
+            (
+                44,
+                "feat/passkeys-ui".to_string(),
+                "feat/passkeys".to_string(),
+                true,
+            ),
+            (
+                45,
+                "feat/passkeys-docs".to_string(),
+                "feat/passkeys-ui".to_string(),
+                true,
+            ),
             (41, "fix/csv".to_string(), "main".to_string(), true),
             (43, "main".to_string(), "main".to_string(), true),
             (30, "old".to_string(), "feat/passkeys".to_string(), false),
@@ -801,22 +979,46 @@ mod tests {
             .map(|r| parse_entry(&json!({"number": r.0, "headRefName": r.1, "baseRefName": r.2, "state": "OPEN"}), "p", "P", None))
             .collect();
         apply_stacks(&mut entries);
-        let s44 = entries.iter().find(|e| e.number == 44).unwrap().stack.clone().unwrap();
+        let s44 = entries
+            .iter()
+            .find(|e| e.number == 44)
+            .unwrap()
+            .stack
+            .clone()
+            .unwrap();
         assert_eq!((s44.position, s44.size, s44.number), (2, 3, 45));
-        assert!(entries.iter().find(|e| e.number == 41).unwrap().stack.is_none());
+        assert!(
+            entries
+                .iter()
+                .find(|e| e.number == 41)
+                .unwrap()
+                .stack
+                .is_none()
+        );
     }
 
     #[test]
     fn checks_map_to_t3_statuses() {
         assert_eq!(t3_check_status("COMPLETED", Some("SUCCESS")), "success");
         assert_eq!(t3_check_status("COMPLETED", Some("FAILURE")), "failure");
-        assert_eq!(t3_check_status("COMPLETED", Some("ACTION_REQUIRED")), "action-required");
+        assert_eq!(
+            t3_check_status("COMPLETED", Some("ACTION_REQUIRED")),
+            "action-required"
+        );
         assert_eq!(t3_check_status("IN_PROGRESS", None), "pending");
         assert_eq!(t3_check_status("COMPLETED", Some("SKIPPED")), "skipped");
         assert_eq!(t3_check_status("COMPLETED", Some("CANCELLED")), "cancelled");
         assert_eq!(t3_check_status("SUCCESS", None), "success");
         let v = json!({"statusCheckRollup": [{"name": "lint", "status": "IN_PROGRESS", "conclusion": null, "detailsUrl": "u"}]});
-        assert_eq!(t3_checks(&v)[0], MobileCheck { name: "lint".into(), status: "pending".into(), description: None, url: Some("u".into()) });
+        assert_eq!(
+            t3_checks(&v)[0],
+            MobileCheck {
+                name: "lint".into(),
+                status: "pending".into(),
+                description: None,
+                url: Some("u".into())
+            }
+        );
     }
 
     #[test]
@@ -825,8 +1027,18 @@ mod tests {
         let teams = serde_json::json!([{"slug": "ios", "name": "iOS team"}]);
         let c = reviewer_candidates("acme", &users, Some(&teams));
         assert_eq!(c.len(), 3);
-        assert_eq!(c[2], ReviewerCandidate { id: "acme/ios".into(), login: "ios".into(), name: Some("iOS team".into()), kind: "team".into() });
-        assert!(listing_refused("HTTP 403: Must have push access to view repository collaborators"));
+        assert_eq!(
+            c[2],
+            ReviewerCandidate {
+                id: "acme/ios".into(),
+                login: "ios".into(),
+                name: Some("iOS team".into()),
+                kind: "team".into()
+            }
+        );
+        assert!(listing_refused(
+            "HTTP 403: Must have push access to view repository collaborators"
+        ));
         assert!(!listing_refused("HTTP 502: Bad Gateway"));
         assert!(reviewers_args(1, &["acme/ios".into()], &[]).is_ok());
     }
@@ -834,12 +1046,30 @@ mod tests {
     #[test]
     fn write_args_are_validated() {
         let a = reviewers_args(7, &["bob".into()], &["cy".into()]).unwrap();
-        assert_eq!(a, vec!["pr", "edit", "7", "--add-reviewer=bob", "--remove-reviewer=cy"]);
+        assert_eq!(
+            a,
+            vec![
+                "pr",
+                "edit",
+                "7",
+                "--add-reviewer=bob",
+                "--remove-reviewer=cy"
+            ]
+        );
         assert!(reviewers_args(7, &[], &[]).is_err());
         assert!(reviewers_args(7, &["bob;rm".into()], &[]).is_err());
-        assert!(dequeue_args("PR_kwDO1=").unwrap().last().unwrap().contains("dequeuePullRequest"));
+        assert!(
+            dequeue_args("PR_kwDO1=")
+                .unwrap()
+                .last()
+                .unwrap()
+                .contains("dequeuePullRequest")
+        );
         assert!(dequeue_args("x y").is_err());
         assert_eq!(list_args("bogus", 5)[3], "open");
-        assert_eq!(repo_from_url("https://github.com/o/r/pull/1"), ("github.com".into(), "o/r".into()));
+        assert_eq!(
+            repo_from_url("https://github.com/o/r/pull/1"),
+            ("github.com".into(), "o/r".into())
+        );
     }
 }

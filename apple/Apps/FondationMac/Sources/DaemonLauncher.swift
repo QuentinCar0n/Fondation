@@ -58,7 +58,13 @@ final class DaemonSupervisor {
             return Self.url(port: preferred)
         }
         guard let binary = locateDaemonBinary() else { return nil }
-        let port = Self.isPortFree(preferred) ? preferred : (Self.freePort() ?? preferred)
+        // The previous daemon can take a moment to exit after the app quits: wait up to 3 s for it.
+        var free = Self.isPortFree(preferred)
+        for _ in 0..<12 where !free {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            free = Self.isPortFree(preferred)
+        }
+        let port = free ? preferred : (Self.freePort() ?? preferred)
         UserDefaults.standard.set(port, forKey: Self.portDefaultsKey)
 
         let proc = Process()
@@ -168,6 +174,10 @@ final class DaemonSupervisor {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { return nil }
         defer { close(fd) }
+        // Same as the daemon's listener (tokio sets SO_REUSEADDR): a port left in TIME_WAIT by the
+        // previous app session counts as free, so the remembered port survives a quick relaunch.
+        var one: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, socklen_t(MemoryLayout<Int32>.size))
         var addr = sockaddr_in()
         addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         addr.sin_family = sa_family_t(AF_INET)

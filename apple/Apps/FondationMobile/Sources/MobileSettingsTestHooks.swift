@@ -1,4 +1,6 @@
 import Foundation
+import FondationKit
+import SwiftUI
 
 // Réglages de test des pages Settings (captures robot des états rares ou d'échec).
 // Argument de lancement `-FONDATION_SETTINGS_TEST "jeton1,jeton2"` (ou variable d'environnement).
@@ -27,4 +29,33 @@ enum MSTest {
     }()
 
     static func on(_ token: String) -> Bool { tokens.contains(token) }
+}
+
+// Lien profond de test, Debug seulement : fondation://debug/scheduled-task-picker ouvre le sélecteur
+// de fil d'une tâche planifiée sans formulaire (état T3 « Open a scheduled task form first. »).
+// En Release, le modificateur ne fait rien et le lien est ignoré.
+struct MSDebugDeepLinks: ViewModifier {
+    @Bindable var store: FondationStoreViewModel
+    @State private var missingDraftPicker = false
+
+    func body(content: Content) -> some View {
+        #if DEBUG
+        content
+            .onOpenURL { url in
+                guard url.scheme == "fondation", url.host == "debug", url.path == "/scheduled-task-picker" else { return }
+                missingDraftPicker = true
+            }
+            .sheet(isPresented: $missingDraftPicker) {
+                NavigationStack {
+                    MobileSettingsTaskThreadPicker(store: store, projectId: nil, selected: nil) { _ in }
+                }
+            }
+        #else
+        content
+        #endif
+    }
+}
+
+extension View {
+    func msDebugDeepLinks(store: FondationStoreViewModel) -> some View { modifier(MSDebugDeepLinks(store: store)) }
 }

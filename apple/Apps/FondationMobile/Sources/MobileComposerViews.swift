@@ -163,6 +163,9 @@ struct MobileModelOption: Identifiable, Hashable {
     var supportsFast: Bool = false
     /// Descripteur T3 `agent` (OpenCode : build, plan).
     var agents: [String] = []
+    /// [threads-A] T3 usesChatGptSharing(provider): the model's provider draws on a ChatGPT plan.
+    var chatGptSharing: Bool = false
+    var authEmail: String? = nil
 
     /// "claude-opus-5-5" ou "Claude Opus 5.5" -> "Opus 5.5" (libellé court T3).
     var shortLabel: String { MobileModelOption.short(label) }
@@ -203,7 +206,8 @@ struct MobileModelOption: Identifiable, Hashable {
                 seen.insert(m.id)
                 out.append(.init(id: m.id, label: m.label, provider: provider,
                                  supportsFast: m.supportsFastMode ?? TurnModelOptionsPayload.claudeModelSupportsFastMode(m.id),
-                                 agents: m.agents ?? []))
+                                 agents: m.agents ?? [], chatGptSharing: p.subscriptionSharing == true,
+                                 authEmail: p.authEmail))
             }
         }
         return out
@@ -769,6 +773,7 @@ struct MobileThreadSettingsSheet: View {
     @State private var draftEffort = "medium"
     @State private var draftPermission = "full_access"
     @State private var manageHidden = false
+    @State private var didAppear = false
     @State private var query = ""
     @State private var collapsed: Set<String> = []
     @State private var favoritesOnly = false
@@ -868,6 +873,12 @@ struct MobileThreadSettingsSheet: View {
                         }
                     }
                 }
+                // [threads-A] T3 ThreadSettingsSheet : ChatGptSharingStatus above Options for the selected provider.
+                if let opt = selectedOption, opt.chatGptSharing {
+                    Section { MobileThreadAChatGptSharing(email: opt.authEmail) }
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
                 Section {
                     // [ios-threads] T3 ThreadSettingsSheet : "ultrathink" dans le texte du prompt (Claude) fixe le
                     // raisonnement ; l'option affiche "Reasoning controlled by prompt" au lieu de s'ouvrir.
@@ -954,6 +965,10 @@ struct MobileThreadSettingsSheet: View {
         .presentationDragIndicator(.visible)
         .preferredColorScheme(.dark)
         .onAppear {
+            // [threads-B] onAppear runs again when the sheet redraws: initialize once, or every
+            // collapse tap was reset at once (provider groups never opened or closed).
+            guard !didAppear else { return }
+            didAppear = true
             draftModel = model
             draftEffort = effort
             draftPermission = permission
@@ -983,6 +998,9 @@ struct MobileThreadSettingsSheet: View {
                     .rotationEffect(.degrees(collapsed.contains(key) ? 180 : 0))
             }
             .textCase(nil)
+            // [threads-B] The whole header row toggles (T3 ProviderHeader Pressable): with a plain button the
+            // Spacer took no taps, so a tap in the middle of the row did nothing.
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(name), \(count) model\(count == 1 ? "" : "s")")

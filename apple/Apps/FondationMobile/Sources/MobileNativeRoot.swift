@@ -137,6 +137,7 @@ struct MobileNativeRoot: View {
         }
         .modifier(MobilePaletteHost(store: store, show: $showPalette, sheet: $paletteSheet, activeThreadId: activeThreadId) { runPalette($0) })
         .modifier(MobileLinkedThreadHost(store: store)) // [ios-threads] T3 LinkedThreadSheet
+        .task(id: store.baseURL) { MobileScreensFavicons.shared.base = store.baseURL } // [ios-screens] favicons de projet
         .onReceive(NotificationCenter.default.publisher(for: .mobileOpenThreadFromIssue)) { n in // [ios-misc] Linked threads
             if let id = n.object as? String { tab = .chats; path = [.thread(id)] }
         }
@@ -224,6 +225,8 @@ struct MobileNativeRoot: View {
             guard let tid = activeThreadId else { return }
             switch c {
             case "agents": paletteSheet = .agents(tid)
+            case "continueElsewhere": paletteSheet = .handoff(tid) // [ios-screens] T3 ThreadHandoff
+            case "shareWithGuest": paletteSheet = .guestShare(tid) // [ios-screens] T3 ThreadGuestShare
             case "copyThreadReference": MobileThreadReference.copy(store: store, threadId: tid)
             default: NotificationCenter.default.post(name: .mobilePaletteCommand, object: c)
             }
@@ -576,7 +579,7 @@ struct MobileThreadRow: View, Equatable {
         let t = data.thread
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                if let name = data.projectName { MobileProjectBadge(name: name, size: 20) } else { NoProjectGlyph(size: 20) }
+                if let name = data.projectName { MobileScreensProjectIcon(projectId: t.projectId, name: name, size: 20) } else { NoProjectGlyph(size: 20) }
                 Text(data.projectName ?? "No project")
                     .font(.system(size: 13))
                     .foregroundStyle(T3M.tertiary)

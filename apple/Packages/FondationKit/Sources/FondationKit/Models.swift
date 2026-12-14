@@ -115,6 +115,11 @@ public struct ThreadSummary: Codable, Identifiable, Sendable, Equatable, Hashabl
     public let groupName: String?
     public let isSideChat: Bool?
     public let queuedTurns: UInt32?
+    /// [threads-A] Arrange threads : rang manuel dans Pinned / Active (T3 pinOrderKey / activeOrderKey).
+    public let pinOrder: Int64?
+    public let activeOrder: Int64?
+    /// [threads-A] T3 autoSettleDisabledAt : « Auto-settle behavior > Never ».
+    public let autoSettleDisabledAtMs: Int64?
     public let lastSeq: UInt64
     public let pendingApprovals: UInt32
     public let diffAdded: UInt32
@@ -139,6 +144,9 @@ public struct ThreadSummary: Codable, Identifiable, Sendable, Equatable, Hashabl
         case groupName = "group_name"
         case isSideChat = "is_side_chat"
         case queuedTurns = "queued_turns"
+        case pinOrder = "pin_order"
+        case activeOrder = "active_order"
+        case autoSettleDisabledAtMs = "auto_settle_disabled_at_ms"
         case lastSeq = "last_seq"
         case pendingApprovals = "pending_approvals"
         case diffAdded = "diff_added"
@@ -731,6 +739,10 @@ public struct ProviderInstanceStatus: Codable, Identifiable, Sendable, Equatable
     public let models: [ModelDescriptor]
     /// `credentials` (Connect to load models) or `external` (setup outside the app) while no model is listed.
     public var authRequired: String? = nil
+    /// T3 `auth.subscriptionSharing`: signed in with a ChatGPT account whose plan pays for eligible usage.
+    public var subscriptionSharing: Bool? = nil
+    /// T3 `auth.email`: account shown first in "ChatGPT sharing is on".
+    public var authEmail: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case instanceId = "instance_id"
@@ -740,6 +752,8 @@ public struct ProviderInstanceStatus: Codable, Identifiable, Sendable, Equatable
         case defaultModel = "default_model"
         case models
         case authRequired = "auth_required"
+        case subscriptionSharing = "subscription_sharing"
+        case authEmail = "auth_email"
     }
 }
 

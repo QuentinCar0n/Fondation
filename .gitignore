@@ -61,3 +61,4 @@ node_modules/
 
 # Claude Code local settings
 .claude/settings.local.json
+.install-signed.log

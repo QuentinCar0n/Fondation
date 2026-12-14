@@ -191,6 +191,13 @@ pub struct ProviderInstanceStatus {
     /// `external` = finish setup outside the app ("No in-app sign-in advertised").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth_required: Option<String>,
+    /// T3 `provider.auth.subscriptionSharing` (contracts/src/server.ts:83): the provider is signed in
+    /// with a ChatGPT account, so eligible usage draws on that ChatGPT plan (ChatGptSharingStatus).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub subscription_sharing: bool,
+    /// T3 `provider.auth.email`: the signed-in account, first line of "ChatGPT sharing is on".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_email: Option<String>,
 }
 
 // ── Settings & Policies ──
@@ -470,6 +477,15 @@ pub struct ThreadSummary {
     pub is_side_chat: bool,
     #[serde(default)]
     pub queued_turns: u32,
+    /// [threads-A] T3 `pinOrderKey`: manual rank in the Pinned section (Arrange threads).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pin_order: Option<i64>,
+    /// [threads-A] T3 `activeOrderKey`: manual rank in the Active section (Arrange threads).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_order: Option<i64>,
+    /// [threads-A] T3 `autoSettleDisabledAt`: "Auto-settle behavior > Never" for this thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_settle_disabled_at_ms: Option<i64>,
     pub last_seq: u64,
     pub pending_approvals: u32,
     pub diff_added: u32,
@@ -1113,6 +1129,17 @@ pub enum OrchestrationCommand {
     SettleThread {
         thread_id: String,
         settled: bool,
+    },
+    /// [threads-A] T3 `thread.move` (Arrange threads): `section` is "pinned" or "active";
+    /// `thread_ids` lists that section top to bottom and each gets its rank.
+    ReorderThreads {
+        section: String,
+        thread_ids: Vec<String>,
+    },
+    /// [threads-A] T3 `thread.auto-settle.set`: `disabled` = "Never", false = "Follow settings".
+    SetThreadAutoSettle {
+        thread_id: String,
+        disabled: bool,
     },
     RollbackCheckpoint {
         thread_id: String,

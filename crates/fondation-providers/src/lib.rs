@@ -82,6 +82,13 @@ pub enum ProviderEvent {
         code: String,
         message: String,
     },
+    /// T3 Pi `extension_ui_request` `setStatus` (provider-pi adapter.ts): a status line an
+    /// extension keeps on the provider session; an empty text removes the key.
+    ExtensionStatus {
+        thread_id: String,
+        key: String,
+        text: String,
+    },
 }
 
 #[async_trait]
@@ -94,6 +101,11 @@ pub trait ProviderAdapter: Send + Sync {
     fn capabilities(&self) -> ProviderCapabilities;
     /// `Some("credentials")` or `Some("external")` while the provider cannot list models yet.
     fn auth_required(&self) -> Option<String> {
+        None
+    }
+    /// T3 `auth.subscriptionSharing` + `auth.email`: `Some(email)` (possibly `None` inside) while the
+    /// provider is signed in with a ChatGPT account whose plan pays for eligible usage.
+    fn subscription_sharing(&self) -> Option<Option<String>> {
         None
     }
     async fn health_check(&self) -> (bool, Option<String>);
@@ -255,6 +267,11 @@ impl ReplayAdapter {
 
 #[async_trait]
 impl ProviderAdapter for ReplayAdapter {
+    /// Test stand-in: `FONDATION_TEST_CHATGPT_SHARING=1` (or `=<account>`) reports a ChatGPT-plan login.
+    fn subscription_sharing(&self) -> Option<Option<String>> {
+        let v = std::env::var("FONDATION_TEST_CHATGPT_SHARING").ok().filter(|v| !v.is_empty() && v != "0")?;
+        Some(if v == "1" { None } else { Some(v) })
+    }
     fn instance_id(&self) -> &str {
         &self.id
     }
@@ -439,6 +456,20 @@ impl ProviderAdapter for ReplayAdapter {
                 },
             }));
         }
+        // [threads-A] `/pistatus <key> <text>`: test stand-in for a Pi extension's setStatus, one
+        // line per `/pistatus` (each line of the prompt); no text clears the key.
+        for line in req.text.lines() {
+            let Some(rest) = line.trim().strip_prefix("/pistatus") else { continue };
+            let rest = rest.trim();
+            let (key, text) = rest.split_once(' ').unwrap_or((rest, ""));
+            if !key.is_empty() {
+                let _ = tx.send(ProviderEvent::ExtensionStatus {
+                    thread_id: req.thread_id.clone(),
+                    key: key.to_string(),
+                    text: text.trim().to_string(),
+                });
+            }
+        }
         // `/hang`: the turn never ends, so the thread stays "Working" (Working shelf).
         // [threads-B] `/hang /workflow`: the workflow block is sent first, then the turn hangs.
         if lower.contains("/hang") && !lower.contains("/workflow") {
@@ -571,7 +602,7 @@ impl ProviderAdapter for ReplayAdapter {
                 created_at_ms: now + 1,
                 updated_at_ms: now + 1,
                 kind: TurnItemKind::ProposedPlan {
-                    title: "Plan d'exécution Fondation Ultra".into(),
+                    title: "Plan d'exécution Fondation".into(),
                     markdown: "1. Vérifier le statut Git et les tests Rust\n2. Appliquer la modification ciblée\n3. Capturer un checkpoint et valider sur macOS/iOS".into(),
                     approved: None,
                 },
@@ -587,7 +618,7 @@ impl ProviderAdapter for ReplayAdapter {
                 created_at_ms: now + 2,
                 updated_at_ms: now + 2,
                 kind: TurnItemKind::HtmlVisual {
-                    title: "Latence moyenne Fondation Ultra".into(),
+                    title: "Latence moyenne Fondation".into(),
                     // `/html broken`: a render with no document (T3 "Page unavailable" / "Reload <title>").
                     html: if lower.contains("/html broken") { String::new() } else { "<div style='font-family:-apple-system;padding:12px;color:#ECEBE8;background:#171715;border-radius:10px'><strong>Cold start:</strong> 29.9 ms · <strong>RSS:</strong> 10.9 MiB</div>".into() },
                     height_px: 72,
@@ -846,6 +877,8 @@ impl ProviderAdapter for ReplayAdapter {
                                 title: "Write".into(),
                                 members: vec![member("Draft notes", "pending", None)],
                             },
+                            // A phase whose agents have not started yet (T3 "No agents yet").
+                            fondation_protocol::WorkflowPhase { title: "Publish".into(), members: vec![] },
                         ],
                         unphased_members: vec![],
                         script,
@@ -1473,6 +1506,12 @@ impl CodexAppServerAdapter {
 
 #[async_trait]
 impl ProviderAdapter for CodexAppServerAdapter {
+    fn subscription_sharing(&self) -> Option<Option<String>> {
+        let home = std::env::var_os("CODEX_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".codex")))?;
+        codex_chatgpt_sharing(&std::fs::read_to_string(home.join("auth.json")).ok()?)
+    }
     fn running_pid(&self, thread_id: &str) -> Option<u32> {
         self.running_pids.lock().get(thread_id).copied()
     }
@@ -2096,6 +2135,7 @@ impl ProviderRegistry {
         let mut out = Vec::with_capacity(adapters.len());
         for a in adapters {
             let (available, version) = a.health_check().await;
+            let sharing = a.subscription_sharing();
             out.push(ProviderInstanceStatus {
                 instance_id: a.instance_id().to_string(),
                 label: a.label().to_string(),
@@ -2106,9 +2146,74 @@ impl ProviderRegistry {
                 models: a.models(),
                 capabilities: a.capabilities(),
                 auth_required: a.auth_required(),
+                subscription_sharing: sharing.is_some(),
+                auth_email: sharing.flatten(),
             });
         }
         out
+    }
+}
+
+/// Codex `auth.json`: a ChatGPT login (`auth_mode: "chatgpt"`, or tokens without an API key) means
+/// usage draws on the ChatGPT plan (T3 subscriptionSharing). The email comes from the id token claims.
+pub fn codex_chatgpt_sharing(auth_json: &str) -> Option<Option<String>> {
+    let v: serde_json::Value = serde_json::from_str(auth_json).ok()?;
+    let mode = v.get("auth_mode").and_then(|m| m.as_str());
+    let has_key = v.get("OPENAI_API_KEY").and_then(|k| k.as_str()).is_some_and(|k| !k.is_empty());
+    let tokens = v.get("tokens").filter(|t| t.is_object());
+    let chatgpt = match mode {
+        Some(m) => m.eq_ignore_ascii_case("chatgpt"),
+        None => tokens.is_some() && !has_key,
+    };
+    if !chatgpt {
+        return None;
+    }
+    let email = tokens
+        .and_then(|t| t.get("id_token"))
+        .and_then(|t| t.as_str())
+        .and_then(|jwt| jwt.split('.').nth(1))
+        .and_then(base64url_decode)
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|c| c.get("email").and_then(|e| e.as_str()).map(str::to_string));
+    Some(email)
+}
+
+fn base64url_decode(s: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for c in s.bytes().filter(|c| *c != b'=') {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'-' | b'+' => 62,
+            b'_' | b'/' => 63,
+            _ => return None,
+        } as u32;
+        acc = (acc << 6) | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod chatgpt_sharing_tests {
+    use super::*;
+
+    #[test]
+    fn chatgpt_login_shares_the_plan_and_api_key_does_not() {
+        // id token payload {"email":"dev@example.test"}
+        let jwt = "x.eyJlbWFpbCI6ImRldkBleGFtcGxlLnRlc3QifQ.y";
+        let chatgpt = format!(r#"{{"auth_mode":"chatgpt","OPENAI_API_KEY":null,"tokens":{{"id_token":"{jwt}"}}}}"#);
+        assert_eq!(codex_chatgpt_sharing(&chatgpt), Some(Some("dev@example.test".into())));
+        assert_eq!(codex_chatgpt_sharing(r#"{"auth_mode":"apikey","OPENAI_API_KEY":"k"}"#), None);
+        assert_eq!(codex_chatgpt_sharing(r#"{"OPENAI_API_KEY":"k"}"#), None);
+        assert_eq!(codex_chatgpt_sharing(r#"{"OPENAI_API_KEY":null,"tokens":{}}"#), Some(None));
     }
 }
 

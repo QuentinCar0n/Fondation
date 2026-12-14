@@ -729,9 +729,21 @@ struct TimelineUserMessageRow: View {
             .trimmingCharacters(in: .whitespaces) ?? ""
     }
 
+    /// [ios-screens] liens « Assistant quote » du message (ScreensAssistantCitation.swift).
+    private var cited: (citations: [AssistantCitation], rest: String) { AssistantCitation.collect(text) }
+    /// [ios-screens] liens de contexte du message (ScreensComposerContext.swift).
+    private var contextRefs: (references: [ComposerContextRecord.Reference], rest: String) { ComposerContextRecord.collect(cited.rest) }
+
     @ViewBuilder private var messageText: some View {
             VStack(alignment: .leading, spacing: 6) {
-                SkillMentionMessageText(text: text, skills: skills, lineLimit: isLong && !showFull ? Self.collapsedLines : nil,
+                let cited = cited
+                let ctx = contextRefs
+                ForEach(Array(cited.citations.enumerated()), id: \.offset) { _, c in AssistantCitationChip(citation: c) }
+                if !ctx.references.isEmpty {
+                    ComposerContextChipRow(refs: ctx.references)
+                }
+                if (!ctx.rest.isEmpty || (cited.citations.isEmpty && ctx.references.isEmpty)) {
+                SkillMentionMessageText(text: ctx.rest, skills: skills, lineLimit: isLong && !showFull ? Self.collapsedLines : nil,
                                         color: scheme == .dark ? Color(white: 0.89) : Color(white: 0.1)) { path in
                     callbacks.onOpenFile(path)
                 }
@@ -740,6 +752,7 @@ struct TimelineUserMessageRow: View {
                               let projectId = store.currentPage?.thread.projectId else { return }
                         skills = await SkillMentionCatalog.shared.load(store: store, projectId: projectId)
                     }
+                }
                 if isLong {
                     Button(showFull ? "Show less" : "Show full message") {
                         let expanded = TimelineExpandedMessages.shared
@@ -778,6 +791,8 @@ struct TimelineUserMessageRow: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
                     .background(scheme == .dark ? Color(white: 0.118) : Color(white: 0.94))
+                    // [threads-A] T3 GuestBubbleTint: 14% fuchsia over a sent guest bubble.
+                    .overlay { if item.kind.sender?.attribution == "guest" { Color(red: 0.85, green: 0.27, blue: 0.94).opacity(0.14).allowsHitTesting(false) } }
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 if let atts = item.kind.attachments, !atts.isEmpty {

@@ -23,19 +23,18 @@ struct MobileHtmlRenderBlock: View {
                 Spacer()
                 if !unavailable {
                     Button { fullScreen = true } label: {
+                        // The symbol is decoration: hidden, so the button's own label is the only one read.
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .accessibilityHidden(true)
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(MT3.secondaryFg(scheme))
                             .frame(width: 28, height: 28)
                             .background(MT3.cardAlt(scheme).opacity(0.8), in: Circle())
                             .overlay(Circle().stroke(MT3.border(scheme).opacity(0.6), lineWidth: 1))
                             .contentShape(Circle())
-                            .accessibilityLabel("Open \(title)") // sinon VoiceOver lit le nom du symbole
                     }
                     .buttonStyle(MT3PressStyle())
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Open \(title)")
-                    .accessibilityAddTraits(.isButton)
+                    .accessibilityLabel(Text("Open \(title)"))
                 }
             }
             .frame(height: 32, alignment: .top)

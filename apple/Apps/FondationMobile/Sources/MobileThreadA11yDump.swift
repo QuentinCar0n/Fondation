@@ -5,8 +5,12 @@ import UIKit
 /// values but not hints (`accessibilityHint`), which T3 parity rows such as the "Worked for" fold need.
 @MainActor
 enum MobileThreadA11yDump {
+    /// `all`: every accessibility element (label, traits, hint), not only the ones with a hint.
+    private static var all = false
     static func startIfRequested() {
-        guard UserDefaults.standard.string(forKey: "FONDATION_A11Y_HINT_DUMP") == "1" else { return }
+        let mode = UserDefaults.standard.string(forKey: "FONDATION_A11Y_HINT_DUMP")
+        guard mode == "1" || mode == "all" else { return }
+        all = mode == "all"
         Task { @MainActor in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
@@ -29,6 +33,9 @@ enum MobileThreadA11yDump {
         guard depth < 60 else { return }
         if obj.isAccessibilityElement, let hint = obj.accessibilityHint, !hint.isEmpty {
             lines.append("\(obj.accessibilityLabel ?? "") | hint: \(hint) | value: \(obj.accessibilityValue ?? "")")
+        } else if all, obj.isAccessibilityElement {
+            let button = obj.accessibilityTraits.contains(.button) ? " [button]" : ""
+            lines.append("\(obj.accessibilityLabel ?? "")\(button) | id: \((obj as? UIAccessibilityIdentification)?.accessibilityIdentifier ?? "")")
         }
         var children: [NSObject] = []
         if let els = obj.accessibilityElements as? [NSObject] { children += els }

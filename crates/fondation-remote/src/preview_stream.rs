@@ -58,21 +58,43 @@ async fn ws_route(ws: WebSocketUpgrade, Query(q): Query<HashMap<String, String>>
 }
 
 async fn close_with(mut socket: WebSocket, code: u16, reason: String) {
-    let _ = socket.send(Message::Close(Some(CloseFrame { code, reason: reason.chars().take(120).collect::<String>().into() }))).await;
+    let _ = socket
+        .send(Message::Close(Some(CloseFrame {
+            code,
+            reason: reason.chars().take(120).collect::<String>().into(),
+        })))
+        .await;
 }
 
 async fn serve(mut socket: WebSocket, q: HashMap<String, String>) {
     let tab_id = q.get("tabId").cloned().unwrap_or_default();
-    let max_w = q.get("maxWidth").and_then(|v| v.parse().ok()).unwrap_or(1280u32).clamp(64, 3840);
-    let max_h = q.get("maxHeight").and_then(|v| v.parse().ok()).unwrap_or(1280u32).clamp(64, 3840);
+    let max_w = q
+        .get("maxWidth")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1280u32)
+        .clamp(64, 3840);
+    let max_h = q
+        .get("maxHeight")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1280u32)
+        .clamp(64, 3840);
     let interactive = q.get("interactive").map(String::as_str) != Some("false");
     let mut paused = q.get("paused").map(String::as_str) == Some("true");
-    let me = q.get("viewer").cloned().unwrap_or_else(|| format!("viewer_{}", uuid::Uuid::new_v4().simple()));
+    let me = q
+        .get("viewer")
+        .cloned()
+        .unwrap_or_else(|| format!("viewer_{}", uuid::Uuid::new_v4().simple()));
 
     let Some(s) = preview_browser::session(&tab_id) else {
         if fondation_browser::find_browser().is_none() {
             let reason = preview_browser::unavailable_message();
-            let _ = socket.send(Message::Text(json!({ "type": "unavailable", "message": reason }).to_string().into())).await;
+            let _ = socket
+                .send(Message::Text(
+                    json!({ "type": "unavailable", "message": reason })
+                        .to_string()
+                        .into(),
+                ))
+                .await;
             close_with(socket, CLOSE_UNAVAILABLE, reason).await;
         } else {
             close_with(socket, CLOSE_GONE, "tab gone".into()).await;
@@ -88,7 +110,9 @@ async fn serve(mut socket: WebSocket, q: HashMap<String, String>) {
     send_text.push(json!({ "type": "frameCapSupported" }).to_string());
     {
         let st = s.page.state.lock();
-        send_text.push(json!({ "type": "viewport", "width": st.width, "height": st.height }).to_string());
+        send_text.push(
+            json!({ "type": "viewport", "width": st.width, "height": st.height }).to_string(),
+        );
         if let Some(fc) = &st.file_chooser {
             send_text.push(json!({ "type": "fileChooser", "id": fc.id, "multiple": fc.multiple, "accept": fc.accept }).to_string());
         }
@@ -108,7 +132,11 @@ async fn serve(mut socket: WebSocket, q: HashMap<String, String>) {
     // First picture right away.
     if !paused {
         if let Some(f) = pending.take() {
-            if socket.send(Message::Binary(f.jpeg.as_ref().clone().into())).await.is_ok() {
+            if socket
+                .send(Message::Binary(f.jpeg.as_ref().clone().into()))
+                .await
+                .is_ok()
+            {
                 awaiting_ack = true;
             }
         }
@@ -229,14 +257,25 @@ async fn serve(mut socket: WebSocket, q: HashMap<String, String>) {
     s.page.detach_viewer().await;
 }
 
-async fn handle_input(s: &Session, kind: &str, v: &Value, offered_menu: &mut Option<String>) -> Option<String> {
+async fn handle_input(
+    s: &Session,
+    kind: &str,
+    v: &Value,
+    offered_menu: &mut Option<String>,
+) -> Option<String> {
     let p = &s.page;
     let f = |k: &str| v[k].as_f64().unwrap_or(0.0);
     let i = |k: &str| v[k].as_i64().unwrap_or(0);
     let res: Result<Option<String>, String> = async {
         match kind {
             "releaseControl" => {
-                preview_control::apply(&s.tab_id, &ControlRequest { action: "release".into(), viewer: None })?;
+                preview_control::apply(
+                    &s.tab_id,
+                    &ControlRequest {
+                        action: "release".into(),
+                        viewer: None,
+                    },
+                )?;
                 Ok(None)
             }
             "mouse" => {
@@ -245,11 +284,21 @@ async fn handle_input(s: &Session, kind: &str, v: &Value, offered_menu: &mut Opt
                     Some("up") => "mouseReleased",
                     _ => "mouseMoved",
                 };
-                p.mouse(t, f("x"), f("y"), v["button"].as_str().unwrap_or("none"), i("buttons"), i("clickCount"), i("modifiers")).await?;
+                p.mouse(
+                    t,
+                    f("x"),
+                    f("y"),
+                    v["button"].as_str().unwrap_or("none"),
+                    i("buttons"),
+                    i("clickCount"),
+                    i("modifiers"),
+                )
+                .await?;
                 Ok(None)
             }
             "wheel" => {
-                p.wheel(f("x"), f("y"), f("deltaX"), f("deltaY"), i("modifiers")).await?;
+                p.wheel(f("x"), f("y"), f("deltaX"), f("deltaY"), i("modifiers"))
+                    .await?;
                 Ok(None)
             }
             "key" => {
@@ -281,18 +330,33 @@ async fn handle_input(s: &Session, kind: &str, v: &Value, offered_menu: &mut Opt
             "viewport" => {
                 let st = &v["setting"];
                 let (w, h) = match st["_tag"].as_str() {
-                    Some("fill") => (v["width"].as_u64().unwrap_or(1280) as u32, v["height"].as_u64().unwrap_or(800) as u32),
-                    _ => (st["width"].as_u64().unwrap_or(1280) as u32, st["height"].as_u64().unwrap_or(800) as u32),
+                    Some("fill") => (
+                        v["width"].as_u64().unwrap_or(1280) as u32,
+                        v["height"].as_u64().unwrap_or(800) as u32,
+                    ),
+                    _ => (
+                        st["width"].as_u64().unwrap_or(1280) as u32,
+                        st["height"].as_u64().unwrap_or(800) as u32,
+                    ),
                 };
                 p.resize(w, h).await?;
                 Ok(None)
             }
             "resize" => {
-                p.resize(v["width"].as_u64().unwrap_or(1280) as u32, v["height"].as_u64().unwrap_or(800) as u32).await?;
+                p.resize(
+                    v["width"].as_u64().unwrap_or(1280) as u32,
+                    v["height"].as_u64().unwrap_or(800) as u32,
+                )
+                .await?;
                 Ok(None)
             }
             "navigate" => {
-                p.navigate(v["url"].as_str().unwrap_or(""), "none", std::time::Duration::from_secs(1)).await?;
+                p.navigate(
+                    v["url"].as_str().unwrap_or(""),
+                    "none",
+                    std::time::Duration::from_secs(1),
+                )
+                .await?;
                 Ok(None)
             }
             "history" => {
@@ -300,7 +364,8 @@ async fn handle_input(s: &Session, kind: &str, v: &Value, offered_menu: &mut Opt
                 Ok(None)
             }
             "reload" => {
-                p.reload(v["ignoreCache"].as_bool().unwrap_or(false)).await?;
+                p.reload(v["ignoreCache"].as_bool().unwrap_or(false))
+                    .await?;
                 Ok(None)
             }
             "stopLoading" => {
@@ -309,7 +374,10 @@ async fn handle_input(s: &Session, kind: &str, v: &Value, offered_menu: &mut Opt
             }
             "probe" => {
                 let editable = p.probe(f("x"), f("y")).await.unwrap_or(false);
-                Ok(Some(json!({ "type": "probe", "x": f("x"), "y": f("y"), "editable": editable }).to_string()))
+                Ok(Some(
+                    json!({ "type": "probe", "x": f("x"), "y": f("y"), "editable": editable })
+                        .to_string(),
+                ))
             }
             "selectMenu" => {
                 let id = v["id"].as_str().unwrap_or("");
@@ -338,11 +406,20 @@ async fn upload_route(Query(q): Query<HashMap<String, String>>, mut form: Multip
         return (StatusCode::NOT_FOUND, "This tab is gone.").into_response();
     };
     let chooser = q.get("chooser").cloned().unwrap_or_default();
-    let open = s.page.state.lock().file_chooser.as_ref().map(|f| f.id.clone());
+    let open = s
+        .page
+        .state
+        .lock()
+        .file_chooser
+        .as_ref()
+        .map(|f| f.id.clone());
     if open.as_deref() != Some(chooser.as_str()) {
         return (StatusCode::CONFLICT, "The page's file picker is closed.").into_response();
     }
-    let dir = match tempfile::Builder::new().prefix("fondation-upload-").tempdir() {
+    let dir = match tempfile::Builder::new()
+        .prefix("fondation-upload-")
+        .tempdir()
+    {
         Ok(d) => d.keep(),
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
@@ -351,17 +428,28 @@ async fn upload_route(Query(q): Query<HashMap<String, String>>, mut form: Multip
         if field.name() != Some("file") {
             continue;
         }
-        let name = field.file_name().unwrap_or("file").replace(['/', '\\'], "_");
+        let name = field
+            .file_name()
+            .unwrap_or("file")
+            .replace(['/', '\\'], "_");
         let Ok(bytes) = field.bytes().await else {
             return (StatusCode::BAD_REQUEST, "The upload was refused.").into_response();
         };
         let path = dir.join(if name.is_empty() { "file".into() } else { name });
         if std::fs::write(&path, &bytes).is_err() {
-            return (StatusCode::INTERNAL_SERVER_ERROR, "Could not store the file.").into_response();
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Could not store the file.",
+            )
+                .into_response();
         }
         paths.push(path.display().to_string());
     }
-    let res = if paths.is_empty() { s.page.cancel_file_chooser().await } else { s.page.upload(&paths, None).await };
+    let res = if paths.is_empty() {
+        s.page.cancel_file_chooser().await
+    } else {
+        s.page.upload(&paths, None).await
+    };
     match res {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => (StatusCode::BAD_REQUEST, e).into_response(),
@@ -374,12 +462,24 @@ async fn download_route(Query(q): Query<HashMap<String, String>>) -> Response {
     let Some(s) = preview_browser::session(&tab_id) else {
         return (StatusCode::NOT_FOUND, "This tab is gone.").into_response();
     };
-    let d = s.page.state.lock().downloads.iter().find(|d| d.id == id).cloned();
-    let Some(d) = d else { return (StatusCode::NOT_FOUND, "Unknown download.").into_response() };
+    let d = s
+        .page
+        .state
+        .lock()
+        .downloads
+        .iter()
+        .find(|d| d.id == id)
+        .cloned();
+    let Some(d) = d else {
+        return (StatusCode::NOT_FOUND, "Unknown download.").into_response();
+    };
     match std::fs::read(&d.path) {
         Ok(bytes) => Response::builder()
             .header(header::CONTENT_TYPE, "application/octet-stream")
-            .header(header::CONTENT_DISPOSITION, format!("attachment; filename=\"{}\"", d.file_name.replace('"', "")))
+            .header(
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{}\"", d.file_name.replace('"', "")),
+            )
             .body(Body::from(bytes))
             .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()),
         Err(_) => (StatusCode::NOT_FOUND, "The file is gone.").into_response(),
@@ -391,5 +491,8 @@ pub fn preview_stream_router<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route("/api/preview-stream/ws", get(ws_route))
         .route("/api/preview-stream/upload", post(upload_route))
         .route("/api/preview-stream/download", get(download_route))
-        .route("/api/preview-stream/interventions", get(|| async { axum::Json(preview_browser::pending_interventions()) }))
+        .route(
+            "/api/preview-stream/interventions",
+            get(|| async { axum::Json(preview_browser::pending_interventions()) }),
+        )
 }

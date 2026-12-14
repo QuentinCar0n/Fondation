@@ -64,7 +64,8 @@ func (s *Server) emailStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	if len(s.cfg.MailAllowlist) > 0 && !contains(s.cfg.MailAllowlist, email) {
+	testAddr := s.isTestAddress(email)
+	if !testAddr && len(s.cfg.MailAllowlist) > 0 && !contains(s.cfg.MailAllowlist, email) {
 		logging.Ctx(ctx).Info().Msg("magic_link_skipped_not_allowlisted")
 		writeJSON(w, http.StatusAccepted, map[string]any{"sent": true})
 		return
@@ -85,7 +86,14 @@ func (s *Server) emailStart(w http.ResponseWriter, r *http.Request) {
 		"If you did not ask to sign in, ignore this e-mail.\n"
 	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 	defer cancel()
-	if err := s.mail.Send(sendCtx, mailer.Message{To: email, Subject: "Your Fondation sign-in link", Text: text}); err != nil {
+	msg := mailer.Message{To: email, Subject: "Your Fondation sign-in link", Text: text}
+	if testAddr {
+		s.testMail.Put(msg)
+		logging.Ctx(ctx).Info().Msg("magic_link_kept_test_mailbox")
+		writeJSON(w, http.StatusAccepted, map[string]any{"sent": true})
+		return
+	}
+	if err := s.mail.Send(sendCtx, msg); err != nil {
 		s.internalErr(w, r, err, "magic_link_send_failed")
 		return
 	}
@@ -201,7 +209,7 @@ func (s *Server) emailVerify(w http.ResponseWriter, r *http.Request) {
 }
 
 var landing = template.Must(template.New("l").Parse(`<!doctype html><html><head><meta name="viewport" content="width=device-width">
-<title>Fondation</title></head><body style="font-family:-apple-system,system-ui;margin:48px auto;max-width:420px;text-align:center">
+<title>Fondation</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"></head><body style="font-family:-apple-system,system-ui;margin:48px auto;max-width:420px;text-align:center">
 <h2>Sign in to Fondation</h2><p>Open this link on the device where Fondation is installed.</p>
 <p><a href="{{.}}" style="display:inline-block;padding:12px 20px;background:#111;color:#fff;border-radius:10px;text-decoration:none">Open Fondation</a></p>
 </body></html>`))
@@ -211,7 +219,7 @@ var landing = template.Must(template.New("l").Parse(`<!doctype html><html><head>
 func (s *Server) emailLanding(w http.ResponseWriter, r *http.Request) {
 	token := r.URL.Query().Get("token")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'")
 	_ = landing.Execute(w, template.URL(s.cfg.AppScheme+"://auth/email?token="+url.QueryEscape(token)))
 }
 

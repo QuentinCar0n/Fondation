@@ -23,6 +23,8 @@ struct MobilePRFilesScreen: View {
     let projectId: String
     let number: UInt64
     let headSha: String?
+    /// [ios-screens] T3 PullRequestFile `path` : fichier à montrer à l'ouverture (même s'il est vu ou masqué).
+    var initialPath: String? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var files: [DiffFile]?
     @State private var error: String?
@@ -53,7 +55,7 @@ struct MobilePRFilesScreen: View {
     }
 
     private var visible: [DiffFile] {
-        (files ?? []).filter { !(hideTests && Self.isTest($0.path)) && !(hideViewed && viewed.contains($0.path)) }
+        (files ?? []).filter { $0.path == initialPath || (!(hideTests && Self.isTest($0.path)) && !(hideViewed && viewed.contains($0.path))) }
     }
 
     var body: some View {
@@ -267,8 +269,12 @@ struct MobilePRFilesScreen: View {
         let head = (try? await store.fetchMobilePullRequestDetail(projectId: projectId, number: number))?.headSha
         do {
             let page = try await store.fetchPullRequestDiffPage(projectId: projectId, number: number, page: nil)
+            let first = files == nil
             files = page.files; nextPage = page.nextPage; pageError = nil
             error = nil; diffHead = head; currentHead = head
+            if first, let p = initialPath, page.files.contains(where: { $0.path == p }) {
+                try? await Task.sleep(for: .milliseconds(300)); scrollTarget = p
+            }
         } catch { self.error = mobilePRErrorText(error) }
     }
 

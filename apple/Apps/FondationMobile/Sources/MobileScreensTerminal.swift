@@ -83,9 +83,12 @@ struct MobileScreensTerminalScreen: View {
                 Button("OK", role: .cancel) {}
             } message: { Text("Check the connection and try again.") }
             .sheet(item: Binding(get: { captured.map { MobileCapturedOutput(text: $0) } }, set: { captured = $0?.text })) { c in
-                MobileTerminalContextSheet(text: c.text, terminalLabel: label(for: terminalId ?? "")) { snippet in
+                MobileTerminalContextSheet(text: c.text, terminalLabel: label(for: terminalId ?? "")) { snippet, a, b, body in
                     captured = nil
-                    NotificationCenter.default.post(name: .fondationAddToChat, object: snippet)
+                    // [ios-screens] élément de contexte "terminal" (T3 ComposerContextRecord), même texte pour le fournisseur.
+                    var r = ComposerContextRecord(kind: "terminal")
+                    r.terminalLabel = label(for: terminalId ?? ""); r.lineStart = a; r.lineEnd = b; r.text = body; r.prompt = snippet
+                    NotificationCenter.default.post(name: .fondationAddComposerContext, object: r)
                     dismiss()
                 }
             }
@@ -344,7 +347,7 @@ private struct MobileCapturedOutput: Identifiable { let text: String; var id: St
 struct MobileTerminalContextSheet: View {
     let text: String
     let terminalLabel: String
-    let onAttach: (String) -> Void
+    let onAttach: (String, Int, Int, String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var start = 0
     @State private var end = 0
@@ -397,7 +400,7 @@ struct MobileTerminalContextSheet: View {
                     }
                     Button {
                         let label = "\(terminalLabel) · visible lines \(start + 1)–\(end + 1)"
-                        onAttach("```\(label)\n\(selected)\n```")
+                        onAttach("```\(label)\n\(selected)\n```", start + 1, end + 1, selected)
                     } label: {
                         Text("Attach selected output").font(.system(size: 16, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 48)
                     }

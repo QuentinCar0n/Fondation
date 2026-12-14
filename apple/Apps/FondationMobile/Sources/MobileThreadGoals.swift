@@ -74,6 +74,7 @@ struct MobileThreadGoalPill: View {
     let thread: ThreadSummary
     @State private var goals = MobileThreadGoalStore.shared
     @State private var stop = MobileStopState.shared
+    @State private var piStatus = MobileThreadAPiStatusStore.shared // [threads-A]
     @State private var sheetOpen = false
 
     var body: some View {
@@ -81,11 +82,15 @@ struct MobileThreadGoalPill: View {
             // T3 : le statut d'arrêt passe avant l'objectif.
             if stop.requestedAt[thread.id] == nil, let v = goals.views[thread.id], let goal = v.goal, let title = v.title {
                 pill(v, goal: goal, title: title)
+            } else if !thread.runState.isWorking, let pi = piStatus.label(thread.id) {
+                // [threads-A] T3 floatingStatus kind "extension": Pi status alone on a ready thread.
+                MobileThreadAPiStatusPill(threadId: thread.id, label: pi)
             }
         }
         .task(id: "\(thread.id)|\(thread.runState.isWorking)") {
             while !Task.isCancelled {
                 await goals.refresh(store, threadId: thread.id)
+                await piStatus.refresh(store, threadId: thread.id)
                 try? await Task.sleep(for: .seconds(4))
             }
         }
@@ -113,6 +118,7 @@ struct MobileThreadGoalPill: View {
             .buttonStyle(.plain)
             .accessibilityLabel(label)
             .accessibilityHint("Shows the goal objective and usage")
+            if let pi = piStatus.label(thread.id) { MobileThreadAPiStatusButton(threadId: thread.id, label: pi) } // [threads-A]
             if v.canResume { action("Resume", a11y: "Resume goal", command: "resume", disabled: busy) }
             if v.canClear { action("Clear", a11y: "Clear goal", command: "clear", disabled: busy) }
         }

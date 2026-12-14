@@ -24,11 +24,19 @@ enum MobileScreensRoute: Hashable {
     case environmentPicker
     /// T3 ThreadAgents (feuille "Agents").
     case threadAgents(threadId: String)
+    /// T3 ThreadGuestShare (feuille "Share with guest").
+    case guestShare(threadId: String)
+    /// Catalogue de composants (T3 ComponentCatalogScreen) : BrandMark non compact.
+    case brandMark
+    /// T3 NewTaskRepositories (dépôts du worktree d'un projet multi-dépôts).
+    case repositories(projectId: String)
+    /// [threads-A] T3 McpAppFullscreen (environmentId, threadId, itemId).
+    case mcpApp(environmentId: String, threadId: String, itemId: String)
 
     /// Écrans présentés en feuille (les feuilles Git sont dans MobileThreadGit.swift).
     var isSheet: Bool {
         switch self {
-        case .threadPullRequests, .threadAgents: return true
+        case .threadPullRequests, .threadAgents, .guestShare, .repositories: return true
         default: return false
         }
     }
@@ -66,11 +74,19 @@ enum MobileScreens {
         case "environment-picker": return .environmentPicker
         case "thread-prs": return .threadPullRequests(threadId: tid)
         case "thread-agents": return .threadAgents(threadId: tid)
+        case "guest-share": return .guestShare(threadId: tid)
+        case "brandmark": return .brandMark
+        case "repositories": return .repositories(projectId: UserDefaults.standard.string(forKey: "FONDATION_PROJECT") ?? "")
         case "workspace-folder": return .workspaceFolder(threadId: tid, changeProject: false)
         case "project-folder": return .workspaceFolder(threadId: tid, changeProject: true)
         default:
             if raw.hasPrefix("preview:") { return .localPreview(url: String(raw.dropFirst(8))) }
             if raw.hasPrefix("device:") { return .device(deviceId: String(raw.dropFirst(7))) }
+            // [threads-A] mcp-app:<env>/<thread>/<item> ; a missing part stays empty.
+            if raw.hasPrefix("mcp-app:") {
+                let p = String(raw.dropFirst(8)).split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+                return .mcpApp(environmentId: p.count > 0 ? p[0] : "", threadId: p.count > 1 ? p[1] : "", itemId: p.count > 2 ? p[2] : "")
+            }
             return .notFound(raw)
         }
     }
@@ -113,6 +129,14 @@ struct MobileScreensDestination: View {
             MobileScreensThreadPullRequestsSheet(store: store, threadId: tid)
         case .environmentPicker:
             MobileScreensEnvironmentPicker(store: store)
+        case .guestShare(let tid):
+            MobileScreensGuestShareSheet(store: store, threadId: tid)
+        case .brandMark:
+            MobileScreensBrandMarkCatalog()
+        case .repositories(let pid):
+            MobileScreensRepositoriesPicker(store: store, projectId: pid)
+        case .mcpApp(let env, let tid, let item):
+            MobileThreadAMcpAppRouteScreen(store: store, environmentId: env, threadId: tid, itemId: item)
         case .threadAgents(let tid):
             MobileThreadBAgentsSheet(store: store, threadId: tid) { cid in // [threads-B] ThreadAgentsSheet
                 onReturnHome(); MobileSubagents.open(cid, store: store, embedded: true)

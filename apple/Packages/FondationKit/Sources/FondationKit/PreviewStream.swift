@@ -580,6 +580,11 @@ struct BrowserInterventionCard: View {
                 HStack(spacing: 8) {
                     Button("Prendre la main") { callbacks.onRequestAction(.browserControl(tabId: tab, take: true)) }
                         .buttonStyle(.borderedProminent)
+                        // App accent is white on iOS: give the primary action its own readable colors.
+                        .tint(.orange)
+                        #if os(iOS)
+                        .foregroundStyle(.black)
+                        #endif
                         .accessibilityIdentifier("browserInterventionTake")
                     Button("Rendre la main") { callbacks.onRequestAction(.browserControl(tabId: tab, take: false)) }
                         .buttonStyle(.bordered)

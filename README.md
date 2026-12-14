@@ -1,13 +1,75 @@
-# Fondation
+<p align="center">
+  <img src=".github/readme/logo.png" width="96" height="96" alt="Fondation logo: a blade split into two indigo glass halves on a navy tile">
+</p>
+
+<h1 align="center">Fondation</h1>
+
+<p align="center">
+  A local control plane for coding agents, with native apps for Mac, iPhone and iPad.
+</p>
+
+<p align="center">
+  <img src=".github/readme/hero.webp" width="900" alt="Fondation on a Mac: a thread where an agent added a rate limiter to a demo API, the thread sidebar on the left and the code diff on the right">
+</p>
 
 Fondation is a local control plane for coding agents. One small Rust daemon, `fondationd`,
 runs your agents (Claude Code, Codex, ACP agents such as OpenCode or Gemini) next to your
 repositories, keeps every thread, diff, terminal and approval in a local SQLite database, and
 serves native clients: a macOS app, an iPhone and iPad app, and a CLI.
 
-Fondation is an independent project, not affiliated with or endorsed by T3 Tools Inc. Parts are based on the MIT-licensed T3 Code source.
+## A tour
 
-> Screenshots will be added with the first public release.
+### Threads with agents at work
+
+Every conversation with an agent is a thread. The sidebar shows which ones are working, waiting
+for you or done; the diff of the working tree stays next to the conversation.
+
+<img src=".github/readme/mac-thread-diff.webp" alt="Mac app: a thread where the agent explains the rate limiter it added, with the sidebar of threads and the Diff panel showing the changed Rust file">
+
+### Approvals
+
+Commands that need your consent stop the agent until you approve or decline them, on the Mac or
+from your phone.
+
+<img src=".github/readme/mac-approval.webp" alt="Mac app: a thread waiting for approval of the command git push origin main, with Decline and Approve buttons">
+
+### Diffs and review
+
+The Diff panel shows the working tree against the base branch, file by file, and you can comment
+on any line before asking the agent for changes (see the first screenshot above).
+
+### Terminal
+
+Each thread has its own terminals in the project folder.
+
+<img src=".github/readme/mac-terminal.webp" alt="Mac app: a terminal panel next to the thread, showing git log, git status and git diff --stat for the demo project">
+
+### Sub-agents and workflows
+
+Workflows fan out to several agents and report progress step by step; each sub-agent has its own
+thread.
+
+<img src=".github/readme/mac-workflow-subagents.webp" alt="Mac app: a release notes workflow with research and write steps, and a Subagents panel listing three finished sub-agents">
+
+### Settings
+
+Providers, models, tools, worktrees and access are configured per machine.
+
+<img src=".github/readme/mac-settings-providers.webp" alt="Mac settings: the Providers page listing Claude Code, OpenAI Codex, Gemini CLI and OpenCode with their install status">
+
+### Pair your iPhone with your Mac
+
+Create a pairing link with exactly the permissions you want, then open it on the phone.
+
+<img src=".github/readme/mac-pairing-link.webp" alt="Mac settings: the Create link sheet with a client label and permission checkboxes such as Read only, Threads and Terminals">
+
+### Several machines
+
+One app can drive several daemons: your laptop, a desktop at home or a server on your tailnet.
+
+<img src=".github/readme/mac-add-environment.webp" alt="Mac settings: the Add environment sheet, with a host, a pairing code and a pairing link field">
+
+<img src=".github/readme/mac-settings-access.webp" alt="Mac settings: Sharing and access, with the address other devices use, network access and the MCP URL">
 
 ## Features
 
@@ -144,3 +206,6 @@ Fondation is source available under the [Functional Source License, Version 1.1,
 License](LICENSE) (FSL-1.1-MIT): you may use, modify and redistribute it for any purpose other
 than a competing commercial offering, and each version becomes MIT licensed two years after
 its release. Third-party notices, including the MIT license of T3 Code, are in [NOTICE](NOTICE).
+
+Fondation is an independent project, not affiliated with or endorsed by T3 Tools Inc. Parts are
+based on the MIT-licensed T3 Code source.

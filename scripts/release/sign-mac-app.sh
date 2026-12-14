@@ -3,11 +3,28 @@
 #   MAC_SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" scripts/release/sign-mac-app.sh APP
 # Without MAC_SIGN_IDENTITY the app is signed ad hoc ("-"): it runs on this Mac but is not
 # notarizable, and Gatekeeper blocks it on other Macs.
+# Account capabilities (Sign in with Apple, associated domains) are restricted entitlements:
+# they need a Developer ID provisioning profile for com.ultra.fondation.mac. Pass its path as
+# MAC_PROVISIONING_PROFILE to embed it and sign with FondationAccount.entitlements. Without it
+# the app is signed with Fondation.entitlements and those sign-in methods are unavailable.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 APP="${1:?path to Fondation.app}"
 ID="${MAC_SIGN_IDENTITY:--}"
 ENT="$ROOT/apple/Apps/FondationMac/Fondation.entitlements"
+TEAM_ID="${APPLE_TEAM_ID:-M968YV4J8W}"
+if [ -n "${MAC_PROVISIONING_PROFILE:-}" ]; then
+  cp "$MAC_PROVISIONING_PROFILE" "$APP/Contents/embedded.provisionprofile"
+  ENT="$(mktemp -t fondation-ent).plist"
+  trap 'rm -f "$ENT"' EXIT
+  cp "$ROOT/apple/Apps/FondationMac/FondationAccount.entitlements" "$ENT"
+  /usr/libexec/PlistBuddy -c "Add :com.apple.application-identifier string $TEAM_ID.com.ultra.fondation.mac" \
+    -c "Add :com.apple.developer.team-identifier string $TEAM_ID" "$ENT"
+  echo "embedding provisioning profile: account capabilities on"
+else
+  rm -f "$APP/Contents/embedded.provisionprofile"
+  echo "no MAC_PROVISIONING_PROFILE: account capabilities off (Sign in with Apple, associated domains)"
+fi
 FLAGS=(--force --options runtime --sign "$ID")
 [ "$ID" != "-" ] && FLAGS+=(--timestamp)
 [ -n "${MAC_SIGN_KEYCHAIN:-}" ] && FLAGS+=(--keychain "$MAC_SIGN_KEYCHAIN")

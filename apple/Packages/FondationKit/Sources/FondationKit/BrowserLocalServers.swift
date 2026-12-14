@@ -92,6 +92,11 @@ public enum LocalServerScanner {
         return m
     }
 
+    static func isPreviewBrowser(_ command: String) -> Bool {
+        let c = command.lowercased()
+        return ["chrome", "chromium", "msedge", "microsoft edge", "brave"].contains { c.contains($0) }
+    }
+
     static let loopbackHosts: Set<String> = ["127.0.0.1", "*", "[::1]", "localhost", "[::]", "0.0.0.0"]
 
     /// Écouteurs en boucle locale dont un ancêtre (strict) est l'un des `owners` (le démon).
@@ -99,6 +104,8 @@ public enum LocalServerScanner {
         var seen = Set<Int>()
         var out: [LocalServer] = []
         for l in ls where l.pid != ownPid && !owners.contains(l.pid) && loopbackHosts.contains(l.host) {
+            // The daemon's own headless preview browser (DevTools port) is not a project server.
+            if let p = parents[l.pid], owners.contains(p), isPreviewBrowser(l.command) { continue }
             var cur = parents[l.pid]
             var depth = 0
             var isOwned = false

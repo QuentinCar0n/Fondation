@@ -37,7 +37,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Start the Fondation Ultra daemon (HTTP + Binary WS + JSON WS + QUIC + MCP + Scheduler)
+    /// Start the Fondation daemon (HTTP + Binary WS + JSON WS + QUIC + MCP + Scheduler)
     Up {
         #[arg(long, default_value = "127.0.0.1")]
         host: String,
@@ -75,7 +75,7 @@ enum Commands {
         #[arg(long)]
         vacuum: bool,
     },
-    /// Prepare a triage session (T3 `npx t3 triage`) and print the prompt to paste in a new thread
+    /// Prepare a triage session and print the prompt to paste in a new thread
     Triage,
     /// Run performance benchmarks (cold start, idle RSS, N-thread scaling, wire budget)
     Bench {
@@ -198,7 +198,7 @@ async fn main() {
             let rt = init_runtime(&data_dir, port);
             let boot_ms = t0.elapsed().as_secs_f64() * 1000.0;
             println!(
-                "Fondation Ultra daemon ready in {:.1} ms (RSS: {:.1} MiB, env: {})",
+                "Fondation daemon ready in {:.1} ms (RSS: {:.1} MiB, env: {})",
                 boot_ms,
                 current_rss_kb() as f64 / 1024.0,
                 rt.identity.environment_id
@@ -226,7 +226,7 @@ async fn main() {
         }
         Commands::Doctor => {
             let rt = init_runtime(&data_dir, 7433);
-            println!("Fondation Ultra Doctor");
+            println!("Fondation Doctor");
             println!("  Environment ID : {}", rt.identity.environment_id);
             println!("  Data directory : {}", data_dir.display());
             println!("  RSS (current)  : {:.2} MiB", current_rss_kb() as f64 / 1024.0);
@@ -453,7 +453,7 @@ async fn main() {
             .unwrap()
             .len();
 
-            println!("=== Fondation Ultra Benchmark ===");
+            println!("=== Fondation Benchmark ===");
             println!("  Cold start (daemon)   : {:.2} ms  (budget < 50 ms)", boot_ms);
             println!("  RSS idle (0 thread)   : {:.2} MiB (budget < 15 MiB)", idle_mb);
             println!(

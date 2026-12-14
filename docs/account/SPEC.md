@@ -231,6 +231,8 @@ Préfixe `/v1`, JSON. Authentification `Authorization: Bearer <jeton d'accès>` 
 | `GET /hosts/me` | (jeton d'hôte) statut, certificat, appareils du compte |
 | `GET /relay/host`, `GET /relay/connect` | WebSockets du relais |
 | `GET /healthz` | Santé (sans authentification) |
+| `GET /auth/providers` | (sans authentification) méthodes offertes `{email, apple, github, passkey}` ; les apps masquent GitHub tant que `github` est faux (client id vide ou secret `not-configured`) |
+| `GET /test/mailbox?email=` | Mode test explicite seulement (`MAIL_TEST_DOMAIN` et `MAIL_TEST_KEY`, sinon 404) : dernier message gardé pour une adresse du domaine de test, avec `Authorization: Bearer <mail-test-key>`. Ces adresses ne passent jamais par ACS |
 | `GET /updates/{channel}/{file}` | (sans authentification) redirection 302 vers le conteneur Blob `updates` : emplacement réservé au manifeste signé de version de fondationd et à ses artefacts ; 404 `not_configured` tant que `UPDATES_BASE_URL` est vide ; noms limités à `[A-Za-z0-9._-]` |
 
 Côté démon (local, non exposé par le relais) : `GET /api/cloud/status`, `POST /api/cloud/enabled`, `POST /api/cloud/request`, `POST /api/cloud/enroll`, `POST /api/cloud/forget`.
@@ -245,12 +247,12 @@ Côté démon (local, non exposé par le relais) : `GET /api/cloud/status`, `POS
 
 ## 8. Déploiement Azure
 
-Fichiers : `services/account/infra/main.bicep`, `services/account/infra/README.md`. Groupe de ressources dédié `fondation-account`, région westus3 (westus2 refuse tout provisionnement pour cet abonnement).
+Fichiers : `services/account/infra/main.bicep`, `services/account/infra/README.md`. Groupe de ressources dédié `fondation-account`, région westus3 (westus2 refuse tout provisionnement pour cet abonnement), base en centralus.
 
 - Azure Container Apps (profil Consumption), 1 réplique minimum (le relais garde des WebSockets), 1 maximum en première version (l'état du relais est en mémoire ; au-delà, routage par `host_id` entre répliques).
 - Domaine par défaut `*.azurecontainerapps.io` : il porte l'API, le relais, le RP ID WebAuthn (l'hôte complet) et `apple-app-site-association`. Aucun domaine acheté.
-- Azure Database for PostgreSQL Flexible Server, Burstable B1ms, 32 Gio, sauvegardes 7 jours, pare-feu « services Azure », TLS obligatoire.
-- Key Vault (RBAC) : `database-url`, `token-signing-key`, `acs-connection-string`, `github-client-secret`. L'app les lit par identité managée affectée par l'utilisateur ; l'opérateur a le rôle Secrets Officer. Aucun secret dans le repo ni dans les paramètres versionnés.
+- Azure Database for PostgreSQL Flexible Server, Burstable B1ms, centralus (seule région proche qui accepte la série B pour cet abonnement), 32 Gio, sauvegardes gérées 7 jours, pare-feu « services Azure », TLS obligatoire, extension `CITEXT` autorisée.
+- Key Vault (RBAC) : `database-url`, `token-signing-key`, `acs-connection-string`, `github-client-secret`, `mail-test-key`. L'app les lit par identité managée affectée par l'utilisateur ; l'opérateur a le rôle Secrets Officer. Aucun secret dans le repo ni dans les paramètres versionnés.
 - Azure Container Registry Basic pour l'image (`fondation-account:<version>`, construite par `az acr build`).
 - Log Analytics (plafond 0,1 Gio par jour) pour les logs JSON zerolog.
 - Azure Communication Services Email, domaine géré par Azure (`DoNotReply@<id>.azurecomm.net`), envoi par l'API REST signée HMAC. `MAIL_ALLOWLIST` limite les destinataires à l'adresse de test tant que le service n'est pas ouvert.
@@ -258,23 +260,22 @@ Fichiers : `services/account/infra/main.bicep`, `services/account/infra/README.m
 
 ### 8.1 État réel (13 décembre 2026)
 
-Créés : identité, Key Vault et ses quatre secrets sauf `database-url`, Log Analytics, ACR et image `fondation-account:0.1.0`, stockage et conteneur `updates`, ACS Email et domaine géré.
+En ligne : `https://fondation-account.bluesky-d9367e29.westus3.azurecontainerapps.io`, image `0.1.1`, migration `0001_init.sql` appliquée, `GET /healthz` à 200. PostgreSQL B1ms `fondacct-pg-6sjx2f` en centralus. `apple-app-site-association` liste `M968YV4J8W.com.ultra.fondation.mobile` et `M968YV4J8W.com.ultra.fondation.mac`. GitHub désactivé (`github: false`) en attendant l'OAuth App. `MAIL_ALLOWLIST` = `pending@invalid.invalid` : aucun e-mail réel ne part ; mode test sur `fondation-test.invalid`.
 
-Bloqué : PostgreSQL. Toute la série B (B1ms comme les VM B) est `NotAvailableForSubscription` en westus3 et westus ; westus2, southcentralus et eastus2 refusent tout provisionnement. Le quota n'est pas en cause. Le plus petit Flexible Server disponible (General Purpose D2ds_v5) coûte environ 130 USD par mois, au-delà du budget : il n'a pas été créé. Sans base, l'app Container Apps (passe 2) n'est pas déployée. Options dans `infra/README.md`.
+Prouvé contre l'URL publique (`AccountRelayE2ETests`) : inscription par code e-mail (mode test), Mac racine, enrôlement d'un fondationd privé, relais en ligne, iPhone en attente puis approuvé par le Mac, tunnel Noise scellé jusqu'au démon, projets visibles, routes de compte du démon refusées par le relais (403), révocation.
 
-### 8.2 Coût réel estimé (prix publics, westus3)
+Reste : enregistrement des capacités Sign in with Apple et Associated Domains sur les App IDs (premier build signé depuis la session Xcode de Quentin), OAuth App GitHub, adresse de test réelle. Détails dans `infra/README.md`.
+
+### 8.2 Coût réel estimé (prix publics, 13 décembre 2026)
 
 | Poste | Hypothèse | USD par mois |
 |---|---|---|
-| Container Registry Basic | | 5 |
-| Key Vault | quelques milliers d'opérations | moins de 1 |
-| Log Analytics | plafond 0,1 Gio par jour | 0 à 1 |
-| Stockage `updates` | quelques Mio | moins de 1 |
-| Communication Services Email | quelques e-mails de test | moins de 1 |
-| **Aujourd'hui** | | **environ 5 à 6** |
-| PostgreSQL Flexible B1ms (une fois débloqué) | 1 vCore burstable, 32 Gio | 15 à 18 |
-| Container Apps | 0,5 vCPU, 1 Gio, 1 réplique continue ; l'offre gratuite mensuelle couvre l'essentiel | 0 à 10 |
-| **Cible** | | **environ 22 à 30** |
+| PostgreSQL Flexible B1ms centralus | 0,0192 USD/h | 14,0 |
+| Stockage Postgres | 32 Gio | 3,7 |
+| Container Registry Basic | | 5,1 |
+| Container Apps | 0,25 vCPU, 0,5 Gio, 1 réplique continue, après l'offre gratuite ; tarif inactif au repos | 4,3 (inactif) à 14,3 (actif en continu) |
+| Key Vault, Log Analytics (plafond 0,1 Gio par jour), stockage `updates`, ACS | | moins de 1 |
+| **Total** | | **environ 27 ; plafond théorique 37** |
 
 Le trafic relais sortant est facturé au-delà de 100 Gio par mois (environ 0,087 USD par Gio).
 

@@ -12,7 +12,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use fondation_protocol::{CommandEnvelope, OrchestrationCommand, SecretRequestField, TurnItem, TurnItemKind};
+use fondation_protocol::{
+    CommandEnvelope, OrchestrationCommand, RunState, SecretRequestField, TurnItem, TurnItemKind,
+};
 use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -96,7 +98,13 @@ const FILE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
 pub fn store_ref(value: String) -> String {
     let r = format!("secretref_{}", uuid::Uuid::new_v4().simple());
-    refs().lock().insert(r.clone(), StoredRef { value, expires: Instant::now() + REF_TTL });
+    refs().lock().insert(
+        r.clone(),
+        StoredRef {
+            value,
+            expires: Instant::now() + REF_TTL,
+        },
+    );
     r
 }
 
@@ -148,20 +156,27 @@ fn schedule_delete(dir: PathBuf) {
 
 fn valid_field_name(n: &str) -> bool {
     let mut c = n.chars();
-    matches!(c.next(), Some(ch) if ch.is_ascii_alphabetic()) && n.len() <= 32 && c.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    matches!(c.next(), Some(ch) if ch.is_ascii_alphabetic())
+        && n.len() <= 32
+        && c.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
 }
 
 /// T3 `secretRequestPageUrl`: only an http(s) page with a host.
 pub fn page_url(v: &str) -> Option<String> {
     let v = v.trim();
-    let rest = v.strip_prefix("https://").or_else(|| v.strip_prefix("http://"))?;
+    let rest = v
+        .strip_prefix("https://")
+        .or_else(|| v.strip_prefix("http://"))?;
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
     (!host.is_empty()).then(|| v.to_string())
 }
 
 fn parse_fields(args: &Value) -> Result<Vec<SecretRequestField>, String> {
-    let Some(arr) = args.get("fields") else { return Ok(vec![]) };
-    let fields: Vec<SecretRequestField> = serde_json::from_value(arr.clone()).map_err(|e| format!("Invalid fields: {e}"))?;
+    let Some(arr) = args.get("fields") else {
+        return Ok(vec![]);
+    };
+    let fields: Vec<SecretRequestField> =
+        serde_json::from_value(arr.clone()).map_err(|e| format!("Invalid fields: {e}"))?;
     if fields.is_empty() || fields.len() > 8 {
         return Err("fields must have 1 to 8 entries.".into());
     }
@@ -185,7 +200,8 @@ fn deliver(request_id: &str, delivery: &str, answer: Answer) -> Result<Value, St
         (_, Answer::Declined) => Ok(json!({ "status": "declined", "note": NOTE_DECLINED })),
         ("file", Answer::Secret(v)) => {
             let dir = secrets_dir().join(request_id);
-            let p = write_private(&dir, "secret", &v).map_err(|_| failure_message("store_failed").to_string())?;
+            let p = write_private(&dir, "secret", &v)
+                .map_err(|_| failure_message("store_failed").to_string())?;
             schedule_delete(dir);
             Ok(json!({ "status": "saved", "file": p.display().to_string() }))
         }
@@ -193,7 +209,8 @@ fn deliver(request_id: &str, delivery: &str, answer: Answer) -> Result<Value, St
             let dir = secrets_dir().join(request_id);
             let mut files = serde_json::Map::new();
             for (k, v) in vals {
-                let p = write_private(&dir, &k, &v).map_err(|_| failure_message("store_failed").to_string())?;
+                let p = write_private(&dir, &k, &v)
+                    .map_err(|_| failure_message("store_failed").to_string())?;
                 files.insert(k, json!(p.display().to_string()));
             }
             schedule_delete(dir);
@@ -241,7 +258,12 @@ fn set_status(rt: &Arc<FondationRuntime>, item: &TurnItem, status: &str, deliver
         },
     });
     let mut done = item.clone();
-    if let TurnItemKind::SecretRequest { answered, status: st, .. } = &mut done.kind {
+    if let TurnItemKind::SecretRequest {
+        answered,
+        status: st,
+        ..
+    } = &mut done.kind
+    {
         *answered = true;
         *st = status.into();
     }
@@ -254,7 +276,10 @@ fn set_status(rt: &Arc<FondationRuntime>, item: &TurnItem, status: &str, deliver
 
 /// The `request_secret` MCP tool. Waits for the answer like T3.
 pub async fn request_secret(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, String> {
-    let delivery = args.get("delivery").and_then(Value::as_str).unwrap_or("secretRef");
+    let delivery = args
+        .get("delivery")
+        .and_then(Value::as_str)
+        .unwrap_or("secretRef");
     let delivery = match delivery {
         "file" => "file",
         "secretRef" | "env" | "" => "secretRef",
@@ -268,14 +293,29 @@ pub async fn request_secret(rt: &Arc<FondationRuntime>, args: &Value) -> Result<
         let rid = format!("sec_{}", uuid::Uuid::now_v7().simple());
         return deliver(&rid, delivery, Answer::Secret(v.to_string()));
     }
-    let label = args.get("label").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).unwrap_or("Secret").to_string();
-    let reason = args.get("reason").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    let label = args
+        .get("label")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Secret")
+        .to_string();
+    let reason = args
+        .get("reason")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
     let url = match args.get("url").and_then(Value::as_str) {
         Some(u) => Some(page_url(u).ok_or("url must be an http(s) URL")?),
         None => None,
     };
     let fields = parse_fields(args)?;
-    let timeout_ms = args.get("timeoutMs").and_then(Value::as_u64).unwrap_or(600_000).clamp(1_000, 3_600_000);
+    let timeout_ms = args
+        .get("timeoutMs")
+        .and_then(Value::as_u64)
+        .unwrap_or(600_000)
+        .clamp(1_000, 3_600_000);
     let tid = active_thread(rt, args)?;
     let req_id = match args.get("clientRequestId").and_then(Value::as_str) {
         Some(c) => format!("sec_{}", blake_like(&format!("{tid}:{c}"))),
@@ -286,10 +326,18 @@ pub async fn request_secret(rt: &Arc<FondationRuntime>, args: &Value) -> Result<
     }
     let st = rt.store.load_orchestrator_state().unwrap_or_default();
     let ord = *st.next_ordinal.get(&tid).unwrap_or(&2);
+    // Inside a running turn the card belongs to that run; outside any turn it uses "secret" and the
+    // thread returns to idle once answered.
+    let run_id = match st.threads.get(&tid).map(|t| &t.run_state) {
+        Some(RunState::Running { run_id, .. }) | Some(RunState::Starting { run_id, .. }) => {
+            run_id.clone()
+        }
+        _ => "secret".to_string(),
+    };
     let item = TurnItem {
         id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
         thread_id: tid.clone(),
-        run_id: "secret".into(),
+        run_id: run_id.clone(),
         ordinal: ord,
         created_at_ms: now_ms(),
         updated_at_ms: now_ms(),
@@ -300,7 +348,10 @@ pub async fn request_secret(rt: &Arc<FondationRuntime>, args: &Value) -> Result<
             answered: false,
             reason,
             url,
-            placeholder: args.get("placeholder").and_then(Value::as_str).map(String::from),
+            placeholder: args
+                .get("placeholder")
+                .and_then(Value::as_str)
+                .map(String::from),
             fields: fields.clone(),
             status: "pending".into(),
         },
@@ -308,11 +359,19 @@ pub async fn request_secret(rt: &Arc<FondationRuntime>, args: &Value) -> Result<
     let (tx, rx) = oneshot::channel();
     waiters().lock().insert(
         req_id.clone(),
-        Waiter { thread_id: tid.clone(), fields: fields.iter().map(|f| f.name.clone()).collect(), tx },
+        Waiter {
+            thread_id: tid.clone(),
+            fields: fields.iter().map(|f| f.name.clone()).collect(),
+            tx,
+        },
     );
     if let Err(e) = rt.dispatch(CommandEnvelope {
         idempotency_key: format!("secreq_{req_id}"),
-        command: OrchestrationCommand::ProviderRequestOpened { thread_id: tid, run_id: "secret".into(), item: item.clone() },
+        command: OrchestrationCommand::ProviderRequestOpened {
+            thread_id: tid,
+            run_id,
+            item: item.clone(),
+        },
     }) {
         waiters().lock().remove(&req_id);
         return Err(e);
@@ -326,10 +385,22 @@ pub async fn request_secret(rt: &Arc<FondationRuntime>, args: &Value) -> Result<
             tracing::info!(request_id = %req_id, answer = answer.describe(), "secret_request_answered");
             let (status, via) = match &answer {
                 Answer::Declined => ("declined", "declined"),
-                _ => ("saved", if delivery == "file" { "file" } else { "secretRef" }),
+                _ => (
+                    "saved",
+                    if delivery == "file" {
+                        "file"
+                    } else {
+                        "secretRef"
+                    },
+                ),
             };
             let res = deliver(&req_id, delivery, answer);
-            set_status(rt, &item, if res.is_ok() { status } else { "cancelled" }, via);
+            set_status(
+                rt,
+                &item,
+                if res.is_ok() { status } else { "cancelled" },
+                via,
+            );
             res
         }
         Ok(Err(_)) => {
@@ -413,7 +484,11 @@ pub enum Delivered {
 }
 
 /// Hands the answer to the waiting `request_secret` call. Errors carry T3 reason codes.
-pub fn answer(thread_id: &str, request_id: &str, answer: Answer) -> Result<Delivered, &'static str> {
+pub fn answer(
+    thread_id: &str,
+    request_id: &str,
+    answer: Answer,
+) -> Result<Delivered, &'static str> {
     let mut w = waiters().lock();
     let Some(waiter) = w.get(request_id) else {
         if answered().lock().contains_key(request_id) {
@@ -428,14 +503,18 @@ pub fn answer(thread_id: &str, request_id: &str, answer: Answer) -> Result<Deliv
         Answer::Declined => true,
         Answer::Secret(_) => waiter.fields.is_empty(),
         Answer::Values(v) => {
-            !waiter.fields.is_empty() && v.len() == waiter.fields.len() && waiter.fields.iter().all(|f| v.contains_key(f))
+            !waiter.fields.is_empty()
+                && v.len() == waiter.fields.len()
+                && waiter.fields.iter().all(|f| v.contains_key(f))
         }
     };
     if !ok {
         return Err("fields_mismatch");
     }
     let waiter = w.remove(request_id).ok_or("not_found")?;
-    answered().lock().insert(request_id.to_string(), Instant::now());
+    answered()
+        .lock()
+        .insert(request_id.to_string(), Instant::now());
     waiter.tx.send(answer).map_err(|_| "agent_stopped")?;
     Ok(Delivered::Waiter)
 }
@@ -458,46 +537,105 @@ mod tests {
 
     #[test]
     fn answers_parse_t3_shapes_and_legacy() {
-        let a = parse_answer(SecretAnswerBody { answer: Some(json!({ "type": "save", "values": { "email": "a@b.c", "password": "x" } })), ..Default::default() }).unwrap();
+        let a = parse_answer(SecretAnswerBody {
+            answer: Some(
+                json!({ "type": "save", "values": { "email": "a@b.c", "password": "x" } }),
+            ),
+            ..Default::default()
+        })
+        .unwrap();
         assert!(matches!(a, Answer::Values(ref v) if v.len() == 2));
-        assert!(matches!(parse_answer(SecretAnswerBody { answer: Some(json!({ "type": "decline" })), ..Default::default() }).unwrap(), Answer::Declined));
-        assert_eq!(parse_answer(SecretAnswerBody { answer: Some(json!({ "type": "reference", "reference": {} })), ..Default::default() }).unwrap_err(), "reference_unreadable");
-        assert!(matches!(parse_answer(SecretAnswerBody { value: Some("v".into()), ..Default::default() }).unwrap(), Answer::Secret(_)));
-        let dbg = format!("{:?}", SecretAnswerBody { value: Some("topsecret".into()), ..Default::default() });
+        assert!(matches!(
+            parse_answer(SecretAnswerBody {
+                answer: Some(json!({ "type": "decline" })),
+                ..Default::default()
+            })
+            .unwrap(),
+            Answer::Declined
+        ));
+        assert_eq!(
+            parse_answer(SecretAnswerBody {
+                answer: Some(json!({ "type": "reference", "reference": {} })),
+                ..Default::default()
+            })
+            .unwrap_err(),
+            "reference_unreadable"
+        );
+        assert!(matches!(
+            parse_answer(SecretAnswerBody {
+                value: Some("v".into()),
+                ..Default::default()
+            })
+            .unwrap(),
+            Answer::Secret(_)
+        ));
+        let dbg = format!(
+            "{:?}",
+            SecretAnswerBody {
+                value: Some("topsecret".into()),
+                ..Default::default()
+            }
+        );
         assert!(!dbg.contains("topsecret"));
     }
 
     #[test]
     fn fields_validation_and_mismatch() {
         assert!(parse_fields(&json!({ "fields": [{ "name": "1bad", "label": "x" }] })).is_err());
-        assert!(parse_fields(&json!({ "fields": [{ "name": "a", "label": "x" }, { "name": "a", "label": "y" }] })).is_err());
+        assert!(parse_fields(
+            &json!({ "fields": [{ "name": "a", "label": "x" }, { "name": "a", "label": "y" }] })
+        )
+        .is_err());
         let (tx, mut rx) = oneshot::channel();
-        waiters().lock().insert("sec_t1".into(), Waiter { thread_id: "th".into(), fields: vec!["email".into(), "password".into()], tx });
-        assert_eq!(answer("th", "sec_t1", Answer::Secret("x".into())).err(), Some("fields_mismatch"));
+        waiters().lock().insert(
+            "sec_t1".into(),
+            Waiter {
+                thread_id: "th".into(),
+                fields: vec!["email".into(), "password".into()],
+                tx,
+            },
+        );
+        assert_eq!(
+            answer("th", "sec_t1", Answer::Secret("x".into())).err(),
+            Some("fields_mismatch")
+        );
         let mut one = BTreeMap::new();
         one.insert("email".to_string(), "a".to_string());
-        assert_eq!(answer("th", "sec_t1", Answer::Values(one)).err(), Some("fields_mismatch"));
+        assert_eq!(
+            answer("th", "sec_t1", Answer::Values(one)).err(),
+            Some("fields_mismatch")
+        );
         let mut both = BTreeMap::new();
         both.insert("email".to_string(), "a".to_string());
         both.insert("password".to_string(), "b".to_string());
-        assert!(matches!(answer("th", "sec_t1", Answer::Values(both)), Ok(Delivered::Waiter)));
+        assert!(matches!(
+            answer("th", "sec_t1", Answer::Values(both)),
+            Ok(Delivered::Waiter)
+        ));
         assert!(matches!(rx.try_recv(), Ok(Answer::Values(_))));
-        assert_eq!(answer("th", "sec_t1", Answer::Declined).err(), Some("already_answered"));
+        assert_eq!(
+            answer("th", "sec_t1", Answer::Declined).err(),
+            Some("already_answered")
+        );
     }
 
     #[test]
     fn file_delivery_is_owner_only() {
         let mut vals = BTreeMap::new();
         vals.insert("token".to_string(), "abc".to_string());
-        let r = deliver("sec_filetest", "file", Answer::Values(vals)).unwrap();
+        let rid = format!("sec_filetest_{}", uuid::Uuid::now_v7().simple());
+        let r = deliver(&rid, "file", Answer::Values(vals)).unwrap();
         let p = r["files"]["token"].as_str().unwrap().to_string();
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "abc");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(
+                std::fs::metadata(&p).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
         }
-        let _ = std::fs::remove_dir_all(secrets_dir().join("sec_filetest"));
+        let _ = std::fs::remove_dir_all(secrets_dir().join(&rid));
         assert_eq!(page_url("javascript:alert(1)"), None);
         assert!(page_url("https://accounts.example.com/login").is_some());
     }

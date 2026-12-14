@@ -56,6 +56,8 @@ struct MobileDraftContextRow: View {
                 Button { showBranches = true } label: { chip("arrow.triangle.branch", branchLabel, chevron: true) }
                     .buttonStyle(.plain)
                     .accessibilityLabel(ctx.worktree ? "Base branch: \(branchLabel)" : "Branch: \(branchLabel)")
+                // [ios-screens] T3 NewTaskRepositories : dépôts du worktree (projet à plusieurs dépôts).
+                if ctx.worktree, let pid = project?.id { MobileScreensRepositoriesChip(store: store, projectId: pid) }
             }
         }
         .task(id: project?.id) {

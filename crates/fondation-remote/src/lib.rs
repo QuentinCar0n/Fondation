@@ -1,9 +1,11 @@
 pub mod activity;
 pub mod clone_to_machine;
+pub mod thread_handoff;
 pub mod project_repositories;
 pub mod worktree_repositories;
 pub mod worktree_setup;
 pub mod usage_limits;
+pub mod screens_extras;
 pub mod composer;
 pub mod devices;
 pub mod device_approval;
@@ -47,6 +49,8 @@ mod turn_options;
 pub mod usage_prices;
 pub mod workflows_labs;
 pub mod native_child_work;
+pub mod extension_status;
+pub mod child_approvals;
 
 use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
@@ -508,6 +512,14 @@ impl FondationRuntime {
                 .store
                 .load_orchestrator_state()
                 .map_err(|e| e.to_string())?;
+            // T3 server: a turn above the managed policy's limits.maxRuntimeMode is refused
+            // (managedRuntimeModeDenial), whatever the client sent.
+            if matches!(envelope.command, OrchestrationCommand::SendTurn { .. }) {
+                let policy = self_update::load_managed_policy(&self_update::managed_policy_path());
+                if let Some(reason) = self_update::managed_turn_denial(&state, &envelope.command, policy.as_ref()) {
+                    return Err(reason);
+                }
+            }
             let now = now_ms();
             let decision = decide(&state, envelope.command, now).map_err(|e| e.to_string())?;
             let (receipt, committed) = self
@@ -736,6 +748,9 @@ impl FondationRuntime {
                                     },
                                 });
                             }
+                            ProviderEvent::ExtensionStatus { thread_id, key, text } => {
+                                extension_status::apply(&thread_id, &key, &text);
+                            }
                             ProviderEvent::TurnFailed {
                                 thread_id,
                                 run_id,
@@ -774,7 +789,8 @@ impl FondationRuntime {
                     thread_id: thread_id.clone(),
                     run_id: run_id.clone(),
                     cwd,
-                    text,
+                    // [ios-screens] liens « Assistant quote » : le fournisseur reçoit le texte cité.
+                    text: screens_extras::expand_citations_for_provider(&text),
                     model_id,
                     provider_session_id,
                     runtime_mode,
@@ -1307,12 +1323,16 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .route("/ws", get(ws_binary_upgrade))
         .route("/ws-json", get(ws_json_upgrade))
         .merge(requests::requests_router())
+        .merge(extension_status::extension_status_router())
+        .merge(child_approvals::child_approvals_router())
         .merge(git_actions::git_actions_router())
         .merge(clone_to_machine::clone_to_machine_router())
+        .merge(thread_handoff::thread_handoff_router())
         .merge(project_repositories::project_repositories_router())
         .merge(worktree_repositories::worktree_repositories_router())
         .merge(worktree_setup::worktree_setup_router())
         .merge(usage_limits::usage_limits_router())
+        .merge(screens_extras::screens_extras_router())
         .merge(thread_links::thread_links_router())
         .merge(thread_goals::thread_goals_router())
         .merge(thread_merge_back::thread_merge_back_router())
@@ -1416,11 +1436,24 @@ async fn api_shell(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
+/// [threads-A] `?offset=&limit=` pages older settled threads (Arrange threads "Show more").
+#[derive(Debug, Deserialize, Default)]
+struct ArchivedPageQuery {
+    offset: Option<usize>,
+    limit: Option<usize>,
+}
+
 async fn api_archived_threads(
     State(rt): State<Arc<FondationRuntime>>,
+    Query(q): Query<ArchivedPageQuery>,
 ) -> Result<Json<Vec<ThreadSummary>>, (StatusCode, String)> {
+    let offset = q.offset.unwrap_or(0);
+    // Test hook: an older page fails, so the client shows "Could not load older threads. Retry".
+    if offset > 0 && std::env::var("FONDATION_TEST_ARCHIVED_PAGE_FAIL").as_deref() == Ok("1") {
+        return Err((StatusCode::SERVICE_UNAVAILABLE, "older settled threads unavailable".into()));
+    }
     rt.store
-        .get_settled_threads(200)
+        .get_settled_threads_page(q.limit.unwrap_or(200).min(500), offset)
         .map(Json)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
@@ -1437,6 +1470,9 @@ async fn api_dispatch(
         }
     }
     if let Some(refused) = workspace_folder::move_refusal(&rt, &env.command) {
+        return Err(refused);
+    }
+    if let Some(refused) = thread_handoff::send_refusal(&rt, &env.command) {
         return Err(refused);
     }
     rt.dispatch(env)

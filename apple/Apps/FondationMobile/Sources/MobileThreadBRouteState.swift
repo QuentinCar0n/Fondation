@@ -46,6 +46,12 @@ final class MobileThreadBRouteState {
         UserDefaults.standard.set(environments, forKey: key)
     }
 
+    /// Same environment whatever the trailing slash ("http://host:1/" and "http://host:1").
+    static func same(_ a: String, _ b: String) -> Bool {
+        func trim(_ s: String) -> String { s.hasSuffix("/") ? String(s.dropLast()) : s }
+        return trim(a) == trim(b)
+    }
+
     enum Reason: Equatable {
         case unknownEnvironment
         case unsupported(String)
@@ -57,10 +63,14 @@ final class MobileThreadBRouteState {
     /// nil: the thread opens (or shows "Opening thread…" while its first page loads).
     func reason(threadId: String, store: FondationStoreViewModel) -> Reason? {
         let url = environment(for: threadId, store: store)
+        // The connected daemon is always listed in Connections, so an environment a thread opened on is saved.
+        if store.isConnected, !MobileEnvironmentStore.shared.saved.contains(where: { Self.same($0.url, store.baseURL.absoluteString) }) {
+            MobileEnvironmentStore.shared.syncCurrent(url: store.baseURL, label: store.shell?.environment.name)
+        }
         let saved = MobileEnvironmentStore.shared.saved
         let current = store.baseURL.absoluteString
-        if url != current {
-            guard let env = saved.first(where: { $0.url == url }) else { return .unknownEnvironment }
+        if Self.same(url, current) == false {
+            guard let env = saved.first(where: { Self.same($0.url, url) }) else { return .unknownEnvironment }
             return .switchedOff(env.label, url: url)
         }
         let label = store.environmentLabel
@@ -168,5 +178,31 @@ struct MobileThreadBUnavailableScreen: View {
         }
         .buttonStyle(.plain)
         .disabled(busy)
+    }
+}
+
+/// [threads-B] T3 ThreadCreationFailedCard.tsx: "Could not start task" (danger, small caps), the reason,
+/// "Your prompt was kept in the project draft." and the primary button "Edit task".
+struct MobileThreadBCreationFailedCard: View {
+    let reason: String
+    let onEditTask: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Could not start task".uppercased()).font(.system(size: 11, weight: .bold)).kerning(1.1)
+                .foregroundStyle(T3M.danger)
+                .accessibilityLabel("Could not start task")
+            Text(reason).font(.system(size: 14)).foregroundStyle(T3M.fg.opacity(0.8))
+            Text("Your prompt was kept in the project draft.").font(.system(size: 12)).foregroundStyle(T3M.fg.opacity(0.8))
+            Button(action: onEditTask) {
+                Text("Edit task").font(.system(size: 14, weight: .semibold)).foregroundStyle(.black)
+                    .padding(.horizontal, 14).frame(minHeight: 36).background(Capsule().fill(Color.white))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(T3M.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(T3M.border, lineWidth: 1))
     }
 }

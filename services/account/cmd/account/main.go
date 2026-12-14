@@ -63,7 +63,7 @@ func main() {
 		IdleTimeout:       120 * time.Second,
 	}
 	log.Info().Str("addr", cfg.Addr).Int("migrations_applied", applied).Str("mail_mode", mode).
-		Bool("github_configured", cfg.GitHubClientID != "").Str("webauthn_rp_id", cfg.WebAuthnRPID).Msg("service_starting")
+		Bool("github_configured", cfg.GitHubEnabled()).Bool("mail_test_mode", cfg.MailTestEnabled()).Str("webauthn_rp_id", cfg.WebAuthnRPID).Msg("service_starting")
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

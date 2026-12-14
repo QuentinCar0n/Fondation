@@ -36,6 +36,15 @@ public struct AccountIdentity: Codable, Sendable, Identifiable, Hashable {
     }
 }
 
+public struct AccountProviders: Codable, Sendable, Equatable {
+    public var email: Bool
+    public var apple: Bool
+    public var github: Bool
+    public var passkey: Bool
+    /// Before the service answers: everything but GitHub, which needs server-side setup.
+    public static let assumed = AccountProviders(email: true, apple: true, github: false, passkey: true)
+}
+
 public struct AccountProfile: Codable, Sendable, Equatable {
     public struct CurrentDevice: Codable, Sendable, Equatable {
         public var id: String
@@ -160,6 +169,9 @@ public struct AccountAPI: Sendable {
     }
 
     // Sign-in
+    /// Which sign-in methods the service offers. GitHub stays hidden until an OAuth App is configured.
+    public func providers() async throws -> AccountProviders { try decode(AccountProviders.self, try await send("GET", "v1/auth/providers")) }
+
     public func emailStart(_ email: String) async throws { _ = try await send("POST", "v1/auth/email/start", body: ["email": email]) }
 
     public func emailVerify(email: String, code: String, keys: AccountDeviceKeys, name: String, platform: String) async throws -> AccountSession {

@@ -26,6 +26,13 @@ public extension FileLinkCommands {
 }
 
 /// Construit le texte attribué UIKit d'une ligne Markdown inline, mêmes couleurs que le rendu SwiftUI.
+extension NSAttributedString.Key {
+    /// [threads-A] URL d'une image inline (`![alt](url)`) : « Copy Image URL ».
+    static let fondationImageURL = NSAttributedString.Key("fondation.markdown.imageURL")
+    /// [threads-A] Source d'une référence de modèle (`model:<instance>/<modèle>`).
+    static let fondationModelSource = NSAttributedString.Key("fondation.markdown.modelSource")
+}
+
 enum MarkdownInlineAttributedIOS {
     static let textColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.886, alpha: 1) : UIColor(white: 0.1, alpha: 1) }
     static let codeBg = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.098, alpha: 1) : UIColor(white: 0.94, alpha: 1) }
@@ -38,7 +45,8 @@ enum MarkdownInlineAttributedIOS {
     }()
 
     @MainActor static func cached(_ s: String, size: CGFloat, weight: UIFont.Weight = .regular, muted: Bool = false) -> NSAttributedString {
-        let key = "ios\(size)|\(weight.rawValue)|\(muted)|\(s)" as NSString
+        let v = s.contains("model:") ? MarkdownModelLabels.shared.version : 0
+        let key = "ios\(size)|\(weight.rawValue)|\(muted)|\(v)|\(s)" as NSString
         if let hit = cache.object(forKey: key) { return hit }
         let a = make(s, size: size, weight: weight, muted: muted)
         cache.setObject(a, forKey: key)
@@ -76,10 +84,56 @@ enum MarkdownInlineAttributedIOS {
                 attrs[.link] = link
                 attrs[.foregroundColor] = UIColor(FondationPalette.workingBlue)
             }
+            if let image = run.imageURL { attrs[.fondationImageURL] = image.absoluteString }
             if muted { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
             out.append(NSAttributedString(string: piece, attributes: attrs))
         }
+        // [threads-A] Références de modèle : le jeton devient un lien titré par le libellé du modèle.
+        for m in MarkdownModelReferences.mentions(in: out.string).reversed() {
+            if (out.attribute(.backgroundColor, at: m.range.location, effectiveRange: nil) as? UIColor) == codeBg { continue }
+            guard let ref = MarkdownModelReferences.resolve(m.source), let url = MarkdownModelReferences.url(for: m.source) else { continue }
+            var attrs = out.attributes(at: m.range.location, effectiveRange: nil)
+            attrs[.link] = url
+            attrs[.foregroundColor] = UIColor(FondationPalette.workingBlue)
+            attrs[.fondationModelSource] = m.source
+            out.replaceCharacters(in: m.range, with: NSAttributedString(string: ref.label, attributes: attrs))
+        }
         return out
+    }
+
+    /// [threads-A] T3 « Copy as Markdown » : la sélection relue en Markdown (gras, italique, code, liens,
+    /// images, références de modèle).
+    static func markdown(of text: NSAttributedString, range: NSRange) -> String {
+        var out = ""
+        text.enumerateAttributes(in: range) { attrs, r, _ in
+            let piece = (text.string as NSString).substring(with: r)
+            if let source = attrs[.fondationModelSource] as? String { out += source; return }
+            if let image = attrs[.fondationImageURL] as? String { out += "![\(piece)](\(image))"; return }
+            var md = piece
+            let font = attrs[.font] as? UIFont
+            if (attrs[.backgroundColor] as? UIColor) == codeBg {
+                md = "`\(md)`"
+            } else {
+                let traits = font?.fontDescriptor.symbolicTraits ?? []
+                if traits.contains(.traitBold) { md = "**\(md)**" }
+                if traits.contains(.traitItalic) { md = "*\(md)*" }
+            }
+            if let link = attrs[.link] {
+                let url = (link as? URL)?.absoluteString ?? "\(link)"
+                md = "[\(md)](\(url))"
+            }
+            out += md
+        }
+        return out
+    }
+
+    /// URL des images inline de la plage, sans doublon.
+    static func imageURLs(in text: NSAttributedString, range: NSRange) -> [String] {
+        var urls: [String] = []
+        text.enumerateAttribute(.fondationImageURL, in: range) { v, _, _ in
+            if let u = v as? String, !urls.contains(u) { urls.append(u) }
+        }
+        return urls
     }
 }
 
@@ -189,7 +243,31 @@ struct SelectableMarkdownTextIOS: UIViewRepresentable {
                 VoiceController.active?.speak(fromHere)
                 tv?.selectedRange = NSRange(location: range.location, length: 0)
             }
-            return UIMenu(children: [cite] + (VoiceController.active != nil ? [read] : []) + extra + suggestedActions)
+            // [threads-A] T3 selectionMenuConfig : « Copy as Markdown », « Copy Image URL » / « Copy {n} Image URLs ».
+            var copies: [UIMenuElement] = []
+            if let attributed = tv.attributedText {
+                let md = MarkdownInlineAttributedIOS.markdown(of: attributed, range: range)
+                copies.append(UIAction(title: "Copy as Markdown", image: UIImage(systemName: "doc.plaintext")) { [weak tv] _ in
+                    UIPasteboard.general.string = md
+                    tv?.selectedRange = NSRange(location: range.location, length: 0)
+                })
+                let images = MarkdownInlineAttributedIOS.imageURLs(in: attributed, range: range)
+                if !images.isEmpty {
+                    let title = images.count == 1 ? "Copy Image URL" : "Copy \(images.count) Image URLs"
+                    copies.append(UIAction(title: title, image: UIImage(systemName: "photo")) { [weak tv] _ in
+                        UIPasteboard.general.string = images.joined(separator: "\n")
+                        tv?.selectedRange = NSRange(location: range.location, length: 0)
+                    })
+                }
+            }
+            return UIMenu(children: [cite] + (VoiceController.active != nil ? [read] : []) + extra + suggestedActions + copies)
+        }
+
+        static func present(_ vc: UIViewController, from tv: UITextView?) {
+            guard let root = tv?.window?.rootViewController else { return }
+            var top = root
+            while let p = top.presentedViewController { top = p }
+            top.present(vc, animated: true)
         }
 
         /// Menu Cite / Copy rouvert par programme (après Select All) : UIEditMenuInteraction propre à la vue.
@@ -225,6 +303,15 @@ struct SelectableMarkdownTextIOS: UIViewRepresentable {
         }
 
         func textView(_ tv: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction) -> UIAction? {
+            // [threads-A] T3 onLinkPress : une référence de modèle ouvre une alerte (libellé ; fournisseur, source).
+            if case .link(let url) = textItem.content, let source = MarkdownModelReferences.source(of: url),
+               let ref = MarkdownModelReferences.resolve(source) {
+                return UIAction { [weak tv] _ in
+                    let alert = UIAlertController(title: ref.label, message: MarkdownModelReferences.details(ref), preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: "OK", style: .default))
+                    Self.present(alert, from: tv)
+                }
+            }
             guard case .link(let url) = textItem.content, MarkdownView.filePath(for: url) != nil, let openURL else {
                 return defaultAction
             }
@@ -233,6 +320,19 @@ struct SelectableMarkdownTextIOS: UIViewRepresentable {
 
         func textView(_ tv: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu: UIMenu) -> UITextItem.MenuConfiguration? {
             guard case .link(let url) = textItem.content else { return UITextItem.MenuConfiguration(menu: defaultMenu) }
+            // [threads-A] T3 modelContextMenu : titre = libellé du modèle.
+            if let source = MarkdownModelReferences.source(of: url) {
+                let title = MarkdownModelReferences.resolve(source)?.label ?? source
+                let copy = UIAction(title: "Copy model reference", image: UIImage(systemName: "doc.on.doc")) { _ in
+                    UIPasteboard.general.string = source
+                }
+                let share = UIAction(title: "Share model reference", image: UIImage(systemName: "square.and.arrow.up")) { [weak tv] _ in
+                    let sheet = UIActivityViewController(activityItems: [source], applicationActivities: nil)
+                    sheet.popoverPresentationController?.sourceView = tv
+                    Self.present(sheet, from: tv)
+                }
+                return UITextItem.MenuConfiguration(menu: UIMenu(title: title, children: [copy, share]))
+            }
             guard let path = MarkdownView.filePath(for: url) else {
                 // T3 EnrichedMarkdownText.tsx 352-362 : lien web, menu titré par l'adresse.
                 let openURL = self.openURL

@@ -256,7 +256,17 @@ struct TimelineMessageSenderHeader: View {
     let sender: QueuedSenderDTO
 
     var body: some View {
-        if let p = sender.presentation {
+        if sender.attribution == "guest" {
+            // [threads-A] T3 guestMessageStyle.tsx GuestMessageName: the guest's name where "Sent by" sits,
+            // fuchsia, read as "<name> (guest)".
+            let name = sender.label?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? "Guest"
+            Text(name)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Color(red: 0.75, green: 0.15, blue: 0.83))
+                .lineLimit(1)
+                .padding(.trailing, 4)
+                .accessibilityLabel(Text("\(name) (guest)"))
+        } else if let p = sender.presentation {
             HStack(spacing: 4) {
                 if let icon = p.icon { Image(systemName: icon).font(.system(size: 10)).accessibilityHidden(true) }
                 Text(p.label).font(.system(size: 11)).lineLimit(1)
@@ -289,4 +299,8 @@ struct TimelineMessageSenderLinks: View {
             .foregroundStyle(.secondary)
             .accessibilityLabel(title)
     }
+}
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }

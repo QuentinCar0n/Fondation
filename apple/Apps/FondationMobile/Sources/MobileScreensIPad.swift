@@ -184,8 +184,9 @@ enum MobileScreensIPadEvents {
 /// Volet inspecteur iPad : séparateur "Resize detail pane" + largeur mémorisée (workspace-inspector-pane.tsx).
 struct MobileScreensInspectorDivider: View {
     @Binding var width: CGFloat
+    var label = "Resize detail pane"
     var body: some View {
-        MobileScreensPaneDivider(label: "Resize detail pane", width: $width, range: 300...720, direction: -1)
+        MobileScreensPaneDivider(label: label, width: $width, range: 300...720, direction: -1)
     }
 }
 

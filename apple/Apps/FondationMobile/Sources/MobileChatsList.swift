@@ -126,6 +126,8 @@ struct MobileListRowData: Identifiable, Equatable {
     /// cell keeps a constant height (nil on iPad, where the list width is not the screen width).
     var titleLines = 2
     var rowHeight: CGFloat?
+    /// [threads-A] Issues liées (T3 thread.issues) : pastille « Open issue #7 ».
+    var issues: [MobileThreadIssueLinks.Link] = []
     var id: String { thread.id }
 
     var accessibilityLabel: String {
@@ -220,10 +222,12 @@ struct MobileChatsListModel {
                 error: failed ? (t.runState.message?.isEmpty == false ? t.runState.message : nil) : nil,
                 pullRequest: pr?.number ?? linked, pullRequestState: pr?.state, timeLabel: time)
             MobileRowMetrics.apply(&data)
+            data.issues = MobileThreadIssueLinks.shared.byThread[t.id] ?? []
             return data
         }
         let visible = shell.activeThreads.filter(keep)
-        for t in visible.filter({ $0.pinned == true }) + visible.filter({ $0.pinned != true }) {
+        // [threads-A] Pinned dans l'ordre manuel (Arrange threads, T3 pinOrderKey).
+        for t in MobileThreadArrange.pinnedOrdered(visible.filter({ $0.pinned == true })) + visible.filter({ $0.pinned != true }) {
             if (t.snoozedUntilMs ?? 0) > now {
                 snoozed.append(row(t, .snoozed))
             } else if t.runState.isWorking && t.pendingApprovals == 0 {
@@ -277,6 +281,15 @@ struct MobileChatsListScreen: View {
     @State private var searchHistory = MobileThreadSearchHistory.shared
     @State private var addEnvironment = false
     @State private var showEnvironments = false
+    /// [threads-A] Feuille « Arrange threads », dossiers de projet (Boring sidebar), issue ouverte.
+    @State private var arranging = false
+    @State private var issueTarget: MobileThreadAIssueTarget?
+    @State private var turnFailure: String?
+    @State private var folderState = MobileThreadAFolderState.shared
+    @State private var pending = MobilePendingTasks.shared
+    @State private var discarding: MobilePendingTask?
+    @State private var issueLinks = MobileThreadIssueLinks.shared
+    @AppStorage("fondation.mobile.boringSidebar") private var boringSidebar = false
     @AppStorage("fondation.mobile.shelf.working") private var workingExpanded = false
     @AppStorage("fondation.mobile.shelf.snoozed") private var snoozedExpanded = false
     @AppStorage("fondation.mobile.shelf.settled.v2") private var settledExpanded = true
@@ -300,7 +313,13 @@ struct MobileChatsListScreen: View {
             loadingState
         } else {
             filterChips
-            activeEntries(model.active)
+            pendingRows
+            if boringSidebar {
+                activeEntries(model.active.filter { $0.thread.pinned == true })
+                projectFolders(model.active.filter { $0.thread.pinned != true })
+            } else {
+                activeEntries(model.active)
+            }
             if !model.working.isEmpty {
                 shelf("Working", count: model.working.count, expanded: $workingExpanded)
                 if workingExpanded { rows(model.working) }
@@ -364,7 +383,34 @@ struct MobileChatsListScreen: View {
             .onChange(of: searching) { _, on in if !on { searchHistory.remember(query) } }
             .task(id: query) { await messageSearch.run(query, base: store.baseURL) }
             .refreshable { await refreshAll() }
-            .task(id: store.shell?.activeThreads.count) { await links.refresh(baseURL: store.baseURL) }
+            .task(id: store.shell?.activeThreads.count) {
+                await links.refresh(baseURL: store.baseURL)
+                await issueLinks.refresh(baseURL: store.baseURL) // [threads-A]
+            }
+            .task(id: store.isConnected) { await pending.flush(store: store) } // [threads-A] boîte d'envoi
+            .alert(discarding?.kind == .draft ? "Discard draft?" : "Delete pending task?",
+                   isPresented: Binding(get: { discarding != nil }, set: { if !$0 { discarding = nil } })) {
+                Button("Cancel", role: .cancel) { discarding = nil }
+                Button(discarding?.kind == .draft ? "Discard" : "Delete", role: .destructive) {
+                    if let t = discarding { pending.remove(t.key) }
+                    discarding = nil
+                }
+            } message: {
+                if let t = discarding {
+                    Text(t.kind == .draft ? "“\(t.title)” will be removed."
+                         : "“\(t.title)” has not been sent yet and will be removed from the outbox.")
+                }
+            }
+            .fullScreenCover(isPresented: $arranging) { MobileThreadArrangementSheet(store: store) { arranging = false } }
+            .sheet(item: $issueTarget) { target in issueSheet(target) }
+            .alert("Could not turn thread into project", isPresented: Binding(get: { turnFailure != nil }, set: { if !$0 { turnFailure = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(turnFailure ?? "") }
+            .onAppear {
+                #if DEBUG
+                if UserDefaults.standard.string(forKey: "FONDATION_OPEN_ARRANGE") == "1" { arranging = true }
+                #endif
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(T3M.screen, for: .navigationBar)
             .toolbar { listToolbar }
@@ -384,6 +430,102 @@ struct MobileChatsListScreen: View {
 
     private func refreshAll() async {
         await store.refreshShell(); await store.refreshSettledThreads(); await links.refresh(baseURL: store.baseURL)
+        await issueLinks.refresh(baseURL: store.baseURL)
+    }
+
+    // MARK: [threads-A] Tâches non envoyées (ThreadListV2PendingTaskRow)
+
+    @ViewBuilder
+    private var pendingRows: some View {
+        let tasks = pending.listed.filter { projectScope == "all" || $0.projectId == projectScope }
+        if !tasks.isEmpty && query.isEmpty {
+            MobilePendingDivider()
+                .listRowInsets(EdgeInsets()).listRowBackground(T3M.screen).listRowSeparator(.hidden)
+            ForEach(tasks) { task in
+                let name = store.shell?.projects.first { $0.id == task.projectId }?.name
+                let verb = task.kind == .draft ? "Discard" : "Delete"
+                Button {
+                    // T3 openPendingTask : le brouillon (ou la tâche) s'ouvre dans le composer de nouveau fil.
+                    if task.kind == .queued { pending.remove(task.key); pending.saveDraft(projectId: task.projectId, text: task.text) }
+                    NotificationCenter.default.post(name: .mobileScreensProjectAdded, object: task.projectId)
+                } label: { MobilePendingTaskRow(task: task, projectName: name) }
+                .buttonStyle(MobileRowPressStyle())
+                .listRowInsets(EdgeInsets()).listRowBackground(T3M.screen)
+                .listRowSeparator(.visible, edges: .bottom).listRowSeparatorTint(T3M.border)
+                .accessibilityLabel(task.title)
+                .accessibilityHint(task.kind == .draft ? "Opens the draft in the new task composer. Swipe left to discard."
+                                   : "Sends when the environment reconnects. Opens the task for editing. Swipe left to delete.")
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    Button(role: .destructive) { discarding = task } label: { Label(verb, systemImage: "trash") }
+                        .accessibilityLabel("\(verb) \(task.title)")
+                }
+                .contextMenu {
+                    Button(role: .destructive) { discarding = task } label: { Label(verb, systemImage: "trash") }
+                }
+            }
+        }
+    }
+
+    // MARK: [threads-A] Dossiers de projet, issue liée
+
+    @ViewBuilder
+    private func projectFolders(_ items: [MobileListRowData]) -> some View {
+        ForEach(MobileThreadAFolders.folders(items, shell: store.shell, settled: store.settledThreads)) { folder in
+            let collapsed = folderState.collapsed.contains(folder.id)
+            let showAll = folderState.showAll.contains(folder.id)
+            let preview = collapsed ? 0 : MobileThreadAFolders.previewCount
+            let shown = collapsed ? [] : (showAll ? folder.rows : Array(folder.rows.prefix(preview)))
+            let hidden = Array(folder.rows.dropFirst(shown.count))
+            MobileThreadAFolderHeader(
+                project: folder.project, collapsed: collapsed, hiddenCount: hidden.count,
+                dot: collapsed ? MobileThreadAFolders.dot(hidden) : (hidden.isEmpty ? nil : MobileThreadAFolders.dot(hidden)),
+                onToggle: { withAnimation(.snappy(duration: 0.2)) { folderState.toggle(folder.id) } },
+                onNewThread: {
+                    // T3 onNewThreadInProject : brouillon dans ce projet (même route que « projet ajouté »).
+                    NotificationCenter.default.post(name: .mobileScreensProjectAdded, object: folder.project.id)
+                })
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(T3M.screen)
+            .listRowSeparator(.hidden)
+            rows(shown)
+            if !collapsed && (hidden.count > 0 || (showAll && folder.rows.count > preview)) {
+                MobileThreadAFolderMoreRow(hiddenCount: hidden.count) { folderState.toggleShowAll(folder.id) }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(T3M.screen)
+                    .listRowSeparator(.hidden)
+            }
+        }
+    }
+
+    private func openIssues(_ row: MobileListRowData) {
+        // T3 handleOpenIssues : une issue ouvre son écran, plusieurs ouvrent le fil.
+        if row.issues.count == 1, let link = row.issues.first {
+            let name = store.shell?.projects.first { $0.id == row.thread.projectId }?.name ?? "No project"
+            issueTarget = MobileThreadAIssueTarget(projectId: row.thread.projectId, projectName: name, link: link)
+        } else {
+            MobileThreadVisits.shared.markVisited(row.thread)
+            onOpen(row.thread.id)
+        }
+    }
+
+    @ViewBuilder
+    private func issueSheet(_ target: MobileThreadAIssueTarget) -> some View {
+        if let item = target.aggregated {
+            NavigationStack {
+                MobileIssueDetailScreen(store: store, item: item)
+                    .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { issueTarget = nil } } }
+            }
+        }
+    }
+
+    /// T3 swipeAccessibilityHint : sans balayage possible, « Opens the thread » ; sinon l'indice de l'action.
+    private func rowHint(_ row: MobileListRowData) -> String {
+        guard !selecting && store.isConnected else { return "Opens the thread" }
+        switch row.shelf {
+        case .settled: return "Opens the thread. Swipe left to un-settle."
+        case .snoozed: return "Opens the thread. Swipe left to wake."
+        default: return "Opens the thread. Swipe left for settle and snooze actions."
+        }
     }
 
     @ToolbarContentBuilder private var listToolbar: some ToolbarContent {
@@ -680,7 +822,8 @@ struct MobileChatsListScreen: View {
                     onOpen(row.thread.id)
                 }
             } label: {
-                MobileListRow(data: row, selecting: selecting, selected: selection.contains(row.id))
+                MobileListRow(data: row, selecting: selecting, selected: selection.contains(row.id),
+                              onOpenIssues: { openIssues(row) })
                     .equatable()
                     .padding(.leading, rail ? 14 : 0)
                     .overlay(alignment: .leading) { if rail { MobileThreadGroupRail(last: row.id == items.last?.id) } }
@@ -694,8 +837,11 @@ struct MobileChatsListScreen: View {
             .listRowSeparatorTint(T3M.border)
             .alignmentGuide(.listRowSeparatorLeading) { _ in 20 }
             .accessibilityLabel(row.accessibilityLabel)
-            .accessibilityHint("Opens the thread")
+            .accessibilityHint(rowHint(row))
             .accessibilityActions {
+                if let issue = MobileThreadIssueLinks.label(row.issues) {
+                    Button(issue) { openIssues(row) }
+                }
                 if row.status?.label == "Woke" {
                     Button("Dismiss Woke notification") { act(.wake, ids: [row.thread.id]) }
                 }
@@ -767,12 +913,21 @@ struct MobileChatsListScreen: View {
         }
         Menu {
             Button { MobileThreadVisits.shared.markUnread(t.id) } label: { Label("Mark unread", systemImage: "envelope.badge") }
-            Button { UIPasteboard.general.string = t.title } label: { Label("Copy thread", systemImage: "text.bubble") }
-            Button { UIPasteboard.general.string = t.id } label: { Label("Copy thread ID", systemImage: "doc.on.doc") }
-            Button { moveWorkspace = t } label: { Label("Move to project…", systemImage: "folder") }
-                .disabled(t.runState.isWorking)
+            // [threads-A] T3 organize-menu : Move to project…, Turn into project, Arrange threads…, Move up / down.
+            let pinnedOrder: [String]? = row.shelf == .active && t.pinned == true
+                ? MobileThreadArrange.pinned(store.shell, nowMs: Int64(Date().timeIntervalSince1970 * 1000)).map(\.id) : nil
+            MobileThreadAOrganizeMenu(
+                thread: t, canTurnIntoProject: MobileThreadAOrganizeMenu.canTurn(t, shell: store.shell),
+                pinnedOrder: pinnedOrder, showsArrange: row.shelf != .snoozed,
+                onMoveToProject: { moveWorkspace = t },
+                onTurnIntoProject: { Task { turnFailure = await MobileThreadATurnIntoProject.run(store: store, threadId: t.id) } },
+                onArrange: { arranging = true },
+                onReorder: { order in Task { _ = await store.reorderThreads(section: "pinned", threadIds: order) } })
             // T3 "continue-elsewhere" : feuille ThreadHandoff (MobileThreadHandoff.swift).
             Button { handoff = t } label: { Label("Continue on another machine", systemImage: "arrow.up.forward.app") }
+            Button { UIPasteboard.general.string = t.title } label: { Label("Copy thread", systemImage: "text.bubble") }
+            Button { UIPasteboard.general.string = t.id } label: { Label("Copy thread ID", systemImage: "doc.on.doc") }
+            MobileThreadAAutoSettleMenu(thread: t) { never in Task { await store.setThreadAutoSettle(t.id, disabled: never) } }
         } label: { Label("More", systemImage: "ellipsis.circle") }
         Button(role: .destructive) { deleting = t } label: { Label("Delete", systemImage: "trash") }
     }
@@ -878,6 +1033,8 @@ struct MobileListRow: View, Equatable {
     let data: MobileListRowData
     var selecting = false
     var selected = false
+    /// [threads-A] Appui sur la pastille d'issue.
+    var onOpenIssues: () -> Void = {}
 
     nonisolated static func == (a: MobileListRow, b: MobileListRow) -> Bool {
         a.data == b.data && a.selecting == b.selecting && a.selected == b.selected
@@ -897,7 +1054,7 @@ struct MobileListRow: View, Equatable {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Group {
-                        if let name = data.projectName { MobileProjectBadge(name: name, size: 20) } else { NoProjectGlyph(size: 20) }
+                        if let name = data.projectName { MobileScreensProjectIcon(projectId: t.projectId, name: name, size: 20) } else { NoProjectGlyph(size: 20) }
                     }
                     .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + 5 }
                     Text(t.title)
@@ -918,6 +1075,7 @@ struct MobileListRow: View, Equatable {
                             Text(error).font(.system(size: 13)).foregroundStyle(T3M.danger).lineLimit(1)
                         }
                         Spacer(minLength: 0)
+                        if !data.issues.isEmpty { MobileThreadAIssueChip(links: data.issues, onOpen: onOpenIssues) }
                         if let pr = data.pullRequest {
                             HStack(spacing: 4) {
                                 MobileTabGlyph.pullRequest.resizable().scaledToFit().frame(width: 13, height: 13)

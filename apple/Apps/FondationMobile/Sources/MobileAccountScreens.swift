@@ -111,10 +111,12 @@ struct MobileAccountSignIn: View {
                 MSActionRow(icon: "person.badge.key", label: "Sign in with passkey", separated: true, chevron: false) {
                     Task { await account.signInWithPasskey { try await auth.assertPasskey(options: $0) } }
                 }
-                MSActionRow(icon: "chevron.left.forwardslash.chevron.right", label: "Sign in with GitHub", separated: true, chevron: false) {
-                    Task {
-                        guard let back = try? await auth.webSignIn(account.api.githubStartURL) else { return }
-                        await account.handle(url: back)
+                if account.providers.github {
+                    MSActionRow(icon: "chevron.left.forwardslash.chevron.right", label: "Sign in with GitHub", separated: true, chevron: false) {
+                        Task {
+                            guard let back = try? await auth.webSignIn(account.api.githubStartURL) else { return }
+                            await account.handle(url: back)
+                        }
                     }
                 }
             }

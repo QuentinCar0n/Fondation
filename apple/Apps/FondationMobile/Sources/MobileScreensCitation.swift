@@ -33,7 +33,8 @@ struct MobileScreensQuoteSheet: View {
     let context: (before: String, after: String)
     let onCommentChange: (String) -> Void
     let onGoToMessage: () -> Void
-    let onRemove: () -> Void
+    /// nil : citation déjà envoyée (lien « Assistant quote » d'un message), lecture seule.
+    var onRemove: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var comment = ""
     @State private var copied = false
@@ -61,11 +62,14 @@ struct MobileScreensQuoteSheet: View {
                     .padding(16)
                     .background(T3M.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
+                    if onRemove != nil {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("COMMENT").font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.muted).padding(.leading, 16)
                         VStack(alignment: .leading, spacing: 0) {
-                            TextField("Add an optional comment…", text: $comment, axis: .vertical)
+                            // Titre = libellé d'accessibilité (un TextField vertical ignore .accessibilityLabel).
+                            TextField("Comment on quote", text: $comment, prompt: Text("Add an optional comment…"), axis: .vertical)
                                 .lineLimit(4...12)
+                                .accessibilityLabel("Comment on quote")
                                 .font(.system(size: 16))
                                 .foregroundStyle(T3M.fg)
                                 .padding(.horizontal, 16).padding(.vertical, 12)
@@ -83,6 +87,15 @@ struct MobileScreensQuoteSheet: View {
                         .background(T3M.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
 
+                    } else if !citation.comment.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("COMMENT").font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.muted).padding(.leading, 16)
+                            Text(citation.comment).font(.system(size: 16)).foregroundStyle(T3M.fg).textSelection(.enabled)
+                                .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(T3M.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        }
+                    }
+
                     VStack(spacing: 0) {
                         action("arrow.up.right", "Go to message") {
                             guard !tooLong else { return }
@@ -95,8 +108,10 @@ struct MobileScreensQuoteSheet: View {
                             copied = true
                         }
                         .accessibilityLabel("Copy quote")
-                        Divider().padding(.leading, 52)
-                        action("trash", "Remove from draft", danger: true) { dismiss(); onRemove() }
+                        if let onRemove {
+                            Divider().padding(.leading, 52)
+                            action("trash", "Remove from draft", danger: true) { dismiss(); onRemove() }
+                        }
                     }
                     .background(T3M.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
@@ -156,4 +171,10 @@ struct MobileScreensQuoteSheet: View {
         }
         return (before, after)
     }
+}
+
+/// Citation envoyée ouverte depuis la puce d'un message (feuille en lecture seule).
+struct MobileScreensSentCitation: Identifiable {
+    let id = UUID()
+    let citation: AssistantCitation
 }

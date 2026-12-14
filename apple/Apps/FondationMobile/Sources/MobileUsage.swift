@@ -93,6 +93,7 @@ struct MobileUsageScreen: View {
         } else {
             if agentConsent.isEmpty { usageAccessCard }
             periodPicker
+            if envSelected { MobileScreensChatGptUsageSummary(store: store) } // [ios-screens] ChatGptUsageSummary.tsx
             if !envSelected {
                 note("Select an environment to see usage.")
             } else if let r = report {

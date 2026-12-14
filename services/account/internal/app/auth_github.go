@@ -31,7 +31,7 @@ type githubLogin struct {
 }
 
 func (s *Server) githubAuthorizeURL(ctx context.Context, st githubState) (string, error) {
-	if s.cfg.GitHubClientID == "" {
+	if !s.cfg.GitHubEnabled() {
 		return "", errors.New("github sign-in is not configured")
 	}
 	state := randomToken(24)

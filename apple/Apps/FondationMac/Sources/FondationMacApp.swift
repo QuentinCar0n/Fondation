@@ -97,7 +97,7 @@ struct FondationMacApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("Fondation Ultra") {
+        WindowGroup("Fondation") {
             FondationMacRootView(store: store, supervisor: supervisor, voice: voice)
                 .frame(minWidth: 1120, minHeight: 700)
                 .task {

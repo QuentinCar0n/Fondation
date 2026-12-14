@@ -33,4 +33,4 @@ echo "==> 5/5 FondationMobile.app (iOS / iPadOS Simulator)"
   xcodebuild -project FondationMobile.xcodeproj -scheme FondationMobile -destination 'generic/platform=iOS Simulator' -configuration Debug build
 )
 
-echo "==> All Fondation Ultra targets built successfully!"
+echo "==> All Fondation targets built successfully!"

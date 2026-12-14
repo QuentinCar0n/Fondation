@@ -703,3 +703,47 @@ func TestUpdatesRedirectToBlob(t *testing.T) {
 		t.Fatalf("path escape redirected")
 	}
 }
+
+func TestTestMailboxKeepsTestAddressesOnly(t *testing.T) {
+	key := strings.Repeat("k", 40)
+	e := newEnv(t, func(c *config.Config) {
+		c.MailAllowlist = []string{"pending@invalid.invalid"}
+		c.MailTestDomain = "fondation-test.invalid"
+		c.MailTestKey = key
+	})
+	addr := strings.Split(uniqueEmail("probe"), "@")[0] + "@fondation-test.invalid"
+	if st, _ := e.do("POST", "/v1/auth/email/start", "", map[string]string{"email": addr}); st != 202 {
+		t.Fatalf("start: %d", st)
+	}
+	if files, _ := filepath.Glob(filepath.Join(e.mailDir, "*.eml")); len(files) != 0 {
+		t.Fatal("a test address reached the real sender")
+	}
+	if st, _ := e.do("GET", "/v1/test/mailbox?email="+addr, "Bearer wrong", nil); st != 401 {
+		t.Fatalf("wrong key: %d", st)
+	}
+	if st, _ := e.do("GET", "/v1/test/mailbox?email=someone@example.test", "Bearer "+key, nil); st != 400 {
+		t.Fatalf("real address: %d", st)
+	}
+	st, body := e.do("GET", "/v1/test/mailbox?email="+addr, "Bearer "+key, nil)
+	if st != 200 || !strings.Contains(body["text"].(string), "Or enter this code: ") {
+		t.Fatalf("mailbox: %d %v", st, body)
+	}
+}
+
+func TestTestMailboxOffByDefault(t *testing.T) {
+	e := newEnv(t, nil)
+	if st, _ := e.do("GET", "/v1/test/mailbox?email=a@fondation-test.invalid", "Bearer x", nil); st != 404 {
+		t.Fatalf("mailbox reachable without test mode: %d", st)
+	}
+}
+
+func TestProvidersHidesUnconfiguredGitHub(t *testing.T) {
+	e := newEnv(t, func(c *config.Config) { c.GitHubClientID = "abc"; c.GitHubClientSecret = "not-configured" })
+	st, body := e.do("GET", "/v1/auth/providers", "", nil)
+	if st != 200 || body["github"] != false || body["email"] != true {
+		t.Fatalf("providers: %d %v", st, body)
+	}
+	if st, _ := e.do("GET", "/v1/auth/github/start", "", nil); st != 503 {
+		t.Fatalf("github start with placeholder secret: %d", st)
+	}
+}

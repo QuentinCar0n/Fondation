@@ -84,6 +84,10 @@ pub struct LimitPool {
 #[derive(Debug, Clone, Serialize, PartialEq, Default)]
 pub struct LimitsReport {
     pub pools: Vec<LimitPool>,
+    /// T3 `canManageProviders` (scope providers:manage): false hides "Use reset" and shows "This
+    /// connection cannot manage provider accounts.". `FONDATION_PROVIDERS_MANAGE=0` on the daemon turns it off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub can_manage_providers: Option<bool>,
 }
 
 fn window_label(minutes: Option<u64>, fallback: &str) -> String {
@@ -286,9 +290,13 @@ async fn api_reset_credit(Json(req): Json<ResetCreditRequest>) -> (StatusCode, S
 async fn api_limits(State(_rt): State<Arc<FondationRuntime>>) -> Json<LimitsReport> {
     let home = std::env::var("HOME").map(PathBuf::from).unwrap_or_default();
     Json(
-        tokio::task::spawn_blocking(move || read_limits(&home))
-            .await
-            .unwrap_or_default(),
+        tokio::task::spawn_blocking(move || {
+            let mut r = read_limits(&home);
+            r.can_manage_providers = Some(std::env::var("FONDATION_PROVIDERS_MANAGE").map(|v| v != "0").unwrap_or(true));
+            r
+        })
+        .await
+        .unwrap_or_default(),
     )
 }
 

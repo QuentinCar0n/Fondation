@@ -17,7 +17,8 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
-pub const HUMAN_CONTROLS: &str = "A human controls this browser tab. Wait until they release control.";
+pub const HUMAN_CONTROLS: &str =
+    "A human controls this browser tab. Wait until they release control.";
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct PreviewControl {
@@ -125,17 +126,30 @@ pub fn claim_for_agent(tab_id: &str) -> Result<PreviewControl, String> {
     if c.controller == "agent" {
         return Ok(c);
     }
-    apply(tab_id, &ControlRequest { action: "agent".into(), viewer: None })
+    apply(
+        tab_id,
+        &ControlRequest {
+            action: "agent".into(),
+            viewer: None,
+        },
+    )
 }
 
 /// A viewer disconnected: control it held goes back to nobody (T3: reconnecting drops control).
 pub fn viewer_gone(tab_id: &str, viewer: &str) {
     let holds = {
         let t = table().lock();
-        t.get(tab_id).is_some_and(|e| e.controller == "viewer" && e.viewer.as_deref() == Some(viewer))
+        t.get(tab_id)
+            .is_some_and(|e| e.controller == "viewer" && e.viewer.as_deref() == Some(viewer))
     };
     if holds {
-        let _ = apply(tab_id, &ControlRequest { action: "release".into(), viewer: Some(viewer.into()) });
+        let _ = apply(
+            tab_id,
+            &ControlRequest {
+                action: "release".into(),
+                viewer: Some(viewer.into()),
+            },
+        );
     }
 }
 
@@ -147,8 +161,13 @@ async fn api_get(Path(tab_id): Path<String>) -> Json<PreviewControl> {
     Json(control_of(&tab_id))
 }
 
-async fn api_post(Path(tab_id): Path<String>, Json(req): Json<ControlRequest>) -> Result<Json<PreviewControl>, (StatusCode, String)> {
-    apply(&tab_id, &req).map(Json).map_err(|e| (StatusCode::BAD_REQUEST, e))
+async fn api_post(
+    Path(tab_id): Path<String>,
+    Json(req): Json<ControlRequest>,
+) -> Result<Json<PreviewControl>, (StatusCode, String)> {
+    apply(&tab_id, &req)
+        .map(Json)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))
 }
 
 pub fn preview_control_router<S: Clone + Send + Sync + 'static>() -> Router<S> {
@@ -162,13 +181,44 @@ mod tests {
     #[test]
     fn take_release_agent() {
         assert_eq!(control_of("t_x").controller, "unclaimed");
-        apply("t_x", &ControlRequest { action: "agent".into(), viewer: None }).unwrap();
+        apply(
+            "t_x",
+            &ControlRequest {
+                action: "agent".into(),
+                viewer: None,
+            },
+        )
+        .unwrap();
         assert_eq!(control_of("t_x").controller, "agent");
-        let c = apply("t_x", &ControlRequest { action: "take".into(), viewer: Some("phone".into()) }).unwrap();
-        assert_eq!((c.controller.as_str(), c.viewer.as_deref()), ("viewer", Some("phone")));
-        apply("t_x", &ControlRequest { action: "release".into(), viewer: None }).unwrap();
+        let c = apply(
+            "t_x",
+            &ControlRequest {
+                action: "take".into(),
+                viewer: Some("phone".into()),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            (c.controller.as_str(), c.viewer.as_deref()),
+            ("viewer", Some("phone"))
+        );
+        apply(
+            "t_x",
+            &ControlRequest {
+                action: "release".into(),
+                viewer: None,
+            },
+        )
+        .unwrap();
         assert_eq!(control_of("t_x").controller, "unclaimed");
-        assert!(apply("t_x", &ControlRequest { action: "steal".into(), viewer: None }).is_err());
+        assert!(apply(
+            "t_x",
+            &ControlRequest {
+                action: "steal".into(),
+                viewer: None
+            }
+        )
+        .is_err());
     }
 
     #[test]
@@ -176,10 +226,24 @@ mod tests {
         let mut rx = subscribe();
         claim_for_agent("t_h").unwrap();
         let g0 = control_of("t_h").generation;
-        apply("t_h", &ControlRequest { action: "take".into(), viewer: Some("ios:1".into()) }).unwrap();
+        apply(
+            "t_h",
+            &ControlRequest {
+                action: "take".into(),
+                viewer: Some("ios:1".into()),
+            },
+        )
+        .unwrap();
         assert_eq!(claim_for_agent("t_h").unwrap_err(), HUMAN_CONTROLS);
         // Another viewer cannot release it.
-        assert!(apply("t_h", &ControlRequest { action: "release".into(), viewer: Some("mac:2".into()) }).is_err());
+        assert!(apply(
+            "t_h",
+            &ControlRequest {
+                action: "release".into(),
+                viewer: Some("mac:2".into())
+            }
+        )
+        .is_err());
         viewer_gone("t_h", "ios:1");
         assert_eq!(control_of("t_h").controller, "unclaimed");
         assert_eq!(claim_for_agent("t_h").unwrap().controller, "agent");

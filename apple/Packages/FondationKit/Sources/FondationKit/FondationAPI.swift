@@ -8,6 +8,10 @@ import Observation
 @MainActor
 public final class FondationStoreViewModel {
     public var baseURL: URL
+    /// [threads-B] Reason of the last refused create_thread (T3 ThreadCreationFailedCard), nil after a success.
+    public var createThreadFailure: String?
+    /// [threads-A] Reason of the last send_turn the daemon refused (managed policy maxRuntimeMode), nil after a success.
+    public var sendTurnFailure: String?
     public var shell: ShellSnapshot?
     public var settledThreads: [ThreadSummary] = []
     public var selectedThreadId: String?
@@ -387,6 +391,15 @@ public final class FondationStoreViewModel {
         }
     }
 
+    /// [threads-A] Page de fils réglés plus anciens (Arrange threads « Show more ») ; nil si le démon échoue.
+    public func fetchSettledPage(offset: Int, limit: Int) async -> [ThreadSummary]? {
+        var comps = URLComponents(url: baseURL.appendingPathComponent("api/shell/archived"), resolvingAgainstBaseURL: false)
+        comps?.queryItems = [URLQueryItem(name: "offset", value: "\(offset)"), URLQueryItem(name: "limit", value: "\(limit)")]
+        guard let url = comps?.url, let (data, resp) = try? await session.data(from: url),
+              (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return try? JSONDecoder().decode([ThreadSummary].self, from: data)
+    }
+
     public func loadThread(_ threadId: String, includeDiff: Bool = true, beforeOrdinal: UInt64? = nil) async {
         selectedThreadId = threadId
         do {
@@ -534,7 +547,8 @@ public final class FondationStoreViewModel {
         parentThreadId: String? = nil
     ) async -> String {
         let tid = "thr_\(UUID().uuidString.prefix(8).lowercased())"
-        await postDispatch([
+        createThreadFailure = nil
+        let (status, body) = await postJSONWithStatus("api/dispatch", body: ["idempotency_key": "k_\(UUID().uuidString)", "command": [
             "type": "create_thread",
             "thread_id": tid,
             "project_id": projectId,
@@ -548,7 +562,14 @@ public final class FondationStoreViewModel {
             "parent_thread_id": parentThreadId as Any,
             "link_origin": NSNull(),
             "is_side_chat": isSideChat
-        ])
+        ] as [String: Any]])
+        // [threads-B] T3 ThreadCreationFailedCard: a refused create_thread keeps its reason (daemon text,
+        // else "An error occurred.") and the thread is not opened.
+        if !(200..<300).contains(status) {
+            let text = String(data: body, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            createThreadFailure = text.isEmpty || status == 0 ? "An error occurred." : text
+            return tid
+        }
         if isSideChat {
             sideChatThreadId = tid
             await loadSideChat(tid)
@@ -587,7 +608,8 @@ public final class FondationStoreViewModel {
         let attDicts: [[String: Any]] = attachments.map {
             ["hash_blake3": $0.hashBlake3, "filename": $0.filename, "mime": $0.mime, "size_bytes": $0.sizeBytes]
         }
-        await postDispatch([
+        sendTurnFailure = nil
+        await postDispatchReportingRefusal([
             "type": "send_turn",
             "thread_id": tid,
             "run_id": rid,
@@ -663,6 +685,24 @@ public final class FondationStoreViewModel {
             selectedThreadId = nil
             currentPage = nil
         }
+        await refreshShell()
+        await refreshSettledThreads()
+    }
+
+    /// [threads-A] Arrange threads (T3 `thread.move`) : rangs manuels d'une section ("pinned" / "active").
+    /// Renvoie false si le démon refuse (la feuille garde l'ordre précédent).
+    @discardableResult
+    public func reorderThreads(section: String, threadIds: [String]) async -> Bool {
+        let envelope: [String: Any] = ["idempotency_key": "k_\(UUID().uuidString)",
+                                       "command": ["type": "reorder_threads", "section": section, "thread_ids": threadIds]]
+        let (status, _) = await postJSONWithStatus("api/dispatch", body: envelope)
+        await refreshShell()
+        return (200..<300).contains(status)
+    }
+
+    /// [threads-A] T3 « Auto-settle behavior » : `disabled` = Never, false = Follow settings.
+    public func setThreadAutoSettle(_ threadId: String, disabled: Bool) async {
+        await postDispatch(["type": "set_thread_auto_settle", "thread_id": threadId, "disabled": disabled])
         await refreshShell()
         await refreshSettledThreads()
     }
@@ -989,7 +1029,7 @@ public final class FondationStoreViewModel {
     public func refreshProviders() async {
         if let (d, _) = try? await session.data(from: baseURL.appendingPathComponent("api/providers")),
            let list = try? JSONDecoder().decode([ProviderInstanceStatus].self, from: d) {
-            providers = list
+            providers = list; MarkdownModelReferences.providers = list; MarkdownModelLabels.shared.version += 1
         }
     }
 
@@ -1243,6 +1283,16 @@ public final class FondationStoreViewModel {
     }
 
     // ── Low-Level HTTP Helpers ──
+
+    /// Like postDispatch, but keeps the daemon's refusal (HTTP 400 body) in `sendTurnFailure`.
+    private func postDispatchReportingRefusal(_ command: [String: Any]) async {
+        let envelope: [String: Any] = ["idempotency_key": "k_\(UUID().uuidString)", "command": command]
+        let (status, data) = await postJSONWithStatus("api/dispatch", body: envelope)
+        if status == 400 {
+            let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            sendTurnFailure = text.isEmpty ? "An error occurred." : text
+        }
+    }
 
     private func postDispatch(_ command: [String: Any]) async {
         let envelope: [String: Any] = [

@@ -444,6 +444,8 @@ struct MobileFileViewer: View {
         data = nil; failed = false; webStack = []
         mode = kind.hasPreview ? (kind.isDelimited ? "table" : "preview") : "source"
         if MobileListsDebug.flag("FONDATION_FILES_SLOW") { try? await Task.sleep(for: .seconds(3)) }
+        // [ios-screens] FONDATION_FILES_SLOW_SECONDS=<n> : délai de test plus long (preuve "Loading PDF...").
+        if let n = Double(UserDefaults.standard.string(forKey: "FONDATION_FILES_SLOW_SECONDS") ?? ""), n > 0 { try? await Task.sleep(for: .seconds(n)) }
         if kind == .pdf {
             let (d, code) = await api.rawWithStatus(path)
             pdfHTTPStatus = code

@@ -379,6 +379,55 @@ pub fn load_managed_policy(path: &Path) -> Option<ManagedPolicy> {
     Some(policy)
 }
 
+/// T3 `RuntimeMode` literal of a managed policy (`limits.maxRuntimeMode`).
+fn policy_runtime_mode(raw: &str) -> Option<fondation_protocol::RuntimeMode> {
+    use fondation_protocol::RuntimeMode as M;
+    match raw.trim() {
+        "approval-required" | "supervised" => Some(M::Supervised),
+        "auto-accept-edits" => Some(M::AutoAcceptEdits),
+        "auto" => Some(M::Auto),
+        "full-access" => Some(M::FullAccess),
+        _ => None,
+    }
+}
+
+/// T3 `managedRuntimeModeDenial` (packages/contracts/src/managedPolicy.ts:192): why `mode` is
+/// refused by the policy, "<org> limits threads to <mode>.", or None when it is allowed.
+pub fn managed_runtime_mode_denial(policy: Option<&ManagedPolicy>, mode: fondation_protocol::RuntimeMode) -> Option<String> {
+    use fondation_protocol::RuntimeMode as M;
+    let policy = policy?;
+    let ceiling = policy
+        .limits
+        .as_ref()
+        .and_then(|l| l.get("maxRuntimeMode"))
+        .and_then(|v| v.as_str())
+        .and_then(policy_runtime_mode)?;
+    if mode <= ceiling {
+        return None;
+    }
+    let label = match ceiling {
+        M::Supervised => "Supervised",
+        M::AutoAcceptEdits => "Auto-accept edits",
+        M::Auto => "Auto",
+        M::FullAccess => "Full access",
+    };
+    Some(format!("{} limits threads to {label}.", policy.organization))
+}
+
+/// Refusal of a `SendTurn` whose runtime mode (the turn's, else the thread's) is above the
+/// policy ceiling.
+pub fn managed_turn_denial(
+    state: &fondation_orchestrator::OrchestratorState,
+    command: &fondation_protocol::OrchestrationCommand,
+    policy: Option<&ManagedPolicy>,
+) -> Option<String> {
+    let fondation_protocol::OrchestrationCommand::SendTurn { thread_id, runtime_mode, .. } = command else {
+        return None;
+    };
+    let mode = runtime_mode.or_else(|| state.threads.get(thread_id).map(|t| t.runtime_mode))?;
+    managed_runtime_mode_denial(policy, mode)
+}
+
 /// Setting name of a KV key: `settings.<name>` or `settings.project.<id>.<name>`.
 pub fn setting_name(kv_key: &str) -> Option<&str> {
     let rest = kv_key.strip_prefix("settings.")?;
@@ -438,6 +487,77 @@ mod tests {
     use base64::Engine;
     use ed25519_dalek::{Signer, SigningKey};
     use std::cmp::Ordering;
+
+    fn policy(limits: serde_json::Value) -> ManagedPolicy {
+        ManagedPolicy { organization: "Acme".into(), support_url: None, locked_settings: vec![], limits: Some(limits) }
+    }
+
+    #[test]
+    fn managed_policy_refuses_a_turn_above_max_runtime_mode() {
+        use fondation_protocol::{InteractionMode, OrchestrationCommand, RuntimeMode};
+        let p = policy(serde_json::json!({ "maxRuntimeMode": "auto-accept-edits" }));
+        assert_eq!(
+            managed_runtime_mode_denial(Some(&p), RuntimeMode::FullAccess).as_deref(),
+            Some("Acme limits threads to Auto-accept edits.")
+        );
+        assert_eq!(managed_runtime_mode_denial(Some(&p), RuntimeMode::AutoAcceptEdits), None);
+        assert_eq!(managed_runtime_mode_denial(Some(&p), RuntimeMode::Supervised), None);
+        assert_eq!(managed_runtime_mode_denial(None, RuntimeMode::FullAccess), None);
+        let open = policy(serde_json::json!({}));
+        assert_eq!(managed_runtime_mode_denial(Some(&open), RuntimeMode::FullAccess), None);
+        let sup = policy(serde_json::json!({ "maxRuntimeMode": "approval-required" }));
+        assert_eq!(
+            managed_runtime_mode_denial(Some(&sup), RuntimeMode::Auto).as_deref(),
+            Some("Acme limits threads to Supervised.")
+        );
+
+        // A turn without its own mode uses the thread's mode.
+        let dir = tempfile::tempdir().unwrap();
+        let store = fondation_store::FondationStore::open(&dir.path().join("db")).unwrap();
+        for (i, cmd) in [
+            OrchestrationCommand::CreateProject { project_id: "p1".into(), name: "F".into(), root_path: "/tmp/f".into() },
+            OrchestrationCommand::CreateThread {
+                thread_id: "t1".into(),
+                project_id: "p1".into(),
+                title: "T".into(),
+                provider_instance_id: "replay".into(),
+                model_id: None,
+                runtime_mode: RuntimeMode::FullAccess,
+                interaction_mode: InteractionMode::Default,
+                use_worktree: false,
+                base_branch: None,
+                parent_thread_id: None,
+                link_origin: None,
+                is_side_chat: false,
+            },
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let st = store.load_orchestrator_state().unwrap();
+            let d = fondation_orchestrator::decide(&st, cmd, 1).unwrap();
+            store.commit_decision(&format!("k{i}"), &d, 1).unwrap();
+        }
+        let st = store.load_orchestrator_state().unwrap();
+        let send = |mode: Option<RuntimeMode>| OrchestrationCommand::SendTurn {
+            thread_id: "t1".into(),
+            run_id: "r1".into(),
+            text: "hi".into(),
+            attachments: vec![],
+            model_id: None,
+            provider_instance_id: None,
+            runtime_mode: mode,
+            interaction_mode: None,
+            model_options: None,
+            sender: None,
+        };
+        assert_eq!(
+            managed_turn_denial(&st, &send(None), Some(&p)).as_deref(),
+            Some("Acme limits threads to Auto-accept edits.")
+        );
+        assert_eq!(managed_turn_denial(&st, &send(Some(RuntimeMode::Supervised)), Some(&p)), None);
+        assert_eq!(managed_turn_denial(&st, &send(None), None), None);
+    }
 
     fn key() -> (SigningKey, String) {
         let sk = SigningKey::from_bytes(&[7u8; 32]);

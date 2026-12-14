@@ -219,6 +219,8 @@ final class MobileGitRouter {
     /// Libellé de l'action en cours (T3 `gitOperationLabel`).
     var busy: String?
     var failure: String?
+    /// [threads-A] Raison d'un pull de brouillon refusé (alerte « Could not pull »).
+    var pullFailure: String?
 }
 
 // MARK: - Actions
@@ -300,6 +302,18 @@ enum MobileGitRunner {
         }
     }
 
+    /// [threads-A] Pull d'un brouillon (aucun fil enregistré) : dossier du projet, échec dans `pullFailure`.
+    static func runDraftPull(_ store: FondationStoreViewModel, projectId: String) {
+        let router = MobileGitRouter.shared
+        guard router.busy == nil else { return }
+        router.busy = "Pulling…"
+        Task { @MainActor in
+            do { try await pull(store, projectId: projectId) } catch { router.pullFailure = error.localizedDescription }
+            router.busy = nil
+            await store.refreshGit(projectId: projectId)
+        }
+    }
+
     /// Action complète : commit (tous les fichiers, message auto), push, PR selon `action`.
     static func perform(_ store: FondationStoreViewModel, _ action: MobileGitAction, featureBranch: Bool = false) {
         guard let pid = store.selectedThread?.projectId else { return }
@@ -364,6 +378,8 @@ struct MobileThreadGitMenuItems: View {
     let onReview: () -> Void
     /// [ios-threads] Brouillon (ThreadGitControls.tsx `hasThread === false`).
     var isDraft: Bool = false
+    /// [threads-A] Projet du brouillon : DraftThreadHeader.tsx `onPull` tire son dossier.
+    var draftProjectId: String? = nil
 
     var body: some View {
         let s = store.mobileGitState
@@ -387,7 +403,10 @@ struct MobileThreadGitMenuItems: View {
         Button {
             switch q.kind {
             case .pull:
-                if let pid = store.selectedThread?.projectId {
+                if isDraft, let pid = draftProjectId {
+                    // [threads-A] T3 DraftThreadHeader: a failed pull says "Could not pull" with the reason.
+                    MobileGitRunner.runDraftPull(store, projectId: pid)
+                } else if let pid = store.selectedThread?.projectId {
                     MobileGitRunner.run(store, label: "Pulling…") { try await MobileGitRunner.pull(store, projectId: pid) }
                 }
             case .openPR: MobileGitRunner.openPR(s)
@@ -464,6 +483,9 @@ struct MobileThreadGitSheets: ViewModifier {
             .alert("Git action failed", isPresented: Binding(get: { router.failure != nil }, set: { if !$0 { router.failure = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: { Text(router.failure ?? "") }
+            .alert("Could not pull", isPresented: Binding(get: { router.pullFailure != nil }, set: { if !$0 { router.pullFailure = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(router.pullFailure ?? "") }
     }
 }
 
@@ -537,6 +559,10 @@ struct MobileGitOverviewSheet: View {
                 if let tid = thread?.id, s.isRepo {
                     MobileThreadALinkedPRSection(store: store, threadId: tid, onClose: { MobileGitRouter.shared.sheet = nil })
                 }
+                // [threads-A] T3 ThreadRepositoryRows + "Remove from this thread" (MobileThreadARepositoryPins.swift).
+                if let tid = thread?.id, let pid = thread?.projectId {
+                    MobileThreadARepositoriesSection(store: store, threadId: tid, projectId: pid)
+                }
                 if let wt = thread?.worktreePath {
                     Section("Worktree") {
                         Text(wt).font(.system(size: 13)).foregroundStyle(T3M.muted).textSelection(.enabled)
@@ -544,6 +570,10 @@ struct MobileGitOverviewSheet: View {
                 }
             }
             .listStyle(.insetGrouped)
+            // [threads-A] tracked repositories for the "Repositories" section (MobileThreadARepositoryPins.swift).
+            .task(id: thread?.projectId) {
+                if let pid = thread?.projectId { await MobileThreadARepositoryPins.shared.loadTracked(store: store, projectId: pid) }
+            }
             .refreshable { await refresh() }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

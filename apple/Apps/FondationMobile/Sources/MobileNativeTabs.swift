@@ -38,7 +38,7 @@ struct MobileChooseProjectScreen: View {
                     if !projects.isEmpty {
                         group {
                             ForEach(Array(projects.enumerated()), id: \.element.id) { i, p in
-                                projectRow(title: p.name, subtitle: p.rootPath, icon: AnyView(MobileProjectBadge(name: p.name, size: 20))) {
+                                projectRow(title: p.name, subtitle: p.rootPath, icon: AnyView(MobileScreensProjectIcon(projectId: p.id, name: p.name, size: 20))) {
                                     onChoose(p.id)
                                 }
                                 .overlay(alignment: .top) { if i > 0 { Rectangle().fill(T3M.borderSubtle).frame(height: 1) } }

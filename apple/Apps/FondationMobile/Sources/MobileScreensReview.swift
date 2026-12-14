@@ -26,6 +26,17 @@ struct MobileReviewRow: Identifiable, Hashable {
 }
 
 enum MobileReviewModel {
+    /// [ios-screens] élément de contexte "review-comment" (T3 ComposerContextRecord) ; `text` part tel quel au fournisseur.
+    static func contextRecord(_ rs: [MobileReviewRow], text: String) -> ComposerContextRecord {
+        var r = ComposerContextRecord(kind: "review-comment")
+        r.path = rs.first?.file
+        r.text = rs.compactMap { $0.line.map { ($0.kind == "add" ? "+" : $0.kind == "del" ? "-" : " ") + $0.content } }.joined(separator: "\n")
+        let quote = MobileReviewCommentSheet.quoteBlock(rs)
+        let comment = text.replacingOccurrences(of: quote, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        r.comment = comment.isEmpty ? nil : comment
+        r.prompt = text
+        return r
+    }
     /// reviewFileVisibility.ts : fichiers de test (dossiers test/tests/__tests__/spec, suffixes .test/.spec, _test).
     static func isTestFile(_ path: String) -> Bool {
         let p = path.lowercased()
@@ -179,7 +190,7 @@ struct MobileScreensReviewScreen: View {
             MobileReviewCommentSheet(rows: t.rows) { text in
                 commentRows = nil
                 commentCount += 1
-                NotificationCenter.default.post(name: .fondationAddToChat, object: text)
+                NotificationCenter.default.post(name: .fondationAddComposerContext, object: MobileReviewModel.contextRecord(t.rows, text: text))
                 clearSelection()
             }
         }
@@ -383,7 +394,7 @@ struct MobileScreensReviewScreen: View {
     }
 
     private func quote(_ rs: [MobileReviewRow]) {
-        NotificationCenter.default.post(name: .fondationAddToChat, object: MobileReviewCommentSheet.quoteBlock(rs))
+        NotificationCenter.default.post(name: .fondationAddComposerContext, object: MobileReviewModel.contextRecord(rs, text: MobileReviewCommentSheet.quoteBlock(rs)))
         clearSelection()
         withAnimation { toast = true }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { withAnimation { toast = false } }

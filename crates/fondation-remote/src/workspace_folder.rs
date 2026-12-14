@@ -140,7 +140,12 @@ pub fn workspace_folder_router() -> Router<Arc<FondationRuntime>> {
 /// ("Could not change the workspace." on the client). `update_thread` with a `project_id`
 /// pointing at such a project is refused before it reaches the orchestrator.
 pub fn move_refusal(rt: &FondationRuntime, cmd: &OrchestrationCommand) -> Option<ApiError> {
-    let OrchestrationCommand::UpdateThread { project_id: Some(pid), .. } = cmd else { return None };
+    // A move to a project, or a new worktree thread of a project (the worktree is made from its folder).
+    let pid = match cmd {
+        OrchestrationCommand::UpdateThread { project_id: Some(pid), .. } => pid,
+        OrchestrationCommand::CreateThread { project_id, use_worktree: true, .. } => project_id,
+        _ => return None,
+    };
     if pid == crate::no_project::NO_PROJECT_ID {
         return None;
     }
@@ -254,5 +259,23 @@ mod tests {
         std::fs::create_dir_all(home.join("gone")).unwrap();
         assert!(move_refusal(&rt, &mv("prj")).is_none());
         assert!(move_refusal(&rt, &mv("prj_unknown")).is_none(), "the orchestrator reports unknown projects");
+    }
+
+    #[test]
+    fn new_worktree_thread_in_a_project_without_folder_is_refused() {
+        let dir = tempfile::Builder::new().prefix("wsfolder").tempdir().unwrap();
+        let home = dir.path().canonicalize().unwrap();
+        let rt = runtime(&home);
+        seed(&rt, &home);
+        let create = |worktree: bool| OrchestrationCommand::CreateThread {
+            thread_id: "thr_new".into(), project_id: "prj".into(), title: "t".into(),
+            provider_instance_id: "replay".into(), model_id: None, runtime_mode: RuntimeMode::Auto,
+            interaction_mode: InteractionMode::Default, use_worktree: worktree, base_branch: None,
+            parent_thread_id: None, link_origin: None, is_side_chat: false,
+        };
+        let refused = move_refusal(&rt, &create(true)).unwrap();
+        assert_eq!(refused.0, StatusCode::CONFLICT);
+        assert!(refused.1.starts_with("The project folder is missing"));
+        assert!(move_refusal(&rt, &create(false)).is_none(), "a local thread opens without a worktree");
     }
 }

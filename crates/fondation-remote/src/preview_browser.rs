@@ -14,7 +14,9 @@ use std::time::Duration;
 
 use fondation_browser::page::Notice;
 use fondation_browser::{find_browser, Browser, Page, INSTALL_COMMAND};
-use fondation_protocol::{CommandEnvelope, OrchestrationCommand, PreviewTabInfo, TurnItem, TurnItemKind};
+use fondation_protocol::{
+    CommandEnvelope, OrchestrationCommand, PreviewTabInfo, TurnItem, TurnItemKind,
+};
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 
@@ -51,7 +53,11 @@ pub async fn ensure_browser() -> Result<Arc<Browser>, String> {
     let mut slot = browser_slot().lock().await;
     if let Some(b) = slot.as_ref() {
         // A crashed browser fails a trivial call: start a new one.
-        if b.cdp.call(None, "Browser.getVersion", json!({})).await.is_ok() {
+        if b.cdp
+            .call(None, "Browser.getVersion", json!({}))
+            .await
+            .is_ok()
+        {
             return Ok(Arc::clone(b));
         }
         registry().lock().tabs.clear();
@@ -67,7 +73,13 @@ pub fn session(tab_id: &str) -> Option<Arc<Session>> {
 }
 
 pub fn sessions_for(thread_id: &str) -> Vec<Arc<Session>> {
-    registry().lock().tabs.values().filter(|s| s.thread_id == thread_id).cloned().collect()
+    registry()
+        .lock()
+        .tabs
+        .values()
+        .filter(|s| s.thread_id == thread_id)
+        .cloned()
+        .collect()
 }
 
 fn thread_of(rt: &FondationRuntime, args: &Value) -> Result<String, String> {
@@ -87,7 +99,9 @@ fn thread_of(rt: &FondationRuntime, args: &Value) -> Result<String, String> {
 /// `tabId`, else the thread's latest tab.
 fn resolve_tab(rt: &FondationRuntime, args: &Value) -> Result<Arc<Session>, String> {
     if let Some(id) = args.get("tabId").and_then(Value::as_str) {
-        return session(id).ok_or_else(|| format!("Unknown preview tab {id}. Call preview_status, then preview_open."));
+        return session(id).ok_or_else(|| {
+            format!("Unknown preview tab {id}. Call preview_status, then preview_open.")
+        });
     }
     let tid = thread_of(rt, args).ok();
     let tabs = rt.preview_tabs.lock().clone();
@@ -95,7 +109,9 @@ fn resolve_tab(rt: &FondationRuntime, args: &Value) -> Result<Arc<Session>, Stri
         .rev()
         .filter(|t| t.headless && (tid.is_none() || t.thread_id == tid))
         .find_map(|t| session(&t.tab_id))
-        .ok_or_else(|| "No browser tab is open for this thread. Call preview_open first.".to_string())
+        .ok_or_else(|| {
+            "No browser tab is open for this thread. Call preview_open first.".to_string()
+        })
 }
 
 fn upsert_tab_info(rt: &FondationRuntime, s: &Session) {
@@ -119,12 +135,25 @@ fn upsert_tab_info(rt: &FondationRuntime, s: &Session) {
     }
 }
 
-pub async fn open_tab(rt: &Arc<FondationRuntime>, thread_id: &str, url: &str, width: u32, height: u32) -> Result<Arc<Session>, String> {
+pub async fn open_tab(
+    rt: &Arc<FondationRuntime>,
+    thread_id: &str,
+    url: &str,
+    width: u32,
+    height: u32,
+) -> Result<Arc<Session>, String> {
     let browser = ensure_browser().await?;
     let page = browser.new_page("", width, height).await?;
     let tab_id = format!("tab_{}", uuid::Uuid::now_v7().simple());
-    let s = Arc::new(Session { page: Arc::clone(&page), thread_id: thread_id.into(), tab_id: tab_id.clone() });
-    registry().lock().tabs.insert(tab_id.clone(), Arc::clone(&s));
+    let s = Arc::new(Session {
+        page: Arc::clone(&page),
+        thread_id: thread_id.into(),
+        tab_id: tab_id.clone(),
+    });
+    registry()
+        .lock()
+        .tabs
+        .insert(tab_id.clone(), Arc::clone(&s));
     upsert_tab_info(rt, &s);
     spawn_watcher(Arc::clone(rt), Arc::clone(&s));
     if !url.is_empty() && url != "about:blank" {
@@ -138,7 +167,9 @@ pub async fn close_tab(rt: &FondationRuntime, tab_id: &str) {
     let s = registry().lock().tabs.remove(tab_id);
     rt.preview_tabs.lock().retain(|t| t.tab_id != tab_id);
     preview_control::forget(tab_id);
-    pending_cards().lock().retain(|_, v| v["tab_id"].as_str() != Some(tab_id));
+    pending_cards()
+        .lock()
+        .retain(|_, v| v["tab_id"].as_str() != Some(tab_id));
     if let Some(s) = s {
         let _ = s.page.close().await;
     }
@@ -157,7 +188,15 @@ pub fn pending_interventions() -> Vec<Value> {
 }
 
 fn track_pending(item: &TurnItem) {
-    if let TurnItemKind::BrowserIntervention { request_id, tab_id, url, title, reasons, status } = &item.kind {
+    if let TurnItemKind::BrowserIntervention {
+        request_id,
+        tab_id,
+        url,
+        title,
+        reasons,
+        status,
+    } = &item.kind
+    {
         let mut p = pending_cards().lock();
         if status == "pending" {
             p.insert(
@@ -175,9 +214,20 @@ struct CardState {
     key: String,
 }
 
-fn card_item(s: &Session, request_id: &str, url: &str, title: &str, reasons: Vec<String>, status: &str, ordinal: u64, id: Option<&str>) -> TurnItem {
+fn card_item(
+    s: &Session,
+    request_id: &str,
+    url: &str,
+    title: &str,
+    reasons: Vec<String>,
+    status: &str,
+    ordinal: u64,
+    id: Option<&str>,
+) -> TurnItem {
     TurnItem {
-        id: id.map(String::from).unwrap_or_else(|| format!("itm_{}", uuid::Uuid::now_v7().simple())),
+        id: id
+            .map(String::from)
+            .unwrap_or_else(|| format!("itm_{}", uuid::Uuid::now_v7().simple())),
         thread_id: s.thread_id.clone(),
         run_id: "browser".into(),
         ordinal,
@@ -197,10 +247,20 @@ fn card_item(s: &Session, request_id: &str, url: &str, title: &str, reasons: Vec
 fn push_card(rt: &Arc<FondationRuntime>, item: TurnItem) {
     track_pending(&item);
     let key = format!("browser_card_{}_{}", item.id, item.updated_at_ms);
-    let _ = rt.dispatch(CommandEnvelope { idempotency_key: key, command: OrchestrationCommand::ProviderItemUpserted { item } });
+    let _ = rt.dispatch(CommandEnvelope {
+        idempotency_key: key,
+        command: OrchestrationCommand::ProviderItemUpserted { item },
+    });
 }
 
-fn update_card(rt: &Arc<FondationRuntime>, s: &Session, card: &mut CardState, reasons: Vec<String>, url: &str, title: &str) {
+fn update_card(
+    rt: &Arc<FondationRuntime>,
+    s: &Session,
+    card: &mut CardState,
+    reasons: Vec<String>,
+    url: &str,
+    title: &str,
+) {
     let key = format!("{}|{url}", reasons.join(","));
     if key == card.key {
         return;
@@ -209,8 +269,24 @@ fn update_card(rt: &Arc<FondationRuntime>, s: &Session, card: &mut CardState, re
     if reasons.is_empty() {
         // The page no longer needs a person: the open card resolves.
         if let Some(prev) = card.item.take() {
-            if let TurnItemKind::BrowserIntervention { request_id, url, title, reasons, .. } = &prev.kind {
-                let done = card_item(s, request_id, url, title, reasons.clone(), "resolved", prev.ordinal, Some(&prev.id));
+            if let TurnItemKind::BrowserIntervention {
+                request_id,
+                url,
+                title,
+                reasons,
+                ..
+            } = &prev.kind
+            {
+                let done = card_item(
+                    s,
+                    request_id,
+                    url,
+                    title,
+                    reasons.clone(),
+                    "resolved",
+                    prev.ordinal,
+                    Some(&prev.id),
+                );
                 push_card(rt, done);
             }
         }
@@ -225,12 +301,23 @@ fn update_card(rt: &Arc<FondationRuntime>, s: &Session, card: &mut CardState, re
     };
     let (rid, id) = match &card.item {
         Some(prev) => match &prev.kind {
-            TurnItemKind::BrowserIntervention { request_id, .. } => (request_id.clone(), Some(prev.id.clone())),
+            TurnItemKind::BrowserIntervention { request_id, .. } => {
+                (request_id.clone(), Some(prev.id.clone()))
+            }
             _ => (format!("brw_{}", uuid::Uuid::now_v7().simple()), None),
         },
         None => (format!("brw_{}", uuid::Uuid::now_v7().simple()), None),
     };
-    let item = card_item(s, &rid, url, title, reasons, "pending", ordinal, id.as_deref());
+    let item = card_item(
+        s,
+        &rid,
+        url,
+        title,
+        reasons,
+        "pending",
+        ordinal,
+        id.as_deref(),
+    );
     card.item = Some(item.clone());
     tracing::info!(tab_id = %s.tab_id, thread_id = %s.thread_id, "browser_intervention_card");
     push_card(rt, item);
@@ -239,7 +326,10 @@ fn update_card(rt: &Arc<FondationRuntime>, s: &Session, card: &mut CardState, re
 fn spawn_watcher(rt: Arc<FondationRuntime>, s: Arc<Session>) {
     let mut rx = s.page.subscribe();
     tokio::spawn(async move {
-        let mut card = CardState { item: None, key: String::new() };
+        let mut card = CardState {
+            item: None,
+            key: String::new(),
+        };
         let mut page_reasons: Vec<String> = vec![];
         let mut dialog_open = false;
         loop {
@@ -314,7 +404,17 @@ fn status_for(rt: &FondationRuntime, s: Option<&Session>, thread: Option<&str>) 
             out["notVisibleReason"] = json!("No device shows this tab. The user opens it from the thread's browser button on the Mac or iPhone.");
         }
         out["tabId"] = json!(s.tab_id);
-        for k in ["url", "title", "loading", "loadError", "dialog", "fileChooser", "downloads", "viewport", "intervention"] {
+        for k in [
+            "url",
+            "title",
+            "loading",
+            "loadError",
+            "dialog",
+            "fileChooser",
+            "downloads",
+            "viewport",
+            "intervention",
+        ] {
             out[k] = st[k].clone();
         }
         out["control"] = json!({ "owner": owner(&c.controller), "ownedByCaller": c.controller == "agent", "generation": c.generation });
@@ -335,7 +435,12 @@ fn owner(controller: &str) -> &'static str {
 }
 
 fn timeout_of(args: &Value) -> Duration {
-    Duration::from_millis(args.get("timeoutMs").and_then(Value::as_u64).unwrap_or(15_000).clamp(1, 60_000))
+    Duration::from_millis(
+        args.get("timeoutMs")
+            .and_then(Value::as_u64)
+            .unwrap_or(15_000)
+            .clamp(1, 60_000),
+    )
 }
 
 fn recordings_dir() -> std::path::PathBuf {
@@ -367,7 +472,11 @@ fn preset(id: &str) -> Option<(u32, u32)> {
 }
 
 /// Every `preview_*` tool and `t3_preview_list` / `t3_preview_close`.
-pub async fn call_tool(rt: &Arc<FondationRuntime>, tool: &str, args: &Value) -> Result<Value, String> {
+pub async fn call_tool(
+    rt: &Arc<FondationRuntime>,
+    tool: &str,
+    args: &Value,
+) -> Result<Value, String> {
     match tool {
         "preview_status" | "t3_preview_list" => {
             let thread = thread_of(rt, args).ok();
@@ -376,14 +485,26 @@ pub async fn call_tool(rt: &Arc<FondationRuntime>, tool: &str, args: &Value) -> 
         }
         "preview_open" => {
             let thread = thread_of(rt, args)?;
-            let url = args.get("url").and_then(Value::as_str).unwrap_or("about:blank");
-            let reuse = args.get("reuseExistingTab").and_then(Value::as_bool).unwrap_or(true);
-            let existing = if reuse { resolve_tab(rt, args).ok().filter(|s| s.thread_id == thread) } else { None };
+            let url = args
+                .get("url")
+                .and_then(Value::as_str)
+                .unwrap_or("about:blank");
+            let reuse = args
+                .get("reuseExistingTab")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let existing = if reuse {
+                resolve_tab(rt, args).ok().filter(|s| s.thread_id == thread)
+            } else {
+                None
+            };
             let s = match existing {
                 Some(s) => {
                     preview_control::claim_for_agent(&s.tab_id)?;
                     if url != "about:blank" {
-                        s.page.navigate(url, "load", Duration::from_secs(15)).await?;
+                        s.page
+                            .navigate(url, "load", Duration::from_secs(15))
+                            .await?;
                     }
                     s
                 }
@@ -403,7 +524,9 @@ pub async fn call_tool(rt: &Arc<FondationRuntime>, tool: &str, args: &Value) -> 
             preview_control::claim_for_agent(&s.tab_id)?;
             let url = match (args.get("url").and_then(Value::as_str), args.get("target")) {
                 (Some(u), None) => u.to_string(),
-                (None, Some(t)) if t["kind"] == "url" => t["url"].as_str().unwrap_or("").to_string(),
+                (None, Some(t)) if t["kind"] == "url" => {
+                    t["url"].as_str().unwrap_or("").to_string()
+                }
                 (None, Some(t)) if t["kind"] == "environment-port" => format!(
                     "{}://127.0.0.1:{}{}",
                     t["protocol"].as_str().unwrap_or("http"),
@@ -412,7 +535,10 @@ pub async fn call_tool(rt: &Arc<FondationRuntime>, tool: &str, args: &Value) -> 
                 ),
                 _ => return Err("Provide exactly one of url or target.".into()),
             };
-            let readiness = args.get("readiness").and_then(Value::as_str).unwrap_or("load");
+            let readiness = args
+                .get("readiness")
+                .and_then(Value::as_str)
+                .unwrap_or("load");
             s.page.navigate(&url, readiness, timeout_of(args)).await?;
             upsert_tab_info(rt, &s);
             Ok(status_for(rt, Some(&s), Some(&s.thread_id)))
@@ -425,7 +551,8 @@ pub async fn call_tool(rt: &Arc<FondationRuntime>, tool: &str, args: &Value) -> 
                 use base64::Engine;
                 if let Ok(png) = base64::engine::general_purpose::STANDARD.decode(b64) {
                     if let Ok(asset) = rt.assets.put_bytes("preview.png", "image/png", &png) {
-                        snap["screenshot"]["url"] = json!(format!("/api/assets/{}", asset.hash_blake3));
+                        snap["screenshot"]["url"] =
+                            json!(format!("/api/assets/{}", asset.hash_blake3));
                     }
                 }
             }
@@ -435,10 +562,15 @@ pub async fn call_tool(rt: &Arc<FondationRuntime>, tool: &str, args: &Value) -> 
         "preview_act" => {
             let s = resolve_tab(rt, args)?;
             preview_control::claim_for_agent(&s.tab_id)?;
-            let action = args.get("action").and_then(Value::as_str).ok_or("Provide action.")?;
+            let action = args
+                .get("action")
+                .and_then(Value::as_str)
+                .ok_or("Provide action.")?;
             let secret = match args.get("secretRef").and_then(Value::as_str) {
                 Some(r) if action == "type" => {
-                    Some(crate::secret_requests::consume_ref(r).map_err(|code| crate::secret_requests::failure_message(code).to_string())?)
+                    Some(crate::secret_requests::consume_ref(r).map_err(|code| {
+                        crate::secret_requests::failure_message(code).to_string()
+                    })?)
                 }
                 Some(_) => return Err("secretRef only works with action \"type\".".into()),
                 None => None,
@@ -450,22 +582,47 @@ pub async fn call_tool(rt: &Arc<FondationRuntime>, tool: &str, args: &Value) -> 
         "preview_dialog" => {
             let s = resolve_tab(rt, args)?;
             preview_control::claim_for_agent(&s.tab_id)?;
-            let accept = args.get("accept").and_then(Value::as_bool).ok_or("Provide accept.")?;
-            s.page.dialog(accept, args.get("promptText").and_then(Value::as_str), None, None).await
+            let accept = args
+                .get("accept")
+                .and_then(Value::as_bool)
+                .ok_or("Provide accept.")?;
+            s.page
+                .dialog(
+                    accept,
+                    args.get("promptText").and_then(Value::as_str),
+                    None,
+                    None,
+                )
+                .await
         }
         "preview_evaluate" => {
             let s = resolve_tab(rt, args)?;
             preview_control::claim_for_agent(&s.tab_id)?;
-            let expr = args.get("expression").and_then(Value::as_str).ok_or("Provide expression.")?;
+            let expr = args
+                .get("expression")
+                .and_then(Value::as_str)
+                .ok_or("Provide expression.")?;
             if expr.len() > 64_000 {
                 return Err("expression is longer than 64000 characters.".into());
             }
-            let v = s.page.evaluate(expr, args.get("awaitPromise").and_then(Value::as_bool).unwrap_or(true)).await?;
+            let v = s
+                .page
+                .evaluate(
+                    expr,
+                    args.get("awaitPromise")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(true),
+                )
+                .await?;
             Ok(json!({ "tabId": s.tab_id, "value": v }))
         }
         "preview_wait_for" => {
             let s = resolve_tab(rt, args)?;
-            if args.get("selector").is_none() && args.get("locator").is_none() && args.get("text").is_none() && args.get("urlIncludes").is_none() {
+            if args.get("selector").is_none()
+                && args.get("locator").is_none()
+                && args.get("text").is_none()
+                && args.get("urlIncludes").is_none()
+            {
                 return Err("Provide at least one wait condition.".into());
             }
             s.page.wait_for(args, timeout_of(args)).await
@@ -473,23 +630,44 @@ pub async fn call_tool(rt: &Arc<FondationRuntime>, tool: &str, args: &Value) -> 
         "preview_resize" => {
             let s = resolve_tab(rt, args)?;
             preview_control::claim_for_agent(&s.tab_id)?;
-            let mode = args.get("mode").and_then(Value::as_str).unwrap_or(if args.get("width").is_some() { "freeform" } else { "fill" });
+            let mode = args.get("mode").and_then(Value::as_str).unwrap_or(
+                if args.get("width").is_some() {
+                    "freeform"
+                } else {
+                    "fill"
+                },
+            );
             let (w, h) = match mode {
                 "freeform" => (
-                    args.get("width").and_then(Value::as_u64).ok_or("Freeform mode requires width and height.")? as u32,
-                    args.get("height").and_then(Value::as_u64).ok_or("Freeform mode requires width and height.")? as u32,
+                    args.get("width")
+                        .and_then(Value::as_u64)
+                        .ok_or("Freeform mode requires width and height.")?
+                        as u32,
+                    args.get("height")
+                        .and_then(Value::as_u64)
+                        .ok_or("Freeform mode requires width and height.")?
+                        as u32,
                 ),
                 "preset" => {
-                    let id = args.get("preset").and_then(Value::as_str).ok_or("Preset mode requires a preset.")?;
+                    let id = args
+                        .get("preset")
+                        .and_then(Value::as_str)
+                        .ok_or("Preset mode requires a preset.")?;
                     let (pw, ph) = preset(id).ok_or_else(|| format!("Unknown preset {id}."))?;
-                    if args.get("orientation").and_then(Value::as_str) == Some("landscape") { (ph, pw) } else { (pw, ph) }
+                    if args.get("orientation").and_then(Value::as_str) == Some("landscape") {
+                        (ph, pw)
+                    } else {
+                        (pw, ph)
+                    }
                 }
                 _ => (1280, 800),
             };
             let v = s.page.resize(w, h).await?;
             upsert_tab_info(rt, &s);
             let setting = match mode {
-                "preset" => json!({ "_tag": "preset", "width": w, "height": h, "presetId": args["preset"] }),
+                "preset" => {
+                    json!({ "_tag": "preset", "width": w, "height": h, "presetId": args["preset"] })
+                }
                 "freeform" => json!({ "_tag": "freeform", "width": w, "height": h }),
                 _ => json!({ "_tag": "fill" }),
             };
@@ -497,7 +675,11 @@ pub async fn call_tool(rt: &Arc<FondationRuntime>, tool: &str, args: &Value) -> 
         }
         "preview_set_appearance" => {
             let s = resolve_tab(rt, args)?;
-            let scheme = args.get("colorScheme").or_else(|| args.get("appearance")).and_then(Value::as_str).unwrap_or("system");
+            let scheme = args
+                .get("colorScheme")
+                .or_else(|| args.get("appearance"))
+                .and_then(Value::as_str)
+                .unwrap_or("system");
             if !["system", "light", "dark"].contains(&scheme) {
                 return Err("colorScheme must be system, light, or dark.".into());
             }

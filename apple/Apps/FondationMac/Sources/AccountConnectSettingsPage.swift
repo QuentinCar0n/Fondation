@@ -93,10 +93,12 @@ struct AccountConnectSettingsPage: View {
                         }
                         HStack(spacing: 8) {
                             SSmallButton("Add passkey") { Task { await account.addPasskey { try await auth.registerPasskey(options: $0) } } }
-                            SSmallButton("Link GitHub") {
-                                Task {
-                                    guard let u = await account.linkGitHubURL(), let back = try? await auth.webSignIn(u) else { return }
-                                    await account.handle(url: back)
+                            if account.providers.github {
+                                SSmallButton("Link GitHub") {
+                                    Task {
+                                        guard let u = await account.linkGitHubURL(), let back = try? await auth.webSignIn(u) else { return }
+                                        await account.handle(url: back)
+                                    }
                                 }
                             }
                         }
@@ -137,10 +139,12 @@ struct AccountConnectSettingsPage: View {
                 SButton("Sign in with passkey", systemImage: "person.badge.key") {
                     Task { await account.signInWithPasskey { try await auth.assertPasskey(options: $0) } }
                 }
-                SButton("Sign in with GitHub") {
-                    Task {
-                        guard let back = try? await auth.webSignIn(account.api.githubStartURL) else { return }
-                        await account.handle(url: back)
+                if account.providers.github {
+                    SButton("Sign in with GitHub") {
+                        Task {
+                            guard let back = try? await auth.webSignIn(account.api.githubStartURL) else { return }
+                            await account.handle(url: back)
+                        }
                     }
                 }
             }

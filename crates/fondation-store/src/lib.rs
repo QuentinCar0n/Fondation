@@ -1020,6 +1020,19 @@ impl FondationStore {
         Ok(out)
     }
 
+    /// [threads-A] Older settled threads in pages (T3 olderSettledShelf): newest settled first.
+    pub fn get_settled_threads_page(&self, limit: usize, offset: usize) -> Result<Vec<ThreadSummary>, StoreError> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT payload FROM proj_threads WHERE settled_at IS NOT NULL ORDER BY settled_at DESC LIMIT ?1 OFFSET ?2",
+        )?;
+        let mut out = Vec::new();
+        for r in stmt.query_map(params![limit as i64, offset as i64], |r| r.get::<_, Vec<u8>>(0))? {
+            out.push(rmp_serde::from_slice(&r?)?);
+        }
+        Ok(out)
+    }
+
     pub fn get_thread_family(&self, thread_id: &str) -> Result<Vec<ThreadSummary>, StoreError> {
         let state = self.load_orchestrator_state()?;
         let root_id = state

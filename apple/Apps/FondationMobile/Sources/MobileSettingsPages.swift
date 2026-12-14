@@ -733,8 +733,16 @@ struct MobileThreadsSettings: View {
                 }
                 if filter.projectId == nil {
                     MSSection("Usage limits") {
-                        MSSwitch(icon: "clock", label: "Resume after usage limits", subtitle: "Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.", isOn: prefs.bool(store, "resumeAfterLimits"))
-                        MSSwitch(icon: "clock", label: "Snooze until limits reset", subtitle: "Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.", isOn: prefs.bool(store, "snoozeUntilReset"))
+                        // [ios-screens] T3 ListToggleRow + uniformMobileSetting : « Mixed » quand les environnements diffèrent.
+                        ForEach([("resumeAfterLimits", "Resume after usage limits", "Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread."),
+                                 ("snoozeUntilReset", "Snooze until limits reset", "Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.")], id: \.0) { k, label, sub in
+                            let local = prefs.bool(store, k)
+                            let mixed = targets.remotes.contains { targets.kvBool($0, k, default: false) != local.wrappedValue }
+                            MobileScreensListToggleRow(icon: "clock", label: label, subtitle: sub, value: mixed ? nil : local.wrappedValue) { v in
+                                local.wrappedValue = v
+                                Task { await targets.writeKV(k, json: (try? JSONEncoder().encode(v)) ?? Data("false".utf8)) }
+                            }
+                        }
                     }
                 }
                 MSSection("Auto-settle") {
@@ -768,7 +776,7 @@ struct MobileThreadsSettings: View {
             Button("OK", role: .cancel) {}
         } message: { Text(targets.saveFailure ?? "") }
         .task(id: "\(filter.projectId ?? "")|\(filter.allEnvironments)") {
-            await targets.load(store: store, keys: [msScopedKey("autoSettleMerged"), msScopedKey("autoSettleAfterDays")])
+            await targets.load(store: store, keys: [msScopedKey("autoSettleMerged"), msScopedKey("autoSettleAfterDays"), "resumeAfterLimits", "snoozeUntilReset"])
             await store.refreshSettings()
             prefs.loaded = false
             await prefs.load(store, bools: [msScopedKey("agentBrowserAccess"): true, "resumeAfterLimits": false, "snoozeUntilReset": false,

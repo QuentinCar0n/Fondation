@@ -335,15 +335,15 @@ struct MobilePRListContent: View {
     @ViewBuilder
     private func rowMenu(_ pr: MobilePullRequest) -> some View {
         Section("#\(pr.number) · \(pr.repository)") {
-            NavigationLink(value: pr) { Label("Open pull request", systemImage: "arrow.up.right") }
+            NavigationLink(value: pr) { Label("Open \(mobilePRTerm(pr))", systemImage: "arrow.up.right") }
             if pr.state == "open" {
-                Button { reviewersFor = pr } label: { Label("Request review", systemImage: "person.badge.plus") }
+                Button { Task { await requestReview(pr) } } label: { Label("Request review", systemImage: "person.badge.plus") }
                 Button { confirm = (pr, pr.isDraft ? "ready" : "draft", pr.isDraft ? "Mark ready for review" : "Convert to draft") } label: {
                     Label(pr.isDraft ? "Mark ready for review" : "Convert to draft", systemImage: pr.isDraft ? "eye" : "pencil.circle")
                 }
-                Button(role: .destructive) { confirm = (pr, "close", "Close pull request") } label: { Label("Close pull request", systemImage: "xmark.circle") }
+                Button(role: .destructive) { confirm = (pr, "close", "Close \(mobilePRTerm(pr))") } label: { Label("Close \(mobilePRTerm(pr))", systemImage: "xmark.circle") }
             } else if pr.state == "closed" {
-                Button { confirm = (pr, "reopen", "Reopen pull request") } label: { Label("Reopen pull request", systemImage: "arrow.uturn.backward.circle") }
+                Button { confirm = (pr, "reopen", "Reopen \(mobilePRTerm(pr))") } label: { Label("Reopen \(mobilePRTerm(pr))", systemImage: "arrow.uturn.backward.circle") }
             }
         }
         if let url = URL(string: pr.url) {
@@ -364,10 +364,40 @@ struct MobilePRListContent: View {
         default: .prReopen
         }
         do {
+            // [threads-A] T3 usePullRequestListActions : la ligne relit le détail avant d'agir, l'action périmée est refusée.
+            let detail: PullRequestFullDetail = try await store.fetchPullRequestDetail(projectId: pr.projectId, number: pr.number)
+            let open = detail.state.lowercased() == "open"
+            let valid = switch action {
+            case "ready": open && detail.isDraft
+            case "draft": open && !detail.isDraft
+            case "close": open
+            default: detail.state.lowercased() == "closed"
+            }
+            guard valid else {
+                alert = MobilePRAlert(title: "Couldn't update this \(mobilePRTerm(pr))", message: "This action isn't available for this \(mobilePRTerm(pr)).")
+                await load(); return
+            }
             try await store.performForgeAction(projectId: pr.projectId, number: pr.number, forge, confirmed: true)
             await load()
         } catch {
-            alert = MobilePRAlert(title: "Couldn't update this pull request", message: mobilePRErrorText(error))
+            alert = MobilePRAlert(title: "Couldn't update this \(mobilePRTerm(pr))", message: mobilePRErrorText(error))
+        }
+    }
+
+    /// [threads-A] Request review : T3 relit le détail; fermé ou fusionné, la demande est refusée avec un message.
+    private func requestReview(_ pr: MobilePullRequest) async {
+        guard busy == nil else { return }
+        busy = pr.id
+        defer { busy = nil }
+        do {
+            let detail: PullRequestFullDetail = try await store.fetchPullRequestDetail(projectId: pr.projectId, number: pr.number)
+            guard detail.state.lowercased() == "open" else {
+                alert = MobilePRAlert(title: "Couldn't update this \(mobilePRTerm(pr))", message: "Review requests aren't available for this \(mobilePRTerm(pr)).")
+                return
+            }
+            reviewersFor = pr
+        } catch {
+            alert = MobilePRAlert(title: "Couldn't update this \(mobilePRTerm(pr))", message: mobilePRErrorText(error))
         }
     }
 
@@ -541,4 +571,9 @@ struct MobilePRFilterSearchScreen: View {
             }
         }
     }
+}
+
+/// [threads-A] Terme du fournisseur (T3 changeRequestTermKind) : GitLab parle de merge request.
+func mobilePRTerm(_ pr: MobilePullRequest) -> String {
+    pr.host.lowercased().contains("gitlab") ? "merge request" : "pull request"
 }

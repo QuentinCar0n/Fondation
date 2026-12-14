@@ -26,6 +26,8 @@ pub enum OrchestratorError {
     PlanItemNotFound(String),
     #[error("invalid ordinal {0}: the timeline can only be truncated from ordinal 2")]
     InvalidOrdinal(u64),
+    #[error("unknown thread list section {0}")]
+    InvalidSection(String),
 }
 
 /// Pure in-memory read view passed to `decide()`. Zero I/O, zero async, zero wall-clock reads.
@@ -195,6 +197,9 @@ pub fn decide(
                 group_name: None,
                 is_side_chat,
                 queued_turns: 0,
+                pin_order: None,
+                active_order: None,
+                auto_settle_disabled_at_ms: None,
                 last_seq: 0,
                 pending_approvals: 0,
                 diff_added: 0,
@@ -329,6 +334,9 @@ pub fn decide(
                 group_name: source.group_name.clone(),
                 is_side_chat: false,
                 queued_turns: 0,
+                pin_order: None,
+                active_order: None,
+                auto_settle_disabled_at_ms: None,
                 last_seq: 0,
                 pending_approvals: 0,
                 diff_added: source.diff_added,
@@ -1082,10 +1090,15 @@ pub fn decide(
             } = thread.run_state
             {
                 thread.pending_approvals = thread.pending_approvals.saturating_sub(1);
-                thread.run_state = RunState::Running {
-                    run_id,
-                    started_at_ms,
-                    pending_steers: queued_steers,
+                // A secret asked outside any turn (MCP call with no running run) goes back to idle.
+                thread.run_state = if run_id == "secret" && queued_steers.is_empty() {
+                    RunState::Idle
+                } else {
+                    RunState::Running {
+                        run_id,
+                        started_at_ms,
+                        pending_steers: queued_steers,
+                    }
                 };
             }
             if let Some(mut req_item) = state.open_requests.get(&request_id).cloned() {
@@ -1322,6 +1335,9 @@ pub fn decide(
                 group_name: Some("subagents".into()),
                 is_side_chat: false,
                 queued_turns: 0,
+                pin_order: None,
+                active_order: None,
+                auto_settle_disabled_at_ms: None,
                 last_seq: 0,
                 pending_approvals: 0,
                 diff_added: 0,
@@ -1581,6 +1597,40 @@ pub fn decide(
             Ok(d)
         }
 
+        OrchestrationCommand::ReorderThreads { section, thread_ids } => {
+            if section != "pinned" && section != "active" {
+                return Err(OrchestratorError::InvalidSection(section));
+            }
+            let mut d = Decision::new(None);
+            for (rank, id) in thread_ids.iter().enumerate() {
+                let mut thread = state
+                    .threads
+                    .get(id)
+                    .cloned()
+                    .ok_or_else(|| OrchestratorError::ThreadNotFound(id.clone()))?;
+                let rank = Some(rank as i64);
+                if section == "pinned" {
+                    thread.pin_order = rank;
+                } else {
+                    thread.active_order = rank;
+                }
+                d.events.push(DomainEvent::ThreadUpserted(thread));
+            }
+            Ok(d)
+        }
+
+        OrchestrationCommand::SetThreadAutoSettle { thread_id, disabled } => {
+            let mut thread = state
+                .threads
+                .get(&thread_id)
+                .cloned()
+                .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+            thread.auto_settle_disabled_at_ms = if disabled { Some(now_ms) } else { None };
+            let mut d = Decision::new(Some(thread_id));
+            d.events.push(DomainEvent::ThreadUpserted(thread));
+            Ok(d)
+        }
+
         OrchestrationCommand::SettleThread { thread_id, settled } => {
             let mut thread = state
                 .threads
@@ -1719,6 +1769,27 @@ mod tests {
         .unwrap();
         apply(&mut s, &d2);
         s
+    }
+
+    #[test]
+    fn reorder_threads_ranks_a_section_and_auto_settle_opt_out_round_trips() {
+        let mut s = base_state();
+        let mut t2 = s.threads["t1"].clone();
+        t2.id = "t2".into();
+        s.threads.insert("t2".into(), t2);
+        let d = decide(&s, OrchestrationCommand::ReorderThreads { section: "active".into(),
+            thread_ids: vec!["t2".into(), "t1".into()] }, 3000).unwrap();
+        apply(&mut s, &d);
+        assert_eq!(s.threads["t2"].active_order, Some(0));
+        assert_eq!(s.threads["t1"].active_order, Some(1));
+        assert_eq!(s.threads["t1"].pin_order, None);
+        assert!(decide(&s, OrchestrationCommand::ReorderThreads { section: "settled".into(), thread_ids: vec![] }, 3001).is_err());
+        let d = decide(&s, OrchestrationCommand::SetThreadAutoSettle { thread_id: "t1".into(), disabled: true }, 3002).unwrap();
+        apply(&mut s, &d);
+        assert_eq!(s.threads["t1"].auto_settle_disabled_at_ms, Some(3002));
+        let d = decide(&s, OrchestrationCommand::SetThreadAutoSettle { thread_id: "t1".into(), disabled: false }, 3003).unwrap();
+        apply(&mut s, &d);
+        assert_eq!(s.threads["t1"].auto_settle_disabled_at_ms, None);
     }
 
     #[test]

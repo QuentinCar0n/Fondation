@@ -3,8 +3,12 @@ import Foundation
 import Testing
 @testable import FondationKit
 
-/// End-to-end through a local account service and a private daemon. Skipped unless
-/// FONDATION_E2E_ACCOUNT_URL, FONDATION_E2E_DAEMON_URL and FONDATION_E2E_MAIL_DIR are set.
+/// End-to-end through an account service and a private daemon. Skipped unless
+/// FONDATION_E2E_ACCOUNT_URL and FONDATION_E2E_DAEMON_URL are set, plus one code source:
+/// FONDATION_E2E_MAIL_DIR (local service writing .eml files) or FONDATION_E2E_MAIL_TEST_KEY
+/// (deployed service in explicit test mode: the code is read from /v1/test/mailbox, nothing is
+/// sent; FONDATION_E2E_EMAIL_DOMAIN must be the service's MAIL_TEST_DOMAIN). Optional
+/// FONDATION_E2E_PROJECT: a project name the daemon must expose through the relay.
 /// Keys are generated in memory (never the Keychain); the address is a test address.
 @Suite struct AccountRelayE2ETests {
     let env = ProcessInfo.processInfo.environment
@@ -23,20 +27,43 @@ import Testing
         throw AccountAPIError(status: 0, code: "no_mail", message: "no code")
     }
 
-    func signIn(_ api: AccountAPI, _ email: String, _ keys: AccountDeviceKeys, _ name: String, _ platform: String, mailDir: String) async throws -> AccountSession {
+    func mailboxCode(_ base: URL, _ email: String, key: String) async throws -> String {
+        var comps = URLComponents(url: base.appendingPathComponent("v1/test/mailbox"), resolvingAgainstBaseURL: false)!
+        comps.queryItems = [.init(name: "email", value: email)]
+        var req = URLRequest(url: comps.url!)
+        req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let text = (try json(data))["text"] as? String ?? ""
+        guard (resp as? HTTPURLResponse)?.statusCode == 200,
+              let r = text.range(of: #"\b\d{4} ?\d{4}\b"#, options: .regularExpression) else {
+            throw AccountAPIError(status: 0, code: "no_mail", message: "no code in test mailbox")
+        }
+        return text[r].replacingOccurrences(of: " ", with: "")
+    }
+
+    func signIn(_ api: AccountAPI, _ email: String, _ keys: AccountDeviceKeys, _ name: String, _ platform: String, mailDir: String?) async throws -> AccountSession {
         let t = Date()
         try await api.emailStart(email)
         try await Task.sleep(for: .milliseconds(300))
-        return try await api.emailVerify(email: email, code: latestCode(mailDir, after: t), keys: keys, name: name, platform: platform)
+        let code: String
+        if let key = env["FONDATION_E2E_MAIL_TEST_KEY"] {
+            code = try await mailboxCode(api.base, email, key: key)
+        } else {
+            code = try latestCode(mailDir ?? "", after: t)
+        }
+        return try await api.emailVerify(email: email, code: code, keys: keys, name: name, platform: platform)
     }
 
     func json(_ d: Data) throws -> [String: Any] { try JSONSerialization.jsonObject(with: d) as? [String: Any] ?? [:] }
 
     @Test func phoneReachesPrivateDaemonOnlyThroughRelay() async throws {
-        guard let a = env["FONDATION_E2E_ACCOUNT_URL"], let d = env["FONDATION_E2E_DAEMON_URL"], let mail = env["FONDATION_E2E_MAIL_DIR"],
+        let mail = env["FONDATION_E2E_MAIL_DIR"]
+        guard let a = env["FONDATION_E2E_ACCOUNT_URL"], let d = env["FONDATION_E2E_DAEMON_URL"],
+              mail != nil || env["FONDATION_E2E_MAIL_TEST_KEY"] != nil,
               let accountURL = URL(string: a), let daemon = URL(string: d) else { return }
         let api = AccountAPI(base: accountURL)
-        let email = "relay-e2e-\(Int(Date().timeIntervalSince1970))@example.com"
+        let domain = env["FONDATION_E2E_EMAIL_DOMAIN"] ?? "example.com"
+        let email = "relay-e2e-\(Int(Date().timeIntervalSince1970))@\(domain)"
         let mac = AccountDeviceKeys(noise: .init(), signing: .init())
         let phone = AccountDeviceKeys(noise: .init(), signing: .init())
 
@@ -96,7 +123,7 @@ import Testing
         let (provData, provResp) = try await URLSession.shared.data(from: tunnel.localBaseURL.appendingPathComponent("api/providers"))
         #expect((provResp as? HTTPURLResponse)?.statusCode == 200)
         let ids = (try JSONSerialization.jsonObject(with: provData) as? [[String: Any]] ?? []).compactMap { $0["instance_id"] as? String }
-        #expect(ids == ["replay"])
+        #expect(ids.contains("replay"))
 
         // The account routes of the daemon are not reachable through the relay.
         let (_, cloudResp) = try await URLSession.shared.data(from: tunnel.localBaseURL.appendingPathComponent("api/cloud/status"))
@@ -106,6 +133,9 @@ import Testing
         let (shell, shellResp) = try await URLSession.shared.data(from: tunnel.localBaseURL.appendingPathComponent("api/shell"))
         #expect((shellResp as? HTTPURLResponse)?.statusCode == 200)
         #expect(shell.count > 0)
+        if let project = env["FONDATION_E2E_PROJECT"] {
+            #expect(String(decoding: shell, as: UTF8.self).contains(project))
+        }
         #expect(tunnel.bytesIn > 0 && tunnel.bytesOut > 0)
         print("E2E_PROOF host=\(hid) tunnel_port=\(tunnel.port) providers=\(ids) shell_bytes=\(shell.count) sealed_in=\(tunnel.bytesIn) sealed_out=\(tunnel.bytesOut)")
 

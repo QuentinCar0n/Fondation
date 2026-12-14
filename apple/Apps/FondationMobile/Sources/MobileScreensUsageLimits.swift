@@ -97,6 +97,8 @@ struct MobileScreensResetCreditsCard: View {
     let base: URL
     let accountKey: String
     let credits: MobileScreensResetCredits
+    /// T3 canManageProviders (UsageLimitsSection.tsx:328).
+    var canManage = true
     @State private var confirming = false
     @State private var busy = false
     @State private var status: String?
@@ -109,7 +111,7 @@ struct MobileScreensResetCreditsCard: View {
             }
             HStack(spacing: 12) {
                 Text(credits.summary(now: .now)).font(.system(size: 12)).monospacedDigit().foregroundStyle(T3M.muted)
-                if credits.availableCount > 0 {
+                if credits.availableCount > 0 && canManage {
                     Button { confirming = true } label: {
                         Text(busy ? "Using…" : "Use reset").font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
                             .padding(.horizontal, 12).frame(minHeight: 44)
@@ -118,6 +120,9 @@ struct MobileScreensResetCreditsCard: View {
                     .buttonStyle(.plain)
                     .disabled(busy)
                 }
+            }
+            if !canManage {
+                Text("This connection cannot manage provider accounts.").font(.system(size: 12)).foregroundStyle(T3M.tertiary)
             }
             if let status { Text(status).font(.system(size: 14)).foregroundStyle(T3M.fg) }
         }
@@ -157,7 +162,11 @@ struct MobileScreensLimitPool: Decodable, Identifiable, Equatable {
     var id: String { driver }
 }
 
-private struct MobileScreensLimitsReport: Decodable { let pools: [MobileScreensLimitPool] }
+private struct MobileScreensLimitsReport: Decodable {
+    let pools: [MobileScreensLimitPool]
+    var canManageProviders: Bool? = nil
+    enum CodingKeys: String, CodingKey { case pools, canManageProviders = "can_manage_providers" }
+}
 
 struct MobileScreensUsageLimits: View {
     @Bindable var store: FondationStoreViewModel
@@ -165,6 +174,7 @@ struct MobileScreensUsageLimits: View {
     @State private var pools: [MobileScreensLimitPool]?
     @State private var error: String?
     @State private var account: AccountTarget?
+    @State private var canManage = true
 
     struct AccountTarget: Identifiable, Hashable {
         let pool: String, account: String, window: String
@@ -189,7 +199,7 @@ struct MobileScreensUsageLimits: View {
         .navigationDestination(item: $account) { t in
             if let pool = pools?.first(where: { $0.driver == t.pool }), let acc = pool.accounts.first(where: { $0.key == t.account }) {
                 MobileScreensUsageAccountScreen(pool: pool, account: acc, windowId: t.window, environment: store.shell?.environment.name ?? "This environment", showUsed: showUsed,
-                                                base: store.baseURL)
+                                                canManage: canManage, base: store.baseURL)
             }
         }
     }
@@ -198,7 +208,9 @@ struct MobileScreensUsageLimits: View {
         do {
             let (d, r) = try await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/usage/limits"))
             guard (r as? HTTPURLResponse)?.statusCode == 200 else { pools = []; return }
-            pools = try JSONDecoder().decode(MobileScreensLimitsReport.self, from: d).pools
+            let report = try JSONDecoder().decode(MobileScreensLimitsReport.self, from: d)
+            canManage = report.canManageProviders ?? true
+            pools = report.pools
         } catch {
             self.error = error.localizedDescription
         }
@@ -357,6 +369,7 @@ struct MobileScreensUsageAccountScreen: View {
     let windowId: String
     let environment: String
     let showUsed: Bool
+    var canManage = true
     var base: URL? = nil
     @State private var revealed = false
 
@@ -368,7 +381,7 @@ struct MobileScreensUsageAccountScreen: View {
                 ForEach(orderedWindows) { w in windowCard(w) }
                 sourceCard
                 if let credits = account.resetCredits, let base {
-                    MobileScreensResetCreditsCard(base: base, accountKey: account.key, credits: credits)
+                    MobileScreensResetCreditsCard(base: base, accountKey: account.key, credits: credits, canManage: canManage)
                 }
             }
             .padding(20)
@@ -426,6 +439,49 @@ struct MobileScreensUsageAccountScreen: View {
             Text("\(environment) · Codex session logs").font(.system(size: 14)).foregroundStyle(T3M.muted)
             Text("Updated \(updated)")
                 .font(.system(size: 14)).foregroundStyle(T3M.muted)
+        }
+    }
+}
+
+// MARK: - ChatGPT shared usage (T3 features/usage/ChatGptUsageSummary.tsx)
+
+/// Sous le choix de période de l'écran Usage : un compte Codex connecté par ChatGPT partage son quota avec
+/// ChatGPT ; "Manage usage" ouvre la page d'usage de ChatGPT. Comptes : "<fournisseur> on <environnement>"
+/// (accountLabel de collectExternalUsageLinks), jamais l'adresse du compte.
+struct MobileScreensChatGptUsageSummary: View {
+    @Bindable var store: FondationStoreViewModel
+    @Environment(\.openURL) private var openURL
+    @State private var hasCodex = false
+    static let usageURL = URL(string: "https://chatgpt.com/#settings/Usage")!
+
+    var body: some View {
+        // VStack et non Group : un Group vide ne lance pas son .task.
+        VStack(alignment: .leading, spacing: 0) {
+            if hasCodex {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 12) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "sparkle").font(.system(size: 14)).foregroundStyle(T3M.fg).frame(width: 16, height: 16)
+                            Text("ChatGPT shared usage").font(.system(size: 14)).foregroundStyle(T3M.fg)
+                        }
+                        Spacer()
+                        Button { openURL(Self.usageURL) } label: {
+                            Text("Manage usage").font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.primary)
+                                .frame(minHeight: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(.isLink)
+                    }
+                    Text("Codex on \(store.shell?.environment.name ?? "this environment"). Open ChatGPT with the account you connected.")
+                        .font(.system(size: 12)).foregroundStyle(T3M.muted)
+                }
+            }
+        }
+        .task(id: store.baseURL) {
+            guard let (d, r) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/usage/limits")),
+                  (r as? HTTPURLResponse)?.statusCode == 200,
+                  let report = try? JSONDecoder().decode(MobileScreensLimitsReport.self, from: d) else { hasCodex = false; return }
+            hasCodex = report.pools.contains { $0.driver == "codex" && $0.accounts.contains { $0.plan != nil } }
         }
     }
 }

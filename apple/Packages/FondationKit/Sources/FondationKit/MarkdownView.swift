@@ -20,12 +20,25 @@ public struct MarkdownView: View {
         var text: String
         /// `nil` : élément normal ; sinon case à cocher (`- [ ]` / `- [x]`).
         var checked: Bool?
+        /// [threads-A] Élément indenté sous un autre (T3 « Nested bullet point »).
+        var nested = false
+    }
+
+    /// [threads-A] Élément numéroté : numéro dans son niveau, imbrication (T3 « List item {n} »).
+    struct NumberedItem: Hashable {
+        var text: String
+        var n: Int
+        var nested = false
     }
 
     enum Block: Hashable {
         case paragraph(String)
         case bullet([ListItem])
-        case numbered([String])
+        case numbered([NumberedItem])
+        /// [threads-A] Citation `>` (T3 « Blockquote ») ; `nested` pour `>>`.
+        case quote(String, nested: Bool)
+        /// [threads-A] Bloc `$$…$$` (T3 « Math: {speech} »).
+        case math(String)
         case heading(Int, String)
         case code(language: String, text: String)
         case table(header: [String], rows: [[String]])
@@ -64,7 +77,10 @@ public struct MarkdownView: View {
         var blocks: [Block] = []
         var para: [String] = []
         var bullets: [ListItem] = []
-        var numbers: [String] = []
+        var numbers: [NumberedItem] = []
+        var topNumber = 0, nestedNumber = 0
+        var quote: [String] = [], quoteNested = false
+        var math: [String]? = nil
         var code: [String]? = nil
         var codeLang = ""
         var table: [String] = []
@@ -75,6 +91,8 @@ public struct MarkdownView: View {
         func flushLists() {
             if !bullets.isEmpty { blocks.append(.bullet(bullets)); bullets = [] }
             if !numbers.isEmpty { blocks.append(.numbered(numbers)); numbers = [] }
+            topNumber = 0; nestedNumber = 0
+            if !quote.isEmpty { blocks.append(.quote(quote.joined(separator: " "), nested: quoteNested)); quote = [] }
         }
         func flushTable() {
             guard !table.isEmpty else { return }
@@ -106,6 +124,42 @@ public struct MarkdownView: View {
                 continue
             }
             if code != nil { code!.append(raw); continue }
+            // [threads-A] Bloc mathématique `$$ … $$` (une ligne ou plusieurs).
+            if math != nil {
+                if line.hasSuffix("$$") {
+                    let last = String(line.dropLast(2)).trimmingCharacters(in: .whitespaces)
+                    if !last.isEmpty { math!.append(last) }
+                    blocks.append(.math(math!.joined(separator: " "))); math = nil
+                } else { math!.append(line) }
+                continue
+            }
+            if line.hasPrefix("$$") {
+                flushPara(); flushLists(); flushTable()
+                let rest = String(line.dropFirst(2))
+                if rest.hasSuffix("$$"), rest.count >= 2 {
+                    blocks.append(.math(String(rest.dropLast(2)).trimmingCharacters(in: .whitespaces)))
+                } else {
+                    math = rest.trimmingCharacters(in: .whitespaces).isEmpty ? [] : [rest.trimmingCharacters(in: .whitespaces)]
+                }
+                continue
+            }
+            // [threads-A] Citation : `> texte`, `>> texte` ou `> > texte` = citation imbriquée.
+            if line.hasPrefix(">") {
+                flushPara(); flushTable()
+                if !bullets.isEmpty || !numbers.isEmpty { let q = quote; quote = []; flushLists(); quote = q }
+                var body = Substring(line.dropFirst())
+                var nested = false
+                let afterSpace = body.drop(while: { $0 == " " })
+                if afterSpace.hasPrefix(">") { nested = true; body = afterSpace.dropFirst() }
+                let text = body.trimmingCharacters(in: .whitespaces)
+                if !quote.isEmpty && nested != quoteNested {
+                    blocks.append(.quote(quote.joined(separator: " "), nested: quoteNested)); quote = []
+                }
+                quoteNested = nested
+                if !text.isEmpty { quote.append(text) }
+                continue
+            }
+            if !quote.isEmpty { blocks.append(.quote(quote.joined(separator: " "), nested: quoteNested)); quote = [] }
             if line.hasPrefix("|") {
                 flushPara(); flushLists()
                 table.append(line)
@@ -129,29 +183,46 @@ public struct MarkdownView: View {
                 blocks.append(.heading(level, String(line.dropFirst(level)).trimmingCharacters(in: .whitespaces)))
                 continue
             }
+            let indent = raw.prefix(while: { $0 == " " || $0 == "\t" }).reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
             if line.hasPrefix("- ") || line.hasPrefix("* ") {
                 flushPara()
-                if !numbers.isEmpty { flushLists() }
-                bullets.append(listItem(String(line.dropFirst(2))))
+                if !numbers.isEmpty && indent < 2 { flushLists() }
+                if !numbers.isEmpty {
+                    // Puce sous un élément numéroté : élément numéroté imbriqué de même texte.
+                    nestedNumber += 1
+                    numbers.append(NumberedItem(text: "• " + String(line.dropFirst(2)), n: nestedNumber, nested: true))
+                    continue
+                }
+                var item = listItem(String(line.dropFirst(2)))
+                item.nested = indent >= 2 && !bullets.isEmpty
+                bullets.append(item)
                 continue
             }
             if let dot = line.firstIndex(of: "."), line[..<dot].allSatisfy(\.isNumber), !line[..<dot].isEmpty,
                line[line.index(after: dot)...].hasPrefix(" ") {
                 flushPara()
                 if !bullets.isEmpty { flushLists() }
-                numbers.append(String(line[line.index(dot, offsetBy: 2)...]))
+                let text = String(line[line.index(dot, offsetBy: 2)...])
+                if indent >= 2 && !numbers.isEmpty {
+                    nestedNumber += 1
+                    numbers.append(NumberedItem(text: text, n: nestedNumber, nested: true))
+                } else {
+                    topNumber += 1; nestedNumber = 0
+                    numbers.append(NumberedItem(text: text, n: topNumber))
+                }
                 continue
             }
             if !bullets.isEmpty || !numbers.isEmpty, raw.hasPrefix("  ") {
                 // continuation d'un élément de liste
                 if !bullets.isEmpty { bullets[bullets.count - 1].text += " " + line }
-                else { numbers[numbers.count - 1] += " " + line }
+                else { numbers[numbers.count - 1].text += " " + line }
                 continue
             }
             flushLists()
             para.append(line)
         }
         if let c = code { blocks.append(.code(language: codeLang, text: c.joined(separator: "\n"))) }
+        if let m = math { blocks.append(.math(m.joined(separator: " "))) }
         flushTable()
         flushPara(); flushLists()
         return blocks
@@ -347,9 +418,29 @@ struct MarkdownBlocksView: View, Equatable {
     }
     #endif
 
+    /// [threads-A] Rotor VoiceOver (T3 : « Headings », « Links », « Images »).
+    @Namespace private var rotorNS
+
+    private struct RotorEntry: Identifiable { let id: Int; let label: String }
+
+    @MainActor private func rotorEntries(_ kind: String) -> [RotorEntry] {
+        MarkdownView.blocks(for: source).enumerated().compactMap { idx, b in
+            switch (kind, b) {
+            case ("h", .heading(_, let t)): return RotorEntry(id: idx, label: t)
+            case ("i", .image(let alt, let url)): return RotorEntry(id: idx, label: alt.isEmpty ? url : alt)
+            case ("l", .paragraph(let t)):
+                guard let r = t.range(of: #"\[([^\]]+)\]\(([^)]+)\)"#, options: .regularExpression) else { return nil }
+                let m = String(t[r]); let label = m.dropFirst().prefix(while: { $0 != "]" })
+                return RotorEntry(id: idx, label: String(label))
+            default: return nil
+            }
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            ForEach(Array(MarkdownView.blocks(for: source).enumerated()), id: \.offset) { _, block in
+            ForEach(Array(MarkdownView.blocks(for: source).enumerated()), id: \.offset) { idx, block in
+                Group {
                 switch block {
                 case .paragraph(let s):
                     selectable(s, size: fontSize)
@@ -363,23 +454,48 @@ struct MarkdownBlocksView: View, Equatable {
                                 if let checked = it.checked {
                                     MarkdownTaskCheckbox(initial: checked, fontSize: fontSize)
                                 } else {
-                                    Text("•").font(.system(size: fontSize, weight: .bold)).foregroundStyle(textColor).frame(width: 8)
+                                    // [threads-A] T3 EnrichedMarkdownText : « Bullet point » / « Nested bullet point ».
+                                    Text(it.nested ? "◦" : "•").font(.system(size: fontSize, weight: .bold)).foregroundStyle(textColor).frame(width: 8)
+                                        .accessibilityLabel(it.nested ? "Nested bullet point" : "Bullet point")
                                 }
                                 selectable(it.text, size: fontSize, muted: it.checked == true)
                             }
-                            .padding(.leading, 6)
+                            .padding(.leading, it.nested ? 28 : 6)
                         }
                     }
                 case .numbered(let items):
                     VStack(alignment: .leading, spacing: 4) {
-                        ForEach(Array(items.enumerated()), id: \.offset) { idx, it in
+                        ForEach(Array(items.enumerated()), id: \.offset) { _, it in
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text("\(idx + 1).").font(.system(size: fontSize)).foregroundStyle(textColor)
-                                selectable(it, size: fontSize)
+                                // [threads-A] T3 : « List item {n} » / « Nested list item {n} ».
+                                Text(verbatim: "\(it.n).").font(.system(size: fontSize)).foregroundStyle(textColor)
+                                    .accessibilityElement()
+                                    .accessibilityLabel(Text(verbatim: it.nested ? "Nested list item \(it.n)" : "List item \(it.n)"))
+                                selectable(it.text, size: fontSize)
                             }
-                            .padding(.leading, 18)
+                            .padding(.leading, it.nested ? 40 : 18)
                         }
                     }
+                case .quote(let text, let nested):
+                    // [threads-A] T3 : « Blockquote » / « Nested blockquote », barre à gauche.
+                    HStack(alignment: .top, spacing: 10) {
+                        if nested { RoundedRectangle(cornerRadius: 1).fill(Color.primary.opacity(0.18)).frame(width: 3) }
+                        RoundedRectangle(cornerRadius: 1).fill(Color.primary.opacity(0.25)).frame(width: 3)
+                            .accessibilityElement()
+                            .accessibilityLabel(nested ? "Nested blockquote" : "Blockquote")
+                        selectable(text, size: fontSize, muted: false)
+                            .opacity(0.85)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                case .math(let tex):
+                    // [threads-A] T3 : formule lue « Math: {speech} » (source TeX).
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        Text(tex).font(.system(size: fontSize, design: .serif)).italic().foregroundStyle(textColor)
+                            .padding(.vertical, 4)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Math: \(tex)")
                 case .code(let lang, let c):
                     switch lang.lowercased() {
                     case "mermaid":
@@ -396,8 +512,13 @@ struct MarkdownBlocksView: View, Equatable {
                 case .image(let alt, let url):
                     MarkdownImageBlock(alt: alt, url: url)
                 }
+                }
+                .accessibilityRotorEntry(id: idx, in: rotorNS)
             }
         }
+        .accessibilityRotor("Headings") { ForEach(rotorEntries("h")) { e in AccessibilityRotorEntry(Text(e.label), id: e.id, in: rotorNS) } }
+        .accessibilityRotor("Links") { ForEach(rotorEntries("l")) { e in AccessibilityRotorEntry(Text(e.label), id: e.id, in: rotorNS) } }
+        .accessibilityRotor("Images") { ForEach(rotorEntries("i")) { e in AccessibilityRotorEntry(Text(e.label), id: e.id, in: rotorNS) } }
         .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
         .environment(\.markdownMediaGallery, MarkdownView.blocks(for: source).compactMap {
@@ -421,6 +542,11 @@ struct MarkdownBlocksView: View, Equatable {
         let r = ImageRenderer(content: tableGrid(header: header, rows: rows).environment(\.colorScheme, scheme).background(scheme == .dark ? Color.black : Color.white))
         r.scale = 2
         return r.cgImage
+    }
+
+    /// [threads-A] T3 : chaque ligne du tableau est lue « Row {n}: {content} ».
+    static func tableRowLabels(header: [String], rows: [[String]]) -> [String] {
+        ([header] + rows).enumerated().map { "Row \($0.offset + 1): " + $0.element.joined(separator: ", ") }
     }
 
     private func tableGrid(header: [String], rows: [[String]]) -> some View {
@@ -450,6 +576,12 @@ struct MarkdownBlocksView: View, Equatable {
                 }
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.1), lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: 8))
+            .accessibilityElement(children: .contain)
+            .accessibilityChildren {
+                ForEach(Array(Self.tableRowLabels(header: header, rows: rows).enumerated()), id: \.offset) { _, label in
+                    Text(label)
+                }
+            }
     }
 }
 

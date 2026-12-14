@@ -87,6 +87,13 @@ struct MobileCommandPalette: View {
                 ("copyThreadReference", "Copy PR link or thread", "link", ["reference", "clipboard"]),
             ]
             actions += threadActions.map { Item(id: $0.0, kind: .action, title: $0.1, icon: $0.2, terms: $0.3, action: .threadCommand($0.0)) }
+            // [ios-screens] T3 CommandPalette.tsx 455-492 : lien invité, puis passation si le fil ne tourne pas.
+            actions.append(Item(id: "shareWithGuest", kind: .action, title: "Share with guest", icon: "person.badge.plus",
+                                terms: ["share", "guest", "invite", "link", "teammate"], action: .threadCommand("shareWithGuest")))
+            if let t = activeThread, t.linkOrigin != "subagent", !MobileScreensGuestShare.isRunning(t) {
+                actions.append(Item(id: "continueElsewhere", kind: .action, title: "Continue on another machine", icon: "arrow.right.circle",
+                                    terms: ["continue", "move", "hand off", "handoff", "machine", "environment"], action: .threadCommand("continueElsewhere")))
+            }
         }
         let projectItems = projects.map { p in
             Item(id: "project:\(p.id)", kind: .project, title: p.name, detail: "New thread · \(envLabel)", monogram: p.monogram,
@@ -306,11 +313,14 @@ enum MobileThreadReference {
 
 enum MobilePaletteSheet: Identifiable, Equatable {
     case settings(String), addProject, agents(String)
+    case handoff(String), guestShare(String) // [ios-screens]
     var id: String {
         switch self {
         case .settings(let t): return "settings:\(t)"
         case .addProject: return "addProject"
         case .agents(let t): return "agents:\(t)"
+        case .handoff(let t): return "handoff:\(t)"
+        case .guestShare(let t): return "guestShare:\(t)"
         }
     }
 }
@@ -357,6 +367,13 @@ struct MobilePaletteHost: ViewModifier {
                         NotificationCenter.default.post(name: .mobileReplaceThread, object: id)
                     }
                     .presentationDetents([.medium, .large])
+                case .handoff(let tid): // [ios-screens] T3 ThreadHandoffSheet depuis la palette
+                    if let t = (store.shell?.activeThreads ?? []).first(where: { $0.id == tid }) {
+                        MobileThreadHandoffSheet(store: store, thread: t)
+                    }
+                case .guestShare(let tid): // [ios-screens] T3 ThreadGuestShareSheet
+                    MobileScreensGuestShareSheet(store: store, threadId: tid)
+                        .presentationDetents([.medium, .large])
                 }
             }
             // [ios-misc] Watch live / Transcript / Ask the agent first d'un run : ferme la feuille puis ouvre le fil.

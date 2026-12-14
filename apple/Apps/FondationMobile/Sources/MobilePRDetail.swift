@@ -13,6 +13,8 @@ extension Notification.Name {
 
 enum MobilePRSheet: Identifiable {
     case labels, reviewers, review(String), editTitle, editDescription, editComment(UInt64, String), discussion(MobileReviewThread), files
+    /// [ios-screens] T3 PullRequestFile : page Changes ouverte sur un fichier.
+    case file(String)
     var id: String {
         switch self {
         case .labels: "labels"
@@ -23,6 +25,7 @@ enum MobilePRSheet: Identifiable {
         case .editComment(let id, _): "comment-\(id)"
         case .discussion(let t): "discussion-\(t.id)"
         case .files: "files"
+        case .file(let p): "file-\(p)"
         }
     }
 }
@@ -640,9 +643,11 @@ struct MobilePRDetailScreen: View {
                 try await store.mobileEditComment(projectId: pid, commentId: id, body: text); await load()
             }
         case .discussion(let t):
-            MobilePRDiscussionScreen(store: store, projectId: pid, number: n, thread: t) { Task { await load() } } onViewDiff: { sheet = .files }
+            MobilePRDiscussionScreen(store: store, projectId: pid, number: n, thread: t) { Task { await load() } } onViewDiff: { sheet = .file(t.path) }
         case .files:
             NavigationStack { MobilePRFilesScreen(store: store, projectId: pid, number: n, headSha: detail?.headSha) }
+        case .file(let path):
+            NavigationStack { MobilePRFilesScreen(store: store, projectId: pid, number: n, headSha: detail?.headSha, initialPath: path) }
         }
     }
 

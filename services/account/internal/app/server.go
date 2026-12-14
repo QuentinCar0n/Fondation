@@ -32,6 +32,7 @@ type Server struct {
 	db       *pgxpool.Pool
 	log      zerolog.Logger
 	mail     mail.Sender
+	testMail *mail.Mailbox
 	apple    *AppleVerifier
 	webauthn *webauthn.WebAuthn
 	relay    *relay.Hub
@@ -59,6 +60,7 @@ func New(cfg config.Config, db *pgxpool.Pool, log zerolog.Logger, sender mail.Se
 		db:             db,
 		log:            log,
 		mail:           sender,
+		testMail:       mail.NewMailbox(64),
 		apple:          NewAppleVerifier(cfg.AppleJWKSURL, cfg.AppleAudience),
 		webauthn:       wa,
 		http:           &http.Client{Timeout: 10 * time.Second},
@@ -79,8 +81,12 @@ func (s *Server) Relay() *relay.Hub { return s.relay }
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.healthz)
+	mux.HandleFunc("GET /v1/auth/providers", s.providers)
+	mux.HandleFunc("GET /v1/test/mailbox", s.testMailbox)
 	mux.HandleFunc("GET /.well-known/apple-app-site-association", s.aasa)
 	mux.HandleFunc("GET /apple-app-site-association", s.aasa)
+	mux.HandleFunc("GET /favicon.svg", serveStatic("image/svg+xml", faviconSVG))
+	mux.HandleFunc("GET /apple-touch-icon.png", serveStatic("image/png", appleTouchIcon))
 	mux.HandleFunc("GET /v1/updates/{channel}/{file}", s.updates)
 
 	mux.HandleFunc("POST /v1/auth/email/start", s.limited(s.emailStart))
@@ -144,6 +150,16 @@ func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": s.cfg.Version})
+}
+
+// providers tells the apps which sign-in buttons to show.
+func (s *Server) providers(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]bool{
+		"email":   true,
+		"apple":   len(s.cfg.AppleAudience) > 0,
+		"github":  s.cfg.GitHubEnabled(),
+		"passkey": s.cfg.WebAuthnRPID != "",
+	})
 }
 
 // aasa serves the Associated Domains file for passkeys and universal links.

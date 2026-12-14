@@ -83,7 +83,7 @@ pub const TOOL_CATALOG: &[ToolSpec] = &[
     ToolSpec { toolkit: "project", name: "t3_project_read", description: "Read project metadata and git status.", eager: false },
     ToolSpec { toolkit: "project", name: "t3_project_create", description: "Register a local folder as a project.", eager: false },
     ToolSpec { toolkit: "project", name: "t3_project_update", description: "Update project defaults and setup scripts.", eager: false },
-    ToolSpec { toolkit: "project", name: "t3_project_delete", description: "Remove a project from Fondation Ultra.", eager: false },
+    ToolSpec { toolkit: "project", name: "t3_project_delete", description: "Remove a project from Fondation.", eager: false },
     ToolSpec { toolkit: "project", name: "t3_project_clone", description: "Clone a remote git repository into a project.", eager: false },
     ToolSpec { toolkit: "project", name: "t3_thread_launch", description: "Launch a new thread with an initial prompt.", eager: false },
     ToolSpec { toolkit: "project", name: "t3_thread_import", description: "Import an external agent session into a thread.", eager: false },

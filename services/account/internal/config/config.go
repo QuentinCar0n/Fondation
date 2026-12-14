@@ -41,7 +41,18 @@ type Config struct {
 	TrustProxy         bool     // read X-Forwarded-For (Azure ingress)
 	AppleAppIDs        []string // TEAMID.bundle for apple-app-site-association
 	UpdatesBaseURL     string   // public Blob container holding the fondationd update manifest and artifacts (not wired yet)
+	MailTestDomain     string   // explicit test mode: addresses at this domain are kept in memory, never sent
+	MailTestKey        string   // bearer key for GET /v1/test/mailbox (Key Vault); test mode is off unless both are set
 }
+
+// GitHubEnabled reports whether GitHub sign-in is fully configured. The Key Vault secret
+// holds the placeholder "not-configured" until an OAuth App exists.
+func (c Config) GitHubEnabled() bool {
+	return c.GitHubClientID != "" && c.GitHubClientSecret != "" && c.GitHubClientSecret != "not-configured"
+}
+
+// MailTestEnabled reports whether the explicit test mailbox is on.
+func (c Config) MailTestEnabled() bool { return c.MailTestDomain != "" && len(c.MailTestKey) >= 32 }
 
 func env(key, def string) string {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
@@ -89,6 +100,8 @@ func Load() (Config, error) {
 		TrustProxy:         env("TRUST_PROXY", "false") == "true",
 		AppleAppIDs:        list("APPLE_APP_IDS", ""),
 		UpdatesBaseURL:     strings.TrimRight(env("UPDATES_BASE_URL", ""), "/"),
+		MailTestDomain:     strings.ToLower(strings.TrimPrefix(env("MAIL_TEST_DOMAIN", ""), "@")),
+		MailTestKey:        env("MAIL_TEST_KEY", ""),
 	}
 	if c.DatabaseURL == "" {
 		return c, errors.New("DATABASE_URL is required")

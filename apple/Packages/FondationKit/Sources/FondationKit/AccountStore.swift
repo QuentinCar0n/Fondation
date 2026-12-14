@@ -9,7 +9,7 @@ public final class AccountStore {
     public static let shared = AccountStore()
 
     /// The account service. Order: environment (tests, local proof), saved setting, built-in.
-    public static let builtInServiceURL = "https://fondation-account.westus2.azurecontainerapps.io"
+    public static let builtInServiceURL = "https://fondation-account.bluesky-d9367e29.westus3.azurecontainerapps.io"
     public static var configuredServiceURL: URL {
         if let env = ProcessInfo.processInfo.environment["FONDATION_ACCOUNT_URL"], let u = URL(string: env) { return u }
         if let saved = UserDefaults.standard.string(forKey: "fondation.account.url"), let u = URL(string: saved) { return u }
@@ -23,6 +23,7 @@ public final class AccountStore {
     public private(set) var hosts: [AccountHostRecord] = []
     public private(set) var hostRequests: [AccountHostRecord] = []
     public private(set) var tunnelPhases: [String: AccountRelayTunnel.Phase] = [:]
+    public private(set) var providers = AccountProviders.assumed
     public var busy = false
     public var errorMessage: String?
     public var emailPendingAddress: String?
@@ -189,8 +190,21 @@ public final class AccountStore {
 
     // MARK: Profile, devices, machines
 
+    /// Asks the service which sign-in buttons to show. Failure keeps the cautious default.
+    public func loadProviders() async {
+        if let p = try? await api.providers() { providers = p }
+    }
+
     public func reload() async {
+        await loadProviders()
         guard session != nil else { return }
+        #if DEBUG
+        // Test, Debug seulement : -FONDATION_TEST_ACCOUNT_PROFILE_DELAY_MS <ms> retarde la lecture du
+        // profil pour capturer l'état « Checking » de la rangée Fondation Account.
+        if profile == nil, let ms = Int(UserDefaults.standard.string(forKey: "FONDATION_TEST_ACCOUNT_PROFILE_DELAY_MS") ?? ""), ms > 0 {
+            try? await Task.sleep(for: .milliseconds(ms))
+        }
+        #endif
         await run {
             let p = try api.decode(AccountProfile.self, try await authed("GET", "v1/account"))
             try pinRoot(p)

@@ -4,84 +4,102 @@ Tout vit dans le groupe de ressources dédié `fondation-account` (westus3). Rie
 
 ## Ressources
 
+URL publique : `https://fondation-account.bluesky-d9367e29.westus3.azurecontainerapps.io` (domaine par défaut Container Apps, aucun domaine acheté). C'est `AccountStore.builtInServiceURL` dans FondationKit.
+
 | Ressource | Nom actuel | Rôle |
 |---|---|---|
 | Identité managée | `fondacct-id` | Lecture Key Vault, pull ACR |
-| Key Vault | `fondacct-kv-6sjx2f` | `database-url`, `token-signing-key`, `acs-connection-string`, `github-client-secret` |
-| Container Registry Basic | `fondacctacr6sjx2fyb` | Image `fondation-account:<version>` |
+| Key Vault | `fondacct-kv-6sjx2f` | `database-url`, `token-signing-key`, `acs-connection-string`, `github-client-secret` (vaut `not-configured`), `mail-test-key` |
+| Container Registry Basic | `fondacctacr6sjx2fyb` | Image `fondation-account:<version>` (en ligne : `0.1.1`) |
 | Stockage | `fondacctst6sjx2fyb`, conteneur `updates` | Manifeste signé de mise à jour de fondationd et artefacts (lecture publique, clé partagée désactivée) |
 | Communication Services Email | `fondacct-email`, `fondacct-acs-6sjx2f` | Liens magiques (`DoNotReply@<id>.azurecomm.net`) |
 | Log Analytics | `fondacct-logs` | Logs JSON, plafond 0,1 Gio par jour |
-| PostgreSQL Flexible B1ms | (bloqué, voir plus bas) | Base `account` |
-| Container Apps | `fondation-account` (passe 2) | API, relais WebSocket, `apple-app-site-association` |
+| PostgreSQL Flexible B1ms | `fondacct-pg-6sjx2f`, **centralus**, zone 2 | Base `account`, Postgres 17, 32 Gio, sauvegardes gérées 7 jours, extension `CITEXT` autorisée |
+| Container Apps | `fondacct-env`, app `fondation-account` (westus3) | API, relais WebSocket, `apple-app-site-association`, 0,25 vCPU, 0,5 Gio, exactement 1 réplique |
 
-## Déploiement en deux passes
+La base est en centralus parce que la série B est refusée à cet abonnement en westus3 et westus (`NotAvailableForSubscription`), et que westus2, southcentralus et eastus2 refusent tout. centralus accepte B1ms (vérifié le 13 décembre 2026). Latence app (westus3) vers base (centralus) : environ 40 ms par aller-retour, acceptable pour l'API de compte. Le relais ne touche pas la base pour transporter les octets.
 
-La passe 1 crée tout sauf l'app. La passe 2 ajoute l'environnement Container Apps et l'app, une fois la base et l'image prêtes.
+## Déploiement
+
+Une seule commande crée ou met à jour tout (la passe 1 historique correspond à `deployApp=false`).
 
 ```sh
 RG=fondation-account
 OID=$(az ad signed-in-user show --query id -o tsv)
-PGPASS=$(openssl rand -base64 30 | tr -d '/+=' )   # reste dans le shell, jamais écrit dans le repo
-
-# Passe 1
-az deployment group create -g $RG -f services/account/infra/main.bicep \
-  -p operatorObjectId=$OID postgresPassword=$PGPASS
-
-# Secrets générés (une fois)
-KV=$(az deployment group show -g $RG -n main --query properties.outputs.vaultName.value -o tsv)
-openssl rand -base64 32 | tr -d '\n' > "$TMPDIR/k" && \
-  az keyvault secret set --vault-name $KV -n token-signing-key --file "$TMPDIR/k" -o none; rm -f "$TMPDIR/k"
-
-# Image
-az acr build -r fondacctacr6sjx2fyb -t fondation-account:0.1.0 --build-arg VERSION=0.1.0 services/account
-
-# Passe 2
-az deployment group create -g $RG -f services/account/infra/main.bicep \
-  -p operatorObjectId=$OID postgresPassword=$PGPASS deployApp=true imageTag=0.1.0 \
-     mailAllowlist=<adresse de test> githubClientId=<client id> appleAppIds=<TEAMID>.com.ultra.fondation.mobile,<TEAMID>.com.ultra.fondation.mac
-az deployment group show -g $RG -n main --query properties.outputs.publicUrl.value -o tsv
+P=$(openssl rand -base64 36 | tr -d '/+=\n')   # reste dans le shell, jamais écrit
+az acr build -r fondacctacr6sjx2fyb -t fondation-account:<version> --build-arg VERSION=<version> services/account
+az deployment group create -g $RG -n main -f services/account/infra/main.bicep \
+  -p operatorObjectId=$OID postgresPassword="$P" deployApp=true imageTag=<version>
+unset P
 ```
 
-Après la passe 2, remplacer `AccountStore.builtInServiceURL` (FondationKit) par l'URL publique obtenue, puis recompiler les apps.
+Chaque déploiement fait tourner le mot de passe Postgres et réécrit `database-url` en même temps. La nouvelle révision lit le nouveau secret ; si seule la base a changé, redémarrer la révision : `az containerapp revision restart -g $RG -n fondation-account --revision <nom>`.
 
-## Blocage actuel : PostgreSQL B1ms indisponible
+Valeurs par défaut du Bicep : `pgLocation=centralus`, `pgZone=2`, `appleAppIds=M968YV4J8W.com.ultra.fondation.mobile,M968YV4J8W.com.ultra.fondation.mac`, `mailAllowlist=pending@invalid.invalid`, `mailTestDomain=fondation-test.invalid`.
 
-Constaté le 13 décembre 2026 : toute la série B (Flexible B1ms et VM B1s, B1ms, B2ts_v2, B2als_v2) est `NotAvailableForSubscription` en westus3 et westus. westus2, southcentralus et eastus2 renvoient « Subscriptions are restricted from provisioning in this region ». Le quota (`standardBSFamily`, limite 32) n'est pas en cause : c'est une restriction d'offre sur l'abonnement.
+Les migrations s'appliquent au démarrage de l'app (`migrations_applied` dans le log `service_starting`). Sonde de vie et de disponibilité : `GET /healthz` (ping de la base).
 
-Options :
+## Mode test explicite des e-mails
 
-1. Recommandée. Ouvrir une demande de support Azure « Service and subscription limits (quotas) », type « PostgreSQL Flexible Server », région westus3, SKU Burstable B1ms, et demander l'accès à la série B. Puis relancer la passe 1 et la passe 2. Coût : environ 17 USD par mois.
-2. General Purpose D2ds_v5 (paramètres `pgSkuName=Standard_D2ds_v5 pgSkuTier=GeneralPurpose`) : disponible tout de suite, environ 130 USD par mois. Exige un accord explicite.
-3. Postgres en container sur Container Apps avec un volume Azure Files : environ 16 USD par mois de plus, mais sans sauvegarde gérée ni haute disponibilité. Déconseillé pour des comptes réels.
+Tant qu'aucune adresse réelle n'est validée, `MAIL_ALLOWLIST` vaut `pending@invalid.invalid` : aucun e-mail réel ne part. Pour prouver l'inscription par code sans envoyer d'e-mail, les adresses `@fondation-test.invalid` (domaine qui ne peut exister) ne passent jamais par ACS : le message est gardé en mémoire et se relit avec `GET /v1/test/mailbox?email=<adresse>` et l'en-tête `Authorization: Bearer <mail-test-key>` (secret Key Vault). Toute autre adresse reçoit 400 sur cette route, et la route répond 404 si le mode est coupé.
 
-## Coût réel estimé
+Preuve de bout en bout (inscription, enrôlement de fondationd, approbation de l'iPhone, tunnel scellé, projets visibles) :
 
-Aujourd'hui (sans base ni app) : environ 5 à 6 USD par mois, presque tout pour ACR Basic. Cible avec B1ms et une réplique Container Apps continue : environ 22 à 30 USD par mois. Le détail est dans `docs/account/SPEC.md`, section 8.2.
+```sh
+export FONDATION_E2E_MAIL_TEST_KEY=$(az keyvault secret show --vault-name fondacct-kv-6sjx2f -n mail-test-key --query value -o tsv)
+FONDATION_E2E_ACCOUNT_URL=<publicUrl> FONDATION_E2E_DAEMON_URL=http://127.0.0.1:<port fondationd> \
+FONDATION_E2E_EMAIL_DOMAIN=fondation-test.invalid FONDATION_E2E_PROJECT=<nom de projet> \
+  swift test --package-path apple/Packages/FondationKit --filter AccountRelayE2ETests
+unset FONDATION_E2E_MAIL_TEST_KEY
+```
+
+Couper le mode test : redéployer avec `mailTestDomain=''`.
+
+## Coût mensuel estimé (prix publics, 13 décembre 2026)
+
+| Poste | Calcul | USD par mois |
+|---|---|---|
+| PostgreSQL B1ms centralus | 0,0192 USD/h x 730 h | 14,0 |
+| Stockage Postgres 32 Gio | environ 0,115 USD/Gio | 3,7 |
+| Sauvegardes Postgres | gratuites jusqu'à la taille provisionnée | 0 |
+| ACR Basic | 0,1666 USD/jour | 5,1 |
+| Container Apps 0,25 vCPU, 0,5 Gio, 1 réplique continue | après la gratuité mensuelle (180 000 vCPU-s, 360 000 Gio-s) : mémoire 2,9 ; vCPU 1,4 au tarif inactif, 11,4 au tarif actif | 4,3 à 14,3 |
+| Key Vault, stockage, Log Analytics (plafond 0,1 Gio/jour), ACS sans envoi | | moins de 1 |
+| **Total** | | **environ 27 (réplique surtout inactive) ; plafond théorique 37** |
+
+Une réplique est facturée au tarif inactif quand elle consomme moins de 0,01 vCPU et moins de 1 000 octets/s : c'est le cas d'un relais au repos. Pour rester sûrement sous 30 USD si le trafic monte, la première économie est de passer l'app à `minReplicas: 0` une fois le relais tolérant au réveil (aujourd'hui il garde les sockets en mémoire : exactement une réplique).
 
 ## Étapes manuelles de Quentin
 
 Ces étapes demandent une connexion à ses comptes. Les valeurs secrètes vont directement dans Key Vault, jamais dans un fichier.
 
-### Apple (developer.apple.com)
+### Apple : signer une fois depuis Xcode connecté
 
-1. Noter le Team ID (Membership details).
-2. Identifiers > App IDs `com.ultra.fondation.mobile` et `com.ultra.fondation.mac` : cocher « Sign in with Apple » et « Associated Domains ».
-3. Pas de Services ID ni de clé privée nécessaires : la connexion Apple passe par `ASAuthorization` natif, et le service vérifie le jeton d'identité contre l'audience `com.ultra.fondation.mobile,com.ultra.fondation.mac`. Un Services ID ne servira que pour une future connexion web.
-4. Me donner le Team ID. Il sert à `appleAppIds` (passe 2) et aux entitlements des apps : `com.apple.developer.applesignin = [Default]` et `com.apple.developer.associated-domains = [webcredentials:<hôte public>, applinks:<hôte public>]`, où `<hôte public>` est l'hôte de `publicUrl` après la passe 2.
+Déjà fait dans le repo : Team ID `M968YV4J8W` (équipe personnelle) dans les deux `project.yml`, entitlements Sign in with Apple et Associated Domains (`webcredentials:` et `applinks:` sur l'hôte public) dans `apple/Apps/FondationMobile/Fondation.entitlements` et `apple/Apps/FondationMac/FondationAccount.entitlements`, et le service sert `/.well-known/apple-app-site-association` pour ces deux App IDs. Ne jamais utiliser l'autre équipe du trousseau.
 
-### GitHub (github.com/settings/developers > OAuth Apps > New)
-
-- Application name : `Fondation`
-- Homepage URL : `<publicUrl>`
-- Authorization callback URL : `<publicUrl>/v1/auth/github/callback`
-- Me donner le Client ID (paramètre `githubClientId`, non secret).
-- Générer un Client secret et le mettre directement dans Key Vault :
+Reste une étape : l'enregistrement des capacités sur les App IDs se fait au premier build signé avec la session Xcode de Quentin. Depuis un agent, `xcodebuild` répond « No Accounts » (la session Xcode n'est lisible que dans sa session graphique), et les profils en cache sont des wildcards sans ces capacités. Dans un Terminal de Quentin, Xcode connecté :
 
 ```sh
-az keyvault secret set --vault-name fondacct-kv-6sjx2f -n github-client-secret --value "<collé ici, jamais dans un fichier>" -o none
+cd apple/Apps/FondationMac && xcodegen generate && xcodebuild -project FondationMac.xcodeproj -scheme FondationMac \
+  -configuration Debug -destination 'platform=macOS,arch=arm64' -allowProvisioningUpdates \
+  CODE_SIGNING_ALLOWED=YES CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM=M968YV4J8W build
+cd ../FondationMobile && xcodegen generate && xcodebuild -project FondationMobile.xcodeproj -scheme FondationMobile \
+  -configuration Debug -destination 'generic/platform=iOS' -allowProvisioningUpdates \
+  CODE_SIGNING_ALLOWED=YES CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM=M968YV4J8W build
 ```
+
+Pour la release Mac signée Developer ID, ces capacités exigent un profil de provisionnement Developer ID pour `com.ultra.fondation.mac` (developer.apple.com > Profiles > Developer ID). `scripts/release/sign-mac-app.sh` l'embarque si `MAC_PROVISIONING_PROFILE=<chemin>` est fourni ; sans lui, l'app est signée avec `Fondation.entitlements` et Sign in with Apple et les passkeys liés au domaine restent indisponibles sur Mac (e-mail et relais fonctionnent).
+
+### GitHub : 4 étapes (navigateur de Quentin)
+
+Tant que ces étapes ne sont pas faites, GitHub est désactivé proprement : `GET /v1/auth/providers` renvoie `"github": false`, les apps masquent les boutons GitHub, et `/v1/auth/github/start` répond 503 `not_configured`.
+
+1. github.com/settings/developers > OAuth Apps > New OAuth App. Application name `Fondation`, Homepage URL `https://fondation-account.bluesky-d9367e29.westus3.azurecontainerapps.io`, Authorization callback URL `https://fondation-account.bluesky-d9367e29.westus3.azurecontainerapps.io/v1/auth/github/callback`. Register application.
+2. Generate a new client secret, puis le mettre directement dans Key Vault sans fichier :
+   `az keyvault secret set --vault-name fondacct-kv-6sjx2f -n github-client-secret --value "<collé ici>" -o none`
+3. Redéployer avec le Client ID (public) : ajouter `githubClientId=<Client ID>` à la commande de déploiement ci-dessus.
+4. Vérifier : `curl -s <publicUrl>/v1/auth/providers` renvoie `"github": true`, et le log `service_starting` montre `github_configured: true`. Les boutons GitHub réapparaissent dans les apps.
 
 ### Adresse de test pour les liens magiques
 
-Donner l'adresse de test : elle devient `mailAllowlist`. Tant qu'elle n'est pas donnée, la liste vaut `pending@invalid.invalid` et aucun e-mail réel ne part.
+Donner l'adresse de test : elle devient `mailAllowlist` (paramètre de déploiement). Tant qu'elle n'est pas donnée, la liste vaut `pending@invalid.invalid` et aucun e-mail réel ne part ; le mode test ci-dessus suffit pour les preuves.

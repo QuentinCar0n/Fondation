@@ -67,8 +67,55 @@ fn base_url() -> String {
         .to_string()
 }
 
+/// Catalog served by this environment: the built-in Whisper models, followed by the entries of
+/// `FONDATION_SPEECH_TEST_CATALOG` (a JSON list of `{id, name, file, size, description, language}`)
+/// in debug builds or with the `test-faults` feature only, so a robot can show a long model list.
+fn catalog() -> &'static [CatalogEntry] {
+    static C: OnceLock<Vec<CatalogEntry>> = OnceLock::new();
+    C.get_or_init(|| {
+        #[allow(unused_mut)]
+        let mut all: Vec<CatalogEntry> = CATALOG
+            .iter()
+            .map(|e| CatalogEntry { id: e.id, name: e.name, file: e.file, size: e.size, description: e.description, language: e.language })
+            .collect();
+        #[cfg(any(debug_assertions, feature = "test-faults"))]
+        if let Ok(path) = std::env::var("FONDATION_SPEECH_TEST_CATALOG") {
+            if let Ok(raw) = std::fs::read_to_string(path) {
+                all.extend(parse_test_catalog(&raw));
+            }
+        }
+        all
+    })
+}
+
+#[cfg_attr(not(any(debug_assertions, feature = "test-faults", test)), allow(dead_code))]
+fn parse_test_catalog(raw: &str) -> Vec<CatalogEntry> {
+    fn leak(s: &str) -> &'static str {
+        Box::leak(s.to_string().into_boxed_str())
+    }
+    let list: Vec<Value> = serde_json::from_str(raw).unwrap_or_default();
+    list.iter()
+        .filter_map(|v| {
+            let id = v["id"].as_str()?;
+            let name = v["name"].as_str()?;
+            let file = v["file"].as_str()?;
+            if file.contains('/') || file.contains("..") {
+                return None;
+            }
+            Some(CatalogEntry {
+                id: leak(id),
+                name: leak(name),
+                file: leak(file),
+                size: v["size"].as_u64().unwrap_or(0),
+                description: leak(v["description"].as_str().unwrap_or("")),
+                language: v["language"].as_str().map(leak),
+            })
+        })
+        .collect()
+}
+
 fn entry(id: &str) -> Option<&'static CatalogEntry> {
-    CATALOG.iter().find(|e| e.id == id)
+    catalog().iter().find(|e| e.id == id)
 }
 
 fn installed_path(e: &CatalogEntry) -> PathBuf {
@@ -91,7 +138,7 @@ pub fn catalog_json() -> Value {
 pub fn catalog_json_at(dir: &std::path::Path) -> Value {
     let active = active_id_at(dir);
     let running = downloads().lock().clone();
-    let models: Vec<Value> = CATALOG
+    let models: Vec<Value> = catalog()
         .iter()
         .map(|e| {
             let path = dir.join(e.file);
@@ -227,7 +274,7 @@ mod tests {
         std::fs::write(dir.join("active"), "whisper-small").unwrap();
         let v = catalog_json_at(&dir);
         let models = v["models"].as_array().unwrap();
-        assert_eq!(models.len(), CATALOG.len());
+        assert_eq!(models.len(), catalog().len());
         let small = models.iter().find(|m| m["id"] == "whisper-small").unwrap();
         assert_eq!(small["state"], "installed");
         assert_eq!(small["active"], true);
@@ -236,5 +283,17 @@ mod tests {
         assert_eq!(base["state"], "available");
         assert_eq!(base["active"], false);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_catalog_parses_entries_and_refuses_paths() {
+        let raw = r#"[{"id":"t1","name":"Test One","file":"t1.bin","size":10,"description":"d"},
+                      {"id":"bad","name":"Bad","file":"../x.bin"},{"name":"no id","file":"a.bin"}]"#;
+        let list = parse_test_catalog(raw);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].id, "t1");
+        assert_eq!(list[0].size, 10);
+        assert!(list[0].language.is_none());
+        assert!(parse_test_catalog("not json").is_empty());
     }
 }

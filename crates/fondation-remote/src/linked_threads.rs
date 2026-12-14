@@ -212,7 +212,9 @@ mod tests {
             })
             .expect("workflow opening item");
         assert_eq!(wf.title, "Release notes");
-        assert_eq!(wf.phases.len(), 2);
+        // Third phase "Publish" is queued with no member yet (T3 ThreadWorkflowGroup "No agents yet").
+        assert_eq!(wf.phases.len(), 3);
+        assert!(wf.phases[2].members.is_empty());
         assert_eq!(wf.phases[0].settled_count(), 1);
         assert!(wf.script.lines().count() > 12, "long script folds behind Show full script");
         for m in wf.phases.iter().flat_map(|p| p.members.iter()) {

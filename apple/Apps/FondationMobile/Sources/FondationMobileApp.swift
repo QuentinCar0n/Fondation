@@ -35,6 +35,7 @@ struct FondationMobileApp: App {
                 }
             }
             .mobileAccountRoot(store: store) // [account] deep links, tunnel restore, device approval alert
+            .msDebugDeepLinks(store: store) // [ios-settings] liens de test, Debug seulement
             .task {
                 store.startSync()
                 MSNotifier.shared.start(store)

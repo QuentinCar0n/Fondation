@@ -13,6 +13,9 @@ final class MobileScreensThreadPRModel {
         let number: UInt64
         let url: String
         var pr: MobilePullRequest?
+        /// [threads-B] Linked explicitly (Unlink from thread) or found from the thread's branch (Dismiss from thread).
+        var explicit = false
+        var watching = false
         var id: String { url.isEmpty ? "#\(number)" : url }
         var isOpen: Bool { pr == nil || pr?.state == "open" }
     }
@@ -23,7 +26,21 @@ final class MobileScreensThreadPRModel {
     var openCount: Int { lines.filter(\.isOpen).count }
     var summary: String { "\(openCount) open · \(lines.count) linked" }
 
-    private struct Link: Decodable { let thread_id: String; let url: String; let number: UInt64? }
+    private struct Link: Decodable { let thread_id: String; let url: String; let number: UInt64?; let watching: Bool? }
+
+    /// [threads-B] T3 changeRequestTermKind: GitLab says merge request, Gerrit change request.
+    enum Term { case pull, merge, change }
+    private(set) var term: Term = .pull
+    static func term(remote: String) -> Term {
+        let r = remote.lowercased()
+        if r.contains("gitlab") { return .merge }
+        if r.contains("gerrit") || r.contains("googlesource") { return .change }
+        return .pull
+    }
+    var noun: String { switch term { case .pull: "pull request"; case .merge: "merge request"; case .change: "change request" } }
+    var nounTitle: String { switch term { case .pull: "Pull request"; case .merge: "Merge request"; case .change: "Change request" } }
+    var sheetTitle: String { "Linked \(noun)s" }
+    var linkTitle: String { "Link \(noun)" }
 
     func load(store: FondationStoreViewModel, threadId: String) async {
         let thread = store.shell?.activeThreads.first { $0.id == threadId } ?? store.selectedThread
@@ -35,19 +52,41 @@ final class MobileScreensThreadPRModel {
            let links = try? JSONDecoder().decode([Link].self, from: data) {
             for l in links where l.thread_id == threadId {
                 guard let n = l.number, !out.contains(where: { $0.number == n }) else { continue }
-                out.append(Line(number: n, url: l.url))
+                out.append(Line(number: n, url: l.url, explicit: true, watching: l.watching ?? false))
             }
         }
         let prs = (try? await store.fetchMobilePullRequests(state: "all", limit: 100))?.items ?? []
         let mine = prs.filter { thread == nil || $0.projectId == thread?.projectId }
         for i in out.indices { out[i].pr = mine.first { $0.number == out[i].number } }
+        var dismissed: [String] = []
+        if let (d, r) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/threads/\(threadId)/links/dismissed")),
+           (r as? HTTPURLResponse)?.statusCode == 200 { dismissed = (try? JSONDecoder().decode([String].self, from: d)) ?? [] }
         if let branch = thread?.branch, !branch.isEmpty {
-            for pr in mine where pr.headBranch == branch && !out.contains(where: { $0.number == pr.number }) {
+            for pr in mine where pr.headBranch == branch && !out.contains(where: { $0.number == pr.number }) && !dismissed.contains(pr.url) {
                 out.append(Line(number: pr.number, url: pr.url, pr: pr))
             }
         }
         lines = out
+        if let pid = thread?.projectId,
+           let (d, r) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/projects/\(pid)/clone-source")),
+           (r as? HTTPURLResponse)?.statusCode == 200,
+           let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+            term = Self.term(remote: (o["remote_url"] as? String) ?? "")
+        }
         loaded = true
+    }
+
+    /// [threads-B] Unlink / watch (T3 useLinkedPullRequestActions). nil on success, else the daemon's reason or "Try again.".
+    func send(_ base: URL, _ path: String, method: String, body: [String: Any]) async -> String? {
+        var req = URLRequest(url: base.appendingPathComponent(path))
+        req.httpMethod = method
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        req.timeoutInterval = 10
+        guard let (d, r) = try? await URLSession.shared.data(for: req), let code = (r as? HTTPURLResponse)?.statusCode else { return "Try again." }
+        if (200..<300).contains(code) { return nil }
+        let t = String(data: d, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return t.isEmpty ? "Try again." : t
     }
 
     /// "#12" ou une URL ".../pull/12" ; nil si rien ne ressemble à une PR.
@@ -60,14 +99,16 @@ final class MobileScreensThreadPRModel {
     }
 
     func link(store: FondationStoreViewModel, threadId: String, raw: String) async -> String? {
-        guard let p = Self.parse(raw) else { return "Enter a pull request number or URL." }
+        guard let p = Self.parse(raw) else { return "Use a \(noun) URL, 123, or #123." }
         var req = URLRequest(url: store.baseURL.appendingPathComponent("api/threads/\(threadId)/links"))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["kind": "pr", "url": p.url])
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
-              let code = (resp as? HTTPURLResponse)?.statusCode, (200..<300).contains(code) else {
-            return "The pull request could not be linked. Try again."
+        guard let (d, resp) = try? await URLSession.shared.data(for: req),
+              let code = (resp as? HTTPURLResponse)?.statusCode else { return "Try again." }
+        guard (200..<300).contains(code) else {
+            let t = String(data: d, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return t.isEmpty ? "Try again." : t
         }
         await load(store: store, threadId: threadId)
         return nil
@@ -82,6 +123,7 @@ struct MobileScreensThreadPullRequestsSheet: View {
     @State private var linking = false
     @State private var linkInput = ""
     @State private var linkError: String?
+    @State private var failure: (title: String, message: String)? // [threads-B]
 
     var body: some View {
         NavigationStack {
@@ -93,7 +135,7 @@ struct MobileScreensThreadPullRequestsSheet: View {
                         Text(model.summary).font(.system(size: 12)).foregroundStyle(T3M.muted).textCase(nil)
                     }
                 } else if model.loaded {
-                    Text("No linked pull requests.")
+                    Text("No linked \(model.noun)s.")
                         .font(.system(size: 14)).foregroundStyle(T3M.muted)
                         .frame(maxWidth: .infinity).padding(.top, 24)
                         .listRowBackground(Color.clear)
@@ -104,7 +146,7 @@ struct MobileScreensThreadPullRequestsSheet: View {
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(T3M.screen.ignoresSafeArea())
-            .navigationTitle("Linked pull requests")
+            .navigationTitle(model.sheetTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -112,19 +154,22 @@ struct MobileScreensThreadPullRequestsSheet: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { linkInput = ""; linkError = nil; linking = true } label: { Image(systemName: "plus") }
-                        .accessibilityLabel("Link pull request")
+                        .accessibilityLabel(model.linkTitle)
                 }
             }
-            .alert("Link pull request", isPresented: $linking) {
-                TextField("#123 or https://github.com/owner/repo/pull/123", text: $linkInput)
+            .alert(model.linkTitle, isPresented: $linking) {
+                TextField("\(model.nounTitle) URL or #42", text: $linkInput)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button("Link") {
-                    Task { if let e = await model.link(store: store, threadId: threadId, raw: linkInput) { linkError = e; linking = true } }
+                    Task { if let e = await model.link(store: store, threadId: threadId, raw: linkInput) { failure = ("Couldn't link this \(model.noun)", e) } }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text(linkError ?? "Enter a pull request number or URL.")
+                Text("Paste a \(model.noun) URL, or enter 123 / #123 for this thread's repository.")
             }
+            .alert(failure?.title ?? "", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(failure?.message ?? "") }
         }
         .presentationDetents([.fraction(0.55), .large])
         .task { await model.load(store: store, threadId: threadId) }
@@ -153,6 +198,31 @@ struct MobileScreensThreadPullRequestsSheet: View {
         .buttonStyle(.plain)
         .listRowBackground(T3M.card)
         .accessibilityElement(children: .combine)
+        .contextMenu { menu(line) } // [threads-B] T3 useLinkedPullRequestActions menuActions
+    }
+
+    @ViewBuilder private func menu(_ line: MobileScreensThreadPRModel.Line) -> some View {
+        let url = line.pr?.url ?? line.url
+        Button { UIPasteboard.general.string = url } label: { Label("Copy link", systemImage: "link") }
+        Button {
+            if let u = URL(string: url), u.scheme != nil { UIApplication.shared.open(u) }
+            else { failure = ("Unable to open \(model.term == .merge ? "MR" : model.term == .change ? "change request" : "PR")", "The \(model.noun) could not be opened.") }
+        } label: { Label("Open in browser", systemImage: "safari") }
+        if line.explicit && line.isOpen {
+            Button { act(line, "Couldn't change watching", "api/threads/\(threadId)/links/watch", "POST", ["url": line.url, "watching": !line.watching]) } label: {
+                Label(line.watching ? "Stop watching" : "Watch for changes", systemImage: line.watching ? "eye.slash" : "eye")
+            }
+        }
+        Button(role: .destructive) {
+            act(line, "Couldn't unlink this \(model.noun)", "api/threads/\(threadId)/links", "DELETE", ["kind": "pr", "url": line.url])
+        } label: { Label(line.explicit ? "Unlink from thread" : "Dismiss from thread", systemImage: "xmark") }
+    }
+
+    private func act(_ line: MobileScreensThreadPRModel.Line, _ title: String, _ path: String, _ method: String, _ body: [String: Any]) {
+        Task {
+            if let e = await model.send(store.baseURL, path, method: method, body: body) { failure = (title, e); return }
+            await model.load(store: store, threadId: threadId)
+        }
     }
 
     private func subtitle(_ line: MobileScreensThreadPRModel.Line) -> String {

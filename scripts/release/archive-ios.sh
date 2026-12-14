@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Archives FondationMobile and exports a TestFlight-ready .ipa. Nothing is uploaded.
-#   APPLE_TEAM_ID=XXXXXXXXXX scripts/release/archive-ios.sh [--out DIR] [--archive-only]
+#   [APPLE_TEAM_ID=M968YV4J8W] scripts/release/archive-ios.sh [--out DIR] [--archive-only]
 # Needs Xcode signed in to the Apple Developer account of the team (Xcode > Settings > Accounts)
 # and the App ID com.ultra.fondation.mobile registered for that team. Version and build number
 # come from project.yml (scripts/release/bump-version.sh). Upload afterwards with Xcode
@@ -17,7 +17,7 @@ while [ $# -gt 0 ]; do
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
-TEAM="${APPLE_TEAM_ID:?set APPLE_TEAM_ID to the Apple Developer team id}"
+TEAM="${APPLE_TEAM_ID:-M968YV4J8W}"
 mkdir -p "$OUT"
 ARCHIVE="$OUT/FondationMobile.xcarchive"
 

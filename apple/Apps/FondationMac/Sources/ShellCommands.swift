@@ -194,7 +194,7 @@ struct FondationCommands: Commands {
         }
         CommandGroup(replacing: .appTermination) {
             // T3 : maintenir ⌘Q ou appuyer deux fois pour quitter.
-            Button("Quit Fondation Ultra") { QuitGuard.shared.request() }.keyboardShortcut("q", modifiers: .command)
+            Button("Quit Fondation") { QuitGuard.shared.request() }.keyboardShortcut("q", modifiers: .command)
         }
         CommandMenu("Go") {
             Button("Command Palette" + glyph("commandPalette.toggle")) { post("commandPalette.toggle") }

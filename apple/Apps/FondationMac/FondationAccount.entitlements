@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Fondation.entitlements plus the account capabilities (Sign in with Apple, passkeys and
+	     universal links on the account service host). These need an embedded provisioning
+	     profile: Xcode adds one in signed builds (-allowProvisioningUpdates), and
+	     scripts/release/sign-mac-app.sh uses this file only when MAC_PROVISIONING_PROFILE is set. -->
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+	<key>com.apple.security.automation.apple-events</key>
+	<true/>
+	<key>com.apple.developer.applesignin</key>
+	<array>
+		<string>Default</string>
+	</array>
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>webcredentials:fondation-account.bluesky-d9367e29.westus3.azurecontainerapps.io</string>
+		<string>applinks:fondation-account.bluesky-d9367e29.westus3.azurecontainerapps.io</string>
+	</array>
+</dict>
+</plist>

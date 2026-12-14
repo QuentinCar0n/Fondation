@@ -70,7 +70,7 @@ pub fn playbook(client: &TriageClient, daemon_version: &str, os: &str) -> String
     };
     format!(
         "# Triage playbook\n\n\
-         You are helping the user triage a problem with Fondation Ultra.\n\n\
+         You are helping the user triage a problem with Fondation.\n\n\
          ## Context\n\n\
          - Started from: {client_line}\n\
          - Daemon: fondationd {daemon_version} on {os}\n\n\

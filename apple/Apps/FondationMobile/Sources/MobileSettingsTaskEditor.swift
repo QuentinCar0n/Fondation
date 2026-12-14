@@ -121,6 +121,7 @@ struct MobileSettingsTaskEditor: View {
     @State private var timeOpen = false
     @State private var runAtOpen: String?
     @State private var pickingThread = false
+    @State private var pickingBranch = false // [ios-screens]
     @State private var confirmRotate = false
     @State private var rotating = false
     @State private var copied = false
@@ -199,9 +200,6 @@ struct MobileSettingsTaskEditor: View {
         }
     }
 
-    private var baseBranchBinding: Binding<String> {
-        Binding(get: { o.baseBranch ?? "" }, set: { o.baseBranch = $0.isEmpty ? nil : $0 })
-    }
     private var checkoutPathBinding: Binding<String> {
         Binding(get: { o.checkoutPath ?? "" }, set: { o.checkoutPath = $0 })
     }
@@ -210,12 +208,14 @@ struct MobileSettingsTaskEditor: View {
         let projects = store.shell?.projects ?? []
         let names: [String: String] = ["worktree": "New worktree", "root": "Project checkout", "existing_worktree": "Specific checkout"]
         let options: [(String, String)] = [("worktree", "New worktree"), ("root", "Project checkout"), ("existing_worktree", "Specific checkout")]
-        let branchPlaceholder: String = projects.first { $0.id == projectId }?.defaultBranch ?? "Default branch"
+        let branchValue: String = o.baseBranch ?? projects.first { $0.id == projectId }?.defaultBranch ?? "Default branch"
         return MSSection("Workspace") {
             msSelect("Run in", value: names[o.workspace] ?? "", options: options, selected: o.workspace) { o.workspace = $0 }
             if o.workspace == "worktree" {
                 MSSeparator()
-                msField("Base branch", text: baseBranchBinding, placeholder: branchPlaceholder)
+                // [ios-screens] T3 SettingsScheduledTaskBranch : écran de choix (MobileScreensTaskBranchPicker.swift).
+                MSActionRow(label: "Base branch", value: branchValue,
+                            disabled: projectId.isEmpty || saving) { pickingBranch = true }
             }
             if o.workspace == "existing_worktree" {
                 MSSeparator()
@@ -260,6 +260,7 @@ struct MobileSettingsTaskEditor: View {
     private func alerts<V: View>(_ content: V) -> some View {
         let alertTitle: String = alert?.0 ?? ""
         let alertMessage: String = alert?.1 ?? ""
+        let project: Project? = store.shell?.projects.first { $0.id == projectId }
         return content
             .alert("Discard changes?", isPresented: $confirmDiscard) {
                 Button("Keep editing", role: .cancel) {}
@@ -272,6 +273,10 @@ struct MobileSettingsTaskEditor: View {
                 Button("Cancel", role: .cancel) {}
                 Button("Rotate", role: .destructive) { rotate() }
             } message: { Text("The current URL stops working immediately.") }
+            .navigationDestination(isPresented: $pickingBranch) { // [ios-screens]
+                MobileScreensTaskBranchPicker(store: store, project: project, selected: o.baseBranch) { o.baseBranch = $0 }
+                    .modifier(MobileHidesDock())
+            }
             .navigationDestination(isPresented: $pickingThread) {
                 MobileSettingsTaskThreadPicker(store: store, projectId: projectId, selected: o.threadId) { o.threadId = $0 }
                     .modifier(MobileHidesDock())
@@ -590,17 +595,29 @@ struct MobileSettingsTaskEditor: View {
 /// « Thread » (ScheduledTaskPickerScreens.tsx) : fils du projet, recherche en bas.
 struct MobileSettingsTaskThreadPicker: View {
     @Bindable var store: FondationStoreViewModel
-    let projectId: String
+    /// nil : aucun formulaire de tâche ouvert (MissingTaskDraft de T3), atteint par le lien Debug
+    /// fondation://debug/scheduled-task-picker (MobileSettingsTestHooks.swift).
+    let projectId: String?
     let selected: String?
     let onPick: (String?) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
 
     var body: some View {
+        if projectId == nil {
+            MSPage { MSNote("Open a scheduled task form first.") }
+                .navigationTitle("Scheduled task")
+                .navigationBarTitleDisplayMode(.inline)
+        } else {
+            picker
+        }
+    }
+
+    private var picker: some View {
         let projectExists = store.shell?.projects.contains { $0.id == projectId } ?? false
         let threads = (store.shell?.activeThreads ?? []).filter { $0.projectId == projectId }
             .filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }
-        MSPage {
+        return MSPage {
             if !projectExists {
                 MSNote("This project is no longer available.")
             } else {

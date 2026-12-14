@@ -90,7 +90,8 @@ struct MobileShellView: View {
     @AppStorage("fondation.ipad.inspectorWidth") private var inspectorWidth: Double = 380
     private let inspectorThread = MobileScreensInspectorThread.shared // [ios-screens] MobileScreensIPadInspectorThread.swift
 
-    var body: some View {
+    // Split in two for the type checker (Xcode 26 on CI times out on one long chain).
+    private var bodyCore: some View {
         GeometryReader { geo in
             let w = geo.size.width
             ZStack(alignment: .topLeading) {
@@ -281,6 +282,10 @@ struct MobileShellView: View {
         .environment(\.timelineCommandOutputError, { [store] cid in store.commandOutputErrors[cid] })
         .task(id: store.baseURL) { await MobileThreadB2Scopes.shared.load(store.baseURL) }
         .task(id: store.currentPage?.thread.projectId) { await MobileThreadB2.loadSkills(store, projectId: store.currentPage?.thread.projectId) }
+    }
+
+    var body: some View {
+        bodyCore
         .sheet(isPresented: $showImporter) {
             // fileImporter ne s'ouvrait pas sous le robot : sélecteur UIKit direct (Files, copie locale).
             MobileDocumentPicker { urls in Task { await attach(urls) } }

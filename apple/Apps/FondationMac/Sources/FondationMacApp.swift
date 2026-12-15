@@ -115,7 +115,6 @@ struct FondationMacApp: App {
                     ChatPerfProbe.startIfRequested(store: store) // perf bench, inert without FONDATION_PERF_PROBE
                     // Daemon relaunched after a crash, possibly on a new port: point the store at it.
                     supervisor.onDaemonRelaunched = { [store] url in store.reconnect(to: url) }
-                    store.restore(Self.relaunchPlace) // after a crash: back to the thread that was open
                     if ProcessInfo.processInfo.environment["FONDATION_NEWTHREAD"] == "1" {
                         store.selectedThreadId = nil
                         store.draftRequested = true

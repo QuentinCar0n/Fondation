@@ -10,6 +10,7 @@ pub mod cloud_direct;
 pub mod cloud_mux;
 pub mod cloud_relay;
 pub mod cloud_webhooks;
+mod command_ring;
 pub mod composer;
 pub mod connection_scopes;
 pub mod device_approval;
@@ -94,8 +95,9 @@ pub mod workspace_folder;
 pub mod worktree_layout;
 pub mod worktree_repositories;
 pub mod worktree_setup;
+mod ws_outbound;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -156,7 +158,8 @@ fn stream_coalesce() -> Duration {
 /// In-memory bounded ring buffer for live command output (NEVER stored in SQLite).
 #[derive(Default)]
 pub struct CommandOutputHub {
-    buffers: Mutex<HashMap<String, VecDeque<u8>>>,
+    /// Bounded in commands and in total bytes (see `command_ring`).
+    buffers: Mutex<command_ring::CommandRings>,
     tx: Option<broadcast::Sender<(String, u64, Vec<u8>)>>,
     /// Output is kept in memory: commands from before this instant have lost theirs.
     kept_since_ms: i64,
@@ -166,7 +169,7 @@ impl CommandOutputHub {
     pub fn new() -> Self {
         let (tx, _) = broadcast::channel(512);
         Self {
-            buffers: Mutex::new(HashMap::new()),
+            buffers: Mutex::new(command_ring::CommandRings::default()),
             tx: Some(tx),
             kept_since_ms: now_ms(),
         }
@@ -174,7 +177,12 @@ impl CommandOutputHub {
 
     /// Whether any output of this command is still held (T3 « Output is no longer available. »).
     pub fn contains(&self, command_id: &str) -> bool {
-        self.buffers.lock().contains_key(command_id)
+        self.buffers.lock().contains(command_id)
+    }
+
+    /// The command reported an exit code: its output is evicted before that of running ones.
+    pub fn mark_finished(&self, command_id: &str) {
+        self.buffers.lock().mark_finished(command_id, now_ms());
     }
 
     pub fn kept_since_ms(&self) -> i64 {
@@ -182,26 +190,15 @@ impl CommandOutputHub {
     }
 
     pub fn push(&self, command_id: &str, chunk: &[u8]) {
-        let mut map = self.buffers.lock();
-        let buf = map.entry(command_id.to_string()).or_default();
-        for &b in chunk {
-            if buf.len() >= COMMAND_RING_MAX_BYTES {
-                buf.pop_front();
-            }
-            buf.push_back(b);
-        }
-        let seq = buf.len() as u64;
+        let mut rings = self.buffers.lock();
+        let seq = rings.push(command_id, chunk, now_ms()) as u64;
         if let Some(tx) = &self.tx {
             let _ = tx.send((command_id.to_string(), seq, chunk.to_vec()));
         }
     }
 
     pub fn snapshot(&self, command_id: &str) -> Vec<u8> {
-        self.buffers
-            .lock()
-            .get(command_id)
-            .map(|d| d.iter().copied().collect())
-            .unwrap_or_default()
+        self.buffers.lock().snapshot(command_id)
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<(String, u64, Vec<u8>)> {
@@ -768,6 +765,14 @@ impl FondationRuntime {
                                 });
                             }
                             ProviderEvent::ItemUpserted(mut item) => {
+                                if let TurnItemKind::CommandExecution {
+                                    command_id,
+                                    exit_code: Some(_),
+                                    ..
+                                } = &item.kind
+                                {
+                                    rt_feed.output_hub.mark_finished(command_id);
+                                }
                                 if item.ordinal == 0 {
                                     if next_ord_hint == 0 {
                                         next_ord_hint = rt_feed.next_ordinal(&item.thread_id);
@@ -3339,16 +3344,25 @@ pub(crate) async fn recv_or_lag<T: Clone>(
 
 async fn handle_ws(socket: WebSocket, rt: Arc<FondationRuntime>, json_mode: bool) {
     let (mut ws_tx, mut ws_rx) = socket.split();
-    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<WireFrame>();
+    // Bounded, and a producer never waits on it: a client that stops reading sheds terminal and
+    // command output frames, then is cut and resyncs on reconnect (see `ws_outbound`).
+    let out_tx = ws_outbound::WsOut::new(json_mode);
+    let out_rx = out_tx.clone();
     // Pongs go out at once: with a split socket the automatic pong only leaves with the next
     // outgoing frame, so a client probing a quiet event stream (phone back from the
     // background, Fondation Connect) would wrongly see it as dead.
-    let (pong_tx, mut pong_rx) = mpsc::unbounded_channel::<axum::body::Bytes>();
+    let (pong_tx, mut pong_rx) = mpsc::channel::<axum::body::Bytes>(8);
 
-    let writer = tokio::spawn(async move {
+    let mut writer = tokio::spawn(async move {
+        let mut ping = tokio::time::interval_at(
+            tokio::time::Instant::now() + ws_outbound::WS_PING_EVERY,
+            ws_outbound::WS_PING_EVERY,
+        );
         loop {
-            let frame = tokio::select! {
-                f = out_rx.recv() => match f { Some(f) => f, None => break },
+            let msg = tokio::select! {
+                f = out_rx.queue().pop() => match f { Some(f) => f, None => break },
+                // Lets `next_client_message` tell a silent client from a dead one.
+                _ = ping.tick() => Message::Ping(Bytes::new()),
                 p = pong_rx.recv() => {
                     if let Some(p) = p
                         && ws_tx.send(Message::Pong(p)).await.is_err()
@@ -3358,21 +3372,20 @@ async fn handle_ws(socket: WebSocket, rt: Arc<FondationRuntime>, json_mode: bool
                     continue;
                 }
             };
-            let msg = if json_mode {
-                match serde_json::to_string(&frame) {
-                    Ok(txt) => Message::Text(txt.into()),
-                    Err(_) => continue,
-                }
-            } else {
-                match frame.encode() {
-                    Ok(bytes) => Message::Binary(bytes.into()),
-                    Err(_) => continue,
-                }
-            };
             if ws_tx.send(msg).await.is_err() {
                 break;
             }
         }
+        // Cut by the daemon (overflow, idle): say why, without waiting on a stalled socket.
+        if let Some(cut) = out_rx.queue().cut() {
+            let _ = tokio::time::timeout(
+                ws_outbound::WS_CLOSE_GRACE,
+                ws_tx.send(ws_outbound::close_message(cut)),
+            )
+            .await;
+        }
+        // A dead socket ends the reader loop too.
+        out_rx.queue().close(None);
     });
 
     // Live DomainEvent push
@@ -3455,7 +3468,15 @@ async fn handle_ws(socket: WebSocket, rt: Arc<FondationRuntime>, json_mode: bool
         });
     }
 
-    while let Some(Ok(msg)) = ws_rx.next().await {
+    let mut last_rx = tokio::time::Instant::now();
+    while let Some(msg) = ws_outbound::next_client_message(
+        &mut ws_rx,
+        &out_tx,
+        &mut last_rx,
+        ws_outbound::WS_IDLE_TIMEOUT,
+    )
+    .await
+    {
         let decoded = match msg {
             Message::Binary(bin) => WireFrame::decode(&bin).map_err(|e| e.to_string()),
             Message::Text(txt) => {
@@ -3463,7 +3484,7 @@ async fn handle_ws(socket: WebSocket, rt: Arc<FondationRuntime>, json_mode: bool
             }
             Message::Close(_) => break,
             Message::Ping(p) => {
-                let _ = pong_tx.send(p);
+                let _ = pong_tx.try_send(p);
                 continue;
             }
             _ => continue,
@@ -3542,7 +3563,14 @@ async fn handle_ws(socket: WebSocket, rt: Arc<FondationRuntime>, json_mode: bool
     ev_task.abort();
     pty_task.abort();
     cmd_task.abort();
-    writer.abort();
+    // The writer sends the close reason when the client was cut; a stalled socket is dropped.
+    out_tx.queue().close(None);
+    if tokio::time::timeout(ws_outbound::WS_CLOSE_GRACE * 2, &mut writer)
+        .await
+        .is_err()
+    {
+        writer.abort();
+    }
 }
 
 pub async fn serve_http(rt: Arc<FondationRuntime>, addr: SocketAddr) -> std::io::Result<()> {

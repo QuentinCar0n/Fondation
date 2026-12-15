@@ -84,7 +84,12 @@ public final class FondationStoreViewModel {
 
     // Live PTY & Command Output streaming state
     public var terminalSnapshots: [String: TerminalSnapshot] = [:]
+    /// Tail of each recent command's output (see `CommandOutputBuffer`): written at most about
+    /// 10 times a second, whatever the number of chunks the daemon pushes.
     public var commandOutputs: [String: String] = [:]
+    /// Output chunks received since the last write to `commandOutputs`.
+    @ObservationIgnored private var commandOutputBuffer = CommandOutputBuffer()
+    @ObservationIgnored private var commandOutputFlush: Task<Void, Never>?
     /// T3 thread-command-output : message d'échec du chargement de la sortie, par commande.
     public var commandOutputErrors: [String: String] = [:]
 
@@ -396,6 +401,11 @@ public final class FondationStoreViewModel {
             currentPage = nil
             settledThreads = []
             settledLoaded = false
+            // Command ids belong to the daemon that was left: its outputs cannot be shown again.
+            commandOutputFlush?.cancel()
+            commandOutputFlush = nil
+            commandOutputBuffer.removeAll()
+            commandOutputs = [:]
             cacheURL = Self.shellCacheURL(for: newURL)
             loadCachedShell()
         }
@@ -546,6 +556,12 @@ public final class FondationStoreViewModel {
                 }
                 await noteArchiveEvent(evType, ev)
             case "turn_item_upserted":
+                // A finished command shows all of its output at once, not at the next flush.
+                if let kind = ev["kind"] as? [String: Any], let cid = kind["command_id"] as? String,
+                   kind["exit_code"] is NSNumber {
+                    commandOutputBuffer.finish(cid)
+                    if commandOutputBuffer.hasPending { flushCommandOutputs() }
+                }
                 // Perf: the event carries the item; refetch the page only when it cannot be placed.
                 if !applyStreamedItem(ev) { requestRefresh { $0.thread = true } }
             default:
@@ -594,15 +610,32 @@ public final class FondationStoreViewModel {
         case "command_output_chunk":
             if let cid = payload["command_id"] as? String,
                let bytes = payload["data"] as? [Int] {
-                let rawBytes = bytes.map { UInt8(clamping: $0) }
-                if let chunk = String(bytes: rawBytes, encoding: .utf8) {
-                    commandOutputs[cid, default: ""] += chunk
-                }
+                commandOutputBuffer.append(bytes.map { UInt8(clamping: $0) }, to: cid)
+                scheduleCommandOutputFlush()
             }
 
         default:
             break
         }
+    }
+
+    /// Publishes buffered command output after `CommandOutputBuffer.flushInterval`; chunks that
+    /// arrive meanwhile join the same write.
+    private func scheduleCommandOutputFlush() {
+        guard commandOutputFlush == nil else { return }
+        commandOutputFlush = Task { [weak self] in
+            try? await Task.sleep(for: CommandOutputBuffer.flushInterval)
+            guard !Task.isCancelled else { return }
+            self?.flushCommandOutputs()
+        }
+    }
+
+    /// Writes buffered command output to `commandOutputs` now, in one assignment.
+    func flushCommandOutputs() {
+        commandOutputFlush?.cancel()
+        commandOutputFlush = nil
+        var outputs = commandOutputs
+        if commandOutputBuffer.flush(into: &outputs) { commandOutputs = outputs }
     }
 
     // ── Core Shell & Thread Operations ──
@@ -802,12 +835,14 @@ public final class FondationStoreViewModel {
             // [ios-parity2] Sortie gardée en mémoire par le daemon : absente pour une commande d'avant son démarrage.
             if obj?["available"] as? Bool == false, let since = (obj?["kept_since_ms"] as? NSNumber)?.int64Value {
                 commandOutputErrors[commandId] = Self.commandOutputGonePrefix + String(since)
-                commandOutputs[commandId] = ""
+                commandOutputBuffer.set("", for: commandId)
+                flushCommandOutputs()
                 return
             }
             if let output = obj?["output"] as? String {
                 commandOutputErrors[commandId] = nil
-                commandOutputs[commandId] = output
+                commandOutputBuffer.set(output, for: commandId)
+                flushCommandOutputs()
             }
         } catch {
             commandOutputErrors[commandId] = error.localizedDescription

@@ -16,6 +16,7 @@ use fondation_remote::{FondationRuntime, current_rss_kb, detect_tailscale_ip_pas
 use fondation_store::FondationStore;
 
 mod connect_cmd;
+mod data_dir_lock;
 mod import_t3;
 mod login_path;
 mod update_cmd;
@@ -239,6 +240,83 @@ fn replay_enabled() -> bool {
     cfg!(debug_assertions) || flag("FONDATION_ENABLE_REPLAY") || !flag("FONDATION_EMBEDDED")
 }
 
+/// Server mode only: one daemon per data directory. A second `fondationd up` on the same directory
+/// ends here with one line and `EXIT_DATA_DIR_LOCKED`, before it touches the store or the index.
+fn lock_data_dir_or_exit(data_dir: &Path) -> Arc<data_dir_lock::DataDirLock> {
+    match data_dir_lock::DataDirLock::acquire(data_dir) {
+        Ok(lock) => Arc::new(lock),
+        Err(data_dir_lock::LockError::Held) => {
+            eprintln!(
+                "fondationd: data directory {} is locked by another fondationd (see {} for its pid and port)",
+                data_dir.display(),
+                data_dir_lock::SIDECAR_FILE
+            );
+            std::process::exit(data_dir_lock::EXIT_DATA_DIR_LOCKED);
+        }
+        Err(e) => {
+            eprintln!(
+                "fondationd: cannot lock data directory {}: {e}",
+                data_dir.display()
+            );
+            std::process::exit(1);
+        }
+    }
+}
+
+/// Writes `daemon.json` once our own listener answers `/api/health` with this daemon's identity
+/// (`serve_http` binds inside, so the bound listener is observed from outside). Checking the
+/// identity keeps another process that holds the port from being published as ours.
+fn spawn_sidecar_writer(
+    lock: Arc<data_dir_lock::DataDirLock>,
+    bind_host: &str,
+    port: u16,
+    environment_id: String,
+) {
+    if port == 0 {
+        tracing::warn!("daemon_sidecar_skipped_ephemeral_port");
+        return;
+    }
+    let host = match bind_host {
+        "0.0.0.0" | "::" => "127.0.0.1".to_string(),
+        h if h.contains(':') => format!("[{h}]"),
+        h => h.to_string(),
+    };
+    let url = format!("http://{host}:{port}/api/health");
+    tokio::spawn(async move {
+        let Ok(client) = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(2))
+            .no_proxy()
+            .build()
+        else {
+            return;
+        };
+        for _ in 0..600 {
+            let ours = async {
+                let v = client
+                    .get(&url)
+                    .send()
+                    .await
+                    .ok()?
+                    .json::<serde_json::Value>()
+                    .await
+                    .ok()?;
+                Some(v.get("environment_id")?.as_str()? == environment_id)
+            }
+            .await
+            .unwrap_or(false);
+            if ours {
+                match lock.write_sidecar(port) {
+                    Ok(()) => tracing::info!(port, "daemon_sidecar_written"),
+                    Err(e) => tracing::warn!(error = %e, "daemon_sidecar_write_failed"),
+                }
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        tracing::warn!(port, "daemon_sidecar_not_written");
+    });
+}
+
 fn init_runtime(data_dir: &Path, port: u16) -> Arc<FondationRuntime> {
     let identity =
         HostIdentity::load_or_create(&data_dir.join("identity.json")).expect("load host identity");
@@ -290,6 +368,10 @@ async fn async_main() {
     let t0 = Instant::now();
     let cli = Cli::parse();
     let data_dir = cli.data_dir.unwrap_or_else(default_data_dir);
+    // Before anything opens a file of the data directory (traces, store, index). CLI subcommands
+    // run next to a live daemon and take no lock.
+    let data_dir_lock =
+        matches!(cli.command, Commands::Up { .. }).then(|| lock_data_dir_or_exit(&data_dir));
     {
         use tracing_subscriber::layer::SubscriberExt;
         use tracing_subscriber::util::SubscriberInitExt;
@@ -396,7 +478,19 @@ async fn async_main() {
                 fondation_remote::usage_summary::spawn_prewarm(Arc::clone(&rt.store), home);
             }
             let addr: SocketAddr = format!("{bind_host}:{port}").parse().expect("valid addr");
-            serve_http(rt, addr).await.expect("serve_http");
+            let lock = data_dir_lock.expect("server mode holds the data directory lock");
+            spawn_sidecar_writer(
+                Arc::clone(&lock),
+                &bind_host,
+                port,
+                rt.identity.environment_id.clone(),
+            );
+            if let Err(e) = serve_http(rt, addr).await {
+                // `exit` skips destructors: take the sidecar away by hand.
+                lock.remove_sidecar();
+                eprintln!("fondationd: cannot serve on {addr}: {e}");
+                std::process::exit(1);
+            }
         }
         Commands::Pair { host, port } => {
             let rt = init_runtime(&data_dir, port);

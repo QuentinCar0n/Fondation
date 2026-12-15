@@ -78,37 +78,127 @@ enum MobileAttachmentIntake {
         return out
     }
 
-    /// Photos choisies dans la bande du plateau (originaux, iCloud autorisé).
+    /// Plafond de lecture d'une image avant normalisation (une image plus lourde que la limite T3 peut
+    /// repasser dessous une fois convertie ou réduite). Les autres fichiers : `AttachmentLimits.maxFileBytes`.
+    nonisolated private static var imageReadCap: Int { 4 * AttachmentLimits.maxFileBytes }
+
+    /// Photos choisies dans la bande du plateau (originaux, iCloud autorisé). Une ressource à la fois, lue
+    /// en flux et abandonnée dès que le plafond est dépassé : un original de plusieurs Go n'entre jamais
+    /// en mémoire. Chaque image est normalisée avant de lire la suivante.
     static func load(assets: [PHAsset]) async -> [MobileIncomingFile] {
         var out: [MobileIncomingFile] = []
         for (i, a) in assets.enumerated() {
-            let opts = PHImageRequestOptions()
-            opts.isNetworkAccessAllowed = true
-            opts.version = .current
-            opts.deliveryMode = .highQualityFormat
-            let r: (Data, String)? = await withCheckedContinuation { c in
-                PHImageManager.default().requestImageDataAndOrientation(for: a, options: opts) { d, uti, _, _ in
-                    c.resume(returning: d.map { ($0, uti ?? UTType.jpeg.identifier) })
+            let fallback = "Photo\(i + 1)"
+            let resources = PHAssetResource.assetResources(for: a)
+            let base = resources.first.map { ($0.originalFilename as NSString).deletingPathExtension } ?? fallback
+            let isVideo = a.mediaType == .video
+            // Rendu courant (retouches comprises) s'il existe, sinon l'original.
+            let wanted: [PHAssetResourceType] = isVideo ? [.fullSizeVideo, .video] : [.fullSizePhoto, .photo, .alternatePhoto]
+            var resource: PHAssetResource?
+            for t in wanted {
+                if let found = resources.first(where: { $0.type == t }) { resource = found; break }
+            }
+            var file: MobileIncomingFile?
+            var streamFailed = resource == nil
+            if let resource {
+                let type = UTType(resource.uniformTypeIdentifier) ?? (isVideo ? UTType.quickTimeMovie : UTType.jpeg)
+                let name = "\(base).\(type.preferredFilenameExtension ?? (isVideo ? "mov" : "jpg"))"
+                let mime = type.preferredMIMEType ?? (isVideo ? "video/quicktime" : "image/jpeg")
+                let cap = isVideo ? AttachmentLimits.maxFileBytes : imageReadCap
+                let r: MobileAssetStreamResult = await withCheckedContinuation { c in
+                    startStream(resource, cap: cap, continuation: c)
+                }
+                switch r {
+                case .tooLarge:
+                    // Même texte que le refus de limite d'`admit`.
+                    readWarnings.append(isVideo ? .fileTooLarge(name: name, limit: AttachmentLimits.maxFileBytes) : .imageTooLarge(name: name))
+                    continue
+                case .failed:
+                    streamFailed = true
+                case let .data(d):
+                    if d.isEmpty { streamFailed = true } else { file = MobileIncomingFile(filename: name, mime: mime, data: d) }
                 }
             }
-            guard let (data, uti) = r else { readWarnings.append(.failedToRead(name: "Photo\(i + 1)")); continue }
-            let type = UTType(uti) ?? .jpeg
-            let base = PHAssetResource.assetResources(for: a).first.map { ($0.originalFilename as NSString).deletingPathExtension } ?? "Photo\(i + 1)"
-            out.append(.init(filename: "\(base).\(type.preferredFilenameExtension ?? "jpg")", mime: type.preferredMIMEType ?? "image/jpeg", data: data))
+            // Repli sur l'ancien chemin (image seulement) quand la ressource manque ou ne se lit pas.
+            if file == nil, streamFailed, !isVideo {
+                let opts = PHImageRequestOptions()
+                opts.isNetworkAccessAllowed = true
+                opts.version = .current
+                opts.deliveryMode = .highQualityFormat
+                let r: MobileAssetImageData? = await withCheckedContinuation { c in
+                    startImageData(a, options: opts, continuation: c)
+                }
+                if let r {
+                    let type = UTType(r.uti) ?? .jpeg
+                    file = MobileIncomingFile(filename: "\(base).\(type.preferredFilenameExtension ?? "jpg")",
+                                              mime: type.preferredMIMEType ?? "image/jpeg", data: r.data)
+                }
+            }
+            guard let loaded = file else { readWarnings.append(.failedToRead(name: fallback)); continue }
+            if loaded.isImage {
+                out.append(await normalize([loaded]).first ?? loaded)
+            } else {
+                out.append(loaded)
+            }
         }
         return out
     }
 
-    static func load(urls: [URL]) -> [MobileIncomingFile] {
-        urls.compactMap { url in
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else {
-                readWarnings.append(.unreadable(name: url.lastPathComponent)); return nil
-            }
-            if data.isEmpty { readWarnings.append(.emptyOrUnreadable(name: url.lastPathComponent)); return nil }
-            return .init(filename: url.lastPathComponent, mime: AttachmentLimits.mime(for: url.lastPathComponent), data: data)
+    /// Lance la lecture en flux d'une ressource. Hors acteur : les rappels PhotoKit arrivent sur une file
+    /// du framework, ils sont `@Sendable` et ne touchent que la boîte verrouillée.
+    nonisolated private static func startStream(_ resource: PHAssetResource, cap: Int,
+                                                continuation: CheckedContinuation<MobileAssetStreamResult, Never>) {
+        let box = MobileAssetStreamBox(cap: cap, continuation: continuation)
+        let opts = PHAssetResourceRequestOptions()
+        opts.isNetworkAccessAllowed = true
+        let onData: @Sendable (Data) -> Void = { chunk in box.receive(chunk) }
+        let onDone: @Sendable (Error?) -> Void = { error in box.complete(failed: error != nil) }
+        let id = PHAssetResourceManager.default().requestData(for: resource, options: opts,
+                                                              dataReceivedHandler: onData, completionHandler: onDone)
+        box.started(id)
+    }
+
+    /// Ancien chemin image (PHImageManager), rappel `@Sendable` construit hors acteur.
+    nonisolated private static func startImageData(_ asset: PHAsset, options: PHImageRequestOptions,
+                                                   continuation: CheckedContinuation<MobileAssetImageData?, Never>) {
+        PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { @Sendable d, uti, _, _ in
+            continuation.resume(returning: d.map { MobileAssetImageData(data: $0, uti: uti ?? UTType.jpeg.identifier) })
         }
+    }
+
+    /// Fichiers choisis dans Files, déposés ou collés. Un fichier à la fois, hors du fil principal ;
+    /// la taille est lue avant le contenu, un fichier trop lourd est refusé sans être lu.
+    static func load(urls: [URL]) async -> [MobileIncomingFile] {
+        var out: [MobileIncomingFile] = []
+        for url in urls {
+            let r = await Task.detached(priority: .userInitiated) { readOne(url) }.value
+            switch r {
+            case let .file(f): out.append(f)
+            case let .warning(w): readWarnings.append(w)
+            }
+        }
+        return out
+    }
+
+    /// Lecture d'un fichier, hors acteur. L'accès de portée de sécurité couvre la mesure et la lecture.
+    nonisolated private static func readOne(_ url: URL) -> MobileURLRead {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let name = url.lastPathComponent
+        let mime = AttachmentLimits.mime(for: name)
+        let isImage = mime.hasPrefix("image/")
+        let cap = isImage ? imageReadCap : AttachmentLimits.maxFileBytes
+        // Même texte que le refus de limite d'`admit`.
+        let tooLarge: IntakeWarning = isImage ? .imageTooLarge(name: name) : .fileTooLarge(name: name, limit: AttachmentLimits.maxFileBytes)
+        let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .totalFileAllocatedSizeKey])
+        // Dossier : illisible, comme avant (la lecture échouait).
+        if values?.isDirectory == true { return .warning(.unreadable(name: name)) }
+        if let size = values?.fileSize ?? values?.totalFileAllocatedSize, size > cap { return .warning(tooLarge) }
+        // Taille inconnue ou sous la limite : lecture projetée en mémoire, puis contrôle de la taille réelle.
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return .warning(.unreadable(name: name)) }
+        if data.isEmpty { return .warning(.emptyOrUnreadable(name: name)) }
+        if data.count > cap { return .warning(tooLarge) }
+        return .file(MobileIncomingFile(filename: name, mime: mime, data: data))
     }
 
     /// Glisser-déposer et presse-papiers. Un simple texte (sans nom de fichier) est laissé au champ de saisie.
@@ -123,7 +213,7 @@ enum MobileAttachmentIntake {
     private static func load(provider p: NSItemProvider, index: Int) async -> MobileIncomingFile? {
         let types = p.registeredContentTypes
         if types.contains(where: { $0.conforms(to: .fileURL) }), let url = await fileURL(p) {
-            return load(urls: [url]).first
+            return await load(urls: [url]).first
         }
         let textOnly = types.allSatisfy { $0.conforms(to: .text) || $0.conforms(to: .url) }
         if textOnly && p.suggestedName == nil { return nil }
@@ -173,6 +263,78 @@ enum MobileAttachmentIntake {
                                        existingCount: existingCount, existingImageBytes: existingImageBytes)
         let lines = [IncomingShareIntake.message(warnings), AttachmentLimits.message(v.rejections)].compactMap { $0 }
         return (v.accepted.map { sendable[$0] }, lines.isEmpty ? nil : lines.joined(separator: "\n"))
+    }
+}
+
+// MARK: - Lecture bornée (types internes)
+
+/// Résultat de la lecture d'un fichier choisi.
+private enum MobileURLRead: Sendable {
+    case file(MobileIncomingFile)
+    case warning(IntakeWarning)
+}
+
+/// Résultat de la lecture en flux d'une ressource de la photothèque.
+private enum MobileAssetStreamResult: Sendable {
+    case data(Data)
+    case tooLarge
+    case failed
+}
+
+/// Donnée image rendue par PHImageManager, avec son type.
+private struct MobileAssetImageData: Sendable {
+    let data: Data
+    let uti: String
+}
+
+/// État partagé entre les rappels PhotoKit (file du framework) : tampon borné, reprise unique de la
+/// continuation, annulation de la requête dès le dépassement.
+private final class MobileAssetStreamBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private let cap: Int
+    private let continuation: CheckedContinuation<MobileAssetStreamResult, Never>
+    private var buffer = Data()
+    private var done = false
+    private var requestID: PHAssetResourceDataRequestID?
+
+    init(cap: Int, continuation: CheckedContinuation<MobileAssetStreamResult, Never>) {
+        self.cap = cap
+        self.continuation = continuation
+    }
+
+    /// Identifiant connu après le lancement : annule si le flux a déjà dépassé le plafond.
+    func started(_ id: PHAssetResourceDataRequestID) {
+        lock.lock()
+        requestID = id
+        let cancel = done
+        lock.unlock()
+        if cancel { PHAssetResourceManager.default().cancelDataRequest(id) }
+    }
+
+    func receive(_ chunk: Data) {
+        lock.lock()
+        if done { lock.unlock(); return }
+        if buffer.count + chunk.count <= cap {
+            buffer.append(chunk)
+            lock.unlock()
+            return
+        }
+        done = true
+        buffer = Data()
+        let id = requestID
+        lock.unlock()
+        continuation.resume(returning: .tooLarge)
+        if let id { PHAssetResourceManager.default().cancelDataRequest(id) }
+    }
+
+    func complete(failed: Bool) {
+        lock.lock()
+        if done { lock.unlock(); return }
+        done = true
+        let data = buffer
+        buffer = Data()
+        lock.unlock()
+        continuation.resume(returning: failed ? .failed : .data(data))
     }
 }
 
@@ -708,7 +870,7 @@ struct MobileAttachButton<Label: View>: View {
         Menu {
             Section {
                 Button(action: actions.onCamera) { SwiftUI.Label("Camera", systemImage: "camera") }
-                Button(action: actions.onLibrary) { SwiftUI.Label("Photos", systemImage: "photo.on.rectangle") }
+                Button(action: actions.onLibrary) { SwiftUI.Label("Photos", systemImage: "photo.on.rectangle.angled") }
                 Button(action: actions.onFiles) { SwiftUI.Label("Files", systemImage: "doc") }
                 if MobileAttachmentIntake.pasteboardHasAttachment {
                     Button(action: actions.onPaste) { SwiftUI.Label("Paste", systemImage: "doc.on.clipboard") }
@@ -717,8 +879,8 @@ struct MobileAttachButton<Label: View>: View {
             .disabled(actions.room == 0)
             if actions.onConnectors != nil || actions.onSkills != nil {
                 Section {
-                    if let c = actions.onConnectors { Button(action: c) { SwiftUI.Label("Connectors", systemImage: "powerplug") } }
-                    if let sk = actions.onSkills { Button(action: sk) { SwiftUI.Label("Skills", systemImage: "book.pages") } }
+                    if let c = actions.onConnectors { Button(action: c) { SwiftUI.Label("Connectors", systemImage: "link") } }
+                    if let sk = actions.onSkills { Button(action: sk) { SwiftUI.Label("Skills", systemImage: "wand.and.stars") } }
                 }
             }
         } label: {
@@ -829,11 +991,11 @@ struct MobileAttachmentTray: View {
             // Le reste dans la même feuille (ancien menu du + : Connectors, Skills).
             if extraRows > 0 {
                 VStack(spacing: 0) {
-                    if let c = actions.onConnectors { row("Connectors", symbol: "square.grid.2x2", action: c) }
+                    if let c = actions.onConnectors { row("Connectors", symbol: "link", action: c) }
                     if actions.onConnectors != nil && actions.onSkills != nil {
                         Rectangle().fill(T3M.border).frame(height: 1).padding(.leading, 52)
                     }
-                    if let sk = actions.onSkills { row("Skills", symbol: "book.pages", action: sk) }
+                    if let sk = actions.onSkills { row("Skills", symbol: "wand.and.stars", action: sk) }
                 }
                 .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .opacity(appeared ? 1 : 0)

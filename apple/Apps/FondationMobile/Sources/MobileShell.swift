@@ -930,7 +930,7 @@ struct MobileShellView: View {
     }
 
     private func attach(_ urls: [URL]) async {
-        await ingest(MobileAttachmentIntake.load(urls: urls))
+        await ingest(await MobileAttachmentIntake.load(urls: urls))
     }
 
     /// Entrée unique des pièces jointes (plateau, caméra, fichiers, dépôt, collage) : normalisation des

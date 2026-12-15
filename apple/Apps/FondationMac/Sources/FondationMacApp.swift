@@ -209,7 +209,14 @@ struct FondationMacRootView: View {
     let supervisor: DaemonSupervisor
     let voice: VoiceController
 
-    @State private var promptText = ""
+    /// Composer text: held by an @Observable model read at body time only inside the composer subtree
+    /// and the sidebar draft row, so a keystroke does not re-evaluate this `body` (ComposerDraftModel.swift).
+    @State private var composerDraft = ComposerDraftModel()
+    private var promptText: String {
+        get { composerDraft.text }
+        nonmutating set { composerDraft.text = newValue }
+    }
+    private var promptBinding: Binding<String> { Bindable(composerDraft).text }
     @State private var selectedProvider = "claude-default"
     @State private var selectedModel = "Default"
     @State private var selectedMode = "auto"
@@ -314,7 +321,14 @@ struct FondationMacRootView: View {
     @State private var navigatingHistory = false
     @State private var renamingThreadId: String?
     @State private var renameText = ""
-    @State private var hoveredThreadId: String?
+    /// Sidebar row hover: @Observable model read at body time only inside the row hosts (SidebarIsolation.swift).
+    @State private var sidebarHover = SidebarHoverModel()
+    private var hoveredThreadId: String? {
+        get { sidebarHover.hoveredThreadId }
+        nonmutating set { sidebarHover.hoveredThreadId = newValue }
+    }
+    /// Timeline row callbacks, created once so rows stay equal across passes (TimelineRowActions.swift).
+    @State private var rowActions = TimelineRowActions()
     /// Archive en deux clics (Settings > General > Archive confirmation) : fil armé par le premier clic.
     @State private var archiveArmedId: String?
     @State private var snoozes = ThreadSnoozeStore()
@@ -339,7 +353,10 @@ struct FondationMacRootView: View {
     @State private var collapsedGroups: Set<String> = []
     @State private var sections = SidebarSectionState()
     /// Horloge de la sidebar : fait passer les threads de Snoozed à "Woke" sans action.
-    @State private var sidebarNow = Date()
+    /// Held by an @Observable model ticked by SidebarListHost and read at body time only inside the
+    /// sidebar list, so a tick does not re-evaluate this `body` (SidebarIsolation.swift).
+    @State private var sidebarClock = SidebarClockModel()
+    private var sidebarNow: Date { sidebarClock.now }
     @FocusState private var renameFocused: Bool
     @AppStorage(Pref.confirmArchive) private var confirmArchive = true
     @State private var triggers = ComposerTriggerController()
@@ -726,7 +743,8 @@ struct FondationMacRootView: View {
 
             GeometryReader { geo in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
+                    // Own `body` and clock timer: a tick re-evaluates the list, not the window.
+                    SidebarListHost(clock: sidebarClock) {
                         sidebarListContent
                     }
                     .frame(minHeight: geo.size.height, alignment: .top)
@@ -786,7 +804,6 @@ struct FondationMacRootView: View {
             }
         }
         .animation(.easeOut(duration: 0.18), value: sb.undo?.id)
-        .onReceive(Timer.publish(every: 5, on: .main, in: .common).autoconnect()) { sidebarNow = $0 }
         // T3 (desktop) : déposer des dossiers sur la sidebar les ajoute comme projets.
         .onDrop(of: [.fileURL], isTargeted: $sidebarFileDropTargeted) { addDroppedFolders($0) }
         .overlay { if sidebarFileDropTargeted { SidebarFolderDropOverlay() } }
@@ -1371,10 +1388,15 @@ struct FondationMacRootView: View {
     // ── Lignes ──
 
     /// Carte T3 (82 pt) : projet + statut/âge, titre, machine. Survol : Snooze + Settle (et Unpin si épinglé).
-    @ViewBuilder
+    /// Each row is built in its own `body` (IsolatedSubtree): a hover re-evaluates that row only.
     private func cardRow(_ thread: ThreadSummary, layoutOverride: SidebarRowLayout? = nil) -> some View {
+        IsolatedSubtree { cardRowContent(thread, layoutOverride: layoutOverride) }
+    }
+
+    @ViewBuilder
+    private func cardRowContent(_ thread: ThreadSummary, layoutOverride: SidebarRowLayout?) -> some View {
         let selected = store.selectedThreadId == thread.id || sb.selection.contains(thread.id)
-        let hovered = hoveredThreadId == thread.id
+        let hovered = sidebarHover.isHovered(thread.id)
         let projectName = store.shell?.projects.first(where: { $0.id == thread.projectId })?.name ?? "No project"
         // Mise en page T3 (Settings > Appearance > Sidebar thread rows > Customize) : SidebarRowLayout.swift.
         SidebarCardLines(layout: layoutOverride ?? SidebarRowLayout.decode(sidebarRowLayoutJSON), content: SidebarCardContent(
@@ -1466,7 +1488,7 @@ struct FondationMacRootView: View {
         }
         .padding(.horizontal, 8)
         .padding(.bottom, 2)
-        .modifier(ThreadHoverPreview(thread: thread, hovered: $hoveredThreadId, card: $hoverCardId, suppressed: renamingThreadId == thread.id || draggingThreadId != nil, projectName: projectName, base: store.baseURL))
+        .modifier(ThreadHoverPreview(thread: thread, hovered: sidebarHover.binding, card: $hoverCardId, suppressed: renamingThreadId == thread.id || draggingThreadId != nil, projectName: projectName, base: store.baseURL))
         .overlay { ShellMenuArea(items: { rowSMItems(thread) }) }
         .onDrag {
             draggingThreadId = thread.id
@@ -1482,10 +1504,14 @@ struct FondationMacRootView: View {
     enum SlimKind { case snoozed, settled, grouped }
 
     /// Ligne fine T3 (36 pt) des étagères Snoozed / Settled.
-    @ViewBuilder
     private func slimRow(_ thread: ThreadSummary, kind: SlimKind) -> some View {
+        IsolatedSubtree { slimRowContent(thread, kind: kind) }
+    }
+
+    @ViewBuilder
+    private func slimRowContent(_ thread: ThreadSummary, kind: SlimKind) -> some View {
         let selected = store.selectedThreadId == thread.id || sb.selection.contains(thread.id)
-        let hovered = hoveredThreadId == thread.id
+        let hovered = sidebarHover.isHovered(thread.id)
         HStack(spacing: 6) {
             Text(thread.title)
                 .font(T3.body)
@@ -1528,7 +1554,7 @@ struct FondationMacRootView: View {
         .contentShape(Rectangle())
         .onTapGesture { if kind == .settled { open(thread) } else { rowClick(thread) } }
         .padding(.horizontal, 8)
-        .modifier(ThreadHoverPreview(thread: thread, hovered: $hoveredThreadId, card: $hoverCardId, suppressed: false,
+        .modifier(ThreadHoverPreview(thread: thread, hovered: sidebarHover.binding, card: $hoverCardId, suppressed: false,
                                      projectName: store.shell?.projects.first(where: { $0.id == thread.projectId })?.name ?? "No project", base: store.baseURL))
         .overlay { ShellMenuArea(items: { rowSMItems(thread) }) }
     }
@@ -1876,7 +1902,7 @@ struct FondationMacRootView: View {
                                         .padding(.leading, left)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .padding(.bottom, 6)
-                                    ComposerShell(cx: cx, store: store, width: width, prompt: $promptText) { composerCore() }
+                                    ComposerShell(cx: cx, store: store, width: width, prompt: promptBinding) { composerCore() }
                                         .frame(width: width)
                                         .padding(.leading, left)
                                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1936,7 +1962,7 @@ struct FondationMacRootView: View {
                         .padding(.bottom, 13)
                 }
             }
-            .modifier(ComposerDropTarget(cx: cx, store: store, attachments: $pendingAttachments, prompt: $promptText))
+            .modifier(ComposerDropTarget(cx: cx, store: store, attachments: $pendingAttachments, prompt: promptBinding))
         }
     }
 
@@ -2126,7 +2152,7 @@ struct FondationMacRootView: View {
                     .padding(.bottom, 16)
                 }
 
-                ComposerShell(cx: cx, store: store, width: width, prompt: $promptText, newThread: true) { composerCore(newThread: true) }
+                ComposerShell(cx: cx, store: store, width: width, prompt: promptBinding, newThread: true) { composerCore(newThread: true) }
 
                 HStack(spacing: 4) {
                     WorkspaceMenuButton(useWorktree: $useWorktree, previous: store.previousWorktree(projectId: draftProject?.id))
@@ -2242,11 +2268,21 @@ struct FondationMacRootView: View {
         TimelineFailureItemRow(item: item, onSwitchAccount: { openSettings(.providers) })
     }
 
-    private func turnRow(_ item: TurnItem, threadId: String) -> TurnItemRow {
-        TurnItemRow(
+    /// Row equal on its data (StableTurnItemRow): unrelated root state changes skip its body. The
+    /// callbacks come from `rowActions`, built by `turnCallbacks` only when a row body really runs.
+    private func turnRow(_ item: TurnItem, threadId: String) -> some View {
+        rowActions.provider = { tid in turnCallbacks(threadId: tid) }
+        return StableTurnItemRow(
             item: item,
             liveCommandOutput: item.kind.commandId.flatMap { store.commandOutputs[$0] },
-            callbacks: TurnItemCallbacks(
+            threadId: threadId,
+            actions: rowActions
+        )
+        .equatable()
+    }
+
+    private func turnCallbacks(threadId: String) -> TurnItemCallbacks {
+        TurnItemCallbacks(
                 onApprove: { reqId, mode, fb in Task { await store.respondApproval(requestId: reqId, mode: mode, feedback: fb) } },
                 onAnswerQuestion: { reqId, ans in Task { await store.respondUserInput(requestId: reqId, answer: ans) } },
                 onSubmitSecret: { reqId, secret, keychain in Task { await store.respondSecret(requestId: reqId, secretValue: secret, saveToKeychain: keychain) } },
@@ -2270,7 +2306,6 @@ struct FondationMacRootView: View {
                 },
                 // App MCP (T3) : "Send this message" accepté = message du thread, provider du thread conservé.
                 onSendMessage: { text in Task { await store.sendTurn(text: text, threadId: threadId) } }
-            )
         )
     }
 
@@ -2302,7 +2337,7 @@ struct FondationMacRootView: View {
             .padding(.horizontal, 16)
             .padding(.top, pendingAttachments.isEmpty && ComposerDebug.attachments.isEmpty && AttachmentUploads.shared.entries.isEmpty ? 0 : 12)
 
-            TextField(cx.visibleSuggestion(store: store, text: promptText) == nil ? PendingQuestion.placeholder(store, fallback: "Ask anything. @ files, $ skills, / commands") : "", text: $promptText, axis: .vertical)
+            TextField(cx.visibleSuggestion(store: store, text: promptText) == nil ? PendingQuestion.placeholder(store, fallback: "Ask anything. @ files, $ skills, / commands") : "", text: promptBinding, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14))
                 .lineSpacing(5.75)
@@ -2313,9 +2348,9 @@ struct FondationMacRootView: View {
                     if PendingQuestion.submit(store, text: &promptText) { return }
                     if sendShortcut == "cmdEnter" { promptText += "\n" } else { submitPrompt() }
                 }
-                .composerTriggerKeys(triggers, text: $promptText, onBuiltin: runBuiltin)
-                .composerShiftReturnNewline(text: $promptText)
-                .composerSuggestedPrompt(cx: cx, store: store, text: $promptText)
+                .composerTriggerKeys(triggers, text: promptBinding, onBuiltin: runBuiltin)
+                .composerShiftReturnNewline(text: promptBinding)
+                .composerSuggestedPrompt(cx: cx, store: store, text: promptBinding)
                 .accessibilityLabel("Message \(store.selectedThread?.title ?? "New thread")")
                 .onChange(of: promptText) { _, t in
                     triggers.update(text: t, store: store, projectId: store.activeProject?.id ?? draftProjectId)
@@ -3565,8 +3600,13 @@ struct FondationMacRootView: View {
     }
 
     /// Ligne brouillon T3 : nouveau thread non envoyé, menu Copy / Project settings / Discard draft.
-    @ViewBuilder
+    /// Built in its own `body`: it previews the live composer text, so a keystroke re-evaluates it alone.
     private var draftRow: some View {
+        IsolatedSubtree { draftRowContent }
+    }
+
+    @ViewBuilder
+    private var draftRowContent: some View {
         let text = store.selectedThreadId == nil ? promptText : (savedDraft?.text ?? "")
         let draftFiles = store.selectedThreadId == nil ? pendingAttachments.count : threadDrafts.attachments(ThreadDraftStore.newThreadKey).count
         if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draftFiles > 0 {

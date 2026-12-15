@@ -1,10 +1,11 @@
-//! Test doubles: recording host and scripted helper.
+//! Test doubles: recording host, scripted helper and scripted turn engine.
 #![allow(dead_code)] // consumed by the runtime tasks that follow
 
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use parking_lot::Mutex;
 use serde_json::{Value, json};
@@ -13,6 +14,7 @@ use crate::approvals::{Approvals, CardAnswer};
 use crate::computer::{CONTROL_STATUS, HelperClient, HelperError, HelperRequest, HelperResponse};
 use crate::host::{BotEvent, BotHost, CardRequest, HomeTurn, TurnPoll};
 use crate::model::{Bot, BotEngine, BotMode};
+use crate::supervisor::{ActiveTurn, BotSupervisor, TurnContext, TurnEngine, TurnOutcome};
 
 /// Records every call; turn outcomes are scripted through `set_poll`.
 #[derive(Default)]
@@ -191,6 +193,101 @@ impl HelperClient for FakeHelper {
             return Ok(Self::ok_response(&id, self.status.lock().clone()));
         }
         Ok(Self::ok_response(&id, json!({})))
+    }
+}
+
+/// One step of a scripted turn. Every wait gives up with `Interrupted` on cancel.
+pub enum FakeStep {
+    Sleep(Duration),
+    /// Pauses the active turn clock (as an approval card wait does).
+    PauseClock,
+    ResumeClock,
+    /// Waits until the test calls `notify_one` on the gate.
+    Gate(Arc<tokio::sync::Notify>),
+    Outcome(TurnOutcome),
+}
+
+/// Turn engine that plays one queued script per turn (empty queue: `Done { "ok" }`),
+/// records every context and the highest number of turns it ran at once.
+#[derive(Default)]
+pub struct FakeEngine {
+    scripts: Mutex<VecDeque<Vec<FakeStep>>>,
+    pub contexts: Mutex<Vec<TurnContext>>,
+    running: AtomicUsize,
+    pub max_running: AtomicUsize,
+    supervisor: Mutex<Weak<BotSupervisor>>,
+}
+
+impl FakeEngine {
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self::default())
+    }
+
+    /// Lets clock steps reach the supervisor's `ActiveTurn`.
+    pub fn attach(&self, sup: &Arc<BotSupervisor>) {
+        *self.supervisor.lock() = Arc::downgrade(sup);
+    }
+
+    pub fn script(&self, steps: Vec<FakeStep>) {
+        self.scripts.lock().push_back(steps);
+    }
+
+    pub fn bodies(&self) -> Vec<String> {
+        self.contexts
+            .lock()
+            .iter()
+            .map(|c| c.entry.body.clone())
+            .collect()
+    }
+
+    fn turn(&self, bot_id: &str) -> Option<Arc<ActiveTurn>> {
+        self.supervisor.lock().upgrade()?.active_turn(bot_id)
+    }
+
+    async fn play(&self, ctx: &TurnContext, steps: Vec<FakeStep>) -> TurnOutcome {
+        for step in steps {
+            match step {
+                FakeStep::Sleep(d) => {
+                    tokio::select! {
+                        () = tokio::time::sleep(d) => {}
+                        () = ctx.cancel.cancelled() => return TurnOutcome::Interrupted,
+                    }
+                }
+                FakeStep::PauseClock => {
+                    if let Some(t) = self.turn(&ctx.bot.id) {
+                        t.clock.pause();
+                    }
+                }
+                FakeStep::ResumeClock => {
+                    if let Some(t) = self.turn(&ctx.bot.id) {
+                        t.clock.resume();
+                    }
+                }
+                FakeStep::Gate(gate) => {
+                    tokio::select! {
+                        () = gate.notified() => {}
+                        () = ctx.cancel.cancelled() => return TurnOutcome::Interrupted,
+                    }
+                }
+                FakeStep::Outcome(o) => return o,
+            }
+        }
+        TurnOutcome::Done {
+            report: "ok".into(),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl TurnEngine for FakeEngine {
+    async fn run_turn(&self, ctx: TurnContext) -> TurnOutcome {
+        let now = self.running.fetch_add(1, Ordering::SeqCst) + 1;
+        self.max_running.fetch_max(now, Ordering::SeqCst);
+        self.contexts.lock().push(ctx.clone());
+        let steps = self.scripts.lock().pop_front().unwrap_or_default();
+        let out = self.play(&ctx, steps).await;
+        self.running.fetch_sub(1, Ordering::SeqCst);
+        out
     }
 }
 

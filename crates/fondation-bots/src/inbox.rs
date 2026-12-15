@@ -225,29 +225,40 @@ impl BotStore {
         row.map(Raw::into_entry).transpose()
     }
 
+    /// `pending` to `running`. `Invalid` when the entry is in any other state.
     pub fn mark_running(&self, id: &str, now: i64) -> BotsResult<()> {
-        let n = self.fondation().with_bot_tables(|tx| {
-            tx.execute(
-                "UPDATE bot_inbox SET state = 'running', started_at = ?2 WHERE id = ?1",
+        let (n, exists) = self.fondation().with_bot_tables(|tx| {
+            let n = tx.execute(
+                "UPDATE bot_inbox SET state = 'running', started_at = ?2 \
+                 WHERE id = ?1 AND state = 'pending'",
                 params![id, now],
-            )
+            )?;
+            Ok((n, n > 0 || select_one(tx, id)?.is_some()))
         })?;
-        if n == 0 {
-            return Err(BotsError::NotFound(id.to_string()));
+        match (n, exists) {
+            (0, false) => Err(BotsError::NotFound(id.to_string())),
+            (0, true) => Err(BotsError::Invalid(format!("inbox entry not pending: {id}"))),
+            _ => Ok(()),
         }
-        Ok(())
     }
 
+    /// Moves a `pending` or `running` entry to `state`. A final state (`done`, `failed`,
+    /// `interrupted`) is never overwritten: the call is then a no-op.
     pub fn finish_inbox(&self, id: &str, state: InboxState, now: i64) -> BotsResult<()> {
         let s = to_snake(&state)?;
-        let n = self.fondation().with_bot_tables(|tx| {
-            tx.execute(
-                "UPDATE bot_inbox SET state = ?2, finished_at = ?3 WHERE id = ?1",
+        let (n, exists) = self.fondation().with_bot_tables(|tx| {
+            let n = tx.execute(
+                "UPDATE bot_inbox SET state = ?2, finished_at = ?3 \
+                 WHERE id = ?1 AND state IN ('pending', 'running')",
                 params![id, s, now],
-            )
+            )?;
+            Ok((n, n > 0 || select_one(tx, id)?.is_some()))
         })?;
-        if n == 0 {
+        if !exists {
             return Err(BotsError::NotFound(id.to_string()));
+        }
+        if n == 0 {
+            tracing::debug!(state = %s, "bot_inbox_finish_skipped");
         }
         Ok(())
     }
@@ -471,6 +482,34 @@ mod tests {
         s.push_inbox(new(None, "p"), 4).unwrap();
         assert_eq!(s.fail_pending("bot_a", 5).unwrap(), 1);
         assert!(s.pending("bot_a").unwrap().is_empty());
+    }
+
+    #[test]
+    fn transitions_only_move_forward() {
+        let (_d, s) = store();
+        let a = s.push_inbox(new(None, "a"), 1).unwrap().entry().clone();
+        s.mark_running(&a.id, 2).unwrap();
+        assert!(matches!(
+            s.mark_running(&a.id, 3),
+            Err(BotsError::Invalid(_))
+        ));
+        s.finish_inbox(&a.id, InboxState::Interrupted, 4).unwrap();
+        s.finish_inbox(&a.id, InboxState::Done, 5).unwrap();
+        let e = s.get_inbox(&a.id).unwrap().unwrap();
+        assert_eq!(e.state, InboxState::Interrupted);
+        assert_eq!((e.started_at, e.finished_at), (Some(2), Some(4)));
+        assert!(matches!(
+            s.mark_running(&a.id, 6),
+            Err(BotsError::Invalid(_))
+        ));
+        assert!(matches!(
+            s.finish_inbox("inb_missing", InboxState::Done, 7),
+            Err(BotsError::NotFound(_))
+        ));
+        assert!(matches!(
+            s.mark_running("inb_missing", 7),
+            Err(BotsError::NotFound(_))
+        ));
     }
 
     #[test]

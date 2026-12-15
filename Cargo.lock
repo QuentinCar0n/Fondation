@@ -1070,6 +1070,7 @@ name = "fondation-bots"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "chrono",
  "dirs",
  "fondation-orchestrator",
  "fondation-protocol",

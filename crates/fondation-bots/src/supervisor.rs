@@ -1,0 +1,1546 @@
+//! Bot supervisor: one turn at a time per bot, turn preparation, limits, global stop,
+//! user takeover and recovery after a daemon restart.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Weak};
+use std::time::Duration;
+
+use parking_lot::Mutex;
+use serde_json::{Value, json};
+use tokio::sync::Notify;
+use tokio::time::{Instant, MissedTickBehavior};
+use tokio_util::sync::CancellationToken;
+
+use crate::approvals::Approvals;
+use crate::computer::{
+    CONTROL_NEVER_CAPTURE, CONTROL_SET_BANNER, CONTROL_SET_STOPPED, HelperClient, HelperRequest,
+    HelperStatus,
+};
+use crate::error::BotsResult;
+use crate::host::{BotEvent, BotHost, TurnPoll};
+use crate::inbox::{InboxEntry, InboxState};
+use crate::journal::{JournalEntry, purge_journal};
+use crate::keep_awake::KeepAwake;
+use crate::limits::{TurnClock, limit_report};
+use crate::model::{
+    AUTO_RESUME_IDLE_SECS, Bot, BotEngine, BotStatus, BotWorkspace, JOURNAL_SUMMARY_LEN,
+};
+use crate::paths::BotPaths;
+use crate::store::BotStore;
+
+/// Status reason once the helper failed three times in a row.
+pub const HELPER_BLOCKED_REASON: &str = "Fondation Computer Helper is not responding";
+const HELPER_FAILURES_TO_BLOCK: u32 = 3;
+const TAKEOVER_REASON: &str = "You took control";
+const USER_PAUSE_REASON: &str = "Paused by you";
+const ENGINE_MISSING: &str = "engine not available";
+/// How often the turn guard checks the provider quota and the turn duration.
+const GUARD_EVERY: Duration = Duration::from_secs(1);
+/// How often an idle bot loop looks at its inbox without a `notify`.
+const IDLE_WAKE: Duration = Duration::from_secs(1);
+/// Time an engine gets to return after its turn was cancelled for a limit.
+const CANCEL_GRACE: Duration = Duration::from_secs(10);
+const OVERHEAD_SAMPLES: usize = 512;
+
+#[async_trait::async_trait]
+pub trait TurnEngine: Send + Sync {
+    async fn run_turn(&self, ctx: TurnContext) -> TurnOutcome;
+}
+
+/// Everything an engine needs to run one turn.
+#[derive(Debug, Clone)]
+pub struct TurnContext {
+    pub bot: Bot,
+    pub entry: InboxEntry,
+    pub memory: String,
+    pub journal_summary: Vec<JournalEntry>,
+    pub screen_locked: bool,
+    pub frontmost_app: Option<String>,
+    pub cancel: CancellationToken,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TurnOutcome {
+    Done {
+        report: String,
+    },
+    Failed {
+        error: String,
+    },
+    Interrupted,
+    /// Name of the `BotLimits` field that stopped the turn.
+    LimitReached(String),
+}
+
+impl TurnOutcome {
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::Done { .. } => "done",
+            Self::Failed { .. } => "failed",
+            Self::Interrupted => "interrupted",
+            Self::LimitReached(_) => "limit_reached",
+        }
+    }
+}
+
+pub struct SupervisorConfig {
+    /// Helper status polling while a turn runs (500 ms).
+    pub poll_every: Duration,
+    /// Journal purge period (6 h).
+    pub purge_every: Duration,
+    /// Held for the whole turn; `keep_awake::acquire` by default.
+    pub keep_awake: Arc<dyn Fn() -> Option<KeepAwake> + Send + Sync>,
+    /// Called on each helper failure.
+    pub relaunch_helper: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Default for SupervisorConfig {
+    fn default() -> Self {
+        Self {
+            poll_every: Duration::from_millis(500),
+            purge_every: Duration::from_secs(6 * 3600),
+            keep_awake: Arc::new(crate::keep_awake::acquire),
+            relaunch_helper: Arc::new(|| {}),
+        }
+    }
+}
+
+/// The turn a bot is running right now, shared with the computer tools.
+pub struct ActiveTurn {
+    pub bot_id: String,
+    pub inbox_id: String,
+    pub thread_id: String,
+    pub cancel: CancellationToken,
+    pub clock: TurnClock,
+    pub actions: AtomicU32,
+    /// Session grants ("Allow for the session" = this turn).
+    pub grants: Mutex<HashSet<String>>,
+    /// Set while the bot is paused: GUI tools answer `user_took_control`.
+    pub paused: AtomicBool,
+    /// Replaces the engine result when set (limit hit by a tool, stop, removal).
+    pub forced_outcome: Mutex<Option<TurnOutcome>>,
+}
+
+impl ActiveTurn {
+    pub fn new(bot_id: &str, inbox_id: &str, thread_id: &str) -> Self {
+        Self {
+            bot_id: bot_id.to_string(),
+            inbox_id: inbox_id.to_string(),
+            thread_id: thread_id.to_string(),
+            cancel: CancellationToken::new(),
+            clock: TurnClock::new(),
+            actions: AtomicU32::new(0),
+            grants: Mutex::default(),
+            paused: AtomicBool::new(false),
+            forced_outcome: Mutex::new(None),
+        }
+    }
+
+    /// Sets the outcome (the first one wins) and cancels the turn.
+    fn force(&self, outcome: TurnOutcome) {
+        {
+            let mut f = self.forced_outcome.lock();
+            if f.is_none() {
+                *f = Some(outcome);
+            }
+        }
+        self.cancel.cancel();
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PauseReason {
+    User,
+    Takeover,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Pause {
+    reason: PauseReason,
+    since_ms: i64,
+}
+
+struct Worker {
+    wake: Arc<Notify>,
+    gone: CancellationToken,
+}
+
+enum Next {
+    Run(Box<Bot>, InboxEntry),
+    Idle,
+    Gone,
+}
+
+pub struct BotSupervisor {
+    me: Weak<BotSupervisor>,
+    store: Arc<BotStore>,
+    helper: Arc<dyn HelperClient>,
+    host: Arc<dyn BotHost>,
+    approvals: Arc<Approvals>,
+    paths: BotPaths,
+    engines: HashMap<&'static str, Arc<dyn TurnEngine>>,
+    config: SupervisorConfig,
+    started: AtomicBool,
+    stopped: AtomicBool,
+    status: Mutex<HelperStatus>,
+    workers: Mutex<HashMap<String, Worker>>,
+    turns: Mutex<HashMap<String, Arc<ActiveTurn>>>,
+    paused: Mutex<HashMap<String, Pause>>,
+    /// `last_user_event_ms` acknowledged by the last resume: the same takeover does not
+    /// pause the bots again.
+    takeover_ack: Mutex<Option<i64>>,
+    helper_failures: Mutex<HashMap<String, u32>>,
+    overheads_us: Mutex<VecDeque<u64>>,
+    epoch: Instant,
+    epoch_ms: i64,
+}
+
+fn engine_kind(engine: &BotEngine) -> &'static str {
+    match engine {
+        BotEngine::Provider { .. } => "provider",
+        BotEngine::Native { .. } => "native",
+    }
+}
+
+fn quota_reason(reset_at_ms: i64) -> String {
+    use chrono::TimeZone;
+    let at = chrono::Local
+        .timestamp_millis_opt(reset_at_ms)
+        .single()
+        .map_or_else(|| "--:--".to_string(), |d| d.format("%H:%M").to_string());
+    format!("Waiting for provider quota until {at}")
+}
+
+fn wall_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
+impl BotSupervisor {
+    pub fn new(
+        store: Arc<BotStore>,
+        helper: Arc<dyn HelperClient>,
+        host: Arc<dyn BotHost>,
+        approvals: Arc<Approvals>,
+        paths: BotPaths,
+        engines: HashMap<&'static str, Arc<dyn TurnEngine>>,
+        config: SupervisorConfig,
+    ) -> Arc<Self> {
+        let stopped = store.stopped();
+        Arc::new_cyclic(|me| Self {
+            me: me.clone(),
+            store,
+            helper,
+            host,
+            approvals,
+            paths,
+            engines,
+            config,
+            started: AtomicBool::new(false),
+            stopped: AtomicBool::new(stopped),
+            status: Mutex::default(),
+            workers: Mutex::default(),
+            turns: Mutex::default(),
+            paused: Mutex::default(),
+            takeover_ack: Mutex::new(None),
+            helper_failures: Mutex::default(),
+            overheads_us: Mutex::default(),
+            epoch: Instant::now(),
+            epoch_ms: wall_ms(),
+        })
+    }
+
+    /// Wall-clock milliseconds, advanced by the tokio clock (so paused-time tests see it move).
+    fn now_ms(&self) -> i64 {
+        let since = i64::try_from(self.epoch.elapsed().as_millis()).unwrap_or(i64::MAX);
+        self.epoch_ms.saturating_add(since)
+    }
+
+    /// Recovers interrupted turns, purges the journal, syncs the helper and starts one
+    /// loop per bot plus the status poller. Calls after the first are ignored.
+    pub fn start(self: &Arc<Self>) {
+        if self.started.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let now = self.now_ms();
+        if let Err(e) = self.store.recover_after_restart(now) {
+            tracing::warn!(error = %e, "bot_recovery_failed");
+        }
+        self.reset_stale_statuses();
+        self.purge();
+        let me = self.clone();
+        tokio::spawn(async move {
+            me.control(CONTROL_SET_STOPPED, json!({ "stopped": me.is_stopped() }))
+                .await;
+            let never = me.store.never_capture();
+            me.control(CONTROL_NEVER_CAPTURE, json!({ "bundleIds": never }))
+                .await;
+        });
+        let me = self.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(me.config.purge_every).await;
+                me.purge();
+            }
+        });
+        match self.store.list_bots() {
+            Ok(bots) => {
+                for b in bots {
+                    self.ensure_worker(&b.id);
+                }
+            }
+            Err(e) => tracing::warn!(error = %e, "bot_list_failed"),
+        }
+        let me = self.clone();
+        tokio::spawn(async move { me.poll_loop().await });
+        tracing::info!(stopped = self.is_stopped(), "bot_supervisor_started");
+    }
+
+    /// Wakes the bot loop (spawning it for a bot created after `start`).
+    pub fn notify(&self, bot_id: &str) {
+        if let Some(wake) = self.ensure_worker(bot_id) {
+            wake.notify_one();
+        }
+    }
+
+    pub fn active_turn(&self, bot_id: &str) -> Option<Arc<ActiveTurn>> {
+        self.turns.lock().get(bot_id).cloned()
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        self.stopped.load(Ordering::SeqCst)
+    }
+
+    /// From the last helper status.
+    pub fn screen_locked(&self) -> bool {
+        self.status.lock().screen_locked
+    }
+
+    /// Global stop: persisted, sent to the helper, pending cards answered `Stopped`, every
+    /// turn cancelled, running entries `interrupted`, bots `Stopped`.
+    pub async fn stop_all(&self) -> BotsResult<()> {
+        self.stopped.store(true, Ordering::SeqCst);
+        let now = self.now_ms();
+        let persisted = self.store.set_stopped(true, now);
+        self.control(CONTROL_SET_STOPPED, json!({ "stopped": true }))
+            .await;
+        self.approvals.stop_all();
+        let turns: Vec<Arc<ActiveTurn>> = self.turns.lock().values().cloned().collect();
+        for t in &turns {
+            t.force(TurnOutcome::Interrupted);
+        }
+        self.paused.lock().clear();
+        // Every step runs even when a write fails; the first error is returned at the end.
+        let mut result = persisted;
+        match self.store.list_bots() {
+            Ok(bots) => {
+                for b in &bots {
+                    if let Err(e) = self.store.interrupt_running(&b.id, now) {
+                        tracing::warn!(bot_id = %b.id, error = %e, "bot_interrupt_failed");
+                        if result.is_ok() {
+                            result = Err(e);
+                        }
+                    }
+                    // A blocked bot keeps its reason (permission, helper).
+                    if b.status != BotStatus::Blocked {
+                        self.set_status(&b.id, BotStatus::Stopped, None);
+                    }
+                }
+            }
+            Err(e) => {
+                if result.is_ok() {
+                    result = Err(e);
+                }
+            }
+        }
+        self.host.publish(BotEvent::Stopped { stopped: true });
+        tracing::info!(turns = turns.len(), "bots_stopped");
+        result
+    }
+
+    /// Ends the global stop. Bots go back to `Idle`; interrupted entries stay interrupted.
+    pub async fn resume_all(&self) -> BotsResult<()> {
+        self.store.set_stopped(false, self.now_ms())?;
+        self.stopped.store(false, Ordering::SeqCst);
+        self.control(CONTROL_SET_STOPPED, json!({ "stopped": false }))
+            .await;
+        for b in self.store.list_bots()? {
+            if b.status == BotStatus::Stopped {
+                self.set_status(&b.id, BotStatus::Idle, None);
+            }
+        }
+        self.host.publish(BotEvent::Stopped { stopped: false });
+        let wakes: Vec<Arc<Notify>> = self
+            .workers
+            .lock()
+            .values()
+            .map(|w| w.wake.clone())
+            .collect();
+        for w in wakes {
+            w.notify_one();
+        }
+        tracing::info!("bots_resumed");
+        Ok(())
+    }
+
+    /// Pauses the bot: GUI tools of its turn answer `user_took_control` (the turn goes on
+    /// for the shell) and no new entry is taken. The turn clock stops while paused.
+    pub async fn pause(&self, bot_id: &str, reason: PauseReason) {
+        {
+            let mut p = self.paused.lock();
+            if let Some(existing) = p.get_mut(bot_id) {
+                // A user pause outranks a takeover (no auto-resume); nothing else changes.
+                if reason == PauseReason::User {
+                    existing.reason = reason;
+                }
+                return;
+            }
+            p.insert(
+                bot_id.to_string(),
+                Pause {
+                    reason,
+                    since_ms: self.now_ms(),
+                },
+            );
+        }
+        let turn = self.active_turn(bot_id);
+        if let Some(t) = &turn
+            && !t.paused.swap(true, Ordering::SeqCst)
+        {
+            t.clock.pause();
+        }
+        let text = match reason {
+            PauseReason::Takeover => TAKEOVER_REASON,
+            PauseReason::User => USER_PAUSE_REASON,
+        };
+        self.set_status(bot_id, BotStatus::Paused, Some(text.to_string()));
+        if turn.is_some() {
+            self.banner_for(bot_id, "paused").await;
+        }
+        tracing::info!(bot_id, reason = ?reason, "bot_paused");
+    }
+
+    /// Clears a pause (or a block). With a running turn the banner goes back to `running`.
+    pub async fn resume(&self, bot_id: &str) {
+        self.paused.lock().remove(bot_id);
+        *self.takeover_ack.lock() = Some(self.status.lock().last_user_event_ms.unwrap_or(0));
+        if let Some(t) = self.active_turn(bot_id) {
+            if t.paused.swap(false, Ordering::SeqCst) {
+                t.clock.resume();
+            }
+            self.set_status(bot_id, BotStatus::Working, None);
+            self.banner_for(bot_id, "running").await;
+        } else {
+            self.helper_failures.lock().remove(bot_id);
+            let status = self.store.get_bot(bot_id).ok().flatten().map(|b| b.status);
+            if matches!(status, Some(BotStatus::Paused | BotStatus::Blocked)) {
+                self.set_status(bot_id, self.rest_status(), None);
+            }
+            self.notify(bot_id);
+        }
+        tracing::info!(bot_id, "bot_resumed");
+    }
+
+    /// Stops the bot loop and cancels its turn (the bot is being deleted).
+    pub fn remove_bot(&self, bot_id: &str) {
+        if let Some(w) = self.workers.lock().remove(bot_id) {
+            w.gone.cancel();
+        }
+        if let Some(t) = self.active_turn(bot_id) {
+            t.force(TurnOutcome::Interrupted);
+        }
+        self.approvals.stop_bot(bot_id);
+        self.paused.lock().remove(bot_id);
+        self.helper_failures.lock().remove(bot_id);
+    }
+
+    /// Ends the bot's running turn with `outcome` (used by tools, e.g. an action budget).
+    pub fn end_turn(&self, bot_id: &str, outcome: TurnOutcome) {
+        if let Some(t) = self.active_turn(bot_id) {
+            t.force(outcome);
+        }
+    }
+
+    /// The helper did not answer: relaunch it; three failures in a row block the bot.
+    pub fn helper_failed(&self, bot_id: &str) {
+        (self.config.relaunch_helper)();
+        let n = {
+            let mut f = self.helper_failures.lock();
+            let n = f.entry(bot_id.to_string()).or_insert(0);
+            *n = n.saturating_add(1);
+            *n
+        };
+        tracing::warn!(bot_id, failures = n, "bot_helper_failed");
+        if n >= HELPER_FAILURES_TO_BLOCK {
+            self.set_status(
+                bot_id,
+                BotStatus::Blocked,
+                Some(HELPER_BLOCKED_REASON.to_string()),
+            );
+        }
+    }
+
+    pub fn helper_ok(&self, bot_id: &str) {
+        self.helper_failures.lock().remove(bot_id);
+    }
+
+    /// Writes the status and publishes `BotEvent::Updated`.
+    pub fn set_status(&self, bot_id: &str, status: BotStatus, reason: Option<String>) {
+        match self
+            .store
+            .set_status(bot_id, status, reason.as_deref(), self.now_ms())
+        {
+            Ok(bot) => self.host.publish(BotEvent::Updated {
+                bot_id: bot.id,
+                status: bot.status,
+                status_reason: bot.status_reason,
+            }),
+            Err(e) => tracing::warn!(bot_id, error = %e, "bot_status_write_failed"),
+        }
+    }
+
+    // ---- internals ----
+
+    fn rest_status(&self) -> BotStatus {
+        if self.is_stopped() {
+            BotStatus::Stopped
+        } else {
+            BotStatus::Idle
+        }
+    }
+
+    /// After a restart no turn runs: `Working`, `WaitingApproval` and `Paused` are stale.
+    fn reset_stale_statuses(&self) {
+        let Ok(bots) = self.store.list_bots() else {
+            return;
+        };
+        let rest = self.rest_status();
+        for b in bots {
+            let stale = match b.status {
+                BotStatus::Working | BotStatus::WaitingApproval | BotStatus::Paused => true,
+                BotStatus::Idle | BotStatus::Stopped => b.status != rest,
+                BotStatus::Blocked => false,
+            };
+            if stale {
+                self.set_status(&b.id, rest, None);
+            }
+        }
+    }
+
+    fn purge(&self) {
+        let days = self.store.journal_retention_days();
+        if let Err(e) = purge_journal(&self.store, days, self.now_ms()) {
+            tracing::warn!(error = %e, "bot_journal_purge_failed");
+        }
+    }
+
+    async fn control(&self, tool: &str, args: Value) {
+        let req = HelperRequest {
+            id: uuid::Uuid::new_v4().to_string(),
+            token: String::new(),
+            tool: tool.to_string(),
+            args,
+            workspace: BotWorkspace::Session,
+        };
+        if let Err(e) = self.helper.call(req).await {
+            tracing::debug!(tool, code = e.code(), "bot_helper_control_failed");
+        }
+    }
+
+    async fn banner(&self, bot_name: &str, state: &str) {
+        self.control(
+            CONTROL_SET_BANNER,
+            json!({ "botName": bot_name, "state": state }),
+        )
+        .await;
+    }
+
+    async fn banner_for(&self, bot_id: &str, state: &str) {
+        if let Ok(Some(b)) = self.store.get_bot(bot_id) {
+            self.banner(&b.name, state).await;
+        }
+    }
+
+    async fn refresh_status(&self) -> Option<HelperStatus> {
+        match crate::computer::status(self.helper.as_ref()).await {
+            Ok(s) => {
+                *self.status.lock() = s.clone();
+                Some(s)
+            }
+            Err(e) => {
+                tracing::debug!(code = e.code(), "bot_helper_status_failed");
+                None
+            }
+        }
+    }
+
+    fn ensure_worker(&self, bot_id: &str) -> Option<Arc<Notify>> {
+        let mut workers = self.workers.lock();
+        if let Some(w) = workers.get(bot_id) {
+            return Some(w.wake.clone());
+        }
+        if !self.started.load(Ordering::SeqCst) {
+            return None;
+        }
+        let me = self.me.upgrade()?;
+        let wake = Arc::new(Notify::new());
+        let gone = CancellationToken::new();
+        workers.insert(
+            bot_id.to_string(),
+            Worker {
+                wake: wake.clone(),
+                gone: gone.clone(),
+            },
+        );
+        let id = bot_id.to_string();
+        let w = wake.clone();
+        tokio::spawn(async move { me.bot_loop(id, w, gone).await });
+        Some(wake)
+    }
+
+    async fn bot_loop(self: Arc<Self>, bot_id: String, wake: Arc<Notify>, gone: CancellationToken) {
+        loop {
+            while !gone.is_cancelled() {
+                match self.take_next(&bot_id) {
+                    Next::Run(bot, entry) => self.run_one(*bot, entry).await,
+                    Next::Idle => break,
+                    Next::Gone => {
+                        self.workers.lock().remove(&bot_id);
+                        return;
+                    }
+                }
+            }
+            tokio::select! {
+                () = gone.cancelled() => return,
+                () = wake.notified() => {}
+                () = tokio::time::sleep(IDLE_WAKE) => {}
+            }
+        }
+    }
+
+    fn take_next(&self, bot_id: &str) -> Next {
+        if self.is_stopped() || self.paused.lock().contains_key(bot_id) {
+            return Next::Idle;
+        }
+        let bot = match self.store.get_bot(bot_id) {
+            Ok(Some(b)) => b,
+            Ok(None) => return Next::Gone,
+            Err(e) => {
+                tracing::warn!(bot_id, error = %e, "bot_read_failed");
+                return Next::Idle;
+            }
+        };
+        if matches!(bot.status, BotStatus::Paused | BotStatus::Blocked) {
+            return Next::Idle;
+        }
+        let entry = match self.store.next_pending(bot_id) {
+            Ok(Some(e)) => e,
+            Ok(None) => return Next::Idle,
+            Err(e) => {
+                tracing::warn!(bot_id, error = %e, "bot_inbox_read_failed");
+                return Next::Idle;
+            }
+        };
+        if let Err(e) = self.store.mark_running(&entry.id, self.now_ms()) {
+            tracing::warn!(bot_id, error = %e, "bot_inbox_take_failed");
+            return Next::Idle;
+        }
+        Next::Run(Box::new(bot), entry)
+    }
+
+    async fn run_one(&self, bot: Bot, entry: InboxEntry) {
+        let taken = std::time::Instant::now();
+        let turn = Arc::new(ActiveTurn::new(&bot.id, &entry.id, &bot.home_thread_id));
+        self.turns.lock().insert(bot.id.clone(), turn.clone());
+        // A stop that raced the take: the turn ends at once as interrupted.
+        if self.is_stopped() {
+            turn.force(TurnOutcome::Interrupted);
+        }
+        let awake = (self.config.keep_awake)();
+        self.set_status(&bot.id, BotStatus::Working, None);
+        let ctx = self.prepare(&bot, entry, turn.cancel.clone()).await;
+        self.banner(&bot.name, "running").await;
+        let engine = self.engines.get(engine_kind(&bot.engine)).cloned();
+        let before_engine = taken.elapsed();
+        tracing::info!(bot_id = %bot.id, "bot_turn_started");
+
+        let outcome = match engine {
+            Some(engine) => self.guarded(engine, ctx, &turn, &bot).await,
+            None => TurnOutcome::Failed {
+                error: ENGINE_MISSING.to_string(),
+            },
+        };
+
+        let ended = std::time::Instant::now();
+        let outcome = turn.forced_outcome.lock().take().unwrap_or(outcome);
+        let state = match &outcome {
+            TurnOutcome::Done { .. } => InboxState::Done,
+            TurnOutcome::Failed { .. } => InboxState::Failed,
+            TurnOutcome::Interrupted => InboxState::Interrupted,
+            TurnOutcome::LimitReached(which) => {
+                self.host
+                    .post_report(&bot.home_thread_id, &limit_report(which, &bot.limits));
+                InboxState::Done
+            }
+        };
+        self.banner(&bot.name, "hidden").await;
+        drop(awake);
+        {
+            let mut turns = self.turns.lock();
+            if turns.get(&bot.id).is_some_and(|t| Arc::ptr_eq(t, &turn)) {
+                turns.remove(&bot.id);
+            }
+        }
+        self.settle_status(&bot.id);
+        if let Err(e) = self
+            .store
+            .finish_inbox(&turn.inbox_id, state, self.now_ms())
+        {
+            tracing::warn!(bot_id = %bot.id, error = %e, "bot_inbox_finish_failed");
+        }
+        let overhead = before_engine + ended.elapsed();
+        self.record_overhead(overhead);
+        tracing::debug!(
+            bot_id = %bot.id,
+            supervisor_overhead_ms = overhead.as_millis() as u64,
+            "bot_turn_overhead"
+        );
+        tracing::info!(
+            bot_id = %bot.id,
+            outcome = outcome.kind(),
+            duration_ms = turn.clock.active_elapsed().as_millis() as u64,
+            "bot_turn_finished"
+        );
+    }
+
+    /// Status after a turn: a block or a pause stays, otherwise `Idle` (`Stopped` under a
+    /// global stop).
+    fn settle_status(&self, bot_id: &str) {
+        let current = match self.store.get_bot(bot_id) {
+            Ok(Some(b)) => b.status,
+            _ => return,
+        };
+        let keep = current == BotStatus::Blocked
+            || (current == BotStatus::Paused && self.paused.lock().contains_key(bot_id));
+        if !keep {
+            self.set_status(bot_id, self.rest_status(), None);
+        }
+    }
+
+    async fn prepare(
+        &self,
+        bot: &Bot,
+        entry: InboxEntry,
+        cancel: CancellationToken,
+    ) -> TurnContext {
+        let memory = std::fs::read_to_string(self.paths.memory(&bot.id)).unwrap_or_default();
+        let journal_summary = self
+            .store
+            .journal_summary(&bot.id, JOURNAL_SUMMARY_LEN)
+            .unwrap_or_else(|e| {
+                tracing::warn!(bot_id = %bot.id, error = %e, "bot_journal_summary_failed");
+                Vec::new()
+            });
+        self.refresh_status().await;
+        let st = self.status.lock().clone();
+        TurnContext {
+            bot: bot.clone(),
+            entry,
+            memory,
+            journal_summary,
+            screen_locked: st.screen_locked,
+            frontmost_app: st.frontmost_app,
+            cancel,
+        }
+    }
+
+    /// Runs the engine under the turn guard: provider quota waits pause the clock, and the
+    /// turn is cancelled once its active time passes `max_turn_secs`.
+    async fn guarded(
+        &self,
+        engine: Arc<dyn TurnEngine>,
+        ctx: TurnContext,
+        turn: &ActiveTurn,
+        bot: &Bot,
+    ) -> TurnOutcome {
+        let max = Duration::from_secs(bot.limits.max_turn_secs);
+        let run = engine.run_turn(ctx);
+        tokio::pin!(run);
+        let mut tick = tokio::time::interval(GUARD_EVERY);
+        tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut quota = false;
+        let out = loop {
+            tokio::select! {
+                biased;
+                out = &mut run => break out,
+                _ = tick.tick() => {
+                    quota = self.check_quota(turn, quota);
+                    if turn.clock.active_elapsed() > max {
+                        turn.force(TurnOutcome::LimitReached("max_turn_secs".into()));
+                        let _ = tokio::time::timeout(CANCEL_GRACE, &mut run).await;
+                        break TurnOutcome::LimitReached("max_turn_secs".into());
+                    }
+                }
+            }
+        };
+        if quota {
+            turn.clock.resume();
+        }
+        out
+    }
+
+    /// One quota check; returns whether the turn is waiting for the provider quota.
+    fn check_quota(&self, turn: &ActiveTurn, waiting: bool) -> bool {
+        let poll = self
+            .host
+            .current_run_id(&turn.thread_id)
+            .map(|run| self.host.poll_turn(&turn.thread_id, &run));
+        let paused = turn.paused.load(Ordering::SeqCst);
+        match poll {
+            Some(TurnPoll::WaitingQuota { reset_at_ms }) => {
+                if !waiting {
+                    turn.clock.pause();
+                    if !paused {
+                        self.set_status(
+                            &turn.bot_id,
+                            BotStatus::Working,
+                            Some(quota_reason(reset_at_ms)),
+                        );
+                    }
+                }
+                true
+            }
+            _ => {
+                if waiting {
+                    turn.clock.resume();
+                    if !paused {
+                        self.set_status(&turn.bot_id, BotStatus::Working, None);
+                    }
+                }
+                false
+            }
+        }
+    }
+
+    async fn poll_loop(self: Arc<Self>) {
+        let mut tick = tokio::time::interval(self.config.poll_every);
+        tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            let busy = !self.turns.lock().is_empty();
+            let taken_over = self
+                .paused
+                .lock()
+                .values()
+                .any(|p| p.reason == PauseReason::Takeover);
+            if !busy && !taken_over {
+                continue;
+            }
+            if let Some(st) = self.refresh_status().await {
+                self.on_status(&st).await;
+            }
+        }
+    }
+
+    async fn on_status(&self, st: &HelperStatus) {
+        if st.stop_requested && !self.is_stopped() {
+            if let Err(e) = self.stop_all().await {
+                tracing::warn!(error = %e, "bots_stop_failed");
+            }
+            return;
+        }
+        if st.resume_requested {
+            let ids: Vec<String> = self.paused.lock().keys().cloned().collect();
+            for id in ids {
+                self.resume(&id).await;
+            }
+        }
+        if st.takeover {
+            let ack = *self.takeover_ack.lock();
+            let fresh = match (ack, st.last_user_event_ms) {
+                (None, _) => true,
+                (Some(a), Some(ev)) => ev > a,
+                (Some(_), None) => false,
+            };
+            if fresh {
+                let ids: Vec<String> = self.turns.lock().keys().cloned().collect();
+                for id in ids {
+                    if !self.paused.lock().contains_key(&id) {
+                        self.pause(&id, PauseReason::Takeover).await;
+                    }
+                }
+            }
+        }
+        let now = self.now_ms();
+        let idle_ms = i64::try_from(AUTO_RESUME_IDLE_SECS * 1000).unwrap_or(i64::MAX);
+        let taken_over: Vec<(String, Pause)> = self
+            .paused
+            .lock()
+            .iter()
+            .filter(|(_, p)| p.reason == PauseReason::Takeover)
+            .map(|(id, p)| (id.clone(), *p))
+            .collect();
+        for (id, p) in taken_over {
+            let last = st.last_user_event_ms.unwrap_or(p.since_ms);
+            if now.saturating_sub(last) < idle_ms {
+                continue;
+            }
+            let auto = self
+                .store
+                .get_bot(&id)
+                .ok()
+                .flatten()
+                .is_some_and(|b| b.policy.auto_resume);
+            if auto {
+                self.resume(&id).await;
+            }
+        }
+    }
+
+    fn record_overhead(&self, d: Duration) {
+        let mut o = self.overheads_us.lock();
+        if o.len() == OVERHEAD_SAMPLES {
+            o.pop_front();
+        }
+        o.push_back(u64::try_from(d.as_micros()).unwrap_or(u64::MAX));
+    }
+
+    #[cfg(test)]
+    fn overhead_samples(&self) -> Vec<u64> {
+        self.overheads_us.lock().iter().copied().collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::approvals::CardAnswer;
+    use crate::host::{BotEvent, BotHost, HomeTurn, TurnPoll};
+    use crate::inbox::{InboxEntry, InboxSource, InboxState, NewInboxEntry, RESTART_NOTE};
+    use crate::journal::{JournalDecision, JournalEntry, JournalOutcome};
+    use crate::keep_awake::KeepAwake;
+    use crate::limits::limit_report;
+    use crate::model::{Bot, BotEngine, BotLimits, BotMode, BotPolicy, BotStatus, BotWorkspace};
+    use crate::paths::BotPaths;
+    use crate::store::BotStore;
+    use crate::test_support::{FakeEngine, FakeHelper, FakeHost, FakeStep};
+    use fondation_store::FondationStore;
+    use serde_json::json;
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+    use tokio::sync::Notify;
+    use tokio_util::sync::CancellationToken;
+
+    const BOT: &str = "bot_a";
+    const THREAD: &str = "thread_a";
+
+    struct Rig {
+        _dir: tempfile::TempDir,
+        store: Arc<BotStore>,
+        helper: Arc<FakeHelper>,
+        host: Arc<FakeHost>,
+        approvals: Arc<Approvals>,
+        engine: Arc<FakeEngine>,
+        paths: BotPaths,
+        relaunches: Arc<AtomicUsize>,
+        sup: Arc<BotSupervisor>,
+    }
+
+    fn test_bot() -> Bot {
+        Bot {
+            id: BOT.into(),
+            name: "Scout".into(),
+            avatar: "S".into(),
+            persona: "p".into(),
+            engine: BotEngine::Provider {
+                provider_instance_id: "claude".into(),
+                model: "m".into(),
+            },
+            mode: BotMode::Supervised,
+            workspace: BotWorkspace::Session,
+            policy: BotPolicy::default(),
+            limits: BotLimits::default(),
+            home_thread_id: THREAD.into(),
+            status: BotStatus::Idle,
+            status_reason: None,
+            created_at: 1,
+            updated_at: 1,
+        }
+    }
+
+    fn base_config(relaunches: &Arc<AtomicUsize>) -> SupervisorConfig {
+        let r = relaunches.clone();
+        SupervisorConfig {
+            keep_awake: Arc::new(|| None),
+            relaunch_helper: Arc::new(move || {
+                r.fetch_add(1, Ordering::SeqCst);
+            }),
+            ..SupervisorConfig::default()
+        }
+    }
+
+    fn build(
+        store: &Arc<BotStore>,
+        helper: &Arc<FakeHelper>,
+        host: &Arc<FakeHost>,
+        approvals: &Arc<Approvals>,
+        paths: &BotPaths,
+        engine: &Arc<FakeEngine>,
+        config: SupervisorConfig,
+    ) -> Arc<BotSupervisor> {
+        let mut engines: HashMap<&'static str, Arc<dyn TurnEngine>> = HashMap::new();
+        engines.insert("provider", engine.clone());
+        let sup = BotSupervisor::new(
+            store.clone(),
+            helper.clone(),
+            host.clone(),
+            approvals.clone(),
+            paths.clone(),
+            engines,
+            config,
+        );
+        engine.attach(&sup);
+        sup
+    }
+
+    fn rig_with(edit: impl FnOnce(&mut Bot), cfg: impl FnOnce(&mut SupervisorConfig)) -> Rig {
+        let dir = tempfile::tempdir().unwrap();
+        let fs = Arc::new(FondationStore::open(dir.path()).unwrap());
+        let store = Arc::new(BotStore::new(fs));
+        let mut bot = test_bot();
+        edit(&mut bot);
+        store.create_bot(&bot).unwrap();
+        let helper = Arc::new(FakeHelper::new());
+        let approvals = Arc::new(Approvals::new());
+        let host = Arc::new(FakeHost::new(approvals.clone()));
+        let paths = BotPaths::new(dir.path().join("bots"));
+        let engine = FakeEngine::new();
+        let relaunches = Arc::new(AtomicUsize::new(0));
+        let mut config = base_config(&relaunches);
+        cfg(&mut config);
+        let sup = build(&store, &helper, &host, &approvals, &paths, &engine, config);
+        Rig {
+            _dir: dir,
+            store,
+            helper,
+            host,
+            approvals,
+            engine,
+            paths,
+            relaunches,
+            sup,
+        }
+    }
+
+    fn rig() -> Rig {
+        rig_with(|_| {}, |_| {})
+    }
+
+    impl Rig {
+        fn push(&self, body: &str) -> InboxEntry {
+            self.store
+                .push_inbox(
+                    NewInboxEntry {
+                        bot_id: BOT.into(),
+                        source: InboxSource::App,
+                        source_ref: None,
+                        coalesce_key: None,
+                        body: body.into(),
+                    },
+                    1,
+                )
+                .unwrap()
+                .entry()
+                .clone()
+        }
+
+        fn state(&self, id: &str) -> InboxState {
+            self.store.get_inbox(id).unwrap().unwrap().state
+        }
+
+        fn bot(&self) -> Bot {
+            self.store.get_bot(BOT).unwrap().unwrap()
+        }
+
+        fn banners(&self) -> Vec<String> {
+            self.helper
+                .calls_for("set_banner")
+                .iter()
+                .map(|r| r.args["state"].as_str().unwrap_or_default().to_string())
+                .collect()
+        }
+
+        fn reasons(&self) -> Vec<String> {
+            self.host
+                .events
+                .lock()
+                .iter()
+                .filter_map(|e| match e {
+                    BotEvent::Updated { status_reason, .. } => status_reason.clone(),
+                    _ => None,
+                })
+                .collect()
+        }
+
+        fn stopped_args(&self) -> Vec<bool> {
+            self.helper
+                .calls_for("set_stopped")
+                .iter()
+                .map(|r| r.args["stopped"].as_bool().unwrap())
+                .collect()
+        }
+    }
+
+    async fn wait_until(what: &str, mut f: impl FnMut() -> bool) {
+        for _ in 0..1000 {
+            if f() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("timed out waiting for {what}");
+    }
+
+    fn gate() -> Arc<Notify> {
+        Arc::new(Notify::new())
+    }
+
+    #[tokio::test]
+    async fn one_turn_at_a_time_per_bot() {
+        let r = rig();
+        r.engine
+            .script(vec![FakeStep::Sleep(Duration::from_millis(50))]);
+        r.engine
+            .script(vec![FakeStep::Sleep(Duration::from_millis(50))]);
+        let a = r.push("a");
+        let b = r.push("b");
+        r.sup.start();
+        r.sup.notify(BOT);
+        wait_until("b done", || r.state(&b.id) == InboxState::Done).await;
+        assert_eq!(r.state(&a.id), InboxState::Done);
+        assert_eq!(r.engine.max_running.load(Ordering::SeqCst), 1);
+        assert_eq!(r.engine.bodies(), ["a", "b"]);
+        wait_until("idle", || r.bot().status == BotStatus::Idle).await;
+        assert_eq!(r.banners().first().map(String::as_str), Some("running"));
+        assert_eq!(r.banners().last().map(String::as_str), Some("hidden"));
+    }
+
+    #[tokio::test]
+    async fn turn_context_has_memory_summary_and_screen_state() {
+        let r = rig();
+        r.paths.ensure(BOT).unwrap();
+        std::fs::write(r.paths.memory(BOT), "note").unwrap();
+        // Recent rows: the purge at start keeps them.
+        let now = wall_ms();
+        for i in 0..25 {
+            r.store
+                .append_journal(&JournalEntry {
+                    id: format!("jrn_{i:02}"),
+                    bot_id: BOT.into(),
+                    inbox_id: "inb_old".into(),
+                    tool: "screenshot".into(),
+                    target: json!({}),
+                    decision: JournalDecision::Auto,
+                    outcome: JournalOutcome::Ok,
+                    duration_ms: 1,
+                    thumb_path: None,
+                    created_at: now + i,
+                })
+                .unwrap();
+        }
+        r.helper
+            .set_status(json!({"screenLocked": true, "frontmostApp": "com.apple.finder"}));
+        let e = r.push("x");
+        r.sup.start();
+        wait_until("done", || r.state(&e.id) == InboxState::Done).await;
+        let ctx = r.engine.contexts.lock()[0].clone();
+        assert_eq!(ctx.memory, "note");
+        assert_eq!(ctx.journal_summary.len(), 20);
+        assert_eq!(ctx.journal_summary.last().unwrap().id, "jrn_24");
+        assert!(ctx.screen_locked);
+        assert_eq!(ctx.frontmost_app.as_deref(), Some("com.apple.finder"));
+        assert_eq!(ctx.entry.id, e.id);
+        assert_eq!(ctx.bot.id, BOT);
+        assert!(r.sup.screen_locked());
+    }
+
+    #[tokio::test]
+    async fn missing_memory_is_empty_and_missing_engine_fails() {
+        let r = rig_with(
+            |b| {
+                b.engine = BotEngine::Native {
+                    vendor: crate::model::NativeVendor::Xai,
+                    model: "grok".into(),
+                    secret_id: "s".into(),
+                }
+            },
+            |_| {},
+        );
+        let e = r.push("x");
+        r.sup.start();
+        wait_until("failed", || r.state(&e.id) == InboxState::Failed).await;
+        assert!(r.engine.contexts.lock().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn max_turn_secs_cancels_with_limit_report() {
+        let r = rig_with(|b| b.limits.max_turn_secs = 1, |_| {});
+        r.engine
+            .script(vec![FakeStep::Sleep(Duration::from_secs(5))]);
+        let e = r.push("x");
+        r.sup.start();
+        wait_until("done", || r.state(&e.id) == InboxState::Done).await;
+        let reports = r.host.reports.lock().clone();
+        let expected = limit_report("max_turn_secs", &r.bot().limits);
+        assert_eq!(reports, [(THREAD.to_string(), expected.clone())]);
+        assert!(expected.starts_with("Limit reached: turn duration"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn card_and_quota_waits_do_not_count() {
+        let r = rig_with(|b| b.limits.max_turn_secs = 1, |_| {});
+        // A card wait pauses the clock from inside the engine.
+        r.engine.script(vec![
+            FakeStep::PauseClock,
+            FakeStep::Sleep(Duration::from_secs(5)),
+            FakeStep::ResumeClock,
+        ]);
+        let card = r.push("card");
+        r.sup.start();
+        wait_until("card turn done", || r.state(&card.id) == InboxState::Done).await;
+        assert!(r.host.reports.lock().is_empty(), "no limit report");
+
+        // A provider quota wait is seen by the supervisor through `poll_turn`.
+        r.host
+            .start_home_turn(HomeTurn {
+                thread_id: THREAD.into(),
+                run_id: "run_q".into(),
+                text: String::new(),
+                sender: None,
+                system_notes: vec![],
+            })
+            .unwrap();
+        r.host.set_poll(
+            THREAD,
+            TurnPoll::WaitingQuota {
+                reset_at_ms: 1_800_000_000_000,
+            },
+        );
+        r.engine
+            .script(vec![FakeStep::Sleep(Duration::from_secs(5))]);
+        let quota = r.push("quota");
+        r.sup.notify(BOT);
+        wait_until("quota turn done", || r.state(&quota.id) == InboxState::Done).await;
+        assert!(r.host.reports.lock().is_empty(), "no limit report");
+        assert!(
+            r.reasons()
+                .iter()
+                .any(|s| s.starts_with("Waiting for provider quota until ")),
+            "{:?}",
+            r.reasons()
+        );
+    }
+
+    #[tokio::test]
+    async fn stop_all_cancels_turns_and_persists() {
+        let r = rig();
+        r.engine.script(vec![FakeStep::Gate(gate())]);
+        let a = r.push("a");
+        let b = r.push("b");
+        r.sup.start();
+        wait_until("a running", || r.sup.active_turn(BOT).is_some()).await;
+        let card = r.approvals.register(BOT, "botreq_1");
+        r.sup.stop_all().await.unwrap();
+        assert_eq!(r.state(&a.id), InboxState::Interrupted);
+        assert!(r.store.stopped());
+        assert!(r.sup.is_stopped());
+        assert_eq!(r.stopped_args().last(), Some(&true));
+        assert_eq!(
+            card.wait(Duration::from_secs(1), &CancellationToken::new())
+                .await,
+            CardAnswer::Stopped
+        );
+        assert!(
+            r.host
+                .events
+                .lock()
+                .contains(&BotEvent::Stopped { stopped: true })
+        );
+        wait_until("turn gone", || r.sup.active_turn(BOT).is_none()).await;
+        assert_eq!(r.bot().status, BotStatus::Stopped);
+        assert_eq!(r.state(&a.id), InboxState::Interrupted);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(r.state(&b.id), InboxState::Pending);
+
+        // A new supervisor on the same store keeps the stop.
+        let engine2 = FakeEngine::new();
+        let sup2 = build(
+            &r.store,
+            &r.helper,
+            &r.host,
+            &r.approvals,
+            &r.paths,
+            &engine2,
+            base_config(&r.relaunches),
+        );
+        assert!(sup2.is_stopped());
+        sup2.start();
+        sup2.notify(BOT);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(r.state(&b.id), InboxState::Pending);
+        assert!(engine2.contexts.lock().is_empty());
+        assert_eq!(r.stopped_args().last(), Some(&true));
+    }
+
+    #[tokio::test]
+    async fn resume_all_restarts_processing() {
+        let r = rig();
+        let old = r.push("old");
+        r.store.mark_running(&old.id, 2).unwrap();
+        r.store
+            .finish_inbox(&old.id, InboxState::Interrupted, 3)
+            .unwrap();
+        r.store.set_stopped(true, 4).unwrap();
+        let a = r.push("a");
+        let r = Rig {
+            sup: build(
+                &r.store,
+                &r.helper,
+                &r.host,
+                &r.approvals,
+                &r.paths,
+                &r.engine,
+                base_config(&r.relaunches),
+            ),
+            ..r
+        };
+        r.sup.start();
+        r.sup.notify(BOT);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(r.state(&a.id), InboxState::Pending);
+        r.sup.resume_all().await.unwrap();
+        wait_until("a done", || r.state(&a.id) == InboxState::Done).await;
+        assert!(!r.store.stopped());
+        assert!(!r.sup.is_stopped());
+        assert_eq!(r.stopped_args().last(), Some(&false));
+        assert!(
+            r.host
+                .events
+                .lock()
+                .contains(&BotEvent::Stopped { stopped: false })
+        );
+        assert_eq!(r.state(&old.id), InboxState::Interrupted);
+        assert_eq!(r.engine.bodies(), ["a"]);
+        wait_until("idle", || r.bot().status == BotStatus::Idle).await;
+    }
+
+    #[tokio::test]
+    async fn restart_recovers_running_entries() {
+        let r = rig();
+        let a = r.push("hello");
+        r.store.mark_running(&a.id, 2).unwrap();
+        r.sup.start();
+        wait_until("recovered turn", || r.engine.contexts.lock().len() == 1).await;
+        let ctx = r.engine.contexts.lock()[0].clone();
+        assert!(ctx.entry.body.starts_with(RESTART_NOTE));
+        assert!(ctx.entry.body.ends_with("hello"));
+        assert_eq!(r.state(&a.id), InboxState::Interrupted);
+        wait_until("done", || r.state(&ctx.entry.id) == InboxState::Done).await;
+    }
+
+    async fn takeover_rig(auto_resume: bool) -> (Rig, InboxEntry, i64) {
+        let r = rig_with(|b| b.policy.auto_resume = auto_resume, |_| {});
+        r.engine.script(vec![FakeStep::Gate(gate())]);
+        let e = r.push("x");
+        r.sup.start();
+        wait_until("working", || r.bot().status == BotStatus::Working).await;
+        let t = r.sup.now_ms();
+        r.helper
+            .set_status(json!({"takeover": true, "lastUserEventMs": t}));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let bot = r.bot();
+        assert_eq!(bot.status, BotStatus::Paused);
+        assert_eq!(bot.status_reason.as_deref(), Some("You took control"));
+        assert_eq!(r.banners().last().map(String::as_str), Some("paused"));
+        assert!(
+            r.sup
+                .active_turn(BOT)
+                .unwrap()
+                .paused
+                .load(Ordering::SeqCst)
+        );
+        (r, e, t)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn takeover_pauses_then_auto_resumes_after_120s() {
+        let (r, e, t) = takeover_rig(true).await;
+        let until =
+            |ms: i64| Duration::from_millis(u64::try_from(t + ms - r.sup.now_ms()).unwrap());
+        tokio::time::sleep(until(119_000)).await;
+        assert_eq!(r.bot().status, BotStatus::Paused);
+        tokio::time::sleep(until(120_600)).await;
+        assert_eq!(r.bot().status, BotStatus::Working);
+        assert_eq!(r.bot().status_reason, None);
+        assert_eq!(r.banners().last().map(String::as_str), Some("running"));
+        let turn = r.sup.active_turn(BOT).unwrap();
+        assert!(!turn.paused.load(Ordering::SeqCst));
+        // The same takeover does not pause again.
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert_eq!(r.bot().status, BotStatus::Working);
+        assert_eq!(r.state(&e.id), InboxState::Running);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn auto_resume_off_stays_paused() {
+        let (r, _e, _t) = takeover_rig(false).await;
+        tokio::time::sleep(Duration::from_secs(300)).await;
+        assert_eq!(r.bot().status, BotStatus::Paused);
+        r.sup.resume(BOT).await;
+        assert_eq!(r.bot().status, BotStatus::Working);
+        assert_eq!(r.banners().last().map(String::as_str), Some("running"));
+    }
+
+    #[tokio::test]
+    async fn resume_requested_from_banner_resumes() {
+        let r = rig();
+        r.engine.script(vec![FakeStep::Gate(gate())]);
+        r.push("x");
+        r.sup.start();
+        wait_until("working", || r.bot().status == BotStatus::Working).await;
+        r.sup.pause(BOT, PauseReason::User).await;
+        assert_eq!(r.bot().status, BotStatus::Paused);
+        r.helper.set_status(json!({"resumeRequested": true}));
+        wait_until("working again", || r.bot().status == BotStatus::Working).await;
+    }
+
+    #[tokio::test]
+    async fn stop_requested_from_banner_stops_all() {
+        let r = rig();
+        r.engine.script(vec![FakeStep::Gate(gate())]);
+        let e = r.push("x");
+        r.sup.start();
+        wait_until("running", || r.sup.active_turn(BOT).is_some()).await;
+        r.helper.set_status(json!({"stopRequested": true}));
+        wait_until("stopped", || r.store.stopped()).await;
+        wait_until("interrupted", || r.state(&e.id) == InboxState::Interrupted).await;
+        wait_until("bot stopped", || {
+            r.bot().status == BotStatus::Stopped && r.sup.active_turn(BOT).is_none()
+        })
+        .await;
+    }
+
+    fn alive(pid: u32) -> bool {
+        std::process::Command::new("/bin/kill")
+            .args(["-0", &pid.to_string()])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    }
+
+    #[tokio::test]
+    async fn turn_holds_keep_awake_for_its_duration() {
+        let pids = Arc::new(parking_lot::Mutex::new(Vec::<u32>::new()));
+        let p = pids.clone();
+        let r = rig_with(
+            |_| {},
+            move |c| {
+                c.keep_awake = Arc::new(move || {
+                    let child = std::process::Command::new("/bin/sleep")
+                        .arg("60")
+                        .spawn()
+                        .ok()?;
+                    p.lock().push(child.id());
+                    Some(KeepAwake(child))
+                })
+            },
+        );
+        let g = gate();
+        r.engine.script(vec![FakeStep::Gate(g.clone())]);
+        let e = r.push("x");
+        r.sup.start();
+        wait_until("turn running", || r.engine.contexts.lock().len() == 1).await;
+        let pid = pids.lock()[0];
+        assert!(alive(pid));
+        g.notify_one();
+        wait_until("done", || r.state(&e.id) == InboxState::Done).await;
+        wait_until("released", || !alive(pid)).await;
+        assert_eq!(pids.lock().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn three_helper_failures_block_bot() {
+        let r = rig();
+        r.sup.helper_failed(BOT);
+        r.sup.helper_failed(BOT);
+        r.sup.helper_ok(BOT);
+        r.sup.helper_failed(BOT);
+        r.sup.helper_failed(BOT);
+        assert_ne!(r.bot().status, BotStatus::Blocked);
+        r.sup.helper_failed(BOT);
+        assert_eq!(r.relaunches.load(Ordering::SeqCst), 5);
+        let bot = r.bot();
+        assert_eq!(bot.status, BotStatus::Blocked);
+        assert_eq!(
+            bot.status_reason.as_deref(),
+            Some("Fondation Computer Helper is not responding")
+        );
+        let e = r.push("x");
+        r.sup.start();
+        r.sup.notify(BOT);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(r.state(&e.id), InboxState::Pending);
+    }
+
+    #[tokio::test]
+    async fn end_turn_forces_outcome() {
+        let r = rig();
+        r.engine.script(vec![FakeStep::Gate(gate())]);
+        let e = r.push("x");
+        r.sup.start();
+        wait_until("running", || r.sup.active_turn(BOT).is_some()).await;
+        r.sup.end_turn(
+            BOT,
+            TurnOutcome::LimitReached("max_actions_per_turn".into()),
+        );
+        wait_until("done", || r.state(&e.id) == InboxState::Done).await;
+        assert_eq!(
+            r.host.reports.lock()[0].1,
+            limit_report("max_actions_per_turn", &r.bot().limits)
+        );
+    }
+
+    #[tokio::test]
+    async fn remove_bot_cancels_its_turn() {
+        let r = rig();
+        r.engine.script(vec![FakeStep::Gate(gate())]);
+        let e = r.push("x");
+        r.sup.start();
+        wait_until("running", || r.sup.active_turn(BOT).is_some()).await;
+        r.sup.remove_bot(BOT);
+        wait_until("interrupted", || r.state(&e.id) == InboxState::Interrupted).await;
+        wait_until("turn gone", || r.sup.active_turn(BOT).is_none()).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "benchmark, run by hand (task 25)"]
+    async fn supervisor_overhead_bench() {
+        let r = rig();
+        let entries: Vec<InboxEntry> = (0..50).map(|i| r.push(&format!("e{i}"))).collect();
+        r.sup.start();
+        r.sup.notify(BOT);
+        let last = entries.last().unwrap().id.clone();
+        wait_until("all done", || r.state(&last) == InboxState::Done).await;
+        let mut samples = r.sup.overhead_samples();
+        assert_eq!(samples.len(), 50);
+        samples.sort_unstable();
+        let p95_us = samples[(samples.len() * 95).div_ceil(100) - 1];
+        println!("supervisor overhead p95 = {:.2} ms", p95_us as f64 / 1000.0);
+        assert!(p95_us < 20_000, "p95 {p95_us} us");
+    }
+}

@@ -1,0 +1,20 @@
+[package]
+name = "fondation-bots"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fondation-protocol = { path = "../fondation-protocol" }
+fondation-store = { path = "../fondation-store" }
+fondation-orchestrator = { path = "../fondation-orchestrator" }
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+dirs.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

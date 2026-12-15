@@ -1,0 +1,93 @@
+use std::path::PathBuf;
+
+#[derive(Debug, Clone)]
+pub struct BotPaths {
+    root: PathBuf,
+}
+
+impl BotPaths {
+    pub fn new(root: PathBuf) -> Self {
+        Self { root }
+    }
+
+    pub fn default_root() -> PathBuf {
+        dirs::home_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join(".fondation")
+            .join("bots")
+    }
+
+    pub fn bot_dir(&self, id: &str) -> PathBuf {
+        self.root.join(id)
+    }
+
+    pub fn memory(&self, id: &str) -> PathBuf {
+        self.bot_dir(id).join("MEMORY.md")
+    }
+
+    pub fn work(&self, id: &str) -> PathBuf {
+        self.bot_dir(id).join("work")
+    }
+
+    pub fn journal_dir(&self, id: &str) -> PathBuf {
+        self.bot_dir(id).join("journal")
+    }
+
+    /// Creates the bot folder tree (work/, journal/). Rejects unsafe ids.
+    pub fn ensure(&self, id: &str) -> std::io::Result<()> {
+        if !valid_bot_id(id) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "invalid bot id",
+            ));
+        }
+        std::fs::create_dir_all(self.work(id))?;
+        std::fs::create_dir_all(self.journal_dir(id))
+    }
+}
+
+/// `bot_` followed by 1 to 64 characters of `[A-Za-z0-9_-]`.
+pub fn valid_bot_id(id: &str) -> bool {
+    match id.strip_prefix("bot_") {
+        Some(rest) => {
+            (1..=64).contains(&rest.len())
+                && rest
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        }
+        None => false,
+    }
+}
+
+pub fn computer_dir() -> PathBuf {
+    dirs::data_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("Fondation")
+}
+
+pub fn socket_path() -> PathBuf {
+    computer_dir().join("computer.sock")
+}
+
+pub fn token_path() -> PathBuf {
+    computer_dir().join("computer.token")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn paths_layout() {
+        let p = BotPaths::new("/r".into());
+        assert_eq!(p.memory("bot_1"), PathBuf::from("/r/bot_1/MEMORY.md"));
+        assert_eq!(p.work("bot_1"), PathBuf::from("/r/bot_1/work"));
+        assert_eq!(p.journal_dir("bot_1"), PathBuf::from("/r/bot_1/journal"));
+    }
+    #[test]
+    fn rejects_unsafe_bot_ids() {
+        assert!(valid_bot_id("bot_0193abc"));
+        for bad in ["", "../x", "a/b", "bot_.", "bot_ x"] {
+            assert!(!valid_bot_id(bad));
+        }
+    }
+}

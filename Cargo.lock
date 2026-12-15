@@ -1066,6 +1066,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "fondation-bots"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "fondation-orchestrator",
+ "fondation-protocol",
+ "fondation-store",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "fondation-browser"
 version = "0.1.0"
 dependencies = [

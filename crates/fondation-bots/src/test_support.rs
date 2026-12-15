@@ -1,0 +1,254 @@
+//! Test doubles: recording host and scripted helper.
+#![allow(dead_code)] // consumed by the runtime tasks that follow
+
+use std::collections::{HashMap, VecDeque};
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use parking_lot::Mutex;
+use serde_json::{Value, json};
+
+use crate::approvals::{Approvals, CardAnswer};
+use crate::computer::{CONTROL_STATUS, HelperClient, HelperError, HelperRequest, HelperResponse};
+use crate::host::{BotEvent, BotHost, CardRequest, HomeTurn, TurnPoll};
+use crate::model::{Bot, BotEngine, BotMode};
+
+/// Records every call; turn outcomes are scripted through `set_poll`.
+#[derive(Default)]
+pub struct FakeHost {
+    pub approvals: Arc<Approvals>,
+    pub cards: Mutex<Vec<CardRequest>>,
+    pub closed: Mutex<Vec<(String, String, CardAnswer)>>,
+    pub turns: Mutex<Vec<HomeTurn>>,
+    pub reports: Mutex<Vec<(String, String)>>,
+    pub events: Mutex<Vec<BotEvent>>,
+    pub cancelled: Mutex<Vec<String>>,
+    pub archived: Mutex<Vec<String>>,
+    polls: Mutex<HashMap<String, TurnPoll>>,
+    next_thread: AtomicUsize,
+}
+
+impl FakeHost {
+    pub fn new(approvals: Arc<Approvals>) -> Self {
+        Self {
+            approvals,
+            ..Self::default()
+        }
+    }
+
+    /// Simulates the user answering the card; false when it is not a pending bot card.
+    pub fn answer_card(&self, request_id: &str, approved: bool, text: Option<&str>) -> bool {
+        self.approvals.resolve(request_id, approved, text)
+    }
+
+    pub fn set_poll(&self, thread_id: &str, poll: TurnPoll) {
+        self.polls.lock().insert(thread_id.to_string(), poll);
+    }
+}
+
+impl BotHost for FakeHost {
+    fn create_home_thread(&self, _bot: &Bot, _work_dir: &Path) -> Result<String, String> {
+        Ok(format!(
+            "thread_{}",
+            self.next_thread.fetch_add(1, Ordering::SeqCst)
+        ))
+    }
+    fn set_thread_engine(&self, _: &str, _: BotMode, _: &BotEngine) -> Result<(), String> {
+        Ok(())
+    }
+    fn archive_thread(&self, thread_id: &str) -> Result<(), String> {
+        self.archived.lock().push(thread_id.to_string());
+        Ok(())
+    }
+    fn start_home_turn(&self, turn: HomeTurn) -> Result<(), String> {
+        self.polls
+            .lock()
+            .entry(turn.thread_id.clone())
+            .or_insert(TurnPoll::Running);
+        self.turns.lock().push(turn);
+        Ok(())
+    }
+    fn poll_turn(&self, thread_id: &str, _run_id: &str) -> TurnPoll {
+        self.polls
+            .lock()
+            .get(thread_id)
+            .cloned()
+            .unwrap_or(TurnPoll::Running)
+    }
+    fn current_run_id(&self, thread_id: &str) -> Option<String> {
+        self.turns
+            .lock()
+            .iter()
+            .rev()
+            .find(|t| t.thread_id == thread_id)
+            .map(|t| t.run_id.clone())
+    }
+    fn cancel_turn(&self, thread_id: &str) {
+        self.cancelled.lock().push(thread_id.to_string());
+        self.polls
+            .lock()
+            .insert(thread_id.to_string(), TurnPoll::Cancelled);
+    }
+    fn post_report(&self, thread_id: &str, text: &str) {
+        self.reports
+            .lock()
+            .push((thread_id.to_string(), text.to_string()));
+    }
+    fn open_card(&self, card: &CardRequest) -> Result<(), String> {
+        self.cards.lock().push(card.clone());
+        Ok(())
+    }
+    fn close_card(&self, thread_id: &str, request_id: &str, answer: CardAnswer) {
+        self.closed
+            .lock()
+            .push((thread_id.to_string(), request_id.to_string(), answer));
+    }
+    fn publish(&self, ev: BotEvent) {
+        self.events.lock().push(ev);
+    }
+}
+
+/// Scripted helper: queued replies per tool, call log, editable status payload.
+pub struct FakeHelper {
+    replies: Mutex<HashMap<String, VecDeque<Result<HelperResponse, HelperError>>>>,
+    calls: Mutex<Vec<HelperRequest>>,
+    status: Mutex<Value>,
+}
+
+impl Default for FakeHelper {
+    fn default() -> Self {
+        Self {
+            replies: Mutex::default(),
+            calls: Mutex::default(),
+            status: Mutex::new(json!({})),
+        }
+    }
+}
+
+impl FakeHelper {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn push_reply(&self, tool: &str, reply: Result<HelperResponse, HelperError>) {
+        self.replies
+            .lock()
+            .entry(tool.to_string())
+            .or_default()
+            .push_back(reply);
+    }
+
+    pub fn set_status(&self, status: Value) {
+        *self.status.lock() = status;
+    }
+
+    pub fn call_count(&self) -> usize {
+        self.calls.lock().len()
+    }
+
+    pub fn calls_for(&self, tool: &str) -> Vec<HelperRequest> {
+        self.calls
+            .lock()
+            .iter()
+            .filter(|r| r.tool == tool)
+            .cloned()
+            .collect()
+    }
+
+    pub fn ok_response(id: &str, result: Value) -> HelperResponse {
+        HelperResponse {
+            id: id.to_string(),
+            ok: true,
+            result: Some(result),
+            screenshot_jpeg_b64: None,
+            thumb_jpeg_b64: None,
+            duration_ms: Some(1),
+            error: None,
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl HelperClient for FakeHelper {
+    async fn call(&self, req: HelperRequest) -> Result<HelperResponse, HelperError> {
+        let id = req.id.clone();
+        let tool = req.tool.clone();
+        self.calls.lock().push(req);
+        let scripted = self
+            .replies
+            .lock()
+            .get_mut(&tool)
+            .and_then(VecDeque::pop_front);
+        if let Some(r) = scripted {
+            return r.map(|mut resp| {
+                resp.id = id;
+                resp
+            });
+        }
+        if tool == CONTROL_STATUS {
+            return Ok(Self::ok_response(&id, self.status.lock().clone()));
+        }
+        Ok(Self::ok_response(&id, json!({})))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn fake_host_answers_pending_card() {
+        let approvals = Arc::new(Approvals::new());
+        let host = FakeHost::new(approvals.clone());
+        host.set_poll("t", TurnPoll::Done { report: None });
+        assert_eq!(host.poll_turn("t", "r"), TurnPoll::Done { report: None });
+        let token = tokio_util::sync::CancellationToken::new();
+        let waiter = {
+            let a = approvals.clone();
+            tokio::spawn(async move {
+                a.wait("b", "botreq_x", std::time::Duration::from_secs(5), &token)
+                    .await
+            })
+        };
+        tokio::task::yield_now().await;
+        tokio::task::yield_now().await;
+        assert!(host.answer_card("botreq_x", true, None));
+        assert_eq!(waiter.await.unwrap(), CardAnswer::Once);
+    }
+
+    #[tokio::test]
+    async fn fake_helper_status_is_editable() {
+        let h = FakeHelper::new();
+        h.set_status(json!({"x": 1}));
+        let r = HelperRequest {
+            id: "r".into(),
+            token: "t".into(),
+            tool: CONTROL_STATUS.into(),
+            args: json!({}),
+            workspace: crate::model::BotWorkspace::Session,
+        };
+        let out = h.call(r).await.unwrap();
+        assert_eq!(out.result, Some(json!({"x": 1})));
+        assert_eq!(h.calls_for(CONTROL_STATUS).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn fake_helper_scripts_and_counts() {
+        let h = FakeHelper::new();
+        h.push_reply("click", Err(HelperError::Stopped));
+        let req = |tool: &str| HelperRequest {
+            id: "r".into(),
+            token: "t".into(),
+            tool: tool.into(),
+            args: json!({}),
+            workspace: crate::model::BotWorkspace::Session,
+        };
+        assert_eq!(
+            h.call(req("click")).await.unwrap_err(),
+            HelperError::Stopped
+        );
+        assert!(h.call(req("click")).await.unwrap().ok);
+        assert_eq!(h.call_count(), 2);
+    }
+}

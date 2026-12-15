@@ -2,6 +2,7 @@
 
 pub mod approvals;
 pub mod computer;
+pub mod engine_provider;
 pub mod error;
 pub mod host;
 pub mod inbox;
@@ -18,6 +19,7 @@ pub mod templates;
 pub(crate) mod test_support;
 
 pub use approvals::{Approvals, BOT_REQUEST_PREFIX, CardAnswer};
+pub use engine_provider::{ProviderEngine, SECURITY_NOTE, system_notes};
 pub use error::{BotsError, BotsResult};
 pub use host::{BotEvent, BotHost, CardRequest, HomeTurn, TurnPoll};
 pub use inbox::*;

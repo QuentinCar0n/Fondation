@@ -10,6 +10,7 @@ pub mod inbox;
 pub mod journal;
 pub mod keep_awake;
 pub mod limits;
+pub mod mcp_tokens;
 pub mod model;
 pub mod paths;
 pub mod policy;
@@ -29,6 +30,7 @@ pub use inbox::*;
 pub use journal::*;
 pub use keep_awake::KeepAwake;
 pub use limits::*;
+pub use mcp_tokens::McpTokens;
 pub use model::*;
 pub use paths::{BotPaths, computer_dir, socket_path, token_path, valid_bot_id};
 pub use policy::*;
@@ -54,8 +56,8 @@ pub struct BotsRuntime {
     pub engines: HashMap<&'static str, Arc<dyn TurnEngine>>,
     pub host: Arc<dyn BotHost>,
     pub paths: BotPaths,
-    /// Bearer token of `/mcp/computer/{thread_id}` (shared with `fondation-browser`).
-    pub mcp_token: Arc<str>,
+    /// Per-home-thread bearer tokens of `/mcp/computer/{thread_id}`.
+    pub mcp_tokens: Arc<McpTokens>,
     pub approvals: Arc<Approvals>,
     pub screens: Arc<ScreenSlots>,
 }

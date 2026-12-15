@@ -1060,18 +1060,13 @@ pub fn sanitize_target(tool: &str, args: &Value, inspect: Option<&InspectResult>
     Value::Object(out)
 }
 
-fn authorized(rt: &BotsRuntime, headers: &HeaderMap) -> bool {
-    let token = rt.mcp_token.as_bytes();
-    if token.is_empty() {
-        return false;
-    }
+/// Only the bearer token issued to this home thread opens its route.
+fn authorized(rt: &BotsRuntime, thread_id: &str, headers: &HeaderMap) -> bool {
     headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
-        .is_some_and(|t| {
-            t.len() == token.len() && t.bytes().zip(token).fold(0u8, |a, (x, y)| a | (x ^ y)) == 0
-        })
+        .is_some_and(|t| rt.mcp_tokens.verify(thread_id, t))
 }
 
 async fn mcp_handle(
@@ -1080,7 +1075,7 @@ async fn mcp_handle(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if !authorized(&rt, &headers) {
+    if !authorized(&rt, &thread_id, &headers) {
         return (StatusCode::UNAUTHORIZED, "missing or wrong bearer token").into_response();
     }
     match rt.store.bot_by_home_thread(&thread_id) {
@@ -1157,6 +1152,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let t = runtime(dir.path());
         t.rt.store.create_bot(&test_bot(BOT, THREAD)).unwrap();
+        t.rt.mcp_tokens.preset(THREAD, TEST_MCP_TOKEN);
         (dir, t)
     }
 
@@ -1257,8 +1253,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn token_of_another_thread_is_refused() {
+        let (_d, t) = rig();
+        t.rt.store
+            .create_bot(&test_bot("bot_b", "thread_b"))
+            .unwrap();
+        let other = t.rt.mcp_tokens.token_for("thread_b");
+        let ping = json!({"jsonrpc":"2.0","id":1,"method":"ping"});
+        let (s, _) = post(&t, THREAD, Some(&format!("Bearer {other}")), ping.clone()).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED);
+        let (s, _) = post(&t, "thread_b", Some(&bearer()), ping.clone()).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED);
+        let (s, _) = post(&t, "thread_b", Some(&format!("Bearer {other}")), ping).await;
+        assert_eq!(s, StatusCode::OK);
+    }
+
+    #[tokio::test]
     async fn non_home_thread_gets_403() {
         let (_d, t) = rig();
+        // Even with a token issued for it, a thread that is not a home thread is refused.
+        t.rt.mcp_tokens.preset("thread_other", TEST_MCP_TOKEN);
         let ping = json!({"jsonrpc":"2.0","id":1,"method":"ping"});
         let (s, v) = post(&t, "thread_other", Some(&bearer()), ping).await;
         assert_eq!(s, StatusCode::FORBIDDEN);

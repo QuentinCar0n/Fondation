@@ -5,7 +5,8 @@
 //!   (Host, Origin and API token checks, Fondation Connect included).
 //! - `RuntimeBotHost` runs bot turns, cards and reports on ordinary threads through `dispatch`.
 //! - `intercept` turns a message the user types in a bot home thread into an inbox entry.
-//! - `session_for` adds `fondation-computer` and the turn's system notes to home threads only.
+//! - `session_for` adds `fondation-computer` and the turn's system notes to home threads only,
+//!   with a bearer token of that home thread alone (SPEC section 12).
 //! - `resolve_card` hands a bot card answer to the waiting tool call, never to the adapter.
 
 use std::collections::HashMap;
@@ -18,8 +19,8 @@ use fondation_bots::computer::{
 };
 use fondation_bots::{
     Approvals, Bot, BotEngine, BotEvent, BotHost, BotMode, BotPaths, BotStore, BotSupervisor,
-    BotsRuntime, CardAnswer, CardRequest, HomeTurn, InboxSource, NewInboxEntry, ProviderEngine,
-    PushOutcome, ScreenSlots, SupervisorConfig, TurnEngine, TurnPoll, bots_router,
+    BotsRuntime, CardAnswer, CardRequest, HomeTurn, InboxSource, McpTokens, NewInboxEntry,
+    ProviderEngine, PushOutcome, ScreenSlots, SupervisorConfig, TurnEngine, TurnPoll, bots_router,
 };
 use fondation_protocol::{
     ApprovalDecision, CommandEnvelope, CommandReceipt, DomainEvent, InteractionMode,
@@ -28,7 +29,7 @@ use fondation_protocol::{
 use fondation_providers::{SessionMcp, SessionMcpServer};
 use parking_lot::Mutex;
 
-use crate::{FondationRuntime, agent_browser, managed_policy, now_ms};
+use crate::{FondationRuntime, managed_policy, now_ms};
 
 /// Project id prefix of the hidden project holding each bot's home thread.
 pub const BOT_PROJECT_PREFIX: &str = "prj_bot_";
@@ -61,6 +62,34 @@ fn active_run_id(state: &RunState) -> Option<&str> {
         | RunState::Cancelled { .. }
         | RunState::Failed { .. } => None,
     }
+}
+
+/// Run id of any run state (ongoing or finished).
+fn any_run_id(state: &RunState) -> Option<&str> {
+    match state {
+        RunState::Completed { run_id, .. }
+        | RunState::Cancelled { run_id }
+        | RunState::Failed { run_id, .. } => Some(run_id),
+        other => active_run_id(other),
+    }
+}
+
+/// Run a report belongs to: the current or last run of the thread, else the last item's run,
+/// else a new one (never an empty id).
+fn report_run_id(rt: &FondationRuntime, thread_id: &str) -> String {
+    let page = rt.store.get_thread_page(thread_id, None, 1).ok();
+    page.as_ref()
+        .and_then(|p| {
+            any_run_id(&p.thread.run_state)
+                .map(str::to_string)
+                .or_else(|| {
+                    p.items
+                        .last()
+                        .map(|i| i.run_id.clone())
+                        .filter(|r| !r.is_empty())
+                })
+        })
+        .unwrap_or_else(|| format!("run_{}", uuid::Uuid::now_v7().simple()))
 }
 
 /// `BotHost` over the daemon: every operation is an orchestration command on the home thread.
@@ -281,7 +310,7 @@ impl BotHost for RuntimeBotHost {
         rt.dispatch_provider_item(TurnItem {
             id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
             thread_id: thread_id.to_string(),
-            run_id: self.current_run_id(thread_id).unwrap_or_default(),
+            run_id: report_run_id(&rt, thread_id),
             ordinal: rt.next_ordinal(thread_id),
             created_at_ms: now,
             updated_at_ms: now,
@@ -385,47 +414,75 @@ impl BotHost for RuntimeBotHost {
     }
 }
 
-/// Helper used by a runtime that is not the main daemon (tests, `--data-dir` dev daemons): the
-/// real helper's token file and socket belong to the main daemon only.
+/// Helper that is turned off (`FONDATION_COMPUTER_HELPER=none`): every call is unavailable.
 struct NoHelper;
 
 #[async_trait::async_trait]
 impl HelperClient for NoHelper {
     async fn call(&self, _req: HelperRequest) -> Result<HelperResponse, HelperError> {
         Err(HelperError::HelperUnavailable(
-            "Fondation Computer Helper is only driven by the main daemon".into(),
+            "Fondation Computer Helper is turned off".into(),
         ))
     }
 }
 
-/// Data folder of the launchd daemon (`fondationd` default).
-fn main_data_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".fondation").join("userdata"))
+/// `FONDATION_COMPUTER_HELPER` value that turns the helper off (the repository's cargo config
+/// sets it for `cargo test`, so no test writes the real `computer.token`).
+const HELPER_OFF: &str = "none";
+
+#[derive(Debug, PartialEq, Eq)]
+enum HelperChoice {
+    /// `helper_client_from_env()`: the helper socket, or the process client for a path.
+    FromEnv,
+    Disabled,
 }
 
-fn is_main_daemon(rt: &FondationRuntime) -> bool {
-    main_data_dir().is_some_and(|d| d == rt.store.data_dir())
+fn helper_choice(env: Option<&str>) -> HelperChoice {
+    match env.map(str::trim) {
+        Some(HELPER_OFF) => HelperChoice::Disabled,
+        _ => HelperChoice::FromEnv,
+    }
+}
+
+/// False in this crate's unit tests: the socket client rewrites the real `computer.token`.
+fn socket_helper_allowed() -> bool {
+    !cfg!(test)
+}
+
+fn default_helper() -> Arc<dyn HelperClient> {
+    let env = std::env::var("FONDATION_COMPUTER_HELPER").ok();
+    match helper_choice(env.as_deref()) {
+        HelperChoice::Disabled => Arc::new(NoHelper),
+        HelperChoice::FromEnv => {
+            let socket = env.as_deref().is_none_or(|v| v.trim().is_empty());
+            if socket && !socket_helper_allowed() {
+                tracing::warn!("bot_helper_socket_refused_in_tests");
+                return Arc::new(NoHelper);
+            }
+            helper_client_from_env()
+        }
+    }
 }
 
 /// Builds the bots runtime once, starts its supervisor and returns the bot routes.
 /// `helper` replaces the default client (`FONDATION_COMPUTER_HELPER` or the helper socket).
 pub fn install(rt: &Arc<FondationRuntime>, helper: Option<Arc<dyn HelperClient>>) -> Router {
+    install_with(rt, helper, None)
+}
+
+/// `install` with the bot folders under `bots_root` instead of `~/.fondation/bots` (tests).
+/// Only the first call builds the runtime; later calls serve it (`build_router` after a test's
+/// own install reuses the injected helper).
+pub fn install_with(
+    rt: &Arc<FondationRuntime>,
+    helper: Option<Arc<dyn HelperClient>>,
+    bots_root: Option<PathBuf>,
+) -> Router {
     if let Some(bots) = rt.bots.get() {
         return bots_router(bots.clone());
     }
-    let main = is_main_daemon(rt);
-    let helper = helper.unwrap_or_else(|| {
-        if main || std::env::var_os("FONDATION_COMPUTER_HELPER").is_some() {
-            helper_client_from_env()
-        } else {
-            Arc::new(NoHelper)
-        }
-    });
-    let paths = BotPaths::new(if main {
-        BotPaths::default_root()
-    } else {
-        rt.store.data_dir().join("bots")
-    });
+    let helper = helper.unwrap_or_else(default_helper);
+    let paths = BotPaths::new(bots_root.unwrap_or_else(BotPaths::default_root));
     let store = Arc::new(BotStore::new(Arc::clone(&rt.store)));
     let approvals = Arc::new(Approvals::new());
     let host = Arc::new(RuntimeBotHost::new(rt));
@@ -450,7 +507,7 @@ pub fn install(rt: &Arc<FondationRuntime>, helper: Option<Arc<dyn HelperClient>>
         engines,
         host: host.clone(),
         paths,
-        mcp_token: Arc::from(agent_browser::token()),
+        mcp_tokens: Arc::new(McpTokens::new()),
         approvals,
         screens: Arc::new(ScreenSlots::new()),
     };
@@ -492,7 +549,10 @@ pub fn session_for(rt: &FondationRuntime, thread_id: &str) -> SessionMcp {
         servers: vec![SessionMcpServer {
             name: mcp::SERVER_NAME.into(),
             url: mcp::endpoint(rt.http_port, thread_id),
-            headers: vec![("Authorization".into(), format!("Bearer {}", bots.mcp_token))],
+            headers: vec![(
+                "Authorization".into(),
+                format!("Bearer {}", bots.mcp_tokens.token_for(thread_id)),
+            )],
             stdio: None,
         }],
         notes,
@@ -528,7 +588,11 @@ pub fn intercept(
     let bot = match bots.store.bot_by_home_thread(thread_id) {
         Ok(Some(b)) => b,
         Ok(None) => return None,
-        Err(e) => return Some(Err(e.to_string())),
+        Err(e) => {
+            // Not a confirmed home thread: the message takes the ordinary path.
+            tracing::warn!(error = %e, "bot_home_thread_lookup_failed");
+            return None;
+        }
     };
     let pushed = bots.store.push_inbox(
         NewInboxEntry {
@@ -723,7 +787,7 @@ mod tests {
                 .set_stopped(true, 1)
                 .unwrap();
         }
-        let _router = install(&rt, Some(Arc::new(OkHelper)));
+        let _router = install_with(&rt, Some(Arc::new(OkHelper)), Some(dir.path().join("bots")));
         let bots = rt.bots.get().expect("installed");
         let work = dir.path().join("work");
         let home = bots
@@ -1118,5 +1182,120 @@ mod tests {
             "{}",
             remote.status()
         );
+    }
+
+    #[test]
+    fn helper_choice_follows_the_env_value() {
+        assert_eq!(helper_choice(None), HelperChoice::FromEnv);
+        assert_eq!(helper_choice(Some("")), HelperChoice::FromEnv);
+        assert_eq!(
+            helper_choice(Some("/opt/fake-helper")),
+            HelperChoice::FromEnv
+        );
+        assert_eq!(helper_choice(Some("none")), HelperChoice::Disabled);
+        assert_eq!(helper_choice(Some(" none ")), HelperChoice::Disabled);
+    }
+
+    #[test]
+    fn unit_tests_never_build_the_socket_helper() {
+        // The socket client writes the real `computer.token`: refused under cfg(test).
+        assert!(!socket_helper_allowed());
+    }
+
+    #[tokio::test]
+    async fn computer_route_takes_only_its_own_thread_token() {
+        let r = rig(true).await;
+        let bots = r.rt.bots.get().unwrap();
+        let other_home = bots
+            .host
+            .create_home_thread(&bot("pending"), &r._dir.path().join("work_b"))
+            .unwrap();
+        let mut b = bot(&other_home);
+        b.id = "bot_b".into();
+        bots.store.create_bot(&b).unwrap();
+        let bearer_of = |thread: &str| {
+            session_for(&r.rt, thread).servers[0]
+                .headers
+                .iter()
+                .find(|(k, _)| k == "Authorization")
+                .map(|(_, v)| v.clone())
+                .unwrap()
+        };
+        let own = bearer_of(&r.home);
+        let other = bearer_of(&other_home);
+        assert_ne!(own, other);
+        let browser = format!("Bearer {}", crate::agent_browser::token());
+        let post = |auth: String| {
+            let mut req = Request::post(format!("/mcp/computer/{}", r.home))
+                .header("Host", "127.0.0.1")
+                .header("Content-Type", "application/json")
+                .header("Authorization", auth)
+                .body(Body::from(r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#))
+                .unwrap();
+            req.extensions_mut().insert(ConnectInfo(
+                "127.0.0.1:50000".parse::<SocketAddr>().unwrap(),
+            ));
+            crate::build_router(Arc::clone(&r.rt)).oneshot(req)
+        };
+        assert_eq!(
+            post(browser).await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            post(other).await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(post(own).await.unwrap().status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn intercept_lookup_failure_lets_the_turn_through() {
+        let r = rig(true).await;
+        r.rt.store
+            .with_bot_tables(|tx| tx.execute("ALTER TABLE bots RENAME TO bots_gone", []))
+            .unwrap();
+        let env = send_turn(&r.home, "client_f", "run_f1", "hi");
+        assert!(intercept(&r.rt, &env).is_none());
+        let receipt = r.rt.dispatch(env).unwrap();
+        assert!(receipt.committed_seq > 0);
+    }
+
+    #[tokio::test]
+    async fn post_report_falls_back_to_the_last_run_id() {
+        let r = rig(true).await;
+        let bots = r.rt.bots.get().unwrap();
+        bots.host
+            .start_home_turn(HomeTurn {
+                thread_id: r.home.clone(),
+                run_id: "run_p1".into(),
+                text: "go".into(),
+                sender: None,
+                system_notes: vec![],
+            })
+            .unwrap();
+        wait_for("running turn", || {
+            bots.host.current_run_id(&r.home).as_deref() == Some("run_p1")
+        })
+        .await;
+        r.rt.dispatch(CommandEnvelope {
+            idempotency_key: "done_run_p1".into(),
+            command: OrchestrationCommand::ProviderTurnCompleted {
+                thread_id: r.home.clone(),
+                run_id: "run_p1".into(),
+            },
+        })
+        .unwrap();
+        wait_for("turn end", || bots.host.current_run_id(&r.home).is_none()).await;
+        bots.host.post_report(&r.home, "Report: done.");
+        let page = r.rt.store.get_thread_page(&r.home, None, 20).unwrap();
+        let run = page.items.iter().find_map(|i| match &i.kind {
+            fondation_protocol::TurnItemKind::AssistantMessage { text, .. }
+                if text == "Report: done." =>
+            {
+                Some(i.run_id.clone())
+            }
+            _ => None,
+        });
+        assert_eq!(run.as_deref(), Some("run_p1"));
     }
 }

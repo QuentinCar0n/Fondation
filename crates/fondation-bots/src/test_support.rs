@@ -317,7 +317,7 @@ impl TurnEngine for FakeEngine {
     }
 }
 
-/// Bearer token of the test runtime's MCP route.
+/// Bearer token the tests preset for their home thread's MCP route.
 pub const TEST_MCP_TOKEN: &str = "test-mcp-token";
 
 /// A `BotsRuntime` over fakes, with the fakes kept for assertions. The supervisor is not
@@ -385,7 +385,7 @@ pub fn runtime(dir: &Path) -> TestRuntime {
             engines,
             host: host.clone(),
             paths,
-            mcp_token: Arc::from(TEST_MCP_TOKEN),
+            mcp_tokens: Arc::new(crate::McpTokens::new()),
             approvals,
             screens: Arc::new(ScreenSlots::new()),
         },

@@ -144,7 +144,11 @@ async fn spawn_daemon_at(
     Daemon {
         rt,
         base: format!("http://127.0.0.1:{port}"),
-        http: reqwest::Client::builder().no_proxy().build().unwrap(),
+        http: reqwest::Client::builder()
+            .no_proxy()
+            .timeout(STEP)
+            .build()
+            .unwrap(),
         agent_dir: agent_dir.to_path_buf(),
     }
 }
@@ -443,7 +447,10 @@ async fn supervised_turn_up_to_card(dir: &Path, policy: Option<Value>) -> (Daemo
 async fn full_turn_with_approved_card() {
     let dir = tempfile::tempdir().unwrap();
     let (d, bot, request_id) = supervised_turn_up_to_card(dir.path(), None).await;
-    assert_eq!(d.status(&bot).await, "waiting_approval");
+    wait_until("bot waiting for approval", || async {
+        (d.status(&bot).await == "waiting_approval").then_some(())
+    })
+    .await;
     // The read ran without a card; the action waits for it.
     assert_eq!(
         rows(&d.journal(&bot).await),
@@ -687,9 +694,16 @@ async fn global_stop_during_action() {
     assert_eq!(listed[0]["status"], "stopped", "{listed}");
 
     // Past the helper's typing delay: nothing the bot did after the stop counts as done. The
-    // stop ended the agent's session, which cut its typing call: that call left no `ok` row.
+    // stop cut the typing call, which left exactly one row, `stopped`, and its late reply was
+    // not journaled `ok`.
     tokio::time::sleep(Duration::from_millis(3000)).await;
     let journal = d.journal(&bot).await;
+    assert_eq!(
+        rows(&journal),
+        [("type", JournalDecision::Auto, JournalOutcome::Stopped)],
+        "{journal:?}"
+    );
+    assert!(journal[0].created_at >= stop_ms, "{journal:?}");
     let late_ok: Vec<_> = journal
         .iter()
         .filter(|e| e.outcome == JournalOutcome::Ok && e.created_at > stop_ms)
@@ -818,6 +832,27 @@ async fn user_took_control_pauses_bot() {
 /// Root folder of `restart_phase_a_daemon` (state, agent folders, `phase_a.json`).
 const PHASE_A_ROOT: &str = "FONDATION_BOTS_E2E_PHASE_A_ROOT";
 
+/// Daemon A's process: killed (SIGKILL) and reaped on drop, so a failing test never leaves it
+/// running. The hang file goes too, which lets daemon A's orphaned agent end.
+struct KillOnDrop {
+    child: std::process::Child,
+    hang: PathBuf,
+}
+
+impl KillOnDrop {
+    fn kill(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_file(&self.hang);
+    }
+}
+
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        self.kill();
+    }
+}
+
 /// Daemon A of `daemon_restart_mid_turn_relaunches_entry`: run in a process of its own (this
 /// test binary again, `PHASE_A_ROOT` set), which that test kills mid-turn. Without the variable
 /// it does nothing.
@@ -858,7 +893,7 @@ async fn daemon_restart_mid_turn_relaunches_entry() {
     let state = root.path().join("state");
     // Daemon A: its own process, killed (SIGKILL) while the bot turn runs.
     let phase_a_log = std::fs::File::create(root.path().join("phase_a.log")).unwrap();
-    let mut daemon_a = std::process::Command::new(std::env::current_exe().unwrap())
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "restart_phase_a_daemon",
             "--exact",
@@ -871,8 +906,12 @@ async fn daemon_restart_mid_turn_relaunches_entry() {
         .stderr(phase_a_log)
         .spawn()
         .unwrap();
+    let mut daemon_a = KillOnDrop {
+        child,
+        hang: root.path().join("agent_a").join("hang"),
+    };
     let ready = wait_until("daemon A mid-turn", || {
-        let exited = daemon_a.try_wait().ok().flatten();
+        let exited = daemon_a.child.try_wait().ok().flatten();
         let root = root.path().to_path_buf();
         async move {
             if let Some(status) = exited {
@@ -885,10 +924,8 @@ async fn daemon_restart_mid_turn_relaunches_entry() {
         }
     })
     .await;
-    daemon_a.kill().unwrap();
-    daemon_a.wait().unwrap();
-    // Daemon A's orphaned agent may go now.
-    let _ = std::fs::remove_file(root.path().join("agent_a").join("hang"));
+    // Daemon A dies mid-turn; its orphaned agent may go now.
+    daemon_a.kill();
     let bot = ready["bot"].clone();
     let old_id = ready["inboxId"].as_str().unwrap().to_string();
 
@@ -905,6 +942,7 @@ async fn daemon_restart_mid_turn_relaunches_entry() {
         new.body
     );
     assert!(new.body.ends_with("Long job"), "{}", new.body);
+    assert_eq!(new.relaunch_of.as_deref(), Some(old_id.as_str()));
     wait_turn_end(&d, &bot, &new.id, InboxState::Done).await;
     // Daemon B's agent ran the relaunched turn, restart note first.
     let prompt = d

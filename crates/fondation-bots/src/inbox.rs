@@ -225,20 +225,21 @@ impl BotStore {
         row.map(Raw::into_entry).transpose()
     }
 
-    /// `pending` to `running`. `Invalid` when the entry is in any other state.
-    pub fn mark_running(&self, id: &str, now: i64) -> BotsResult<()> {
-        let (n, exists) = self.fondation().with_bot_tables(|tx| {
+    /// `pending` to `running`. `Invalid` when the entry is in any other state. Returns the entry
+    /// read in the same transaction, so a run merged into it after `next_pending` is not lost.
+    pub fn mark_running(&self, id: &str, now: i64) -> BotsResult<InboxEntry> {
+        let (n, row) = self.fondation().with_bot_tables(|tx| {
             let n = tx.execute(
                 "UPDATE bot_inbox SET state = 'running', started_at = ?2 \
                  WHERE id = ?1 AND state = 'pending'",
                 params![id, now],
             )?;
-            Ok((n, n > 0 || select_one(tx, id)?.is_some()))
+            Ok((n, select_one(tx, id)?))
         })?;
-        match (n, exists) {
-            (0, false) => Err(BotsError::NotFound(id.to_string())),
-            (0, true) => Err(BotsError::Invalid(format!("inbox entry not pending: {id}"))),
-            _ => Ok(()),
+        match (n, row) {
+            (_, None) => Err(BotsError::NotFound(id.to_string())),
+            (0, Some(_)) => Err(BotsError::Invalid(format!("inbox entry not pending: {id}"))),
+            (_, Some(r)) => r.into_entry(),
         }
     }
 
@@ -560,5 +561,18 @@ mod tests {
         drop(s);
         let second = BotStore::new(Arc::new(FondationStore::open(d.path()).unwrap()));
         assert_eq!(second.next_pending("bot_a").unwrap().unwrap().id, e.id);
+    }
+
+    #[test]
+    fn mark_running_returns_body_merged_after_read() {
+        let (_d, s) = store();
+        push(&s, "k", "v1", 1);
+        let peeked = s.next_pending("bot_a").unwrap().unwrap();
+        assert!(matches!(push(&s, "k", "v2", 2), PushOutcome::Coalesced(_)));
+        let taken = s.mark_running(&peeked.id, 3).unwrap();
+        assert_eq!(taken.id, peeked.id);
+        assert_eq!(taken.body, "v2");
+        assert_eq!(taken.state, InboxState::Running);
+        assert_eq!(taken.started_at, Some(3));
     }
 }

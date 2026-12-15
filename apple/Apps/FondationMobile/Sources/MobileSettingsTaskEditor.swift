@@ -140,6 +140,7 @@ struct MobileSettingsTaskEditor: View {
     @State private var taskMissing = false
     /// Bots de l'environnement (id, nom), lus sur /api/bots pour la destination « A bot ».
     @State private var bots: [(String, String)] = []
+    @State private var botsFailed = false
     static let maxDeliveryAgeMinutes = 24 * 60
 
     private var snapshot: String {
@@ -238,8 +239,11 @@ struct MobileSettingsTaskEditor: View {
         let choice: String = toBot ? ScheduleDestinationDTO.botKind : o.threadMode
         let modeValue: String = MSTaskText.destinations.first { $0.0 == choice }?.1 ?? ""
         let botId: String = o.destination?.botId ?? ""
-        let botValue: String = bots.first { $0.0 == botId }?.1 ?? (bots.isEmpty ? "No bots yet" : "Choose bot")
-        return MSSection("Destination", footer: toBot ? "Each run goes to the bot's inbox. The bot works on it in its own thread." : destinationFooter) {
+        let botValue: String = bots.first { $0.0 == botId }?.1
+            ?? (botsFailed ? "Could not load bots" : bots.isEmpty ? "No bots yet" : "Choose bot")
+        let botFooter: String = "Each run goes to the bot's inbox. The bot works on it in its own thread."
+            + (o.mode == "webhook" ? " Requests to this URL become tasks for the bot." : "")
+        return MSSection("Destination", footer: toBot ? botFooter : destinationFooter) {
             msSelect("Runs go to", value: modeValue, options: MSTaskText.destinations, selected: choice) { v in
                 if v == ScheduleDestinationDTO.botKind {
                     o.destination = .bot(o.destination?.botId ?? bots.first?.0)
@@ -341,6 +345,7 @@ struct MobileSettingsTaskEditor: View {
                     .modifier(MobileHidesDock())
             }
             .task { await loadDraft() }
+            .task { if let list = await fetchBots() { bots = list } else { botsFailed = true } }
             .task { await watchTask() }
             .task { await MSManagedPolicy.shared.load(store) }
     }
@@ -593,7 +598,6 @@ struct MobileSettingsTaskEditor: View {
     private func loadDraft() async {
         guard !loaded else { return }
         loaded = true
-        bots = await loadBots()
         if let t = task {
             title = t.title; prompt = t.prompt; projectId = t.projectId; providerId = t.providerInstanceId; enabled = t.enabled
             intervalMinutes = t.intervalSecs <= 0 ? "60"
@@ -611,11 +615,12 @@ struct MobileSettingsTaskEditor: View {
         baseline = snapshot
     }
 
-    private func loadBots() async -> [(String, String)] {
+    /// Bots de l'environnement (id, nom) lus sur /api/bots, à part du brouillon. nil : échec.
+    private func fetchBots() async -> [(String, String)]? {
         var req = URLRequest(url: store.baseURL.appendingPathComponent("api/bots"))
         req.timeoutInterval = 10
         guard let (d, r) = try? await URLSession.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200,
-              let list = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]] else { return [] }
+              let list = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]] else { return nil }
         return list.compactMap { b in (b["id"] as? String).map { ($0, (b["name"] as? String) ?? $0) } }
     }
 

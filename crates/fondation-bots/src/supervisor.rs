@@ -793,11 +793,19 @@ impl BotSupervisor {
                 return Next::Idle;
             }
         };
-        if let Err(e) = self.store.mark_running(&entry.id, self.now_ms()) {
-            tracing::warn!(bot_id, error = %e, "bot_inbox_take_failed");
-            return Next::Idle;
+        self.claim(bot, &entry)
+    }
+
+    /// Moves the read entry to `running`. The turn gets the entry as stored at that moment: a
+    /// scheduled run merged into it after `next_pending` read it is part of the turn.
+    fn claim(&self, bot: Bot, peeked: &InboxEntry) -> Next {
+        match self.store.mark_running(&peeked.id, self.now_ms()) {
+            Ok(entry) => Next::Run(Box::new(bot), entry),
+            Err(e) => {
+                tracing::warn!(bot_id = %bot.id, error = %e, "bot_inbox_take_failed");
+                Next::Idle
+            }
         }
-        Next::Run(Box::new(bot), entry)
     }
 
     /// Registers the turn. A pause or a global stop that landed since the take applies
@@ -1121,7 +1129,9 @@ mod tests {
     use crate::approvals::CardAnswer;
     use crate::computer::{HelperError, HelperResponse};
     use crate::host::{BotEvent, BotHost, HomeTurn, TurnPoll};
-    use crate::inbox::{InboxEntry, InboxSource, InboxState, NewInboxEntry, RESTART_NOTE};
+    use crate::inbox::{
+        InboxEntry, InboxSource, InboxState, NewInboxEntry, PushOutcome, RESTART_NOTE,
+    };
     use crate::journal::{JournalDecision, JournalEntry, JournalOutcome};
     use crate::keep_awake::KeepAwake;
     use crate::limits::limit_report;
@@ -2104,5 +2114,36 @@ mod tests {
         let p95_us = samples[(samples.len() * 95).div_ceil(100) - 1];
         println!("supervisor overhead p95 = {:.2} ms", p95_us as f64 / 1000.0);
         assert!(p95_us < 20_000, "p95 {p95_us} us");
+    }
+
+    /// A run merged into the entry after `next_pending` read it (scheduled tasks merge pending
+    /// runs) reaches the turn: the supervisor uses the entry as `mark_running` stored it.
+    #[tokio::test]
+    async fn merge_between_read_and_take_reaches_the_turn() {
+        let r = rig();
+        let push = |body: &str| {
+            r.store
+                .push_inbox(
+                    NewInboxEntry {
+                        bot_id: BOT.into(),
+                        source: InboxSource::Schedule,
+                        source_ref: Some("s1".into()),
+                        coalesce_key: Some("schedule:s1".into()),
+                        body: body.into(),
+                    },
+                    1,
+                )
+                .unwrap()
+        };
+        push("old");
+        let peeked = r.store.next_pending(BOT).unwrap().unwrap();
+        assert!(matches!(push("new"), PushOutcome::Coalesced(_)));
+        let Next::Run(bot, entry) = r.sup.claim(r.bot(), &peeked) else {
+            panic!("entry not taken");
+        };
+        assert_eq!(entry.body, "new");
+        r.sup.run_one(*bot, entry).await;
+        assert_eq!(r.engine.bodies(), ["new"]);
+        assert_eq!(r.state(&peeked.id), InboxState::Done);
     }
 }

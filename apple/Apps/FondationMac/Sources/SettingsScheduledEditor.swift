@@ -151,10 +151,10 @@ enum MacSchedule {
         }
     }
 
-    /// Bots de l'environnement (id, nom) pour le choix de destination, lus sur /api/bots.
-    static func bots(_ store: FondationStoreViewModel) async -> [(String, String)] {
+    /// Bots de l'environnement (id, nom) pour le choix de destination, lus sur /api/bots. nil : échec.
+    static func bots(_ store: FondationStoreViewModel) async -> [(String, String)]? {
         let (code, data) = await request(store, "api/bots", method: "GET")
-        guard (200..<300).contains(code), let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        guard (200..<300).contains(code), let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return nil }
         return list.compactMap { b in (b["id"] as? String).map { ($0, (b["name"] as? String) ?? $0) } }
     }
 
@@ -229,6 +229,7 @@ struct ScheduledTaskEditorSheet: View {
     @State private var runAt = Date().addingTimeInterval(3600)
     @State private var timeMinutes = 9 * 60
     @State private var bots: [(String, String)] = []
+    @State private var botsFailed = false
 
     private var live: ScheduledTask? { task.flatMap { t in store.schedules.first { $0.id == t.id } } ?? task }
     private var taskMissing: Bool { task != nil && loaded && !store.schedules.contains { $0.id == task?.id } }
@@ -261,6 +262,8 @@ struct ScheduledTaskEditorSheet: View {
             Button("Rotate", role: .destructive) { rotate() }
         }
         .task { await loadDraft() }
+        // Liste des bots à part : un /api/bots lent ne retarde pas le brouillon.
+        .task { if let list = await MacSchedule.bots(store) { bots = list } else { botsFailed = true } }
     }
 
     @ViewBuilder private var form: some View {
@@ -361,8 +364,10 @@ struct ScheduledTaskEditorSheet: View {
             SPicker(value: destinationChoice, options: MacSchedule.destinations, width: 320, label: "Destination")
             if toBot {
                 SPicker(value: Binding(get: { o.destination?.botId ?? "" }, set: { o.destination = .bot($0) }),
-                        options: bots.isEmpty ? [("", "No bots yet")] : bots, width: 320, label: "Bot")
+                        options: botsFailed ? [("", "Could not load bots")] : bots.isEmpty ? [("", "No bots yet")] : bots,
+                        width: 320, label: "Bot")
                 SMuted("Each run goes to the bot's inbox. The bot works on it in its own thread.")
+                if o.mode == "webhook" { SMuted("Requests to this URL become tasks for the bot.") }
             } else if o.threadMode != "new_thread" {
                 Button { threadOpen.toggle() } label: {
                     SDropdownLabel(text: current.map { $0.title.isEmpty ? "Untitled thread" : $0.title } ?? "First run starts it", width: 320, icon: "message-square-text")
@@ -587,7 +592,6 @@ struct ScheduledTaskEditorSheet: View {
 
     private func loadDraft() async {
         guard !loaded else { return }
-        bots = await MacSchedule.bots(store)
         if let t = task {
             title = t.title; prompt = t.prompt; projectId = t.projectId; providerId = t.providerInstanceId; enabled = t.enabled
             intervalMinutes = t.intervalSecs <= 0 ? "60" : t.intervalSecs % 60 == 0 ? String(t.intervalSecs / 60) : String(format: "%g", Double(t.intervalSecs) / 60)

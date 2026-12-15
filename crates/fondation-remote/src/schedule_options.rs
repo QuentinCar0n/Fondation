@@ -55,6 +55,17 @@ pub fn bot_coalesce_key(task_id: &str, rendered: &str) -> String {
     }
 }
 
+/// Outcome of one run: the thread it went to (a bot's home thread for a bot destination) and
+/// whether a bot destination merged it into the pending entry of the same key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScheduledRun {
+    pub thread_id: String,
+    pub coalesced: bool,
+}
+
+/// Delivery log text of a webhook run merged into the bot's pending run of the task.
+const MERGED_INTO_BOT_RUN: &str = "Merged into the bot's pending run of this task.";
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ScheduleOptions {
@@ -436,10 +447,11 @@ pub fn spawn_time_scheduler(rt: Arc<FondationRuntime>) {
 
 /// A scheduled (not manual) run that is due: runs it when the gate script allows, else marks
 /// the slot handled so a failing gate does not retry every tick. Whatever the destination.
+/// A failed run uses its slot too (its error stays in `schedule.<id>.last_error`).
 pub fn run_due_task(rt: &Arc<FondationRuntime>, task_id: &str) {
-    if gate_allows(rt, task_id) {
-        let _ = rt.trigger_scheduled_task(task_id);
-    } else if let Ok(tasks) = rt.store.list_scheduled_tasks()
+    let ran = gate_allows(rt, task_id) && rt.trigger_scheduled_task(task_id).is_ok();
+    if !ran
+        && let Ok(tasks) = rt.store.list_scheduled_tasks()
         && let Some(mut t) = tasks.into_iter().find(|t| t.id == task_id)
     {
         t.last_run_at_ms = Some(now_ms());
@@ -645,13 +657,13 @@ async fn api_hook(
                     let rt3 = Arc::clone(&rt2);
                     let id2 = id.clone();
                     let res = tokio::task::spawn_blocking(move || {
-                        rt3.trigger_scheduled_task_keyed(&id2, Some(text), Some(rendered_key))
+                        rt3.trigger_scheduled_run(&id2, Some(text), Some(rendered_key))
                     })
                     .await;
-                    let err = match res {
-                        Ok(Ok(_)) => None,
-                        Ok(Err(e)) => Some(e),
-                        Err(e) => Some(e.to_string()),
+                    let (merged, err) = match res {
+                        Ok(Ok(run)) => (run.coalesced, None),
+                        Ok(Err(e)) => (false, Some(e)),
+                        Err(e) => (false, Some(e.to_string())),
                     };
                     log::update(&rt2.store, &id, &opener, |d| {
                         d.pending_window = false;
@@ -659,6 +671,9 @@ async fn api_hook(
                         if let Some(e) = err {
                             d.outcome = "dispatch_failed".into();
                             d.error = Some(e);
+                        } else if merged {
+                            d.outcome = "coalesced".into();
+                            d.error = Some(MERGED_INTO_BOT_RUN.into());
                         }
                     });
                 }
@@ -678,16 +693,22 @@ async fn api_hook(
     delivery.rendered_prompt = Some(text.clone());
     let id = task.id.clone();
     let rt2 = Arc::clone(&rt);
-    let res = tokio::task::spawn_blocking(move || {
-        rt2.trigger_scheduled_task_keyed(&id, Some(text), None)
-    })
-    .await
-    .map_err(|e| e.to_string())
-    .and_then(|r| r);
+    let res = tokio::task::spawn_blocking(move || rt2.trigger_scheduled_run(&id, Some(text), None))
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|r| r);
     match res {
-        Ok(tid) => {
+        Ok(run) if run.coalesced => {
+            finish(delivery, "coalesced", Some(MERGED_INTO_BOT_RUN));
+            Ok(Json(
+                json!({ "status": "coalesced", "thread_id": run.thread_id }),
+            ))
+        }
+        Ok(run) => {
             finish(delivery, "accepted", None);
-            Ok(Json(json!({ "status": "triggered", "thread_id": tid })))
+            Ok(Json(
+                json!({ "status": "triggered", "thread_id": run.thread_id }),
+            ))
         }
         Err(e) => {
             finish(delivery, "dispatch_failed", Some(&e));
@@ -1445,6 +1466,120 @@ mod tests {
             );
             assert_eq!(thread_count(&rt), before);
             assert_eq!(task(&rt).run_count, 0);
+            assert_eq!(task(&rt).last_run_at_ms, None);
+        }
+
+        /// A failing scheduled run uses its slot, like a refused gate: an interval task aimed
+        /// at a deleted bot does not retry on every tick.
+        #[test]
+        fn failed_due_run_uses_its_slot() {
+            let dir = tempfile::tempdir().unwrap();
+            let (rt, _) = rig(dir.path(), "bot_gone");
+            run_due_task(&rt, "s1");
+            let t = task(&rt);
+            assert!(t.last_run_at_ms.is_some(), "slot marked handled");
+            assert_eq!(t.run_count, 0);
+            assert_eq!(
+                rt.store.get_kv(&last_error_key("s1")).unwrap(),
+                Some(json!("Bot not found: bot_gone"))
+            );
+        }
+
+        /// Turns s1 into a webhook task aimed at the bot, with `edit` applied to its options.
+        fn webhook(rt: &FondationRuntime, token: &str, edit: impl FnOnce(&mut ScheduleOptions)) {
+            let mut t = task(rt);
+            t.webhook_token = token.into();
+            t.cron_expr = Some("webhook".into());
+            t.prompt = "PR {{body.pr}}".into();
+            rt.store.upsert_scheduled_task(&t, 300).unwrap();
+            let mut opts = load(&rt.store, "s1");
+            opts.mode = "webhook".into();
+            edit(&mut opts);
+            save(&rt.store, "s1", &opts);
+        }
+
+        fn hook_post(token: &str, body: &str) -> axum::http::Request<axum::body::Body> {
+            axum::http::Request::post(format!("/api/hooks/{token}"))
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(body.to_string()))
+                .unwrap()
+        }
+
+        fn outcomes(rt: &FondationRuntime) -> Vec<String> {
+            crate::webhook_deliveries::list(&rt.store, "s1")
+                .into_iter()
+                .map(|d| d.outcome)
+                .collect()
+        }
+
+        /// A delivery folded into the bot's pending run of the task is logged `coalesced`.
+        #[tokio::test]
+        async fn merged_webhook_delivery_is_logged_coalesced() {
+            let dir = tempfile::tempdir().unwrap();
+            let (rt, _) = rig(dir.path(), BOT);
+            webhook(&rt, "whk_merge", |_| {});
+            let app = schedule_options_router(Arc::clone(&rt));
+            for pr in [1, 2] {
+                let resp = app
+                    .clone()
+                    .oneshot(hook_post("whk_merge", &format!(r#"{{"pr":{pr}}}"#)))
+                    .await
+                    .unwrap();
+                assert_eq!(resp.status(), StatusCode::OK);
+            }
+            assert_eq!(outcomes(&rt), vec!["coalesced", "accepted"]);
+            let entries = pending(&rt);
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].body, "PR 2");
+        }
+
+        /// Merge window and replay key run before the inbox: deliveries in one window become one
+        /// entry keyed `schedule:s1:<rendered key>`, a replayed delivery adds nothing.
+        #[tokio::test(start_paused = true)]
+        async fn webhook_window_and_replay_key_apply_before_inbox() {
+            let dir = tempfile::tempdir().unwrap();
+            let (rt, _) = rig(dir.path(), BOT);
+            webhook(&rt, "whk_window", |o| {
+                o.coalesce_key = "{{body.pr}}".into();
+                o.coalesce_window_secs = Some(10);
+                o.replay_key = "{{body.id}}".into();
+            });
+            let app = schedule_options_router(Arc::clone(&rt));
+            let mut statuses = vec![];
+            for body in [
+                r#"{"pr":"pr-901","id":"t14-r1"}"#,
+                r#"{"pr":"pr-901","id":"t14-r2"}"#,
+                r#"{"pr":"pr-901","id":"t14-r2"}"#,
+            ] {
+                let resp = app
+                    .clone()
+                    .oneshot(hook_post("whk_window", body))
+                    .await
+                    .unwrap();
+                let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+                    .await
+                    .unwrap();
+                let v: Value = serde_json::from_slice(&bytes).unwrap();
+                statuses.push(v["status"].as_str().unwrap().to_string());
+            }
+            assert_eq!(statuses, vec!["coalesced", "coalesced", "duplicate"]);
+            assert!(pending(&rt).is_empty(), "nothing before the window closes");
+            // Past the window, then the run (through `spawn_blocking`) in real time.
+            for _ in 0..500 {
+                if !pending(&rt).is_empty() {
+                    break;
+                }
+                tokio::time::advance(Duration::from_secs(1)).await;
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            let entries = pending(&rt);
+            assert_eq!(entries.len(), 1);
+            assert_eq!(
+                entries[0].coalesce_key.as_deref(),
+                Some("schedule:s1:pr-901")
+            );
+            assert_eq!(entries[0].body, "PR pr-901");
+            assert_eq!(task(&rt).run_count, 1);
         }
     }
 }

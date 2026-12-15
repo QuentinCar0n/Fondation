@@ -17,6 +17,8 @@ uuid.workspace = true
 dirs.workspace = true
 parking_lot.workspace = true
 tokio.workspace = true
+async-trait.workspace = true
+rand.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

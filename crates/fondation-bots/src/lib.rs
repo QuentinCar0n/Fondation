@@ -1,5 +1,6 @@
 //! Bots: persistent agents with a home thread, a memory file and a journal.
 
+pub mod computer;
 pub mod error;
 pub mod inbox;
 pub mod journal;

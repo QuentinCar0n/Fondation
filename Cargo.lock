@@ -1069,11 +1069,13 @@ dependencies = [
 name = "fondation-bots"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "dirs",
  "fondation-orchestrator",
  "fondation-protocol",
  "fondation-store",
  "parking_lot",
+ "rand 0.8.8",
  "rusqlite",
  "serde",
  "serde_json",

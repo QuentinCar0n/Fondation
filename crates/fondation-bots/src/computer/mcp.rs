@@ -1,11 +1,14 @@
 //! `fondation-computer` MCP server (SPEC section 2.3), served to bot home threads only.
 //!
-//! `POST /mcp/computer/{thread_id}` with the bearer token. This module runs the read tools
-//! (`screenshot`, `ax_tree`, `app_list`): policy check, helper call, full capture kept in
-//! [`ScreenSlots`](crate::ScreenSlots), thumbnail and journal entry.
+//! `POST /mcp/computer/{thread_id}` with the bearer token. Reads (`screenshot`, `ax_tree`,
+//! `app_list`): policy check, helper call, full capture kept in
+//! [`ScreenSlots`](crate::ScreenSlots), thumbnail and journal entry. Actions add the target
+//! resolved by the helper (`inspect`), the action budget, approval cards and the bot side
+//! effects of helper failures (pause, block).
 
+use std::path::Path;
 use std::sync::atomic::Ordering;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::body::Bytes;
 use axum::extract::{Path as AxumPath, State};
@@ -18,15 +21,17 @@ use base64::engine::general_purpose::STANDARD as B64;
 use serde_json::{Map, Value, json};
 
 use crate::BotsRuntime;
+use crate::approvals::CardAnswer;
 use crate::computer::tools::{AX_FIRST_RULE, computer_tool_specs};
-use crate::computer::{HelperError, HelperRequest, HelperResponse, InspectResult};
-use crate::host::BotEvent;
+use crate::computer::{HelperError, HelperRequest, HelperResponse, InspectResult, inspect};
+use crate::host::{BotEvent, CardRequest};
 use crate::journal::{JournalDecision, JournalEntry, JournalOutcome, new_journal_id};
+use crate::limits::action_budget;
 use crate::model::{Bot, BotStatus, BotWorkspace, SCREENSHOT_WIDTH};
 use crate::paths::valid_bot_id;
-use crate::policy::{ComputerCall, ComputerState, Decision, RefuseReason, decide};
+use crate::policy::{ComputerCall, ComputerState, Decision, RefuseReason, decide, grant_key};
 use crate::store::to_snake;
-use crate::supervisor::{ActiveTurn, PauseReason};
+use crate::supervisor::{ActiveTurn, PauseReason, TurnOutcome};
 
 pub const SERVER_NAME: &str = "fondation-computer";
 
@@ -43,6 +48,14 @@ const TOOK_CONTROL_TEXT: &str = "user_took_control: The user took control of the
     Do not use GUI tools until the turn resumes.";
 const HELPER_UNAVAILABLE_TEXT: &str =
     "helper_unavailable: Fondation Computer Helper is not responding.";
+const DENIED_TEXT: &str = "The user denied this action.";
+const CARD_FAILED_TEXT: &str =
+    "The approval card could not be shown: the action was not performed.";
+
+/// Role the helper reports for a password field (element or focused element).
+const SECURE_FIELD_ROLE: &str = "AXSecureTextField";
+/// Half the side of the square drawn around a point on the card preview, in capture pixels.
+const PREVIEW_HALF_SIDE: f64 = 20.0;
 
 /// Kept by [`sanitize_target`] when they hold a string, number or boolean.
 const TARGET_KEYS: [&str; 13] = [
@@ -83,6 +96,13 @@ fn tool_list() -> Value {
             })
         })
         .collect()
+}
+
+/// Model-facing text of an unanswered card, the timeout in whole minutes (rounded up).
+fn timeout_text(secs: u64) -> String {
+    let n = secs.div_ceil(60).max(1);
+    let unit = if n == 1 { "minute" } else { "minutes" };
+    format!("No answer within {n} {unit}: the action was not performed.")
 }
 
 fn text_result(text: impl Into<String>, is_error: bool) -> Value {
@@ -155,10 +175,18 @@ pub async fn call_tool(
         return text_result(format!("Unknown tool: {name}"), true);
     };
     if spec.is_action {
-        // The action path (target, policy, approval cards) is not wired yet: fail closed.
-        return text_result(format!("{} is not available yet.", spec.name), true);
+        return run_action(rt, bot, turn, spec.name, args).await;
     }
     run_read(rt, bot, turn, spec.name, args).await
+}
+
+fn computer_state(rt: &BotsRuntime, turn: &ActiveTurn) -> ComputerState {
+    ComputerState {
+        stopped: rt.supervisor.is_stopped(),
+        screen_locked: rt.supervisor.screen_locked(),
+        user_active: turn.paused.load(Ordering::SeqCst),
+        session_grants: turn.grants.lock().clone(),
+    }
 }
 
 async fn run_read(
@@ -176,13 +204,7 @@ async fn run_read(
         target_app: None,
         target_is_secure_field: false,
     };
-    let state = ComputerState {
-        stopped: rt.supervisor.is_stopped(),
-        screen_locked: rt.supervisor.screen_locked(),
-        user_active: turn.paused.load(Ordering::SeqCst),
-        session_grants: turn.grants.lock().clone(),
-    };
-    match decide(bot, &call, &state) {
+    match decide(bot, &call, &computer_state(rt, turn)) {
         Decision::Execute => {}
         Decision::Refuse(reason) => {
             let (outcome, text) = refusal(&reason);
@@ -213,7 +235,8 @@ async fn run_read(
     match rt.helper.call(req).await {
         Ok(resp) => {
             rt.supervisor.helper_ok(&bot.id);
-            read_succeeded(rt, bot, turn, tool, target, resp, started).await
+            let decision = JournalDecision::Auto;
+            succeeded(rt, bot, turn, tool, target, decision, resp, started).await
         }
         Err(e) => {
             let (outcome, text) = helper_failure(rt, bot, &e).await;
@@ -224,22 +247,19 @@ async fn run_read(
     }
 }
 
-async fn read_succeeded(
+/// A helper call that worked: capture kept for the Screen tab, thumbnail, journal entry.
+#[allow(clippy::too_many_arguments)]
+async fn succeeded(
     rt: &BotsRuntime,
     bot: &Bot,
     turn: &ActiveTurn,
     tool: &'static str,
     target: Value,
+    decision: JournalDecision,
     resp: HelperResponse,
     started: Instant,
 ) -> Value {
-    let mut rec = Record::new(
-        tool,
-        target,
-        JournalDecision::Auto,
-        JournalOutcome::Ok,
-        started,
-    );
+    let mut rec = Record::new(tool, target, decision, JournalOutcome::Ok, started);
     if let Some(ms) = resp.duration_ms {
         rec.duration_ms = ms;
     }
@@ -248,7 +268,7 @@ async fn read_succeeded(
         .and_then(|b64| decode_jpeg(&b64, bot).map(|bytes| (b64, bytes)));
     let thumb = resp.thumb_jpeg_b64.and_then(|b64| decode_jpeg(&b64, bot));
     let thumb_path = match thumb {
-        Some(bytes) => write_thumb(rt, bot, &rec.id, &bytes).await,
+        Some(bytes) => write_journal_file(rt, bot, &format!("{}.jpg", rec.id), &bytes).await,
         None => None,
     };
     let result_text = resp.result.unwrap_or_else(|| json!({})).to_string();
@@ -283,13 +303,19 @@ fn decode_jpeg(b64: &str, bot: &Bot) -> Option<Vec<u8>> {
     }
 }
 
-/// Writes `journal/<entry>.jpg` (owner only). `None` when it cannot be written.
-async fn write_thumb(rt: &BotsRuntime, bot: &Bot, entry_id: &str, jpeg: &[u8]) -> Option<String> {
+/// Writes `journal/<name>` (owner only): an entry thumbnail or a card preview. `None` when
+/// it cannot be written.
+async fn write_journal_file(
+    rt: &BotsRuntime,
+    bot: &Bot,
+    name: &str,
+    jpeg: &[u8],
+) -> Option<String> {
     if !valid_bot_id(&bot.id) {
         return None;
     }
     let dir = rt.paths.journal_dir(&bot.id);
-    let path = dir.join(format!("{entry_id}.jpg"));
+    let path = dir.join(name);
     let write = async {
         tokio::fs::create_dir_all(&dir).await?;
         let mut f = tokio::fs::OpenOptions::new()
@@ -308,6 +334,507 @@ async fn write_thumb(rt: &BotsRuntime, bot: &Bot, entry_id: &str, jpeg: &[u8]) -
             None
         }
     }
+}
+
+// ---- actions ----
+
+/// Why an action did not reach the helper: its journal row and the model-facing text.
+struct NotRun {
+    decision: JournalDecision,
+    outcome: JournalOutcome,
+    text: String,
+}
+
+impl NotRun {
+    fn new(decision: JournalDecision, outcome: JournalOutcome, text: impl Into<String>) -> Self {
+        Self {
+            decision,
+            outcome,
+            text: text.into(),
+        }
+    }
+
+    fn refused(reason: &RefuseReason) -> Self {
+        let (outcome, text) = refusal(reason);
+        Self::new(JournalDecision::Blocked, outcome, text)
+    }
+}
+
+/// SPEC section 4: target from the helper, budget, policy, card, helper call, journal.
+async fn run_action(
+    rt: &BotsRuntime,
+    bot: &Bot,
+    turn: &ActiveTurn,
+    tool: &'static str,
+    raw_args: &Value,
+) -> Value {
+    let started = Instant::now();
+    // `app_open` of a path: canonicalized once, and that same value is inspected, judged,
+    // granted and sent to the helper (no swap between the check and the open).
+    let args = match checked_args(tool, raw_args) {
+        Ok(a) => a,
+        Err(text) => {
+            let target = sanitize_target(tool, raw_args, None);
+            let rec = Record::new(
+                tool,
+                target,
+                JournalDecision::Blocked,
+                JournalOutcome::Error,
+                started,
+            );
+            rec.save(rt, bot, turn, None);
+            return text_result(text, true);
+        }
+    };
+    let info = match inspect(rt.helper.as_ref(), tool, &inspect_args(&args)).await {
+        Ok(i) => i,
+        Err(e) => {
+            let (outcome, text) = helper_failure(rt, bot, &e).await;
+            let target = sanitize_target(tool, &args, None);
+            let rec = Record::new(tool, target, JournalDecision::Blocked, outcome, started);
+            rec.save(rt, bot, turn, None);
+            return text_result(text, true);
+        }
+    };
+    let call = ComputerCall {
+        tool: tool.to_string(),
+        args: args.clone(),
+        target_app: resolved_target_app(tool, &args, &info),
+        target_is_secure_field: [&info.element_role, &info.focused_role]
+            .iter()
+            .any(|r| r.as_deref() == Some(SECURE_FIELD_ROLE)),
+    };
+    let target = action_target(&call, &info);
+    let decision = match authorize(rt, bot, turn, &call, &info, &target).await {
+        Ok(d) => d,
+        Err(not_run) => {
+            let rec = Record::new(tool, target, not_run.decision, not_run.outcome, started);
+            rec.save(rt, bot, turn, None);
+            return text_result(not_run.text, true);
+        }
+    };
+    let req = HelperRequest {
+        id: uuid::Uuid::new_v4().to_string(),
+        token: String::new(),
+        tool: tool.to_string(),
+        args,
+        workspace: BotWorkspace::Session,
+    };
+    match rt.helper.call(req).await {
+        Ok(resp) => {
+            turn.actions.fetch_add(1, Ordering::SeqCst);
+            rt.supervisor.helper_ok(&bot.id);
+            succeeded(rt, bot, turn, tool, target, decision, resp, started).await
+        }
+        Err(e) => {
+            let (outcome, text) = helper_failure(rt, bot, &e).await;
+            let rec = Record::new(tool, target, decision, outcome, started);
+            rec.save(rt, bot, turn, None);
+            text_result(text, true)
+        }
+    }
+}
+
+/// Budget, global protections and policy, then the card when the policy asks for one.
+/// `Ok` carries the journal decision of an action that may run now.
+async fn authorize(
+    rt: &BotsRuntime,
+    bot: &Bot,
+    turn: &ActiveTurn,
+    call: &ComputerCall,
+    info: &InspectResult,
+    target: &Value,
+) -> Result<JournalDecision, NotRun> {
+    within_budget(rt, bot, turn)?;
+    match decide(bot, call, &computer_state(rt, turn)) {
+        Decision::Refuse(reason) => Err(NotRun::refused(&reason)),
+        Decision::Execute => {
+            // Allowed only thanks to an "Allow for the session" grant of this turn?
+            let bare = ComputerState::default();
+            Ok(if decide(bot, call, &bare) == Decision::Execute {
+                JournalDecision::Auto
+            } else {
+                JournalDecision::ApprovedSession
+            })
+        }
+        Decision::AskCard => {
+            let approved = ask_card(rt, bot, turn, call, info, target).await?;
+            // The world may have changed during the wait: stop, lock, takeover, budget.
+            within_budget(rt, bot, turn)?;
+            if let Some(reason) = protection(rt, turn) {
+                return Err(NotRun::refused(&reason));
+            }
+            Ok(approved)
+        }
+    }
+}
+
+/// Action budget of the turn; once spent, the turn ends with `LimitReached`.
+fn within_budget(rt: &BotsRuntime, bot: &Bot, turn: &ActiveTurn) -> Result<(), NotRun> {
+    match action_budget(&bot.limits, turn.actions.load(Ordering::SeqCst)) {
+        Ok(()) => Ok(()),
+        Err(reason) => {
+            if let RefuseReason::LimitReached(which) = &reason {
+                rt.supervisor
+                    .end_turn(&bot.id, TurnOutcome::LimitReached(which.clone()));
+            }
+            Err(NotRun::refused(&reason))
+        }
+    }
+}
+
+/// Global protections, checked again after a card wait (a cancelled turn counts as stopped).
+fn protection(rt: &BotsRuntime, turn: &ActiveTurn) -> Option<RefuseReason> {
+    if rt.supervisor.is_stopped() || turn.cancel.is_cancelled() {
+        Some(RefuseReason::Stopped)
+    } else if rt.supervisor.screen_locked() {
+        Some(RefuseReason::ScreenLocked)
+    } else if turn.paused.load(Ordering::SeqCst) {
+        Some(RefuseReason::UserTookControl)
+    } else {
+        None
+    }
+}
+
+/// Pauses the turn clock for a card wait. On drop the clock runs again, and a card still
+/// waiting (the request was dropped mid-wait) is closed as `Stopped`.
+struct CardWait<'a> {
+    rt: &'a BotsRuntime,
+    turn: &'a ActiveTurn,
+    request_id: &'a str,
+    answered: bool,
+}
+
+impl<'a> CardWait<'a> {
+    fn start(rt: &'a BotsRuntime, turn: &'a ActiveTurn, request_id: &'a str) -> Self {
+        turn.clock.pause();
+        Self {
+            rt,
+            turn,
+            request_id,
+            answered: false,
+        }
+    }
+}
+
+impl Drop for CardWait<'_> {
+    fn drop(&mut self) {
+        self.turn.clock.resume();
+        if !self.answered {
+            self.rt
+                .host
+                .close_card(&self.turn.thread_id, self.request_id, CardAnswer::Stopped);
+        }
+    }
+}
+
+/// Opens the approval card and waits for the answer (SPEC section 4.1). The waiter is
+/// registered before the card opens, so an early answer is not lost.
+async fn ask_card(
+    rt: &BotsRuntime,
+    bot: &Bot,
+    turn: &ActiveTurn,
+    call: &ComputerCall,
+    info: &InspectResult,
+    target: &Value,
+) -> Result<JournalDecision, NotRun> {
+    let request_id = rt.approvals.new_request_id();
+    let pending = rt.approvals.register(&bot.id, &request_id);
+    let capture = rt.screens.latest(&bot.id);
+    let preview_path = match &capture {
+        Some(jpeg) => write_journal_file(rt, bot, &format!("card_{request_id}.jpg"), jpeg).await,
+        None => None,
+    };
+    let preview_target = capture
+        .as_ref()
+        .filter(|_| preview_path.is_some())
+        .and_then(|jpeg| preview_target(call, info, jpeg));
+    let card = CardRequest {
+        bot_id: bot.id.clone(),
+        bot_name: bot.name.clone(),
+        thread_id: turn.thread_id.clone(),
+        request_id: request_id.clone(),
+        title: format!(
+            "{} in {}",
+            call.tool,
+            call.target_app.as_deref().unwrap_or("an unknown app")
+        ),
+        detail: describe_target(call, target),
+        preview_path,
+        preview_target,
+    };
+    if let Err(e) = rt.host.open_card(&card) {
+        tracing::warn!(bot_id = %bot.id, error = %e, "bot_card_open_failed");
+        return Err(NotRun::new(
+            JournalDecision::Blocked,
+            JournalOutcome::Error,
+            CARD_FAILED_TEXT,
+        ));
+    }
+    // A blocked, paused or stopped bot keeps its status (and reason) on the card.
+    let current = rt.store.get_bot(&bot.id).ok().flatten().map(|b| b.status);
+    if !matches!(
+        current,
+        Some(BotStatus::Blocked | BotStatus::Paused | BotStatus::Stopped)
+    ) {
+        rt.supervisor
+            .set_status(&bot.id, BotStatus::WaitingApproval, None);
+    }
+    let timeout_secs = bot.policy.approval_timeout_secs;
+    let answer = {
+        let mut wait = CardWait::start(rt, turn, &request_id);
+        let answer = pending
+            .wait(Duration::from_secs(timeout_secs), &turn.cancel)
+            .await;
+        wait.answered = true;
+        answer
+    };
+    // Back to work, unless a stop, a pause or a block changed the status meanwhile.
+    let waiting = rt
+        .store
+        .get_bot(&bot.id)
+        .ok()
+        .flatten()
+        .is_some_and(|b| b.status == BotStatus::WaitingApproval);
+    if answer != CardAnswer::Stopped
+        && waiting
+        && !rt.supervisor.is_stopped()
+        && !turn.cancel.is_cancelled()
+    {
+        rt.supervisor.set_status(&bot.id, BotStatus::Working, None);
+    }
+    match answer {
+        CardAnswer::Once => Ok(JournalDecision::ApprovedOnce),
+        CardAnswer::Session => {
+            turn.grants.lock().insert(grant_key(call));
+            Ok(JournalDecision::ApprovedSession)
+        }
+        CardAnswer::Deny => Err(NotRun::new(
+            JournalDecision::Denied,
+            JournalOutcome::Error,
+            DENIED_TEXT,
+        )),
+        CardAnswer::Timeout => {
+            rt.host
+                .close_card(&turn.thread_id, &request_id, CardAnswer::Timeout);
+            Err(NotRun::new(
+                JournalDecision::Timeout,
+                JournalOutcome::Error,
+                timeout_text(timeout_secs),
+            ))
+        }
+        CardAnswer::Stopped => {
+            rt.host
+                .close_card(&turn.thread_id, &request_id, CardAnswer::Stopped);
+            Err(NotRun::new(
+                JournalDecision::Blocked,
+                JournalOutcome::Stopped,
+                STOPPED_TEXT,
+            ))
+        }
+    }
+}
+
+/// Validates `app_open` targets and replaces `path` with its canonical form. Other tools pass
+/// unchanged. `Err` is the model-facing text; nothing reaches the helper.
+fn checked_args(tool: &str, args: &Value) -> Result<Value, String> {
+    if tool != "app_open" {
+        return Ok(args.clone());
+    }
+    let mut out = args.clone();
+    let Some(map) = out.as_object_mut() else {
+        return Err("invalid_args: arguments must be an object.".into());
+    };
+    if map
+        .get("bundleId")
+        .is_some_and(|v| !v.is_null() && !v.is_string())
+    {
+        return Err("invalid_args: bundleId must be a string.".into());
+    }
+    match map.get("path") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(p)) => {
+            if !Path::new(p).is_absolute() {
+                return Err("invalid_args: path must be an absolute path.".into());
+            }
+            let real = std::fs::canonicalize(p)
+                .map_err(|_| "not_found: Nothing exists at this path.".to_string())?;
+            let Some(real) = real.to_str() else {
+                return Err("invalid_args: path is not valid UTF-8.".into());
+            };
+            map.insert("path".into(), json!(real));
+        }
+        Some(_) => return Err("invalid_args: path must be a string.".into()),
+    }
+    Ok(out)
+}
+
+/// Arguments sent to `inspect`: the target only, never the text to type or the value to set.
+fn inspect_args(args: &Value) -> Value {
+    let mut out = args.clone();
+    if let Some(map) = out.as_object_mut() {
+        map.remove("text");
+        map.remove("value");
+    }
+    out
+}
+
+/// App the policy judges, from what the helper resolved and never from the model's `app`:
+/// the app opened for `app_open` (the frontmost app when only a path is given), the
+/// element's owning app for `ax_press` and `ax_set_value` (none if the helper could not tell,
+/// which fails closed), the frontmost app otherwise.
+fn resolved_target_app(tool: &str, args: &Value, info: &InspectResult) -> Option<String> {
+    match tool {
+        "app_open" => args
+            .get("bundleId")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .or_else(|| info.frontmost_app.clone()),
+        "ax_press" | "ax_set_value" => info.element_app.clone(),
+        _ => info.frontmost_app.clone(),
+    }
+}
+
+/// Journal target of an action: [`sanitize_target`], with `app` set to the judged app.
+fn action_target(call: &ComputerCall, info: &InspectResult) -> Value {
+    let mut target = sanitize_target(&call.tool, &call.args, Some(info));
+    if let Some(map) = target.as_object_mut() {
+        match &call.target_app {
+            Some(app) => {
+                map.insert("app".into(), json!(app));
+            }
+            None => {
+                map.remove("app");
+            }
+        }
+    }
+    target
+}
+
+fn shown(target: &Value, key: &str) -> String {
+    match target.get(key) {
+        Some(Value::String(s)) => s.clone(),
+        Some(v @ (Value::Number(_) | Value::Bool(_))) => v.to_string(),
+        _ => "?".into(),
+    }
+}
+
+/// Card detail: what the action targets, from the sanitized target (never typed text).
+fn describe_target(call: &ComputerCall, target: &Value) -> String {
+    let f = |k: &str| shown(target, k);
+    let role = target
+        .get("role")
+        .and_then(Value::as_str)
+        .map_or(String::new(), |r| format!(" ({r})"));
+    let mut text = match call.tool.as_str() {
+        "ax_press" => format!("Press element {}{role}", f("elementId")),
+        "ax_set_value" => format!(
+            "Set the value of element {}{role}: {} characters",
+            f("elementId"),
+            f("chars")
+        ),
+        "click" => format!("Click at ({}, {})", f("x"), f("y")),
+        "type" => format!("Type {} characters{role}", f("chars")),
+        "key" => format!("Press {}", f("keys")),
+        "scroll" => format!("Scroll at ({}, {})", f("x"), f("y")),
+        "drag" => format!(
+            "Drag from ({}, {}) to ({}, {})",
+            f("fromX"),
+            f("fromY"),
+            f("toX"),
+            f("toY")
+        ),
+        "app_open" => match (target.get("bundleId"), target.get("path")) {
+            (Some(_), Some(_)) => format!("Open {} with {}", f("path"), f("bundleId")),
+            (None, Some(_)) => format!("Open {}", f("path")),
+            _ => format!("Open {}", f("bundleId")),
+        },
+        "window_focus" => format!("Focus window {}", f("windowId")),
+        other => other.to_string(),
+    };
+    if call.target_is_secure_field {
+        text.push_str(", in a password field");
+    }
+    text
+}
+
+/// Width and height of a baseline or progressive JPEG, from its SOF segment.
+fn jpeg_size(b: &[u8]) -> Option<(f64, f64)> {
+    if b.get(..2)? != [0xFF, 0xD8] {
+        return None;
+    }
+    let be16 = |i: usize| -> Option<usize> {
+        Some(usize::from(*b.get(i)?) << 8 | usize::from(*b.get(i + 1)?))
+    };
+    let mut i = 2;
+    while i + 3 < b.len() {
+        if b[i] != 0xFF {
+            return None;
+        }
+        let marker = b[i + 1];
+        if marker == 0xFF {
+            i += 1;
+            continue;
+        }
+        if marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
+            i += 2;
+            continue;
+        }
+        let is_sof = (0xC0..=0xCF).contains(&marker) && ![0xC4, 0xC8, 0xCC].contains(&marker);
+        if is_sof {
+            let (h, w) = (be16(i + 5)?, be16(i + 7)?);
+            return (w > 0 && h > 0).then_some((w as f64, h as f64));
+        }
+        if marker == 0xD9 || marker == 0xDA {
+            return None;
+        }
+        i += 2 + be16(i + 2)?;
+    }
+    None
+}
+
+/// Target box on the card preview, in fractions of the image: a 40 px square around the
+/// point of `click`, `scroll` and the start of `drag` (capture pixels), the element frame
+/// otherwise (screen points).
+fn preview_target(call: &ComputerCall, info: &InspectResult, capture: &[u8]) -> Option<[f64; 4]> {
+    let num = |k: &str| call.args.get(k).and_then(Value::as_f64);
+    let point = match call.tool.as_str() {
+        "click" | "scroll" => num("x").zip(num("y")),
+        "drag" => num("fromX").zip(num("fromY")),
+        _ => None,
+    };
+    let rect = if let Some((x, y)) = point {
+        let (w, h) = jpeg_size(capture).or_else(|| {
+            let [sw, sh] = info.screen_size?;
+            let width = f64::from(SCREENSHOT_WIDTH);
+            (sw > 0.0).then(|| (width, width * sh / sw))
+        })?;
+        let side = 2.0 * PREVIEW_HALF_SIDE;
+        [
+            (x - PREVIEW_HALF_SIDE) / w,
+            (y - PREVIEW_HALF_SIDE) / h,
+            side / w,
+            side / h,
+        ]
+    } else {
+        let [x, y, w, h] = info.element_frame?;
+        let [sw, sh] = info.screen_size?;
+        if sw <= 0.0 || sh <= 0.0 {
+            return None;
+        }
+        [x / sw, y / sh, w / sw, h / sh]
+    };
+    if !rect.iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    let x = rect[0].clamp(0.0, 1.0);
+    let y = rect[1].clamp(0.0, 1.0);
+    Some([
+        x,
+        y,
+        rect[2].clamp(0.0, 1.0 - x),
+        rect[3].clamp(0.0, 1.0 - y),
+    ])
 }
 
 fn refusal(reason: &RefuseReason) -> (JournalOutcome, String) {
@@ -947,5 +1474,685 @@ mod tests {
         ))
         .unwrap();
         assert!(!s.contains("hunter2"));
+    }
+
+    // ---- actions ----
+
+    use crate::approvals::CardAnswer;
+    use crate::host::CardRequest;
+    use crate::model::{BotMode, BotStatus};
+    use crate::supervisor::{HELPER_BLOCKED_REASON, TurnOutcome};
+
+    const NOTES: &str = "com.apple.Notes";
+
+    /// Smallest JPEG header the preview code reads: SOI, APP0, SOF0 with the size, EOI.
+    fn jpeg(w: u16, h: u16) -> Vec<u8> {
+        let mut v = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00];
+        v.extend([0xFF, 0xC0, 0x00, 0x11, 0x08]);
+        v.extend(h.to_be_bytes());
+        v.extend(w.to_be_bytes());
+        v.extend([3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 0xFF, 0xD9]);
+        v
+    }
+
+    fn set_bot(t: &TestRuntime, f: impl FnOnce(&mut Bot)) -> Bot {
+        let mut b = bot(t);
+        f(&mut b);
+        t.rt.store.update_bot(&b).unwrap();
+        bot(t)
+    }
+
+    fn inspect_reply(t: &TestRuntime, result: Value) {
+        t.helper
+            .push_reply("inspect", Ok(FakeHelper::ok_response("", result)));
+    }
+
+    fn new_turn() -> Arc<ActiveTurn> {
+        Arc::new(ActiveTurn::new(BOT, "inbox_1", THREAD))
+    }
+
+    fn spawn_call(
+        t: &TestRuntime,
+        turn: &Arc<ActiveTurn>,
+        name: &'static str,
+        args: Value,
+    ) -> tokio::task::JoinHandle<Value> {
+        let rt = t.rt.clone();
+        let b = bot(t);
+        let turn = turn.clone();
+        tokio::spawn(async move { call_tool(&rt, &b, &turn, name, &args).await })
+    }
+
+    async fn wait_card(t: &TestRuntime, n: usize) -> CardRequest {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some(c) = t.host.cards.lock().get(n - 1).cloned() {
+                return c;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "card {n} never opened"
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    fn journal(t: &TestRuntime) -> Vec<crate::journal::JournalEntry> {
+        let mut page = t.rt.store.journal_page(BOT, None, 50, None).unwrap();
+        page.reverse();
+        page
+    }
+
+    fn status(t: &TestRuntime) -> (BotStatus, Option<String>) {
+        let b = bot(t);
+        (b.status, b.status_reason)
+    }
+
+    /// Starts a real turn through the supervisor and returns it while the engine waits.
+    async fn running_turn(t: &TestRuntime) -> (Arc<ActiveTurn>, Arc<tokio::sync::Notify>) {
+        let gate = Arc::new(tokio::sync::Notify::new());
+        t.engine.script(vec![FakeStep::Gate(gate.clone())]);
+        t.rt.store
+            .push_inbox(
+                NewInboxEntry {
+                    bot_id: BOT.into(),
+                    source: InboxSource::App,
+                    source_ref: None,
+                    coalesce_key: None,
+                    body: "work".into(),
+                },
+                1,
+            )
+            .unwrap();
+        t.rt.supervisor.start();
+        t.rt.supervisor.notify(BOT);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some(turn) = t.rt.supervisor.active_turn(BOT) {
+                return (turn, gate);
+            }
+            assert!(tokio::time::Instant::now() < deadline, "turn never started");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn supervised_action_opens_card_then_runs_on_approval() {
+        let (_d, t) = rig();
+        t.rt.screens.set(BOT, jpeg(1280, 800));
+        inspect_reply(
+            &t,
+            json!({"frontmostApp": NOTES, "screenSize": [1440.0, 900.0]}),
+        );
+        t.helper.push_reply("click", Ok(capture_reply()));
+        let turn = new_turn();
+        let call = spawn_call(&t, &turn, "click", json!({"x": 640, "y": 400}));
+
+        let card = wait_card(&t, 1).await;
+        assert_eq!(card.bot_id, BOT);
+        assert_eq!(card.bot_name, "Scout");
+        assert_eq!(card.thread_id, THREAD);
+        assert!(card.request_id.starts_with(crate::BOT_REQUEST_PREFIX));
+        assert_eq!(card.title, format!("click in {NOTES}"));
+        assert!(
+            card.detail.contains("640") && card.detail.contains("400"),
+            "{}",
+            card.detail
+        );
+        let preview = card.preview_path.clone().expect("preview path");
+        assert_eq!(
+            std::path::PathBuf::from(&preview),
+            t.rt.paths
+                .journal_dir(BOT)
+                .join(format!("card_{}.jpg", card.request_id))
+        );
+        assert_eq!(std::fs::read(&preview).unwrap(), jpeg(1280, 800));
+        let [x, y, w, h] = card.preview_target.expect("preview target");
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        assert!(
+            close(x, 620.0 / 1280.0) && close(y, 380.0 / 800.0),
+            "{x} {y}"
+        );
+        assert!(close(w, 40.0 / 1280.0) && close(h, 40.0 / 800.0), "{w} {h}");
+        assert_eq!(status(&t).0, BotStatus::WaitingApproval);
+        assert!(t.helper.calls_for("click").is_empty());
+
+        assert!(t.host.answer_card(&card.request_id, true, None));
+        let out = call.await.unwrap();
+        assert_eq!(out["isError"], false, "{out}");
+        assert_eq!(out["content"][1]["type"], "image");
+        let sent = t.helper.calls_for("click");
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].args, json!({"x": 640, "y": 400}));
+        assert_eq!(turn.actions.load(Ordering::SeqCst), 1);
+        assert_eq!(status(&t).0, BotStatus::Working);
+        assert!(t.host.closed.lock().is_empty());
+        let j = journal(&t);
+        assert_eq!(j.len(), 1);
+        assert_eq!(j[0].decision, JournalDecision::ApprovedOnce);
+        assert_eq!(j[0].outcome, JournalOutcome::Ok);
+        assert_eq!(j[0].target, json!({"x": 640, "y": 400, "app": NOTES}));
+        assert!(j[0].thumb_path.is_some());
+        assert_eq!(*t.rt.screens.latest(BOT).unwrap(), FULL);
+        // "Allow once" grants nothing for the session.
+        assert!(turn.grants.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn element_card_previews_the_element_frame() {
+        let (_d, t) = rig();
+        t.rt.screens.set(BOT, jpeg(1280, 800));
+        inspect_reply(
+            &t,
+            json!({
+                "frontmostApp": "com.apple.finder",
+                "elementApp": NOTES,
+                "elementRole": "AXButton",
+                "elementFrame": [144.0, 90.0, 72.0, 45.0],
+                "screenSize": [1440.0, 900.0],
+            }),
+        );
+        let turn = new_turn();
+        let call = spawn_call(&t, &turn, "ax_press", json!({"elementId": "e1"}));
+        let card = wait_card(&t, 1).await;
+        assert_eq!(card.title, format!("ax_press in {NOTES}"));
+        assert_eq!(card.preview_target, Some([0.1, 0.1, 0.05, 0.05]));
+        assert!(t.host.answer_card(&card.request_id, false, None));
+        call.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn blocked_bot_keeps_its_reason_while_a_card_waits() {
+        let (_d, t) = rig();
+        t.rt.supervisor.set_status(
+            BOT,
+            BotStatus::Blocked,
+            Some("Screen Recording is off".into()),
+        );
+        let turn = new_turn();
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        let call = spawn_call(&t, &turn, "click", json!({"x": 1, "y": 2}));
+        let card = wait_card(&t, 1).await;
+        let blocked = (
+            BotStatus::Blocked,
+            Some("Screen Recording is off".to_string()),
+        );
+        assert_eq!(status(&t), blocked);
+        assert!(t.host.answer_card(&card.request_id, false, None));
+        call.await.unwrap();
+        assert_eq!(status(&t), blocked);
+    }
+
+    #[tokio::test]
+    async fn session_approval_skips_second_card() {
+        let (_d, t) = rig();
+        let turn = new_turn();
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        let first = spawn_call(&t, &turn, "click", json!({"x": 1, "y": 2}));
+        let card = wait_card(&t, 1).await;
+        assert!(t.host.answer_card(
+            &card.request_id,
+            true,
+            Some(fondation_protocol::APPROVE_SESSION_TEXT)
+        ));
+        assert_eq!(first.await.unwrap()["isError"], false);
+        assert!(turn.grants.lock().contains(&format!("click|{NOTES}")));
+
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        let out = call_tool(&t.rt, &bot(&t), &turn, "click", &json!({"x": 3, "y": 4})).await;
+        assert_eq!(out["isError"], false, "{out}");
+        assert_eq!(t.host.cards.lock().len(), 1);
+        assert_eq!(t.helper.calls_for("click").len(), 2);
+        let j = journal(&t);
+        assert_eq!(j[0].decision, JournalDecision::ApprovedSession);
+        assert_eq!(j[1].decision, JournalDecision::ApprovedSession);
+        assert_eq!(turn.actions.load(Ordering::SeqCst), 2);
+
+        // Another app still needs a card.
+        inspect_reply(&t, json!({"frontmostApp": "com.apple.Safari"}));
+        let other = spawn_call(&t, &turn, "click", json!({"x": 5, "y": 6}));
+        let card2 = wait_card(&t, 2).await;
+        assert!(t.host.answer_card(&card2.request_id, false, None));
+        other.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn denied_card_returns_error_to_model() {
+        let (_d, t) = rig();
+        let turn = new_turn();
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        let call = spawn_call(&t, &turn, "key", json!({"keys": "cmd+q"}));
+        let card = wait_card(&t, 1).await;
+        assert!(t.host.answer_card(&card.request_id, false, None));
+        let out = call.await.unwrap();
+        assert_eq!(out["isError"], true);
+        assert_eq!(text_of(&out), "The user denied this action.");
+        assert!(t.helper.calls_for("key").is_empty());
+        assert!(t.host.closed.lock().is_empty());
+        let j = journal(&t);
+        assert_eq!(j.len(), 1);
+        assert_eq!(j[0].decision, JournalDecision::Denied);
+        assert_eq!(j[0].outcome, JournalOutcome::Error);
+        assert_eq!(status(&t).0, BotStatus::Working);
+        assert_eq!(turn.actions.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn card_timeout_refuses() {
+        let (_d, t) = rig();
+        set_bot(&t, |b| b.policy.approval_timeout_secs = 1);
+        let turn = new_turn();
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        let out = call_tool(&t.rt, &bot(&t), &turn, "click", &json!({"x": 1, "y": 2})).await;
+        assert_eq!(out["isError"], true);
+        assert_eq!(
+            text_of(&out),
+            "No answer within 1 minute: the action was not performed."
+        );
+        let card = t.host.cards.lock()[0].clone();
+        assert_eq!(
+            t.host.closed.lock().clone(),
+            vec![(THREAD.to_string(), card.request_id, CardAnswer::Timeout)]
+        );
+        assert!(t.helper.calls_for("click").is_empty());
+        let j = journal(&t);
+        assert_eq!(j[0].decision, JournalDecision::Timeout);
+        assert_eq!(j[0].outcome, JournalOutcome::Error);
+        // The card wait does not count toward the turn time.
+        assert!(turn.clock.active_elapsed() < Duration::from_millis(500));
+    }
+
+    #[test]
+    fn timeout_text_counts_minutes() {
+        assert_eq!(
+            timeout_text(1800),
+            "No answer within 30 minutes: the action was not performed."
+        );
+        assert_eq!(
+            timeout_text(90),
+            "No answer within 2 minutes: the action was not performed."
+        );
+    }
+
+    #[tokio::test]
+    async fn auto_bot_runs_allowed_app_without_card() {
+        let (_d, t) = rig();
+        set_bot(&t, |b| {
+            b.mode = BotMode::Auto;
+            b.policy.allowed_apps = vec![NOTES.into()];
+        });
+        let turn = new_turn();
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        let out = call_tool(&t.rt, &bot(&t), &turn, "click", &json!({"x": 1, "y": 2})).await;
+        assert_eq!(out["isError"], false, "{out}");
+        assert!(t.host.cards.lock().is_empty());
+        assert_eq!(t.helper.calls_for("click").len(), 1);
+        let j = journal(&t);
+        assert_eq!(j[0].decision, JournalDecision::Auto);
+        assert_eq!(j[0].outcome, JournalOutcome::Ok);
+        // The inspect request carries the tool and its target arguments.
+        let inspected = t.helper.calls_for("inspect");
+        assert_eq!(inspected.len(), 1);
+        assert_eq!(inspected[0].args["tool"], "click");
+        assert_eq!(inspected[0].args["args"], json!({"x": 1, "y": 2}));
+    }
+
+    /// The model's `app` argument never chooses the app the policy judges.
+    #[tokio::test]
+    async fn model_app_argument_never_picks_the_target() {
+        let (_d, t) = rig();
+        set_bot(&t, |b| {
+            b.mode = BotMode::Auto;
+            b.policy.allowed_apps = vec![NOTES.into()];
+        });
+        let turn = new_turn();
+        inspect_reply(&t, json!({"frontmostApp": "com.apple.Terminal"}));
+        let call = spawn_call(&t, &turn, "type", json!({"text": "ls", "app": NOTES}));
+        let card = wait_card(&t, 1).await;
+        assert_eq!(card.title, "type in com.apple.Terminal");
+        assert!(t.host.answer_card(&card.request_id, false, None));
+        call.await.unwrap();
+        assert_eq!(journal(&t)[0].target["app"], "com.apple.Terminal");
+        // ax_press is judged by the element's own app, not the frontmost one.
+        inspect_reply(
+            &t,
+            json!({"frontmostApp": NOTES, "elementApp": "com.apple.systempreferences"}),
+        );
+        let call = spawn_call(&t, &turn, "ax_press", json!({"elementId": "e1"}));
+        let card = wait_card(&t, 2).await;
+        assert_eq!(card.title, "ax_press in com.apple.systempreferences");
+        assert!(t.host.answer_card(&card.request_id, false, None));
+        call.await.unwrap();
+        assert!(t.helper.calls_for("type").is_empty());
+        assert!(t.helper.calls_for("ax_press").is_empty());
+    }
+
+    #[tokio::test]
+    async fn secure_field_always_cards_even_with_session_grant() {
+        let (_d, t) = rig();
+        set_bot(&t, |b| {
+            b.mode = BotMode::Auto;
+            b.policy.allowed_apps = vec![NOTES.into()];
+        });
+        let turn = new_turn();
+        turn.grants.lock().insert(format!("type|{NOTES}"));
+        turn.grants.lock().insert(format!("key|{NOTES}"));
+        for (n, tool, args) in [
+            (1, "type", json!({"text": "pw"})),
+            (2, "key", json!({"keys": "cmd+v"})),
+        ] {
+            inspect_reply(
+                &t,
+                json!({"frontmostApp": NOTES, "focusedRole": "AXSecureTextField"}),
+            );
+            let call = spawn_call(&t, &turn, tool, args);
+            let card = wait_card(&t, n).await;
+            assert_eq!(card.title, format!("{tool} in {NOTES}"));
+            assert!(!card.detail.contains("pw"), "{}", card.detail);
+            assert!(t.host.answer_card(&card.request_id, false, None));
+            assert_eq!(call.await.unwrap()["isError"], true);
+        }
+        // An element that is itself a secure field: ax_set_value cards too.
+        turn.grants.lock().insert(format!("ax_set_value|{NOTES}"));
+        inspect_reply(
+            &t,
+            json!({"frontmostApp": NOTES, "elementApp": NOTES, "elementRole": "AXSecureTextField"}),
+        );
+        let call = spawn_call(
+            &t,
+            &turn,
+            "ax_set_value",
+            json!({"elementId": "e1", "value": "pw"}),
+        );
+        let card = wait_card(&t, 3).await;
+        assert!(t.host.answer_card(&card.request_id, false, None));
+        call.await.unwrap();
+        assert!(t.helper.calls_for("type").is_empty());
+        assert!(t.helper.calls_for("key").is_empty());
+        assert!(t.helper.calls_for("ax_set_value").is_empty());
+    }
+
+    #[derive(Clone, Default)]
+    struct LogBuf(Arc<parking_lot::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for LogBuf {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogBuf {
+        type Writer = LogBuf;
+        fn make_writer(&'a self) -> Self::Writer {
+            self.clone()
+        }
+    }
+
+    #[tokio::test]
+    async fn typed_text_never_reaches_journal_or_logs() {
+        let logs = LogBuf::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(logs.clone())
+            .with_max_level(tracing::Level::TRACE)
+            .with_ansi(false)
+            .finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+        // With a single registered dispatcher, tracing-core judges a callsite first hit on
+        // another test thread by that thread's default (none) and caches "never". A second
+        // live dispatcher makes it ask every registered one, so this thread's logs pass.
+        let _second = tracing::Dispatch::new(tracing_subscriber::registry());
+
+        let (_d, t) = rig();
+        set_bot(&t, |b| b.mode = BotMode::FullAccess);
+        let turn = new_turn();
+        inspect_reply(
+            &t,
+            json!({"frontmostApp": NOTES, "focusedRole": "AXTextField"}),
+        );
+        let out = call_tool(&t.rt, &bot(&t), &turn, "type", &json!({"text": "hunter2"})).await;
+        assert_eq!(out["isError"], false, "{out}");
+        inspect_reply(&t, json!({"frontmostApp": NOTES, "elementApp": NOTES}));
+        let out = call_tool(
+            &t.rt,
+            &bot(&t),
+            &turn,
+            "ax_set_value",
+            &json!({"elementId": "e1", "value": "hunter2"}),
+        )
+        .await;
+        assert_eq!(out["isError"], false, "{out}");
+
+        // The helper gets the text to type; the inspect request never does.
+        assert_eq!(t.helper.calls_for("type")[0].args["text"], "hunter2");
+        for r in t.helper.calls_for("inspect") {
+            assert!(!r.args.to_string().contains("hunter2"), "{}", r.args);
+        }
+        let j = journal(&t);
+        assert_eq!(j.len(), 2);
+        for e in &j {
+            let target_json = serde_json::to_string(&e.target).unwrap();
+            assert!(!target_json.contains("hunter2"), "{target_json}");
+            assert_eq!(e.target["chars"], 7);
+            assert_eq!(e.decision, JournalDecision::Auto);
+        }
+        let events = format!("{:?}", t.host.events.lock());
+        assert!(!events.contains("hunter2"));
+        let logged = String::from_utf8(logs.0.lock().clone()).unwrap();
+        assert!(logged.contains("bot_tool_call"), "{logged}");
+        assert!(!logged.contains("hunter2"), "{logged}");
+    }
+
+    #[tokio::test]
+    async fn user_took_control_pauses_bot() {
+        let (_d, t) = rig();
+        set_bot(&t, |b| b.mode = BotMode::FullAccess);
+        let turn = new_turn();
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        t.helper
+            .push_reply("click", Err(crate::computer::HelperError::UserTookControl));
+        let out = call_tool(&t.rt, &bot(&t), &turn, "click", &json!({"x": 1, "y": 2})).await;
+        assert_eq!(out["isError"], true);
+        assert!(text_of(&out).starts_with("user_took_control"));
+        assert_eq!(status(&t).0, BotStatus::Paused);
+        let j = journal(&t);
+        assert_eq!(j[0].decision, JournalDecision::Auto);
+        assert_eq!(j[0].outcome, JournalOutcome::UserTookControl);
+        assert_eq!(turn.actions.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn permission_missing_blocks_with_reason() {
+        let (_d, t) = rig();
+        set_bot(&t, |b| b.mode = BotMode::FullAccess);
+        let turn = new_turn();
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        t.helper.push_reply(
+            "click",
+            Err(crate::computer::HelperError::PermissionMissing(
+                "Accessibility permission is missing".into(),
+            )),
+        );
+        let out = call_tool(&t.rt, &bot(&t), &turn, "click", &json!({"x": 1, "y": 2})).await;
+        assert_eq!(out["isError"], true);
+        assert!(text_of(&out).starts_with("permission_missing"));
+        assert_eq!(
+            status(&t),
+            (
+                BotStatus::Blocked,
+                Some("Accessibility permission is missing".into())
+            )
+        );
+        assert_eq!(journal(&t)[0].outcome, JournalOutcome::Error);
+    }
+
+    #[tokio::test]
+    async fn helper_unavailable_counts_toward_block() {
+        let (_d, t) = rig();
+        set_bot(&t, |b| b.mode = BotMode::FullAccess);
+        let turn = new_turn();
+        let down = || {
+            Err(crate::computer::HelperError::HelperUnavailable(
+                "gone".into(),
+            ))
+        };
+        // A failed inspect counts like a failed action.
+        t.helper.push_reply("inspect", down());
+        for _ in 0..2 {
+            inspect_reply(&t, json!({"frontmostApp": NOTES}));
+            t.helper.push_reply("click", down());
+        }
+        for n in 1..=3 {
+            let out = call_tool(&t.rt, &bot(&t), &turn, "click", &json!({"x": 1, "y": 2})).await;
+            assert_eq!(out["isError"], true);
+            assert!(text_of(&out).starts_with("helper_unavailable"), "{out}");
+            let want = if n < 3 {
+                BotStatus::Idle
+            } else {
+                BotStatus::Blocked
+            };
+            assert_eq!(status(&t).0, want, "after {n} failures");
+        }
+        assert_eq!(status(&t).1.as_deref(), Some(HELPER_BLOCKED_REASON));
+        assert_eq!(t.helper.calls_for("click").len(), 2);
+        let j = journal(&t);
+        assert_eq!(j.len(), 3);
+        assert!(j.iter().all(|e| e.outcome == JournalOutcome::Error));
+    }
+
+    #[tokio::test]
+    async fn stop_while_card_pending_closes_card_and_skips_helper() {
+        let (_d, t) = rig();
+        let (turn, _gate) = running_turn(&t).await;
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        let call = spawn_call(&t, &turn, "click", json!({"x": 1, "y": 2}));
+        let card = wait_card(&t, 1).await;
+        t.rt.supervisor.stop_all().await.unwrap();
+        let out = tokio::time::timeout(Duration::from_secs(5), call)
+            .await
+            .expect("the call returns on stop")
+            .unwrap();
+        assert_eq!(out["isError"], true);
+        assert!(text_of(&out).starts_with("stopped"), "{out}");
+        assert!(t.host.closed.lock().contains(&(
+            THREAD.to_string(),
+            card.request_id.clone(),
+            CardAnswer::Stopped
+        )));
+        assert!(t.helper.calls_for("click").is_empty());
+        let j = journal(&t);
+        assert_eq!(j.len(), 1);
+        assert_eq!(j[0].decision, JournalDecision::Blocked);
+        assert_eq!(j[0].outcome, JournalOutcome::Stopped);
+        // The stop keeps the bot stopped: the card answer does not put it back to work.
+        assert_eq!(status(&t).0, BotStatus::Stopped);
+    }
+
+    #[tokio::test]
+    async fn action_after_budget_ends_turn() {
+        let (_d, t) = rig();
+        set_bot(&t, |b| {
+            b.mode = BotMode::FullAccess;
+            b.limits.max_actions_per_turn = 2;
+        });
+        let (turn, _gate) = running_turn(&t).await;
+        for _ in 0..2 {
+            inspect_reply(&t, json!({"frontmostApp": NOTES}));
+            let out = call_tool(&t.rt, &bot(&t), &turn, "click", &json!({"x": 1, "y": 2})).await;
+            assert_eq!(out["isError"], false, "{out}");
+        }
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        let out = call_tool(&t.rt, &bot(&t), &turn, "click", &json!({"x": 1, "y": 2})).await;
+        assert_eq!(out["isError"], true);
+        assert!(text_of(&out).starts_with("limit_reached"), "{out}");
+        assert_eq!(
+            *turn.forced_outcome.lock(),
+            Some(TurnOutcome::LimitReached("max_actions_per_turn".into()))
+        );
+        assert!(turn.cancel.is_cancelled());
+        assert_eq!(t.helper.calls_for("click").len(), 2);
+        let j = journal(&t);
+        assert_eq!(j.len(), 3);
+        assert_eq!(j[2].decision, JournalDecision::Blocked);
+        assert_eq!(j[2].outcome, JournalOutcome::Error);
+    }
+
+    #[tokio::test]
+    async fn refused_action_never_reaches_helper() {
+        let (_d, t) = rig();
+        set_bot(&t, |b| b.mode = BotMode::FullAccess);
+        let turn = new_turn();
+        turn.paused.store(true, Ordering::SeqCst);
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        let out = call_tool(&t.rt, &bot(&t), &turn, "click", &json!({"x": 1, "y": 2})).await;
+        assert_eq!(out["isError"], true);
+        assert!(text_of(&out).starts_with("user_took_control"));
+        assert!(t.helper.calls_for("click").is_empty());
+        let j = journal(&t);
+        assert_eq!(j[0].decision, JournalDecision::Blocked);
+        assert_eq!(j[0].outcome, JournalOutcome::UserTookControl);
+    }
+
+    /// TOCTOU: the helper opens the canonical path the policy checked, not the link given.
+    #[tokio::test]
+    async fn app_open_sends_the_checked_canonical_path() {
+        let (d, t) = rig();
+        let allowed = d.path().join("allowed");
+        std::fs::create_dir_all(&allowed).unwrap();
+        let real = allowed.join("notes.txt");
+        std::fs::write(&real, "x").unwrap();
+        let link = d.path().join("link.txt");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let canonical = std::fs::canonicalize(&real).unwrap();
+        set_bot(&t, |b| {
+            b.mode = BotMode::Auto;
+            b.policy.allowed_folders = vec![allowed.to_string_lossy().into_owned()];
+        });
+        let turn = new_turn();
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        let out = call_tool(
+            &t.rt,
+            &bot(&t),
+            &turn,
+            "app_open",
+            &json!({"path": link.to_string_lossy()}),
+        )
+        .await;
+        assert_eq!(out["isError"], false, "{out}");
+        assert!(t.host.cards.lock().is_empty());
+        let sent = t.helper.calls_for("app_open");
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].args["path"], canonical.to_string_lossy().as_ref());
+        let inspected = t.helper.calls_for("inspect");
+        assert_eq!(
+            inspected[0].args["args"]["path"],
+            canonical.to_string_lossy().as_ref()
+        );
+        assert_eq!(
+            journal(&t)[0].target["path"],
+            canonical.to_string_lossy().as_ref()
+        );
+    }
+
+    #[tokio::test]
+    async fn app_open_rejects_relative_or_missing_paths() {
+        let (d, t) = rig();
+        set_bot(&t, |b| b.mode = BotMode::FullAccess);
+        let turn = new_turn();
+        let missing = d.path().join("missing.txt");
+        for args in [
+            json!({"path": "notes.txt"}),
+            json!({"path": missing.to_string_lossy()}),
+            json!({"path": 3}),
+        ] {
+            let out = call_tool(&t.rt, &bot(&t), &turn, "app_open", &args).await;
+            assert_eq!(out["isError"], true, "{args}");
+        }
+        assert!(t.helper.calls_for("app_open").is_empty());
+        assert!(t.helper.calls_for("inspect").is_empty());
+        assert_eq!(journal(&t).len(), 3);
     }
 }

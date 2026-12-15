@@ -246,19 +246,24 @@ impl BotStore {
     /// `interrupted`) is never overwritten: the call is then a no-op.
     pub fn finish_inbox(&self, id: &str, state: InboxState, now: i64) -> BotsResult<()> {
         let s = to_snake(&state)?;
-        let (n, exists) = self.fondation().with_bot_tables(|tx| {
+        let (n, current) = self.fondation().with_bot_tables(|tx| {
             let n = tx.execute(
                 "UPDATE bot_inbox SET state = ?2, finished_at = ?3 \
                  WHERE id = ?1 AND state IN ('pending', 'running')",
                 params![id, s, now],
             )?;
-            Ok((n, n > 0 || select_one(tx, id)?.is_some()))
+            Ok((n, select_one(tx, id)?.map(|r| r.state)))
         })?;
-        if !exists {
+        let Some(current) = current else {
             return Err(BotsError::NotFound(id.to_string()));
-        }
+        };
         if n == 0 {
-            tracing::debug!(state = %s, "bot_inbox_finish_skipped");
+            tracing::debug!(
+                inbox_id = %id,
+                current_state = %current,
+                requested_state = %s,
+                "bot_inbox_finish_skipped"
+            );
         }
         Ok(())
     }
@@ -510,6 +515,42 @@ mod tests {
             s.mark_running("inb_missing", 7),
             Err(BotsError::NotFound(_))
         ));
+    }
+
+    #[derive(Clone, Default)]
+    struct LogBuf(Arc<parking_lot::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for LogBuf {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn skipped_finish_logs_entry_and_states() {
+        let (_d, s) = store();
+        let a = s.push_inbox(new(None, "a"), 1).unwrap().entry().clone();
+        s.mark_running(&a.id, 2).unwrap();
+        s.finish_inbox(&a.id, InboxState::Interrupted, 3).unwrap();
+        let buf = LogBuf::default();
+        let w = buf.clone();
+        let sub = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::DEBUG)
+            .with_ansi(false)
+            .with_writer(move || w.clone())
+            .finish();
+        tracing::subscriber::with_default(sub, || {
+            s.finish_inbox(&a.id, InboxState::Done, 4).unwrap();
+        });
+        let out = String::from_utf8(buf.0.lock().clone()).unwrap();
+        assert!(out.contains("bot_inbox_finish_skipped"), "{out}");
+        assert!(out.contains(&format!("inbox_id={}", a.id)), "{out}");
+        assert!(out.contains("current_state=interrupted"), "{out}");
+        assert!(out.contains("requested_state=done"), "{out}");
     }
 
     #[test]

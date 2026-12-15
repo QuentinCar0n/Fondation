@@ -199,6 +199,10 @@ impl HelperClient for FakeHelper {
 /// One step of a scripted turn. Every wait gives up with `Interrupted` on cancel.
 pub enum FakeStep {
     Sleep(Duration),
+    /// Sleeps without looking at the cancel token (a stuck engine).
+    SleepIgnoringCancel(Duration),
+    /// Panics inside the engine.
+    Panic,
     /// Pauses the active turn clock (as an approval card wait does).
     PauseClock,
     ResumeClock,
@@ -253,6 +257,8 @@ impl FakeEngine {
                         () = ctx.cancel.cancelled() => return TurnOutcome::Interrupted,
                     }
                 }
+                FakeStep::SleepIgnoringCancel(d) => tokio::time::sleep(d).await,
+                FakeStep::Panic => panic!("fake engine panic"),
                 FakeStep::PauseClock => {
                     if let Some(t) = self.turn(&ctx.bot.id) {
                         t.clock.pause();

@@ -1,0 +1,696 @@
+//! Computer-call policy (SPEC section 4): decides whether a bot's computer tool call runs,
+//! needs an approval card, or is refused.
+
+use crate::model::{Bot, BotMode};
+use std::collections::HashSet;
+use std::path::Path;
+
+pub const READ_TOOLS: [&str; 3] = ["screenshot", "ax_tree", "app_list"];
+
+pub const ALWAYS_CARD_APPS: [&str; 4] = [
+    "com.apple.systempreferences",
+    "com.apple.keychainaccess",
+    "com.ultra.fondation.mac",
+    "com.ultra.fondation.computer-helper",
+];
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ComputerCall {
+    pub tool: String,
+    pub args: serde_json::Value,
+    pub target_app: Option<String>,
+    pub target_is_secure_field: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ComputerState {
+    pub stopped: bool,
+    pub screen_locked: bool,
+    pub user_active: bool,
+    pub session_grants: HashSet<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Decision {
+    Execute,
+    AskCard,
+    Refuse(RefuseReason),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RefuseReason {
+    Stopped,
+    ScreenLocked,
+    UserTookControl,
+    LimitReached(String),
+}
+
+/// Extensions that make `app_open` of a file always need a card (compared case-insensitively).
+const SCRIPT_EXTENSIONS: [&str; 15] = [
+    "command",
+    "tool",
+    "sh",
+    "zsh",
+    "bash",
+    "py",
+    "rb",
+    "pl",
+    "js",
+    "scpt",
+    "applescript",
+    "workflow",
+    "terminal",
+    "pkg",
+    "mpkg",
+];
+
+/// Everything that is not a known read is an action: an unknown tool fails closed.
+pub fn is_action(tool: &str) -> bool {
+    !READ_TOOLS.contains(&tool)
+}
+
+/// Key of an "allow for the session" grant: `"{tool}|{target_app or -}"`.
+pub fn grant_key(call: &ComputerCall) -> String {
+    format!(
+        "{}|{}",
+        call.tool,
+        call.target_app.as_deref().unwrap_or("-")
+    )
+}
+
+fn has_script_extension(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| SCRIPT_EXTENSIONS.iter().any(|s| s.eq_ignore_ascii_case(e)))
+}
+
+/// Script by extension (on the path as given and on its resolved target), or a regular
+/// file with any execute bit. Links are followed.
+pub fn is_script_or_executable(path: &Path) -> bool {
+    if has_script_extension(path) {
+        return true;
+    }
+    if let Ok(real) = std::fs::canonicalize(path)
+        && has_script_extension(&real)
+    {
+        return true;
+    }
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+/// True when `path`, links resolved, lies inside one of `folders` (links resolved too).
+/// A path or folder that cannot be resolved never matches.
+pub fn path_within(path: &Path, folders: &[String]) -> bool {
+    let Ok(real) = std::fs::canonicalize(path) else {
+        return false;
+    };
+    folders
+        .iter()
+        .filter_map(|f| std::fs::canonicalize(f).ok())
+        .any(|folder| real.starts_with(folder))
+}
+
+/// `app_open` target argument: `Ok(None)` when absent or null, `Err(())` when present but
+/// not a string (malformed targets fail closed).
+fn app_open_arg<'a>(call: &'a ComputerCall, key: &str) -> Result<Option<&'a str>, ()> {
+    match call.args.get(key) {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(v) => v.as_str().map(Some).ok_or(()),
+    }
+}
+
+fn is_secure_input(call: &ComputerCall) -> bool {
+    call.target_is_secure_field && matches!(call.tool.as_str(), "type" | "ax_set_value")
+}
+
+fn always_needs_card(call: &ComputerCall) -> bool {
+    if call
+        .target_app
+        .as_deref()
+        .is_some_and(|app| ALWAYS_CARD_APPS.contains(&app))
+    {
+        return true;
+    }
+    if call.tool != "app_open" {
+        return false;
+    }
+    match app_open_arg(call, "path") {
+        Ok(Some(p)) => is_script_or_executable(Path::new(p)),
+        Ok(None) => false,
+        Err(()) => true,
+    }
+}
+
+/// Auto-mode lists. For `app_open`, every target given (bundle and path) must be allowed and
+/// at least one must be given; other actions are judged by their target app.
+fn in_allowed_lists(bot: &Bot, call: &ComputerCall) -> bool {
+    let policy = &bot.policy;
+    if call.tool == "app_open" {
+        let (Ok(bundle), Ok(path)) = (app_open_arg(call, "bundleId"), app_open_arg(call, "path"))
+        else {
+            return false;
+        };
+        if bundle.is_none() && path.is_none() {
+            return false;
+        }
+        let bundle_ok = bundle.is_none_or(|b| policy.allowed_apps.iter().any(|a| a == b));
+        let path_ok = path.is_none_or(|p| path_within(Path::new(p), &policy.allowed_folders));
+        return bundle_ok && path_ok;
+    }
+    call.target_app
+        .as_deref()
+        .is_some_and(|app| policy.allowed_apps.iter().any(|a| a == app))
+}
+
+/// SPEC section 4. Order matters: global protections first (stop, lock, user takeover),
+/// then reads, Full access, always-carded actions, then the mode's own rule.
+pub fn decide(bot: &Bot, call: &ComputerCall, state: &ComputerState) -> Decision {
+    if state.stopped {
+        return Decision::Refuse(RefuseReason::Stopped);
+    }
+    if state.screen_locked {
+        return Decision::Refuse(RefuseReason::ScreenLocked);
+    }
+    if state.user_active {
+        return Decision::Refuse(RefuseReason::UserTookControl);
+    }
+    if !is_action(&call.tool) {
+        return Decision::Execute;
+    }
+    if bot.mode == BotMode::FullAccess {
+        return Decision::Execute;
+    }
+    let granted = state.session_grants.contains(&grant_key(call));
+    if is_secure_input(call) {
+        return Decision::AskCard;
+    }
+    if always_needs_card(call) {
+        return if granted {
+            Decision::Execute
+        } else {
+            Decision::AskCard
+        };
+    }
+    match bot.mode {
+        BotMode::Auto if in_allowed_lists(bot, call) => Decision::Execute,
+        _ if granted => Decision::Execute,
+        _ => Decision::AskCard,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{BotEngine, BotLimits, BotMode, BotPolicy, BotStatus, BotWorkspace};
+    use serde_json::json;
+    use std::fs;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    const ACTIONS: [&str; 9] = [
+        "ax_press",
+        "ax_set_value",
+        "click",
+        "type",
+        "key",
+        "scroll",
+        "drag",
+        "app_open",
+        "window_focus",
+    ];
+
+    fn bot(mode: BotMode, apps: &[&str], folders: &[String]) -> Bot {
+        Bot {
+            id: "b1".into(),
+            name: "Bot".into(),
+            avatar: "a".into(),
+            persona: String::new(),
+            engine: BotEngine::Provider {
+                provider_instance_id: "claude".into(),
+                model: "m".into(),
+            },
+            mode,
+            workspace: BotWorkspace::Session,
+            policy: BotPolicy {
+                allowed_apps: apps.iter().map(|s| s.to_string()).collect(),
+                allowed_folders: folders.to_vec(),
+                ..Default::default()
+            },
+            limits: BotLimits::default(),
+            home_thread_id: "t1".into(),
+            status: BotStatus::Working,
+            status_reason: None,
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    fn call(tool: &str, app: Option<&str>, secure: bool) -> ComputerCall {
+        ComputerCall {
+            tool: tool.into(),
+            args: json!({}),
+            target_app: app.map(str::to_string),
+            target_is_secure_field: secure,
+        }
+    }
+
+    fn open_path(path: &Path) -> ComputerCall {
+        ComputerCall {
+            tool: "app_open".into(),
+            args: json!({ "path": path.to_str().unwrap() }),
+            target_app: Some("com.apple.finder".into()),
+            target_is_secure_field: false,
+        }
+    }
+
+    fn open_bundle(bundle: &str) -> ComputerCall {
+        ComputerCall {
+            tool: "app_open".into(),
+            args: json!({ "bundleId": bundle }),
+            target_app: Some("com.apple.finder".into()),
+            target_is_secure_field: false,
+        }
+    }
+
+    fn granted(c: &ComputerCall) -> ComputerState {
+        ComputerState {
+            session_grants: [grant_key(c)].into_iter().collect(),
+            ..Default::default()
+        }
+    }
+
+    struct Row {
+        mode: BotMode,
+        tool: &'static str,
+        app: &'static str,
+        secure: bool,
+        in_lists: bool,
+        granted: bool,
+        stopped: bool,
+        locked: bool,
+        user_active: bool,
+        want: Decision,
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn row(
+        mode: BotMode,
+        tool: &'static str,
+        app: &'static str,
+        secure: bool,
+        in_lists: bool,
+        granted: bool,
+        stopped: bool,
+        locked: bool,
+        user_active: bool,
+        want: Decision,
+    ) -> Row {
+        Row {
+            mode,
+            tool,
+            app,
+            secure,
+            in_lists,
+            granted,
+            stopped,
+            locked,
+            user_active,
+            want,
+        }
+    }
+
+    #[test]
+    fn policy_matrix() {
+        use BotMode::*;
+        use Decision::*;
+        let (f, t) = (false, true);
+        let safari = "com.apple.Safari";
+        let xcode = "com.apple.dt.Xcode";
+        let settings = "com.apple.systempreferences";
+        let rows = [
+            // (mode, tool, app, secure, in_lists, granted, stopped, locked, user_active)
+            row(Supervised, "ax_press", safari, f, f, f, f, f, f, AskCard),
+            row(Supervised, "ax_press", safari, f, t, f, f, f, f, AskCard),
+            row(Supervised, "ax_press", safari, f, f, t, f, f, f, Execute),
+            row(Auto, "ax_press", safari, f, t, f, f, f, f, Execute),
+            row(Auto, "click", xcode, f, f, f, f, f, f, AskCard),
+            row(Auto, "click", xcode, f, f, t, f, f, f, Execute),
+            row(Auto, "type", safari, t, t, f, f, f, f, AskCard),
+            row(Auto, "type", safari, t, t, t, f, f, f, AskCard),
+            row(Auto, "ax_set_value", safari, t, t, t, f, f, f, AskCard),
+            row(Supervised, "type", safari, t, f, t, f, f, f, AskCard),
+            row(Auto, "type", safari, f, t, f, f, f, f, Execute),
+            row(FullAccess, "type", safari, t, f, f, f, f, f, Execute),
+            row(FullAccess, "click", xcode, f, f, f, f, f, f, Execute),
+            row(FullAccess, "ax_press", settings, f, f, f, f, f, f, Execute),
+            row(Auto, "ax_press", settings, f, t, f, f, f, f, AskCard),
+            row(Auto, "ax_press", settings, f, t, t, f, f, f, Execute),
+            row(Supervised, "ax_press", settings, f, f, t, f, f, f, Execute),
+            row(
+                FullAccess,
+                "click",
+                xcode,
+                f,
+                f,
+                f,
+                t,
+                f,
+                f,
+                Refuse(RefuseReason::Stopped),
+            ),
+            row(
+                FullAccess,
+                "screenshot",
+                xcode,
+                f,
+                f,
+                f,
+                t,
+                f,
+                f,
+                Refuse(RefuseReason::Stopped),
+            ),
+            row(
+                Auto,
+                "screenshot",
+                safari,
+                f,
+                f,
+                f,
+                f,
+                t,
+                f,
+                Refuse(RefuseReason::ScreenLocked),
+            ),
+            row(
+                FullAccess,
+                "click",
+                safari,
+                f,
+                f,
+                f,
+                f,
+                t,
+                f,
+                Refuse(RefuseReason::ScreenLocked),
+            ),
+            row(Supervised, "screenshot", safari, f, f, f, f, f, f, Execute),
+            row(
+                Auto,
+                "click",
+                safari,
+                f,
+                t,
+                f,
+                f,
+                f,
+                t,
+                Refuse(RefuseReason::UserTookControl),
+            ),
+            row(
+                FullAccess,
+                "ax_tree",
+                safari,
+                f,
+                f,
+                f,
+                f,
+                f,
+                t,
+                Refuse(RefuseReason::UserTookControl),
+            ),
+            // Order: stopped wins over locked, locked over user_active.
+            row(
+                Auto,
+                "click",
+                safari,
+                f,
+                t,
+                f,
+                t,
+                t,
+                t,
+                Refuse(RefuseReason::Stopped),
+            ),
+            row(
+                Auto,
+                "click",
+                safari,
+                f,
+                t,
+                f,
+                f,
+                t,
+                t,
+                Refuse(RefuseReason::ScreenLocked),
+            ),
+            // Unknown tools are treated as actions (fail closed).
+            row(Supervised, "shell", safari, f, f, f, f, f, f, AskCard),
+            row(Auto, "shell", xcode, f, f, f, f, f, f, AskCard),
+        ];
+        for (i, r) in rows.iter().enumerate() {
+            let apps: Vec<&str> = if r.in_lists { vec![r.app] } else { vec![] };
+            let b = bot(r.mode, &apps, &[]);
+            let c = call(r.tool, Some(r.app), r.secure);
+            let mut s = if r.granted {
+                granted(&c)
+            } else {
+                ComputerState::default()
+            };
+            s.stopped = r.stopped;
+            s.screen_locked = r.locked;
+            s.user_active = r.user_active;
+            assert_eq!(decide(&b, &c, &s), r.want, "row {i}: {} {}", r.tool, r.app);
+        }
+    }
+
+    #[test]
+    fn reads_are_free_in_every_mode() {
+        for mode in [BotMode::Supervised, BotMode::Auto, BotMode::FullAccess] {
+            let b = bot(mode, &[], &[]);
+            for tool in READ_TOOLS {
+                for app in [None, Some("com.apple.systempreferences")] {
+                    for secure in [false, true] {
+                        let c = call(tool, app, secure);
+                        assert_eq!(
+                            decide(&b, &c, &ComputerState::default()),
+                            Decision::Execute,
+                            "{mode:?} {tool}"
+                        );
+                    }
+                }
+            }
+        }
+        for tool in READ_TOOLS {
+            assert!(!is_action(tool));
+        }
+        for tool in ACTIONS {
+            assert!(is_action(tool), "{tool}");
+        }
+        assert!(is_action("something_new"));
+    }
+
+    #[test]
+    fn session_grant_skips_card_except_secure_field() {
+        for mode in [BotMode::Supervised, BotMode::Auto] {
+            let b = bot(mode, &[], &[]);
+            for tool in ACTIONS {
+                let c = call(tool, Some("com.apple.dt.Xcode"), false);
+                assert_eq!(decide(&b, &c, &ComputerState::default()), Decision::AskCard);
+                assert_eq!(decide(&b, &c, &granted(&c)), Decision::Execute, "{tool}");
+                // A grant for another app or another tool does not apply.
+                let other_app = call(tool, Some("com.apple.Safari"), false);
+                assert_eq!(decide(&b, &other_app, &granted(&c)), Decision::AskCard);
+                let other_tool = call("drag_other", Some("com.apple.dt.Xcode"), false);
+                assert_eq!(decide(&b, &other_tool, &granted(&c)), Decision::AskCard);
+            }
+            for tool in ["type", "ax_set_value"] {
+                let c = call(tool, Some("com.apple.dt.Xcode"), true);
+                assert_eq!(decide(&b, &c, &granted(&c)), Decision::AskCard, "{tool}");
+            }
+            // Always-card apps accept a session grant.
+            for app in ALWAYS_CARD_APPS {
+                let c = call("ax_press", Some(app), false);
+                assert_eq!(decide(&b, &c, &ComputerState::default()), Decision::AskCard);
+                assert_eq!(decide(&b, &c, &granted(&c)), Decision::Execute);
+            }
+        }
+    }
+
+    #[test]
+    fn grant_key_format() {
+        assert_eq!(
+            grant_key(&call("click", Some("com.apple.Safari"), false)),
+            "click|com.apple.Safari"
+        );
+        assert_eq!(grant_key(&call("key", None, false)), "key|-");
+    }
+
+    #[test]
+    fn app_open_by_bundle_follows_allowed_apps() {
+        let b = bot(BotMode::Auto, &["com.apple.Safari"], &[]);
+        let s = ComputerState::default();
+        assert_eq!(
+            decide(&b, &open_bundle("com.apple.Safari"), &s),
+            Decision::Execute
+        );
+        assert_eq!(
+            decide(&b, &open_bundle("com.apple.Terminal"), &s),
+            Decision::AskCard
+        );
+        // The frontmost app being allowed does not allow opening another app.
+        let mut c = open_bundle("com.apple.Terminal");
+        c.target_app = Some("com.apple.Safari".into());
+        assert_eq!(decide(&b, &c, &s), Decision::AskCard);
+        let sup = bot(BotMode::Supervised, &["com.apple.Safari"], &[]);
+        assert_eq!(
+            decide(&sup, &open_bundle("com.apple.Safari"), &s),
+            Decision::AskCard
+        );
+        // Neither a bundle nor a path: not in the lists.
+        let empty = ComputerCall {
+            tool: "app_open".into(),
+            args: json!({}),
+            target_app: Some("com.apple.Safari".into()),
+            target_is_secure_field: false,
+        };
+        assert_eq!(decide(&b, &empty, &s), Decision::AskCard);
+        // Malformed targets fail closed, even with a session grant.
+        for args in [
+            json!({ "bundleId": "com.apple.Safari", "path": 1 }),
+            json!({ "bundleId": ["com.apple.Safari"] }),
+        ] {
+            let c = ComputerCall {
+                args,
+                ..open_bundle("com.apple.Safari")
+            };
+            assert_eq!(decide(&b, &c, &s), Decision::AskCard);
+        }
+        let bad_path = ComputerCall {
+            args: json!({ "path": { "x": 1 } }),
+            ..open_bundle("com.apple.Safari")
+        };
+        assert!(always_needs_card(&bad_path));
+    }
+
+    #[test]
+    fn app_open_script_always_cards() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ok = tmp.path().join("ok");
+        fs::create_dir(&ok).unwrap();
+        let folders = vec![ok.to_str().unwrap().to_string()];
+        let auto = bot(BotMode::Auto, &[], &folders);
+        let full = bot(BotMode::FullAccess, &[], &folders);
+        let s = ComputerState::default();
+
+        let script = ok.join("run.sh");
+        fs::write(&script, "echo hi").unwrap();
+        assert!(is_script_or_executable(&script));
+        assert_eq!(decide(&auto, &open_path(&script), &s), Decision::AskCard);
+        assert_eq!(decide(&full, &open_path(&script), &s), Decision::Execute);
+        let c = open_path(&script);
+        assert_eq!(decide(&auto, &c, &granted(&c)), Decision::Execute);
+
+        let upper = ok.join("Install.COMMAND");
+        fs::write(&upper, "x").unwrap();
+        assert_eq!(decide(&auto, &open_path(&upper), &s), Decision::AskCard);
+
+        let bin = ok.join("tool");
+        fs::write(&bin, "x").unwrap();
+        fs::set_permissions(&bin, fs::Permissions::from_mode(0o744)).unwrap();
+        assert!(is_script_or_executable(&bin));
+        assert_eq!(decide(&auto, &open_path(&bin), &s), Decision::AskCard);
+
+        // A link with a harmless name that points to a script still cards.
+        let disguised = ok.join("notes.txt");
+        symlink(&script, &disguised).unwrap();
+        assert!(is_script_or_executable(&disguised));
+        assert_eq!(decide(&auto, &open_path(&disguised), &s), Decision::AskCard);
+
+        let doc = ok.join("doc.txt");
+        fs::write(&doc, "x").unwrap();
+        assert!(!is_script_or_executable(&doc));
+        assert_eq!(decide(&auto, &open_path(&doc), &s), Decision::Execute);
+
+        // Every extension of the list, existing or not.
+        for ext in [
+            "command",
+            "tool",
+            "sh",
+            "zsh",
+            "bash",
+            "py",
+            "rb",
+            "pl",
+            "js",
+            "scpt",
+            "applescript",
+            "workflow",
+            "terminal",
+            "pkg",
+            "mpkg",
+        ] {
+            assert!(
+                is_script_or_executable(Path::new(&format!("/nope/x.{ext}"))),
+                "{ext}"
+            );
+        }
+        assert!(!is_script_or_executable(Path::new("/nope/x.txt")));
+        // A directory with exec bits is not an executable file.
+        assert!(!is_script_or_executable(&ok));
+    }
+
+    #[test]
+    fn app_open_file_escaping_allowed_folder_cards() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ok = tmp.path().join("ok");
+        let out = tmp.path().join("out");
+        fs::create_dir(&ok).unwrap();
+        fs::create_dir(&out).unwrap();
+        fs::write(tmp.path().join("secret.txt"), "s").unwrap();
+        fs::write(out.join("f.txt"), "f").unwrap();
+        fs::write(ok.join("doc.txt"), "d").unwrap();
+        symlink(out.join("f.txt"), ok.join("link")).unwrap();
+        let folders = vec![ok.to_str().unwrap().to_string()];
+        let b = bot(BotMode::Auto, &[], &folders);
+        let s = ComputerState::default();
+
+        let escape = ok.join("..").join("secret.txt");
+        assert!(!path_within(&escape, &folders));
+        assert_eq!(decide(&b, &open_path(&escape), &s), Decision::AskCard);
+
+        let link = ok.join("link");
+        assert!(!path_within(&link, &folders));
+        assert_eq!(decide(&b, &open_path(&link), &s), Decision::AskCard);
+
+        let doc = ok.join("doc.txt");
+        assert!(path_within(&doc, &folders));
+        assert_eq!(decide(&b, &open_path(&doc), &s), Decision::Execute);
+
+        // Missing file, sibling with a shared prefix, unusable folder entries.
+        assert!(!path_within(&ok.join("missing.txt"), &folders));
+        let okay = tmp.path().join("okay");
+        fs::create_dir(&okay).unwrap();
+        fs::write(okay.join("x.txt"), "x").unwrap();
+        assert!(!path_within(&okay.join("x.txt"), &folders));
+        assert!(!path_within(&doc, &[]));
+        assert!(!path_within(&doc, &["/does/not/exist".to_string()]));
+        // A folder given through a link is resolved too.
+        let ok_link = tmp.path().join("ok_link");
+        symlink(&ok, &ok_link).unwrap();
+        assert!(path_within(&doc, &[ok_link.to_str().unwrap().to_string()]));
+
+        // A path and a bundle together need both to be allowed.
+        let both = ComputerCall {
+            args: json!({ "path": doc.to_str().unwrap(), "bundleId": "com.apple.Terminal" }),
+            ..open_path(&doc)
+        };
+        assert_eq!(decide(&b, &both, &s), Decision::AskCard);
+        let b2 = bot(BotMode::Auto, &["com.apple.TextEdit"], &folders);
+        let both_ok = ComputerCall {
+            args: json!({ "path": doc.to_str().unwrap(), "bundleId": "com.apple.TextEdit" }),
+            ..open_path(&doc)
+        };
+        assert_eq!(decide(&b2, &both_ok, &s), Decision::Execute);
+    }
+}

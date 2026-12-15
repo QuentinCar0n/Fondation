@@ -1,7 +1,8 @@
 import Foundation
 
 /// One accessibility element as read from an app (Task 18 fills it from `AXUIElement`).
-/// `bundleId` is read from the root: element IDs of the whole tree use it.
+/// `bundleId` is required on the root for `pruneTree(_:maxDepth:maxNodes:)`: element IDs of
+/// the whole tree use it.
 public struct AXNode: Sendable, Equatable {
     public var role: String
     public var subrole: String?
@@ -53,12 +54,20 @@ public enum AXTree {
     public static let redacted = "<redacted>"
 }
 
+/// Prunes the tree of the app given by `root.bundleId`. A root without a bundle ID gives no
+/// nodes: none of them could be addressed by an element ID.
+public func pruneTree(_ root: AXNode, maxDepth: Int, maxNodes: Int = 2000) -> [PrunedNode] {
+    guard let bundleId = root.bundleId, !bundleId.isEmpty else { return [] }
+    return pruneTree(root, bundleId: bundleId, maxDepth: maxDepth, maxNodes: maxNodes)
+}
+
 /// Breadth first, so a node budget keeps the upper levels whole. The root is depth 0; nodes
 /// deeper than `maxDepth` and nodes past `maxNodes` are left out. Values of password fields
-/// are replaced with `<redacted>`.
-public func pruneTree(_ root: AXNode, maxDepth: Int, maxNodes: Int = 2000) -> [PrunedNode] {
-    guard maxNodes > 0, maxDepth >= 0 else { return [] }
-    let bundleId = root.bundleId ?? ""
+/// are replaced with `<redacted>`. An empty `bundleId` gives no nodes.
+public func pruneTree(_ root: AXNode, bundleId: String, maxDepth: Int, maxNodes: Int = 2000)
+    -> [PrunedNode]
+{
+    guard maxNodes > 0, maxDepth >= 0, !bundleId.isEmpty else { return [] }
     var out: [PrunedNode] = []
     var queue: [(node: AXNode, path: [Int], depth: Int, parent: String?)] = [(root, [], 0, nil)]
     var head = 0

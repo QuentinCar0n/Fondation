@@ -84,6 +84,25 @@ struct ProtocolTests {
         #expect(i["elementApp"] == .string("com.apple.Notes"))
     }
 
+    /// m10: a `u64` above `Int64.max` stays exact; inspect arrays of the wrong length are
+    /// left out instead of breaking Rust's `[f64; 4]` / `[f64; 2]`.
+    @Test func representationGaps() throws {
+        let big = #"{"n":18446744073709551615,"m":-3,"f":1.5}"#
+        let v = try jsonValue(big)
+        #expect(v["n"] == .uint(UInt64.max))
+        #expect(v["m"] == .int(-3))
+        #expect(v["f"] == .double(1.5))
+        #expect(try jsonValue(try encodeLine(v)) == v)
+
+        let bad = InspectDTO(elementRole: "AXButton", elementFrame: [1, 2, 3], screenSize: [1, 2, 3])
+        #expect(try jsonValue(try encodeLine(bad)) == .object(["elementRole": .string("AXButton")]))
+        let good = InspectDTO(elementFrame: [1, 2, 3, 4], screenSize: [1440, 900])
+        #expect(try jsonValue(try encodeLine(good)) == .object([
+            "elementFrame": .array([.int(1), .int(2), .int(3), .int(4)]),
+            "screenSize": .array([.int(1440), .int(900)]),
+        ]))
+    }
+
     @Test func errorCodesMatchRust() {
         #expect(HelperErrorCode.allCases.map(\.rawValue).sorted() == [
             "helper_unavailable", "invalid_args", "not_found", "permission_missing",

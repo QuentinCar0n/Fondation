@@ -32,14 +32,18 @@ final class FakeBackend: ToolBackend {
     let holdAfter: Int?
     let reached: AsyncStream<Void>
     let proceed: AsyncStream<Void>
+    /// One element per finished `type`: the failure it ended with, or nil on success.
+    let finished: AsyncStream<HelperFailure?>
     private let reachedCont: AsyncStream<Void>.Continuation
     private let proceedCont: AsyncStream<Void>.Continuation
+    private let finishedCont: AsyncStream<HelperFailure?>.Continuation
     let statusValue: HelperStatusDTO
 
     init(holdAfter: Int? = nil, status: HelperStatusDTO = HelperStatusDTO(accessibility: true, screenRecording: true, version: "test-1")) {
         self.holdAfter = holdAfter
         (reached, reachedCont) = AsyncStream.makeStream(of: Void.self)
         (proceed, proceedCont) = AsyncStream.makeStream(of: Void.self)
+        (finished, finishedCont) = AsyncStream.makeStream(of: HelperFailure?.self)
         statusValue = status
     }
 
@@ -56,14 +60,21 @@ final class FakeBackend: ToolBackend {
         guard tool == "type" else { return try await run(tool: tool, args: args) }
         calls.withLock { $0.append(tool) }
         let text = args["text"]?.stringValue ?? ""
-        for (i, ch) in text.enumerated() {
-            try await context.checkInterrupted()
-            typed.withLock { $0.append(ch) }
-            if i + 1 == holdAfter {
-                reachedCont.yield()
-                for await _ in proceed { break }
+        do {
+            for (i, ch) in text.enumerated() {
+                try await context.checkInterrupted()
+                typed.withLock { $0.append(ch) }
+                if i + 1 == holdAfter {
+                    reachedCont.yield()
+                    // Ends early if the request task is cancelled.
+                    for await _ in proceed { break }
+                }
             }
+        } catch {
+            finishedCont.yield(error as? HelperFailure)
+            throw error
         }
+        finishedCont.yield(nil)
         return ToolOutput(result: .object(["typed": .int(Int64(text.count))]))
     }
 
@@ -103,4 +114,46 @@ func mode(_ path: String) -> Int {
     var st = stat()
     guard lstat(path, &st) == 0 else { return -1 }
     return Int(st.st_mode & 0o777)
+}
+
+/// Runs blocking socket code off the cooperative pool.
+func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
+    try await withCheckedThrowingContinuation { cont in
+        DispatchQueue.global().async { cont.resume(with: Result { try body() }) }
+    }
+}
+
+/// A raw client that keeps its connection open across lines.
+final class RawClient: Sendable {
+    let fd: Int32
+
+    init(path: String) throws {
+        fd = try UnixSocket.connect(path)
+        var timeout = timeval(tv_sec: 10, tv_usec: 0)
+        _ = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+    }
+
+    func send(_ text: String) {
+        let bytes = Array(text.utf8)
+        var offset = 0
+        while offset < bytes.count {
+            let n = bytes[offset...].withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
+            if n <= 0 { return }
+            offset += n
+        }
+    }
+
+    /// Next line, or nil on EOF or timeout.
+    func readLine() -> String? {
+        var out: [UInt8] = []
+        var byte: UInt8 = 0
+        while true {
+            let n = read(fd, &byte, 1)
+            if n != 1 { return out.isEmpty ? nil : String(decoding: out, as: UTF8.self) }
+            if byte == UInt8(ascii: "\n") { return String(decoding: out, as: UTF8.self) }
+            out.append(byte)
+        }
+    }
+
+    func close() { _ = Darwin.close(fd) }
 }

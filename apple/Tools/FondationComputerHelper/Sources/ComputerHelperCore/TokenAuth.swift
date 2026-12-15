@@ -2,14 +2,14 @@ import Foundation
 
 /// Request authentication. The daemon writes a fresh 64 hex token to
 /// `~/Library/Application Support/Fondation/computer.token` (mode 0600) and sends it in every
-/// socket request. Over stdio (`ProcessHelperClient`) the daemon sends an empty token: the
-/// helper then runs with an expected token of `""`, which only that transport may choose.
+/// socket request. Over stdio (`ProcessHelperClient`) the daemon sends an empty token, which
+/// only `HelperAuth.stdioNoToken` accepts.
 public enum TokenAuth {
     /// Constant-time comparison: the time taken does not depend on where the strings differ.
-    /// `expected == nil` (no token available) refuses everything; a missing `given` never
-    /// matches.
+    /// `expected` nil or empty (no token available) refuses everything; a missing `given`
+    /// never matches.
     public static func matches(_ given: String?, expected: String?) -> Bool {
-        guard let given, let expected else { return false }
+        guard let given, let expected, !expected.isEmpty else { return false }
         let a = Array(given.utf8)
         let b = Array(expected.utf8)
         var diff: UInt8 = a.count == b.count ? 0 : 1
@@ -22,8 +22,7 @@ public enum TokenAuth {
         return diff == 0
     }
 
-    /// Reads the token file, trimmed. A missing, unreadable or empty file gives `nil`, so a
-    /// socket server never falls back to the empty stdio token.
+    /// Reads the token file, trimmed. A missing, unreadable or empty file gives `nil`.
     public static func readTokenFile(at path: String) -> String? {
         guard let data = FileManager.default.contents(atPath: path),
             let text = String(data: data, encoding: .utf8)

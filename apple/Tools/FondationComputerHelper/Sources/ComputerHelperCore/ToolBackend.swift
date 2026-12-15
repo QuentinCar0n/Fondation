@@ -2,16 +2,18 @@ import Foundation
 
 /// What runs the twelve tools on the Mac (Task 18: AX, CGEvent, ScreenCaptureKit; tests: a
 /// fake). The router has already checked the token, stop, lock, takeover and the never
-/// captured apps before calling `run`.
+/// captured app named in `args.app` before calling `run`.
 public protocol ToolBackend: Sendable {
     func run(tool: String, args: JSONValue) async throws -> ToolOutput
     func status() async -> HelperStatusDTO
     func inspect(tool: String, args: JSONValue) async -> InspectDTO
 
     /// What the router calls. A long action (typing text, a drag) calls
-    /// `context.checkInterrupted()` between steps, so `set_stopped`, a screen lock or a user
-    /// takeover arriving mid-action stops it with the right code. The default forwards to
-    /// `run(tool:args:)` for backends that only have short actions.
+    /// `context.checkInterrupted()` between steps, so `set_stopped`, a screen lock, a user
+    /// takeover or the daemon hanging up mid-action stops it with a refusal code. A tool that
+    /// resolves its target app itself (`ax_tree` of the frontmost app, `screenshot` of a window
+    /// or display) must call `context.ensureCapturable(bundleId:)` on that app. The default
+    /// checks once, then forwards to `run(tool:args:)`.
     func run(tool: String, args: JSONValue, context: ToolContext) async throws -> ToolOutput
 }
 
@@ -19,7 +21,8 @@ extension ToolBackend {
     public func run(tool: String, args: JSONValue, context: ToolContext) async throws
         -> ToolOutput
     {
-        try await run(tool: tool, args: args)
+        try await context.checkInterrupted()
+        return try await run(tool: tool, args: args)
     }
 }
 
@@ -34,67 +37,126 @@ public struct ToolContext: Sendable {
         self.check = check
     }
 
+    /// Failure given when the request's task was cancelled (the daemon closed the connection).
+    public static let cancelled = HelperFailure(.stopped, "request cancelled")
+
     /// The refusal that applies now, if any (`stopped`, `screen_locked`, `user_took_control`).
-    public func interruption() async -> HelperFailure? { await check() }
+    public func interruption() async -> HelperFailure? {
+        if Task.isCancelled { return Self.cancelled }
+        return await check()
+    }
 
     /// Throws the refusal that applies now. Call it between the steps of a long action.
     public func checkInterrupted() async throws {
+        do {
+            try Task.checkCancellation()
+        } catch {
+            throw Self.cancelled
+        }
         if let failure = await check() { throw failure }
+    }
+
+    /// Throws `not_found` when `bundleId` is a never captured app. Call it once the target app
+    /// of a read is known.
+    public func ensureCapturable(bundleId: String) throws {
+        if NeverCapture.contains(bundleId, in: neverCapture) { throw HelperFailure.neverCaptured }
     }
 }
 
-/// Banner shown on screen during a turn (`set_banner {"botName", "state"}`).
+/// Banner shown on screen during a bot's turn (`set_banner {"botId"?, "botName", "state"}`).
 public struct BannerState: Sendable, Equatable {
     public enum Phase: String, Sendable { case running, paused, hidden }
+    public var botId: String?
     public var botName: String
     public var phase: Phase
 
-    public init(botName: String, phase: Phase) {
+    public init(botId: String? = nil, botName: String, phase: Phase) {
+        self.botId = botId
         self.botName = botName
         self.phase = phase
     }
+
+    /// One banner per bot: keyed on `botId` when the daemon sends it, else on `botName`.
+    public var key: String { botId ?? botName }
+}
+
+/// Everything `status` reports from the state, read in one actor hop.
+public struct HelperStateSnapshot: Sendable, Equatable {
+    public var stopped: Bool
+    public var takeover: Bool
+    public var lastUserEventMs: Int64?
+    public var screenLocked: Bool
+    public var resumeRequested: Bool
+    public var stopRequested: Bool
+}
+
+/// Result of the router's admission check for one tool call, read in one actor hop.
+public struct Admission: Sendable {
+    public var refusal: HelperFailure?
+    public var neverCapture: [String]
 }
 
 /// Helper state shared by the router, the event tap and the banner.
 ///
-/// Takeover clearing: the mark is dropped on every `set_banner` and on `set_stopped`. The
-/// daemon sends `set_banner` `running` at turn start and on resume (after a takeover pause
-/// or a user pause), `paused` when it pauses, `hidden` at turn end, and `set_stopped` on a
-/// global stop or resume. The daemon does not send anything to the helper when an approval
-/// card is answered (it only acknowledges the events on its side), see the Task 17 report.
+/// Banners: one per bot (`BannerState.key`). A turn is active while any banner is `running`
+/// and the helper is not stopped; real user events then set the takeover mark.
+///
+/// Takeover clearing: `set_stopped` always clears the mark. A `running` or `hidden` banner
+/// clears it only when no other bot is still `running` (another bot's turn keeps its
+/// detection). `paused` never clears it. The daemon sends `running` at turn start and on
+/// resume, `paused` when it pauses, `hidden` at turn end. It sends nothing when an approval
+/// card is answered: see the Task 17 report.
+///
+/// The screen lock has one source of truth, `setScreenLocked`, which Task 18 drives from the
+/// lock notifications; `status` and the refusals both read it.
 public actor HelperState {
     public private(set) var stopped: Bool
     public private(set) var takeover: TakeoverDetector
-    public private(set) var banner: BannerState?
+    public private(set) var banners: [String: BannerState] = [:]
     public private(set) var neverCapture: [String]
     public private(set) var screenLocked: Bool
-    /// Set by the banner's Resume button; read by the daemon through `status`; cleared by the
-    /// next `set_banner` (the daemon resumed).
+    /// Set by a banner's Resume button; read by the daemon through `status`; cleared by the
+    /// next `running` banner (the daemon resumed).
     public private(set) var resumeRequested: Bool = false
-    /// Set by the banner's Stop button or the stop hotkey; cleared by `set_stopped`.
+    /// Set by a banner's Stop button or the stop hotkey; cleared by `set_stopped true`.
     public private(set) var stopRequested: Bool = false
 
     public init(stopped: Bool = false, screenLocked: Bool = false) {
         self.stopped = stopped
         self.takeover = TakeoverDetector()
-        self.banner = nil
         self.neverCapture = NeverCapture.defaults
         self.screenLocked = screenLocked
     }
 
+    /// The banner to show first: a running one if any, else a paused one.
+    public var banner: BannerState? {
+        let sorted = banners.values.sorted { $0.key < $1.key }
+        return sorted.first { $0.phase == .running } ?? sorted.first
+    }
+
+    private var anyRunning: Bool { banners.values.contains { $0.phase == .running } }
+    private var anyPaused: Bool { banners.values.contains { $0.phase == .paused } }
+
     /// A turn is running and shown: real user events now count as a takeover.
-    public var turnActive: Bool { banner?.phase == .running && !stopped }
+    public var turnActive: Bool { anyRunning && !stopped }
 
     public func setStopped(_ value: Bool) {
         stopped = value
-        stopRequested = false
+        if value { stopRequested = false }
         takeover.clear()
     }
 
     public func setBanner(_ value: BannerState) {
-        banner = value.phase == .hidden ? nil : value
-        resumeRequested = false
-        takeover.clear()
+        let key = value.key
+        if value.phase == .hidden {
+            banners[key] = nil
+        } else {
+            banners[key] = value
+        }
+        guard value.phase != .paused else { return }
+        if value.phase == .running { resumeRequested = false }
+        let othersRunning = banners.contains { $0.key != key && $0.value.phase == .running }
+        if !othersRunning { takeover.clear() }
     }
 
     /// Replaces the whole list; empty or `nil` restores the defaults.
@@ -116,18 +178,43 @@ public actor HelperState {
         takeover.observe(userData: userData, at: at, turnActive: turnActive)
     }
 
-    /// Drops the takeover mark (also done by `setBanner` and `setStopped`).
+    /// Drops the takeover mark (for a future control request; the wire clears it through
+    /// `setBanner` and `setStopped`).
     public func clearTakeover() {
         takeover.clear()
     }
 
-    /// Refusal for a tool call right now, in the daemon's order: stop, lock, takeover.
-    /// Reads are refused only by the lock.
+    /// Refusal for a tool call right now, in the daemon's order (`policy.rs`): stop, lock,
+    /// takeover. Reads are refused only by the lock. Takeover covers the mark and a paused
+    /// banner while no other bot runs (the daemon pauses every running turn on a takeover).
     public func refusal(forTool tool: String) -> HelperFailure? {
         let action = HelperTools.isAction(tool)
         if action && stopped { return .stopped }
         if screenLocked { return .screenLocked }
-        if action && takeover.takenOver { return .userTookControl }
+        if action && (takeover.takenOver || (anyPaused && !anyRunning)) {
+            return .userTookControl
+        }
         return nil
+    }
+
+    /// Refusal (including a never captured `args.app` for `ax_tree` and `screenshot`) and the
+    /// list in force, in one hop.
+    public func admit(tool: String, args: JSONValue) -> Admission {
+        if let refusal = refusal(forTool: tool) {
+            return Admission(refusal: refusal, neverCapture: neverCapture)
+        }
+        if tool == "ax_tree" || tool == "screenshot", let app = args["app"]?.stringValue,
+            NeverCapture.contains(app, in: neverCapture)
+        {
+            return Admission(refusal: .neverCaptured, neverCapture: neverCapture)
+        }
+        return Admission(refusal: nil, neverCapture: neverCapture)
+    }
+
+    public func snapshot() -> HelperStateSnapshot {
+        HelperStateSnapshot(
+            stopped: stopped, takeover: takeover.takenOver,
+            lastUserEventMs: takeover.lastUserEventMs, screenLocked: screenLocked,
+            resumeRequested: resumeRequested, stopRequested: stopRequested)
     }
 }

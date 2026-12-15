@@ -8,14 +8,20 @@ import Foundation
 public final class RequestRouter: Sendable {
     private let backend: any ToolBackend
     private let state: HelperState
-    private let token: @Sendable () -> String?
+    private let auth: HelperAuth
 
-    /// `token` gives the expected token at each request (the file may be rewritten by a
-    /// restarted daemon). `nil` refuses every request.
-    public init(backend: any ToolBackend, state: HelperState, token: @escaping @Sendable () -> String?) {
+    /// Socket mode: `token` gives the expected token at each request (the file may be
+    /// rewritten by a restarted daemon). `nil` or `""` refuses every request.
+    public convenience init(
+        backend: any ToolBackend, state: HelperState, token: @escaping @Sendable () -> String?
+    ) {
+        self.init(backend: backend, state: state, auth: .token(token))
+    }
+
+    public init(backend: any ToolBackend, state: HelperState, auth: HelperAuth) {
         self.backend = backend
         self.state = state
-        self.token = token
+        self.auth = auth
     }
 
     public func handle(line: String) async -> String {
@@ -29,7 +35,7 @@ public final class RequestRouter: Sendable {
             let id = (try? decoder.decode(IdOnly.self, from: data))?.id ?? ""
             return .failure(id: id, HelperFailure.badRequest.code, HelperFailure.badRequest.message)
         }
-        guard TokenAuth.matches(req.token, expected: token()) else {
+        guard auth.accepts(req.token) else {
             return fail(req.id, .badToken)
         }
         do {
@@ -50,7 +56,8 @@ public final class RequestRouter: Sendable {
                     let phase = BannerState.Phase(rawValue: raw)
                 else { return fail(req.id, HelperFailure(.invalidArgs, "bad banner state")) }
                 let name = req.args["botName"]?.stringValue ?? ""
-                await state.setBanner(BannerState(botName: name, phase: phase))
+                let botId = req.args["botId"]?.stringValue
+                await state.setBanner(BannerState(botId: botId, botName: name, phase: phase))
                 return .success(id: req.id)
             case HelperTools.neverCapture:
                 var list: [String]?
@@ -71,13 +78,14 @@ public final class RequestRouter: Sendable {
 
     private func status() async -> HelperStatusDTO {
         var st = await backend.status()
+        let snap = await state.snapshot()
         st.running = true
-        st.stopped = await state.stopped
-        st.takeover = await state.takeover.takenOver
-        st.lastUserEventMs = await state.takeover.lastUserEventMs
-        st.screenLocked = await state.screenLocked || st.screenLocked
-        st.resumeRequested = await state.resumeRequested || st.resumeRequested
-        st.stopRequested = await state.stopRequested || st.stopRequested
+        st.stopped = snap.stopped
+        st.takeover = snap.takeover
+        st.lastUserEventMs = snap.lastUserEventMs
+        st.screenLocked = snap.screenLocked
+        st.resumeRequested = snap.resumeRequested
+        st.stopRequested = snap.stopRequested
         return st
     }
 
@@ -85,17 +93,12 @@ public final class RequestRouter: Sendable {
         guard HelperTools.all.contains(req.tool) else {
             return fail(req.id, HelperFailure(.invalidArgs, "unknown tool"))
         }
-        if let refusal = await state.refusal(forTool: req.tool) {
+        let admission = await state.admit(tool: req.tool, args: req.args)
+        if let refusal = admission.refusal {
             return fail(req.id, refusal)
         }
-        let never = await state.neverCapture
-        if req.tool == "ax_tree" || req.tool == "screenshot",
-            let app = req.args["app"]?.stringValue, NeverCapture.contains(app, in: never)
-        {
-            return fail(req.id, .neverCaptured)
-        }
         let tool = req.tool
-        let context = ToolContext(neverCapture: never) { [state] in
+        let context = ToolContext(neverCapture: admission.neverCapture) { [state] in
             await state.refusal(forTool: tool)
         }
         let clock = ContinuousClock()
@@ -136,4 +139,23 @@ public final class RequestRouter: Sendable {
     }
 
     private struct IdOnly: Decodable { var id: String }
+}
+
+/// How requests authenticate.
+public enum HelperAuth: Sendable {
+    /// Socket transport: the request token must equal the expected one (never empty).
+    case token(@Sendable () -> String?)
+    /// Stdio transport (`ProcessHelperClient`, which sends `""`): the parent process owns the
+    /// pipes, so only an empty or absent token is accepted. Chosen explicitly by the stdio
+    /// entry point, never reached from the socket path.
+    case stdioNoToken
+
+    public func accepts(_ given: String?) -> Bool {
+        switch self {
+        case .token(let expected):
+            return TokenAuth.matches(given, expected: expected())
+        case .stdioNoToken:
+            return given == nil || given == ""
+        }
+    }
 }

@@ -23,8 +23,124 @@ struct RouterTests {
         let r = try decodeResponse(await none.handle(line: requestLine("ax_press")))
         #expect(r.error?.message == "bad token")
         #expect(backend.callNames.isEmpty)
-        #expect(TokenAuth.matches("", expected: ""))
+        // An empty expected token never matches, even an empty request token.
+        #expect(!TokenAuth.matches("", expected: ""))
         #expect(!TokenAuth.matches(nil, expected: ""))
+        let empty = RequestRouter(backend: backend, state: HelperState(), token: { "" })
+        let e = try decodeResponse(await empty.handle(line: requestLine("status", token: "")))
+        #expect(e.error?.message == "bad token")
+    }
+
+    /// Stdio mode is its own auth case: only the empty or absent token `ProcessHelperClient`
+    /// sends is accepted.
+    @Test func stdioModeAcceptsOnlyEmptyToken() async throws {
+        let router = RequestRouter(backend: FakeBackend(), state: HelperState(), auth: .stdioNoToken)
+        #expect(try decodeResponse(await router.handle(line: requestLine("status", token: ""))).ok)
+        #expect(try decodeResponse(await router.handle(line: requestLine("status", token: nil))).ok)
+        let r = try decodeResponse(await router.handle(line: requestLine("status", token: testToken)))
+        #expect(r.error?.message == "bad token")
+    }
+
+    /// m1 ruling: stop, then lock, then takeover, like `policy.rs`; the lock also wins over a
+    /// never captured app.
+    @Test func refusalPrecedence() async throws {
+        let (router, backend, state) = makeRouter()
+        await state.setStopped(true)
+        await state.setScreenLocked(true)
+        #expect(try decodeResponse(await router.handle(line: requestLine("click"))).error?.code == "stopped")
+        #expect(try decodeResponse(await router.handle(line: requestLine("app_list"))).error?.code == "screen_locked")
+
+        await state.setStopped(false)
+        await state.setBanner(BannerState(botName: "Ada", phase: .running))
+        await state.setScreenLocked(false)
+        await state.observeUserEvent(userData: 0, at: Date())
+        await state.setScreenLocked(true)
+        #expect(await state.takeover.takenOver)
+        #expect(try decodeResponse(await router.handle(line: requestLine("click"))).error?.code == "screen_locked")
+        let never = requestLine("ax_tree", #"{"app":"com.bitwarden.desktop"}"#)
+        #expect(try decodeResponse(await router.handle(line: never)).error?.code == "screen_locked")
+
+        await state.setScreenLocked(false)
+        #expect(try decodeResponse(await router.handle(line: requestLine("click"))).error?.code == "user_took_control")
+        #expect(try decodeResponse(await router.handle(line: never)).error?.code == "not_found")
+        #expect(backend.callNames.isEmpty)
+    }
+
+    /// I2: a paused banner keeps the mark and refuses actions; `running` clears it.
+    @Test func pausedBannerKeepsTakeoverAndRefusesActions() async throws {
+        let (router, _, state) = makeRouter()
+        _ = await router.handle(line: requestLine("set_banner", #"{"botName":"Ada","state":"running"}"#))
+        await state.observeUserEvent(userData: 0, at: Date())
+        _ = await router.handle(line: requestLine("set_banner", #"{"botName":"Ada","state":"paused"}"#))
+        #expect(await state.takeover.takenOver)
+        #expect(try decodeResponse(await router.handle(line: requestLine("click"))).error?.code == "user_took_control")
+        // Paused without a mark (user pause): actions still refused, reads served.
+        await state.clearTakeover()
+        #expect(try decodeResponse(await router.handle(line: requestLine("click"))).error?.code == "user_took_control")
+        #expect(try decodeResponse(await router.handle(line: requestLine("app_list"))).ok)
+        _ = await router.handle(line: requestLine("set_banner", #"{"botName":"Ada","state":"running"}"#))
+        #expect(try decodeResponse(await router.handle(line: requestLine("click"))).ok)
+    }
+
+    /// I3: one banner per bot, keyed on `botId` (else `botName`). Another bot's `hidden` or
+    /// `running` keeps the detection of a bot still running.
+    @Test func twoBotsKeepTakeoverDetection() async throws {
+        let (router, _, state) = makeRouter()
+        func banner(_ id: String, _ phase: String) async {
+            _ = await router.handle(line: requestLine("set_banner", #"{"botId":"\#(id)","botName":"Ada","state":"\#(phase)"}"#))
+        }
+        await banner("a", "running")
+        await banner("b", "running")
+        #expect(await state.banners.count == 2)
+        await banner("b", "hidden")
+        #expect(await state.turnActive)
+        #expect(await state.observeUserEvent(userData: 0, at: Date()))
+        // B starts again, A still runs: A's mark stays.
+        await banner("b", "running")
+        #expect(await state.takeover.takenOver)
+        await banner("a", "hidden")
+        #expect(await state.takeover.takenOver)
+        // The last running bot ends: cleared.
+        await banner("b", "hidden")
+        #expect(await !state.takeover.takenOver)
+        #expect(await state.banners.isEmpty)
+
+        // Without botId the name is the key.
+        _ = await router.handle(line: requestLine("set_banner", #"{"botName":"Ada","state":"running"}"#))
+        _ = await router.handle(line: requestLine("set_banner", #"{"botName":"Bob","state":"running"}"#))
+        _ = await router.handle(line: requestLine("set_banner", #"{"botName":"Bob","state":"hidden"}"#))
+        #expect(await state.banners.keys.sorted() == ["Ada"])
+    }
+
+    @Test func ensureCapturableRefusesNeverCapturedApps() throws {
+        let ctx = ToolContext(neverCapture: NeverCapture.defaults) { nil }
+        #expect(throws: HelperFailure.neverCaptured) { try ctx.ensureCapturable(bundleId: "com.apple.keychainaccess") }
+        try ctx.ensureCapturable(bundleId: "com.apple.Notes")
+    }
+
+    @Test func checkInterruptedHonoursCancellation() async {
+        let ctx = ToolContext(neverCapture: []) { nil }
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            do {
+                try await ctx.checkInterrupted()
+                return nil as HelperFailure?
+            } catch {
+                return error as? HelperFailure
+            }
+        }
+        #expect(await task.value == ToolContext.cancelled)
+    }
+
+    /// m2: the default `run(tool:args:context:)` checks once before the backend acts.
+    @Test func defaultRunChecksBeforeForwarding() async {
+        struct Plain: ToolBackend {
+            func run(tool: String, args: JSONValue) async throws -> ToolOutput { ToolOutput() }
+            func status() async -> HelperStatusDTO { HelperStatusDTO() }
+            func inspect(tool: String, args: JSONValue) async -> InspectDTO { InspectDTO() }
+        }
+        let ctx = ToolContext(neverCapture: []) { .stopped }
+        await #expect(throws: HelperFailure.stopped) { try await Plain().run(tool: "click", args: .emptyObject, context: ctx) }
     }
 
     @Test func badLineKeepsItsId() async throws {
@@ -156,6 +272,18 @@ struct RouterTests {
         _ = await router.handle(line: requestLine("set_stopped", #"{"stopped":true}"#))
         st = try decodeResponse(await router.handle(line: requestLine("status")))
         #expect(st.result?["resumeRequested"] == .bool(false) && st.result?["stopRequested"] == .bool(false))
+    }
+
+    /// m8: `set_stopped false` (daemon start-up) keeps a pending stop; a `paused` banner keeps
+    /// a pending resume.
+    @Test func pendingBannerRequestsSurviveUnrelatedAnswers() async throws {
+        let (router, _, state) = makeRouter()
+        await state.requestStop()
+        await state.requestResume()
+        _ = await router.handle(line: requestLine("set_stopped", #"{"stopped":false}"#))
+        _ = await router.handle(line: requestLine("set_banner", #"{"botName":"Ada","state":"paused"}"#))
+        let st = try decodeResponse(await router.handle(line: requestLine("status")))
+        #expect(st.result?["stopRequested"] == .bool(true) && st.result?["resumeRequested"] == .bool(true))
     }
 
     /// `set_stopped` during a long `type`: the backend checks between characters and the

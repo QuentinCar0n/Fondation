@@ -10,6 +10,8 @@ public enum JSONValue: Codable, Sendable, Equatable {
     case null
     case bool(Bool)
     case int(Int64)
+    /// Integers above `Int64.max` (a Rust `u64`), kept exact.
+    case uint(UInt64)
     case double(Double)
     case string(String)
     case array([JSONValue])
@@ -23,6 +25,8 @@ public enum JSONValue: Codable, Sendable, Equatable {
             self = .bool(b)
         } else if let i = try? c.decode(Int64.self) {
             self = .int(i)
+        } else if let u = try? c.decode(UInt64.self) {
+            self = .uint(u)
         } else if let d = try? c.decode(Double.self) {
             self = .double(d)
         } else if let s = try? c.decode(String.self) {
@@ -40,6 +44,7 @@ public enum JSONValue: Codable, Sendable, Equatable {
         case .null: try c.encodeNil()
         case .bool(let b): try c.encode(b)
         case .int(let i): try c.encode(i)
+        case .uint(let u): try c.encode(u)
         case .double(let d): try c.encode(d)
         case .string(let s): try c.encode(s)
         case .array(let a): try c.encode(a)
@@ -225,7 +230,8 @@ public struct HelperStatusDTO: Codable, Sendable, Equatable {
 }
 
 /// Result of `inspect` (`InspectResult` on the Rust side). Frames are `[x, y, w, h]`, sizes
-/// `[w, h]`.
+/// `[w, h]`: Rust reads `[f64; 4]` and `[f64; 2]`, so an array of another length is left out
+/// when encoding rather than failing the daemon's whole decode.
 public struct InspectDTO: Codable, Sendable, Equatable {
     public var frontmostApp: String?
     public var elementApp: String?
@@ -244,6 +250,20 @@ public struct InspectDTO: Codable, Sendable, Equatable {
         self.elementFrame = elementFrame
         self.focusedRole = focusedRole
         self.screenSize = screenSize
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case frontmostApp, elementApp, elementRole, elementFrame, focusedRole, screenSize
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(frontmostApp, forKey: .frontmostApp)
+        try c.encodeIfPresent(elementApp, forKey: .elementApp)
+        try c.encodeIfPresent(elementRole, forKey: .elementRole)
+        if let f = elementFrame, f.count == 4 { try c.encode(f, forKey: .elementFrame) }
+        try c.encodeIfPresent(focusedRole, forKey: .focusedRole)
+        if let s = screenSize, s.count == 2 { try c.encode(s, forKey: .screenSize) }
     }
 }
 

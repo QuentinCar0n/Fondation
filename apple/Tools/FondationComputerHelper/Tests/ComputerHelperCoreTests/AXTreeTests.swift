@@ -38,8 +38,18 @@ struct AXTreeTests {
         #expect(budget[4].parentId == budget[1].id)
         #expect(budget[4].id == "com.example.app|0.0")
 
-        let wide = AXNode(role: "AXList", children: (0..<5000).map { _ in AXNode(role: "AXRow") })
+        let wide = AXNode(role: "AXList", bundleId: "com.example.app", children: (0..<5000).map { _ in AXNode(role: "AXRow") })
         #expect(pruneTree(wide, maxDepth: 1).count == 2000)
+    }
+
+    /// m9: every returned ID must parse, so a root without a bundle ID gives nothing.
+    @Test func rootWithoutBundleGivesNoNodes() {
+        let root = AXNode(role: "AXWindow", children: [AXNode(role: "AXButton")])
+        #expect(pruneTree(root, maxDepth: 3).isEmpty)
+        #expect(pruneTree(root, bundleId: "", maxDepth: 3).isEmpty)
+        let nodes = pruneTree(root, bundleId: "com.example.app", maxDepth: 3)
+        #expect(nodes.count == 2)
+        #expect(nodes.allSatisfy { ElementID.parse($0.id) != nil })
     }
 
     @Test func elementIdRoundTrips() {

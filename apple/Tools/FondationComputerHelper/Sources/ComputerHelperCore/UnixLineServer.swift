@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Synchronization
 
 public enum UnixLineServerError: Error, Equatable, Sendable {
     case pathTooLong
@@ -11,22 +12,33 @@ public enum UnixLineServerError: Error, Equatable, Sendable {
 }
 
 /// Unix socket server, one JSON line in, one JSON line out. The Rust `SocketHelperClient`
-/// opens one connection per request; several lines on one connection are served in order.
+/// opens one connection per request; several lines on one connection are answered in order.
 ///
 /// At startup the folder is created (or reset) to mode 0700 and the socket file is set to
 /// 0600. A stale socket left by a dead helper is replaced; a live one makes `init` throw
 /// `alreadyRunning`.
+///
+/// Each connection has its own thread. While a request is handled, the thread watches the
+/// connection: if the peer hangs up, the handler's task is cancelled (a long tool stops at
+/// its next `ToolContext.checkInterrupted()`). A line longer than `maxLineBytes` is answered
+/// with `invalid_args` `line too long`, then the connection is closed.
 public struct UnixLineServer: Sendable {
     public let path: String
     private let listener: Listener
     private let handler: @Sendable (String) async -> String
+    private let maxLineBytes: Int
 
-    /// Longest accepted request line; longer ones close the connection.
-    static let maxLineBytes = 8 << 20
+    /// Reply to an oversized line (its id cannot be read).
+    static let lineTooLongReply =
+        #"{"error":{"code":"invalid_args","message":"line too long"},"id":"","ok":false}"#
 
-    public init(path: String, handler: @escaping @Sendable (String) async -> String) throws {
+    public init(
+        path: String, maxLineBytes: Int = 8 << 20,
+        handler: @escaping @Sendable (String) async -> String
+    ) throws {
         self.path = path
         self.handler = handler
+        self.maxLineBytes = maxLineBytes
         let dir = (path as NSString).deletingLastPathComponent
         try FileManager.default.createDirectory(
             atPath: dir, withIntermediateDirectories: true,
@@ -51,32 +63,42 @@ public struct UnixLineServer: Sendable {
             guard lstat(path, &st) == 0 else { throw UnixLineServerError.posix("stat", errno) }
             var pipeFds: [Int32] = [-1, -1]
             guard pipe(&pipeFds) == 0 else { throw UnixLineServerError.posix("pipe", errno) }
-            listener = Listener(fd: fd, wakeRead: pipeFds[0], wakeWrite: pipeFds[1], inode: st.st_ino)
+            _ = fcntl(pipeFds[0], F_SETFD, FD_CLOEXEC)
+            _ = fcntl(pipeFds[1], F_SETFD, FD_CLOEXEC)
+            listener = Listener(
+                fd: fd, wakeRead: pipeFds[0], wakeWrite: pipeFds[1], inode: st.st_ino, path: path)
         } catch {
             close(fd)
             throw error
         }
     }
 
-    /// Serves until `stop()`. Each request line is handled concurrently with the others.
+    /// Serves until `stop()` or until the calling task is cancelled. Returns at once if the
+    /// server was already stopped or is already running elsewhere.
     public func run() async {
+        guard listener.begin() else { return }
         let listener = self.listener
         let handler = self.handler
-        let path = self.path
-        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            let thread = Thread {
-                listener.acceptLoop(handler: handler)
-                listener.closeAll(path: path)
-                cont.resume()
+        let maxLineBytes = self.maxLineBytes
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+                let thread = Thread {
+                    listener.acceptLoop(handler: handler, maxLineBytes: maxLineBytes)
+                    listener.finish()
+                    cont.resume()
+                }
+                thread.name = "UnixLineServer.accept"
+                thread.start()
             }
-            thread.name = "UnixLineServer.accept"
-            thread.start()
+        } onCancel: {
+            listener.stop()
         }
     }
 
     /// Ends `run()`: no new connections, the socket file is removed if it is still ours.
+    /// Safe to call more than once, before or after `run()`.
     public func stop() {
-        listener.wake()
+        listener.stop()
     }
 
     private static func removeStale(at path: String) throws {
@@ -91,26 +113,72 @@ public struct UnixLineServer: Sendable {
     }
 }
 
-/// Owns the listening socket and the wake pipe. File descriptors never change after init.
-private final class Listener: @unchecked Sendable {
+/// Owns the listening socket and the wake pipe. Every change of `phase` and every use of the
+/// wake pipe or close happens under the lock, so `stop` never writes to a closed descriptor
+/// and descriptors are closed once.
+private final class Listener: Sendable {
+    enum Phase { case idle, running, stopping, closed }
+
     let fd: Int32
     let wakeRead: Int32
     let wakeWrite: Int32
     let inode: ino_t
+    let path: String
+    private let phase = Mutex<Phase>(.idle)
 
-    init(fd: Int32, wakeRead: Int32, wakeWrite: Int32, inode: ino_t) {
+    init(fd: Int32, wakeRead: Int32, wakeWrite: Int32, inode: ino_t, path: String) {
         self.fd = fd
         self.wakeRead = wakeRead
         self.wakeWrite = wakeWrite
         self.inode = inode
+        self.path = path
     }
 
-    func wake() {
-        var byte: UInt8 = 1
-        _ = write(wakeWrite, &byte, 1)
+    /// True if the caller now owns the accept loop.
+    func begin() -> Bool {
+        phase.withLock { p in
+            guard p == .idle else { return false }
+            p = .running
+            return true
+        }
     }
 
-    func acceptLoop(handler: @escaping @Sendable (String) async -> String) {
+    func stop() {
+        phase.withLock { p in
+            switch p {
+            case .idle:
+                closeAll()
+                p = .closed
+            case .running:
+                var byte: UInt8 = 1
+                _ = write(wakeWrite, &byte, 1)
+                p = .stopping
+            case .stopping, .closed:
+                break
+            }
+        }
+    }
+
+    /// Called once by the accept thread when its loop ends.
+    func finish() {
+        phase.withLock { p in
+            guard p != .closed else { return }
+            closeAll()
+            p = .closed
+        }
+    }
+
+    private func closeAll() {
+        close(fd)
+        close(wakeRead)
+        close(wakeWrite)
+        var st = stat()
+        if lstat(path, &st) == 0, st.st_ino == inode {
+            unlink(path)
+        }
+    }
+
+    func acceptLoop(handler: @escaping @Sendable (String) async -> String, maxLineBytes: Int) {
         while true {
             var fds = [
                 pollfd(fd: fd, events: Int16(POLLIN), revents: 0),
@@ -124,71 +192,113 @@ private final class Listener: @unchecked Sendable {
             if fds[1].revents != 0 { return }
             guard fds[0].revents & Int16(POLLIN) != 0 else { continue }
             let client = accept(fd, nil, nil)
-            guard client >= 0 else { continue }
+            guard client >= 0 else {
+                if errno == EMFILE || errno == ENFILE { usleep(100_000) }
+                continue
+            }
             _ = fcntl(client, F_SETFD, FD_CLOEXEC)
             var one: Int32 = 1
             _ = setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
             var timeout = timeval(tv_sec: 60, tv_usec: 0)
             _ = setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
-            Connection(fd: client, handler: handler).next()
-        }
-    }
-
-    func closeAll(path: String) {
-        close(fd)
-        close(wakeRead)
-        close(wakeWrite)
-        var st = stat()
-        if lstat(path, &st) == 0, st.st_ino == inode {
-            unlink(path)
+            let connection = Connection(fd: client, handler: handler, maxLineBytes: maxLineBytes)
+            let thread = Thread { connection.serve() }
+            thread.name = "UnixLineServer.connection"
+            thread.start()
         }
     }
 }
 
-/// One client connection. Reads are blocking, on a global queue; only one step runs at a
-/// time (read a line, answer it, read the next), so the buffer needs no lock.
-private final class Connection: @unchecked Sendable {
-    let fd: Int32
-    let handler: @Sendable (String) async -> String
-    var buffer: [UInt8] = []
+/// The reply of one request, handed from its task to the connection thread.
+private final class ReplySlot: Sendable {
+    private let value = Mutex<String?>(nil)
+    let done = DispatchSemaphore(value: 0)
 
-    init(fd: Int32, handler: @escaping @Sendable (String) async -> String) {
-        self.fd = fd
-        self.handler = handler
+    func put(_ reply: String) {
+        value.withLock { $0 = reply }
+        done.signal()
     }
 
-    func next() {
-        DispatchQueue.global().async {
-            guard let line = self.readLine() else {
-                close(self.fd)
+    func take() -> String? { value.withLock { $0 } }
+}
+
+/// One client connection, served by its own thread: read a line, run the handler in a task
+/// while watching for a hang-up, write the reply, repeat. Unchecked because the mutable
+/// buffer is confined to that one thread: the handler task only gets the line and the slot.
+private final class Connection: @unchecked Sendable {
+    enum ReadResult { case line(String), tooLong, closed }
+
+    let fd: Int32
+    let handler: @Sendable (String) async -> String
+    let maxLineBytes: Int
+    var buffer: [UInt8] = []
+    /// Bytes of `buffer` already known to hold no newline.
+    var scanned = 0
+
+    init(fd: Int32, handler: @escaping @Sendable (String) async -> String, maxLineBytes: Int) {
+        self.fd = fd
+        self.handler = handler
+        self.maxLineBytes = maxLineBytes
+    }
+
+    func serve() {
+        defer { close(fd) }
+        while true {
+            switch readLine() {
+            case .closed:
                 return
-            }
-            Task {
-                let reply = await self.handler(line)
-                guard self.writeAll(reply + "\n") else {
-                    close(self.fd)
-                    return
+            case .tooLong:
+                _ = writeAll(UnixLineServer.lineTooLongReply + "\n")
+                return
+            case .line(let line):
+                let slot = ReplySlot()
+                let handler = self.handler
+                let task = Task {
+                    slot.put(await handler(line))
                 }
-                self.next()
+                var hungUp = false
+                while slot.done.wait(timeout: .now() + .milliseconds(50)) == .timedOut {
+                    if !hungUp && peerClosed() {
+                        task.cancel()
+                        hungUp = true
+                    }
+                }
+                if hungUp { return }
+                guard let reply = slot.take(), writeAll(reply + "\n") else { return }
             }
         }
     }
 
-    /// Next non-empty line without its terminator, or nil on EOF, error or an oversized line.
-    private func readLine() -> String? {
+    /// True when the peer has closed its side (readable with zero bytes pending) or the
+    /// socket is in error. Pending data (a next line) is not a close.
+    private func peerClosed() -> Bool {
+        var p = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+        guard poll(&p, 1, 0) > 0 else { return false }
+        if p.revents & Int16(POLLERR | POLLNVAL) != 0 { return true }
+        var byte: UInt8 = 0
+        let n = recv(fd, &byte, 1, MSG_PEEK | MSG_DONTWAIT)
+        if n == 0 { return true }
+        if n < 0 { return errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR }
+        return false
+    }
+
+    private func readLine() -> ReadResult {
         var chunk = [UInt8](repeating: 0, count: 64 * 1024)
         while true {
-            if let nl = buffer.firstIndex(of: UInt8(ascii: "\n")) {
+            if let nl = buffer[scanned...].firstIndex(of: UInt8(ascii: "\n")) {
                 var lineBytes = Array(buffer[..<nl])
                 buffer.removeSubrange(...nl)
+                scanned = 0
                 if lineBytes.last == UInt8(ascii: "\r") { lineBytes.removeLast() }
                 if lineBytes.isEmpty { continue }
-                return String(decoding: lineBytes, as: UTF8.self)
+                if lineBytes.count > maxLineBytes { return .tooLong }
+                return .line(String(decoding: lineBytes, as: UTF8.self))
             }
-            if buffer.count > UnixLineServer.maxLineBytes { return nil }
+            scanned = buffer.count
+            if buffer.count > maxLineBytes { return .tooLong }
             let n = chunk.withUnsafeMutableBytes { read(fd, $0.baseAddress, $0.count) }
             if n < 0, errno == EINTR { continue }
-            if n <= 0 { return nil }
+            if n <= 0 { return .closed }
             buffer.append(contentsOf: chunk[..<n])
         }
     }

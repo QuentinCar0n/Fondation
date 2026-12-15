@@ -125,6 +125,45 @@ async fn process_client_recovers_after_a_dropped_call() {
     assert_eq!(resp.id, "r-click");
 }
 
+/// A helper that writes one stray line before its very first reply (marker file), then
+/// answers every request in turn.
+const STRAY_HELPER: &str = r#"#!/usr/bin/env python3
+import json, os, sys
+mark = os.environ["STRAY_MARK"]
+for raw in sys.stdin:
+    req = json.loads(raw)
+    if not os.path.exists(mark):
+        open(mark, "w").close()
+        sys.stdout.write(json.dumps({"id": "stray", "ok": True, "result": {}}) + "\n")
+    sys.stdout.write(json.dumps({"id": req["id"], "ok": True, "result": {}}) + "\n")
+    sys.stdout.flush()
+"#;
+
+#[tokio::test]
+async fn process_client_drops_a_child_that_answers_out_of_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("stray-helper");
+    std::fs::write(&bin, STRAY_HELPER).unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let c = ProcessHelperClient::spawn_with_env(
+        &bin,
+        vec![(
+            "STRAY_MARK".into(),
+            dir.path().join("mark").display().to_string(),
+        )],
+    )
+    .unwrap();
+    let err = c.call(req("ax_tree", json!({}))).await.unwrap_err();
+    assert!(matches!(err, HelperError::Protocol(_)), "{err:?}");
+    // The out-of-turn child is gone: later calls are not off by one.
+    for tool in ["click", "type", "key"] {
+        assert_eq!(
+            c.call(req(tool, json!({}))).await.unwrap().id,
+            format!("r-{tool}")
+        );
+    }
+}
+
 #[test]
 fn socket_client_writes_owner_only_token() {
     let dir = tempfile::tempdir().unwrap();

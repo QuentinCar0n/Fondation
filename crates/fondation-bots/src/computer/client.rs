@@ -195,8 +195,13 @@ impl HelperClient for ProcessHelperClient {
         let out = tokio::time::timeout(timeout_for(&req.tool), round_trip(&mut run, &line)).await;
         match out {
             Ok(Ok(reply)) => {
-                *guard = Some(run);
-                parse_reply(&reply, &req.id)
+                let parsed = parse_reply(&reply, &req.id);
+                // A reply out of turn (other id) or unreadable: the stream is out of sync, the
+                // child is dropped and the next call starts a fresh one.
+                if !matches!(parsed, Err(HelperError::Protocol(_))) {
+                    *guard = Some(run);
+                }
+                parsed
             }
             Ok(Err(e)) => Err(e),
             // Out of sync after a timeout: the child is dropped.

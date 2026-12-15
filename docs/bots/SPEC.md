@@ -242,7 +242,8 @@ CREATE TABLE IF NOT EXISTS bot_inbox (
   state TEXT NOT NULL,             -- pending | running | done | failed | interrupted
   created_at INTEGER NOT NULL,
   started_at INTEGER,
-  finished_at INTEGER
+  finished_at INTEGER,
+  relaunch_of TEXT                 -- entrée interrompue qu'une relance après redémarrage reprend
 );
 
 CREATE TABLE IF NOT EXISTS bot_journal (
@@ -340,7 +341,7 @@ Parité avec le Mac, en SwiftUI natif :
 | Écran verrouillé | Outils GUI : `screen_locked` (section 4.3). |
 | Utilisateur à la souris | `user_took_control`, pause (section 4.2). |
 | Stop global | `stopped`, tour annulé, entrée `interrupted`. |
-| Redémarrage du démon pendant un tour | Au démarrage, les entrées `running` passent à `interrupted` puis sont relancées avec une note « tour interrompu par un redémarrage, reprends depuis le journal ». |
+| Redémarrage du démon pendant un tour | Au démarrage, les entrées `running` passent à `interrupted` puis sont relancées avec la note « Turn interrupted by a daemon restart. Resume from the journal. » en tête du texte. La relance est marquée par `relaunch_of` (id de l'entrée interrompue), jamais par le texte. |
 | Quota du provider atteint | Attente existante de `usage_limits.rs`, statut affiché. |
 | Limite du bot dépassée | Tour arrêté, rapport « limite atteinte : <laquelle> ». |
 

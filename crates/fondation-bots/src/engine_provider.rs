@@ -6,7 +6,7 @@ use std::time::Duration;
 use fondation_protocol::QueuedSender;
 
 use crate::host::{BotHost, HomeTurn, TurnPoll};
-use crate::inbox::{InboxSource, RESTART_NOTE};
+use crate::inbox::InboxSource;
 use crate::model::MEMORY_CONDENSE_BYTES;
 use crate::paths::BotPaths;
 use crate::supervisor::{TurnContext, TurnEngine, TurnOutcome};
@@ -117,10 +117,10 @@ impl TurnEngine for ProviderEngine {
     async fn run_turn(&self, ctx: TurnContext) -> TurnOutcome {
         let thread_id = ctx.bot.home_thread_id.clone();
         // A message typed in the app runs under the client's own run id. Its relaunch after a
-        // daemon restart (body starting with `RESTART_NOTE`) gets a new one: the client's run
-        // ended with the old daemon and its `bot_turn_<run>` key already has a receipt.
+        // daemon restart (`relaunch_of` set) gets a new one: the client's run ended with the
+        // old daemon and its `bot_turn_<run>` key already has a receipt.
         let run_id = match (&ctx.entry.source, &ctx.entry.source_ref) {
-            (InboxSource::App, Some(r)) if !ctx.entry.body.starts_with(RESTART_NOTE) => r.clone(),
+            (InboxSource::App, Some(r)) if ctx.entry.relaunch_of.is_none() => r.clone(),
             _ => format!("run_{}", uuid::Uuid::now_v7()),
         };
         let turn = HomeTurn {
@@ -202,6 +202,7 @@ mod tests {
                 created_at: 1,
                 started_at: Some(1),
                 finished_at: None,
+                relaunch_of: None,
             },
             memory: "likes tea".into(),
             journal_summary: vec![],
@@ -301,6 +302,7 @@ mod tests {
         let h = host.clone();
         let mut c = ctx(InboxSource::App, Some("run_client"));
         c.entry.body = format!("{RESTART_NOTE}\n\ndo it");
+        c.entry.relaunch_of = Some("in_0".into());
         let t = tokio::spawn(async move { eng.run_turn(c).await });
         tokio::time::sleep(Duration::from_millis(10)).await;
         let turn = h.turns.lock()[0].clone();
@@ -309,6 +311,21 @@ mod tests {
         assert!(turn.run_id.starts_with("run_"));
         assert!(turn.sender.is_none());
         assert!(turn.text.starts_with(RESTART_NOTE));
+        h.set_poll("thread_0", TurnPoll::Done { report: None });
+        assert!(matches!(t.await.unwrap(), TurnOutcome::Done { .. }));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn message_quoting_the_restart_note_keeps_its_run_id() {
+        let (host, eng) = engine();
+        let h = host.clone();
+        // A user may type the note's text: only the `relaunch_of` marker makes a relaunch.
+        let mut c = ctx(InboxSource::App, Some("run_client"));
+        c.entry.body = format!("{RESTART_NOTE}\n\ndo it");
+        let t = tokio::spawn(async move { eng.run_turn(c).await });
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        let turn = h.turns.lock()[0].clone();
+        assert_eq!(turn.run_id, "run_client");
         h.set_poll("thread_0", TurnPoll::Done { report: None });
         assert!(matches!(t.await.unwrap(), TurnOutcome::Done { .. }));
     }

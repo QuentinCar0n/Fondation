@@ -5,7 +5,9 @@ use crate::store::{BotStore, from_snake, to_snake};
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
 
-pub const RESTART_NOTE: &str = "Tour interrompu par un redémarrage, reprends depuis le journal.";
+/// Heads the body of an entry re-queued after a daemon restart. Text for the model only: the
+/// relaunch itself is marked by [`InboxEntry::relaunch_of`].
+pub const RESTART_NOTE: &str = "Turn interrupted by a daemon restart. Resume from the journal.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -40,6 +42,10 @@ pub struct InboxEntry {
     pub created_at: i64,
     pub started_at: Option<i64>,
     pub finished_at: Option<i64>,
+    /// Set on an entry re-queued by [`BotStore::recover_after_restart`]: the id of the
+    /// entry the restart interrupted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relaunch_of: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,7 +73,7 @@ impl PushOutcome {
 }
 
 const COLS: &str = "id, bot_id, source, source_ref, coalesce_key, body, state, created_at, \
-    started_at, finished_at";
+    started_at, finished_at, relaunch_of";
 
 /// Raw row, converted outside the SQLite closure so enum errors stay typed.
 struct Raw {
@@ -81,6 +87,7 @@ struct Raw {
     created_at: i64,
     started_at: Option<i64>,
     finished_at: Option<i64>,
+    relaunch_of: Option<String>,
 }
 
 impl Raw {
@@ -96,6 +103,7 @@ impl Raw {
             created_at: r.get(7)?,
             started_at: r.get(8)?,
             finished_at: r.get(9)?,
+            relaunch_of: r.get(10)?,
         })
     }
 
@@ -111,6 +119,7 @@ impl Raw {
             created_at: self.created_at,
             started_at: self.started_at,
             finished_at: self.finished_at,
+            relaunch_of: self.relaunch_of,
         })
     }
 }
@@ -181,7 +190,7 @@ impl BotStore {
             tx.execute(
                 &format!(
                     "INSERT INTO bot_inbox({COLS}) \
-                     VALUES(?1,?2,?3,?4,?5,?6,'pending',?7,NULL,NULL)"
+                     VALUES(?1,?2,?3,?4,?5,?6,'pending',?7,NULL,NULL,NULL)"
                 ),
                 params![
                     id,
@@ -301,7 +310,7 @@ impl BotStore {
                 tx.execute(
                     &format!(
                         "INSERT INTO bot_inbox({COLS}) \
-                         VALUES(?1,?2,?3,?4,NULL,?5,'pending',?6,NULL,NULL)"
+                         VALUES(?1,?2,?3,?4,NULL,?5,'pending',?6,NULL,NULL,?7)"
                     ),
                     params![
                         id,
@@ -309,7 +318,8 @@ impl BotStore {
                         old.source,
                         old.source_ref,
                         body,
-                        old.created_at
+                        old.created_at,
+                        old.id
                     ],
                 )?;
                 out.push(must_select(tx, &id)?);
@@ -454,6 +464,10 @@ mod tests {
         let next = s.next_pending("bot_a").unwrap().unwrap();
         assert!(next.body.starts_with(RESTART_NOTE));
         assert!(next.body.ends_with(&a.body));
+        assert_eq!(next.relaunch_of.as_deref(), Some(a.id.as_str()));
+        assert_eq!(fresh[0].relaunch_of.as_deref(), Some(a.id.as_str()));
+        assert_eq!(s.get_inbox(&a.id).unwrap().unwrap().relaunch_of, None);
+        assert_eq!(s.get_inbox(&b.id).unwrap().unwrap().relaunch_of, None);
         assert_eq!(next.created_at, 1);
         assert_ne!(next.id, a.id);
         s.mark_running(&next.id, 11).unwrap();

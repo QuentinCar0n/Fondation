@@ -59,6 +59,9 @@ public final class RequestRouter: Sendable {
                 let botId = req.args["botId"]?.stringValue
                 await state.setBanner(BannerState(botId: botId, botName: name, phase: phase))
                 return .success(id: req.id)
+            case HelperTools.ackUserEvents:
+                await state.ackUserEvents()
+                return .success(id: req.id)
             case HelperTools.neverCapture:
                 var list: [String]?
                 if let items = req.args["bundleIds"]?.arrayValue {

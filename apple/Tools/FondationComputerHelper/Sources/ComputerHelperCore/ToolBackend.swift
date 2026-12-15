@@ -101,11 +101,12 @@ public struct Admission: Sendable {
 /// Banners: one per bot (`BannerState.key`). A turn is active while any banner is `running`
 /// and the helper is not stopped; real user events then set the takeover mark.
 ///
-/// Takeover clearing: `set_stopped` always clears the mark. A `running` or `hidden` banner
+/// Takeover clearing: `set_stopped` and `ack_user_events` (an approval card was answered)
+/// always clear the mark. A `running` or `hidden` banner
 /// clears it only when no other bot is still `running` (another bot's turn keeps its
 /// detection). `paused` never clears it. The daemon sends `running` at turn start and on
-/// resume, `paused` when it pauses, `hidden` at turn end. It sends nothing when an approval
-/// card is answered: see the Task 17 report.
+/// resume, `paused` when it pauses, `hidden` at turn end, `ack_user_events` after a card
+/// answer.
 ///
 /// The screen lock has one source of truth, `setScreenLocked`, which Task 18 drives from the
 /// lock notifications; `status` and the refusals both read it.
@@ -115,10 +116,12 @@ public actor HelperState {
     public private(set) var banners: [String: BannerState] = [:]
     public private(set) var neverCapture: [String]
     public private(set) var screenLocked: Bool
-    /// Set by a banner's Resume button; read by the daemon through `status`; cleared by the
-    /// next `running` banner (the daemon resumed).
+    /// Set by a banner's Resume button while a banner is paused; read by the daemon through
+    /// `status`; cleared by the next `running` banner (the daemon resumed) or once no banner
+    /// is paused any more.
     public private(set) var resumeRequested: Bool = false
-    /// Set by a banner's Stop button or the stop hotkey; cleared by `set_stopped true`.
+    /// Set by a banner's Stop button or the stop hotkey while not stopped; cleared by
+    /// `set_stopped true`.
     public private(set) var stopRequested: Bool = false
 
     public init(stopped: Bool = false, screenLocked: Bool = false) {
@@ -153,8 +156,8 @@ public actor HelperState {
         } else {
             banners[key] = value
         }
+        if value.phase == .running || !anyPaused { resumeRequested = false }
         guard value.phase != .paused else { return }
-        if value.phase == .running { resumeRequested = false }
         let othersRunning = banners.contains { $0.key != key && $0.value.phase == .running }
         if !othersRunning { takeover.clear() }
     }
@@ -168,9 +171,22 @@ public actor HelperState {
         screenLocked = value
     }
 
-    public func requestResume() { resumeRequested = true }
+    /// Ignored while no banner is paused: a stale request would resume a later pause.
+    public func requestResume() {
+        if anyPaused { resumeRequested = true }
+    }
 
-    public func requestStop() { stopRequested = true }
+    /// Ignored while already stopped: the daemon acts on it only when not stopped, so a stale
+    /// request would undo the next "resume all".
+    public func requestStop() {
+        if !stopped { stopRequested = true }
+    }
+
+    /// `ack_user_events`: the user's input answered an approval card. Clears the mark even
+    /// when other bots run; `lastUserEvent` is kept for the idle count.
+    public func ackUserEvents() {
+        takeover.clear()
+    }
 
     /// Event tap entry point. Returns true when the event starts a takeover.
     @discardableResult

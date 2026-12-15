@@ -112,6 +112,54 @@ struct RouterTests {
         #expect(await state.banners.keys.sorted() == ["Ada"])
     }
 
+    /// R2-I1: a stop shortcut pressed while already stopped must not undo the next resume all.
+    @Test func stopRequestWhileStoppedIsIgnored() async throws {
+        let (router, _, state) = makeRouter()
+        _ = await router.handle(line: requestLine("set_stopped", #"{"stopped":true}"#))
+        await state.requestStop()
+        _ = await router.handle(line: requestLine("set_stopped", #"{"stopped":false}"#))
+        let st = try decodeResponse(await router.handle(line: requestLine("status")))
+        #expect(st.result?["stopRequested"] == .bool(false))
+    }
+
+    /// R2-m1: Resume only counts while a banner is paused, and is dropped once none is.
+    @Test func resumeRequestNeedsAPausedBanner() async throws {
+        let (router, _, state) = makeRouter()
+        await state.requestResume()
+        #expect(await !state.resumeRequested)
+        _ = await router.handle(line: requestLine("set_banner", #"{"botName":"Ada","state":"paused"}"#))
+        await state.requestResume()
+        #expect(await state.resumeRequested)
+        _ = await router.handle(line: requestLine("set_banner", #"{"botName":"Ada","state":"hidden"}"#))
+        #expect(await !state.resumeRequested)
+    }
+
+    /// Card answered: `ack_user_events` clears the mark even with another bot running, keeps
+    /// `lastUserEvent`, skips the backend and is accepted while stopped.
+    @Test func ackUserEventsClearsTakeoverUnconditionally() async throws {
+        let (router, backend, state) = makeRouter()
+        #expect(HelperTools.control.contains("ack_user_events"))
+        for id in ["a", "b"] {
+            _ = await router.handle(line: requestLine("set_banner", #"{"botId":"\#(id)","botName":"Ada","state":"running"}"#))
+        }
+        let t = Date(timeIntervalSince1970: 1_800_000_000)
+        await state.observeUserEvent(userData: 0, at: t)
+        #expect(await state.takeover.takenOver)
+        let r = try decodeResponse(await router.handle(line: requestLine("ack_user_events")))
+        #expect(r.ok && r.result == .emptyObject)
+        #expect(await !state.takeover.takenOver)
+        #expect(await state.takeover.lastUserEvent == t)
+        #expect(try decodeResponse(await router.handle(line: requestLine("click"))).ok)
+
+        await state.observeUserEvent(userData: 0, at: t + 1)
+        _ = await router.handle(line: requestLine("set_stopped", #"{"stopped":true}"#))
+        await state.observeUserEvent(userData: 0, at: t + 2)
+        let stopped = try decodeResponse(await router.handle(line: requestLine("ack_user_events", token: "x")))
+        #expect(stopped.error?.message == "bad token")
+        #expect(try decodeResponse(await router.handle(line: requestLine("ack_user_events"))).ok)
+        #expect(backend.callNames == ["click"])
+    }
+
     @Test func ensureCapturableRefusesNeverCapturedApps() throws {
         let ctx = ToolContext(neverCapture: NeverCapture.defaults) { nil }
         #expect(throws: HelperFailure.neverCaptured) { try ctx.ensureCapturable(bundleId: "com.apple.keychainaccess") }
@@ -256,6 +304,7 @@ struct RouterTests {
         _ = await router.handle(line: requestLine("set_banner", #"{"botName":"Ada","state":"paused"}"#))
         _ = await router.handle(line: requestLine("set_stopped", #"{"stopped":false}"#))
         _ = await router.handle(line: requestLine("never_capture", #"{"bundleIds":[]}"#))
+        _ = await router.handle(line: requestLine("ack_user_events"))
         #expect(backend.callNames.isEmpty)
         _ = await router.handle(line: requestLine("status"))
         _ = await router.handle(line: requestLine("inspect", #"{"tool":"click","args":{}}"#))
@@ -264,6 +313,7 @@ struct RouterTests {
 
     @Test func bannerRequestsAreClearedByTheDaemonAnswer() async throws {
         let (router, _, state) = makeRouter()
+        await state.setBanner(BannerState(botName: "Ada", phase: .paused))
         await state.requestResume()
         await state.requestStop()
         var st = try decodeResponse(await router.handle(line: requestLine("status")))
@@ -278,10 +328,11 @@ struct RouterTests {
     /// a pending resume.
     @Test func pendingBannerRequestsSurviveUnrelatedAnswers() async throws {
         let (router, _, state) = makeRouter()
+        await state.setBanner(BannerState(botName: "Ada", phase: .paused))
         await state.requestStop()
         await state.requestResume()
         _ = await router.handle(line: requestLine("set_stopped", #"{"stopped":false}"#))
-        _ = await router.handle(line: requestLine("set_banner", #"{"botName":"Ada","state":"paused"}"#))
+        _ = await router.handle(line: requestLine("set_banner", #"{"botName":"Bob","state":"paused"}"#))
         let st = try decodeResponse(await router.handle(line: requestLine("status")))
         #expect(st.result?["stopRequested"] == .bool(true) && st.result?["resumeRequested"] == .bool(true))
     }

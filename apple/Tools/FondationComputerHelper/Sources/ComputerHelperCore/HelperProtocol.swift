@@ -309,8 +309,13 @@ public enum HelperTools {
     public static let setStopped = "set_stopped"
     public static let neverCapture = "never_capture"
     public static let inspect = "inspect"
+    /// Sent by the daemon once an approval card is answered (approve once, approve for the
+    /// session, deny): the user's input that answered it is not a takeover. No args.
+    public static let ackUserEvents = "ack_user_events"
 
-    public static let control: Set<String> = [status, setBanner, setStopped, neverCapture, inspect]
+    public static let control: Set<String> = [
+        status, setBanner, setStopped, neverCapture, inspect, ackUserEvents,
+    ]
 
     /// Reads (`READ_TOOLS` in `policy.rs`); every other tool is an action.
     public static let reads: Set<String> = ["screenshot", "ax_tree", "app_list"]

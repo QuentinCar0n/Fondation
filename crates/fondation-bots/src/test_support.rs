@@ -10,10 +10,15 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 
+use crate::BotsRuntime;
 use crate::approvals::{Approvals, CardAnswer};
 use crate::computer::{CONTROL_STATUS, HelperClient, HelperError, HelperRequest, HelperResponse};
 use crate::host::{BotEvent, BotHost, CardRequest, HomeTurn, TurnPoll};
-use crate::model::{Bot, BotEngine, BotMode};
+use crate::model::{Bot, BotEngine, BotLimits, BotMode, BotPolicy, BotStatus, BotWorkspace};
+use crate::paths::BotPaths;
+use crate::screen::ScreenSlots;
+use crate::store::BotStore;
+use crate::supervisor::SupervisorConfig;
 use crate::supervisor::{ActiveTurn, BotSupervisor, TurnContext, TurnEngine, TurnOutcome};
 
 /// Records every call; turn outcomes are scripted through `set_poll`.
@@ -294,6 +299,84 @@ impl TurnEngine for FakeEngine {
         let out = self.play(&ctx, steps).await;
         self.running.fetch_sub(1, Ordering::SeqCst);
         out
+    }
+}
+
+/// Bearer token of the test runtime's MCP route.
+pub const TEST_MCP_TOKEN: &str = "test-mcp-token";
+
+/// A `BotsRuntime` over fakes, with the fakes kept for assertions. The supervisor is not
+/// started; `engine` is registered as `"provider"`.
+pub struct TestRuntime {
+    pub rt: BotsRuntime,
+    pub helper: Arc<FakeHelper>,
+    pub host: Arc<FakeHost>,
+    pub engine: Arc<FakeEngine>,
+}
+
+/// Supervised provider bot with the given id and home thread.
+pub fn test_bot(id: &str, thread_id: &str) -> Bot {
+    Bot {
+        id: id.into(),
+        name: "Scout".into(),
+        avatar: "S".into(),
+        persona: "p".into(),
+        engine: BotEngine::Provider {
+            provider_instance_id: "claude".into(),
+            model: "m".into(),
+        },
+        mode: BotMode::Supervised,
+        workspace: BotWorkspace::Session,
+        policy: BotPolicy::default(),
+        limits: BotLimits::default(),
+        home_thread_id: thread_id.into(),
+        status: BotStatus::Idle,
+        status_reason: None,
+        created_at: 1,
+        updated_at: 1,
+    }
+}
+
+/// Runtime with its store in `dir` and bot folders under `dir/bots`.
+pub fn runtime(dir: &Path) -> TestRuntime {
+    let fs = Arc::new(fondation_store::FondationStore::open(dir).expect("open store"));
+    let store = Arc::new(BotStore::new(fs));
+    let helper = Arc::new(FakeHelper::new());
+    let approvals = Arc::new(Approvals::new());
+    let host = Arc::new(FakeHost::new(approvals.clone()));
+    let paths = BotPaths::new(dir.join("bots"));
+    let engine = FakeEngine::new();
+    let mut engines: HashMap<&'static str, Arc<dyn TurnEngine>> = HashMap::new();
+    engines.insert("provider", engine.clone());
+    let config = SupervisorConfig {
+        keep_awake: Arc::new(|| None),
+        ..SupervisorConfig::default()
+    };
+    let supervisor = BotSupervisor::new(
+        store.clone(),
+        helper.clone(),
+        host.clone(),
+        approvals.clone(),
+        paths.clone(),
+        engines.clone(),
+        config,
+    );
+    engine.attach(&supervisor);
+    TestRuntime {
+        rt: BotsRuntime {
+            store,
+            helper: helper.clone(),
+            supervisor,
+            engines,
+            host: host.clone(),
+            paths,
+            mcp_token: Arc::from(TEST_MCP_TOKEN),
+            approvals,
+            screens: Arc::new(ScreenSlots::new()),
+        },
+        helper,
+        host,
+        engine,
     }
 }
 

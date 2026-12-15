@@ -12,6 +12,7 @@ pub mod limits;
 pub mod model;
 pub mod paths;
 pub mod policy;
+pub mod screen;
 pub mod store;
 pub mod supervisor;
 pub mod templates;
@@ -29,9 +30,30 @@ pub use limits::*;
 pub use model::*;
 pub use paths::{BotPaths, computer_dir, socket_path, token_path, valid_bot_id};
 pub use policy::*;
+pub use screen::ScreenSlots;
 pub use store::*;
 pub use supervisor::{
     ActiveTurn, BotSupervisor, HELPER_BLOCKED_REASON, PauseReason, SupervisorConfig, TurnContext,
     TurnEngine, TurnOutcome,
 };
 pub use templates::{BotTemplate, TemplateDefaults, template_defaults};
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use computer::HelperClient;
+
+/// Everything the bot routes and the `fondation-computer` server need, cloned per request.
+#[derive(Clone)]
+pub struct BotsRuntime {
+    pub store: Arc<BotStore>,
+    pub helper: Arc<dyn HelperClient>,
+    pub supervisor: Arc<BotSupervisor>,
+    pub engines: HashMap<&'static str, Arc<dyn TurnEngine>>,
+    pub host: Arc<dyn BotHost>,
+    pub paths: BotPaths,
+    /// Bearer token of `/mcp/computer/{thread_id}` (shared with `fondation-browser`).
+    pub mcp_token: Arc<str>,
+    pub approvals: Arc<Approvals>,
+    pub screens: Arc<ScreenSlots>,
+}

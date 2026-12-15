@@ -21,8 +21,11 @@ async-trait.workspace = true
 tokio-util.workspace = true
 rand.workspace = true
 chrono.workspace = true
+axum.workspace = true
+base64.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
 tracing-subscriber.workspace = true
 tokio = { workspace = true, features = ["full", "test-util"] }
+tower = { workspace = true, features = ["util"] }

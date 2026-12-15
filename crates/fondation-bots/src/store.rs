@@ -84,14 +84,14 @@ impl BotRow {
     }
 }
 
-fn to_snake<T: Serialize>(v: &T) -> BotsResult<String> {
+pub(crate) fn to_snake<T: Serialize>(v: &T) -> BotsResult<String> {
     match serde_json::to_value(v)? {
         Value::String(s) => Ok(s),
         other => Err(BotsError::Invalid(format!("not a string enum: {other}"))),
     }
 }
 
-fn from_snake<T: DeserializeOwned>(s: &str) -> BotsResult<T> {
+pub(crate) fn from_snake<T: DeserializeOwned>(s: &str) -> BotsResult<T> {
     Ok(serde_json::from_value(Value::String(s.to_string()))?)
 }
 

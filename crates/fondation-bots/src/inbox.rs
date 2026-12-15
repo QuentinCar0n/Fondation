@@ -1,0 +1,484 @@
+//! Persistent bot inbox: ordering, coalescing, duplicates, recovery after restart.
+
+use crate::error::{BotsError, BotsResult};
+use crate::store::{BotStore, from_snake, to_snake};
+use rusqlite::{OptionalExtension, Row, Transaction, params};
+use serde::{Deserialize, Serialize};
+
+pub const RESTART_NOTE: &str = "Tour interrompu par un redémarrage, reprends depuis le journal.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InboxSource {
+    App,
+    Schedule,
+    Bot,
+    Imessage,
+    Telegram,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InboxState {
+    Pending,
+    Running,
+    Done,
+    Failed,
+    Interrupted,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxEntry {
+    pub id: String,
+    pub bot_id: String,
+    pub source: InboxSource,
+    pub source_ref: Option<String>,
+    pub coalesce_key: Option<String>,
+    pub body: String,
+    pub state: InboxState,
+    pub created_at: i64,
+    pub started_at: Option<i64>,
+    pub finished_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewInboxEntry {
+    pub bot_id: String,
+    pub source: InboxSource,
+    pub source_ref: Option<String>,
+    pub coalesce_key: Option<String>,
+    pub body: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PushOutcome {
+    Created(InboxEntry),
+    Coalesced(InboxEntry),
+    Duplicate(InboxEntry),
+}
+
+impl PushOutcome {
+    pub fn entry(&self) -> &InboxEntry {
+        match self {
+            Self::Created(e) | Self::Coalesced(e) | Self::Duplicate(e) => e,
+        }
+    }
+}
+
+const COLS: &str = "id, bot_id, source, source_ref, coalesce_key, body, state, created_at, \
+    started_at, finished_at";
+
+/// Raw row, converted outside the SQLite closure so enum errors stay typed.
+struct Raw {
+    id: String,
+    bot_id: String,
+    source: String,
+    source_ref: Option<String>,
+    coalesce_key: Option<String>,
+    body: String,
+    state: String,
+    created_at: i64,
+    started_at: Option<i64>,
+    finished_at: Option<i64>,
+}
+
+impl Raw {
+    fn read(r: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: r.get(0)?,
+            bot_id: r.get(1)?,
+            source: r.get(2)?,
+            source_ref: r.get(3)?,
+            coalesce_key: r.get(4)?,
+            body: r.get(5)?,
+            state: r.get(6)?,
+            created_at: r.get(7)?,
+            started_at: r.get(8)?,
+            finished_at: r.get(9)?,
+        })
+    }
+
+    fn into_entry(self) -> BotsResult<InboxEntry> {
+        Ok(InboxEntry {
+            id: self.id,
+            bot_id: self.bot_id,
+            source: from_snake(&self.source)?,
+            source_ref: self.source_ref,
+            coalesce_key: self.coalesce_key,
+            body: self.body,
+            state: from_snake(&self.state)?,
+            created_at: self.created_at,
+            started_at: self.started_at,
+            finished_at: self.finished_at,
+        })
+    }
+}
+
+fn select_one(tx: &Transaction<'_>, id: &str) -> rusqlite::Result<Option<Raw>> {
+    tx.query_row(
+        &format!("SELECT {COLS} FROM bot_inbox WHERE id = ?1"),
+        params![id],
+        Raw::read,
+    )
+    .optional()
+}
+
+fn must_select(tx: &Transaction<'_>, id: &str) -> rusqlite::Result<Raw> {
+    select_one(tx, id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)
+}
+
+fn new_id() -> String {
+    format!("inb_{}", uuid::Uuid::now_v7().simple())
+}
+
+enum Pushed {
+    Created(Raw),
+    Coalesced(Raw),
+    Duplicate(Raw),
+}
+
+impl BotStore {
+    /// Writes the entry to SQLite (committed) before returning.
+    pub fn push_inbox(&self, new: NewInboxEntry, now: i64) -> BotsResult<PushOutcome> {
+        let source = to_snake(&new.source)?;
+        let pushed = self.fondation().with_bot_tables(|tx| {
+            if new.source == InboxSource::App
+                && let Some(r) = &new.source_ref
+            {
+                let dup = tx
+                    .query_row(
+                        &format!(
+                            "SELECT {COLS} FROM bot_inbox WHERE bot_id = ?1 AND source = 'app' \
+                             AND source_ref = ?2 ORDER BY created_at ASC, id ASC LIMIT 1"
+                        ),
+                        params![new.bot_id, r],
+                        Raw::read,
+                    )
+                    .optional()?;
+                if let Some(d) = dup {
+                    return Ok(Pushed::Duplicate(d));
+                }
+            }
+            if let Some(k) = new.coalesce_key.as_deref().filter(|k| !k.is_empty()) {
+                let id: Option<String> = tx
+                    .query_row(
+                        "SELECT id FROM bot_inbox WHERE bot_id = ?1 AND state = 'pending' \
+                         AND coalesce_key = ?2 ORDER BY created_at ASC, id ASC LIMIT 1",
+                        params![new.bot_id, k],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                if let Some(id) = id {
+                    tx.execute(
+                        "UPDATE bot_inbox SET body = ?2 WHERE id = ?1",
+                        params![id, new.body],
+                    )?;
+                    return Ok(Pushed::Coalesced(must_select(tx, &id)?));
+                }
+            }
+            let id = new_id();
+            tx.execute(
+                &format!(
+                    "INSERT INTO bot_inbox({COLS}) \
+                     VALUES(?1,?2,?3,?4,?5,?6,'pending',?7,NULL,NULL)"
+                ),
+                params![
+                    id,
+                    new.bot_id,
+                    source,
+                    new.source_ref,
+                    new.coalesce_key,
+                    new.body,
+                    now
+                ],
+            )?;
+            Ok(Pushed::Created(must_select(tx, &id)?))
+        })?;
+        let (out, kind) = match pushed {
+            Pushed::Created(r) => (PushOutcome::Created(r.into_entry()?), "created"),
+            Pushed::Coalesced(r) => (PushOutcome::Coalesced(r.into_entry()?), "coalesced"),
+            Pushed::Duplicate(r) => (PushOutcome::Duplicate(r.into_entry()?), "duplicate"),
+        };
+        tracing::debug!(bot_id = %out.entry().bot_id, outcome = kind, "bot_inbox_pushed");
+        Ok(out)
+    }
+
+    pub fn pending(&self, bot_id: &str) -> BotsResult<Vec<InboxEntry>> {
+        let rows = self.fondation().with_bot_tables(|tx| {
+            let mut st = tx.prepare(&format!(
+                "SELECT {COLS} FROM bot_inbox WHERE bot_id = ?1 AND state = 'pending' \
+                 ORDER BY created_at ASC, id ASC"
+            ))?;
+            st.query_map(params![bot_id], Raw::read)?
+                .collect::<Result<Vec<_>, _>>()
+        })?;
+        rows.into_iter().map(Raw::into_entry).collect()
+    }
+
+    pub fn next_pending(&self, bot_id: &str) -> BotsResult<Option<InboxEntry>> {
+        Ok(self.pending(bot_id)?.into_iter().next())
+    }
+
+    pub fn get_inbox(&self, id: &str) -> BotsResult<Option<InboxEntry>> {
+        let row = self.fondation().with_bot_tables(|tx| select_one(tx, id))?;
+        row.map(Raw::into_entry).transpose()
+    }
+
+    pub fn mark_running(&self, id: &str, now: i64) -> BotsResult<()> {
+        let n = self.fondation().with_bot_tables(|tx| {
+            tx.execute(
+                "UPDATE bot_inbox SET state = 'running', started_at = ?2 WHERE id = ?1",
+                params![id, now],
+            )
+        })?;
+        if n == 0 {
+            return Err(BotsError::NotFound(id.to_string()));
+        }
+        Ok(())
+    }
+
+    pub fn finish_inbox(&self, id: &str, state: InboxState, now: i64) -> BotsResult<()> {
+        let s = to_snake(&state)?;
+        let n = self.fondation().with_bot_tables(|tx| {
+            tx.execute(
+                "UPDATE bot_inbox SET state = ?2, finished_at = ?3 WHERE id = ?1",
+                params![id, s, now],
+            )
+        })?;
+        if n == 0 {
+            return Err(BotsError::NotFound(id.to_string()));
+        }
+        Ok(())
+    }
+
+    /// Marks the bot's `running` entries `interrupted` and returns them as updated.
+    pub fn interrupt_running(&self, bot_id: &str, now: i64) -> BotsResult<Vec<InboxEntry>> {
+        let rows = self
+            .fondation()
+            .with_bot_tables(|tx| interrupt(tx, Some(bot_id), now))?;
+        rows.into_iter().map(Raw::into_entry).collect()
+    }
+
+    /// Marks the bot's `pending` entries `failed`; returns how many changed.
+    pub fn fail_pending(&self, bot_id: &str, now: i64) -> BotsResult<usize> {
+        Ok(self.fondation().with_bot_tables(|tx| {
+            tx.execute(
+                "UPDATE bot_inbox SET state = 'failed', finished_at = ?2 \
+                 WHERE bot_id = ?1 AND state = 'pending'",
+                params![bot_id, now],
+            )
+        })?)
+    }
+
+    /// Interrupts every `running` entry (all bots) and re-queues each as a new `pending`
+    /// entry carrying the restart note, with the original `created_at`. Atomic.
+    /// Returns the new pending entries.
+    pub fn recover_after_restart(&self, now: i64) -> BotsResult<Vec<InboxEntry>> {
+        let rows = self.fondation().with_bot_tables(|tx| {
+            let interrupted = interrupt(tx, None, now)?;
+            let mut out = Vec::with_capacity(interrupted.len());
+            for old in interrupted {
+                let id = new_id();
+                let body = format!("{RESTART_NOTE}\n\n{}", old.body);
+                tx.execute(
+                    &format!(
+                        "INSERT INTO bot_inbox({COLS}) \
+                         VALUES(?1,?2,?3,?4,NULL,?5,'pending',?6,NULL,NULL)"
+                    ),
+                    params![
+                        id,
+                        old.bot_id,
+                        old.source,
+                        old.source_ref,
+                        body,
+                        old.created_at
+                    ],
+                )?;
+                out.push(must_select(tx, &id)?);
+            }
+            Ok(out)
+        })?;
+        if !rows.is_empty() {
+            tracing::info!(count = rows.len(), "bot_inbox_recovered");
+        }
+        rows.into_iter().map(Raw::into_entry).collect()
+    }
+}
+
+fn interrupt(tx: &Transaction<'_>, bot_id: Option<&str>, now: i64) -> rusqlite::Result<Vec<Raw>> {
+    let mut st = tx.prepare(&format!(
+        "SELECT {COLS} FROM bot_inbox WHERE state = 'running' AND (?1 IS NULL OR bot_id = ?1) \
+         ORDER BY created_at ASC, id ASC"
+    ))?;
+    let rows: Vec<Raw> = st
+        .query_map(params![bot_id], Raw::read)?
+        .collect::<Result<_, _>>()?;
+    drop(st);
+    let mut out = Vec::with_capacity(rows.len());
+    for mut r in rows {
+        tx.execute(
+            "UPDATE bot_inbox SET state = 'interrupted', finished_at = ?2 WHERE id = ?1",
+            params![r.id, now],
+        )?;
+        r.state = "interrupted".into();
+        r.finished_at = Some(now);
+        out.push(r);
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fondation_store::FondationStore;
+    use std::sync::Arc;
+
+    fn store() -> (tempfile::TempDir, BotStore) {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Arc::new(FondationStore::open(dir.path()).unwrap());
+        (dir, BotStore::new(s))
+    }
+
+    fn new(key: Option<&str>, body: &str) -> NewInboxEntry {
+        NewInboxEntry {
+            bot_id: "bot_a".into(),
+            source: InboxSource::Schedule,
+            source_ref: None,
+            coalesce_key: key.map(Into::into),
+            body: body.into(),
+        }
+    }
+
+    fn push(s: &BotStore, key: &str, body: &str, t: i64) -> PushOutcome {
+        s.push_inbox(new(Some(key), body), t).unwrap()
+    }
+
+    fn app(s: &BotStore, run: &str, body: &str) -> PushOutcome {
+        s.push_inbox(
+            NewInboxEntry {
+                source: InboxSource::App,
+                source_ref: Some(run.into()),
+                ..new(None, body)
+            },
+            5,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn pending_entries_come_out_oldest_first() {
+        let (_d, s) = store();
+        let a = s.push_inbox(new(None, "a"), 1).unwrap().entry().clone();
+        let b = s.push_inbox(new(None, "b"), 2).unwrap().entry().clone();
+        assert_eq!(s.next_pending("bot_a").unwrap().unwrap().id, a.id);
+        s.mark_running(&a.id, 3).unwrap();
+        s.finish_inbox(&a.id, InboxState::Done, 4).unwrap();
+        assert_eq!(s.next_pending("bot_a").unwrap().unwrap().id, b.id);
+        let done = s.get_inbox(&a.id).unwrap().unwrap();
+        assert_eq!(done.state, InboxState::Done);
+        assert_eq!((done.started_at, done.finished_at), (Some(3), Some(4)));
+    }
+
+    #[test]
+    fn same_coalesce_key_merges_pending_entry() {
+        let (_d, s) = store();
+        push(&s, "k", "v1", 1);
+        let o = push(&s, "k", "v2", 2);
+        assert!(matches!(o, PushOutcome::Coalesced(_)));
+        let p = s.pending("bot_a").unwrap();
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].body, "v2");
+        assert_eq!(p[0].created_at, 1);
+    }
+
+    #[test]
+    fn empty_coalesce_key_never_merges() {
+        let (_d, s) = store();
+        push(&s, "", "v1", 1);
+        assert!(matches!(push(&s, "", "v2", 2), PushOutcome::Created(_)));
+        assert_eq!(s.pending("bot_a").unwrap().len(), 2);
+    }
+
+    #[test]
+    fn coalesce_ignores_running_entries() {
+        let (_d, s) = store();
+        let first = push(&s, "k", "v1", 1);
+        s.mark_running(&first.entry().id, 2).unwrap();
+        let o = push(&s, "k", "v2", 3);
+        assert!(matches!(o, PushOutcome::Created(_)));
+        assert_ne!(o.entry().id, first.entry().id);
+    }
+
+    #[test]
+    fn app_retry_with_same_run_id_is_duplicate() {
+        let (_d, s) = store();
+        let e = app(&s, "run_1", "hi");
+        let again = app(&s, "run_1", "hi");
+        assert!(matches!(again, PushOutcome::Duplicate(ref d) if d.id == e.entry().id));
+        assert_eq!(s.pending("bot_a").unwrap().len(), 1);
+        s.mark_running(&e.entry().id, 6).unwrap();
+        s.finish_inbox(&e.entry().id, InboxState::Done, 7).unwrap();
+        assert!(matches!(app(&s, "run_1", "hi"), PushOutcome::Duplicate(_)));
+    }
+
+    #[test]
+    fn restart_requeues_running_entries_with_note() {
+        let (_d, s) = store();
+        let a = s.push_inbox(new(None, "a"), 1).unwrap().entry().clone();
+        let b = s.push_inbox(new(None, "b"), 2).unwrap().entry().clone();
+        s.mark_running(&a.id, 3).unwrap();
+        let fresh = s.recover_after_restart(10).unwrap();
+        assert_eq!(fresh.len(), 1);
+        assert_eq!(
+            s.get_inbox(&a.id).unwrap().unwrap().state,
+            InboxState::Interrupted
+        );
+        let next = s.next_pending("bot_a").unwrap().unwrap();
+        assert!(next.body.starts_with(RESTART_NOTE));
+        assert!(next.body.ends_with(&a.body));
+        assert_eq!(next.created_at, 1);
+        assert_ne!(next.id, a.id);
+        s.mark_running(&next.id, 11).unwrap();
+        s.finish_inbox(&next.id, InboxState::Done, 12).unwrap();
+        assert_eq!(s.next_pending("bot_a").unwrap().unwrap().id, b.id);
+    }
+
+    #[test]
+    fn interrupt_and_fail_are_scoped_to_the_bot() {
+        let (_d, s) = store();
+        let a = s.push_inbox(new(None, "a"), 1).unwrap().entry().clone();
+        let other = s
+            .push_inbox(
+                NewInboxEntry {
+                    bot_id: "bot_b".into(),
+                    ..new(None, "x")
+                },
+                1,
+            )
+            .unwrap()
+            .entry()
+            .clone();
+        s.mark_running(&a.id, 2).unwrap();
+        s.mark_running(&other.id, 2).unwrap();
+        let hit = s.interrupt_running("bot_a", 3).unwrap();
+        assert_eq!(hit.len(), 1);
+        assert_eq!(hit[0].state, InboxState::Interrupted);
+        assert_eq!(
+            s.get_inbox(&other.id).unwrap().unwrap().state,
+            InboxState::Running
+        );
+        s.push_inbox(new(None, "p"), 4).unwrap();
+        assert_eq!(s.fail_pending("bot_a", 5).unwrap(), 1);
+        assert!(s.pending("bot_a").unwrap().is_empty());
+    }
+
+    #[test]
+    fn entry_is_written_before_processing() {
+        let (d, s) = store();
+        let e = s.push_inbox(new(None, "a"), 1).unwrap().entry().clone();
+        drop(s);
+        let second = BotStore::new(Arc::new(FondationStore::open(d.path()).unwrap()));
+        assert_eq!(second.next_pending("bot_a").unwrap().unwrap().id, e.id);
+    }
+}

@@ -2,6 +2,7 @@
 //! back through `resolve` (from the thread approval route) and wakes the waiting tool call.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use parking_lot::Mutex;
@@ -21,11 +22,34 @@ pub enum CardAnswer {
     Stopped,
 }
 
+/// A registered waiter. Dropping it unresolved removes its entry from the pending map.
+pub struct PendingCard {
+    pending: Arc<Mutex<HashMap<String, Waiter>>>,
+    request_id: String,
+    rx: oneshot::Receiver<CardAnswer>,
+}
+
+impl PendingCard {
+    pub async fn wait(mut self, timeout: Duration, cancel: &CancellationToken) -> CardAnswer {
+        tokio::select! {
+            r = &mut self.rx => r.unwrap_or(CardAnswer::Stopped),
+            () = tokio::time::sleep(timeout) => CardAnswer::Timeout,
+            () = cancel.cancelled() => CardAnswer::Stopped,
+        }
+    }
+}
+
+impl Drop for PendingCard {
+    fn drop(&mut self) {
+        self.pending.lock().remove(&self.request_id);
+    }
+}
+
 type Waiter = (String, oneshot::Sender<CardAnswer>);
 
 #[derive(Default)]
 pub struct Approvals {
-    pending: Mutex<HashMap<String, Waiter>>,
+    pending: Arc<Mutex<HashMap<String, Waiter>>>,
 }
 
 impl Approvals {
@@ -37,8 +61,21 @@ impl Approvals {
         format!("{BOT_REQUEST_PREFIX}{}", uuid::Uuid::new_v4().simple())
     }
 
-    /// Registers the waiter, then waits for an answer, the timeout or a stop.
-    /// Poll it before opening the card so a fast answer cannot be missed.
+    /// Registers the waiter immediately (synchronously), so an answer that arrives before the
+    /// first await is not lost. Open the card after this call.
+    pub fn register(&self, bot_id: &str, request_id: &str) -> PendingCard {
+        let (tx, rx) = oneshot::channel();
+        self.pending
+            .lock()
+            .insert(request_id.to_string(), (bot_id.to_string(), tx));
+        PendingCard {
+            pending: self.pending.clone(),
+            request_id: request_id.to_string(),
+            rx,
+        }
+    }
+
+    /// Register then wait for an answer, the timeout or a stop.
     pub async fn wait(
         &self,
         bot_id: &str,
@@ -46,17 +83,9 @@ impl Approvals {
         timeout: Duration,
         cancel: &CancellationToken,
     ) -> CardAnswer {
-        let (tx, rx) = oneshot::channel();
-        self.pending
-            .lock()
-            .insert(request_id.to_string(), (bot_id.to_string(), tx));
-        let answer = tokio::select! {
-            r = rx => r.unwrap_or(CardAnswer::Stopped),
-            () = tokio::time::sleep(timeout) => CardAnswer::Timeout,
-            () = cancel.cancelled() => CardAnswer::Stopped,
-        };
-        self.pending.lock().remove(request_id);
-        answer
+        self.register(bot_id, request_id)
+            .wait(timeout, cancel)
+            .await
     }
 
     /// Delivers the user answer. False when the id is not a pending bot card.
@@ -64,7 +93,7 @@ impl Approvals {
         let Some((_, tx)) = self.pending.lock().remove(request_id) else {
             return false;
         };
-        let answer = if text == Some(fondation_protocol::APPROVE_SESSION_TEXT) {
+        let answer = if approved && text == Some(fondation_protocol::APPROVE_SESSION_TEXT) {
             CardAnswer::Session
         } else if approved {
             CardAnswer::Once
@@ -101,6 +130,7 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
+    /// Registers synchronously, then waits on a task: no scheduling crutch needed.
     fn spawn_wait(
         a: &Arc<Approvals>,
         bot: &str,
@@ -108,14 +138,9 @@ mod tests {
         t: Duration,
         c: &CancellationToken,
     ) -> tokio::task::JoinHandle<CardAnswer> {
-        let (a, bot, id, c) = (a.clone(), bot.to_string(), id.to_string(), c.clone());
-        tokio::spawn(async move { a.wait(&bot, &id, t, &c).await })
-    }
-
-    async fn settle() {
-        for _ in 0..5 {
-            tokio::task::yield_now().await;
-        }
+        let c = c.clone();
+        let reg = a.register(bot, id);
+        tokio::spawn(async move { reg.wait(t, &c).await })
     }
 
     #[tokio::test]
@@ -123,7 +148,6 @@ mod tests {
         let a = Arc::new(Approvals::new());
         let c = CancellationToken::new();
         let h = spawn_wait(&a, "b1", "botreq_1", Duration::from_secs(60), &c);
-        settle().await;
         assert!(a.resolve("botreq_1", true, None));
         assert_eq!(h.await.unwrap(), CardAnswer::Once);
         assert!(!a.resolve("botreq_1", true, None));
@@ -134,7 +158,6 @@ mod tests {
         let a = Arc::new(Approvals::new());
         let c = CancellationToken::new();
         let h = spawn_wait(&a, "b1", "botreq_1", Duration::from_secs(60), &c);
-        settle().await;
         a.resolve(
             "botreq_1",
             true,
@@ -148,9 +171,43 @@ mod tests {
         let a = Arc::new(Approvals::new());
         let c = CancellationToken::new();
         let h = spawn_wait(&a, "b1", "botreq_1", Duration::from_secs(60), &c);
-        settle().await;
         a.resolve("botreq_1", false, Some("no thanks"));
         assert_eq!(h.await.unwrap(), CardAnswer::Deny);
+    }
+
+    #[tokio::test]
+    async fn resolve_before_first_await_is_not_lost() {
+        let a = Approvals::new();
+        let c = CancellationToken::new();
+        let pending = a.register("b1", "botreq_1");
+        assert!(a.resolve("botreq_1", true, None));
+        assert_eq!(
+            pending.wait(Duration::from_secs(60), &c).await,
+            CardAnswer::Once
+        );
+    }
+
+    #[test]
+    fn dropped_pending_card_removes_entry() {
+        let a = Approvals::new();
+        drop(a.register("b1", "botreq_1"));
+        assert!(!a.resolve("botreq_1", true, None));
+    }
+
+    #[tokio::test]
+    async fn denied_with_session_text_is_deny() {
+        let a = Approvals::new();
+        let pending = a.register("b1", "botreq_1");
+        assert!(a.resolve(
+            "botreq_1",
+            false,
+            Some(fondation_protocol::APPROVE_SESSION_TEXT)
+        ));
+        let c = CancellationToken::new();
+        assert_eq!(
+            pending.wait(Duration::from_secs(1), &c).await,
+            CardAnswer::Deny
+        );
     }
 
     #[test]
@@ -163,7 +220,6 @@ mod tests {
         let a = Arc::new(Approvals::new());
         let c = CancellationToken::new();
         let h = spawn_wait(&a, "b1", "botreq_1", Duration::from_secs(1800), &c);
-        settle().await;
         tokio::time::advance(Duration::from_secs(1801)).await;
         assert_eq!(h.await.unwrap(), CardAnswer::Timeout);
         assert!(!a.resolve("botreq_1", true, None));
@@ -176,7 +232,6 @@ mod tests {
         let h1 = spawn_wait(&a, "b1", "botreq_1", Duration::from_secs(60), &c);
         let h2 = spawn_wait(&a, "b2", "botreq_2", Duration::from_secs(60), &c);
         let h3 = spawn_wait(&a, "b2", "botreq_3", Duration::from_secs(60), &c);
-        settle().await;
         a.stop_bot("b1");
         assert_eq!(h1.await.unwrap(), CardAnswer::Stopped);
         a.stop_all();
@@ -189,7 +244,6 @@ mod tests {
         let a = Arc::new(Approvals::new());
         let c = CancellationToken::new();
         let h = spawn_wait(&a, "b1", "botreq_1", Duration::from_secs(60), &c);
-        settle().await;
         c.cancel();
         assert_eq!(h.await.unwrap(), CardAnswer::Stopped);
     }

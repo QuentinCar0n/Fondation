@@ -62,10 +62,11 @@ impl BotHost for FakeHost {
         Ok(())
     }
     fn start_home_turn(&self, turn: HomeTurn) -> Result<(), String> {
+        // A new turn starts Running. A test scripts its outcome with `set_poll` AFTER the
+        // start; a state set before the start is overwritten.
         self.polls
             .lock()
-            .entry(turn.thread_id.clone())
-            .or_insert(TurnPoll::Running);
+            .insert(turn.thread_id.clone(), TurnPoll::Running);
         self.turns.lock().push(turn);
         Ok(())
     }
@@ -203,16 +204,22 @@ mod tests {
         let host = FakeHost::new(approvals.clone());
         host.set_poll("t", TurnPoll::Done { report: None });
         assert_eq!(host.poll_turn("t", "r"), TurnPoll::Done { report: None });
+        host.start_home_turn(HomeTurn {
+            thread_id: "t".into(),
+            run_id: "r2".into(),
+            text: String::new(),
+            sender: None,
+            system_notes: vec![],
+        })
+        .unwrap();
+        assert_eq!(host.poll_turn("t", "r2"), TurnPoll::Running);
         let token = tokio_util::sync::CancellationToken::new();
-        let waiter = {
-            let a = approvals.clone();
-            tokio::spawn(async move {
-                a.wait("b", "botreq_x", std::time::Duration::from_secs(5), &token)
-                    .await
-            })
-        };
-        tokio::task::yield_now().await;
-        tokio::task::yield_now().await;
+        let pending = approvals.register("b", "botreq_x");
+        let waiter = tokio::spawn(async move {
+            pending
+                .wait(std::time::Duration::from_secs(5), &token)
+                .await
+        });
         assert!(host.answer_card("botreq_x", true, None));
         assert_eq!(waiter.await.unwrap(), CardAnswer::Once);
     }

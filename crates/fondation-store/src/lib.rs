@@ -1,3 +1,4 @@
+pub mod bots;
 pub mod queue_ops;
 pub mod thread_archive;
 pub mod usage;
@@ -405,6 +406,7 @@ impl FondationStore {
         let conn = Connection::open(&db_path)?;
         conn.execute_batch(SCHEMA_SQL)?;
         thread_archive::migrate(&conn)?;
+        bots::migrate(&conn)?;
         let search = Arc::new(Mutex::new(SearchEngine::open(
             &data_dir.join("search_index"),
         )?));

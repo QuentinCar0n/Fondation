@@ -228,7 +228,8 @@ struct ScheduledTaskEditorSheet: View {
     @State private var sigSecret = ""
     @State private var runAt = Date().addingTimeInterval(3600)
     @State private var timeMinutes = 9 * 60
-    @State private var bots: [(String, String)] = []
+    /// nil : liste en cours de chargement.
+    @State private var bots: [(String, String)]?
     @State private var botsFailed = false
 
     private var live: ScheduledTask? { task.flatMap { t in store.schedules.first { $0.id == t.id } } ?? task }
@@ -262,8 +263,7 @@ struct ScheduledTaskEditorSheet: View {
             Button("Rotate", role: .destructive) { rotate() }
         }
         .task { await loadDraft() }
-        // Liste des bots à part : un /api/bots lent ne retarde pas le brouillon.
-        .task { if let list = await MacSchedule.bots(store) { bots = list } else { botsFailed = true } }
+        .task { await loadBots() }
     }
 
     @ViewBuilder private var form: some View {
@@ -332,10 +332,27 @@ struct ScheduledTaskEditorSheet: View {
     /// Destination « A bot » : chaque exécution va dans la boîte de réception du bot, sans thread.
     private var toBot: Bool { o.destination?.isBot == true }
 
+    private var botOptions: [(String, String)] {
+        if botsFailed { return [("", "Could not load bots")] }
+        guard let bots else { return [("", "Loading bots…")] }
+        return bots.isEmpty ? [("", "No bots yet")] : bots
+    }
+
+    /// Liste des bots à part : un /api/bots lent ne retarde pas le brouillon.
+    private func loadBots() async {
+        if bots != nil && !botsFailed { return }
+        bots = nil
+        botsFailed = false
+        let list = await MacSchedule.bots(store)
+        guard !Task.isCancelled else { return }
+        bots = list ?? []
+        botsFailed = list == nil
+    }
+
     private var destinationChoice: Binding<String> {
         Binding(get: { toBot ? ScheduleDestinationDTO.botKind : o.threadMode }, set: { v in
             if v == ScheduleDestinationDTO.botKind {
-                o.destination = .bot(o.destination?.botId ?? bots.first?.0)
+                o.destination = .bot(o.destination?.botId ?? bots?.first?.0)
             } else {
                 o.destination = nil
                 o.threadMode = v
@@ -364,7 +381,7 @@ struct ScheduledTaskEditorSheet: View {
             SPicker(value: destinationChoice, options: MacSchedule.destinations, width: 320, label: "Destination")
             if toBot {
                 SPicker(value: Binding(get: { o.destination?.botId ?? "" }, set: { o.destination = .bot($0) }),
-                        options: botsFailed ? [("", "Could not load bots")] : bots.isEmpty ? [("", "No bots yet")] : bots,
+                        options: botOptions,
                         width: 320, label: "Bot")
                 SMuted("Each run goes to the bot's inbox. The bot works on it in its own thread.")
                 if o.mode == "webhook" { SMuted("Requests to this URL become tasks for the bot.") }
@@ -776,7 +793,8 @@ struct WebhookDeliveriesSheet: View {
                         Text("\(d.method) · \(when(d.receivedAt))").font(SFont.ui(13))
                         if d.signatureVerified { Text("Signature verified").font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme)) }
                     }
-                    if let e = d.error { Text(e).font(SFont.ui(13)).foregroundStyle(d.outcome == "filtered" ? SettingsColors.muted(scheme) : .red) }
+                    // « filtered » et « coalesced » expliquent l'issue, ce ne sont pas des erreurs.
+                    if let e = d.error { Text(e).font(SFont.ui(13)).foregroundStyle(["filtered", "coalesced"].contains(d.outcome) ? SettingsColors.muted(scheme) : .red) }
                     block(d.pendingWindow == true ? "Scheduled run" : "Prompt sent to the agent",
                           d.renderedPrompt ?? (d.pendingWindow == true ? "Run scheduled when the window closes; no run started yet." : "No run was started for this request."))
                     if !d.missingFields.isEmpty { SMuted("Empty placeholders: \(d.missingFields.joined(separator: ", "))") }

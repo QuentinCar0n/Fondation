@@ -447,10 +447,18 @@ pub fn spawn_time_scheduler(rt: Arc<FondationRuntime>) {
 
 /// A scheduled (not manual) run that is due: runs it when the gate script allows, else marks
 /// the slot handled so a failing gate does not retry every tick. Whatever the destination.
-/// A failed run uses its slot too (its error stays in `schedule.<id>.last_error`).
+/// A run aimed at a bot that does not exist uses its slot too (its error stays in
+/// `schedule.<id>.last_error`); any other failure is retried on the next tick.
 pub fn run_due_task(rt: &Arc<FondationRuntime>, task_id: &str) {
-    let ran = gate_allows(rt, task_id) && rt.trigger_scheduled_task(task_id).is_ok();
-    if !ran
+    let mark_slot = if gate_allows(rt, task_id) {
+        match rt.trigger_scheduled_task(task_id) {
+            Ok(_) => false,
+            Err(e) => crate::bots_glue::is_missing_bot(&e),
+        }
+    } else {
+        true
+    };
+    if mark_slot
         && let Ok(tasks) = rt.store.list_scheduled_tasks()
         && let Some(mut t) = tasks.into_iter().find(|t| t.id == task_id)
     {
@@ -1291,6 +1299,12 @@ mod tests {
                 .create_home_thread(&bot("pending"), &dir.join("work"))
                 .unwrap();
             bots.store.create_bot(&bot(&home)).unwrap();
+            seed_task(&rt, dir, bot_id);
+            (rt, home)
+        }
+
+        /// Task s1 (project p1, which does not exist) aimed at `bot_id`.
+        fn seed_task(rt: &FondationRuntime, dir: &std::path::Path, bot_id: &str) {
             let task = ScheduledTask {
                 id: "s1".into(),
                 project_id: "p1".into(),
@@ -1315,7 +1329,6 @@ mod tests {
                 ..Default::default()
             };
             save(&rt.store, "s1", &opts);
-            (rt, home)
         }
 
         fn pending(rt: &FondationRuntime) -> Vec<InboxEntry> {
@@ -1483,6 +1496,36 @@ mod tests {
                 rt.store.get_kv(&last_error_key("s1")).unwrap(),
                 Some(json!("Bot not found: bot_gone"))
             );
+        }
+
+        /// Daemon start: the schedulers may tick before `build_router` installs the bots runtime.
+        /// That run fails with its own error and keeps its slot for the next tick.
+        #[test]
+        fn due_bot_task_waits_for_the_bots_runtime() {
+            let dir = tempfile::tempdir().unwrap();
+            let rt = runtime(dir.path());
+            seed_task(&rt, dir.path(), BOT);
+            run_due_task(&rt, "s1");
+            let t = task(&rt);
+            assert_eq!(t.last_run_at_ms, None, "slot kept for the next tick");
+            assert_eq!(t.run_count, 0);
+            assert_eq!(
+                rt.store.get_kv(&last_error_key("s1")).unwrap(),
+                Some(json!(crate::bots_glue::BOTS_NOT_READY))
+            );
+        }
+
+        /// Only a missing bot uses the slot: a thread-path failure is retried on the next tick.
+        #[test]
+        fn thread_path_failure_keeps_its_slot() {
+            let dir = tempfile::tempdir().unwrap();
+            let rt = runtime(dir.path());
+            seed_task(&rt, dir.path(), BOT);
+            save(&rt.store, "s1", &ScheduleOptions::default());
+            run_due_task(&rt, "s1");
+            let t = task(&rt);
+            assert_eq!(t.last_run_at_ms, None);
+            assert!(rt.store.get_kv(&last_error_key("s1")).unwrap().is_some());
         }
 
         /// Turns s1 into a webhook task aimed at the bot, with `edit` applied to its options.

@@ -620,10 +620,21 @@ pub fn intercept(
     }))
 }
 
+/// `push_scheduled` before `install` built the bots runtime (daemon start): a run that is due
+/// keeps its slot and is retried on the next tick.
+pub const BOTS_NOT_READY: &str = "Bots are not ready yet";
+/// Prefix of the error for a bot id that does not exist (the bots runtime is installed).
+const BOT_NOT_FOUND: &str = "Bot not found: ";
+
+/// True for the error of a run aimed at a bot that does not exist: retrying cannot help.
+pub fn is_missing_bot(error: &str) -> bool {
+    error.starts_with(BOT_NOT_FOUND)
+}
+
 /// A scheduled task run aimed at a bot (SPEC section 6): a `schedule` entry in its inbox, with
 /// the task id as `source_ref`, merged with a pending run of the same key. Returns the bot's
 /// home thread, and true when the run merged into a pending entry. Fails with
-/// `Bot not found: <id>` for an unknown bot.
+/// `Bot not found: <id>` for an unknown bot, `BOTS_NOT_READY` before the bots runtime exists.
 pub fn push_scheduled(
     rt: &Arc<FondationRuntime>,
     bot_id: &str,
@@ -631,13 +642,12 @@ pub fn push_scheduled(
     body: String,
     coalesce_key: String,
 ) -> Result<(String, bool), String> {
-    let not_found = || format!("Bot not found: {bot_id}");
-    let bots = rt.bots.get().ok_or_else(not_found)?;
+    let bots = rt.bots.get().ok_or_else(|| BOTS_NOT_READY.to_string())?;
     let bot = bots
         .store
         .get_bot(bot_id)
         .map_err(|e| e.to_string())?
-        .ok_or_else(not_found)?;
+        .ok_or_else(|| format!("{BOT_NOT_FOUND}{bot_id}"))?;
     let pushed = bots
         .store
         .push_inbox(

@@ -106,7 +106,8 @@ struct MobileSettingsDeliveryDetail: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("\(d.label) · \(d.method)").font(MSType.body).foregroundStyle(T3M.fg)
                         if d.signatureVerified { Text("Signature verified").font(MSType.footnote).foregroundStyle(T3M.muted) }
-                        if let e = d.error { Text(e).font(MSType.footnote).foregroundStyle(d.outcome == "filtered" ? T3M.muted : T3M.danger) }
+                        // « filtered » et « coalesced » expliquent l'issue, ce ne sont pas des erreurs.
+                        if let e = d.error { Text(e).font(MSType.footnote).foregroundStyle(["filtered", "coalesced"].contains(d.outcome) ? T3M.muted : T3M.danger) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading).padding(16)
                 }

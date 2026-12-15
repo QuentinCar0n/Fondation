@@ -3634,6 +3634,8 @@ async fn handle_ws(socket: WebSocket, rt: Arc<FondationRuntime>, json_mode: bool
 }
 
 pub async fn serve_http(rt: Arc<FondationRuntime>, addr: SocketAddr) -> std::io::Result<()> {
+    // The router installs the bots runtime: tasks aimed at a bot can run from the first tick.
+    let app = build_router(Arc::clone(&rt));
     rt.spawn_background_scheduler();
     schedule_options::spawn_time_scheduler(Arc::clone(&rt));
     cloud_relay::spawn(Arc::clone(&rt));
@@ -3645,7 +3647,6 @@ pub async fn serve_http(rt: Arc<FondationRuntime>, addr: SocketAddr) -> std::io:
             warn!("QUIC listener skipped on {qaddr}: {e}");
         }
     }
-    let app = build_router(rt);
     // TCP_NODELAY: small writes (a video frame's last segment, a touch, a pong) leave at once
     // instead of waiting for the previous segment's ACK.
     let listener = axum::serve::ListenerExt::tap_io(

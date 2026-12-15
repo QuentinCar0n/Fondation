@@ -139,7 +139,8 @@ struct MobileSettingsTaskEditor: View {
     /// T3 taskMissing : la tâche éditée n'est plus dans la liste de l'environnement.
     @State private var taskMissing = false
     /// Bots de l'environnement (id, nom), lus sur /api/bots pour la destination « A bot ».
-    @State private var bots: [(String, String)] = []
+    /// nil : liste en cours de chargement.
+    @State private var bots: [(String, String)]?
     @State private var botsFailed = false
     static let maxDeliveryAgeMinutes = 24 * 60
 
@@ -239,14 +240,14 @@ struct MobileSettingsTaskEditor: View {
         let choice: String = toBot ? ScheduleDestinationDTO.botKind : o.threadMode
         let modeValue: String = MSTaskText.destinations.first { $0.0 == choice }?.1 ?? ""
         let botId: String = o.destination?.botId ?? ""
-        let botValue: String = bots.first { $0.0 == botId }?.1
-            ?? (botsFailed ? "Could not load bots" : bots.isEmpty ? "No bots yet" : "Choose bot")
+        let botValue: String = bots?.first { $0.0 == botId }?.1
+            ?? (botsFailed ? "Could not load bots" : bots == nil ? "Loading bots…" : bots?.isEmpty == true ? "No bots yet" : "Choose bot")
         let botFooter: String = "Each run goes to the bot's inbox. The bot works on it in its own thread."
             + (o.mode == "webhook" ? " Requests to this URL become tasks for the bot." : "")
         return MSSection("Destination", footer: toBot ? botFooter : destinationFooter) {
             msSelect("Runs go to", value: modeValue, options: MSTaskText.destinations, selected: choice) { v in
                 if v == ScheduleDestinationDTO.botKind {
-                    o.destination = .bot(o.destination?.botId ?? bots.first?.0)
+                    o.destination = .bot(o.destination?.botId ?? bots?.first?.0)
                 } else {
                     o.destination = nil
                     o.threadMode = v
@@ -255,7 +256,7 @@ struct MobileSettingsTaskEditor: View {
             }
             if toBot {
                 MSSeparator()
-                msSelect("Bot", value: botValue, options: bots, selected: botId) { o.destination = .bot($0) }
+                msSelect("Bot", value: botValue, options: bots ?? [], selected: botId) { o.destination = .bot($0) }
             } else if o.threadMode != "new_thread" {
                 MSSeparator()
                 MSActionRow(label: "Thread", value: threadLabel, disabled: projectId.isEmpty || saving) { pickingThread = true }
@@ -345,7 +346,7 @@ struct MobileSettingsTaskEditor: View {
                     .modifier(MobileHidesDock())
             }
             .task { await loadDraft() }
-            .task { if let list = await fetchBots() { bots = list } else { botsFailed = true } }
+            .task { await loadBots() }
             .task { await watchTask() }
             .task { await MSManagedPolicy.shared.load(store) }
     }
@@ -613,6 +614,18 @@ struct MobileSettingsTaskEditor: View {
         }
         maxAgeText = o.maxDeliveryAgeMinutes.map(String.init) ?? ""
         baseline = snapshot
+    }
+
+    /// Relancée à chaque retour sur l'éditeur : garde une liste déjà lue, réessaie après un échec,
+    /// et ignore une requête annulée (navigation) au lieu de la compter comme un échec.
+    private func loadBots() async {
+        if bots != nil && !botsFailed { return }
+        bots = nil
+        botsFailed = false
+        let list = await fetchBots()
+        guard !Task.isCancelled else { return }
+        bots = list ?? []
+        botsFailed = list == nil
     }
 
     /// Bots de l'environnement (id, nom) lus sur /api/bots, à part du brouillon. nil : échec.

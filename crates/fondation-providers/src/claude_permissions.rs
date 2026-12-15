@@ -171,6 +171,8 @@ pub fn approval_kind(card_request_id: &str, request: &Value) -> TurnItemKind {
             .and_then(Value::as_str)
             .map(str::to_string),
         decision: None,
+        preview_path: None,
+        preview_target: None,
     }
 }
 

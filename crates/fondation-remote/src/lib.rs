@@ -3,6 +3,7 @@ pub mod agent_browser;
 pub mod agent_devices;
 pub mod auto_settle;
 pub mod boot_recovery;
+pub mod bots_glue;
 pub mod child_approvals;
 pub mod clone_to_machine;
 pub mod cloud_certs;
@@ -282,6 +283,10 @@ pub struct FondationRuntime {
     pub http_port: u16,
     pub quic_port: Option<u16>,
     pub started_at: Instant,
+    /// Bots runtime, set once by `bots_glue::install` (from `build_router`).
+    pub bots: std::sync::OnceLock<fondation_bots::BotsRuntime>,
+    /// The bot host behind `bots`, kept typed for the per-turn system notes.
+    bot_host: std::sync::OnceLock<Arc<bots_glue::RuntimeBotHost>>,
     dispatch_lock: Mutex<()>,
     /// Secrets typed by the user, held in RAM only until the provider request is resolved.
     /// Keyed by request id; the event log only ever sees the `memory:<request_id>` marker.
@@ -331,6 +336,8 @@ impl FondationRuntime {
             http_port,
             quic_port: Some(http_port.saturating_add(1)),
             started_at: Instant::now(),
+            bots: std::sync::OnceLock::new(),
+            bot_host: std::sync::OnceLock::new(),
             dispatch_lock: Mutex::new(()),
             secret_vault: Mutex::new(HashMap::new()),
             locations: Mutex::new(None),
@@ -560,6 +567,10 @@ impl FondationRuntime {
 
     /// Serializes decision + SQLite commit, notifies subscribers, and spawns outbox effects.
     pub fn dispatch(self: &Arc<Self>, envelope: CommandEnvelope) -> Result<CommandReceipt, String> {
+        // A message typed in a bot home thread goes to the bot inbox (bots_glue.rs).
+        if let Some(r) = bots_glue::intercept(self, &envelope) {
+            return r;
+        }
         let fork_info = match &envelope.command {
             OrchestrationCommand::ForkThread {
                 new_thread_id,
@@ -954,6 +965,10 @@ impl FondationRuntime {
                         let d = agent_devices::session_for(self.as_ref(), &thread_id);
                         s.servers.extend(d.servers);
                         s.notes.extend(d.notes);
+                        // `fondation-computer` and the bot's notes: bot home threads only.
+                        let b = bots_glue::session_for(self.as_ref(), &thread_id);
+                        s.servers.extend(b.servers);
+                        s.notes.extend(b.notes);
                         s.servers.extend(device_connectors::session_server(
                             self.http_port,
                             &thread_id,
@@ -1033,6 +1048,12 @@ impl FondationRuntime {
                 approved,
                 text,
             } => {
+                // A bot card is answered to the waiting `fondation-computer` call, never to the
+                // provider adapter (bots_glue.rs).
+                if request_id.starts_with(fondation_bots::BOT_REQUEST_PREFIX) {
+                    bots_glue::resolve_card(&self, &request_id, approved, text.as_deref());
+                    return;
+                }
                 // A secret answer arrives as `memory:<request_id>`: swap the marker for the
                 // value held in RAM so the real secret never touches the event log.
                 let text = match text {
@@ -1401,6 +1422,8 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     let pr_code = pr_code::pr_code_router(Arc::clone(&rt));
     let mobile_pr = mobile_pr::mobile_pr_router(Arc::clone(&rt));
     let review_guide = review_guide::review_guide_router(Arc::clone(&rt));
+    // `/api/bots` and `POST /mcp/computer/{thread_id}`, behind the same guard (bots_glue.rs).
+    let bots_routes = bots_glue::install(&rt, None);
     let workflows_routes =
         workflows_labs::workflows_labs_router(Some(Arc::new(workflows_labs::RuntimeAgentHost {
             rt: Arc::clone(&rt),
@@ -1656,6 +1679,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(pr_code)
         .merge(mobile_pr)
         .merge(review_guide)
+        .merge(bots_routes)
         .merge(workflows_routes)
         .merge(usage_prices)
         .merge(settings_extras)

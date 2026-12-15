@@ -10,6 +10,7 @@ fondation-auth = { path = "../fondation-auth" }
 fondation-orchestrator = { path = "../fondation-orchestrator" }
 fondation-store = { path = "../fondation-store" }
 fondation-git = { path = "../fondation-git" }
+fondation-bots = { path = "../fondation-bots" }
 fondation-pty = { path = "../fondation-pty" }
 fondation-providers = { path = "../fondation-providers" }
 fondation-mcp = { path = "../fondation-mcp" }
@@ -56,3 +57,4 @@ fondation-auth = { path = "../fondation-auth" }
 tempfile.workspace = true
 tokio-tungstenite.workspace = true
 tower = { workspace = true, features = ["util"] }
+tokio-util.workspace = true

@@ -1,0 +1,1122 @@
+//! Glue between `fondation-bots` and the daemon runtime (SPEC bots sections 2, 7 and 12).
+//!
+//! - `install` builds the `BotsRuntime` once, starts its supervisor and returns the `/api/bots`
+//!   routes and `POST /mcp/computer/{thread_id}`, merged by `build_router` inside the local guard
+//!   (Host, Origin and API token checks, Fondation Connect included).
+//! - `RuntimeBotHost` runs bot turns, cards and reports on ordinary threads through `dispatch`.
+//! - `intercept` turns a message the user types in a bot home thread into an inbox entry.
+//! - `session_for` adds `fondation-computer` and the turn's system notes to home threads only.
+//! - `resolve_card` hands a bot card answer to the waiting tool call, never to the adapter.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Weak};
+
+use axum::Router;
+use fondation_bots::computer::{
+    HelperClient, HelperError, HelperRequest, HelperResponse, helper_client_from_env, mcp,
+};
+use fondation_bots::{
+    Approvals, Bot, BotEngine, BotEvent, BotHost, BotMode, BotPaths, BotStore, BotSupervisor,
+    BotsRuntime, CardAnswer, CardRequest, HomeTurn, InboxSource, NewInboxEntry, ProviderEngine,
+    PushOutcome, ScreenSlots, SupervisorConfig, TurnEngine, TurnPoll, bots_router,
+};
+use fondation_protocol::{
+    ApprovalDecision, CommandEnvelope, CommandReceipt, DomainEvent, InteractionMode,
+    OrchestrationCommand, PreviewTarget, RunState, TurnItem, TurnItemKind,
+};
+use fondation_providers::{SessionMcp, SessionMcpServer};
+use parking_lot::Mutex;
+
+use crate::{FondationRuntime, agent_browser, managed_policy, now_ms};
+
+/// Project id prefix of the hidden project holding each bot's home thread.
+pub const BOT_PROJECT_PREFIX: &str = "prj_bot_";
+/// Idempotency key prefix of the turns a bot engine starts itself: `intercept` lets them through.
+const BOT_TURN_KEY_PREFIX: &str = "bot_turn_";
+const DAEMON_GONE: &str = "daemon_unavailable";
+
+fn bot_project_id(bot_id: &str) -> String {
+    format!(
+        "{BOT_PROJECT_PREFIX}{}",
+        bot_id.strip_prefix("bot_").unwrap_or(bot_id)
+    )
+}
+
+fn new_key(kind: &str, id: &str) -> String {
+    format!("{kind}_{id}_{}", uuid::Uuid::now_v7().simple())
+}
+
+/// Run id of a turn that is still going on the thread.
+fn active_run_id(state: &RunState) -> Option<&str> {
+    match state {
+        RunState::Starting { run_id, .. }
+        | RunState::Running { run_id, .. }
+        | RunState::AwaitingInput { run_id, .. }
+        | RunState::Compacting { run_id, .. }
+        | RunState::PausedUsageLimit { run_id, .. }
+        | RunState::AwaitingCheckpoint { run_id, .. } => Some(run_id),
+        RunState::Idle
+        | RunState::Completed { .. }
+        | RunState::Cancelled { .. }
+        | RunState::Failed { .. } => None,
+    }
+}
+
+/// `BotHost` over the daemon: every operation is an orchestration command on the home thread.
+pub struct RuntimeBotHost {
+    rt: Weak<FondationRuntime>,
+    /// System notes of the next turn of each home thread, taken by `session_for`.
+    notes: Mutex<HashMap<String, Vec<String>>>,
+}
+
+impl RuntimeBotHost {
+    pub fn new(rt: &Arc<FondationRuntime>) -> Self {
+        Self {
+            rt: Arc::downgrade(rt),
+            notes: Mutex::default(),
+        }
+    }
+
+    fn rt(&self) -> Result<Arc<FondationRuntime>, String> {
+        self.rt.upgrade().ok_or_else(|| DAEMON_GONE.to_string())
+    }
+
+    fn take_notes(&self, thread_id: &str) -> Vec<String> {
+        self.notes.lock().remove(thread_id).unwrap_or_default()
+    }
+
+    fn ensure_project(
+        rt: &Arc<FondationRuntime>,
+        bot: &Bot,
+        work_dir: &Path,
+    ) -> Result<String, String> {
+        let project_id = bot_project_id(&bot.id);
+        let state = rt
+            .store
+            .load_orchestrator_state()
+            .map_err(|e| e.to_string())?;
+        if state.projects.contains_key(&project_id) {
+            return Ok(project_id);
+        }
+        rt.dispatch(CommandEnvelope {
+            idempotency_key: new_key("bot_project", &bot.id),
+            command: OrchestrationCommand::CreateProject {
+                project_id: project_id.clone(),
+                name: bot.name.clone(),
+                root_path: work_dir.to_string_lossy().into_owned(),
+            },
+        })?;
+        Ok(project_id)
+    }
+}
+
+fn provider_of(engine: &BotEngine) -> Result<(&str, &str), String> {
+    match engine {
+        BotEngine::Provider {
+            provider_instance_id,
+            model,
+        } => Ok((provider_instance_id, model)),
+        BotEngine::Native { .. } => Err("engine_unavailable".to_string()),
+    }
+}
+
+impl BotHost for RuntimeBotHost {
+    fn create_home_thread(&self, bot: &Bot, work_dir: &Path) -> Result<String, String> {
+        let rt = self.rt()?;
+        let (provider, model) = provider_of(&bot.engine)?;
+        let project_id = Self::ensure_project(&rt, bot, work_dir)?;
+        let thread_id = format!("thr_{}", uuid::Uuid::now_v7().simple());
+        rt.dispatch(CommandEnvelope {
+            idempotency_key: new_key("bot_thread", &bot.id),
+            command: OrchestrationCommand::CreateThread {
+                thread_id: thread_id.clone(),
+                project_id,
+                title: bot.name.clone(),
+                provider_instance_id: provider.to_string(),
+                model_id: Some(model.to_string()),
+                runtime_mode: managed_policy::clamp_runtime_mode(bot.mode.runtime_mode()),
+                interaction_mode: InteractionMode::Default,
+                use_worktree: false,
+                base_branch: None,
+                parent_thread_id: None,
+                link_origin: Some(format!("bot:{}", bot.id)),
+                is_side_chat: false,
+            },
+        })?;
+        Ok(thread_id)
+    }
+
+    fn set_thread_engine(
+        &self,
+        thread_id: &str,
+        mode: BotMode,
+        engine: &BotEngine,
+    ) -> Result<(), String> {
+        let rt = self.rt()?;
+        let (provider, model) = match provider_of(engine) {
+            Ok((p, m)) => (Some(p.to_string()), Some(m.to_string())),
+            Err(_) => (None, None),
+        };
+        rt.dispatch(CommandEnvelope {
+            idempotency_key: new_key("bot_engine", thread_id),
+            command: OrchestrationCommand::UpdateThread {
+                thread_id: thread_id.to_string(),
+                title: None,
+                provider_instance_id: provider,
+                model_id: model,
+                runtime_mode: Some(managed_policy::clamp_runtime_mode(mode.runtime_mode())),
+                interaction_mode: None,
+                pinned: None,
+                group_name: None,
+                project_id: None,
+            },
+        })
+        .map(|_| ())
+    }
+
+    fn archive_thread(&self, thread_id: &str) -> Result<(), String> {
+        let rt = self.rt()?;
+        rt.dispatch(CommandEnvelope {
+            idempotency_key: new_key("bot_archive", thread_id),
+            command: OrchestrationCommand::ArchiveThread {
+                thread_id: thread_id.to_string(),
+                archived: true,
+            },
+        })
+        .map(|_| ())
+    }
+
+    fn start_home_turn(&self, turn: HomeTurn) -> Result<(), String> {
+        let rt = self.rt()?;
+        let thread_id = turn.thread_id.clone();
+        self.notes
+            .lock()
+            .insert(thread_id.clone(), turn.system_notes);
+        let sent = rt.dispatch(CommandEnvelope {
+            idempotency_key: format!("{BOT_TURN_KEY_PREFIX}{}", turn.run_id),
+            command: OrchestrationCommand::SendTurn {
+                thread_id: thread_id.clone(),
+                run_id: turn.run_id,
+                text: turn.text,
+                attachments: vec![],
+                model_id: None,
+                provider_instance_id: None,
+                runtime_mode: None,
+                interaction_mode: None,
+                model_options: None,
+                sender: turn.sender,
+            },
+        });
+        if let Err(e) = sent {
+            self.notes.lock().remove(&thread_id);
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    fn poll_turn(&self, thread_id: &str, run_id: &str) -> TurnPoll {
+        let Ok(rt) = self.rt() else {
+            return TurnPoll::Failed {
+                code: DAEMON_GONE.into(),
+            };
+        };
+        let page = match rt.store.get_thread_page(thread_id, None, 40) {
+            Ok(p) => p,
+            Err(e) => {
+                tracing::warn!(error = %e, "bot_home_thread_read_failed");
+                return TurnPoll::Running;
+            }
+        };
+        let report = || {
+            page.items.iter().rev().find_map(|i| match &i.kind {
+                TurnItemKind::AssistantMessage {
+                    text,
+                    streaming: false,
+                } if i.run_id == run_id => Some(text.clone()),
+                _ => None,
+            })
+        };
+        match &page.thread.run_state {
+            RunState::Completed { run_id: r, .. } if r == run_id => {
+                TurnPoll::Done { report: report() }
+            }
+            RunState::Failed {
+                run_id: r, code, ..
+            } if r == run_id => TurnPoll::Failed { code: code.clone() },
+            RunState::Cancelled { run_id: r } if r == run_id => TurnPoll::Cancelled,
+            RunState::PausedUsageLimit {
+                run_id: r,
+                reset_at_ms,
+                ..
+            } if r == run_id => TurnPoll::WaitingQuota {
+                reset_at_ms: *reset_at_ms,
+            },
+            _ => TurnPoll::Running,
+        }
+    }
+
+    fn current_run_id(&self, thread_id: &str) -> Option<String> {
+        let rt = self.rt().ok()?;
+        let page = rt.store.get_thread_page(thread_id, None, 1).ok()?;
+        active_run_id(&page.thread.run_state).map(str::to_string)
+    }
+
+    fn cancel_turn(&self, thread_id: &str) {
+        let Ok(rt) = self.rt() else { return };
+        if let Err(e) = rt.dispatch(CommandEnvelope {
+            idempotency_key: new_key("bot_cancel", thread_id),
+            command: OrchestrationCommand::CancelRun {
+                thread_id: thread_id.to_string(),
+                reason: "bot_cancel".into(),
+            },
+        }) {
+            tracing::warn!(error = %e, "bot_turn_cancel_failed");
+        }
+    }
+
+    fn post_report(&self, thread_id: &str, text: &str) {
+        let Ok(rt) = self.rt() else { return };
+        let now = now_ms();
+        rt.dispatch_provider_item(TurnItem {
+            id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+            thread_id: thread_id.to_string(),
+            run_id: self.current_run_id(thread_id).unwrap_or_default(),
+            ordinal: rt.next_ordinal(thread_id),
+            created_at_ms: now,
+            updated_at_ms: now,
+            kind: TurnItemKind::AssistantMessage {
+                text: text.to_string(),
+                streaming: false,
+            },
+        });
+    }
+
+    fn open_card(&self, card: &CardRequest) -> Result<(), String> {
+        let rt = self.rt()?;
+        let run_id = self
+            .current_run_id(&card.thread_id)
+            .ok_or_else(|| "no_running_turn".to_string())?;
+        // The capture file stays in the bot folder: clients load it through the bot route.
+        let preview_path = card.preview_path.as_ref().map(|_| {
+            format!(
+                "/api/bots/{}/cards/{}/preview",
+                card.bot_id, card.request_id
+            )
+        });
+        let now = now_ms();
+        let item = TurnItem {
+            id: format!("itm_{}", card.request_id),
+            thread_id: card.thread_id.clone(),
+            run_id: run_id.clone(),
+            ordinal: rt.next_ordinal(&card.thread_id),
+            created_at_ms: now,
+            updated_at_ms: now,
+            kind: TurnItemKind::ApprovalRequest {
+                request_id: card.request_id.clone(),
+                title: card.title.clone(),
+                command: Some(card.detail.clone()),
+                hook_digest: None,
+                subagent_name: Some(card.bot_name.clone()),
+                decision: None,
+                preview_target: preview_path
+                    .as_ref()
+                    .and(card.preview_target)
+                    .map(PreviewTarget),
+                preview_path,
+            },
+        };
+        rt.dispatch(CommandEnvelope {
+            idempotency_key: format!("req_{}", card.request_id),
+            command: OrchestrationCommand::ProviderRequestOpened {
+                thread_id: card.thread_id.clone(),
+                run_id,
+                item,
+            },
+        })
+        .map(|_| ())
+    }
+
+    fn close_card(&self, thread_id: &str, request_id: &str, answer: CardAnswer) {
+        let feedback = match answer {
+            CardAnswer::Timeout => "timeout",
+            CardAnswer::Stopped => "stopped",
+            // Answered by the user: the card already carries the decision.
+            CardAnswer::Once | CardAnswer::Session | CardAnswer::Deny => return,
+        };
+        let Ok(rt) = self.rt() else { return };
+        if let Err(e) = rt.dispatch(CommandEnvelope {
+            idempotency_key: format!("bot_close_{request_id}"),
+            command: OrchestrationCommand::RespondApproval {
+                thread_id: thread_id.to_string(),
+                request_id: request_id.to_string(),
+                decision: ApprovalDecision::Deny {
+                    feedback: Some(feedback.into()),
+                },
+            },
+        }) {
+            tracing::warn!(error = %e, "bot_card_close_failed");
+        }
+    }
+
+    fn publish(&self, ev: BotEvent) {
+        let Ok(rt) = self.rt() else { return };
+        let ev = match ev {
+            BotEvent::Updated {
+                bot_id,
+                status,
+                status_reason,
+            } => DomainEvent::BotUpdated {
+                bot_id,
+                status: serde_json::to_value(status)
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_string))
+                    .unwrap_or_default(),
+                status_reason,
+            },
+            BotEvent::Journal { bot_id, entry } => DomainEvent::BotJournal {
+                bot_id,
+                entry: serde_json::to_value(entry).unwrap_or_default(),
+            },
+            BotEvent::Stopped { stopped } => DomainEvent::BotsStopped { stopped },
+        };
+        // Sequence 0: live only, never in the event log.
+        let _ = rt.events_tx.send((0, ev));
+    }
+}
+
+/// Helper used by a runtime that is not the main daemon (tests, `--data-dir` dev daemons): the
+/// real helper's token file and socket belong to the main daemon only.
+struct NoHelper;
+
+#[async_trait::async_trait]
+impl HelperClient for NoHelper {
+    async fn call(&self, _req: HelperRequest) -> Result<HelperResponse, HelperError> {
+        Err(HelperError::HelperUnavailable(
+            "Fondation Computer Helper is only driven by the main daemon".into(),
+        ))
+    }
+}
+
+/// Data folder of the launchd daemon (`fondationd` default).
+fn main_data_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".fondation").join("userdata"))
+}
+
+fn is_main_daemon(rt: &FondationRuntime) -> bool {
+    main_data_dir().is_some_and(|d| d == rt.store.data_dir())
+}
+
+/// Builds the bots runtime once, starts its supervisor and returns the bot routes.
+/// `helper` replaces the default client (`FONDATION_COMPUTER_HELPER` or the helper socket).
+pub fn install(rt: &Arc<FondationRuntime>, helper: Option<Arc<dyn HelperClient>>) -> Router {
+    if let Some(bots) = rt.bots.get() {
+        return bots_router(bots.clone());
+    }
+    let main = is_main_daemon(rt);
+    let helper = helper.unwrap_or_else(|| {
+        if main || std::env::var_os("FONDATION_COMPUTER_HELPER").is_some() {
+            helper_client_from_env()
+        } else {
+            Arc::new(NoHelper)
+        }
+    });
+    let paths = BotPaths::new(if main {
+        BotPaths::default_root()
+    } else {
+        rt.store.data_dir().join("bots")
+    });
+    let store = Arc::new(BotStore::new(Arc::clone(&rt.store)));
+    let approvals = Arc::new(Approvals::new());
+    let host = Arc::new(RuntimeBotHost::new(rt));
+    let mut engines: HashMap<&'static str, Arc<dyn TurnEngine>> = HashMap::new();
+    engines.insert(
+        "provider",
+        Arc::new(ProviderEngine::new(host.clone(), paths.clone())),
+    );
+    let supervisor = BotSupervisor::new(
+        Arc::clone(&store),
+        Arc::clone(&helper),
+        host.clone(),
+        Arc::clone(&approvals),
+        paths.clone(),
+        engines.clone(),
+        SupervisorConfig::default(),
+    );
+    let bots = BotsRuntime {
+        store,
+        helper,
+        supervisor,
+        engines,
+        host: host.clone(),
+        paths,
+        mcp_token: Arc::from(agent_browser::token()),
+        approvals,
+        screens: Arc::new(ScreenSlots::new()),
+    };
+    if rt.bots.set(bots.clone()).is_err() {
+        // Another caller won the race: serve its runtime.
+        return rt
+            .bots
+            .get()
+            .map_or_else(Router::new, |b| bots_router(b.clone()));
+    }
+    let _ = rt.bot_host.set(host);
+    if tokio::runtime::Handle::try_current().is_ok() {
+        bots.supervisor.start();
+    } else {
+        tracing::warn!("bot_supervisor_not_started");
+    }
+    bots_router(bots)
+}
+
+/// `fondation-computer` and the turn's system notes, for a bot home thread only.
+pub fn session_for(rt: &FondationRuntime, thread_id: &str) -> SessionMcp {
+    let Some(bots) = rt.bots.get() else {
+        return SessionMcp::default();
+    };
+    match bots.store.bot_by_home_thread(thread_id) {
+        Ok(Some(_)) => {}
+        Ok(None) => return SessionMcp::default(),
+        Err(e) => {
+            tracing::warn!(error = %e, "bot_home_thread_lookup_failed");
+            return SessionMcp::default();
+        }
+    }
+    let notes = rt
+        .bot_host
+        .get()
+        .map(|h| h.take_notes(thread_id))
+        .unwrap_or_default();
+    SessionMcp {
+        servers: vec![SessionMcpServer {
+            name: mcp::SERVER_NAME.into(),
+            url: mcp::endpoint(rt.http_port, thread_id),
+            headers: vec![("Authorization".into(), format!("Bearer {}", bots.mcp_token))],
+            stdio: None,
+        }],
+        notes,
+    }
+}
+
+/// A message the user sends to a bot home thread (`SendTurn` or `QueueTurn`) goes to the bot
+/// inbox instead of starting a turn; the supervisor runs it with the same run id. Turns the bot
+/// engine starts itself (`bot_turn_` keys) and every other command pass through (`None`).
+pub fn intercept(
+    rt: &Arc<FondationRuntime>,
+    env: &CommandEnvelope,
+) -> Option<Result<CommandReceipt, String>> {
+    if env.idempotency_key.starts_with(BOT_TURN_KEY_PREFIX) {
+        return None;
+    }
+    let (thread_id, run_id, text) = match &env.command {
+        OrchestrationCommand::SendTurn {
+            thread_id,
+            run_id,
+            text,
+            ..
+        }
+        | OrchestrationCommand::QueueTurn {
+            thread_id,
+            run_id,
+            text,
+            ..
+        } => (thread_id, run_id, text),
+        _ => return None,
+    };
+    let bots = rt.bots.get()?;
+    let bot = match bots.store.bot_by_home_thread(thread_id) {
+        Ok(Some(b)) => b,
+        Ok(None) => return None,
+        Err(e) => return Some(Err(e.to_string())),
+    };
+    let pushed = bots.store.push_inbox(
+        NewInboxEntry {
+            bot_id: bot.id.clone(),
+            source: InboxSource::App,
+            source_ref: Some(run_id.clone()),
+            coalesce_key: None,
+            body: text.clone(),
+        },
+        now_ms(),
+    );
+    match pushed {
+        Ok(PushOutcome::Duplicate(_)) => {}
+        Ok(PushOutcome::Created(_) | PushOutcome::Coalesced(_)) => {
+            if tokio::runtime::Handle::try_current().is_ok() {
+                bots.supervisor.notify(&bot.id);
+            }
+        }
+        Err(e) => return Some(Err(e.to_string())),
+    }
+    Some(Ok(CommandReceipt {
+        idempotency_key: env.idempotency_key.clone(),
+        committed_seq: 0,
+        thread_id: Some(thread_id.clone()),
+    }))
+}
+
+/// Delivers the user's answer to a bot card. False when no bot tool call waits for it.
+pub fn resolve_card(
+    rt: &FondationRuntime,
+    request_id: &str,
+    approved: bool,
+    text: Option<&str>,
+) -> bool {
+    rt.bots
+        .get()
+        .is_some_and(|b| b.approvals.resolve(request_id, approved, text))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    use axum::body::Body;
+    use axum::extract::ConnectInfo;
+    use axum::http::{Request, StatusCode};
+    use fondation_auth::{AssetStore, HostIdentity};
+    use fondation_bots::computer::{HelperClient, HelperError, HelperRequest, HelperResponse};
+    use fondation_bots::{
+        Bot, BotEngine, BotLimits, BotMode, BotPolicy, BotStatus, BotStore, BotWorkspace,
+        CardAnswer, HomeTurn, InboxSource,
+    };
+    use fondation_protocol::{
+        ApprovalDecision, CommandEnvelope, InteractionMode, ModelDescriptor, OrchestrationCommand,
+        ProviderCapabilities, RuntimeMode,
+    };
+    use fondation_providers::{
+        ProviderAdapter, ProviderError, ProviderEvent, ProviderRegistry, TurnRequest,
+    };
+    use fondation_store::FondationStore;
+    use parking_lot::Mutex;
+    use std::net::SocketAddr;
+    use std::sync::Arc;
+    use tokio::sync::mpsc;
+    use tower::ServiceExt;
+
+    const PROVIDER: &str = "fake-prov";
+    const BOT: &str = "bot_a";
+
+    struct OkHelper;
+
+    #[async_trait::async_trait]
+    impl HelperClient for OkHelper {
+        async fn call(&self, req: HelperRequest) -> Result<HelperResponse, HelperError> {
+            Ok(HelperResponse {
+                id: req.id,
+                ok: true,
+                result: Some(serde_json::json!({})),
+                screenshot_jpeg_b64: None,
+                thumb_jpeg_b64: None,
+                duration_ms: Some(1),
+                error: None,
+            })
+        }
+    }
+
+    /// Thread id, run id, Claude MCP flags and notes of one turn the provider was asked to run.
+    type RecordedTurn = (String, String, Vec<String>, Vec<String>);
+
+    /// Records the turns it is asked to run (MCP flags, notes) and the requests it resolves.
+    #[derive(Default)]
+    struct Recorder {
+        turns: Mutex<Vec<RecordedTurn>>,
+        resolved: Mutex<Vec<String>>,
+    }
+
+    #[async_trait::async_trait]
+    impl ProviderAdapter for Recorder {
+        fn instance_id(&self) -> &str {
+            PROVIDER
+        }
+        fn label(&self) -> &str {
+            "Fake"
+        }
+        fn driver_kind(&self) -> &str {
+            "fake"
+        }
+        fn default_model(&self) -> Option<String> {
+            None
+        }
+        fn models(&self) -> Vec<ModelDescriptor> {
+            vec![]
+        }
+        fn capabilities(&self) -> ProviderCapabilities {
+            ProviderCapabilities::default()
+        }
+        async fn health_check(&self) -> (bool, Option<String>) {
+            (true, None)
+        }
+        async fn run_turn(
+            &self,
+            req: TurnRequest,
+            _events_tx: mpsc::UnboundedSender<ProviderEvent>,
+        ) -> Result<(), ProviderError> {
+            self.turns.lock().push((
+                req.thread_id.clone(),
+                req.run_id.clone(),
+                fondation_providers::session_mcp::claude_args(&req.session_mcp),
+                req.session_mcp.notes.clone(),
+            ));
+            Ok(())
+        }
+        async fn cancel_turn(&self, _thread_id: &str) -> Result<(), ProviderError> {
+            Ok(())
+        }
+        async fn resolve_request(
+            &self,
+            _thread_id: &str,
+            request_id: &str,
+            _approved: bool,
+            _text: Option<String>,
+        ) -> Result<(), ProviderError> {
+            self.resolved.lock().push(request_id.to_string());
+            Ok(())
+        }
+    }
+
+    struct Rig {
+        _dir: tempfile::TempDir,
+        rt: Arc<FondationRuntime>,
+        adapter: Arc<Recorder>,
+        home: String,
+    }
+
+    fn bot(home: &str) -> Bot {
+        Bot {
+            id: BOT.into(),
+            name: "Scout".into(),
+            avatar: "S".into(),
+            persona: "p".into(),
+            engine: BotEngine::Provider {
+                provider_instance_id: PROVIDER.into(),
+                model: "m1".into(),
+            },
+            mode: BotMode::Supervised,
+            workspace: BotWorkspace::Session,
+            policy: BotPolicy::default(),
+            limits: BotLimits::default(),
+            home_thread_id: home.into(),
+            status: BotStatus::Idle,
+            status_reason: None,
+            created_at: 1,
+            updated_at: 1,
+        }
+    }
+
+    /// Runtime with the recording provider, bots installed over `OkHelper` and one bot whose
+    /// home thread is made by `RuntimeBotHost`. `stopped` keeps the supervisor from taking
+    /// inbox entries.
+    async fn rig(stopped: bool) -> Rig {
+        let dir = tempfile::tempdir().unwrap();
+        let id = HostIdentity::load_or_create(&dir.path().join("id.json")).unwrap();
+        let store = Arc::new(FondationStore::open(&dir.path().join("db")).unwrap());
+        let assets = Arc::new(AssetStore::new(dir.path().join("assets")).unwrap());
+        let reg = Arc::new(ProviderRegistry::default());
+        let adapter = Arc::new(Recorder::default());
+        reg.register(adapter.clone());
+        let rt = FondationRuntime::new(id, store, assets, reg, 4321);
+        if stopped {
+            BotStore::new(Arc::clone(&rt.store))
+                .set_stopped(true, 1)
+                .unwrap();
+        }
+        let _router = install(&rt, Some(Arc::new(OkHelper)));
+        let bots = rt.bots.get().expect("installed");
+        let work = dir.path().join("work");
+        let home = bots
+            .host
+            .create_home_thread(&bot("pending"), &work)
+            .expect("home thread");
+        bots.store.create_bot(&bot(&home)).unwrap();
+        Rig {
+            _dir: dir,
+            rt,
+            adapter,
+            home,
+        }
+    }
+
+    fn send_turn(thread_id: &str, key: &str, run_id: &str, text: &str) -> CommandEnvelope {
+        CommandEnvelope {
+            idempotency_key: key.into(),
+            command: OrchestrationCommand::SendTurn {
+                thread_id: thread_id.into(),
+                run_id: run_id.into(),
+                text: text.into(),
+                attachments: vec![],
+                model_id: None,
+                provider_instance_id: None,
+                runtime_mode: None,
+                interaction_mode: None,
+                model_options: None,
+                sender: None,
+            },
+        }
+    }
+
+    fn plain_thread(rt: &Arc<FondationRuntime>, dir: &std::path::Path) -> String {
+        rt.dispatch(CommandEnvelope {
+            idempotency_key: "plain_p".into(),
+            command: OrchestrationCommand::CreateProject {
+                project_id: "prj_plain".into(),
+                name: "Plain".into(),
+                root_path: dir.display().to_string(),
+            },
+        })
+        .unwrap();
+        rt.dispatch(CommandEnvelope {
+            idempotency_key: "plain_t".into(),
+            command: OrchestrationCommand::CreateThread {
+                thread_id: "thr_plain".into(),
+                project_id: "prj_plain".into(),
+                title: "Plain".into(),
+                provider_instance_id: PROVIDER.into(),
+                model_id: None,
+                runtime_mode: RuntimeMode::Auto,
+                interaction_mode: InteractionMode::Default,
+                use_worktree: false,
+                base_branch: None,
+                parent_thread_id: None,
+                link_origin: None,
+                is_side_chat: false,
+            },
+        })
+        .unwrap();
+        "thr_plain".into()
+    }
+
+    async fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
+        for _ in 0..200 {
+            if ok() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("timed out waiting for {what}");
+    }
+
+    fn thread(rt: &FondationRuntime, id: &str) -> fondation_protocol::ThreadSummary {
+        rt.store.get_thread_page(id, None, 1).unwrap().thread
+    }
+
+    #[tokio::test]
+    async fn bot_project_is_hidden_prefix() {
+        let r = rig(true).await;
+        let t = thread(&r.rt, &r.home);
+        assert_eq!(t.project_id, format!("{BOT_PROJECT_PREFIX}a"));
+        assert!(t.project_id.starts_with(BOT_PROJECT_PREFIX));
+        assert_eq!(t.link_origin.as_deref(), Some("bot:bot_a"));
+        assert_eq!(t.title, "Scout");
+        assert_eq!(t.provider_instance_id, PROVIDER);
+        assert_eq!(t.model_id.as_deref(), Some("m1"));
+        assert_eq!(t.runtime_mode, RuntimeMode::Supervised);
+    }
+
+    #[tokio::test]
+    async fn home_thread_gets_computer_server_and_notes() {
+        let r = rig(true).await;
+        let bots = r.rt.bots.get().unwrap();
+        bots.host
+            .start_home_turn(HomeTurn {
+                thread_id: r.home.clone(),
+                run_id: "run_h1".into(),
+                text: "hello".into(),
+                sender: None,
+                system_notes: vec!["You are Scout.".into(), "Be careful.".into()],
+            })
+            .unwrap();
+        wait_for("provider turn", || !r.adapter.turns.lock().is_empty()).await;
+        let (tid, run, args, notes) = r.adapter.turns.lock()[0].clone();
+        assert_eq!(tid, r.home);
+        assert_eq!(run, "run_h1");
+        let joined = args.join(" ");
+        assert!(joined.contains("fondation-computer"), "{joined}");
+        assert!(
+            joined.contains(&format!("/mcp/computer/{}", r.home)),
+            "{joined}"
+        );
+        assert!(notes.contains(&"You are Scout.".to_string()));
+        assert!(notes.contains(&"Be careful.".to_string()));
+        // Notes are for that one turn only.
+        assert!(session_for(&r.rt, &r.home).notes.is_empty());
+    }
+
+    #[tokio::test]
+    async fn ordinary_thread_gets_no_computer_server() {
+        let r = rig(true).await;
+        let plain = plain_thread(&r.rt, r._dir.path());
+        let s = session_for(&r.rt, &plain);
+        assert!(s.servers.is_empty());
+        assert!(s.notes.is_empty());
+        r.rt.dispatch(send_turn(&plain, "plain_send", "run_p1", "hi"))
+            .unwrap();
+        wait_for("provider turn", || !r.adapter.turns.lock().is_empty()).await;
+        let (_, _, args, _) = r.adapter.turns.lock()[0].clone();
+        assert!(!args.join(" ").contains("fondation-computer"));
+    }
+
+    #[tokio::test]
+    async fn send_turn_on_home_thread_becomes_inbox_entry() {
+        let r = rig(true).await;
+        let receipt =
+            r.rt.dispatch(send_turn(&r.home, "client_1", "run_c1", "check mail"))
+                .unwrap();
+        assert_eq!(receipt.idempotency_key, "client_1");
+        assert_eq!(receipt.committed_seq, 0);
+        assert_eq!(receipt.thread_id.as_deref(), Some(r.home.as_str()));
+        let pending = r.rt.bots.get().unwrap().store.pending(BOT).unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].source, InboxSource::App);
+        assert_eq!(pending[0].source_ref.as_deref(), Some("run_c1"));
+        assert_eq!(pending[0].body, "check mail");
+        // Nothing reached the thread itself.
+        let page = r.rt.store.get_thread_page(&r.home, None, 10).unwrap();
+        assert!(
+            !page
+                .items
+                .iter()
+                .any(|i| matches!(i.kind, fondation_protocol::TurnItemKind::UserMessage { .. }))
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(r.adapter.turns.lock().is_empty());
+
+        // A queued message goes to the inbox too.
+        let queued =
+            r.rt.dispatch(CommandEnvelope {
+                idempotency_key: "client_2".into(),
+                command: OrchestrationCommand::QueueTurn {
+                    thread_id: r.home.clone(),
+                    run_id: "run_c2".into(),
+                    text: "and then".into(),
+                    attachments: vec![],
+                    sender: None,
+                },
+            })
+            .unwrap();
+        assert_eq!(queued.committed_seq, 0);
+        assert_eq!(
+            r.rt.bots.get().unwrap().store.pending(BOT).unwrap().len(),
+            2
+        );
+    }
+
+    #[tokio::test]
+    async fn retry_of_same_send_turn_creates_one_entry() {
+        let r = rig(true).await;
+        let env = send_turn(&r.home, "client_r", "run_r1", "once");
+        let a = r.rt.dispatch(env.clone()).unwrap();
+        let b = r.rt.dispatch(env).unwrap();
+        assert_eq!(a, b);
+        assert_eq!(
+            r.rt.bots.get().unwrap().store.pending(BOT).unwrap().len(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn bot_turn_key_reaches_the_thread() {
+        let r = rig(true).await;
+        let receipt =
+            r.rt.dispatch(send_turn(&r.home, "bot_turn_run_b1", "run_b1", "go"))
+                .unwrap();
+        assert!(receipt.committed_seq > 0);
+        assert!(
+            r.rt.bots
+                .get()
+                .unwrap()
+                .store
+                .pending(BOT)
+                .unwrap()
+                .is_empty()
+        );
+        wait_for("provider turn", || !r.adapter.turns.lock().is_empty()).await;
+    }
+
+    #[tokio::test]
+    async fn client_message_runs_as_bot_turn_with_client_run_id() {
+        let r = rig(false).await;
+        r.rt.dispatch(send_turn(&r.home, "client_e", "run_e1", "do it"))
+            .unwrap();
+        wait_for("bot turn", || !r.adapter.turns.lock().is_empty()).await;
+        let (tid, run, args, notes) = r.adapter.turns.lock()[0].clone();
+        assert_eq!(tid, r.home);
+        assert_eq!(run, "run_e1");
+        assert!(args.join(" ").contains("fondation-computer"));
+        assert!(notes.iter().any(|n| n.starts_with("You are Scout")));
+    }
+
+    #[tokio::test]
+    async fn bot_card_resolution_never_reaches_adapter() {
+        let r = rig(true).await;
+        let bots = r.rt.bots.get().unwrap();
+        let pending = bots.approvals.register(BOT, "botreq_t1");
+        r.rt.dispatch(CommandEnvelope {
+            idempotency_key: "answer_bot".into(),
+            command: OrchestrationCommand::RespondApproval {
+                thread_id: r.home.clone(),
+                request_id: "botreq_t1".into(),
+                decision: ApprovalDecision::ApproveSession,
+            },
+        })
+        .unwrap();
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let answer = pending.wait(Duration::from_secs(5), &cancel).await;
+        assert_eq!(answer, CardAnswer::Session);
+        // A regular request on the same thread still reaches the adapter.
+        r.rt.dispatch(CommandEnvelope {
+            idempotency_key: "answer_plain".into(),
+            command: OrchestrationCommand::RespondApproval {
+                thread_id: r.home.clone(),
+                request_id: "req_plain".into(),
+                decision: ApprovalDecision::ApproveOnce,
+            },
+        })
+        .unwrap();
+        wait_for("plain resolution", || !r.adapter.resolved.lock().is_empty()).await;
+        assert_eq!(*r.adapter.resolved.lock(), vec!["req_plain".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn open_and_close_card_use_the_thread_approval_flow() {
+        let r = rig(true).await;
+        let bots = r.rt.bots.get().unwrap();
+        bots.host
+            .start_home_turn(HomeTurn {
+                thread_id: r.home.clone(),
+                run_id: "run_k1".into(),
+                text: "go".into(),
+                sender: None,
+                system_notes: vec![],
+            })
+            .unwrap();
+        wait_for("running turn", || {
+            bots.host.current_run_id(&r.home).as_deref() == Some("run_k1")
+        })
+        .await;
+        bots.host
+            .open_card(&fondation_bots::CardRequest {
+                bot_id: BOT.into(),
+                bot_name: "Scout".into(),
+                thread_id: r.home.clone(),
+                request_id: "botreq_k1".into(),
+                title: "Click Save".into(),
+                detail: "click in TextEdit".into(),
+                preview_path: Some("/tmp/x.jpg".into()),
+                preview_target: Some([1.0, 2.0, 40.0, 40.0]),
+            })
+            .unwrap();
+        let page = r.rt.store.get_thread_page(&r.home, None, 20).unwrap();
+        let card = page
+            .items
+            .iter()
+            .find_map(|i| match &i.kind {
+                fondation_protocol::TurnItemKind::ApprovalRequest {
+                    request_id,
+                    command,
+                    subagent_name,
+                    preview_path,
+                    preview_target,
+                    ..
+                } if request_id == "botreq_k1" => Some((
+                    command.clone(),
+                    subagent_name.clone(),
+                    preview_path.clone(),
+                    *preview_target,
+                )),
+                _ => None,
+            })
+            .expect("card item");
+        assert_eq!(card.0.as_deref(), Some("click in TextEdit"));
+        assert_eq!(card.1.as_deref(), Some("Scout"));
+        assert_eq!(
+            card.2.as_deref(),
+            Some("/api/bots/bot_a/cards/botreq_k1/preview")
+        );
+        assert_eq!(
+            card.3,
+            Some(fondation_protocol::PreviewTarget([1.0, 2.0, 40.0, 40.0]))
+        );
+        assert!(matches!(
+            thread(&r.rt, &r.home).run_state,
+            fondation_protocol::RunState::AwaitingInput { .. }
+        ));
+        bots.host
+            .close_card(&r.home, "botreq_k1", CardAnswer::Timeout);
+        let page = r.rt.store.get_thread_page(&r.home, None, 20).unwrap();
+        let decision = page.items.iter().find_map(|i| match &i.kind {
+            fondation_protocol::TurnItemKind::ApprovalRequest {
+                request_id,
+                decision,
+                ..
+            } if request_id == "botreq_k1" => decision.clone(),
+            _ => None,
+        });
+        assert_eq!(
+            decision,
+            Some(ApprovalDecision::Deny {
+                feedback: Some("timeout".into())
+            })
+        );
+        assert!(r.adapter.resolved.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn publish_sends_live_events_with_sequence_zero() {
+        let r = rig(true).await;
+        let mut rx = r.rt.events_tx.subscribe();
+        r.rt.bots
+            .get()
+            .unwrap()
+            .host
+            .publish(fondation_bots::BotEvent::Updated {
+                bot_id: BOT.into(),
+                status: BotStatus::Working,
+                status_reason: None,
+            });
+        let (seq, ev) = rx.recv().await.unwrap();
+        assert_eq!(seq, 0);
+        assert_eq!(
+            ev,
+            fondation_protocol::DomainEvent::BotUpdated {
+                bot_id: BOT.into(),
+                status: "working".into(),
+                status_reason: None,
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn bot_routes_sit_behind_the_local_guard() {
+        let r = rig(true).await;
+        let get = |peer: &str| {
+            let mut req = Request::builder()
+                .uri("/api/bots")
+                .header("Host", "127.0.0.1")
+                .body(Body::empty())
+                .unwrap();
+            req.extensions_mut()
+                .insert(ConnectInfo(peer.parse::<SocketAddr>().unwrap()));
+            req
+        };
+        let local = crate::build_router(Arc::clone(&r.rt))
+            .oneshot(get("127.0.0.1:50000"))
+            .await
+            .unwrap();
+        assert_eq!(local.status(), StatusCode::OK);
+        let remote = crate::build_router(Arc::clone(&r.rt))
+            .oneshot(get("100.64.0.9:50000"))
+            .await
+            .unwrap();
+        assert!(
+            matches!(
+                remote.status(),
+                StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
+            ),
+            "{}",
+            remote.status()
+        );
+    }
+}

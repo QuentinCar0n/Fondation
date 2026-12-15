@@ -1016,6 +1016,14 @@ pub struct HandoffCandidate {
     pub reason: Option<String>,
 }
 
+/// `[x, y, width, height]` of a bot card target, serialized as a plain array of four numbers.
+/// A newtype only so `TurnItemKind` keeps `Eq`: the coordinates are always finite.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct PreviewTarget(pub [f64; 4]);
+
+impl Eq for PreviewTarget {}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TurnItemKind {
@@ -1090,6 +1098,12 @@ pub enum TurnItemKind {
         hook_digest: Option<String>,
         subagent_name: Option<String>,
         decision: Option<ApprovalDecision>,
+        /// Bot cards: capture shown on the card (`/api/bots/{id}/cards/{request_id}/preview`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        preview_path: Option<String>,
+        /// Bot cards: rectangle `[x, y, width, height]` drawn over the preview, in capture pixels.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        preview_target: Option<PreviewTarget>,
     },
     UserInputRequest {
         request_id: String,
@@ -1651,6 +1665,24 @@ pub enum DomainEvent {
         run_id: String,
     },
     SettingsUpdated(ServerSettings),
+    /// A bot changed status. Pushed live with sequence 0, never stored in the event log.
+    #[serde(rename = "bot.updated")]
+    BotUpdated {
+        bot_id: String,
+        status: String,
+        status_reason: Option<String>,
+    },
+    /// A new bot journal entry. Pushed live with sequence 0, never stored in the event log.
+    #[serde(rename = "bot.journal")]
+    BotJournal {
+        bot_id: String,
+        entry: serde_json::Value,
+    },
+    /// Global bot stop switched. Pushed live with sequence 0, never stored in the event log.
+    #[serde(rename = "bots.stopped")]
+    BotsStopped {
+        stopped: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2393,5 +2425,84 @@ mod user_input_questions_tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod bots_protocol_tests {
+    use super::*;
+
+    #[test]
+    fn approval_request_preview_fields_round_trip() {
+        let old = serde_json::json!({
+            "type": "approval_request",
+            "request_id": "r1",
+            "title": "Run",
+            "command": "ls",
+            "hook_digest": null,
+            "subagent_name": null,
+            "decision": null,
+        });
+        let kind: TurnItemKind = serde_json::from_value(old).unwrap();
+        let TurnItemKind::ApprovalRequest {
+            preview_path,
+            preview_target,
+            ..
+        } = &kind
+        else {
+            panic!("not an approval request");
+        };
+        assert!(preview_path.is_none());
+        assert!(preview_target.is_none());
+        let out = serde_json::to_value(&kind).unwrap();
+        assert!(out.get("preview_path").is_none());
+        assert!(out.get("preview_target").is_none());
+
+        let with = TurnItemKind::ApprovalRequest {
+            request_id: "botreq_1".into(),
+            title: "Click".into(),
+            command: Some("click Save".into()),
+            hook_digest: None,
+            subagent_name: Some("Scout".into()),
+            decision: None,
+            preview_path: Some("/api/bots/bot_a/cards/botreq_1/preview".into()),
+            preview_target: Some(PreviewTarget([1.0, 2.5, 40.0, 40.0])),
+        };
+        let json = serde_json::to_value(&with).unwrap();
+        assert_eq!(
+            json["preview_path"],
+            "/api/bots/bot_a/cards/botreq_1/preview"
+        );
+        assert_eq!(
+            json["preview_target"],
+            serde_json::json!([1.0, 2.5, 40.0, 40.0])
+        );
+        let back: TurnItemKind = serde_json::from_value(json).unwrap();
+        assert_eq!(back, with);
+    }
+
+    #[test]
+    fn bot_events_serialize_with_dotted_types() {
+        let updated = serde_json::to_value(DomainEvent::BotUpdated {
+            bot_id: "bot_a".into(),
+            status: "working".into(),
+            status_reason: None,
+        })
+        .unwrap();
+        assert_eq!(updated["type"], "bot.updated");
+        assert_eq!(updated["bot_id"], "bot_a");
+        assert_eq!(updated["status"], "working");
+        let journal = serde_json::to_value(DomainEvent::BotJournal {
+            bot_id: "bot_a".into(),
+            entry: serde_json::json!({"tool": "click"}),
+        })
+        .unwrap();
+        assert_eq!(journal["type"], "bot.journal");
+        assert_eq!(journal["entry"]["tool"], "click");
+        let stopped = serde_json::to_value(DomainEvent::BotsStopped { stopped: true }).unwrap();
+        assert_eq!(stopped["type"], "bots.stopped");
+        assert_eq!(stopped["stopped"], true);
+        let back: DomainEvent = serde_json::from_value(stopped).unwrap();
+        assert_eq!(back, DomainEvent::BotsStopped { stopped: true });
     }
 }

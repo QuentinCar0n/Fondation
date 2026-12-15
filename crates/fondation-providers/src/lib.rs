@@ -760,6 +760,8 @@ impl ProviderAdapter for ReplayAdapter {
                         hook_digest: Some("b3a1f90c7d2e4411".into()),
                         subagent_name: None,
                         decision: None,
+                        preview_path: None,
+                        preview_target: None,
                     },
                 },
             });

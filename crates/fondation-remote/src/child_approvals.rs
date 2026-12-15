@@ -170,6 +170,8 @@ mod tests {
                     hook_digest: None,
                     subagent_name: None,
                     decision: None,
+                    preview_path: None,
+                    preview_target: None,
                 },
             },
         }

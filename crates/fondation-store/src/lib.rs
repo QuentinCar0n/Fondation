@@ -618,6 +618,10 @@ impl FondationStore {
                 DomainEvent::TurnQueued { .. } => "turn.queued",
                 DomainEvent::TurnQueuePopped { .. } => "turn.queue_popped",
                 DomainEvent::SettingsUpdated(_) => "settings.updated",
+                // Bot events are pushed live with sequence 0: never written to the event log.
+                DomainEvent::BotUpdated { .. }
+                | DomainEvent::BotJournal { .. }
+                | DomainEvent::BotsStopped { .. } => continue,
             };
             tx.execute(
                 "INSERT INTO events(thread_id, event_type, payload, created_at) VALUES(?1, ?2, ?3, ?4)",
@@ -778,7 +782,10 @@ impl FondationStore {
                     )?;
                 }
                 DomainEvent::ContextHandoffCreated { .. }
-                | DomainEvent::CheckpointRollbackCommitted { .. } => {}
+                | DomainEvent::CheckpointRollbackCommitted { .. }
+                | DomainEvent::BotUpdated { .. }
+                | DomainEvent::BotJournal { .. }
+                | DomainEvent::BotsStopped { .. } => {}
             }
             committed.push((last_seq, ev.clone()));
         }

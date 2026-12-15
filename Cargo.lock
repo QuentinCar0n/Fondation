@@ -1197,6 +1197,7 @@ name = "fondation-pty"
 version = "0.1.0"
 dependencies = [
  "fondation-protocol",
+ "libc",
  "parking_lot",
  "portable-pty",
  "thiserror 2.0.21",

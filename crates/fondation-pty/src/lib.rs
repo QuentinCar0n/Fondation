@@ -5,7 +5,7 @@ use std::sync::Arc;
 use fondation_protocol::{DirtyRow, TerminalSnapshot};
 use parking_lot::Mutex;
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use thiserror::Error;
 use tokio::sync::broadcast;
 use vte::{Params, Parser, Perform};
@@ -243,6 +243,9 @@ struct PtySession {
     child: Mutex<Box<dyn Child + Send + Sync>>,
     /// Reader state: STARTING until the shell prints, RUNNING after, ERROR on a read failure.
     phase: Arc<AtomicU8>,
+    /// Set (under the `child` lock) once teardown starts. From then on only the teardown
+    /// reaps the child, so the shell's pid stays reserved until its group has been signalled.
+    closing: AtomicBool,
 }
 
 const PHASE_STARTING: u8 = 0;
@@ -262,6 +265,14 @@ pub struct TerminalStatus {
 
 fn status_of(terminal_id: &str, s: &PtySession) -> TerminalStatus {
     let mut child = s.child.lock();
+    if s.closing.load(Ordering::SeqCst) {
+        return TerminalStatus {
+            terminal_id: terminal_id.to_string(),
+            status: "exited",
+            has_running_subprocess: false,
+            exit_code: None,
+        };
+    }
     let exited = child.try_wait().ok().flatten();
     if let Some(code) = exited {
         return TerminalStatus {
@@ -286,6 +297,125 @@ fn status_of(terminal_id: &str, s: &PtySession) -> TerminalStatus {
         has_running_subprocess: status == "running" && busy,
         exit_code: None,
     }
+}
+
+/// How long the processes of a closed terminal get to exit on SIGHUP before SIGKILL.
+#[cfg(unix)]
+const CLOSE_GRACE: std::time::Duration = std::time::Duration::from_millis(1000);
+
+#[cfg(unix)]
+mod sig {
+    /// Sends `signal` to every process of the group `pgid`. Groups 0 and 1 are never valid here.
+    pub fn group(pgid: libc::pid_t, signal: libc::c_int) {
+        if pgid > 1 {
+            // SAFETY: kill(2) takes plain integers and touches no memory.
+            unsafe { libc::kill(-pgid, signal) };
+        }
+    }
+
+    /// False once no process is left in the group `pgid`.
+    pub fn group_alive(pgid: libc::pid_t) -> bool {
+        // SAFETY: as above, signal 0 only probes.
+        let rc = unsafe { libc::kill(-pgid, 0) };
+        rc == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+    }
+
+    /// True once the child `pid` has exited. It is left unreaped (WNOWAIT), so the pid, and
+    /// with it the process group id, cannot be reused before the caller's final `wait`.
+    pub fn child_exited(pid: libc::pid_t) -> bool {
+        // SAFETY: siginfo_t is plain data, all zeroes is a valid value, and waitid only
+        // writes into the struct it is given.
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        let rc = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                pid as libc::id_t,
+                &mut info,
+                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+            )
+        };
+        rc != 0 || info.si_signo == libc::SIGCHLD
+    }
+}
+
+/// Ends a terminal that left the session map: hangs up the shell's process group and the
+/// PTY's foreground job, then kills what is left after `CLOSE_GRACE` and reaps the shell.
+///
+/// portable-pty starts the shell with `setsid`, so its pid is also its group and session id.
+/// An interactive shell puts each job in a group of its own, hence the separate foreground
+/// group. The signals are sent before this returns; the grace wait and the reap run on a
+/// dedicated thread, so an async caller is never parked. Once every process holding the slave
+/// side is gone the reader thread sees EOF/EIO and ends, and the last `Arc` drop closes the
+/// master and the writer.
+#[cfg(unix)]
+fn terminate(session: Arc<PtySession>) {
+    let shell = {
+        let mut child = session.child.lock();
+        if session.closing.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        // A shell that was already reaped has released its pid: it may name another process
+        // by now, so nothing is signalled by number.
+        match child.try_wait() {
+            Ok(None) => child.process_id().map(|p| p as libc::pid_t),
+            _ => None,
+        }
+    };
+    let Some(shell) = shell.filter(|&p| p > 1) else {
+        return;
+    };
+    let foreground = session
+        .master
+        .lock()
+        .process_group_leader()
+        .filter(|&g| g > 1 && g != shell);
+    // SIGCONT too: a stopped job only sees the hangup once it runs again.
+    for group in foreground.into_iter().chain([shell]) {
+        sig::group(group, libc::SIGHUP);
+        sig::group(group, libc::SIGCONT);
+    }
+    let on_thread = session.clone();
+    let spawned = std::thread::Builder::new()
+        .name("pty-close".into())
+        .spawn(move || reap(on_thread, shell, foreground, CLOSE_GRACE));
+    if spawned.is_err() {
+        // No thread to wait on: skip the grace period instead of leaking the processes.
+        reap(session, shell, foreground, std::time::Duration::ZERO);
+    }
+}
+
+#[cfg(unix)]
+fn reap(
+    session: Arc<PtySession>,
+    shell: libc::pid_t,
+    foreground: Option<libc::pid_t>,
+    grace: std::time::Duration,
+) {
+    let deadline = std::time::Instant::now() + grace;
+    let mut foreground_alive = foreground.is_some_and(sig::group_alive);
+    while (foreground_alive || !sig::child_exited(shell)) && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        foreground_alive = foreground.is_some_and(sig::group_alive);
+    }
+    if let Some(group) = foreground.filter(|_| foreground_alive) {
+        sig::group(group, libc::SIGKILL);
+    }
+    // The shell is still unreaped (see `closing`), so its group id cannot have been reused.
+    sig::group(shell, libc::SIGKILL);
+    let _ = session.child.lock().wait();
+}
+
+/// Without process groups the best available is to kill the shell and reap it.
+#[cfg(not(unix))]
+fn terminate(session: Arc<PtySession>) {
+    if session.closing.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let mut child = session.child.lock();
+        let _ = child.kill();
+        let _ = child.wait();
+    });
 }
 
 pub struct PtyManager {
@@ -382,8 +512,13 @@ impl PtyManager {
             grid: grid.clone(),
             child: Mutex::new(child),
             phase: phase.clone(),
+            closing: AtomicBool::new(false),
         });
-        self.sessions.lock().insert(terminal_id.clone(), session);
+        // Two racing opens of one id: the loser must not leak its shell.
+        let replaced = self.sessions.lock().insert(terminal_id.clone(), session);
+        if let Some(old) = replaced {
+            terminate(old);
+        }
 
         let tx = self.updates_tx.clone();
         std::thread::spawn(move || {
@@ -500,8 +635,21 @@ impl PtyManager {
         Ok(())
     }
 
+    /// Forgets the terminal and ends its processes (shell and foreground job). Returns at
+    /// once: SIGHUP is sent here, the grace wait, SIGKILL and the reap happen on a thread.
     pub fn close(&self, terminal_id: &str) {
-        self.sessions.lock().remove(terminal_id);
+        let removed = self.sessions.lock().remove(terminal_id);
+        if let Some(session) = removed {
+            terminate(session);
+        }
+    }
+}
+
+impl Drop for PtyManager {
+    fn drop(&mut self) {
+        for (_, session) in self.sessions.get_mut().drain() {
+            terminate(session);
+        }
     }
 }
 
@@ -551,6 +699,79 @@ mod tests {
         assert!(!exited.has_running_subprocess);
         m.close("t_status");
         assert!(m.statuses().is_empty());
+    }
+
+    /// Starts `command` in a fresh terminal and returns (shell pid, foreground job group id).
+    #[cfg(unix)]
+    fn start_job(m: &PtyManager, id: &str, command: &[u8]) -> (libc::pid_t, libc::pid_t) {
+        m.open(id.into(), ".", 40, 10).unwrap();
+        m.write(id, b"echo ready\r").unwrap();
+        wait_for(m, id, "running");
+        m.write(id, command).unwrap();
+        let session = m.sessions.lock().get(id).cloned().unwrap();
+        let shell = session.child.lock().process_id().unwrap() as libc::pid_t;
+        for _ in 0..400 {
+            let leader = session.master.lock().process_group_leader();
+            if let Some(job) = leader.filter(|&g| g > 1 && g != shell) {
+                return (shell, job);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        panic!("terminal {id} never ran a foreground job");
+    }
+
+    /// True once `kill(pid, 0)` reports ESRCH, polled for `secs` seconds.
+    #[cfg(unix)]
+    fn gone_within(pid: libc::pid_t, secs: u64) -> bool {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+        loop {
+            // SAFETY: signal 0 only probes for the process.
+            let rc = unsafe { libc::kill(pid, 0) };
+            if rc != 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
+                return true;
+            }
+            if std::time::Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn close_ends_the_foreground_job_and_reaps_the_shell() {
+        let m = PtyManager::default();
+        let (shell, job) = start_job(&m, "t_close", b"sleep 300\r");
+        m.close("t_close");
+        assert!(m.statuses().is_empty());
+        assert!(gone_within(job, 5), "the foreground job outlived close()");
+        // ESRCH for our own child means it was reaped, not left as a zombie.
+        assert!(gone_within(shell, 5), "the shell outlived close()");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn close_kills_a_job_that_ignores_sighup() {
+        let m = PtyManager::default();
+        let (shell, job) = start_job(&m, "t_nohup", b"sh -c \"trap '' HUP; exec sleep 300\"\r");
+        // Let `sh` install its trap and exec, so the hangup really is ignored.
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        m.close("t_nohup");
+        assert!(gone_within(job, 8), "a SIGHUP-immune job outlived close()");
+        assert!(gone_within(shell, 8), "the shell outlived close()");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dropping_the_manager_ends_its_terminals() {
+        let m = PtyManager::default();
+        let (shell, job) = start_job(&m, "t_drop", b"sleep 300\r");
+        drop(m);
+        assert!(
+            gone_within(job, 5),
+            "the foreground job outlived the manager"
+        );
+        assert!(gone_within(shell, 5), "the shell outlived the manager");
     }
 
     #[test]

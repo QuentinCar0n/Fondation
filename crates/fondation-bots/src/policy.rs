@@ -46,7 +46,7 @@ pub enum RefuseReason {
 }
 
 /// Extensions that make `app_open` of a file always need a card (compared case-insensitively).
-const SCRIPT_EXTENSIONS: [&str; 15] = [
+const SCRIPT_EXTENSIONS: [&str; 19] = [
     "command",
     "tool",
     "sh",
@@ -62,36 +62,107 @@ const SCRIPT_EXTENSIONS: [&str; 15] = [
     "terminal",
     "pkg",
     "mpkg",
+    "mobileconfig",
+    "jar",
+    "fileloc",
+    "webloc",
 ];
+
+/// Bundle extensions (directories on disk) whose `app_open` runs code: always carded.
+const BUNDLE_EXTENSIONS: [&str; 10] = [
+    "app",
+    "scptd",
+    "prefPane",
+    "action",
+    "osax",
+    "mdimporter",
+    "qlgenerator",
+    "kext",
+    "plugin",
+    "bundle",
+];
+
+/// Actions still allowed on a secure text field under the normal rules.
+const SECURE_FIELD_SAFE_ACTIONS: [&str; 2] = ["click", "scroll"];
 
 /// Everything that is not a known read is an action: an unknown tool fails closed.
 pub fn is_action(tool: &str) -> bool {
     !READ_TOOLS.contains(&tool)
 }
 
-/// Key of an "allow for the session" grant: `"{tool}|{target_app or -}"`.
+/// Key of an "allow for the session" grant. `app_open` carries its target:
+/// `"app_open|bundle:<id>"`, `"app_open|path:<canonical path>"`, or
+/// `"app_open|bundle:<id>|path:<canonical path>"` when both are given (a path that cannot be
+/// resolved is kept as given). Other tools: `"{tool}|{target_app or -}"`.
 pub fn grant_key(call: &ComputerCall) -> String {
-    format!(
-        "{}|{}",
-        call.tool,
-        call.target_app.as_deref().unwrap_or("-")
-    )
+    if call.tool != "app_open" {
+        return format!(
+            "{}|{}",
+            call.tool,
+            call.target_app.as_deref().unwrap_or("-")
+        );
+    }
+    let (Ok(bundle), Ok(path)) = (app_open_arg(call, "bundleId"), app_open_arg(call, "path"))
+    else {
+        return "app_open|invalid".to_string();
+    };
+    let mut key = String::from("app_open");
+    if let Some(b) = bundle {
+        key.push_str("|bundle:");
+        key.push_str(b);
+    }
+    if let Some(p) = path {
+        key.push_str("|path:");
+        match std::fs::canonicalize(p) {
+            Ok(real) => key.push_str(&real.to_string_lossy()),
+            Err(_) => key.push_str(p),
+        }
+    }
+    if bundle.is_none() && path.is_none() {
+        key.push_str("|-");
+    }
+    key
 }
 
-fn has_script_extension(path: &Path) -> bool {
+/// Whether a session grant may ever satisfy this call. No grant applies to an action without a
+/// target (`app_open` without a valid bundle or path, any other action without `target_app`),
+/// nor when a key part contains the `|` separator (the key would be ambiguous).
+fn grantable(call: &ComputerCall) -> bool {
+    if call.tool.contains('|') {
+        return false;
+    }
+    if call.tool == "app_open" {
+        return match (app_open_arg(call, "bundleId"), app_open_arg(call, "path")) {
+            (Ok(None), Ok(None)) | (Err(()), _) | (_, Err(())) => false,
+            (Ok(bundle), Ok(_)) => !bundle.is_some_and(|b| b.contains('|')),
+        };
+    }
+    call.target_app
+        .as_deref()
+        .is_some_and(|app| !app.contains('|'))
+}
+
+fn extension_in(path: &Path, list: &[&str]) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| SCRIPT_EXTENSIONS.iter().any(|s| s.eq_ignore_ascii_case(e)))
+        .is_some_and(|e| list.iter().any(|s| s.eq_ignore_ascii_case(e)))
 }
 
-/// Script by extension (on the path as given and on its resolved target), or a regular
-/// file with any execute bit. Links are followed.
+/// Bundle extension on something that is not a regular file (a directory, or a path that does
+/// not exist yet, which fails closed).
+fn is_code_bundle(path: &Path) -> bool {
+    extension_in(path, &BUNDLE_EXTENSIONS) && !std::fs::metadata(path).is_ok_and(|m| m.is_file())
+}
+
+/// Script or code bundle by extension (on the path as given and on its resolved target), or a
+/// regular file with any execute bit. Links are followed.
 pub fn is_script_or_executable(path: &Path) -> bool {
-    if has_script_extension(path) {
+    let by_name = |p: &Path| extension_in(p, &SCRIPT_EXTENSIONS) || is_code_bundle(p);
+    if by_name(path) {
         return true;
     }
     if let Ok(real) = std::fs::canonicalize(path)
-        && has_script_extension(&real)
+        && by_name(&real)
     {
         return true;
     }
@@ -100,13 +171,18 @@ pub fn is_script_or_executable(path: &Path) -> bool {
 }
 
 /// True when `path`, links resolved, lies inside one of `folders` (links resolved too).
-/// A path or folder that cannot be resolved never matches.
+/// A relative path, a relative folder, or one that cannot be resolved never matches.
 pub fn path_within(path: &Path, folders: &[String]) -> bool {
+    if !path.is_absolute() {
+        return false;
+    }
     let Ok(real) = std::fs::canonicalize(path) else {
         return false;
     };
     folders
         .iter()
+        .map(Path::new)
+        .filter(|f| f.is_absolute())
         .filter_map(|f| std::fs::canonicalize(f).ok())
         .any(|folder| real.starts_with(folder))
 }
@@ -120,8 +196,14 @@ fn app_open_arg<'a>(call: &'a ComputerCall, key: &str) -> Result<Option<&'a str>
     }
 }
 
+/// Any action on a secure field except `click` and `scroll` (unknown actions included).
 fn is_secure_input(call: &ComputerCall) -> bool {
-    call.target_is_secure_field && matches!(call.tool.as_str(), "type" | "ax_set_value")
+    call.target_is_secure_field && !SECURE_FIELD_SAFE_ACTIONS.contains(&call.tool.as_str())
+}
+
+/// An action other than `app_open` with no target app: nothing to judge it by.
+fn is_untargeted(call: &ComputerCall) -> bool {
+    call.tool != "app_open" && call.target_app.is_none()
 }
 
 fn always_needs_card(call: &ComputerCall) -> bool {
@@ -181,10 +263,10 @@ pub fn decide(bot: &Bot, call: &ComputerCall, state: &ComputerState) -> Decision
     if bot.mode == BotMode::FullAccess {
         return Decision::Execute;
     }
-    let granted = state.session_grants.contains(&grant_key(call));
-    if is_secure_input(call) {
+    if is_secure_input(call) || is_untargeted(call) {
         return Decision::AskCard;
     }
+    let granted = grantable(call) && state.session_grants.contains(&grant_key(call));
     if always_needs_card(call) {
         return if granted {
             Decision::Execute
@@ -494,7 +576,8 @@ mod tests {
     fn session_grant_skips_card_except_secure_field() {
         for mode in [BotMode::Supervised, BotMode::Auto] {
             let b = bot(mode, &[], &[]);
-            for tool in ACTIONS {
+            // `app_open` grants are keyed by target (see app_open_grant_covers_only_its_target).
+            for tool in ACTIONS.into_iter().filter(|t| *t != "app_open") {
                 let c = call(tool, Some("com.apple.dt.Xcode"), false);
                 assert_eq!(decide(&b, &c, &ComputerState::default()), Decision::AskCard);
                 assert_eq!(decide(&b, &c, &granted(&c)), Decision::Execute, "{tool}");
@@ -504,7 +587,7 @@ mod tests {
                 let other_tool = call("drag_other", Some("com.apple.dt.Xcode"), false);
                 assert_eq!(decide(&b, &other_tool, &granted(&c)), Decision::AskCard);
             }
-            for tool in ["type", "ax_set_value"] {
+            for tool in ["type", "key", "ax_set_value", "ax_press", "drag", "shell"] {
                 let c = call(tool, Some("com.apple.dt.Xcode"), true);
                 assert_eq!(decide(&b, &c, &granted(&c)), Decision::AskCard, "{tool}");
             }
@@ -524,6 +607,150 @@ mod tests {
             "click|com.apple.Safari"
         );
         assert_eq!(grant_key(&call("key", None, false)), "key|-");
+        assert_eq!(
+            grant_key(&open_bundle("com.apple.Safari")),
+            "app_open|bundle:com.apple.Safari"
+        );
+        assert_eq!(
+            grant_key(&open_path(Path::new("/nope/run.sh"))),
+            "app_open|path:/nope/run.sh"
+        );
+        let both = ComputerCall {
+            args: json!({ "bundleId": "com.apple.TextEdit", "path": "/nope/a.txt" }),
+            ..open_bundle("x")
+        };
+        assert_eq!(
+            grant_key(&both),
+            "app_open|bundle:com.apple.TextEdit|path:/nope/a.txt"
+        );
+        // The path part is canonical: a link and its target share one key.
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("run.sh");
+        fs::write(&real, "x").unwrap();
+        let link = tmp.path().join("alias.sh");
+        symlink(&real, &link).unwrap();
+        let canon = fs::canonicalize(&real).unwrap();
+        assert_eq!(
+            grant_key(&open_path(&link)),
+            format!("app_open|path:{}", canon.display())
+        );
+    }
+
+    #[test]
+    fn app_open_grant_covers_only_its_target() {
+        let tmp = tempfile::tempdir().unwrap();
+        let doc = tmp.path().join("doc.txt");
+        let script = tmp.path().join("run.sh");
+        let other = tmp.path().join("other.sh");
+        for f in [&doc, &script, &other] {
+            fs::write(f, "x").unwrap();
+        }
+        for mode in [BotMode::Supervised, BotMode::Auto] {
+            let b = bot(mode, &[], &[]);
+            // A grant for doc.txt does not cover run.sh, though the frontmost app is the same.
+            let grant_doc = granted(&open_path(&doc));
+            assert_eq!(decide(&b, &open_path(&doc), &grant_doc), Decision::Execute);
+            assert_eq!(
+                decide(&b, &open_path(&script), &grant_doc),
+                Decision::AskCard
+            );
+            // A grant for run.sh covers run.sh only.
+            let grant_script = granted(&open_path(&script));
+            assert_eq!(
+                decide(&b, &open_path(&script), &grant_script),
+                Decision::Execute
+            );
+            assert_eq!(
+                decide(&b, &open_path(&other), &grant_script),
+                Decision::AskCard
+            );
+            // Bundles: one grant per bundle; a bundle grant does not cover bundle + path.
+            let grant_safari = granted(&open_bundle("com.apple.Safari"));
+            assert_eq!(
+                decide(&b, &open_bundle("com.apple.Safari"), &grant_safari),
+                Decision::Execute
+            );
+            assert_eq!(
+                decide(&b, &open_bundle("com.apple.Terminal"), &grant_safari),
+                Decision::AskCard
+            );
+            let with_path = ComputerCall {
+                args: json!({ "bundleId": "com.apple.Safari", "path": script.to_str().unwrap() }),
+                ..open_bundle("com.apple.Safari")
+            };
+            assert_eq!(decide(&b, &with_path, &grant_safari), Decision::AskCard);
+            // No target, a malformed target or a `|` in the bundle: no grant ever applies.
+            for args in [
+                json!({}),
+                json!({ "path": 1 }),
+                json!({ "bundleId": "x|path:/a" }),
+            ] {
+                let c = ComputerCall {
+                    args,
+                    ..open_bundle("x")
+                };
+                assert_eq!(
+                    decide(&b, &c, &granted(&c)),
+                    Decision::AskCard,
+                    "{:?}",
+                    c.args
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn secure_field_cards_every_action_but_click_and_scroll() {
+        let safari = "com.apple.Safari";
+        let b = bot(BotMode::Auto, &[safari], &[]);
+        let s = ComputerState::default();
+        for tool in ["type", "key", "ax_set_value", "ax_press", "drag", "shell"] {
+            assert_eq!(
+                decide(&b, &call(tool, Some(safari), true), &s),
+                Decision::AskCard,
+                "{tool}"
+            );
+        }
+        // Click and scroll follow the normal rules: free in an allowed app, card elsewhere.
+        for tool in ["click", "scroll"] {
+            assert_eq!(
+                decide(&b, &call(tool, Some(safari), true), &s),
+                Decision::Execute
+            );
+            let c = call(tool, Some("com.apple.dt.Xcode"), true);
+            assert_eq!(decide(&b, &c, &s), Decision::AskCard);
+            assert_eq!(decide(&b, &c, &granted(&c)), Decision::Execute);
+        }
+        // Reads stay free, Full access stays free.
+        assert_eq!(
+            decide(&b, &call("screenshot", Some(safari), true), &s),
+            Decision::Execute
+        );
+        let full = bot(BotMode::FullAccess, &[], &[]);
+        assert_eq!(
+            decide(&full, &call("key", Some(safari), true), &s),
+            Decision::Execute
+        );
+    }
+
+    #[test]
+    fn action_without_target_app_always_cards() {
+        for mode in [BotMode::Supervised, BotMode::Auto] {
+            let b = bot(mode, &["-"], &[]);
+            for tool in ACTIONS.into_iter().filter(|t| *t != "app_open") {
+                let c = call(tool, None, false);
+                assert_eq!(decide(&b, &c, &granted(&c)), Decision::AskCard, "{tool}");
+            }
+        }
+        let full = bot(BotMode::FullAccess, &[], &[]);
+        assert_eq!(
+            decide(
+                &full,
+                &call("click", None, false),
+                &ComputerState::default()
+            ),
+            Decision::Execute
+        );
     }
 
     #[test]
@@ -636,8 +863,45 @@ mod tests {
             );
         }
         assert!(!is_script_or_executable(Path::new("/nope/x.txt")));
-        // A directory with exec bits is not an executable file.
+        for ext in [
+            "mobileconfig",
+            "jar",
+            "fileloc",
+            "webloc",
+            "terminal",
+            "JAR",
+        ] {
+            let f = ok.join(format!("f.{ext}"));
+            fs::write(&f, "x").unwrap();
+            assert!(is_script_or_executable(&f), "{ext}");
+        }
+        // A plain directory (exec bits set) is not executable; a code bundle directory is.
         assert!(!is_script_or_executable(&ok));
+        for name in [
+            "Foo.app",
+            "Bar.APP",
+            "a.scptd",
+            "b.prefpane",
+            "a.prefPane",
+            "a.action",
+            "a.osax",
+            "a.mdimporter",
+            "a.qlgenerator",
+            "a.kext",
+            "a.plugin",
+            "a.bundle",
+        ] {
+            let d = ok.join(name);
+            fs::create_dir(&d).unwrap();
+            assert!(is_script_or_executable(&d), "{name}");
+        }
+        let app = ok.join("Foo.app");
+        assert_eq!(decide(&auto, &open_path(&app), &s), Decision::AskCard);
+        // A link with a harmless name to an app bundle cards too.
+        let app_link = ok.join("readme.txt");
+        symlink(&app, &app_link).unwrap();
+        assert!(is_script_or_executable(&app_link));
+        assert_eq!(decide(&auto, &open_path(&app_link), &s), Decision::AskCard);
     }
 
     #[test]
@@ -675,6 +939,17 @@ mod tests {
         assert!(!path_within(&okay.join("x.txt"), &folders));
         assert!(!path_within(&doc, &[]));
         assert!(!path_within(&doc, &["/does/not/exist".to_string()]));
+        // Relative paths and relative folders never match.
+        let cwd = std::env::current_dir().unwrap();
+        let rel = doc.strip_prefix("/").unwrap();
+        assert!(!path_within(rel, &["/".to_string()]));
+        assert!(!path_within(Path::new("doc.txt"), &folders));
+        assert!(!path_within(&cwd.join("Cargo.toml"), &[".".to_string()]));
+        let c = ComputerCall {
+            args: json!({ "path": "doc.txt" }),
+            ..open_path(&doc)
+        };
+        assert_eq!(decide(&b, &c, &s), Decision::AskCard);
         // A folder given through a link is resolved too.
         let ok_link = tmp.path().join("ok_link");
         symlink(&ok, &ok_link).unwrap();

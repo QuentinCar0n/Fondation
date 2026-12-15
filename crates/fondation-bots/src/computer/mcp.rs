@@ -428,7 +428,10 @@ async fn write_journal_file(
             .mode(0o600)
             .open(&path)
             .await?;
-        tokio::io::AsyncWriteExt::write_all(&mut f, jpeg).await
+        tokio::io::AsyncWriteExt::write_all(&mut f, jpeg).await?;
+        // A tokio file hands writes to a background thread: without the flush, the path can
+        // be journaled (and read) before the bytes are on disk.
+        tokio::io::AsyncWriteExt::flush(&mut f).await
     };
     match write.await {
         Ok(()) => Some(path.to_string_lossy().into_owned()),
@@ -1258,6 +1261,21 @@ mod tests {
 
     fn bot(t: &TestRuntime) -> Bot {
         t.rt.store.get_bot(BOT).unwrap().unwrap()
+    }
+
+    /// The journal row names the thumbnail as soon as `write_journal_file` returns: the bytes
+    /// must already be on disk then, not still in tokio's background write.
+    #[tokio::test]
+    async fn journal_file_is_complete_when_written() {
+        let (_dir, t) = rig();
+        let b = bot(&t);
+        let jpeg = b"thumb-jpeg".to_vec();
+        for n in 0..500 {
+            let path = write_journal_file(&t.rt, &b, &format!("big{n}.jpg"), &jpeg)
+                .await
+                .expect("written");
+            assert_eq!(std::fs::read(&path).unwrap().len(), jpeg.len(), "write {n}");
+        }
     }
 
     fn capture_reply() -> HelperResponse {

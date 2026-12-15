@@ -200,24 +200,49 @@ pub fn list_github_repos(limit: usize) -> Result<Vec<GithubRepo>, GitError> {
 
 /// T3 "Lookup repository" : vérifie `owner/repo` auprès de GitHub via `gh repo view` (lecture seule).
 pub fn view_github_repo(repo: &str) -> Result<GithubRepo, GitError> {
-    let repo = repo.trim().trim_start_matches("https://github.com/").trim_end_matches(".git").trim_end_matches('/');
+    let repo = repo
+        .trim()
+        .trim_start_matches("https://github.com/")
+        .trim_end_matches(".git")
+        .trim_end_matches('/');
     let parts: Vec<&str> = repo.split('/').collect();
-    let valid = |p: &str| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) && !p.starts_with('-');
+    let valid = |p: &str| {
+        !p.is_empty()
+            && p.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+            && !p.starts_with('-')
+    };
     if parts.len() != 2 || !parts.iter().all(|p| valid(p)) {
-        return Err(GitError::Forge("Enter the repository as owner/repo.".into()));
+        return Err(GitError::Forge(
+            "Enter the repository as owner/repo.".into(),
+        ));
     }
     let out = Command::new("gh")
-        .args(["repo", "view", repo, "--json", "nameWithOwner,description,url,isPrivate,updatedAt"])
+        .args([
+            "repo",
+            "view",
+            repo,
+            "--json",
+            "nameWithOwner,description,url,isPrivate,updatedAt",
+        ])
         .output()
         .map_err(|e| GitError::Forge(e.to_string()))?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        return Err(GitError::Forge(if err.is_empty() { format!("Could not find {repo} on GitHub.") } else { err }));
+        return Err(GitError::Forge(if err.is_empty() {
+            format!("Could not find {repo} on GitHub.")
+        } else {
+            err
+        }));
     }
-    let v: Value = serde_json::from_slice(&out.stdout).map_err(|e| GitError::Forge(e.to_string()))?;
+    let v: Value =
+        serde_json::from_slice(&out.stdout).map_err(|e| GitError::Forge(e.to_string()))?;
     Ok(GithubRepo {
         name_with_owner: v["nameWithOwner"].as_str().unwrap_or(repo).to_string(),
-        description: v["description"].as_str().filter(|s| !s.is_empty()).map(String::from),
+        description: v["description"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(String::from),
         url: v["url"].as_str().unwrap_or_default().to_string(),
         is_private: v["isPrivate"].as_bool().unwrap_or(false),
         updated_at: v["updatedAt"].as_str().unwrap_or_default().to_string(),
@@ -243,14 +268,13 @@ fn first_cwd_in_jsonl(path: &Path, max_lines: usize) -> Option<String> {
         if !line.contains("\"cwd\"") {
             continue;
         }
-        if let Ok(v) = serde_json::from_str::<Value>(&line) {
-            if let Some(c) = v
+        if let Ok(v) = serde_json::from_str::<Value>(&line)
+            && let Some(c) = v
                 .get("cwd")
                 .or_else(|| v.pointer("/payload/cwd"))
                 .and_then(Value::as_str)
-            {
-                return Some(c.to_string());
-            }
+        {
+            return Some(c.to_string());
         }
     }
     None
@@ -267,7 +291,7 @@ fn jsonl_files(dir: &Path) -> Vec<(PathBuf, i64)> {
             }
         }
     }
-    out.sort_by(|a, b| b.1.cmp(&a.1));
+    out.sort_by_key(|e| std::cmp::Reverse(e.1));
     out
 }
 
@@ -326,7 +350,11 @@ pub fn discover_projects(home: &Path, limit: usize) -> Vec<DiscoveredProject> {
             }
             let last = files[0].1;
             // Le cwd est le même pour toutes les sessions du dossier : on prend la première qui le donne.
-            if let Some(cwd) = files.iter().take(4).find_map(|(p, _)| first_cwd_in_jsonl(p, 40)) {
+            if let Some(cwd) = files
+                .iter()
+                .take(4)
+                .find_map(|(p, _)| first_cwd_in_jsonl(p, 40))
+            {
                 add_hit(&mut map, cwd, "claude", files.len() as u32, last);
             }
         }
@@ -335,7 +363,7 @@ pub fn discover_projects(home: &Path, limit: usize) -> Vec<DiscoveredProject> {
     // Codex : sessions/AAAA/MM/JJ/*.jsonl, on borne aux 400 plus récentes.
     let mut codex = Vec::new();
     walk_jsonl_recursive(&home.join(".codex/sessions"), 4, &mut codex);
-    codex.sort_by(|a, b| b.1.cmp(&a.1));
+    codex.sort_by_key(|e| std::cmp::Reverse(e.1));
     for (p, m) in codex.into_iter().take(400) {
         if let Some(cwd) = first_cwd_in_jsonl(&p, 5) {
             add_hit(&mut map, cwd, "codex", 1, m);
@@ -346,7 +374,11 @@ pub fn discover_projects(home: &Path, limit: usize) -> Vec<DiscoveredProject> {
     let mut out: Vec<DiscoveredProject> = map
         .into_iter()
         .filter(|(path, _)| path != &home_str && path != "/" && Path::new(path).is_dir())
-        .filter(|(path, _)| !path.contains("/.t3/") && !path.starts_with("/private/tmp") && !path.starts_with("/tmp"))
+        .filter(|(path, _)| {
+            !path.contains("/.t3/")
+                && !path.starts_with("/private/tmp")
+                && !path.starts_with("/tmp")
+        })
         .map(|(path, a)| {
             let p = Path::new(&path);
             DiscoveredProject {
@@ -362,7 +394,7 @@ pub fn discover_projects(home: &Path, limit: usize) -> Vec<DiscoveredProject> {
             }
         })
         .collect();
-    out.sort_by(|a, b| b.last_used_ms.cmp(&a.last_used_ms));
+    out.sort_by_key(|e| std::cmp::Reverse(e.last_used_ms));
     out.truncate(limit);
     out
 }
@@ -384,8 +416,14 @@ mod tests {
         assert!(normalize_clone_url("--upload-pack=evil").is_err());
         assert!(normalize_clone_url("a b").is_err());
         assert!(normalize_clone_url("just-a-word").is_err());
-        assert_eq!(repo_name_from_url("https://x.y/a/fondation.git").as_deref(), Some("fondation"));
-        assert_eq!(repo_name_from_url("git@github.com:o/r.git").as_deref(), Some("r"));
+        assert_eq!(
+            repo_name_from_url("https://x.y/a/fondation.git").as_deref(),
+            Some("fondation")
+        );
+        assert_eq!(
+            repo_name_from_url("git@github.com:o/r.git").as_deref(),
+            Some("r")
+        );
     }
 
     #[test]
@@ -400,9 +438,25 @@ mod tests {
         fs::write(created.join("README.md"), "hi").unwrap();
         for args in [
             vec!["add", "."],
-            vec!["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"],
+            vec![
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-qm",
+                "init",
+            ],
         ] {
-            assert!(Command::new("git").arg("-C").arg(&created).args(&args).status().unwrap().success());
+            assert!(
+                Command::new("git")
+                    .arg("-C")
+                    .arg(&created)
+                    .args(&args)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
         }
         let dest = tmp.path().join("clones");
         fs::create_dir_all(&dest).unwrap();
@@ -428,7 +482,10 @@ mod tests {
         fs::create_dir_all(&xdir).unwrap();
         fs::write(
             xdir.join("r.jsonl"),
-            format!("{{\"type\":\"session_meta\",\"payload\":{{\"cwd\":\"{}\"}}}}\n", proj.display()),
+            format!(
+                "{{\"type\":\"session_meta\",\"payload\":{{\"cwd\":\"{}\"}}}}\n",
+                proj.display()
+            ),
         )
         .unwrap();
         // Un cwd disparu est ignoré.

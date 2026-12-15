@@ -734,7 +734,20 @@ public extension EnvironmentValues {
 
 public enum TimelineWorkLabels {
     /// T3 : "Thinking" pendant le raisonnement, "Thought" ensuite.
-    public static func reasoning(inProgress: Bool) -> String { inProgress ? "Thinking" : "Thought" }
+    public static func reasoning(inProgress: Bool) -> String {
+        // Thème Codex : libellés minuscules du Codex CLI.
+        if T3.theme == .codex { return inProgress ? "thinking" : "thought" }
+        return inProgress ? "Thinking" : "Thought"
+    }
+    /// En-tête d'un groupe de travail : T3 « Working for 2s » ; Codex CLI « Working (2s) » puis « Worked for 2s ».
+    public static func worked(running: Bool, duration: String) -> String {
+        if T3.theme == .codex { return running ? "Working (\(duration))" : "Worked for \(duration)" }
+        return running ? "Working for \(duration)" : "Worked for \(duration)"
+    }
+    /// Police des libellés de statut : monospaced pour Codex.
+    public static func statusFont(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        .system(size: size, weight: weight, design: T3.theme == .codex ? .monospaced : .default)
+    }
     /// T3 `jp` : résumé replié = détail sur une ligne, ou "Thought".
     public static func reasoningSummary(_ text: String?) -> String? {
         let t = (text ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
@@ -771,7 +784,8 @@ struct TimelineReasoningRow: View {
             Button { expanded.toggle() } label: {
                 HStack(spacing: 6) {
                     Text(label)
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(TimelineWorkLabels.statusFont(12.5, .medium))
+                        .italic(T3.theme == .codex)
                         .foregroundStyle(.secondary)
                     if !expanded, let summary {
                         Text(summary).font(.system(size: 12.5)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.tail)

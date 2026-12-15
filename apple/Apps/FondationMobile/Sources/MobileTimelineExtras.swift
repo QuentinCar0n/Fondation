@@ -27,6 +27,7 @@ struct MobileTimelineHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            W4ThreadPRBadge(store: store, threadId: page.thread.id, projectId: page.thread.projectId) // [w4] T3 thread-pr-presentation
             if let w = workspace, !w.exists {
                 MobileMissingWorkspaceCard(
                     info: w, checking: checkingWorkspace,

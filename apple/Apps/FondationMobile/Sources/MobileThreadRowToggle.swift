@@ -9,7 +9,8 @@ struct MobileRowToggleStyle: ToggleStyle {
         HStack {
             configuration.label
             Spacer(minLength: 8)
-            Toggle("", isOn: configuration.$isOn).labelsHidden().allowsHitTesting(false)
+            // Teinte d'accent unique (Thinking, Ultracode, Fast Mode identiques), comme la pastille Reasoning.
+            Toggle("", isOn: configuration.$isOn).labelsHidden().tint(T3M.primary).allowsHitTesting(false)
         }
         .contentShape(Rectangle())
         .onTapGesture { configuration.isOn.toggle() }

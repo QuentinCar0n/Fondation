@@ -1,0 +1,397 @@
+import SwiftUI
+
+// Shared in-app notice UI for the Mac and iOS apps:
+// - `NoticeBanner`: one compact T3-style row (icon, title, short detail, action, close);
+// - `NoticeBannerHost`: the banners of `NoticeCenter`, one visible at a time plus "+N";
+// - `NoticeStackLimit`: wraps any list of banners (the thread banners above the composer) and
+//   shows only the most important one, with "+N more" to unfold the rest;
+// - `NoticeHistoryList`: the notification history, tap to open the thread.
+
+// MARK: - Stack priority
+
+extension ContainerValues {
+    /// Order inside `NoticeStackLimit`: the highest value is the one shown when folded.
+    @Entry public var noticeStackPriority: Int = 0
+}
+
+public extension View {
+    /// Priority of this banner inside a `NoticeStackLimit` (default 0; errors 2, warnings 1).
+    func noticeStackPriority(_ p: Int) -> some View { containerValue(\.noticeStackPriority, p) }
+}
+
+// MARK: - Banner
+
+public struct NoticeBannerStyle {
+    public static func tint(_ c: NoticeCategory) -> Color {
+        switch c {
+        case .turnFinished: return T3.done
+        case .approval, .question: return T3.working
+        case .failed, .error: return T3.removed
+        case .pullRequest: return T3.working
+        case .hostHealth: return T3.hex(0xF59E0B)
+        case .info: return T3.working
+        }
+    }
+}
+
+/// One compact banner row. Same frame as the thread banners above the composer.
+public struct NoticeBanner: View {
+    @Environment(\.colorScheme) private var scheme
+    let record: NoticeRecord
+    let onOpen: (() -> Void)?
+    let onClose: () -> Void
+    var onSilence: ((NoticeDismissal) -> Void)?
+
+    public init(record: NoticeRecord, onOpen: (() -> Void)?, onClose: @escaping () -> Void,
+                onSilence: ((NoticeDismissal) -> Void)? = nil) {
+        self.record = record
+        self.onOpen = onOpen
+        self.onClose = onClose
+        self.onSilence = onSilence
+    }
+
+    private var tint: Color { NoticeBannerStyle.tint(record.category) }
+
+    public var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: record.category.systemImage)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 16)
+            HStack(spacing: 6) {
+                Text(record.title)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(T3.textStrong(scheme))
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                if !record.body.isEmpty {
+                    Text(record.body)
+                        .font(.system(size: 12))
+                        .foregroundStyle(T3.fgMuted(scheme))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                if record.count > 1 {
+                    Text("\u{00D7}\(record.count)")
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(T3.fgMuted(scheme))
+                        .padding(.horizontal, 5).frame(height: 16)
+                        .background(T3.pill(scheme), in: Capsule())
+                        .accessibilityLabel("\(record.count) times")
+                }
+            }
+            Spacer(minLength: 6)
+            if let onOpen {
+                Button(action: onOpen) {
+                    Text("Open")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(T3.fg(scheme))
+                        .padding(.horizontal, 9).frame(height: 24)
+                        .background(T3.pill(scheme), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open thread")
+            }
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(T3.fgMuted(scheme))
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Dismiss")
+            .accessibilityLabel("Dismiss notice")
+        }
+        .padding(.leading, 12).padding(.trailing, 6)
+        .frame(minHeight: 36)
+        .background {
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(T3.canvas(scheme))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(tint.opacity(0.08)))
+        }
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(tint.opacity(0.25), lineWidth: 1))
+        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .contextMenu {
+            if let onSilence {
+                Button("Mute this notice for 1 hour") {
+                    onSilence(NoticeDismissal(scope: .key, value: record.key, until: Date().addingTimeInterval(3600)))
+                }
+                if let t = record.threadId {
+                    Button("Don't notify for this thread") {
+                        onSilence(NoticeDismissal(scope: .thread, value: t, until: nil))
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(record.category.label): \(record.title). \(record.body)")
+    }
+}
+
+/// "+N" chip that folds and unfolds a stack.
+struct NoticeMoreChip: View {
+    @Environment(\.colorScheme) private var scheme
+    let hidden: Int
+    let expanded: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Text(expanded ? "Show less" : "+\(hidden) more")
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                Image(systemName: expanded ? "chevron.down" : "chevron.up")
+                    .font(.system(size: 8, weight: .bold))
+            }
+            .foregroundStyle(T3.fgMuted(scheme))
+            .padding(.horizontal, 8).frame(height: 20)
+            .background(T3.canvas(scheme), in: Capsule())
+            .overlay(Capsule().strokeBorder(T3.border(scheme), lineWidth: 1))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(expanded ? "Show fewer notices" : "\(hidden) more notices")
+    }
+}
+
+// MARK: - Host
+
+/// The banners of `NoticeCenter`. Put one above the composer (`.composer`) and one in the window
+/// overlay (`.fallback`): the fallback shows only when no composer host is on screen.
+/// `.embedded` renders every banner as its own subview, for a surrounding `NoticeStackLimit`
+/// that folds them together with the thread banners (one visible in all).
+public struct NoticeBannerHost: View {
+    public enum Placement { case composer, embedded, fallback }
+    let placement: Placement
+    var center: NoticeCenter
+    /// Space around the banner, applied only while one shows (no empty gap otherwise).
+    var insets: EdgeInsets
+    @State private var expanded = false
+
+    public init(placement: Placement, center: NoticeCenter = .shared, insets: EdgeInsets = EdgeInsets()) {
+        self.placement = placement
+        self.center = center
+        self.insets = insets
+    }
+
+    public var body: some View {
+        switch placement {
+        case .embedded:
+            // Each banner is its own subview; the surrounding NoticeStackLimit folds them.
+            ForEach(center.banners) { b in
+                banner(b).noticeStackPriority(b.record.priority >= .high ? 1 : b.record.priority == .low ? -1 : 0)
+            }
+        case .composer:
+            // Always present (zero size when empty) so the fallback host knows a composer is on screen.
+            VStack(spacing: 0) { stacked }
+                .onAppear { center.composerHostAppeared() }
+                .onDisappear { center.composerHostDisappeared() }
+        case .fallback:
+            stacked
+        }
+    }
+
+    @ViewBuilder private var stacked: some View {
+        let list = center.banners
+        let show = placement == .composer || center.composerHosts == 0
+        Group {
+            if show, let first = list.first {
+                VStack(spacing: 4) {
+                    if list.count > 1 {
+                        NoticeMoreChip(hidden: list.count - 1, expanded: expanded) { withAnimation(.snappy) { expanded.toggle() } }
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                    if expanded {
+                        ForEach(list.prefix(5)) { banner($0) }
+                    } else {
+                        banner(first).id(first.id)
+                    }
+                }
+                .padding(insets)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .onChange(of: list.count) { _, n in if n <= 1 { expanded = false } }
+            }
+        }
+        .animation(.spring(duration: 0.3, bounce: 0.15), value: list.map(\.id))
+    }
+
+    private func banner(_ b: NoticeBannerItem) -> some View {
+        let r = b.record
+        return NoticeBanner(
+            record: r,
+            onOpen: r.threadId == nil ? nil : { center.open(r) },
+            onClose: { withAnimation(.snappy) { center.dismissBanner(r.key) } },
+            onSilence: { d in withAnimation(.snappy) { center.dismissBanner(r.key, dismissal: d) } })
+        .transition(.opacity)
+    }
+}
+
+// MARK: - Composer anchor
+
+private struct NoticeComposerAnchor: ViewModifier {
+    var center: NoticeCenter
+    func body(content: Content) -> some View {
+        content
+            .onAppear { center.composerHostAppeared() }
+            .onDisappear { center.composerHostDisappeared() }
+    }
+}
+
+public extension View {
+    /// Marks a composer area that shows `NoticeBannerHost(placement: .embedded)`, so the window
+    /// fallback host stays hidden while it is on screen.
+    func noticeComposerAnchor(_ center: NoticeCenter = .shared) -> some View {
+        modifier(NoticeComposerAnchor(center: center))
+    }
+}
+
+// MARK: - Stack limit
+
+/// Shows only the most important of its banners (by `noticeStackPriority`, then order), with a
+/// "+N more" chip that unfolds the others. Every banner stays in the view tree (its timers and
+/// tasks keep running); folded ones take no space. Banners measured empty (a view that renders
+/// an empty container) do not count.
+public struct NoticeStackLimit<Content: View>: View {
+    let spacing: CGFloat
+    let content: Content
+    @State private var expanded = false
+    /// Subviews seen with a non-zero height, by subview id.
+    @State private var nonEmpty: Set<AnyHashable> = []
+
+    public init(spacing: CGFloat = 6, @ViewBuilder content: () -> Content) {
+        self.spacing = spacing
+        self.content = content()
+    }
+
+    public var body: some View {
+        Group(subviews: content) { subviews in
+            let live = subviews.filter { nonEmpty.contains(AnyHashable($0.id)) }
+            let top = live.enumerated().max { a, b in
+                let pa = a.element.containerValues.noticeStackPriority, pb = b.element.containerValues.noticeStackPriority
+                return pa != pb ? pa < pb : a.offset > b.offset
+            }?.element.id
+            let shownIds: Set<AnyHashable> = expanded ? Set(live.map { AnyHashable($0.id) }) : Set(top.map { [AnyHashable($0)] } ?? [])
+            let firstShown = subviews.first { shownIds.contains(AnyHashable($0.id)) }?.id
+            VStack(spacing: 0) {
+                if live.count > 1 {
+                    NoticeMoreChip(hidden: live.count - 1, expanded: expanded) {
+                        withAnimation(.snappy) { expanded.toggle() }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.bottom, spacing)
+                }
+                ForEach(subviews) { sv in
+                    let id = AnyHashable(sv.id)
+                    let shown = shownIds.contains(id)
+                    sv
+                        .fixedSize(horizontal: false, vertical: true)
+                        .onGeometryChange(for: Bool.self, of: { $0.size.height > 0.5 }) { has in
+                            if has { nonEmpty.insert(id) } else { nonEmpty.remove(id) }
+                        }
+                        .padding(.top, shown && sv.id != firstShown ? spacing : 0)
+                        .frame(height: shown ? nil : 0, alignment: .top)
+                        .clipped()
+                        .opacity(shown ? 1 : 0)
+                        .allowsHitTesting(shown)
+                        .accessibilityHidden(!shown)
+                }
+            }
+            .onChange(of: live.count) { _, n in if n <= 1 { expanded = false } }
+        }
+    }
+}
+
+// MARK: - History
+
+/// The notification history: newest first, unread dot, tap opens the thread.
+public struct NoticeHistoryList: View {
+    @Environment(\.colorScheme) private var scheme
+    var center: NoticeCenter
+    var limit: Int?
+
+    public init(center: NoticeCenter = .shared, limit: Int? = nil) {
+        self.center = center
+        self.limit = limit
+    }
+
+    public var body: some View {
+        let rows = limit.map { Array(center.history.prefix($0)) } ?? center.history
+        VStack(spacing: 0) {
+            if rows.isEmpty {
+                VStack(spacing: 6) {
+                    Image(systemName: "bell.slash").font(.system(size: 20)).foregroundStyle(T3.fgMuted(scheme))
+                    Text("No notifications yet").font(.system(size: 13, weight: .medium)).foregroundStyle(T3.fg(scheme))
+                    Text("Finished turns, approvals, failures and pull request updates show up here.")
+                        .font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme)).multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+            }
+            ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
+                if i > 0 { Rectangle().fill(T3.divider(scheme)).frame(height: 1) }
+                NoticeHistoryRow(record: r, center: center)
+            }
+        }
+    }
+}
+
+public struct NoticeHistoryRow: View {
+    @Environment(\.colorScheme) private var scheme
+    let record: NoticeRecord
+    var center: NoticeCenter
+
+    public init(record: NoticeRecord, center: NoticeCenter = .shared) {
+        self.record = record
+        self.center = center
+    }
+
+    public var body: some View {
+        let tint = NoticeBannerStyle.tint(record.category)
+        Button { center.open(record) } label: {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: record.category.systemImage)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 24, height: 24)
+                    .background(tint.opacity(0.14), in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(record.displayTitle)
+                            .font(.system(size: 13, weight: record.read ? .regular : .semibold))
+                            .foregroundStyle(T3.textStrong(scheme))
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Text(record.lastAt, format: .relative(presentation: .named, unitsStyle: .abbreviated))
+                            .font(.system(size: 11))
+                            .foregroundStyle(T3.fgMuted(scheme))
+                    }
+                    Text(record.body.isEmpty ? record.category.label : record.body)
+                        .font(.system(size: 12))
+                        .foregroundStyle(T3.fgMuted(scheme))
+                        .lineLimit(2)
+                }
+                Circle().fill(record.read ? Color.clear : T3.working).frame(width: 7, height: 7).padding(.top, 6)
+            }
+            .padding(.vertical, 8)
+            .padding(.horizontal, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button(record.read ? "Mark as unread" : "Mark as read") { center.setRead(record.key, !record.read) }
+            if let t = record.threadId {
+                if center.isDismissed(thread: t) {
+                    Button("Notify for this thread again") { center.removeDismissal(scope: .thread, value: t) }
+                } else {
+                    Button("Don't notify for this thread") {
+                        center.dismissBanner(record.key, dismissal: NoticeDismissal(scope: .thread, value: t, until: nil))
+                    }
+                }
+            }
+            Button("Delete", role: .destructive) { center.remove(record.key) }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(record.read ? "" : "Unread")
+        .accessibilityHint(record.threadId == nil ? "" : "Opens the thread.")
+    }
+}

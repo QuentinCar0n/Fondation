@@ -64,13 +64,13 @@ pub fn spawn_quic_server(
                         while let Ok((mut send, mut recv)) = conn.accept_bi().await {
                             let rt_s = Arc::clone(&rt_conn);
                             tokio::spawn(async move {
-                                if let Ok(bytes) = recv.read_to_end(4 * 1024 * 1024).await {
-                                    if let Ok(frame) = WireFrame::decode(&bytes) {
-                                        let resp = handle_single_frame(&rt_s, frame).await;
-                                        if let Ok(encoded) = resp.encode() {
-                                            let _ = send.write_all(&encoded).await;
-                                            let _ = send.finish();
-                                        }
+                                if let Ok(bytes) = recv.read_to_end(4 * 1024 * 1024).await
+                                    && let Ok(frame) = WireFrame::decode(&bytes)
+                                {
+                                    let resp = handle_single_frame(&rt_s, frame).await;
+                                    if let Ok(encoded) = resp.encode() {
+                                        let _ = send.write_all(&encoded).await;
+                                        let _ = send.finish();
                                     }
                                 }
                             });

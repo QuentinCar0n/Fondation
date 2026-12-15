@@ -198,3 +198,23 @@ struct MobileScreensGuestShareSheet: View {
         top.present(sheet, animated: true)
     }
 }
+
+// [guest] T3 iOS features/threads/ThreadGuestShareBar.tsx : en fin de fil, l'état du lien invité
+// ("{guestName} is a guest", "Stop sharing") et les messages de l'invité en attente, chacun envoyé à
+// l'agent ("Send") ou écarté ("Dismiss") par le propriétaire. Vues partagées avec le Mac (FondationKit
+// GuestShareViews.swift), suivies par GuestShareMonitor.
+struct MobileGuestShareBar: View {
+    @Bindable var store: FondationStoreViewModel
+    let threadId: String
+    @State private var monitor = GuestShareMonitor()
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 12) {
+            GuestPendingMessagesView(monitor: monitor, store: store)
+            HStack { Spacer(minLength: 0); GuestShareBanner(monitor: monitor, store: store) }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .task(id: threadId) { monitor.watch(store, threadId: threadId) }
+        .onDisappear { monitor.watch(store, threadId: nil) }
+    }
+}

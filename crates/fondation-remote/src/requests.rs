@@ -452,7 +452,7 @@ async fn api_work_locally(
         && thread
             .branch
             .as_deref()
-            .map_or(true, |b| !b.starts_with("fondation/"))
+            .is_none_or(|b| !b.starts_with("fondation/"))
     {
         return Ok(Json(WorkLocallyResult { changed: false }));
     }

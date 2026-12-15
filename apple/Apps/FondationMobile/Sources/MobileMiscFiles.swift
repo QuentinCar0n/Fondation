@@ -101,11 +101,18 @@ struct MobileFilesAPI {
 /// Toast court en bas de l'écran ("Quoted in draft", "Saved to Photos").
 struct MobileFilesToast: View {
     let text: String
+    /// T3 Toast : bouton « Dismiss message » quand le toast peut être fermé à la main.
+    var onDismiss: (() -> Void)? = nil
     var body: some View {
-        Text(text).font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
+        HStack(spacing: 8) {
+            Text(text).font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
+            if let onDismiss {
+                Button(action: onDismiss) { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(T3M.muted).frame(width: 24, height: 24) }
+                    .buttonStyle(.plain).accessibilityLabel("Dismiss message")
+            }
+        }
             .padding(.horizontal, 16).padding(.vertical, 10)
-            .background(T3M.groupedCard, in: Capsule())
-            .overlay(Capsule().stroke(T3M.border))
+            .filesGlassCapsule()
             .padding(.bottom, 24)
             .transition(.move(edge: .bottom).combined(with: .opacity))
     }
@@ -127,45 +134,72 @@ struct MobileThreadFilesScreen: View {
     var onReturnToChat: () -> Void = {}
 
     @State private var navigatorVisible = true
-    @State private var selected: String?
+    /// Files opened from the tree, in push order: one tap on a row pushes the viewer, the native
+    /// back button and the edge swipe go back to the tree (NavigationStack).
+    @State private var openPaths: [String] = []
     @State private var toast: String?
+
+    private var selected: String? { openPaths.last }
 
     var body: some View {
         Group {
             if let pid = store.activeProject?.id {
                 let api = MobileFilesAPI(base: store.baseURL, projectId: pid)
-                if let path = selected {
-                    MobileFileViewer(api: api, path: path, projectRoot: store.activeProject?.rootPath ?? "",
-                                     navigatorVisible: navigatorVisible,
-                                     onBack: { selected = nil }, onReturnToChat: onReturnToChat,
-                                     onToggleNavigator: { navigatorVisible.toggle(); if !navigatorVisible { } },
-                                     onQuote: { q in onQuote(q); flash("Quoted in draft") }, onToast: flash,
-                                     onOpenPath: open)
-                        .overlay(alignment: .trailing) {
-                            if navigatorVisible && UIDevice.current.userInterfaceIdiom == .pad {
-                                MobileFileNavigator(api: api, projectName: MobileThreadB2.filesTitle(store.activeProject?.name), selected: selected, onOpen: open)
-                                    .frame(width: 300).background(T3M.screen)
-                            }
-                        }
-                } else {
+                NavigationStack(path: $openPaths) {
                     MobileFileNavigator(api: api, projectName: MobileThreadB2.filesTitle(store.activeProject?.name), selected: nil, onOpen: open)
+                        .navigationDestination(for: String.self) { path in
+                            viewer(api: api, path: path).mobileZoomDestination(.file(path)) // [motion] la ligne s'agrandit en visionneuse
+                        }
                 }
+                .tint(T3M.fg)
             } else {
                 MobileFilesMessage(title: "Files unavailable", detail: "This thread does not have an active workspace path.")
             }
         }
-        .overlay(alignment: .bottom) { if let toast { MobileFilesToast(text: toast) } }
+        .overlay(alignment: .bottom) { if let toast { MobileFilesToast(text: toast) { withAnimation { self.toast = nil } } } }
         .task {
-            if let p = ComposerDebug.value("FONDATION_FILES_OPEN"), !p.isEmpty { selected = p }
-            if let p = MobileWave19FileOpen.shared.take() { selected = p } // [wave19] View instructions
+            if let p = ComposerDebug.value("FONDATION_FILES_OPEN"), !p.isEmpty { openPaths = [p] }
+            if let p = MobileWave19FileOpen.shared.take() { openPaths = [p] } // [wave19] View instructions
         }
         .onChange(of: MobileWave19FileOpen.shared.pending) { _, _ in
-            if let p = MobileWave19FileOpen.shared.take() { selected = p }
+            if let p = MobileWave19FileOpen.shared.take() { openPaths = [p] }
         }
     }
 
+    @ViewBuilder private func viewer(api: MobileFilesAPI, path: String) -> some View {
+        if MobileConnectionPhase.of(store) != .connected {
+            // [w4] T3 WorkspaceFilePreviewError « disconnected » : avis de connexion de l'environnement
+            // (nom de repli « Environment »), l'aperçu revient dès que l'environnement répond.
+            MobileScreensConnectionNotice(environment: store.shell?.environment.name ?? W4FilePreview.fallbackEnvironment,
+                                          phase: MobileConnectionPhase.of(store),
+                                          error: store.lastError, resource: .preview) { store.retryConnectionNow() }
+        } else {
+            MobileFileViewer(api: api, path: path, projectRoot: store.activeProject?.rootPath ?? "",
+                             navigatorVisible: navigatorVisible,
+                             onBack: { if !openPaths.isEmpty { openPaths.removeLast() } }, onReturnToChat: onReturnToChat,
+                             onToggleNavigator: { navigatorVisible.toggle() },
+                             onQuote: { q in onQuote(q); flash("Quoted in draft") }, onToast: flash,
+                             onOpenPath: open)
+                .overlay(alignment: .trailing) {
+                    if navigatorVisible && UIDevice.current.userInterfaceIdiom == .pad {
+                        MobileFileNavigator(api: api, projectName: MobileThreadB2.filesTitle(store.activeProject?.name), selected: path,
+                                            showsTitleBar: false, onOpen: replace)
+                            .frame(width: 300).background(T3M.screen)
+                            .overlay(alignment: .leading) { Rectangle().fill(T3M.border).frame(width: 1) }
+                    }
+                }
+        }
+    }
+
+    /// Opens a file from the tree or a link: pushes its viewer (a file already on top is kept).
     private func open(_ path: String) {
-        selected = path
+        guard openPaths.last != path else { return }
+        openPaths.append(path)
+    }
+
+    /// iPad side navigator: swaps the file shown instead of stacking viewers.
+    private func replace(_ path: String) {
+        if openPaths.isEmpty { openPaths = [path] } else { openPaths[openPaths.count - 1] = path }
     }
 
     private func flash(_ text: String) {
@@ -185,7 +219,7 @@ struct MobileFilesMessage: View {
                 Text(detail).font(.system(size: 14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
             }
             if let action {
-                Button(action.0, action: action.1).buttonStyle(.bordered).padding(.top, 4)
+                Button(action.0, action: action.1).filesGlassButton().padding(.top, 4)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).padding(24)
@@ -200,6 +234,8 @@ struct MobileFileNavigator: View {
     let api: MobileFilesAPI
     let projectName: String
     let selected: String?
+    /// iPhone: title and buttons live in the navigation bar. iPad side pane: an inline header.
+    var showsTitleBar = true
     let onOpen: (String) -> Void
 
     @State private var children: [String: [FileEntry]] = [:]
@@ -216,6 +252,7 @@ struct MobileFileNavigator: View {
     var body: some View {
         VStack(spacing: 0) {
             header
+            if searching { searchField.padding(.horizontal, 16).padding(.bottom, 8) }
             Group {
                 switch state {
                 case "denied": MobileFilesMessage(title: "This connection cannot read host files.")
@@ -226,6 +263,9 @@ struct MobileFileNavigator: View {
             }
         }
         .background(T3M.screen)
+        // iPhone: the panel header already says "Files"; the tree root keeps one inline header and no
+        // navigation bar (the file viewer pushed above shows its own bar and back button).
+        .toolbar(showsTitleBar ? .hidden : .automatic, for: .navigationBar)
         // Le projet peut arriver après le premier rendu (shell encore en chargement) : on recharge alors.
         .task(id: "\(api.base.absoluteString)|\(api.projectId)") { children = [:]; await reload() }
         .task(id: query) {
@@ -238,39 +278,53 @@ struct MobileFileNavigator: View {
         }
     }
 
+    /// Inline header: title and project on one line, search and refresh as two separate glass
+    /// buttons in one GlassEffectContainer (spaced, so they never merge into a double capsule).
     private var header: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Files").font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.fg)
-                    if !projectName.isEmpty { Text(projectName).font(.system(size: 12)).foregroundStyle(T3M.muted) }
+        HStack(spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("Files").font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.fg)
+                if !projectName.isEmpty {
+                    Text(projectName).font(.system(size: 15)).foregroundStyle(T3M.muted)
+                        .lineLimit(1).truncationMode(.middle)
                 }
-                Spacer()
-                Button { searching = true; searchFocused = true } label: { Image(systemName: "magnifyingglass") }
-                    .accessibilityLabel("Search files")
-                Button { Task { await reload() } } label: { Image(systemName: "arrow.clockwise") }
-                    .accessibilityLabel("Refresh files")
             }
-            .font(.system(size: 16)).foregroundStyle(T3M.fg)
-            if searching {
-                HStack(spacing: 8) {
-                    HStack {
-                        Image(systemName: "magnifyingglass").foregroundStyle(T3M.muted)
-                        TextField("Search files", text: $query).focused($searchFocused)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        if !query.isEmpty {
-                            Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(T3M.muted) }
-                                .accessibilityLabel("Clear file search")
-                        }
-                    }
-                    .padding(8).background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
-                    Button("Cancel") { query = ""; searching = false }
-                        .accessibilityLabel("Close file search")
-                }
-                .font(.system(size: 15))
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            FilesGlassGroup(spacing: 10) {
+                FilesGlassIconButton(systemImage: "magnifyingglass", label: "Search files", selected: searching) { toggleSearch() }
+                FilesGlassIconButton(systemImage: "arrow.clockwise", label: "Refresh files") { Task { await reload() } }
             }
         }
-        .padding(.horizontal, 16).padding(.vertical, 10)
+        .padding(.leading, 16).padding(.trailing, 13).padding(.vertical, 6)
+    }
+
+    private func toggleSearch() {
+        if searching { query = ""; searching = false } else { searching = true; searchFocused = true }
+    }
+
+    /// Floating glass search field (T3 Search files / Clear file search / Close file search).
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(T3M.muted)
+                TextField("Search files", text: $query).focused($searchFocused)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .onSubmit { if let first = hits?.first(where: { !$0.isDir }) { onOpen(first.path) } }
+                if !query.isEmpty {
+                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(T3M.muted) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear file search")
+                }
+            }
+            .padding(.horizontal, 14).frame(height: 44)
+            .filesGlassCapsule(interactive: true)
+            FilesGlassIconButton(systemImage: "xmark", label: "Close file search") { query = ""; searching = false }
+        }
+        .font(.system(size: 15))
+        .transition(.move(edge: .top).combined(with: .opacity))
     }
 
     @ViewBuilder private var list: some View {
@@ -298,6 +352,10 @@ struct MobileFileNavigator: View {
                         if e.isDir && loading.contains(e.path) {
                             Text("Loading \(e.name)…").font(.system(size: 12)).foregroundStyle(T3M.muted)
                                 .padding(.leading, CGFloat(depth + 1) * 16 + 34).padding(.vertical, 6)
+                        } else if e.isDir && expanded.contains(e.path) && children[e.path]?.isEmpty == true {
+                            // A folder named like a file (README.md, CITATION.cff) can be a real, empty folder.
+                            Text("Empty folder").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                                .padding(.leading, CGFloat(depth + 1) * 16 + 34).padding(.vertical, 6)
                         }
                     }
                 }
@@ -318,29 +376,43 @@ struct MobileFileNavigator: View {
         return out
     }
 
+    /// One tap anywhere on the row: a folder opens or closes, a file opens in the viewer.
     private func row(_ e: FileEntry, depth: Int) -> some View {
-        Button {
-            if e.isDir { toggle(e) } else { onOpen(e.path) }
+        let isOpen = expanded.contains(e.path)
+        return Button {
+            if e.isDir { withAnimation(.snappy(duration: 0.2)) { toggle(e) } } else { onOpen(e.path) }
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: e.isDir ? (expanded.contains(e.path) ? "chevron.down" : "chevron.right") : "")
-                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(T3M.muted).frame(width: 12)
-                Image(systemName: e.isDir ? "folder" : "doc").foregroundStyle(e.isDir ? T3M.sky : T3M.muted)
-                    .font(.system(size: 14))
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(T3M.muted)
+                    .rotationEffect(.degrees(isOpen ? 90 : 0))
+                    .frame(width: 12)
+                    .opacity(e.isDir ? 1 : 0)
+                Image(systemName: MobileFileIcon.symbol(for: e, expanded: isOpen))
+                    .font(.system(size: 14)).foregroundStyle(MobileFileIcon.tint(for: e))
+                    .frame(width: 20)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(e.name).font(.system(size: 15)).foregroundStyle(T3M.fg).lineLimit(1)
+                    Text(e.name).font(.system(size: 15)).foregroundStyle(T3M.fg).lineLimit(1).truncationMode(.middle)
                     if hits != nil, e.path != e.name {
-                        Text(e.path).font(.system(size: 11)).foregroundStyle(T3M.muted).lineLimit(1)
+                        Text(e.path).font(.system(size: 11)).foregroundStyle(T3M.muted).lineLimit(1).truncationMode(.head)
                     }
                 }
-                Spacer()
+                Spacer(minLength: 8)
+                if !e.isDir {
+                    Text(mobileFileSize(Int(e.sizeBytes))).font(.system(size: 12)).monospacedDigit().foregroundStyle(T3M.tertiary)
+                    Image(systemName: "chevron.forward").font(.system(size: 11, weight: .semibold)).foregroundStyle(T3M.chevron)
+                }
             }
-            .padding(.leading, 16 + CGFloat(depth) * 16).padding(.trailing, 16).frame(minHeight: 40)
-            .background(selected == e.path ? Color.white.opacity(0.08) : .clear)
+            .padding(.leading, 12 + CGFloat(depth) * 16).padding(.trailing, 16).frame(minHeight: 36)
+            .background(selected == e.path ? T3M.primary.opacity(0.16) : .clear,
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .mobileZoomSource(.file(e.path), cornerRadius: 10, background: T3M.screen) // [motion]
+            .padding(.horizontal, 4)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MobileFileRowStyle())
         .accessibilityLabel(e.isDir ? "\(e.path) folder" : e.path)
+        .accessibilityHint(e.isDir ? (isOpen ? "Collapse folder" : "Expand folder") : "Open file")
     }
 
     private func toggle(_ e: FileEntry) {
@@ -389,6 +461,7 @@ struct MobileFileViewer: View {
     @State private var failed = false
     /// [ios-screens] Code HTTP de l'échec de lecture d'un PDF (PdfPreview.tsx onHttpError).
     @State private var pdfHTTPStatus = 0
+    @State private var notFound = false // [w4]
     @State private var mode = "preview"     // preview | source | table
     @State private var wrap = false
     @State private var selectingText = false
@@ -419,7 +492,9 @@ struct MobileFileViewer: View {
                                    detail: pdfHTTPStatus >= 300 ? "The server returned HTTP \(pdfHTTPStatus)." : "The PDF could not be loaded.",
                                    action: ("Try again", { Task { await load() } }))
             } else if failed {
-                MobileFilesMessage(title: "Preview unavailable", detail: "This file may be missing, unsupported, or unavailable on this environment.",
+                MobileFilesMessage(title: "Preview unavailable",
+                                   detail: notFound ? W4FilePreview.notFound(path: (projectRoot as NSString).appendingPathComponent(path))
+                                                    : "This file may be missing, unsupported, or unavailable on this environment.",
                                    action: ("Try again", { Task { await load() } }))
             } else if kind == .zip {
                 MobileZipArchiveView(api: api, path: path, onQuote: onQuote, onShare: share)
@@ -434,6 +509,7 @@ struct MobileFileViewer: View {
             }
         }
         .background(T3M.screen)
+        .modifier(MobileFilesTitleBar(enabled: true, title: name, subtitle: subtitle) { barActions })
         .task(id: path) { await load() }
         .sheet(item: Binding(get: { shareURL.map { MobileShareItem(url: $0) } }, set: { if $0 == nil { shareURL = nil } })) { item in
             MobileFilesShareSheet(items: [item.url])
@@ -456,32 +532,23 @@ struct MobileFileViewer: View {
             if let d, PDFDocument(data: d) != nil { data = d } else { failed = true }
             return
         }
-        if let d = await api.raw(path) { data = d } else { failed = true }
+        // [w4] T3 FilePreviewSession : un 404 dit le chemin vérifié (« The file was not found at <chemin>. »).
+        let (d, code) = await api.rawWithStatus(path)
+        notFound = code == 404
+        if let d, code < 300 || code == 0 { data = d } else { failed = true }
     }
 
-    // En-tête (FileHeader) : retour, Return to chat, modes, navigateur, menu File actions.
+    // En-tête (FileHeader) : le titre, le retour natif et les actions sont dans la barre de
+    // navigation (Liquid Glass sur iOS 26) ; sous elle, le choix du mode et l'avis « Partial file ».
     private var header: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 12) {
-                Button(action: onBack) { Image(systemName: "chevron.left") }.accessibilityLabel("Back")
-                Button(action: onReturnToChat) { Image(systemName: "bubble.left") }.accessibilityLabel("Return to chat")
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(name).font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg).lineLimit(1)
-                    Text(subtitle).font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
-                }
-                Spacer()
-                Button(action: onToggleNavigator) { Image(systemName: "sidebar.right") }
-                    .accessibilityLabel(navigatorVisible ? "Hide file navigator" : "Show file navigator")
-                    .accessibilityAddTraits(navigatorVisible ? .isSelected : [])
-                menu
-            }
-            .font(.system(size: 16)).foregroundStyle(T3M.fg)
+        VStack(spacing: 8) {
             if kind.hasPreview && data != nil {
                 Picker("Mode", selection: $mode) {
                     if kind.isDelimited { Text("Table").tag("table") } else { Text("Preview").tag("preview") }
                     Text("Source").tag("source")
                 }
                 .pickerStyle(.segmented)
+                .controlSize(.large)
             }
             if truncated {
                 HStack(spacing: 6) {
@@ -491,7 +558,19 @@ struct MobileFileViewer: View {
                 }
             }
         }
-        .padding(.horizontal, 16).padding(.vertical, 10)
+        .padding(.horizontal, 16).padding(.vertical, (kind.hasPreview && data != nil) || truncated ? 8 : 0)
+    }
+
+    /// Navigation bar items: Return to chat, the iPad navigator toggle, File actions.
+    @ViewBuilder private var barActions: some View {
+        FilesGlassGroup {
+            FilesGlassIconButton(systemImage: "bubble.left", label: "Return to chat", action: onReturnToChat)
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                FilesGlassIconButton(systemImage: "sidebar.right", label: navigatorVisible ? "Hide file navigator" : "Show file navigator",
+                                     selected: navigatorVisible, action: onToggleNavigator)
+            }
+            menu
+        }
     }
 
     private var subtitle: String {
@@ -519,7 +598,12 @@ struct MobileFileViewer: View {
                 Button("Open in Safari", systemImage: "safari") { UIApplication.shared.open(api.rawURL(path)) }
             }
             Button("Save or share", systemImage: "square.and.arrow.up") { share() }
-        } label: { Image(systemName: "ellipsis.circle") }
+        } label: {
+            Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg).frame(width: 22, height: 22)
+        }
+            .filesGlassButton()
+            .buttonBorderShape(.circle)
+            .controlSize(.large)
             .accessibilityLabel("File actions")
     }
 
@@ -578,8 +662,10 @@ struct MobileSourceFileSurface: View {
     let onQuote: (String) -> Void
     @State private var selection: ClosedRange<Int>?
     @State private var anchor: Int?
-
-    private var lines: [Substring] { text.split(separator: "\n", omittingEmptySubsequences: false) }
+    @State private var lines: [Substring] = []
+    /// Lines that start inside a block comment (SourceSyntaxHighlighter).
+    @State private var commentStarts: [Bool] = []
+    private var language: SourceSyntaxHighlighter.Language? { SourceSyntaxHighlighter.language(forPath: path) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -591,34 +677,45 @@ struct MobileSourceFileSurface: View {
             } else {
                 ScrollView(wrap ? Axis.Set.vertical : [.vertical, .horizontal]) {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
-                            lineRow(i + 1, String(line))
+                        ForEach(lines.indices, id: \.self) { i in
+                            lineRow(i + 1, String(lines[i]), inComment: i < commentStarts.count && commentStarts[i])
                         }
                     }
                     .padding(.vertical, 8)
+                    .padding(.bottom, selection == nil ? 0 : 72)
                 }
             }
+        }
+        .task(id: "\(path)|\(text.utf8.count)") {
+            let split = text.split(separator: "\n", omittingEmptySubsequences: false)
+            lines = split
+            commentStarts = language.map { SourceSyntaxHighlighter.blockCommentStarts(split, language: $0) } ?? []
+        }
+        .overlay(alignment: .bottom) {
             if let selection {
                 HStack {
                     Text(selection.count == 1 ? "Line \(selection.lowerBound)" : "Lines \(selection.lowerBound)–\(selection.upperBound)")
                         .font(.system(size: 13)).foregroundStyle(T3M.muted)
                     Spacer()
-                    Button("Clear") { self.selection = nil; anchor = nil }.font(.system(size: 14))
+                    Button("Clear") { self.selection = nil; anchor = nil }.font(.system(size: 14)).filesGlassButton()
                     Button("Add to chat") {
                         let body = lines[(selection.lowerBound - 1)...(selection.upperBound - 1)].joined(separator: "\n")
                         let ref = selection.count == 1 ? "\(path):\(selection.lowerBound)" : "\(path):\(selection.lowerBound)-\(selection.upperBound)"
                         onQuote("`\(ref)`\n```\n\(body)\n```\n")
                         self.selection = nil; anchor = nil
                     }
-                    .buttonStyle(.borderedProminent).controlSize(.small)
+                    .filesGlassProminentButton().controlSize(.regular)
                 }
-                .padding(.horizontal, 16).padding(.vertical, 8)
-                .background(T3M.card)
+                .padding(.leading, 18).padding(.trailing, 8).padding(.vertical, 8)
+                .filesGlassBar()
+                .padding(.horizontal, 12).padding(.bottom, 12)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .animation(.snappy(duration: 0.2), value: selection)
     }
 
-    private func lineRow(_ n: Int, _ line: String) -> some View {
+    private func lineRow(_ n: Int, _ line: String, inComment: Bool) -> some View {
         let on = selection?.contains(n) == true
         return HStack(alignment: .top, spacing: 10) {
             Text("\(n)").font(.system(size: 12, design: .monospaced)).foregroundStyle(on ? T3M.fg : T3M.muted)
@@ -633,7 +730,8 @@ struct MobileSourceFileSurface: View {
                 .accessibilityHint(anchor == nil ? "Select line" : "Select line range")
                 .accessibilityAction(named: "Select line") { anchor = n; selection = n...n }
                 .accessibilityAction(named: "Select line range") { let a = anchor ?? n; selection = min(a, n)...max(a, n) }
-            Text(line.isEmpty ? " " : line).font(.system(size: 12.5, design: .monospaced)).foregroundStyle(T3M.fg)
+            Text(SourceSyntaxHighlighter.highlight(line, language: language, startsInComment: inComment, palette: .dark))
+                .font(.system(size: 12.5, design: .monospaced))
                 .lineLimit(wrap ? nil : 1).fixedSize(horizontal: !wrap, vertical: false)
             if wrap { Spacer(minLength: 0) }
         }
@@ -662,10 +760,17 @@ struct MobileFileMarkdownPreview: View {
                     }
                     return .systemAction
                 })
+                // [w4] T3 FileMarkdownPreview : une image du Markdown est un lien « Open <nom> » vers le fichier.
+                .modifier(W4MarkdownImageActions(images: W4MarkdownImages.links(in: text)) { href in
+                    if let u = URL(string: href), u.scheme == "http" || u.scheme == "https" { UIApplication.shared.open(u); return }
+                    let target = href.removingPercentEncoding ?? href
+                    onOpenPath(((dir as NSString).appendingPathComponent(target) as NSString).standardizingPath)
+                })
         }
     }
     private var attributed: AttributedString {
-        let s = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+        let source = W4MarkdownImages.asLinks(text)
+        let s = (try? AttributedString(markdown: source, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(source)
         return s
     }
 }
@@ -1109,9 +1214,12 @@ struct MobileZipArchiveView: View {
         .onDisappear { task?.cancel() }
     }
 
+    /// [w4] T3 zipTree downloadTimeLeft : secondes sous la minute, minutes arrondies au-dessus ensuite.
     static func left(_ s: Double) -> String {
-        let t = Int(s.rounded(.up))
-        return t < 60 ? "About \(max(1, t)) s left" : "About \(t / 60) min left"
+        let t = max(1, Int(s.rounded(.up)))
+        if t < 60 { return t == 1 ? "About 1 second left" : "About \(t) seconds left" }
+        let m = Int((Double(t) / 60).rounded(.up))
+        return m == 1 ? "About 1 minute left" : "About \(m) minutes left"
     }
 
     private func start() {
@@ -1144,8 +1252,9 @@ struct MobileZipArchiveView: View {
                 phase = .failed("Download cancelled", "The ZIP wasn't downloaded. Try again to list its files.", nil, false, true)
             } catch let e as URLError where e.code == .cancelled {
                 phase = .failed("Download cancelled", "The ZIP wasn't downloaded. Try again to list its files.", nil, false, true)
-            } catch is MobileZipError {
-                phase = .failed("Couldn't browse this ZIP", "The file is damaged or is not a ZIP.", nil, false, false)
+            } catch let e as MobileZipError {
+                // [w4] T3 ZipArchiveView : texte de l'erreur ZIP, puis l'invite à ouvrir le fichier ailleurs.
+                phase = .failed("Couldn't browse this ZIP", "\(e.text) Save the ZIP to open it in another app.", nil, false, false)
             } catch {
                 phase = .failed("Couldn't download this ZIP", "Check the connection to this environment and try again.", nil, false, true)
             }
@@ -1325,5 +1434,193 @@ final class MobileZipDownload: NSObject, URLSessionDownloadDelegate, @unchecked 
 
     func urlSession(_ s: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         if let error { cont?.resume(throwing: error); cont = nil }
+    }
+}
+
+// MARK: - Liquid Glass (écrans Files)
+
+// Liquid Glass chrome of the Files screens (iOS 26, Apple "Adopting Liquid Glass"): glass is for
+// the control layer that floats over content (buttons, the search field, the selection bar,
+// toasts), never for the content itself (tree rows, source lines). iOS 18 falls back to the
+// app's solid surfaces (T3M).
+
+extension View {
+    /// Glass capsule behind a floating control; solid card before iOS 26.
+    @ViewBuilder
+    func filesGlassCapsule(interactive: Bool = false) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(interactive ? .regular.interactive() : .regular, in: Capsule())
+        } else {
+            self.background(T3M.groupedCard, in: Capsule()).overlay(Capsule().stroke(T3M.border))
+        }
+    }
+
+    /// Glass rounded rectangle behind a floating bar (line selection, path header).
+    @ViewBuilder
+    func filesGlassBar(cornerRadius: CGFloat = 22) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular, in: shape)
+        } else {
+            self.background(T3M.card, in: shape).overlay(shape.stroke(T3M.border))
+        }
+    }
+
+    /// `.buttonStyle(.glass)` on iOS 26, bordered before.
+    @ViewBuilder
+    func filesGlassButton() -> some View {
+        if #available(iOS 26.0, *) {
+            self.buttonStyle(.glass)
+        } else {
+            self.buttonStyle(.bordered)
+        }
+    }
+
+    /// `.buttonStyle(.glassProminent)` on iOS 26 (the main action of a bar), prominent before.
+    @ViewBuilder
+    func filesGlassProminentButton() -> some View {
+        if #available(iOS 26.0, *) {
+            self.buttonStyle(.glassProminent)
+        } else {
+            self.buttonStyle(.borderedProminent)
+        }
+    }
+}
+
+/// Several glass controls side by side merge into one group (GlassEffectContainer on iOS 26).
+struct FilesGlassGroup<Content: View>: View {
+    var spacing: CGFloat = 8
+    @ViewBuilder var content: Content
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) { HStack(spacing: spacing) { content } }
+        } else {
+            HStack(spacing: spacing) { content }
+        }
+    }
+}
+
+/// Round glass icon button: a 38 pt glass circle (44 pt touch area). Inside a navigation bar the
+/// bar already draws the glass (iOS 26), so the button stays plain there: glass on glass gave the
+/// clipped double capsule.
+struct FilesGlassIconButton: View {
+    let systemImage: String
+    let label: String
+    var selected = false
+    let action: () -> Void
+    @Environment(\.filesInNavigationBar) private var inBar
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(selected ? T3M.primary : T3M.fg)
+                .frame(width: inBar ? 32 : 38, height: inBar ? 32 : 38)
+                .modifier(FilesGlassCircle(enabled: !inBar, selected: selected))
+                .contentShape(Circle())
+                .frame(width: inBar ? 36 : 44, height: 44)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Interactive glass circle (iOS 26), solid card before.
+struct FilesGlassCircle: ViewModifier {
+    let enabled: Bool
+    var selected = false
+    func body(content: Content) -> some View {
+        if !enabled {
+            content
+        } else if #available(iOS 26.0, *) {
+            content.glassEffect(selected ? .regular.tint(T3M.primary.opacity(0.25)).interactive() : .regular.interactive(), in: Circle())
+        } else {
+            content.background(T3M.groupedCard, in: Circle()).overlay(Circle().stroke(T3M.border))
+        }
+    }
+}
+
+private struct FilesInNavigationBarKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    /// Set on toolbar items: Files buttons render without their own glass there.
+    var filesInNavigationBar: Bool {
+        get { self[FilesInNavigationBarKey.self] }
+        set { self[FilesInNavigationBarKey.self] = newValue }
+    }
+}
+
+/// SF Symbol and tint of a tree row, by file kind.
+enum MobileFileIcon {
+    static func symbol(for e: FileEntry, expanded: Bool) -> String {
+        if e.isDir { return expanded ? "folder.fill" : "folder" }
+        let ext = (e.name as NSString).pathExtension.lowercased()
+        switch MobileFileKind.of(e.name) {
+        case .image: return "photo"
+        case .audio: return "waveform"
+        case .video: return "film"
+        case .pdf: return "doc.richtext"
+        case .zip: return "doc.zipper"
+        case .epub: return "book"
+        case .web: return "globe"
+        case .delimited: return "tablecells"
+        case .markdown: return "text.document"
+        case .text:
+            if ["json", "yml", "yaml", "toml", "plist", "lock", "xml"].contains(ext) { return "curlybraces" }
+            if SourceSyntaxHighlighter.language(forPath: e.name) != nil { return "chevron.left.forwardslash.chevron.right" }
+            return "doc.text"
+        }
+    }
+
+    static func tint(for e: FileEntry) -> Color {
+        if e.isDir { return T3M.sky }
+        switch MobileFileKind.of(e.name) {
+        case .image, .video: return T3M.emerald
+        case .markdown, .epub: return T3M.indigo
+        case .pdf: return T3M.danger
+        default: return T3M.muted
+        }
+    }
+}
+
+/// Title, subtitle and trailing actions in the navigation bar (inline). iOS 26 renders the bar
+/// items in Liquid Glass; the subtitle sits under the title like `navigationSubtitle`.
+struct MobileFilesTitleBar<Actions: View>: ViewModifier {
+    let enabled: Bool
+    let title: String
+    let subtitle: String
+    @ViewBuilder var actions: Actions
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(T3M.screen, for: .navigationBar)
+                .toolbar {
+                    ToolbarItem(placement: .principal) {
+                        VStack(spacing: 1) {
+                            Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg).lineLimit(1).truncationMode(.middle)
+                            if !subtitle.isEmpty {
+                                Text(subtitle).font(.system(size: 11)).foregroundStyle(T3M.muted).lineLimit(1).truncationMode(.head)
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                    ToolbarItem(placement: .topBarTrailing) { actions.environment(\.filesInNavigationBar, true) }
+                }
+        } else {
+            content
+        }
+    }
+}
+
+/// Tree row press feedback: a light fill while the finger is down.
+struct MobileFileRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? T3M.fg.opacity(0.08) : .clear,
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.horizontal, 0)
     }
 }

@@ -1,0 +1,270 @@
+import Foundation
+import Observation
+import UserNotifications
+#if os(macOS)
+import AppKit
+#elseif os(iOS)
+import UIKit
+#endif
+
+// The app-wide notification center: one `NoticeEngine`, persisted, observed by the banner host,
+// the history list and the badge. Every notice of the Mac and iOS apps goes through `submit`.
+// Delivery to the system (UNUserNotificationCenter, sound, haptic, badge) is done by a
+// `NoticeDeliverer` the app installs; tests install a recording one.
+
+@MainActor
+public protocol NoticeDeliverer: AnyObject {
+    /// A system notification (and its sound when `sound`).
+    func deliverSystem(_ record: NoticeRecord, sound: Bool)
+    /// Sound without a system notification (Mac "Sound only").
+    func playSound(_ record: NoticeRecord)
+    func haptic(_ record: NoticeRecord)
+    /// Removes delivered system notifications by key.
+    func withdraw(keys: [String])
+    func setBadge(_ count: Int)
+}
+
+@MainActor
+@Observable
+public final class NoticeCenter {
+    public static let shared = NoticeCenter()
+
+    public private(set) var engine: NoticeEngine
+    /// Other devices, as the presence sync last read them.
+    public private(set) var peers: [NoticePeer] = []
+    /// How many composer banner hosts are on screen (the fallback host shows only when none is).
+    public private(set) var composerHosts = 0
+
+    /// App state read at decision time.
+    @ObservationIgnored public var appActive: () -> Bool = { true }
+    @ObservationIgnored public var viewingThreadId: () -> String? = { nil }
+    @ObservationIgnored public var quiet: () -> Bool = { false }
+    @ObservationIgnored public var preferences: () -> NoticePreferences = { .default }
+    @ObservationIgnored public weak var deliverer: NoticeDeliverer?
+    /// Opens a thread when the user taps a notice.
+    @ObservationIgnored public var openThread: (String) -> Void = { _ in }
+    /// Called when the user reads a thread here (the presence sync tells the other devices).
+    @ObservationIgnored public var onLocalRead: (String) -> Void = { _ in }
+    @ObservationIgnored public var now: () -> Date = Date.init
+
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let storageKey: String
+    @ObservationIgnored private var expiryTask: Task<Void, Never>?
+    /// Last local read told to the other devices, by thread.
+    @ObservationIgnored private var toldRead: [String: Date] = [:]
+
+    public init(defaults: UserDefaults = .standard, storageKey: String = "fondation.notices", policy: NoticePolicy = NoticePolicy()) {
+        self.defaults = defaults
+        self.storageKey = storageKey
+        let history = (defaults.data(forKey: storageKey + ".history")).flatMap { try? JSONDecoder().decode([NoticeRecord].self, from: $0) } ?? []
+        let dismissals = (defaults.data(forKey: storageKey + ".dismissals")).flatMap { try? JSONDecoder().decode([NoticeDismissal].self, from: $0) } ?? []
+        engine = NoticeEngine(policy: policy, history: history, dismissals: dismissals)
+    }
+
+    // MARK: Reading
+
+    public var history: [NoticeRecord] { engine.history }
+    public var unreadCount: Int { engine.unreadCount }
+    /// Banners in display order: the first is shown, the rest are "+N".
+    public var banners: [NoticeBannerItem] { engine.orderedBanners }
+
+    public func context() -> NoticeContext {
+        NoticeContext(appActive: appActive(), viewingThreadId: viewingThreadId(), peers: peers, quiet: quiet())
+    }
+
+    // MARK: Submitting
+
+    /// Routes a notice to its surfaces. Returns the decision (for logs and tests).
+    /// - Parameter banner: false records the notice without an in-app banner (the caller shows it).
+    @discardableResult
+    public func submit(_ draft: NoticeDraft, banner: Bool = true) -> NoticeDecision {
+        var prefs = preferences()
+        if !banner { prefs.inApp = false }
+        let decision = engine.submit(draft, preferences: prefs, context: context(), now: now())
+        deliver(decision)
+        save()
+        scheduleExpiry()
+        return decision
+    }
+
+    private func deliver(_ d: NoticeDecision) {
+        guard let r = d.record else { return }
+        if d.surfaces.contains(.system) {
+            deliverer?.deliverSystem(r, sound: d.surfaces.contains(.sound))
+        } else if d.surfaces.contains(.sound) {
+            deliverer?.playSound(r)
+        }
+        // A coalesced repeat delivers nothing new: the notification already shown keeps its place.
+        if d.surfaces.contains(.haptic) { deliverer?.haptic(r) }
+    }
+
+    /// The condition behind a notice cleared: its banner leaves and its system notification too.
+    public func resolve(key: String) {
+        guard engine.resolve(key: key) else { return }
+        deliverer?.withdraw(keys: [key])
+        save()
+    }
+
+    // MARK: User actions
+
+    public func dismissBanner(_ key: String, dismissal: NoticeDismissal? = nil) {
+        engine.dismissBanner(key: key, dismissal: dismissal)
+        save()
+    }
+
+    /// The user opened the thread on this device.
+    public func markThreadReadLocally(_ threadId: String) {
+        // Tell the other devices once per new notice, not on every call (iOS checks every 5 s).
+        let latest = engine.history.filter { $0.threadId == threadId }.map(\.lastAt).max()
+        let keys = engine.markThreadRead(threadId)
+        if !keys.isEmpty {
+            deliverer?.withdraw(keys: keys)
+            save()
+        }
+        if let latest, latest > (toldRead[threadId] ?? .distantPast) {
+            toldRead[threadId] = latest
+            onLocalRead(threadId)
+        }
+    }
+
+    /// Another device read the thread at `at`: clear what this device showed before that.
+    public func applyRemoteRead(_ threadId: String, at: Date) {
+        let keys = engine.markThreadRead(threadId, at: at)
+        guard !keys.isEmpty else { return }
+        deliverer?.withdraw(keys: keys)
+        save()
+    }
+
+    public func setRead(_ key: String, _ read: Bool) {
+        engine.setRead(key: key, read)
+        if read { deliverer?.withdraw(keys: [key]) }
+        save()
+    }
+
+    public func markAllRead() {
+        let keys = engine.history.filter { !$0.read }.map(\.key)
+        engine.markAllRead()
+        deliverer?.withdraw(keys: keys)
+        save()
+    }
+
+    public func remove(_ key: String) {
+        engine.remove(key: key)
+        deliverer?.withdraw(keys: [key])
+        save()
+    }
+
+    public func clearHistory() {
+        let keys = engine.history.map(\.key)
+        engine.clearHistory()
+        deliverer?.withdraw(keys: keys)
+        save()
+    }
+
+    public func open(_ record: NoticeRecord) {
+        setRead(record.key, true)
+        if let t = record.threadId { openThread(t) }
+    }
+
+    public func isDismissed(thread: String) -> Bool {
+        engine.isDismissed(key: "", threadId: thread, now: now())
+    }
+
+    public func removeDismissal(scope: NoticeDismissal.Scope, value: String) {
+        engine.removeDismissal(scope: scope, value: value)
+        save()
+    }
+
+    /// Applies the badge again (after the badge setting changed).
+    public func refreshBadge() { deliverer?.setBadge(engine.unreadCount) }
+
+    // MARK: Presence
+
+    public func setPeers(_ peers: [NoticePeer]) {
+        if self.peers != peers { self.peers = peers }
+    }
+
+    // MARK: Banner hosts
+
+    public func composerHostAppeared() { composerHosts += 1 }
+    public func composerHostDisappeared() { composerHosts = max(0, composerHosts - 1) }
+
+    // MARK: Expiry and storage
+
+    private func scheduleExpiry() {
+        expiryTask?.cancel()
+        guard let next = engine.nextExpiry else { return }
+        let delay = max(0.05, next.timeIntervalSince(now()))
+        expiryTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, let self else { return }
+            self.engine.expire(now: self.now())
+            self.scheduleExpiry()
+        }
+    }
+
+    private func save() {
+        if let d = try? JSONEncoder().encode(engine.history) { defaults.set(d, forKey: storageKey + ".history") }
+        if let d = try? JSONEncoder().encode(engine.dismissals) { defaults.set(d, forKey: storageKey + ".dismissals") }
+        deliverer?.setBadge(engine.unreadCount)
+    }
+}
+
+// MARK: - System delivery
+
+/// Delivers through UNUserNotificationCenter on both platforms. The notification identifier is
+/// the notice key: a repeat replaces the delivered notification instead of stacking a new one,
+/// and reading the thread removes it.
+@MainActor
+public final class SystemNoticeDeliverer: NoticeDeliverer {
+    /// Notification category for actions (Approve / Deny / Reply on iOS).
+    public var categoryIdentifier: (NoticeRecord) -> String = { "fondation.\($0.category.rawValue)" }
+    /// Sound for sound-only delivery and in-app chimes.
+    public var soundName = "Glass"
+    /// Whether the app shows the badge (Mac Dock, iOS icon).
+    public var badgeEnabled: () -> Bool = { true }
+
+    public init() {}
+
+    public func deliverSystem(_ r: NoticeRecord, sound: Bool) {
+        let c = UNMutableNotificationContent()
+        c.title = r.title
+        c.body = r.count > 1 ? "\(r.body) (\(r.count) times)" : r.body
+        c.threadIdentifier = r.threadId ?? r.category.rawValue
+        c.categoryIdentifier = categoryIdentifier(r)
+        var info: [String: String] = ["noticeKey": r.key]
+        if let t = r.threadId { info["threadId"] = t }
+        c.userInfo = info
+        if sound { c.sound = .default }
+        c.interruptionLevel = r.priority >= .high && r.category.staysOpen ? .timeSensitive : sound ? .active : .passive
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: r.key, content: c, trigger: nil))
+    }
+
+    public func playSound(_ r: NoticeRecord) {
+        #if os(macOS)
+        NSSound(named: soundName)?.play()
+        #endif
+    }
+
+    public func haptic(_ r: NoticeRecord) {
+        #if os(iOS)
+        UINotificationFeedbackGenerator().notificationOccurred(r.category == .failed || r.category == .error ? .error : .warning)
+        #endif
+    }
+
+    public func withdraw(keys: [String]) {
+        guard !keys.isEmpty else { return }
+        let c = UNUserNotificationCenter.current()
+        c.removeDeliveredNotifications(withIdentifiers: keys)
+        c.removePendingNotificationRequests(withIdentifiers: keys)
+    }
+
+    public func setBadge(_ count: Int) {
+        let n = badgeEnabled() ? count : 0
+        #if os(macOS)
+        NSApp?.dockTile.badgeLabel = n > 0 ? "\(n)" : nil
+        #else
+        UNUserNotificationCenter.current().setBadgeCount(n)
+        #endif
+    }
+}

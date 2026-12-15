@@ -306,6 +306,9 @@ struct MobileScreensLinkedEnvironmentsSection: View {
     let base: URL
     let environmentLabel: String
     let links: MobileScreensLinks
+    var store: FondationStoreViewModel? = nil
+    /// Machine liée à connecter depuis cet appareil (feuille d'ajout préremplie).
+    @State private var connecting: MobileScreensLinkPeerTarget?
 
     var body: some View {
         Group {
@@ -324,12 +327,24 @@ struct MobileScreensLinkedEnvironmentsSection: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(16)
+                        .contentShape(Rectangle())
+                        .onTapGesture { if store != nil { connecting = .init(label: p.name, address: p.endpoint.replacingOccurrences(of: "wss://", with: "https://").replacingOccurrences(of: "ws://", with: "http://")) } }
                         .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(store != nil ? .isButton : [])
                     }
                 }
             }
         }
+        .sheet(item: $connecting) { t in
+            if let store { MobileAddEnvironmentSheet(store: store, linkedLabel: t.label, linkedAddress: t.address) }
+        }
     }
+}
+
+struct MobileScreensLinkPeerTarget: Identifiable {
+    var id: String { address }
+    let label: String
+    let address: String
 }
 
 /// Bouton "Link several machines to <env>…" : affiché quand l'app connaît au moins deux autres machines.
@@ -586,7 +601,7 @@ struct MobileScreensEnvironmentLinks: View {
         let label = store.shell?.environment.name ?? store.baseURL.host ?? "this environment"
         VStack(alignment: .leading, spacing: 0) {
             if store.isConnected {
-                MobileScreensLinkedEnvironmentsSection(base: store.baseURL, environmentLabel: label, links: links)
+                MobileScreensLinkedEnvironmentsSection(base: store.baseURL, environmentLabel: label, links: links, store: store)
                     .padding(.top, 8)
                 MobileScreensLinkSeveralAction(store: store, environmentLabel: label, links: links)
             }

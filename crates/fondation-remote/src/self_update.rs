@@ -490,18 +490,17 @@ pub fn managed_policy_path() -> PathBuf {
         })
 }
 
+/// The policy at `path` as clients see it (decoding and checks live in `managed_policy`).
 pub fn load_managed_policy(path: &Path) -> Option<ManagedPolicy> {
-    let raw = std::fs::read_to_string(path).ok()?;
-    let mut policy = serde_json::from_str::<ManagedPolicy>(&raw)
-        .ok()
-        .filter(|p| !p.organization.trim().is_empty())?;
-    policy.organization = policy.organization.trim().to_string();
-    // T3 TrimmedNonEmptyString: a blank support URL is no support URL.
-    policy.support_url = policy
-        .support_url
-        .map(|u| u.trim().to_string())
-        .filter(|u| !u.is_empty());
-    Some(policy)
+    let state = crate::managed_policy::load_file(path);
+    let p = state.policy()?;
+    let summary = p.summary();
+    Some(ManagedPolicy {
+        organization: p.organization.clone(),
+        support_url: p.support_url.clone(),
+        locked_settings: p.locked_settings(),
+        limits: summary.get("limits").cloned(),
+    })
 }
 
 /// T3 `RuntimeMode` literal of a managed policy (`limits.maxRuntimeMode`).
@@ -572,34 +571,17 @@ pub fn setting_name(kv_key: &str) -> Option<&str> {
 
 /// Reason a KV write is refused, when the policy locks that setting.
 pub fn locked_setting_reason(kv_key: &str) -> Option<String> {
-    let name = setting_name(kv_key)?;
-    let policy = load_managed_policy(&managed_policy_path())?;
-    policy
-        .locked_settings
-        .iter()
-        .any(|k| k == name)
-        .then(|| format!("Managed by {}.", policy.organization))
-}
-
-async fn api_managed_policy() -> Result<Json<ManagedPolicy>, StatusCode> {
-    load_managed_policy(&managed_policy_path())
-        .map(Json)
-        .ok_or(StatusCode::NOT_FOUND)
+    crate::managed_policy::locked_setting_reason(kv_key)
 }
 
 /// GitHub App used for "Sign in" on the source control page (device flow, public client id only).
-async fn api_app_sign_in() -> Json<Value> {
-    let name = std::env::var("FONDATION_GITHUB_APP_NAME")
-        .ok()
-        .filter(|s| !s.trim().is_empty());
-    let client = std::env::var("FONDATION_GITHUB_APP_CLIENT_ID")
-        .ok()
-        .filter(|s| !s.trim().is_empty());
-    match (name, client) {
-        (Some(app_name), Some(client_id)) => {
-            Json(json!({ "github": { "appName": app_name, "clientId": client_id } }))
-        }
-        _ => Json(json!({})),
+/// Older announcement route; the full state is `GET /api/github-app` (github_app.rs).
+async fn api_app_sign_in(State(rt): State<Arc<FondationRuntime>>) -> Json<Value> {
+    let cfg = crate::github_app::global(&rt).config();
+    if cfg.configured() {
+        Json(json!({ "github": { "appName": cfg.display_name(), "clientId": cfg.client_id } }))
+    } else {
+        Json(json!({}))
     }
 }
 
@@ -612,7 +594,8 @@ pub const LEGAL_HTML: &str = r#"<!DOCTYPE html>
 @media (prefers-color-scheme: dark){body{background:#000;color:#eee}}</style></head>
 <body><h1>Legal</h1>
 <p>Fondation runs on your own machines. Threads, settings and files stay in your environments. Providers receive your prompts under their own terms.</p>
-<p>Fondation keeps no account and sends no analytics from this app.</p>
+<p>Fondation Connect is optional. Its relay forwards end-to-end encrypted traffic between your devices and machines; it sees identifiers, IP addresses, connection times and data volumes, but not the content. Guest links are the exception: the shared thread passes through the relay over HTTPS. The account service stores your email, display name, sign-in methods, devices and profile image, never thread content.</p>
+<p>Fondation sends no analytics and no crash reports. The full policy is in Settings &gt; About &gt; Privacy policy.</p>
 </body></html>"#;
 
 async fn legal_page() -> (
@@ -628,7 +611,6 @@ async fn legal_page() -> (
 pub fn self_update_router(rt: Arc<FondationRuntime>) -> Router {
     Router::new()
         .route("/legal", get(legal_page))
-        .route("/api/managed-policy", get(api_managed_policy))
         .route("/api/source-control/app-sign-in", get(api_app_sign_in))
         .route("/api/server/update", get(api_status).post(api_update))
         .route("/api/server/update/check", post(api_check))
@@ -877,7 +859,7 @@ mod tests {
         let path = dir.path().join("policy.json");
         std::fs::write(
             &path,
-            r#"{"organization":"Acme","lockedSettings":["agentBrowserAccess"]}"#,
+            r#"{"schemaVersion":1,"organization":"Acme","lockedSettings":["agentBrowserAccess"]}"#,
         )
         .unwrap();
         let p = load_managed_policy(&path).unwrap();
@@ -901,7 +883,7 @@ mod tests {
         let path = dir.path().join("policy.json");
         std::fs::write(
             &path,
-            r#"{"organization":" Acme ","supportUrl":" https://help.acme.test ","lockedSettings":[],"limits":{"maxThreads":4}}"#,
+            r#"{"organization":" Acme ","supportUrl":" https://help.acme.test ","lockedSettings":[],"limits":{"webhookTasks":false}}"#,
         )
         .unwrap();
         let p = load_managed_policy(&path).unwrap();
@@ -909,7 +891,7 @@ mod tests {
         assert_eq!(p.support_url.as_deref(), Some("https://help.acme.test"));
         let out = serde_json::to_value(&p).unwrap();
         assert_eq!(out["supportUrl"], "https://help.acme.test");
-        assert_eq!(out["limits"]["maxThreads"], 4);
+        assert_eq!(out["limits"]["webhookTasks"], false);
         std::fs::write(&path, r#"{"organization":"Acme","supportUrl":"  "}"#).unwrap();
         let p = load_managed_policy(&path).unwrap();
         assert!(p.support_url.is_none());

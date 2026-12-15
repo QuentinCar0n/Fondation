@@ -29,6 +29,8 @@ public struct MarkdownView: View {
         var text: String
         var n: Int
         var nested = false
+        /// Puce `-` sous un élément numéroté : affichée avec une puce, sans numéro.
+        var bullet = false
     }
 
     enum Block: Hashable {
@@ -41,7 +43,8 @@ public struct MarkdownView: View {
         case math(String)
         case heading(Int, String)
         case code(language: String, text: String)
-        case table(header: [String], rows: [[String]])
+        /// `aligns` : consigne de la ligne de séparation (`:---`, `:---:`, `---:`), une par colonne.
+        case table(header: [String], rows: [[String]], aligns: [MarkdownTableAlign])
         /// Directive Codex `::…{artifact_kind=… display_name=… skill_directory=… skill_name=artifact-template-…}`.
         case template(ArtifactTemplate)
         /// Ligne faite d'une seule image `![alt](url)` (T3 `ThreadMarkdownImage`).
@@ -103,7 +106,9 @@ public struct MarkdownView: View {
                     if cells.count < header.count { cells += Array(repeating: "", count: header.count - cells.count) }
                     return Array(cells.prefix(header.count))
                 }
-                blocks.append(.table(header: header, rows: rows))
+                let seps = tableCells(table[1])
+                let aligns = header.indices.map { $0 < seps.count ? MarkdownTableAlign.parse(seps[$0]) : .none }
+                blocks.append(.table(header: header, rows: rows, aligns: aligns))
             } else {
                 blocks.append(.paragraph(table.joined(separator: " ")))
             }
@@ -189,8 +194,7 @@ public struct MarkdownView: View {
                 if !numbers.isEmpty && indent < 2 { flushLists() }
                 if !numbers.isEmpty {
                     // Puce sous un élément numéroté : élément numéroté imbriqué de même texte.
-                    nestedNumber += 1
-                    numbers.append(NumberedItem(text: "• " + String(line.dropFirst(2)), n: nestedNumber, nested: true))
+                    numbers.append(NumberedItem(text: String(line.dropFirst(2)), n: 0, nested: true, bullet: true))
                     continue
                 }
                 var item = listItem(String(line.dropFirst(2)))
@@ -230,9 +234,9 @@ public struct MarkdownView: View {
 
     // ── Export des tableaux (menu "Copy table") ──
 
-    static func tableMarkdown(header: [String], rows: [[String]]) -> String {
+    static func tableMarkdown(header: [String], rows: [[String]], aligns: [MarkdownTableAlign] = []) -> String {
         var lines = ["| " + header.joined(separator: " | ") + " |"]
-        lines.append("| " + header.map { _ in "---" }.joined(separator: " | ") + " |")
+        lines.append("| " + header.indices.map { $0 < aligns.count ? aligns[$0].marker : "---" }.joined(separator: " | ") + " |")
         for r in rows { lines.append("| " + r.joined(separator: " | ") + " |") }
         return lines.joined(separator: "\n")
     }
@@ -245,6 +249,14 @@ public struct MarkdownView: View {
             return s
         }
         return ([header] + rows).map { $0.map(esc).joined(separator: ",") }.joined(separator: "\n")
+    }
+
+    /// TSV : colle proprement dans un tableur (tabulations et retours internes remplacés par des espaces).
+    static func tableTSV(header: [String], rows: [[String]]) -> String {
+        func clean(_ s: String) -> String {
+            s.replacingOccurrences(of: "\t", with: " ").replacingOccurrences(of: "\n", with: " ")
+        }
+        return ([header] + rows).map { $0.map(clean).joined(separator: "\t") }.joined(separator: "\n")
     }
 
     static func tableHTML(header: [String], rows: [[String]]) -> String {
@@ -378,7 +390,7 @@ struct MarkdownBlocksView: View, Equatable {
                 if intent.contains(.code) {
                     attr[run.range].font = .system(size: fontSize - 1.5, design: .monospaced)
                     attr[run.range].backgroundColor = scheme == .dark
-                        ? Color(white: 0.098) : Color(white: 0.94)
+                        ? Color(white: 0.16) : Color(white: 0.925)
                     attr[run.range].foregroundColor = scheme == .dark ? Color(white: 0.86) : Color(white: 0.15)
                 }
                 if intent.contains(.stronglyEmphasized) {
@@ -414,7 +426,13 @@ struct MarkdownBlocksView: View, Equatable {
                                                  color: muted ? .secondaryLabelColor : nil, strike: muted)
             MarkdownView.nsInlineCache.setObject(attr, forKey: key)
         }
+        // NSTextView n'a pas de ligne de base pour SwiftUI : sans ce guide, une puce, un numéro ou une
+        // case à cocher alignés en `.firstTextBaseline` remontaient au-dessus de la première ligne.
+        let font = (attr.length > 0 ? attr.attribute(.font, at: 0, effectiveRange: nil) as? NSFont : nil)
+            ?? NSFont.systemFont(ofSize: size, weight: weight)
+        let baseline = NSLayoutManager().defaultBaselineOffset(for: font)
         return SelectableMarkdownText(text: attr)
+            .alignmentGuide(.firstTextBaseline) { _ in baseline }
     }
     #endif
 
@@ -437,6 +455,14 @@ struct MarkdownBlocksView: View, Equatable {
         }
     }
 
+    /// Écart entre deux éléments de liste. Sur Mac, la vue texte (NSTextView) n'ajoute pas l'interligne
+    /// sous sa dernière ligne : 6 pt redonnent le pas des lignes d'un paragraphe (environ 24 pt).
+    #if os(macOS)
+    private static let listItemSpacing: CGFloat = 6
+    #else
+    private static let listItemSpacing: CGFloat = 4
+    #endif
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             ForEach(Array(MarkdownView.blocks(for: source).enumerated()), id: \.offset) { idx, block in
@@ -448,7 +474,7 @@ struct MarkdownBlocksView: View, Equatable {
                     selectable(s, size: level <= 1 ? fontSize + 4 : (level == 2 ? fontSize + 2 : fontSize), weight: .semibold)
                         .padding(.top, 4)
                 case .bullet(let items):
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: Self.listItemSpacing) {
                         ForEach(Array(items.enumerated()), id: \.offset) { _, it in
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 if let checked = it.checked {
@@ -464,13 +490,19 @@ struct MarkdownBlocksView: View, Equatable {
                         }
                     }
                 case .numbered(let items):
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: Self.listItemSpacing) {
                         ForEach(Array(items.enumerated()), id: \.offset) { _, it in
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                // [threads-A] T3 : « List item {n} » / « Nested list item {n} ».
-                                Text(verbatim: "\(it.n).").font(.system(size: fontSize)).foregroundStyle(textColor)
-                                    .accessibilityElement()
-                                    .accessibilityLabel(Text(verbatim: it.nested ? "Nested list item \(it.n)" : "List item \(it.n)"))
+                                if it.bullet {
+                                    Text("◦").font(.system(size: fontSize, weight: .bold)).foregroundStyle(textColor).frame(width: 8)
+                                        .accessibilityLabel("Nested bullet point")
+                                } else {
+                                    // [threads-A] T3 : « List item {n} » / « Nested list item {n} ».
+                                    Text(verbatim: "\(it.n).").font(.system(size: fontSize)).foregroundStyle(textColor)
+                                        .monospacedDigit()
+                                        .accessibilityElement()
+                                        .accessibilityLabel(Text(verbatim: it.nested ? "Nested list item \(it.n)" : "List item \(it.n)"))
+                                }
                                 selectable(it.text, size: fontSize)
                             }
                             .padding(.leading, it.nested ? 40 : 18)
@@ -505,8 +537,8 @@ struct MarkdownBlocksView: View, Equatable {
                     default:
                         MarkdownCodeBlock(language: lang, code: c, fontSize: fontSize, textColor: textColor)
                     }
-                case .table(let header, let rows):
-                    tableView(header: header, rows: rows)
+                case .table(let header, let rows, let aligns):
+                    tableView(header: header, rows: rows, aligns: aligns)
                 case .template(let t):
                     ArtifactTemplateCard(template: t)
                 case .image(let alt, let url):
@@ -527,61 +559,15 @@ struct MarkdownBlocksView: View, Equatable {
     }
 
     @ViewBuilder
-    private func tableView(header: [String], rows: [[String]]) -> some View {
-        // T3 : tableau puis, dessous à droite, bouton icône "Copy table" (menu Copy as Markdown /
-        // CSV / HTML / for chat apps / PNG), "Copied" 1,2 s après la copie.
-        VStack(alignment: .trailing, spacing: 2) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                tableGrid(header: header, rows: rows)
-            }
-            MarkdownTableCopyMenu(header: header, rows: rows, png: { tablePNG(header: header, rows: rows) })
-        }
-    }
-
-    @MainActor private func tablePNG(header: [String], rows: [[String]]) -> CGImage? {
-        let r = ImageRenderer(content: tableGrid(header: header, rows: rows).environment(\.colorScheme, scheme).background(scheme == .dark ? Color.black : Color.white))
-        r.scale = 2
-        return r.cgImage
+    private func tableView(header: [String], rows: [[String]], aligns: [MarkdownTableAlign]) -> some View {
+        // Copie : bouton au survol dans le coin du tableau (Mac), menu contextuel (iOS).
+        MarkdownTableBlock(header: header, rows: rows, aligns: aligns, fontSize: fontSize,
+                           inline: { inline($0) }, textColor: textColor)
     }
 
     /// [threads-A] T3 : chaque ligne du tableau est lue « Row {n}: {content} ».
     static func tableRowLabels(header: [String], rows: [[String]]) -> [String] {
         ([header] + rows).enumerated().map { "Row \($0.offset + 1): " + $0.element.joined(separator: ", ") }
-    }
-
-    private func tableGrid(header: [String], rows: [[String]]) -> some View {
-                Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
-                    GridRow {
-                        ForEach(Array(header.enumerated()), id: \.offset) { _, h in
-                            Text(inline(h))
-                                .font(.system(size: fontSize - 1, weight: .semibold))
-                                .foregroundStyle(textColor)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 7)
-                        }
-                    }
-                    .background(scheme == .dark ? Color(white: 0.1) : Color(white: 0.95))
-                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                        Divider().gridCellUnsizedAxes(.horizontal)
-                        GridRow {
-                            ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                                Text(inline(cell))
-                                    .font(.system(size: fontSize - 1))
-                                    .foregroundStyle(textColor)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                            }
-                        }
-                    }
-                }
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.1), lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .accessibilityElement(children: .contain)
-            .accessibilityChildren {
-                ForEach(Array(Self.tableRowLabels(header: header, rows: rows).enumerated()), id: \.offset) { _, label in
-                    Text(label)
-                }
-            }
     }
 }
 
@@ -589,16 +575,13 @@ struct MarkdownBlocksView: View, Equatable {
 struct MarkdownTableCopyMenu: View {
     let header: [String]
     let rows: [[String]]
+    var aligns: [MarkdownTableAlign] = []
     let png: @MainActor () -> CGImage?
     @State private var copied = false
 
     var body: some View {
         Menu {
-            Button("Copy as Markdown") { done(MarkdownView.tableMarkdown(header: header, rows: rows)) }
-            Button("Copy as CSV") { done(MarkdownView.tableCSV(header: header, rows: rows)) }
-            Button("Copy as HTML") { done(MarkdownView.tableHTML(header: header, rows: rows), html: MarkdownView.tableHTML(header: header, rows: rows)) }
-            Button("Copy for chat apps") { done(MarkdownView.tableChat(header: header, rows: rows), html: MarkdownView.tableHTML(header: header, rows: rows)) }
-            Button("Copy as PNG") { if let img = png() { fondationCopyImageToPasteboard(img); flash() } }
+            MarkdownTableCopyItems(header: header, rows: rows, aligns: aligns, png: png, copied: flash)
         } label: {
             Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.system(size: 11))
                 .frame(width: 22, height: 22)
@@ -610,11 +593,6 @@ struct MarkdownTableCopyMenu: View {
         .foregroundStyle(.secondary)
         .help(copied ? "Copied" : "Copy table")
         .accessibilityLabel(copied ? "Copied" : "Copy table")
-    }
-
-    private func done(_ text: String, html: String? = nil) {
-        fondationCopyToPasteboard(text, html: html)
-        flash()
     }
 
     private func flash() {
@@ -633,6 +611,22 @@ struct MarkdownCodeBlock: View {
     @Environment(\.markdownRunInTerminal) private var runInTerminal
     @State private var wrap = false
     @State private var copied = false
+
+    /// [chat-ui] iPhone : code à 82 % du corps (13 pt pour 16 pt), plus de colonnes visibles avant défilement.
+    private var codeSize: CGFloat {
+        #if os(iOS)
+        return (fontSize * 0.82).rounded()
+        #else
+        return fontSize - 1.5
+        #endif
+    }
+    private var radius: CGFloat {
+        #if os(iOS)
+        return 12
+        #else
+        return 8
+        #endif
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -683,7 +677,7 @@ struct MarkdownCodeBlock: View {
             Group {
                 if wrap {
                     Text(code)
-                        .font(.system(size: fontSize - 1.5, design: .monospaced))
+                        .font(.system(size: codeSize, design: .monospaced))
                         .foregroundStyle(textColor)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -693,7 +687,7 @@ struct MarkdownCodeBlock: View {
                 } else {
                     ScrollView(.horizontal, showsIndicators: false) {
                         Text(code)
-                            .font(.system(size: fontSize - 1.5, design: .monospaced))
+                            .font(.system(size: codeSize, design: .monospaced))
                             .foregroundStyle(textColor)
                             .fixedSize()
                             .padding(.horizontal, 12)
@@ -706,7 +700,7 @@ struct MarkdownCodeBlock: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(scheme == .dark ? Color(white: 0.06) : Color(white: 0.96))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.1), lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(Color.primary.opacity(0.1), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 }

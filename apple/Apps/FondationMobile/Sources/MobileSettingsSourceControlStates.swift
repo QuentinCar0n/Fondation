@@ -3,10 +3,9 @@ import FondationKit
 
 // États des fiches source control et issue tracker (T3 iOS SettingsSourceControlDetailRouteScreens.tsx) :
 // - « Connect this environment to change its settings. » quand l'environnement n'est pas connecté (Unavailable).
-// - Section « Sign in » (footer « A far higher API rate limit than a personal token or CLI login. ») quand le
-//   démon annonce une app GitHub (GET /api/source-control/app-sign-in, variables FONDATION_GITHUB_APP_NAME et
-//   FONDATION_GITHUB_APP_CLIENT_ID). Connexion par le device flow GitHub (client public, aucun secret) ; le jeton
-//   obtenu va dans le trousseau de l'appareil.
+// - Section « Sign in » (footer « A far higher API rate limit than a personal token or CLI login. ») de GitHub :
+//   app GitHub de Fondation (GET /api/github-app, guide docs/github-app.md). « GitHub App not configured » tant
+//   que l'identifiant client n'est pas posé. Le démon mène le flux par code d'appareil et garde le jeton.
 // - Section « Projects » d'un traqueur (footer « Pick one or more <tracker> <scope>s for each project… ») quand la
 //   clé enregistrée liste des équipes (Linear) ou projets (Jira). Liaisons gardées dans le KV du démon
 //   (`issueTracker.<kind>.bindings`). En Debug, FONDATION_LINEAR_API remplace l'URL de l'API Linear (preuves sur
@@ -19,80 +18,24 @@ struct MSAppSignIn: Decodable, Equatable {
     let clientId: String
 }
 
-/// Section « Sign in » d'un fournisseur de source control.
+/// Section « Sign in » d'un fournisseur de source control : app GitHub de Fondation, flux par code
+/// d'appareil mené par le démon (GitHubAppSignInCard, routes /api/github-app). L'app affiche et copie le
+/// code ; le jeton reste dans le trousseau du Mac qui fait tourner le démon, jamais sur l'appareil.
 struct MSSourceControlSignInSection: View {
     @Bindable var store: FondationStoreViewModel
     let kind: String
-    @State private var app: MSAppSignIn?
-    @State private var userCode: String?
-    @State private var verifyURL: URL?
-    @State private var failure: String?
-    @State private var signedIn = false
-    @Environment(\.openURL) private var openURL
+    @State private var model = GitHubAppModel()
 
     var body: some View {
         VStack(spacing: 0) {
             Color.clear.frame(height: 0)
-            if let app, kind == "github" {
-                MSSection("Sign in", footer: "A far higher API rate limit than a personal token or CLI login.") {
-                    MSActionRow(icon: signedIn ? "checkmark.circle" : "person.badge.key", label: signedIn ? "Signed in with \(app.appName)" : "Sign in with \(app.appName)",
-                                description: userCode.map { "Enter \($0) on GitHub to finish." } ?? failure, chevron: false) {
-                        if !signedIn { Task { await start(app) } }
-                    }
-                    if signedIn {
-                        MSActionRow(icon: "rectangle.portrait.and.arrow.right", label: "Sign out", separated: true, chevron: false) {
-                            MSKeychain.save("sourceControl.github.app", ""); signedIn = false
-                        }
-                    }
+            if kind == "github" {
+                MSSection("Sign in", footer: "Higher API rate limit than a token.") {
+                    GitHubAppSignInCard(model: model, baseURL: store.baseURL, compact: true)
+                        .padding(MSMetrics.innerPad)
                 }
             }
         }
-        .task {
-            signedIn = MSKeychain.has("sourceControl.github.app")
-            guard let (d, r) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/source-control/app-sign-in")),
-                  (r as? HTTPURLResponse)?.statusCode == 200,
-                  let obj = try? JSONDecoder().decode([String: MSAppSignIn].self, from: d) else { return }
-            app = obj[kind]
-        }
-    }
-
-    /// Device flow GitHub : code utilisateur, page de vérification, puis attente du jeton.
-    private func start(_ app: MSAppSignIn) async {
-        failure = nil
-        guard let code = await post("https://github.com/login/device/code", ["client_id": app.clientId]),
-              let device = code["device_code"] as? String, let user = code["user_code"] as? String,
-              let uri = (code["verification_uri"] as? String).flatMap(URL.init(string:)) else {
-            failure = "The request failed."; return
-        }
-        userCode = user; verifyURL = uri
-        openURL(uri)
-        var interval = (code["interval"] as? Int) ?? 5
-        for _ in 0..<120 {
-            try? await Task.sleep(for: .seconds(interval))
-            guard let r = await post("https://github.com/login/oauth/access_token",
-                                     ["client_id": app.clientId, "device_code": device, "grant_type": "urn:ietf:params:oauth:grant-type:device_code"]) else { continue }
-            if let token = r["access_token"] as? String {
-                MSKeychain.save("sourceControl.github.app", token)
-                signedIn = true; userCode = nil; return
-            }
-            switch r["error"] as? String {
-            case "slow_down": interval += 5
-            case "authorization_pending": continue
-            default: userCode = nil; failure = "The request failed."; return
-            }
-        }
-        userCode = nil
-    }
-
-    private func post(_ url: String, _ form: [String: String]) async -> [String: Any]? {
-        guard let u = URL(string: url) else { return nil }
-        var req = URLRequest(url: u)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        req.httpBody = form.map { "\($0.key)=\($0.value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")" }.joined(separator: "&").data(using: .utf8)
-        guard let (d, _) = try? await URLSession.shared.data(for: req) else { return nil }
-        return try? JSONSerialization.jsonObject(with: d) as? [String: Any]
     }
 }
 
@@ -149,7 +92,8 @@ struct MSIssueTrackerProjectsSection: View {
             Color.clear.frame(height: 0)
             if let scopes, !scopes.isEmpty {
                 let noun = MSTrackerAPI.scopeNoun(kind)
-                MSSection("Projects", footer: "Pick one or more \(label) \(noun)s for each project. Their issues list beside the repository's own, and agents file new issues in the first one unless asked for another.") {
+                MSSection("Projects", footer: "Agents file new issues in the first one.",
+                          info: "Pick one or more \(label) \(noun)s for each project. Their issues list beside the repository's own, and agents file new issues in the first one unless asked for another.") {
                     ForEach(Array((store.shell?.projects ?? []).enumerated()), id: \.element.id) { i, p in
                         let value = bindings[p.id] ?? []
                         Menu {

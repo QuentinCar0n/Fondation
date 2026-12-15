@@ -9,14 +9,10 @@ import UserNotifications
 extension FondationStoreViewModel {
     /// Liaison vers un champ de `ServerSettings` : écrit immédiatement via `PUT /api/settings`.
     func serverBinding<T>(_ kp: WritableKeyPath<ServerSettings, T>, fallback: T) -> Binding<T> {
+        // MacSettingsSync.swift : cache, changement accepté avant chargement, 3 essais, rejeu.
         Binding(
-            get: { self.settings?[keyPath: kp] ?? fallback },
-            set: { v in
-                guard var s = self.settings else { return }
-                s[keyPath: kp] = v
-                self.settings = s
-                Task { await self.saveSettings(s) }
-            }
+            get: { MacServerSettings.value(self, kp, fallback: fallback) },
+            set: { v in MacServerSettings.set(self, kp, v) }
         )
     }
 }
@@ -24,8 +20,6 @@ extension FondationStoreViewModel {
 // ── General ──
 
 struct GeneralSettingsPage: View {
-    @AppStorage(Pref.threadNotifications) private var threadNotifications = "off"
-    @AppStorage(Pref.inAppNotifications) private var inAppNotifications = true
     @AppStorage(Pref.navPRs) private var navPRs = true
     @AppStorage(Pref.navIssues) private var navIssues = true
     @AppStorage(Pref.navUsage) private var navUsage = true
@@ -42,17 +36,7 @@ struct GeneralSettingsPage: View {
     @AppStorage(Pref.timeFormat) private var timeFormat = "locale"
 
     var body: some View {
-        SSection("Notifications") {
-            SRow("Thread notifications", "System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while Fondation is open.") {
-                SPicker(value: $threadNotifications, options: [("off", "Off"), ("notifications", "Notifications only"), ("sound", "Sound only"), ("notifications-and-sound", "Notifications with sound")], width: 224, label: "Thread notifications")
-            }
-            .onChange(of: threadNotifications) { _, v in
-                if ThreadNotifier.showsBanner(v) { requestNotificationPermission() }
-            }
-            SRow("In-app notifications", "Show a toast when another thread finishes, fails, or needs input or approval while this app has focus.") {
-                SSwitch(isOn: $inAppNotifications, label: "In-app notifications")
-            }
-        }
+        // Notifications moved to their own page (Settings > Notifications, SettingsNotifications.swift).
         SSection("Sidebar") {
             SRow("Navigation entries", "Choose which links appear in the sidebar. Settings always stays visible. Saved on this device.") {
                 Menu {
@@ -68,12 +52,14 @@ struct GeneralSettingsPage: View {
                 .accessibilityLabel("Navigation entries: \([navPRs, navIssues, navUsage].filter { $0 }.count) of 3 on")
             }
             SRow("Project grouping", "Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders. Same setting as Boring sidebar in Labs.") { SSwitch(isOn: $projectGrouping, label: "Project grouping") }
+                .titleExtra { SResetIcon(projectGrouping != false, label: "Reset project grouping to default") { projectGrouping = false } }
             SRow("Project order", "Order of projects in the sidebar project picker and command palette.") {
                 SPicker(value: $projectOrder, options: [("updated_at", "Last user message"), ("created_at", "Created at"), ("manual", "Manual")], label: "Project order")
             }
             SRow("Working section", "Fold working and monitoring threads into a Working section. They return to the top of the inbox when they need you. The boring sidebar in Labs has no Working section.") {
                 SSwitch(isOn: $workingSection, label: "Working section")
             }
+            .titleExtra { SResetIcon(workingSection != true, label: "Reset working section to default") { workingSection = true } }
         }
         SSection("Confirmations") {
             SRow("Unpin confirmation", "Ask before unpinning a thread from the pinned section.") { SSwitch(isOn: $confirmUnpin, label: "Confirm thread unpinning") }
@@ -81,6 +67,7 @@ struct GeneralSettingsPage: View {
             SRow("Delete confirmation", "Ask before deleting a thread and its chat history.") { SSwitch(isOn: $confirmDelete, label: "Confirm thread deletion") }
             SRow("Terminal close confirmation", "Ask before closing terminals and stopping their running processes.") { SSwitch(isOn: $confirmTerminalClose, label: "Confirm terminal closing") }
             SRow("Quit shortcut", "Hold mode also quits on two quick presses.") { SPicker(value: $confirmQuit, options: QuitShortcutPref.options, width: 160, label: "Quit shortcut behavior") }
+                .titleExtra { SResetIcon(confirmQuit != QuitShortcutPref.defaultValue, label: "Reset quit shortcut behavior to default") { confirmQuit = QuitShortcutPref.defaultValue } }
         }
         SSection("Display") {
             SRow("Language", "System default follows your browser or OS language.") {
@@ -99,27 +86,21 @@ struct GeneralSettingsPage: View {
             }
         }
     }
-
-    private func requestNotificationPermission() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
-    }
 }
 
 // ── Appearance ──
 
+/// Palettes d'accent intégrées : source unique `AccentPalette.all` (FondationKit), partagée avec iOS.
+/// Les anciens identifiants enregistrés (t3code, t3chat, grove, ocean, ember, iris) restent valides
+/// par `AccentPalette.aliases`.
 struct ThemePreset: Identifiable, Hashable {
     let id: String
     let name: String
+    /// Accent clair (export, duplication).
     let accent: UInt32
+    let dark: UInt32
 
-    static let all: [ThemePreset] = [
-        .init(id: "t3code", name: "Indigo", accent: 0x5D63E6),
-        .init(id: "t3chat", name: "Orchid", accent: 0xC2477F),
-        .init(id: "grove", name: "Grove", accent: 0x4F9D69),
-        .init(id: "ocean", name: "Ocean", accent: 0x3B82C4),
-        .init(id: "ember", name: "Ember", accent: 0xE0703A),
-        .init(id: "iris", name: "Iris", accent: 0x8B5CF6),
-    ]
+    static let all: [ThemePreset] = AccentPalette.all.map { .init(id: $0.id, name: $0.name, accent: $0.light, dark: $0.dark) }
 }
 
 struct CustomTheme: Codable, Hashable, Identifiable {
@@ -159,11 +140,20 @@ struct AppearanceSettingsPage: View {
     @AppStorage(Pref.fontSmoothing) private var fontSmoothing = true
     @AppStorage(Pref.promptFontFamily) private var promptFontFamily = ""
     @AppStorage(Pref.terminalFontFamily) private var terminalFontFamily = ""
+    @AppStorage(Pref.promptFontSize) private var promptFontSize = 14
+    @AppStorage(Pref.terminalFontSize) private var terminalFontSize = 12
     @State private var panelPreviewOpen = true
 
     @State private var creatingTheme = ProcessInfo.processInfo.environment["FONDATION_SETTINGS_SHEET"] == "theme"
     @State private var editingTheme: CustomTheme?
     @State private var customizingRows = ProcessInfo.processInfo.environment["FONDATION_SETTINGS_SHEET"] == "customize"
+    @AppStorage(ThemeMix.lightKey) private var themeLight = ""
+    @AppStorage(ThemeMix.darkKey) private var themeDark = ""
+    @State private var importing = false
+    @State private var removing = false
+    @State private var removeSelection: Set<String> = []
+    @State private var confirmRemove = false
+    @State private var themeQuery = ""
 
     static let threadDetailItems: [(String, String)] = [
         ("status", "Status"), ("provider", "Provider"), ("model", "Model"), ("effort", "Effort"),
@@ -182,6 +172,8 @@ struct AppearanceSettingsPage: View {
 
     var body: some View {
         let theme = store.serverBinding(\.theme, fallback: "system")
+        MacThemePicker(store: store)
+        MacWorkingIndicatorPicker(store: store)
         VStack(alignment: .leading, spacing: 12) {
             SText(text: "Color scheme", size: 16, weight: .semibold, lineHeight: 24)
                 .foregroundStyle(SettingsColors.strong(scheme))
@@ -196,21 +188,58 @@ struct AppearanceSettingsPage: View {
             .accessibilityLabel("Appearance mode")
         }
         HStack(spacing: 8) {
-            SText(text: "Themes", size: 16, weight: .semibold, lineHeight: 24).foregroundStyle(SettingsColors.strong(scheme))
+            SText(text: "Accent palettes", size: 16, weight: .semibold, lineHeight: 24).foregroundStyle(SettingsColors.strong(scheme))
             Spacer()
             SSmallButton("Create theme", icon: "paintbrush") { editingTheme = nil; creatingTheme = true }
                 .keyboardShortcut("t", modifiers: [.command, .option, .shift])
-            SSmallButton("Add theme", icon: "plus") { importTheme() }
+            if customThemes.count + ThemePreset.all.count > 12 {
+                STextField(placeholder: "Search themes...", text: $themeQuery, width: 160, height: 24)
+                    .accessibilityLabel("Search themes...")
+            }
+            if removing {
+                SSmallButton("Cancel") { removing = false; removeSelection = [] }
+                    .accessibilityLabel("Cancel and clear the selection")
+                SSmallButton("Remove selected", icon: "trash-2", destructive: true) { confirmRemove = true }
+                    .disabled(removeSelection.isEmpty)
+            } else {
+                if !customThemes.isEmpty {
+                    SSmallButton("Remove themes", icon: "trash-2") { removing = true }
+                }
+                SSmallButton("Add theme", icon: "plus") { importing = true }
+            }
         }
         .frame(height: 24)
         .padding(.horizontal, 16)
         .padding(.top, 32)
         .padding(.bottom, 12)
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-            ForEach(ThemePreset.all) { t in themeCard(id: t.id, name: t.name, accent: t.accent, theme: theme, removable: false) }
-            ForEach(customThemes) { t in themeCard(id: "custom:\(t.name)", name: t.name, accent: t.accent, theme: theme, removable: true) }
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4), spacing: 12) {
+            ForEach(ThemePreset.all.filter { themeQuery.isEmpty || $0.name.localizedCaseInsensitiveContains(themeQuery) }) { t in
+                themeCard(id: t.id, name: t.name, accent: t.accent, dark: t.dark, removable: false)
+            }
+            ForEach(customThemes.filter { themeQuery.isEmpty || $0.name.localizedCaseInsensitiveContains(themeQuery) }) { t in
+                themeCard(id: "custom:\(t.name)", name: t.name, accent: t.accent, dark: t.accent, removable: true)
+            }
         }
+        .padding(.horizontal, 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Colors & themes")
         .padding(.bottom, 32)
+        .sheet(isPresented: $importing) {
+            ThemeImportSheet(existing: customThemes, onImport: { t in
+                addCustom(t)
+                let id = "custom:\(t.name)"
+                ThemeMix.use(id, light: true, dark: true)
+                if UserDefaults.standard.string(forKey: Pref.themeName) != id {
+                    ToastCenter.shared.show(.error, t.name, description: "Theme added, but it could not be selected. Try again.")
+                }
+            }, onClose: { importing = false })
+        }
+        .confirmationDialog("Remove themes", isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Remove selected", role: .destructive) {
+                for n in removeSelection { removeCustom(n) }
+                removeSelection = []; removing = false
+            }
+        } message: { Text("You can bring it back anytime by importing its JSON file.") }
         .sheet(isPresented: $creatingTheme) {
             ThemeEditorSheet(editing: editingTheme, existingNames: customThemes.map(\.name) + ThemePreset.all.map(\.name), onSave: { t, old in
                 if let old, old != t.name { customThemesJSON = PrefJSON.encode(customThemes.filter { $0.name != old }) }
@@ -229,7 +258,7 @@ struct AppearanceSettingsPage: View {
                 SPicker(value: $chatWidth, options: [("compact", "Compact"), ("comfortable", "Comfortable"), ("wide", "Wide"), ("full", "Full width")], width: 160, label: "Chat width")
             }
             SRow("HTML preview width", "Let HTML previews in a chat grow wider than its messages, which stay centered.") {
-                SPicker(value: $htmlPreviewWidth, options: [("chat", "Match chat"), ("wide", "Wide"), ("full", "Full width")], width: 160, label: "HTML preview width")
+                SPicker(value: $htmlPreviewWidth, options: [("chat", "Match chat (default)"), ("wide", "Wide"), ("full", "Full width")], width: 160, label: "HTML preview width")
             }
             SRow("Thread details", "Choose what the thread details card shows. On the card, right-click for this list or drag an item to move it.") {
                 SToggleListButton(summaryWidth: 160, items: Self.threadDetailItems, csv: $threadDetails, title: "Thread details")
@@ -243,9 +272,10 @@ struct AppearanceSettingsPage: View {
             SRow("Effort display", "Show reasoning effort in the composer as its name, such as High, or as bars.") {
                 SPicker(value: $effortDisplay, options: [("label", "Word (default)"), ("bars", "Bars")], width: 160, label: "Effort display")
             }
-            SRow("Render math", "Typeset LaTeX math, such as $x^2$ or \\[x^2\\], in messages and Markdown previews. The composer keeps TeX source editable.") {
+            SRow("Render math", #"Typeset LaTeX math, such as $x^2$ or \[x^2\], in messages and Markdown previews. The composer keeps TeX source editable."#) {
                 SSwitch(isOn: $renderMath, label: "Render math")
             }
+            .titleExtra { SResetIcon(renderMath != true, label: "Reset math rendering to default") { renderMath = true } }
             SAdvanced {
                 SRow("Panel animations", "Set how fast panels open and close.") {
                     HStack(spacing: 12) {
@@ -277,14 +307,20 @@ struct AppearanceSettingsPage: View {
                     SIntPicker(value: $uiFontSize, options: (12...20).map { ($0, "\($0) px") }, width: 110, label: "Interface font size")
                 }
             }
+            .titleExtra { SResetIcon(!uiFontFamily.isEmpty || uiFontSize != 16, label: "Reset interface font to default") { uiFontFamily = ""; uiFontSize = 16 } }
             SBlock {
                 PromptFontPreview(font: uiFontFamily.isEmpty ? .system(size: CGFloat(uiFontSize)) : .custom(uiFontFamily, size: CGFloat(uiFontSize)),
                                   monoSize: CGFloat(codeFontSize))
             }
-            SRow("Monospace font", "Code blocks, diffs, file previews, and the terminal.") {
+            SRow(separateFonts ? "Code font" : "Monospace font", separateFonts ? "Code blocks, diffs, and file previews." : "Code blocks, diffs, file previews, and the terminal.") {
                 HStack(spacing: 8) {
                     fontMenu($monoFontFamily, placeholder: "SF Mono", mono: true)
                     SIntPicker(value: $codeFontSize, options: (10...18).map { ($0, "\($0) px") }, width: 110, label: "Code font size")
+                }
+            }
+            .titleExtra {
+                SResetIcon(!monoFontFamily.isEmpty || codeFontSize != 13, label: separateFonts ? "Reset code font to default" : "Reset monospace font to default") {
+                    monoFontFamily = ""; codeFontSize = 13
                 }
             }
             SBlock {
@@ -299,10 +335,16 @@ struct AppearanceSettingsPage: View {
             }
             if separateFonts {
                 SRow("Prompt font", "The composer and your messages.") {
-                    fontMenu($promptFontFamily, placeholder: "Same as monospace", mono: true, label: "Prompt font family")
+                    HStack(spacing: 8) {
+                        fontMenu($promptFontFamily, placeholder: "Same as monospace", mono: true, label: "Prompt font family")
+                        SIntPicker(value: $promptFontSize, options: (10...20).map { ($0, "\($0) px") }, width: 110, label: "Prompt font size")
+                    }
                 }
                 SRow("Terminal font", "The integrated terminal.") {
-                    fontMenu($terminalFontFamily, placeholder: "Same as monospace", mono: true, label: "Terminal font family")
+                    HStack(spacing: 8) {
+                        fontMenu($terminalFontFamily, placeholder: "Same as monospace", mono: true, label: "Terminal font family")
+                        SIntPicker(value: $terminalFontSize, options: (9...20).map { ($0, "\($0) px") }, width: 110, label: "Terminal font size")
+                    }
                 }
             }
             SRow("Word wrap", "Wrap long lines in code blocks, diffs, and file previews by default.") {
@@ -360,87 +402,44 @@ struct AppearanceSettingsPage: View {
         .accessibilityLabel(a11y)
     }
 
-    private func themeCard(id: String, name: String, accent: UInt32, theme: Binding<String>, removable: Bool) -> some View {
-        let selected = themeName == id
-        let pal = ThemeSphere.palette(id: id, accent: accent)
-        let mode = theme.wrappedValue
-        let lightOn = selected && mode != "dark"
-        let darkOn = selected && mode != "light"
-        return VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                sphereButton(pal.light, dark: false, on: lightOn, badge: selected) { themeName = id; theme.wrappedValue = "light" }
-                    .accessibilityLabel("Use \(name) light mode")
-                sphereButton(pal.dark, dark: true, on: darkOn, badge: selected) { themeName = id; theme.wrappedValue = "dark" }
-                    .accessibilityLabel("Use \(name) dark mode")
+    private func themeCard(id: String, name: String, accent: UInt32, dark: UInt32, removable: Bool) -> some View {
+        // Les anciens identifiants (iris, t3code...) désignent la palette la plus proche.
+        let lightId = AccentPalette.canonicalID(themeLight.isEmpty ? themeName : themeLight)
+        let darkId = AccentPalette.canonicalID(themeDark.isEmpty ? themeName : themeDark)
+        return AccentPaletteCard(name: name, light: accent, dark: dark, usedLight: lightId == id, usedDark: darkId == id,
+                                 select: { ThemeMix.use(id, light: true, dark: true) }) {
+            // T3 `themeHalves` : un thème pour le clair, un autre pour le sombre.
+            Button("Use for light mode only") {
+                ThemeMix.use(id, light: true, dark: false)
+                ToastCenter.shared.show(.success, name, description: "It’s now your light theme.")
             }
-            .padding(.top, 12)
-            .frame(height: 80, alignment: .top)
-            HStack(spacing: 8) {
-                // Carte T3 : bouton « Use X theme » (suffixe « , currently active » sur le thème choisi).
-                Button { themeName = id } label: {
-                    Text(name).font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme)).frame(height: 20)
-                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(selected ? "Use \(name) theme, currently active" : "Use \(name) theme")
-                // Menu T3 d'un thème : Use for light / dark / both, Duplicate, Edit, Export theme file, Remove.
-                Menu {
-                    Button("Use for light") { themeName = id; theme.wrappedValue = "light" }
-                    Button("Use for dark") { themeName = id; theme.wrappedValue = "dark" }
-                    Button("Use for both") { themeName = id; theme.wrappedValue = "system" }
-                    Divider()
-                    Button("Duplicate") { duplicate(name: name, accent: accent) }
-                    if removable, let ct = customThemes.first(where: { $0.name == name }) {
-                        Button("Edit") { editingTheme = ct; creatingTheme = true }
-                    }
-                    Button("Export theme file") { exportTheme(customThemes.first(where: { $0.name == name }) ?? CustomTheme(name: name, accent: accent)) }
-                    if removable {
-                        Divider()
-                        Button("Remove", role: .destructive) { removeCustom(name) }
-                    }
-                } label: {
-                    LucideIcon(name: "copy", size: 14).foregroundStyle(SettingsColors.muted(scheme))
-                        .frame(width: 24, height: 24).contentShape(Rectangle())
-                }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .accessibilityLabel("Duplicate \(name)")
+            Button("Use for dark mode only") {
+                ThemeMix.use(id, light: false, dark: true)
+                ToastCenter.shared.show(.success, name, description: "It’s now your dark theme.")
             }
-            .padding(.leading, 12)
-            .padding(.trailing, 12)
-            .frame(height: 44)
+            Button("Use for both light and dark") {
+                ThemeMix.use(id, light: true, dark: true)
+                ToastCenter.shared.show(.success, name, description: "It’s now active.")
+            }
+            Divider()
+            Button("Duplicate theme") { duplicate(name: name, accent: accent) }
+            if removable, let ct = customThemes.first(where: { $0.name == name }) {
+                Button("Edit") { editingTheme = ct; creatingTheme = true }
+            }
+            Button("Export theme file") { exportTheme(customThemes.first(where: { $0.name == name }) ?? CustomTheme(name: name, accent: accent)) }
+            if removable {
+                Divider()
+                Button("Remove", role: .destructive) { removeCustom(name) }
+            }
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: 124)
-        .padding(1)
-        .background(SettingsColors.themeCard(scheme))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .sBorder(SettingsColors.themeCardBorder(scheme), radius: 12)
-        // Pas de tap sur toute la carte : il avalait les clics du menu du thème (sphères et nom sélectionnent déjà).
-    }
-
-    private func sphereButton(_ s: ThemeSphere, dark: Bool, on: Bool, badge: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            ZStack {
-                s.frame(width: 52, height: 52)
-                    .clipShape(Circle())
-                    .padding(2)
-                    .background(Circle().fill(scheme == .dark ? Color.black : Color.white))
-                    .overlay(Circle().strokeBorder(dark ? Color.white.opacity(0.14) : Color.black.opacity(0.1), lineWidth: 1))
-                    .shadow(color: .black.opacity(dark ? 0.18 : 0.08), radius: 1, y: 1)
-                if on { Circle().strokeBorder(SettingsColors.switchOn, lineWidth: 2).frame(width: 68, height: 68) }
-                if on && badge {
-                    LucideIcon(name: dark ? "moon" : "sun", size: 12)
-                        .foregroundStyle(SettingsColors.strong(scheme))
-                        .frame(width: 20, height: 20)
-                        .background(Circle().fill(scheme == .dark ? Color.black : Color.white))
-                        .overlay(Circle().strokeBorder(SettingsColors.themeCardBorder(scheme), lineWidth: 1))
-                        .offset(x: 22, y: 22)
-                }
+        .overlay(alignment: .topLeading) {
+            if removing && removable {
+                Toggle("", isOn: Binding(get: { removeSelection.contains(name) },
+                                         set: { on in if on { removeSelection.insert(name) } else { removeSelection.remove(name) } }))
+                    .toggleStyle(.checkbox).labelsHidden().padding(12)
+                    .accessibilityLabel("Select \(name)")
             }
-            .frame(width: 68, height: 68)
-            .contentShape(Circle())
         }
-        .buttonStyle(.plain)
     }
 
     /// Icône ↺ de T3 à côté du titre quand la valeur diffère du défaut.
@@ -488,20 +487,8 @@ struct AppearanceSettingsPage: View {
     }
 
     private func fontMenu(_ b: Binding<String>, placeholder: String, mono: Bool, label: String? = nil) -> some View {
-        let families = NSFontManager.shared.availableFontFamilies.filter { fam in
-            guard mono else { return true }
-            return NSFont(name: fam, size: 12)?.isFixedPitch ?? false
-                || fam.localizedCaseInsensitiveContains("mono") || fam.localizedCaseInsensitiveContains("code")
-        }
-        return Menu {
-            Button(placeholder) { b.wrappedValue = "" }
-            Divider()
-            ForEach(families, id: \.self) { f in Button(f) { b.wrappedValue = f } }
-        } label: {
-            SDropdownLabel(text: b.wrappedValue.isEmpty ? placeholder : b.wrappedValue, width: 180)
-        }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-        .accessibilityLabel(label ?? (mono ? "Monospace font family" : "Interface font family"))
+        FontFamilyPicker(family: b, placeholder: placeholder, mono: mono,
+                         label: label ?? (mono ? "Monospace font family" : "Interface font family"))
     }
 
     private func slider(_ b: Binding<Double>, _ range: ClosedRange<Double>, _ label: String) -> some View {
@@ -534,6 +521,8 @@ struct AppearanceSettingsPage: View {
     private func removeCustom(_ name: String) {
         customThemesJSON = PrefJSON.encode(customThemes.filter { $0.name != name })
         if themeName == "custom:\(name)" { themeName = "t3code" }
+        if themeLight == "custom:\(name)" { themeLight = "" }
+        if themeDark == "custom:\(name)" { themeDark = "" }
     }
 
     private func duplicate(name: String, accent: UInt32) {
@@ -546,19 +535,6 @@ struct AppearanceSettingsPage: View {
         addCustom(CustomTheme(name: candidate, accent: accent))
     }
 
-    /// "Add theme" : importe un fichier JSON `{ "name": ..., "accent": "#RRGGBB" }`.
-    private func importTheme() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json]
-        panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url,
-              let data = try? Data(contentsOf: url),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let name = obj["name"] as? String else { NSSound.beep(); return }
-        let hex = (obj["accent"] as? String ?? "#5D63E6").replacingOccurrences(of: "#", with: "")
-        addCustom(CustomTheme(name: name, accent: UInt32(hex, radix: 16) ?? 0x5D63E6))
-    }
-
     private func hexValue(_ c: Color) -> UInt32 {
         let ns = NSColor(c).usingColorSpace(.sRGB) ?? .systemIndigo
         return (UInt32(ns.redComponent * 255) << 16) | (UInt32(ns.greenComponent * 255) << 8) | UInt32(ns.blueComponent * 255)
@@ -566,15 +542,7 @@ struct AppearanceSettingsPage: View {
 
     /// Couleur d'accent courante, lisible par l'app.
     static func currentAccent() -> Color {
-        let id = UserDefaults.standard.string(forKey: Pref.themeName) ?? "t3code"
-        if let p = ThemePreset.all.first(where: { $0.id == id }) { return T3.hex(p.accent) }
-        if id.hasPrefix("custom:"),
-           let s = UserDefaults.standard.string(forKey: Pref.customThemes),
-           let list = PrefJSON.decode(s, as: [CustomTheme].self),
-           let t = list.first(where: { "custom:\($0.name)" == id }) {
-            return T3.hex(t.accent)
-        }
-        return T3.hex(0x5D63E6)
+        T3.hex(AccentStore.shared.accent(ThemeMix.drawingDark ? .dark : .light))
     }
 }
 
@@ -602,7 +570,10 @@ struct ChatSettingsPage: View {
             }
         }
         SSection("Follow-ups") {
-            SRow("Follow-up behavior", "Queue follow-ups while the agent runs or steer the current run. Press ⌘ + Enter to do the opposite for one message.") {
+            // T3 : la touche d'inversion suit le raccourci d'envoi (⌘ + Enter envoie → ⌘ + Shift + Enter inverse).
+            SRow("Follow-up behavior", sendShortcut == "cmdEnter"
+                 ? "Queue follow-ups while the agent runs or steer the current run. Press \(SettingsCopy.cmd) + Shift + Enter to do the opposite for one message."
+                 : "Queue follow-ups while the agent runs or steer the current run. Press \(SettingsCopy.cmd) + Enter to do the opposite for one message.") {
                 SPicker(value: $followUp, options: [("steer", "Steer"), ("queue", "Queue")], width: 160, label: "Follow-up behavior")
             }
         }
@@ -615,6 +586,7 @@ struct ChatSettingsPage: View {
             SRow("Tool calls in chat", "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.") {
                 SPicker(value: $toolCalls, options: [("showAll", "Show all"), ("hideSuccessful", "Hide successful"), ("zen", "Zen")], width: 160, label: "Tool calls in chat")
             }
+            .titleExtra { SResetIcon(toolCalls != "showAll", label: "Reset tool calls in chat to default") { toolCalls = "showAll" } }
         }
         SSection("Screen reader") {
             SRow("Screen reader announcements", "What a screen reader hears from the open thread: a turn starting, needing you, and ending. Status and messages adds what the agent writes before its last message. Everything adds each step.") {
@@ -623,6 +595,7 @@ struct ChatSettingsPage: View {
             SRow("Screen reader window title", "Start the window title with the thread's status, like Needs approval, and its name, so screen readers read them first when you switch apps. Taskbars, shared screens, and time trackers see it too.") {
                 SSwitch(isOn: $srWindowTitle, label: "Screen reader window title")
             }
+            .titleExtra { SResetIcon(srWindowTitle != false, label: "Reset screen reader window title to default") { srWindowTitle = false } }
         }
     }
 }
@@ -642,12 +615,14 @@ struct DiffsSettingsPage: View {
             SRow("Diff layout", "Show diffs stacked or side by side. The toggle in the diff toolbar changes this too.") {
                 SPicker(value: $layout, options: [("stacked", "Stacked"), ("split", "Side by side")], width: 160, label: "Diff layout")
             }
+            .titleExtra { SResetIcon(layout != "stacked", label: "Reset diff layout to default") { layout = "stacked" } }
             SRow("Hide whitespace changes", "Set whether the diff panel ignores whitespace-only edits by default.") {
                 SSwitch(isOn: $hideWhitespace, label: "Hide whitespace changes by default")
             }
             SRow("Default diff file state", "Start with files expanded or collapsed when opening diffs or a pull request's Code tab.") {
                 SPicker(value: $fileState, options: [("collapsed", "Collapsed"), ("expanded", "Expanded")], width: 160, label: "Default diff file state")
             }
+            .titleExtra { SResetIcon(fileState != "collapsed", label: "Reset default diff file state to default") { fileState = "collapsed" } }
             SRow("Diff colors", "Choose colors for additions and deletions, including change counts.") {
                 SPicker(value: $colors, options: [("red-green", "Red & green"), ("blue-orange", "Blue & orange")], width: 160, label: "Diff colors",
                         dots: colors == "blue-orange" ? [T3.hex(0xF97316), T3.hex(0x3B82F6)] : [T3.hex(0xEF4444), T3.hex(0x22C55E)])
@@ -735,41 +710,32 @@ struct VoiceSettingsPage: View {
     @State private var mics: [(id: String, name: String)] = []
     @State private var sharedDictionaryJSON = ""
     @State private var sharedLoaded = false
+    @State private var firstMic: String?
+    @State private var voiceStatus: EnvironmentVoiceStatus?
+    @AppStorage(DictationPrefs.cloudProvider) private var cloudProvider = CloudSpeechProvider.openai.rawValue
 
     var body: some View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
         SSection("Input") {
-            SStackRow(title: "Microphone", detail: "Voice input uses the first connected microphone in this list.", accessory: {
-                SButton("", systemImage: "arrow.clockwise") { refreshMics() }
-                    .accessibilityLabel("Refresh microphones")
-            }) {
-                VStack(spacing: 0) {
-                    ForEach(Array(orderedMics.enumerated()), id: \.element.id) { i, m in
-                        if i > 0 { Rectangle().fill(SettingsColors.divider(scheme)).frame(height: 1) }
-                        micRow(i, m)
-                    }
-                }
-                .padding(1)
-                .sBorder(scheme == .dark ? Color.white.opacity(0.048) : Color.black.opacity(0.06), radius: 8)
-            }
-            SRow("Test microphone", micTestDetail) {
-                SButton(tester.state == "recording" ? "Stop (\(tester.secondsLeft)s)" : "Record", systemImage: "mic") {
-                    if tester.state == "recording" { tester.stopAndPlay() } else { tester.start() }
-                }
-                .disabled(tester.state == "playing")
-            }
+            VoiceMicrophoneList { firstMic = $0 }
+            VoiceMicTestRow(deviceId: firstMic)
             SRow("Dictation shortcut", "Tap to toggle, hold to talk.") {
                 SPicker(value: $dictationMode, options: [("auto", "Auto"), ("hold", "Hold"), ("toggle", "Toggle")], width: 160, label: "Dictation shortcut mode", details: ["auto": "Tap to toggle, hold to talk", "hold": "Record while held", "toggle": "Tap to start, tap to stop"])
             }
         }
         SSection("Transcription") {
-            SRow("Transcribe with", "Where your speech is turned into text.") {
-                SPicker(value: $transcriber, options: [("unset", "Not set"), ("apple", "macOS dictation (on device)"), ("whisper", "Whisper (local)")], width: 160, label: "Transcribe with", icon: transcriber == "unset" ? "mic-off" : "mic")
+            SRow("Transcribe with", transcribeDetail) {
+                SPicker(value: $transcriber, options: [("unset", "Not set"), ("apple", voiceStatus?.apple.available == false ? "Apple Speech (unavailable)" : "Apple on this Mac"), ("whisper", "Local model (Whisper)"), ("cloud", "Cloud provider")], width: 200, label: "Transcribe with", icon: transcriber == "unset" ? "mic-off" : "mic",
+                        details: ["apple": "On device, live text, works offline", "whisper": "Most accurate, on this Mac", "cloud": "Your API key, falls back on device"])
             }
-            if transcriber == "apple" { VoiceLanguageRow(); TranscriptionTestRow() }
-            if transcriber == "whisper" { VoiceLocalModelRows() }
-            SRow("Silence filtering", "Skip silence and background noise before transcribing.") { SSwitch(isOn: $silenceFiltering, label: "Silence filtering") }
-            SRow("Remove filler words", "Drop \u{201C}um\u{201D} and \u{201C}uh\u{201D} from transcripts.") { SSwitch(isOn: $removeFillers, label: "Remove filler words") }
+            if transcriber != "unset" { VoiceLanguageRow() }
+            if transcriber == "whisper" { VoiceLocalModelRows(store: store) }
+            if transcriber == "cloud" { VoiceCloudRows(store: store) }
+            if transcriber != "unset" { TranscriptionTestRow(store: store) }
+            SRow("Silence filtering", silenceDetail) {
+                SSwitch(isOn: $silenceFiltering, label: "Silence filtering").disabled(silenceHandled)
+            }
+            SRow("Remove filler words", "Drop “um” and “uh” from transcripts.") { SSwitch(isOn: $removeFillers, label: "Remove filler words") }
         }
         SSection("Dictionary") {
             SStackRow("Your dictionary", "Names and terms to spell your way, saved on this device.") {
@@ -778,25 +744,32 @@ struct VoiceSettingsPage: View {
             SStackRow("Shared dictionary", "Used by everyone who dictates on this environment.") {
                 SStringList(json: $sharedDictionaryJSON, placeholder: "Add words, separated by commas", fieldLabel: "Add a word or phrase to the shared dictionary")
             }
+            if !scopeProject.isEmpty { ProjectDictionaryRow(store: store, projectId: scopeProject) }
         }
         .task { await loadShared() }
         .onChange(of: sharedDictionaryJSON) { _, v in
             guard sharedLoaded else { return }
-            Task { await store.putKV("voice.sharedDictionary", json: Data((v.isEmpty ? "[]" : v).utf8)) }
+            MacKV.write(store, "voice.sharedDictionary", Data((v.isEmpty ? "[]" : v).utf8))
+            UserDefaults.standard.set(v, forKey: VoiceW3.sharedMirrorKey)
         }
         SSection("Cleanup") {
             SRow("Clean up transcripts", "Off by default. Sends the transcript and nearby draft text, never audio, to the cleanup model.") {
                 SSwitch(isOn: $cleanup, label: "Clean up transcripts")
             }
-            if cleanup { VoiceCleanupExtraRows(store: store) }
+            if cleanup {
+                VoiceCleanupInstructionsRow()
+                VoiceCleanupExtraRows(store: store)
+            }
         }
         SSection("Read aloud") {
             SRow("Speech provider", "Read completed replies with the play button beside Copy. Hosted providers receive the response text through the selected environment; a local model runs on it.") {
-                SPicker(value: $readAloud, options: [("off", "Off"), ("system", "System voices")], width: 160, label: "Read-aloud provider")
+                SPicker(value: $readAloud, options: [("off", "Off"), ("system", "System voices"), ("openai", "OpenAI")], width: 160, label: "Read-aloud provider")
             }
             if readAloud == "system" { ReadAloudSystemRows() }
+            if readAloud == "openai" { ReadAloudHostedRows() }
         }
         .onAppear { refreshMics() }
+        .task(id: transcriber) { voiceStatus = await EnvironmentSpeechClient(baseURL: store.baseURL).status(timeout: 5) }
     }
 
     private func micRow(_ i: Int, _ m: (id: String, name: String)) -> some View {
@@ -818,6 +791,23 @@ struct VoiceSettingsPage: View {
         .padding(.leading, 12)
         .padding(.trailing, 6)
         .frame(height: 36)
+    }
+
+    private var transcribeDetail: String {
+        if !store.isConnected { return "Connect an environment first." }
+        if transcriber == "whisper", voiceStatus?.helper == false {
+            let label = store.shell?.environment.name ?? "This Mac"
+            return "\(label) can’t transcribe audio locally. Choose another destination."
+        }
+        return "Where your speech is turned into text."
+    }
+
+    /// Le fournisseur filtre déjà le silence : OpenAI en cloud, Apple Speech sur le Mac.
+    private var silenceHandled: Bool { transcriber == "apple" || (transcriber == "cloud" && cloudProvider == CloudSpeechProvider.openai.rawValue) }
+    private var silenceDetail: String {
+        if transcriber == "apple" { return "Apple Speech handles silence itself." }
+        if silenceHandled { return "OpenAI handles silence itself." }
+        return "Skip silence and background noise before transcribing."
     }
 
     private var micTestDetail: String {
@@ -852,23 +842,18 @@ struct VoiceSettingsPage: View {
     }
 
     private func loadShared() async {
-        if let d = await store.fetchKV("voice.sharedDictionary"), let s = String(data: d, encoding: .utf8) {
-            sharedDictionaryJSON = s
+        switch await MacKV.read(store, "voice.sharedDictionary") {
+        case .value(let d): if let s = String(data: d, encoding: .utf8) { sharedDictionaryJSON = s }
+        case .absent, .failed: break
         }
+        UserDefaults.standard.set(sharedDictionaryJSON, forKey: VoiceW3.sharedMirrorKey)
         sharedLoaded = true
     }
 }
 
 // ── SnapShots ──
 
-struct SnapshotsSettingsPage: View {
-    @AppStorage(Pref.snapshots) private var enabled = true
-    var body: some View {
-        SSection("SnapShots") {
-            SRow("SnapShots", "Capture a window and attach it to your current draft.") { SSwitch(isOn: $enabled, label: "Enable snapshots") }
-        }
-    }
-}
+// SnapshotsSettingsPage : SettingsSnapShots.swift (capture native, assistant, raccourci global).
 
 
 /// Aperçu miniature d'un mode (carte "Color scheme" de T3), cotes relevées sur le DOM.
@@ -894,7 +879,7 @@ struct SchemePreview: View {
             box(68, 52, 66, 7, 4, line)
             box(66, 106, 173, 21, 6, c(0xFFFFFF, 0x121212), border: true)
             box(70, 114, 56, 5, 2.5, line, opacity: 0.7)
-            Circle().fill(c(0x4F46E5, 0x8B9CFF)).frame(width: 12, height: 12).offset(x: 223, y: 110)
+            Circle().fill(T3.hex(AccentStore.shared.accent(dark ? .dark : .light))).frame(width: 12, height: 12).offset(x: 223, y: 110)
             box(191, 11, 51, 63, 8, c(0xFFFFFF, 0x121212), border: true)
                 .shadow(color: .black.opacity(0.14), radius: 2, y: 1)
             ForEach(Array([0x22C55E, 0x8B5CF6, 0xEAB308].enumerated()), id: \.offset) { i, col in
@@ -906,39 +891,3 @@ struct SchemePreview: View {
     }
 }
 
-/// Sphère floue d'un thème (deux dégradés radiaux, flou 3 px, échelle 1.1), comme T3.
-struct ThemeSphere: View {
-    let bg: UInt32
-    let main: UInt32
-    let second: UInt32
-    let dark: Bool
-    var body: some View {
-        GeometryReader { g in
-            let w = g.size.width
-            let c1 = dark ? UnitPoint(x: 0.28, y: 0.78) : UnitPoint(x: 0.72, y: 0.22)
-            let c2 = dark ? UnitPoint(x: 0.82, y: 0.18) : UnitPoint(x: 0.18, y: 0.82)
-            let r1 = w * hypot(max(c1.x, 1 - c1.x), max(c1.y, 1 - c1.y))
-            let r2 = w * hypot(max(c2.x, 1 - c2.x), max(c2.y, 1 - c2.y))
-            ZStack {
-                T3.hex(bg)
-                RadialGradient(stops: [.init(color: T3.hex(second).opacity(0.45), location: 0), .init(color: T3.hex(second).opacity(0), location: 0.55)], center: c2, startRadius: 0, endRadius: r2)
-                RadialGradient(stops: [.init(color: T3.hex(main), location: 0), .init(color: T3.hex(main).opacity(dark ? 0.62 : 0.72), location: 0.28), .init(color: T3.hex(main).opacity(0), location: 0.58)], center: c1, startRadius: 0, endRadius: r1)
-            }
-            .blur(radius: 3)
-            .scaleEffect(1.1)
-        }
-    }
-
-    static func palette(id: String, accent: UInt32) -> (light: ThemeSphere, dark: ThemeSphere) {
-        let table: [String: (UInt32, UInt32, UInt32, UInt32, UInt32, UInt32)] = [
-            "t3code": (0xFDFDFD, 0xF4F4F5, 0x4F46E5, 0x0A0A0A, 0x1C1C1F, 0x8B9CFF),
-            "t3chat": (0xFDF9FD, 0xDB2777, 0xDB2777, 0x1B171F, 0xA3004C, 0xA3004C),
-            "grove": (0xF5F9F6, 0x1B7D50, 0x8F6410, 0x17221D, 0x69D69A, 0xE3B34E),
-            "ocean": (0xF7F9F9, 0x2672AF, 0x0A6F75, 0x141C25, 0x70B9EE, 0x5BD0D6),
-            "ember": (0xFAF9F7, 0xAE552A, 0xB23535, 0x231A17, 0xF09A64, 0xF78A7A),
-            "iris": (0xF9F9FA, 0x7253B9, 0xA82C87, 0x191623, 0x9D7DF2, 0xF099D8),
-        ]
-        let t = table[id] ?? (0xFAFAFA, accent, accent, 0x141414, accent, accent)
-        return (ThemeSphere(bg: t.0, main: t.1, second: t.2, dark: false), ThemeSphere(bg: t.3, main: t.4, second: t.5, dark: true))
-    }
-}

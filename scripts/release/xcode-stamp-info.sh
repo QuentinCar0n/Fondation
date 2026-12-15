@@ -41,3 +41,17 @@ if [ -n "${FONDATION_EMBED_DAEMON:-}" ]; then
   chmod 755 "$HELPERS/fondationd"
   echo "embedded $FONDATION_EMBED_DAEMON"
 fi
+
+# FONDATION_EMBED_SPEECH=<dir>: the release build dir of apple/Tools/FondationSpeechHelper
+# (scripts/release/build-speech-helper.sh). Copies fondation-speech into Contents/Helpers and
+# whisper.framework into Contents/Frameworks (dictation: Whisper and Apple speech for fondationd).
+if [ -n "${FONDATION_EMBED_SPEECH:-}" ]; then
+  HELPERS="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers"
+  FRAMEWORKS="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Frameworks"
+  mkdir -p "$HELPERS" "$FRAMEWORKS"
+  cp -f "$FONDATION_EMBED_SPEECH/fondation-speech" "$HELPERS/fondation-speech"
+  chmod 755 "$HELPERS/fondation-speech"
+  rm -rf "$FRAMEWORKS/whisper.framework"
+  cp -R "$FONDATION_EMBED_SPEECH/whisper.framework" "$FRAMEWORKS/whisper.framework"
+  echo "embedded speech helper from $FONDATION_EMBED_SPEECH"
+fi

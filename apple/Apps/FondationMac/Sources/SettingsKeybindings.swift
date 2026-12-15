@@ -21,6 +21,10 @@ struct KeybindingsSettingsPage: View {
     @State private var recordingId: String?
     @State private var monitor: Any?
     @State private var editingWhen: String?
+    /// T3 NewKeybindingSettingsRow : ligne ajoutée, pas encore de raccourci.
+    @State private var newId: String?
+    /// T3 : la connexion peut lire mais pas écrire (403 sur l'écriture des raccourcis).
+    @State private var readOnly = false
 
     private var bindings: [Keybinding] {
         guard !json.isEmpty, let list = PrefJSON.decode(json, as: [Keybinding].self) else { return KeybindingCatalog.defaults }
@@ -63,8 +67,12 @@ struct KeybindingsSettingsPage: View {
                 }
             }
         }
+        if !store.isConnected || readOnly {
+            SMuted(store.isConnected ? "This connection can view keybindings but cannot change them." : "Connect an environment to change keybindings.")
+                .padding(.horizontal, 16)
+        }
         if rows.isEmpty {
-            SSection("Keybindings") { SRow("No results found.") }
+            SSection("Keybindings") { SRow("No keybindings match your search.") }
         }
         Color.clear.frame(height: 1)
             .task { await syncFromServer() }
@@ -132,10 +140,20 @@ struct KeybindingsSettingsPage: View {
     }
 
     private func conflictText(_ labels: [String]) -> String {
+        let commands = labels.prefix(3).joined(separator: ", ")
         if labels.count == 1 { return "Conflicts with \(labels[0])." }
-        if labels.count > 3 { return "Conflicts with \(labels.prefix(3).joined(separator: ", ")), and more." }
-        return "Conflicts with \(labels.joined(separator: ", "))."
+        if labels.count > 3 { return "Conflicts with \(commands), and more." }
+        return "Conflicts with \(commands)."
     }
+
+    /// T3 UnknownWhenVariableWarning : variables que Fondation ne connaît pas.
+    private func unknownConditions(_ when: String) -> [String] {
+        let known = Set(whenVariables)
+        return WhenExpr.identifiers(when).subtracting(["true", "false"]).filter { !known.contains($0) && !Self.runtimeVariables.contains($0) }.sorted()
+    }
+
+    /// Variables fournies par l'app en plus de celles des raccourcis par défaut.
+    static let runtimeVariables: Set<String> = ["terminalFocus", "terminalOpen", "previewOpen", "composerEmpty", "isWeb", "isDesktop", "diffOpen", "sidebarFocus", "composerFocus", "threadOpen"]
 
     // ── Ligne ──
 
@@ -146,6 +164,9 @@ struct KeybindingsSettingsPage: View {
         return SHover { hovering in
             HStack(alignment: .center, spacing: 6) {
                 VStack(alignment: .leading, spacing: 2) {
+                    if newId == kb.id {
+                        Text("New keybinding").font(SFont.ui(11, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                    }
                     HStack(spacing: 8) {
                         SText(text: name, size: 14, weight: .medium, lineHeight: 20).foregroundStyle(SettingsColors.strong(scheme))
                         if custom { badge("Custom") }
@@ -159,11 +180,24 @@ struct KeybindingsSettingsPage: View {
                     }
                     if !clash.isEmpty {
                         Text(conflictText(clash)).font(SFont.ui(12)).foregroundStyle(T3.hex(0xF87171))
+                            .help("The most recent matching binding wins when both conditions can apply.")
+                    }
+                    let unknown = unknownConditions(kb.when)
+                    if !unknown.isEmpty {
+                        let conditions = unknown.joined(separator: ", ")
+                        Text(unknown.count == 1 ? "Unknown condition: \(unknown[0])" : "Unknown conditions: \(conditions)")
+                            .font(SFont.ui(12)).foregroundStyle(T3.hex(0xFBBF24))
+                            .help("Fondation does not recognize this condition yet. It can still be saved, but it may not match unless the runtime provides it.")
                     }
                 }
                 Spacer(minLength: 32)
-                actionsMenu(kb, name: name, custom: custom)
-                    .opacity(hovering ? 1 : 0)
+                if newId == kb.id {
+                    SIconButton(icon: "x", label: "Cancel new keybinding") { cancelNew(kb) }
+                        .help("Cancel")
+                } else {
+                    actionsMenu(kb, name: name, custom: custom)
+                        .opacity(hovering ? 1 : 0)
+                }
                 Button {
                     if recordingId == kb.id { stopRecording() } else { startRecording(kb.id) }
                 } label: {
@@ -306,11 +340,31 @@ struct KeybindingsSettingsPage: View {
 
     // ── Persistance ──
 
-    private func save(_ list: [Keybinding]) {
+    @discardableResult
+    private func save(_ list: [Keybinding], removing: Bool = false) -> Bool {
+        let previous = json
         json = KeybindingCatalog.encode(list)
-        writeFile()
+        guard writeFile() else {
+            json = previous
+            _ = ToastCenter.shared.show(.error, removing ? "Unable to remove keybinding" : "Unable to save keybinding",
+                                        description: removing ? "The keybinding was not removed." : "The keybinding was not saved.")
+            return false
+        }
         let data = Data(json.utf8)
-        Task { await store.putKV("keybindings", json: data) }
+        MacKV.write(store, "keybindings", data)
+        Task {
+            let code = await store.putKVStatus("keybindings", json: data)
+            readOnly = code == 403
+        }
+        return true
+    }
+
+    private func cancelNew(_ kb: Keybinding) {
+        stopRecording()
+        newId = nil
+        var list = bindings
+        list.removeAll { $0.id == kb.id }
+        save(list, removing: true)
     }
 
     private func update(_ id: String, _ change: (inout Keybinding) -> Void) {
@@ -328,7 +382,7 @@ struct KeybindingsSettingsPage: View {
         } else {
             list.removeAll { $0.id == kb.id }
         }
-        save(list)
+        save(list, removing: true)
     }
 
     private func add(command: String, when: String) {
@@ -340,6 +394,7 @@ struct KeybindingsSettingsPage: View {
             list.append(kb)
         }
         save(list)
+        newId = kb.id
         startRecording(kb.id)
     }
 
@@ -362,17 +417,20 @@ struct KeybindingsSettingsPage: View {
         }
     }
 
-    private func writeFile() {
+    @discardableResult
+    private func writeFile() -> Bool {
         let url = KeybindingCatalog.fileURL
-        try? json.write(to: url, atomically: true, encoding: .utf8)
+        do { try json.write(to: url, atomically: true, encoding: .utf8) } catch { return false }
         let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate?.timeIntervalSince1970 ?? Date().timeIntervalSince1970
         UserDefaults.standard.set(mtime, forKey: "pref.keybindings.fileStamp")
+        return true
     }
 
     private func openFile() {
         if json.isEmpty { json = KeybindingCatalog.encode(bindings) }
-        writeFile()
-        NSWorkspace.shared.open(KeybindingCatalog.fileURL)
+        if !writeFile() || !NSWorkspace.shared.open(KeybindingCatalog.fileURL) {
+            _ = ToastCenter.shared.show(.error, "Unable to open keybindings file", description: "The keybindings file was not opened.")
+        }
     }
 
     // ── Enregistrement d'un raccourci ──
@@ -388,6 +446,7 @@ struct KeybindingsSettingsPage: View {
             if let s = KeybindingCatalog.shortcut(from: event) {
                 Task { @MainActor in
                     update(id) { $0.shortcut = s }
+                    if newId == id { newId = nil }
                     stopRecording()
                 }
                 return nil
@@ -578,7 +637,9 @@ struct WhenClauseEditor: View {
                     Text("Use variables with !, &&, ||, and parentheses.").font(SFont.ui(12)).foregroundStyle(T3.hex(0xF87171))
                 }
             }
-            if let r = root {
+            if invalid {
+                Text("Fix the expression above to continue editing visually.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+            } else if let r = root {
                 itemView(r, path: [])
             }
         }

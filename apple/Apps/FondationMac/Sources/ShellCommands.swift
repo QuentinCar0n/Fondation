@@ -214,6 +214,7 @@ struct FondationCommands: Commands {
         CommandMenu("Thread") {
             Button("Pin / Unpin" + glyph("thread.pin")) { post("thread.pin") }
             Button("Settle" + glyph("thread.settle")) { post("thread.settle") }
+            Button("Archive" + glyph("thread.archive")) { post("thread.archive") }
             Button("Rename…") { post("rename") }
             Button("Regenerate Title") { post("thread.regenerateTitle") }
             Button("Find in Thread" + glyph("chat.find")) { post("chat.find") }

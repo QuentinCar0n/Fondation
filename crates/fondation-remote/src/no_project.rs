@@ -35,10 +35,10 @@ pub struct NoProject {
 /// Scratch folder used as the working directory of project-less threads.
 /// `FONDATION_NO_PROJECT_DIR` overrides the default `~/.fondation/no-project`.
 pub fn default_root() -> PathBuf {
-    if let Ok(p) = std::env::var("FONDATION_NO_PROJECT_DIR") {
-        if !p.trim().is_empty() {
-            return PathBuf::from(p);
-        }
+    if let Ok(p) = std::env::var("FONDATION_NO_PROJECT_DIR")
+        && !p.trim().is_empty()
+    {
+        return PathBuf::from(p);
     }
     let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
     PathBuf::from(home).join(".fondation").join("no-project")

@@ -31,12 +31,16 @@ struct MobileShellView: View {
     @State private var draftProjectId: String?
     @State private var page: MobilePage?
     @State private var showSettings = false
+    @State private var rawAudioHint = false // [w4] T3 « Raw audio » hint
+    @State private var showVoiceSettings = false // [w4]
     @State private var searchQuery = ""
     @State private var showSettled = true
     @State private var permission = "full_access"
     @FocusState private var composerFocused: Bool
     @State private var showImporter = false
     @State private var showPhotoPicker = false
+    @State private var showAttachTray = false // plateau "Add to message" (MobileAttachmentTray.swift)
+    @State private var showConnectorsSheet = false // menu + > Connectors
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showCamera = false
     @State private var cameraDenied = false
@@ -149,7 +153,7 @@ struct MobileShellView: View {
                 }
 
                 // Panneau droit (T3 : Sheet "Workspace panel", 47 pt de marge à gauche sur téléphone).
-                if showRightPanel && !dockedInspector {
+                if showRightPanel && !dockedInspector && isPad {
                     let panelWidth = rightMaximized ? w : (isPad ? min(560, w * 0.55) : w - 47)
                     Color.black.opacity(isPad ? 0.0001 : 0.45).ignoresSafeArea()
                         .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { showRightPanel = false } }
@@ -192,7 +196,7 @@ struct MobileShellView: View {
         }
         .background(T3.canvas(scheme).ignoresSafeArea())
         .preferredColorScheme(.dark)
-        .tint(T3.fg(scheme))
+        .tint(T3M.primary)
         // [ios-screens] Fil dans l'inspecteur iPad (MobileScreensIPadInspectorThread.swift).
         .task(id: dockedInspector) {
             inspectorThread.available = dockedInspector
@@ -204,12 +208,34 @@ struct MobileShellView: View {
         .onChange(of: showRightPanel) { _, on in if !on && dockedInspector { inspectorThread.threadId = nil } }
         .onDisappear { if dockedInspector { inspectorThread.available = false } }
         .modifier(MobileScreensInspectorThreadFullscreenHost(store: store))
+        // Téléphone : le panneau de travail (Files, Diff, …) s'ouvre en plein écran, pas en tiroir à 47 pt du bord.
+        .fullScreenCover(isPresented: Binding(get: { showRightPanel && !dockedInspector && !isPad },
+                                              set: { if !$0 { showRightPanel = false } })) {
+            MobileRightPanel(store: store, surface: $rightSurface, maximized: $rightMaximized,
+                             detailsActive: showDetails, terminalActive: showTerminal,
+                             onToggleDetails: { showDetails.toggle() },
+                             onToggleTerminal: { showRightPanel = false; showTerminal.toggle() },
+                             onClose: { showRightPanel = false },
+                             onQuote: { promptText += $0 })
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(T3.canvas(scheme).ignoresSafeArea())
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Workspace panel")
+                .mobileZoomDestination(.preview("panel")) // [motion] le dossier de l'en-tête s'agrandit en panneau
+        }
         .sheet(isPresented: $showSettings) {
             MobileSettingsSheet(store: store)
         }
         .sheet(isPresented: Binding(get: { queueSheetThread != nil }, set: { if !$0 { queueSheetThread = nil } })) {
             if let tid = queueSheetThread {
                 MobileThreadQueueSheet(store: store, threadId: tid, editingRunId: queuedEdit?.runId) { run in
+                    // [w4] T3 threadOutboxDelivery : le message rendu au brouillon garde ses pièces jointes, dans la limite.
+                    let added = run.attachments.count
+                    if pendingAttachments.count + uploads.items.count + added > AttachmentLimits.maxCount {
+                        MobileThreadPRLinks.alert("Could not edit message",
+                                                  "Remove attachments from the draft before restoring this message. Messages can contain at most \(AttachmentLimits.maxCount) attachments.")
+                        return
+                    }
                     queuedEdit = MobileQueuedEdit(threadId: tid, runId: run.runId, originalText: run.text, attachments: run.attachments)
                     promptText = run.text
                     composerExpanded = true
@@ -266,7 +292,10 @@ struct MobileShellView: View {
                                        onGit: { rightSurface = .diff; withAnimation(.easeOut(duration: 0.2)) { showRightPanel = true } },
                                        branch: store.selectedThread?.branch ?? "",
                                        gitItems: AnyView(MobileThreadGitMenuItems(store: store, onReview: openReview, isDraft: embeddedThreadId == nil,
-                                                                                  draftProjectId: embeddedThreadId == nil ? (draftProjectId ?? embeddedProjectId) : nil))))
+                                                                                  draftProjectId: embeddedThreadId == nil ? (draftProjectId ?? embeddedProjectId) : nil)),
+                                       projectName: currentProject?.name, machine: store.shell?.environment.name,
+                                       working: store.selectedThread?.runState.isWorking == true, connected: store.isConnected,
+                                       minimal: !isPad && embeddedThreadId == nil && store.selectedThreadId == nil))
         .modifier(MobileThreadGitSheets(store: store, onReview: openReview))
         // [ios-screens] Lien localhost d'un message : aperçu WKWebView (useOpenLocalPreview.ts).
         .environment(\.openURL, OpenURLAction { url in
@@ -282,6 +311,8 @@ struct MobileShellView: View {
         .environment(\.timelineCanReadHostFiles, MobileThreadB2Scopes.shared.canReadFiles)
         .environment(\.timelineCommandOutputError, { [store] cid in store.commandOutputErrors[cid] })
         .task(id: store.baseURL) { await MobileThreadB2Scopes.shared.load(store.baseURL) }
+        .modifier(MobileAppAccessSuggestionHost()) // [parity-w3] T3 suggestAppAccessForRemote
+        .task(id: store.baseURL) { await MSManagedPolicy.shared.load(store) } // [parity-w3] pilotes autorisés du sélecteur
         .task(id: store.currentPage?.thread.projectId) { await MobileThreadB2.loadSkills(store, projectId: store.currentPage?.thread.projectId) }
     }
 
@@ -297,6 +328,14 @@ struct MobileShellView: View {
             MobileThreadSettingsSheet(models: modelOptions, model: selectedModelBinding, fallbackModel: fallbackModelId,
                                       effort: $effort, permission: $permission, promptText: promptText,
                                       onRefresh: { await MobileThreadB2.refreshModels(store) })
+                // Récents partagés avec le Mac (KV du démon), relus à chaque ouverture.
+                .task { await ModelRecents.shared.sync(store) }
+                .mobileZoomDestination(.threadSettings) // [motion] la puce modèle s'agrandit en feuille
+        }
+        .mobileAttachmentTraySheet(isPresented: $showAttachTray, compact: !isPad, actions: trayActions)
+        .sheet(isPresented: $showConnectorsSheet) {
+            NavigationStack { MobileConnectorsScreen(store: store) }
+                .presentationDetents([.large])
         }
         .photosPicker(isPresented: $showPhotoPicker, selection: $photoItems, maxSelectionCount: 10,
                       matching: .any(of: [.images, .videos]))
@@ -388,7 +427,7 @@ struct MobileShellView: View {
         }
         .fullScreenCover(isPresented: $showCamera) {
             MobileCameraPicker { data in
-                uploads.start(store: store, filename: "Photo.jpg", mime: "image/jpeg", data: data) { pendingAttachments.append($0) }
+                Task { await ingest([MobileIncomingFile(filename: "Photo.jpg", mime: "image/jpeg", data: data)]) }
             }
             .ignoresSafeArea()
         }
@@ -598,6 +637,7 @@ struct MobileShellView: View {
                     if store.peers.isEmpty, let (d, _) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/peers")),
                        let list = try? JSONDecoder().decode([PeerLink].self, from: d) { store.peers = list }
                     await MobileThreadB1ShareInbox.shared.importInto(projectId: draftProjectId ?? embeddedProjectId, store: store,
+                                                                    existingCount: pendingAttachments.count + uploads.items.count,
                                                                     onText: { t in if promptText.isEmpty { promptText = t } },
                                                                     onAttachment: { pendingAttachments.append($0) })
                 }
@@ -611,7 +651,74 @@ struct MobileShellView: View {
         }
     }
 
+    @ViewBuilder
     private func b1NewThreadContent(width: CGFloat) -> some View {
+        if isPad { padNewThreadContent(width: width) } else { phoneNewThreadContent(width: width) }
+    }
+
+    /// Écran « New chat » du téléphone (style app Claude) : logo Fondation flottant qui respire, salutation
+    /// serif, puis en bas la pastille du projet (et de la machine s'il y en a plusieurs), la ligne
+    /// checkout / branche / accès pour un projet git seulement, et le composer collé au clavier.
+    private func phoneNewThreadContent(width: CGFloat) -> some View {
+        let colWidth = width - 24
+        let pid = draftProjectId ?? embeddedProjectId
+        let multipleEnvironments = MobileEnvironmentStore.shared.saved.count > 1 || !store.peers.isEmpty
+        let showsGitRow = currentProject != nil && store.gitStatus?.isRepo != false
+        return VStack(spacing: 0) {
+            Spacer(minLength: 16)
+            MobileNewChatHero()
+            if let reason = creationFailure { // [threads-B] T3 ThreadCreationFailedCard
+                MobileThreadBCreationFailedCard(reason: reason) { editFailedCreation() }
+                .frame(width: colWidth).padding(.top, 12)
+            }
+            MobileThreadB2CloneBanner(store: store, projectId: currentProject?.id, projectName: currentProject?.name)
+                .frame(width: colWidth)
+            if MobileThreadB1ShareInbox.shared.unavailableFor == pid, pid != nil {
+                Text("The shared content is no longer in the inbox. You can continue editing this task draft.") // [threads-B1]
+                    .font(.system(size: 13)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                    .frame(width: colWidth).padding(.top, 8)
+            }
+            if let p = currentProject {
+                MobileThreadB1CloneBanner(store: store, project: p) { draftProjectId = nil; dismissDraft() }
+                    .frame(width: colWidth).padding(.top, 8)
+            }
+            Spacer(minLength: 16)
+            systemBanners.frame(width: colWidth).padding(.bottom, 6)
+            HStack(spacing: 6) {
+                MobileNewChatProjectChip(project: currentProject, projects: store.shell?.projects ?? [],
+                                         onPick: { b1PickProject($0) })
+                if multipleEnvironments { MobileScreensEnvironmentChip(store: store) }
+            }
+            .frame(width: colWidth)
+            .padding(.bottom, showsGitRow ? 2 : 10)
+            .animation(.snappy(duration: 0.25), value: currentProject?.id)
+            if showsGitRow {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 2) {
+                        MobileDraftContextRow(store: store, project: currentProject, onPickProject: { b1PickProject($0) },
+                                              showProjectAndEnvironment: false)
+                        permissionsMenu
+                    }
+                    .padding(.horizontal, 12)
+                }
+                .frame(width: width)
+                .opacity(0.8)
+                .scaleEffect(0.94)
+                .padding(.bottom, 4)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+            Group {
+                // Composer iPhone à deux niveaux (style app Claude) : champ arrondi en haut, rangée d'accessoires dessous.
+                fullComposer(newThread: true)
+            }
+            .frame(width: colWidth)
+            .padding(.bottom, 8)
+        }
+        .frame(maxWidth: .infinity)
+        .animation(.snappy(duration: 0.3), value: showsGitRow)
+    }
+
+    private func padNewThreadContent(width: CGFloat) -> some View {
         let colWidth = min(width - 24, 736)
         return VStack(spacing: 0) {
             Spacer()
@@ -636,10 +743,7 @@ struct MobileShellView: View {
             .frame(height: 24)
             .padding(.bottom, 16)
             if let reason = creationFailure { // [threads-B] T3 ThreadCreationFailedCard
-                MobileThreadBCreationFailedCard(reason: reason) {
-                    creationFailure = nil
-                    composerFocused = true
-                }
+                MobileThreadBCreationFailedCard(reason: reason) { editFailedCreation() }
                 .frame(width: colWidth).padding(.bottom, 12)
             }
             // [threads-B2] T3 ProjectCloneBanner : clone en arrière-plan du projet choisi.
@@ -674,10 +778,12 @@ struct MobileShellView: View {
 
     private var modelControlLabel: String {
         let raw = shownModelRaw.isEmpty ? (fallbackModelId ?? "") : shownModelRaw
-        let label = modelOptions.first { $0.id == raw }?.label ?? raw
+        let option = modelOptions.first { $0.id == raw }
+        let label = option?.label ?? raw
         let effortTitle = MobileEffort(rawValue: effort)?.title ?? "Medium"
-        // ComposerModelControl.tsx : "Choose model" quand aucun modèle n'est connu.
-        return ["Model and reasoning settings", label.isEmpty ? "Choose model" : label, effortTitle].joined(separator: ", ")
+        // ComposerModelControl.tsx : "Choose model" quand aucun modèle n'est connu ; compte nommé s'il a un badge.
+        let account = option.flatMap { $0.appearance.showsBadge ? $0.groupName : nil }
+        return ["Model and reasoning settings", label.isEmpty ? "Choose model" : label, account, effortTitle].compactMap { $0 }.joined(separator: ", ")
     }
 
     private var permissionLabel: String {
@@ -744,7 +850,9 @@ struct MobileShellView: View {
             // pour que Thinking / Fast ne partent pas vers un autre provider.
             let threadProvider = store.providers.first { $0.instanceId == store.selectedThread?.providerInstanceId }?.label
             let provider = f.lowercased().hasPrefix("claude") ? "Claude" : (threadProvider ?? "Claude")
-            all.insert(.init(id: f, label: modelLabel.name, provider: provider), at: 0)
+            var gone = MobileModelOption(id: f, label: modelLabel.name, provider: provider)
+            gone.unavailable = true // [w4] T3 isUnavailable
+            all.insert(gone, at: 0)
         }
         return all
     }
@@ -775,7 +883,7 @@ struct MobileShellView: View {
         let full = selectedModelOption?.label ?? modelLabel.name
         return Button { showModelPicker.toggle() } label: {
             HStack(spacing: 6) {
-                MobileProviderLogo(provider: selectedModelOption?.provider ?? "Claude", size: 14)
+                MobileOptionLogo(option: selectedModelOption, size: 14)
                 Text(name).foregroundStyle(T3.controlFg(scheme))
                 Text(effortTitle).foregroundStyle(T3.fgMuted(scheme))
             }
@@ -818,28 +926,58 @@ struct MobileShellView: View {
     }
 
     private func attachPhotos(_ items: [PhotosPickerItem]) async {
-        for (i, item) in items.enumerated() {
-            guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
-            let type = item.supportedContentTypes.first
-            let ext = type?.preferredFilenameExtension ?? "jpg"
-            let mime = type?.preferredMIMEType ?? "image/jpeg"
-            uploads.start(store: store, filename: "Photo\(i + 1).\(ext)", mime: mime, data: data) { pendingAttachments.append($0) }
-        }
+        await ingest(await MobileAttachmentIntake.load(photos: items))
     }
 
     private func attach(_ urls: [URL]) async {
-        for url in urls {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { continue }
-            let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-            uploads.start(store: store, filename: url.lastPathComponent, mime: mime, data: data) { pendingAttachments.append($0) }
+        await ingest(MobileAttachmentIntake.load(urls: urls))
+    }
+
+    /// Entrée unique des pièces jointes (plateau, caméra, fichiers, dépôt, collage) : normalisation des
+    /// images, limites T3 (avis en ligne), puis envoi au daemon avec progression.
+    private func ingest(_ files: [MobileIncomingFile]) async {
+        guard !files.isEmpty else {
+            // Tout a échoué à la lecture : les avertissements T3 s'affichent quand même.
+            MobileAttachmentMedia.shared.show(notice: MobileAttachmentIntake.admit([], existingCount: 0, existingImageBytes: 0).message)
+            return
         }
+        let ready = await MobileAttachmentIntake.normalize(files)
+        let imageBytes = pendingAttachments.filter { $0.mime.hasPrefix("image/") }.reduce(0) { $0 + Int($1.sizeBytes) }
+            + uploads.items.filter { $0.mime.hasPrefix("image/") }.reduce(0) { $0 + $1.data.count }
+        let r = MobileAttachmentIntake.admit(ready, existingCount: pendingAttachments.count + uploads.items.count, existingImageBytes: imageBytes)
+        MobileAttachmentMedia.shared.show(notice: r.message)
+        for f in r.accepted {
+            uploads.start(store: store, filename: f.filename, mime: f.mime, data: f.data) { pendingAttachments.append($0) }
+        }
+    }
+
+    private func ingest(providers: [NSItemProvider]) {
+        Task { await ingest(await MobileAttachmentIntake.load(providers: providers)) }
+    }
+
+    /// Actions du plateau "Add to message".
+    private var trayActions: MobileAttachmentTrayActions {
+        MobileAttachmentTrayActions(
+            room: max(0, AttachmentLimits.maxCount - pendingAttachments.count - uploads.items.count),
+            onAssets: { assets in Task { await ingest(await MobileAttachmentIntake.load(assets: assets)) } },
+            onCamera: { openCamera() },
+            onLibrary: { showPhotoPicker = true },
+            onFiles: { showImporter = true },
+            onPaste: { Task { await ingest(await MobileAttachmentIntake.readPasteboard()) } },
+            onConnectors: { showConnectorsSheet = true },
+            // « $ » ouvre l'autocomplétion des skills du composer.
+            onSkills: {
+                if !promptText.isEmpty && !promptText.hasSuffix(" ") && !promptText.hasSuffix("\n") { promptText += " " }
+                promptText += "$"
+                composerExpanded = true
+                composerFocused = true
+            })
     }
 
     @ViewBuilder
     private var attachmentChips: some View {
         MobileWave19ContextImportNotice() // [wave19] « Copying context… »
+        MobileAttachmentNoticeView()
         if !pendingAttachments.isEmpty || !uploads.items.isEmpty || uploads.preparing > 0 || !contextRefs.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
@@ -860,41 +998,29 @@ struct MobileShellView: View {
                             }
                         }
                     }
-                    MobileScreensUploadChips(queue: uploads) { id in
-                        uploads.retry(store: store, id: id) { pendingAttachments.append($0) }
-                    }
-                    ForEach(pendingAttachments, id: \.hashBlake3) { a in
-                        HStack(spacing: 4) {
-                            Button { openedAttachment = MobileAttachmentItem(asset: a, draft: true) } label: {
-                                Text(a.filename).font(.system(size: 12)).lineLimit(1)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Open \(a.filename)")
-                            Button { pendingAttachments.removeAll { $0 == a } } label: {
-                                T3Icon(name: .x, size: 12, color: T3.fgMuted(scheme))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Remove \(a.filename)")
-                        }
-                        .foregroundStyle(T3.fg(scheme))
-                        .padding(.horizontal, 8)
-                        .frame(height: 24)
-                        .background(T3.pill(scheme))
-                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    }
+                    // Vignettes, cartes de documents, progression et aperçu (MobileAttachmentTray.swift).
+                    MobileAttachmentChipRow(store: store, queue: uploads, assets: pendingAttachments,
+                                            onRemove: { a in pendingAttachments.removeAll { $0 == a } },
+                                            onRetry: { id in uploads.retry(store: store, id: id) { pendingAttachments.append($0) } })
                 }
                 .padding(.horizontal, 16)
             }
-            .padding(.top, 12)
+            .defaultScrollAnchor(.trailing, for: .sizeChanges) // la puce ajoutée reste visible
+            .padding(.top, 6)
         }
     }
 
     private func sendButton(size: CGFloat) -> some View {
         Button(action: submit) {
-            T3Icon(name: .submit, size: 14, color: canSend ? T3.canvas(scheme) : T3.fgMuted(scheme))
+            // Accent quand l'envoi est possible (action principale), disque neutre et flèche atténuée sinon.
+            Image(systemName: "arrow.up")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(canSend ? (isPad ? T3.canvas(scheme) : T3M.onPrimary) : T3M.muted.opacity(0.55))
                 .frame(width: size, height: size)
-                .background(canSend ? T3.fg(scheme) : T3.pill(scheme))
-                .clipShape(Circle())
+                .background(canSend ? (isPad ? T3.fg(scheme) : T3M.primary) : T3M.fg.opacity(0.08), in: Circle())
+                .frame(width: max(size, 44), height: max(size, 44))
+                .contentShape(Circle())
+                .animation(.snappy(duration: 0.18), value: canSend)
         }
         .buttonStyle(.plain)
         .disabled(!canSend)
@@ -1008,16 +1134,17 @@ struct MobileShellView: View {
                 .accessibilityLabel("Replying to response")
             }
             attachmentChips
-            TextField(b1Suggestion ?? "Ask anything. @ files, $ skills, / commands", text: $promptText, axis: .vertical)
+            TextField(b1Suggestion ?? composerPlaceholder, text: $promptText, axis: .vertical)
                 .textFieldStyle(.plain)
-                .font(.system(size: 14))
+                .font(.system(size: isPad ? 14 : 17))
                 .foregroundStyle(T3.fg(scheme))
-                .lineLimit(1...8)
+                // Le champ grandit jusqu'à 6 lignes sur iPhone, puis défile (8 sur iPad).
+                .lineLimit(1...(isPad ? 8 : 6))
                 .focused($composerFocused)
-                .frame(minHeight: 46, alignment: .topLeading)
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                .padding(.bottom, 8)
+                .frame(minHeight: isPad ? 46 : 26, alignment: .topLeading)
+                .padding(.horizontal, isPad ? 16 : 14)
+                .padding(.top, isPad ? 14 : 13)
+                .padding(.bottom, isPad ? 8 : 2)
                 .accessibilityLabel("Message \(store.selectedThread?.title ?? "New thread")")
                 .accessibilityHint(promptText.isEmpty && b1Suggestion != nil ? "Space to use" : "") // [threads-B1] T3 placeholderHint
                 .onChange(of: promptText) { old, new in b1HandleTextChange(old: old, new: new) }
@@ -1025,15 +1152,28 @@ struct MobileShellView: View {
                                                                                       set: { MobileThreadB1ComposerState.shared.tooLargePaste = $0 })) {
                     Button("OK", role: .cancel) {}
                 } message: { Text("Remove some text or an attachment, then paste again.") } // [threads-B1]
-            HStack(spacing: 8) {
-                Button { showImporter = true } label: {
-                    T3Icon(name: .attach, size: 16, color: T3.fgMuted(scheme)).frame(width: 32, height: 32)
+            // Rangée d'accessoires : contrôles de 44 pt à 4 pt du bord (rayon 22 dans un coin de 26 : concentrique).
+            // iPhone pendant la dictée (style app Claude) : [X] [forme d'onde] [stop] [envoyer].
+            if !isPad && dictation.recording {
+                dictationRow
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, 4)
+                    .transition(.opacity)
+            } else {
+            HStack(spacing: isPad ? 8 : 0) {
+                MobileAttachButton(actions: trayActions, open: $showAttachTray) { // plateau "Add to message" (MobileAttachmentTray.swift)
+                    if isPad {
+                        T3Icon(name: .attach, size: 16, color: T3.fgMuted(scheme)).frame(width: 32, height: 32).contentShape(Rectangle())
+                    } else {
+                        Image(systemName: "plus").font(.system(size: 19, weight: .medium)).foregroundStyle(T3M.fg)
+                            .frame(width: 44, height: 44).contentShape(Circle())
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Attach files")
+                // iPhone : logo du fournisseur et pastille du compte à portée du pouce, juste après le +.
+                if !isPad { compactModelChip }
                 Spacer(minLength: 4)
                 if let tid = store.selectedThreadId { MobileThreadB1CompactControl(store: store, threadId: tid) } // [threads-B1]
-                modelChip
+                if isPad { modelChip }
                 // Dictée T3 : Speech (micro), pilule d'erreur à la place du bouton en cas d'échec.
                 // Sans dictée disponible (Settings > Voice), après une erreur : engrenage « Voice » (ComposerDictationButton).
                 if !MSGlobalVoice.isAvailable {
@@ -1047,16 +1187,39 @@ struct MobileShellView: View {
                             dictation.retry()
                         }
                     }, onDismiss: { dictation.dismissError() })
+                } else if W4RawAudio.handlesMic(model: shownModelRaw) || W4RawAudio.shared.recording {
+                    // [w4] Voice > Raw audio : le micro joint un enregistrement (T3 attachVoiceRecording).
+                    W4RawAudioMicButton(existingCount: pendingAttachments.count + uploads.items.count) { f in
+                        Task { await ingest([f]) }
+                    }
                 } else {
                     Button {
                         composerExpanded = true
-                        MSGlobalVoice.shared.toggle(key: voiceKey, label: voiceLabel)
+                        if W4RawAudio.needsHint(model: shownModelRaw) && !dictation.recording {
+                            // [w4] T3 startVoiceInput : un modèle qui accepte l'audio propose le réglage une fois.
+                            UserDefaults.standard.set("off", forKey: W4RawAudio.key)
+                            rawAudioHint = true
+                        } else {
+                            MSGlobalVoice.shared.toggle(key: voiceKey, label: voiceLabel)
+                        }
                     } label: {
-                        T3Icon(name: .mic, size: 16, color: dictation.recording ? T3.stop : T3.fgMuted(scheme))
-                            .frame(width: 32, height: 32)
+                        Group {
+                            if dictation.recording { MobileDictationWaveform(levels: dictation.levels, color: T3.stop).frame(width: 22, height: 16) }
+                            else if dictation.preparing { ProgressView().controlSize(.small) }
+                            else if isPad { T3Icon(name: .mic, size: 16, color: T3.fgMuted(scheme)) }
+                            else { Image(systemName: "mic").font(.system(size: 18)).foregroundStyle(T3M.muted) }
+                        }
+                        .frame(width: isPad ? 32 : 44, height: isPad ? 32 : 44)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(dictation.recording ? "Stop voice input" : "Start voice input")
+                    .alert("Raw audio", isPresented: $rawAudioHint) {
+                        Button("Cancel", role: .cancel) {}
+                        Button("Voice settings") { showVoiceSettings = true }
+                        Button("Start dictation") { MSGlobalVoice.shared.toggle(key: voiceKey, label: voiceLabel) }
+                    } message: { Text("This model accepts audio. You can turn on raw audio in Voice settings.") }
+                    .sheet(isPresented: $showVoiceSettings) { NavigationStack { MobileSettingsVoice(store: store) } }
                 }
                 if store.selectedThread?.runState.isWorking == true, let tid = store.selectedThreadId {
                     // T3 iOS : "Stop agent" brouillon vide, sinon Queue / Steer now (appui long : le choix).
@@ -1067,116 +1230,80 @@ struct MobileShellView: View {
                         onStop: { MobileStopState.shared.request(tid); Task { await store.cancelRun(threadId: tid) } },
                         blockedReason: sendBlockedReason // [threads-B1]
                     )
+                } else if let t = store.selectedThread, (t.queuedTurns ?? 0) > 0, promptText.isEmpty, pendingAttachments.isEmpty,
+                          uploads.items.isEmpty, !dictation.recording {
+                    // [w4] T3 ThreadComposer : file en pause sans tour actif, le bouton reprend le fil (« Resume thread »).
+                    W4ResumeThreadButton(store: store, threadId: t.id)
                 } else {
                     sendButton(size: 36)
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.bottom, 8)
+            .padding(.horizontal, isPad ? 8 : 4)
+            .padding(.bottom, isPad ? 8 : 4)
+            }
         }
-        .background(T3.newComposerBg(scheme))
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(T3.newComposerBorder(scheme), lineWidth: 1))
+        .animation(.snappy(duration: 0.22), value: dictation.recording)
+        .mobileComposerGlass(RoundedRectangle(cornerRadius: isPad ? 20 : 26, style: .continuous),
+                             fallback: T3.newComposerBg(scheme), border: T3.newComposerBorder(scheme))
+        .mobileAttachmentDrop(cornerRadius: isPad ? 20 : 26) { ingest(providers: $0) } // dépôt de fichiers et d'images
     }
 
-    /// Composer replié de l'app iOS T3 (ThreadComposer.tsx) : pastille unique
-    /// [+ pièce jointe] [Ask anything] [modèle] [micro] [envoi], fond composer-surface.
-    private var nativeCompactComposer: some View {
-        HStack(spacing: 4) {
-            Menu {
-                // ComposerAttachmentButton.tsx : caméra, photothèque, fichiers (trois sélecteurs système distincts).
-                Button { openCamera() } label: { Label("Take Photo", systemImage: "camera") }
-                Button { showPhotoPicker = true } label: { Label("Photo Library", systemImage: "photo") }
-                Button { showImporter = true } label: { Label("Choose Files", systemImage: "folder") }
-            } label: {
-                Image(systemName: "plus").font(.system(size: 20, weight: .regular)).foregroundStyle(T3M.fg)
-                    .frame(width: 40, height: 40)
+    /// Dictée en cours sur iPhone (référence app Claude) : annuler, forme d'onde des derniers niveaux,
+    /// arrêter (le texte reste dans le champ), envoyer (arrête puis envoie dès que le texte est écrit).
+    private var dictationRow: some View {
+        HStack(spacing: 6) {
+            Button { dictation.cancel() } label: {
+                Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg)
+                    .frame(width: 36, height: 36)
+                    .background(T3M.fg.opacity(0.1), in: Circle())
+                    .frame(width: 44, height: 44).contentShape(Circle())
             }
-            .accessibilityLabel("Add attachment")
+            .buttonStyle(.plain)
+            .accessibilityLabel("Cancel dictation")
+            MobileDictationWaveform(levels: dictation.levels, color: T3M.fg, bars: 32)
+                .frame(maxWidth: .infinity, minHeight: 28, maxHeight: 28)
+                .clipped()
+            Button { dictation.stop() } label: {
+                Image(systemName: "stop.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.fg)
+                    .frame(width: 36, height: 36)
+                    .background(T3M.fg.opacity(0.1), in: Circle())
+                    .frame(width: 44, height: 44).contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Stop voice input")
             Button {
-                composerExpanded = true
-                composerFocused = true
-            } label: {
-                Text(promptText.isEmpty ? (b1Suggestion ?? "Ask anything") : promptText)
-                    .font(.system(size: 16))
-                    .foregroundStyle(promptText.isEmpty ? T3M.muted : T3M.fg)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(promptText.isEmpty ? (b1Suggestion ?? "Ask anything") : "Ask anything")
-            .accessibilityHint(promptText.isEmpty && b1Suggestion != nil ? "Space to use" : "") // [threads-B1] T3 placeholderHint
-            if let tid = store.selectedThreadId { MobileThreadB1CompactControl(store: store, threadId: tid) } // [threads-B1]
-            // ComposerModelControl.tsx : logo du fournisseur + chevron, ouvre la feuille "Thread settings".
-            Button { showModelPicker = true } label: {
-                HStack(spacing: 6) {
-                    MobileProviderLogo(provider: shownModelRaw.isEmpty ? (fallbackModelId ?? "claude") : shownModelRaw, size: 18)
-                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.muted)
+                let before = promptText
+                dictation.stop()
+                Task {
+                    // Le texte dicté arrive après l'arrêt : envoi dès qu'il est écrit (3 s au plus).
+                    for _ in 0..<30 {
+                        if !dictation.recording && !dictation.preparing && promptText != before { break }
+                        try? await Task.sleep(for: .milliseconds(100))
+                    }
+                    submit()
                 }
-                .frame(height: 40).padding(.horizontal, 4)
-                .contentShape(Rectangle())
+            } label: {
+                Image(systemName: "arrow.up").font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.onPrimary)
+                    .frame(width: 36, height: 36)
+                    .background(T3M.primary, in: Circle())
+                    .frame(width: 44, height: 44).contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(modelControlLabel)
-            // ComposerDictationControl.tsx + SendActionButton / Stop agent (MobileThreadComposerControls.swift).
-            // T3 ComposerDictationButton : sans dictée disponible, après une erreur, engrenage « Voice ».
-            if !MSGlobalVoice.isAvailable {
-                if let e = dictation.error, e != .noSpeech { MSVoiceSettingsButton(store: store) }
-            } else {
-                MobileDictationButton(dictation: dictation) { text in MSGlobalVoice.shared.deliver(text) }
-                    .simultaneousGesture(TapGesture().onEnded {
-                        if !dictation.recording && !dictation.preparing { MSGlobalVoice.shared.ownerKey = voiceKey; MSGlobalVoice.shared.label = voiceLabel }
-                    })
-            }
-            MobileComposerActionButton(
-                working: store.selectedThread?.runState.isWorking == true,
-                canSend: canSend,
-                followUp: MobileFollowUp(rawValue: followUpSetting) ?? .queue,
-                onSend: { submit($0) },
-                onStop: {
-                    guard let tid = store.selectedThreadId else { return }
-                    MobileStopState.shared.request(tid)
-                    Task { await store.cancelRun(threadId: tid) }
-                },
-                blockedReason: sendBlockedReason
-            )
+            .accessibilityLabel(store.selectedThreadId == nil ? "Submit message" : "Send message")
         }
-        .padding(.leading, 6).padding(.trailing, 6)
-        .frame(minHeight: 52)
-        .background(T3.hex(0x1A1B1B, 0.9), in: Capsule())
-        .overlay(Capsule().stroke(T3M.border, lineWidth: 1))
     }
 
-    /// Composer replié de T3 sur téléphone : "Ask anything..." + envoi, puce modèle dessous ("Expand composer").
-    private var compactComposer: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Button {
-                    composerExpanded = true
-                    composerFocused = true
-                } label: {
-                    Text(promptText.isEmpty ? "Ask anything..." : promptText)
-                        .font(.system(size: 14))
-                        .foregroundStyle(promptText.isEmpty ? T3.fgMuted(scheme) : T3.fg(scheme))
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Expand composer")
-                sendButton(size: 32)
-            }
-            .padding(.leading, 12)
-            .padding(.trailing, 12)
-            .frame(height: 48)
-            modelChip
-                .padding(.leading, 7)
-                .padding(.bottom, 6)
+    /// Puce modèle compacte du composer iPhone (une ligne) ; ouvre "Thread settings" (modèle, effort, Fast).
+    private var compactModelChip: some View {
+        Button { showModelPicker = true } label: {
+            let raw = shownModelRaw.isEmpty ? (fallbackModelId ?? "claude") : shownModelRaw
+            MobileComposerModelChip(option: modelOptions.first { $0.id == raw }, fallback: raw,
+                                    effort: effort, fast: fastModeOn)
+                .mobileZoomSource(.threadSettings, cornerRadius: 16) // [motion]
         }
-        .background(T3.newComposerBg(scheme))
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(T3.newComposerBorder(scheme), lineWidth: 1))
+        .buttonStyle(.plain)
+        .sensoryFeedback(.selection, trigger: showModelPicker) { _, open in open } // [motion]
+        .accessibilityLabel(modelControlLabel)
     }
 
     private func submit() { submit(nil) }
@@ -1212,6 +1339,13 @@ struct MobileShellView: View {
         }
         let files = pendingAttachments
         guard !text.isEmpty || !files.isEmpty || queuedEdit?.attachments.isEmpty == false else { return }
+        // [w4] T3 use-thread-composer-state : un message en file reste dans son fil, `/side` ou `/btw` l'enverrait au principal.
+        if let e = queuedEdit, e.threadId == store.selectedThreadId, let parsed = ComposerBuiltinCommand.parse(text),
+           parsed.command == .side || parsed.command == .btw {
+            MobileThreadPRLinks.alert("Queued message not updated",
+                                      "A queued message can't move to a side chat. Remove \("/side") or \("/btw") to save it.")
+            return
+        }
         // [threads-B] T3 `/side <question>`: the question starts a side chat (useStartSideChat).
         if let parent = store.selectedThread, let parsed = ComposerBuiltinCommand.parse(text), parsed.command == .side {
             if parsed.argument.isEmpty && files.isEmpty {
@@ -1240,6 +1374,11 @@ struct MobileShellView: View {
             composerFocused = false
             if parsed.command == .usageLimits {
                 Task { await MobileThreadAComposerState.shared.openUsageLimits(store: store, threadId: tid) }
+            } else if store.currentPage?.thread.id == tid,
+                      store.currentPage?.items.contains(where: { $0.kind.type == "user_message" }) == false {
+                // [w4] T3 : sans session fournisseur (aucun message envoyé), le retour n'a rien à joindre.
+                promptText = text // brouillon gardé
+                MobileThreadPRLinks.alert("Start a \("Codex") thread first", "Send a message before you submit feedback.")
             } else {
                 MobileThreadAComposerState.shared.sendFeedback(store: store, threadId: tid, command: text, reason: parsed.argument)
             }
@@ -1250,8 +1389,13 @@ struct MobileShellView: View {
             queuedEditSaving = true // [threads-B1] T3 garde le brouillon et montre « Saving… » jusqu'à la réponse
             Task {
                 if MobileThreadB1Test.on("FONDATION_TEST_QUEUED_EDIT_SLOW") { try? await Task.sleep(for: .seconds(4)) }
-                _ = await store.editQueuedTurn(threadId: e.threadId, runId: e.runId, text: text, keepAttachments: e.keptAttachments)
+                let saved = await store.editQueuedTurn(threadId: e.threadId, runId: e.runId, text: text, keepAttachments: e.keptAttachments)
                 queuedEditSaving = false
+                // [ios-parity2] T3 handleEditPendingMessage : échec, alerte et brouillon gardé.
+                if !saved || MobileThreadB2Test.on("queued-edit-fail") {
+                    MobileThreadPRLinks.alert("Could not edit message", "Please try again.")
+                    return
+                }
                 queuedEdit = nil
                 promptText = ""
                 composerExpanded = false
@@ -1311,7 +1455,11 @@ struct MobileShellView: View {
                     sendRefusal = refusal
                 }
             }
-        } else if let pid = draftProjectId ?? store.shell?.projects.first?.id {
+        } else {
+            // « Just chat » (aucun projet) : le fil va dans le projet intégré « No project », jamais dans
+            // le premier projet de la liste (avant, un chat sans projet partait dans un projet au hasard).
+            let picked = draftProjectId
+            let pid = picked ?? Project.noProjectId
             // Brouillon : provider du modèle choisi s'il est disponible, sinon celui du projet, jamais claude-default d'office.
             let send = sendPlan(threadId: nil, threadProvider: nil, projectId: pid)
             let opts = turnOptions()
@@ -1332,18 +1480,44 @@ struct MobileShellView: View {
                 defer { b1Submitting = false }
                 if MobileThreadB1Test.on("FONDATION_TEST_CREATE_SLOW") { try? await Task.sleep(for: .seconds(4)) } // [threads-B1]
                 let draft = MobileDraftContext.shared
-                let tid = await store.createThread(projectId: pid, title: String(text.prefix(60)), provider: send.provider,
+                var pid = pid
+                if picked == nil, !(store.shell?.projects.contains(where: \.isNoProject) ?? false) {
+                    switch await MobileThreadB1Projects.startWithoutProject(store: store) {
+                    case .success(let id): pid = id
+                    case .failure(let f):
+                        promptText = text
+                        pendingAttachments = files
+                        b1DraftFailure = f
+                        return
+                    }
+                }
+                let tid = await store.createThread(projectId: pid, title: W4ThreadTitle.title(text: text, attachments: files.count), provider: send.provider,
                                                    modelId: send.model, runtimeMode: mode,
                                                    useWorktree: draft.worktree, baseBranch: draft.baseBranch)
                 // [threads-B] T3: a refused creation keeps the prompt in the project draft.
                 if let failure = store.createThreadFailure {
                     promptText = text
+                    creationDraft = text
                     creationFailure = failure
                     return
                 }
                 MobileThreadB1ShareInbox.shared.consume(projectId: pid) // [threads-B1]
-                await store.sendTurn(text: text, threadId: tid, attachments: files, runtimeMode: mode,
+                await store.sendTurn(text: text, threadId: tid, attachments: files, provider: send.provider, modelId: send.model,
+                                     runtimeMode: mode,
                                      effort: opts.effort, thinking: opts.thinking, fastMode: opts.fastMode, agent: opts.agent, selects: opts.selects)
+                // Premier message perdu (tunnel coupé) : même outbox que pour un fil existant, sinon retour au composer.
+                if store.lastSendTurnStatus == 0 && files.isEmpty {
+                    MobileThreadOutbox.shared.enqueue(threadId: tid, text: text, provider: send.provider, model: send.model, runtimeMode: mode)
+                } else if let refusal = store.sendTurnFailure {
+                    promptText = text
+                    sendRefusal = refusal
+                    return // le refus reste sur cet écran, prompt rendu au composer
+                }
+                // T3 : le brouillon devient l'écran du fil créé (titre, terminal, Git, « Last chat » au relancement).
+                // Sans ça, l'écran restait « New chat » avec les actions du fil bloquées.
+                if embedded, embeddedThreadId == nil, store.selectedThreadId == tid {
+                    NotificationCenter.default.post(name: .mobileReplaceThread, object: tid, userInfo: ["instant": true])
+                }
             }
         }
     }
@@ -1371,6 +1545,7 @@ struct MobileShellView: View {
 
     @State private var dismissedError: String?
     @State private var creationFailure: String? // [threads-B] ThreadCreationFailedCard
+    @State private var creationDraft: String? // [ios-parity2] prompt du fil refusé, rendu par « Edit task »
     @State private var b1DraftFailure: MobileThreadB1Failure? // [threads-B1] alertes du brouillon
     @State private var b1Submitting = false // [threads-B1] « Starting the thread… »
     @State private var b1ExtraDraftAttachments: [String] = []
@@ -1382,7 +1557,10 @@ struct MobileShellView: View {
     private var systemBanners: some View {
         let machine = store.environmentLabel
         // Un état en cache (périmé) n'empêche pas le bandeau : seul un démon qui répond le retire.
-        if MobileConnectionPhase.of(store) != .connected && store.hasAttemptedConnection {
+        if MobileConnectionPhase.of(store) == .unavailable && store.hasAttemptedConnection {
+            // [ios-parity2] T3 connectionFloatingStatus « error » : aucun état connu, la connexion a échoué.
+            MobileConnectionFailedPill(machine: machine, error: store.lastError) { store.retryConnectionNow() }
+        } else if MobileConnectionPhase.of(store) != .connected && store.hasAttemptedConnection {
             MobileReconnectBanner(machine: machine, detail: store.lastError ?? "") {
                 store.retryConnectionNow()
             }
@@ -1399,14 +1577,12 @@ struct MobileShellView: View {
         switch block {
         case .item(let item):
             if item.kind.type == "handoff" {
-                // [threads-B] T3 ThreadHandoffRow "Context handoff".
-                MobileThreadBHandoffDivider(store: store, label: "Context handoff",
-                                            from: [.init(instanceId: item.kind.fromProvider ?? "", model: nil)],
-                                            to: .init(instanceId: item.kind.toProvider ?? "", model: nil))
+                // [threads-B] T3 HandoffRow "Context handoff" / modelSwitch note (FondationKit TimelineHandoffRow).
+                TimelineHandoffItemRow(item: item)
                     .id(item.id)
             } else {
             MobileTimelineRow(item: item, output: item.kind.commandId.flatMap { store.commandOutputs[$0] }) {
-                row(item, threadId: threadId)
+                row(item, threadId: threadId).modifier(W4CopyThought(item: item)) // [w4] « Copy thought »
             }
             .equatable()
             .id(item.id)
@@ -1415,7 +1591,7 @@ struct MobileShellView: View {
             MobileWorkFoldRow(items: items, durationMs: dur, running: running,
                               outputs: items.compactMap { $0.kind.commandId.flatMap { store.commandOutputs[$0] } }) {
                 WorkedForRow(items: items, durationMs: dur, running: running, render: { it in
-                    AnyView(row(it, threadId: threadId).id(it.id))
+                    AnyView(row(it, threadId: threadId).modifier(W4CopyThought(item: it)).id(it.id))
                 }, trailing: agentsChip(runId: items.first?.runId, threadId: threadId))
             }
             .equatable()
@@ -1436,10 +1612,12 @@ struct MobileShellView: View {
     @State private var scrollToEndToken = 0
 
     /// Donnée affichée par un bloc (MobileTimelineCollection) : l'hôte de la ligne ne reçoit une nouvelle vue que si elle change.
-    private func timelineToken(_ block: TimelineBlock) -> MobileTimelineToken {
+    private func timelineToken(_ block: TimelineBlock, latestAssistantId: String? = nil) -> MobileTimelineToken {
         switch block {
         case .item(let item):
-            return MobileTimelineToken(items: [item], outputs: [item.kind.commandId.flatMap { store.commandOutputs[$0] }])
+            // [chat-ui] `latest` : la dernière réponse change de barre d'actions quand une nouvelle arrive.
+            return MobileTimelineToken(items: [item], outputs: [item.kind.commandId.flatMap { store.commandOutputs[$0] }],
+                                       latest: item.id == latestAssistantId)
         case .work(_, let items, let dur, let running):
             return MobileTimelineToken(items: items, outputs: items.map { $0.kind.commandId.flatMap { store.commandOutputs[$0] } },
                                        running: running, durationMs: dur)        case .agents(_, let items):
@@ -1459,6 +1637,7 @@ struct MobileShellView: View {
             }.frame(maxWidth: .infinity).padding(.top, 120)))])
         }
         let machines = mobileTimelineMachines(store)
+        let latestAssistant = embedded ? MobileTimelineLatest.assistantId(page) : nil // [chat-ui]
         let working = TimelineDebug.workingRunId(store.currentPage)
         let retry = store.retryWorkspaceAction
         let loader: @MainActor (AssetRef) async -> URL? = { await store.downloadAssetForPreview($0) }
@@ -1468,7 +1647,8 @@ struct MobileShellView: View {
                 .environment(\.timelineWorkingRunId, working)
                 .environment(\.timelineRetryWorkspace, retry)
                 .environment(\.timelineAssetLoader, loader)
-                .environment(\.timelineStore, store))
+                .environment(\.timelineStore, store)
+                .environment(\.timelineLatestAssistantId, latestAssistant)) // [chat-ui]
         }
         var rows: [MobileTimelineRowSpec] = []
         rows.append(.init(id: "header", content: wrap(MobileTimelineHeader(store: store, page: page) { showTerminal = true })))
@@ -1484,7 +1664,20 @@ struct MobileShellView: View {
                     MobileEarlierHistory.shared.load(store: store, page: page, anchor: nil, loading: loading)
                 })))
         }
+        // [chat-ui] Fil sans message : état vide clair (plus d'écran noir).
+        if blocks.isEmpty && !page.hasEarlier {
+            rows.append(.init(id: "empty-thread", content: wrap(MobileEmptyThreadState(page: page))))
+        }
+        var lastDay: Int? = nil
         for (i, block) in blocks.enumerated() {
+            // [chat-ui] Séparateur de jour discret, seulement quand le jour change (et en tête si ce n'est pas aujourd'hui).
+            if let ms = MobileTimelineDay.firstCreatedAtMs(block), ms > 0 {
+                let day = MobileTimelineDay.key(ms)
+                if day != lastDay && (lastDay != nil || !Calendar.current.isDateInToday(Date(timeIntervalSince1970: TimeInterval(ms) / 1000))) {
+                    rows.append(.init(id: "day-\(day)", content: wrap(MobileTimelineDayDivider(createdAtMs: ms))))
+                }
+                lastDay = day
+            }
             if let first = block.firstItemId, gaps.contains(first) {
                 rows.append(.init(id: "gap-" + block.id, content: wrap(MobileTimelineGapRow(store: store, block: block, items: page.items, threadId: threadId))))
             }
@@ -1498,6 +1691,7 @@ struct MobileShellView: View {
         }
         rows.append(.init(id: "b2-thinking", content: wrap(MobileThreadB2ThinkingRow(page: page)))) // [threads-B2] IOS-1312
         rows.append(.init(id: "compacting", content: wrap(TimelineCompactingFooter(thread: page.thread))))
+        rows.append(.init(id: "guest-share", content: wrap(MobileGuestShareBar(store: store, threadId: threadId)))) // [guest]
         if let settled = page.thread.settledAtMs {
             rows.append(.init(id: "settled", content: wrap(settledFooter(threadId: threadId, settledAtMs: settled))))
         }
@@ -1517,11 +1711,24 @@ struct MobileShellView: View {
         // lignes qui ont une vue.
         return MobileTimelineRows(rows: rows,
                                   content: { wrap(timelineBlock(blocks[$0], threadId: threadId)) },
-                                  token: { timelineToken(blocks[$0]) })
+                                  token: { timelineToken(blocks[$0], latestAssistantId: latestAssistant) })
     }
 
     /// Message lu à voix haute dans ce fil ("Jump to current" y ramène, IOS-0597). Même recherche que le Mac.
     /// [ios-screens] Message d'où vient la citation du brouillon (dernier message qui la contient).
+    /// [ios-parity2] T3 handleEditFailedCreation : rend le prompt du fil refusé au composer ; « Could not restore draft » sinon.
+    private func editFailedCreation() {
+        let draft = MobileThreadB2Test.on("restore-draft-fail") ? nil : creationDraft
+        guard let draft else {
+            MobileThreadPRLinks.alert("Could not restore draft", "The prompt of the failed task is no longer available.")
+            return
+        }
+        if promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { promptText = draft }
+        creationFailure = nil
+        creationDraft = nil
+        composerFocused = true
+    }
+
     private func quoteSourceItem(_ q: String) -> TurnItem? {
         store.currentPage?.items.last { ($0.kind.text ?? "").contains(q) }
     }
@@ -1539,27 +1746,39 @@ struct MobileShellView: View {
         return page.items.last(where: { $0.kind.text == text })?.id
     }
 
+    /// [w4] Réglages > Chat > « Open threads at your last message » : ligne du dernier message de l'utilisateur.
+    private func openAnchorId(threadId: String) -> String? {
+        guard W4OpenThreads.atLastUserMessage, let page = store.currentPage, page.thread.id == threadId else { return nil }
+        let run = page.thread.runState.isWorking ? page.thread.runState.runId : nil
+        return W4OpenThreads.anchorId(TimelineBlock.cached(page.items, workingRunId: run))
+    }
+
     private func collectionTimeline(threadId: String, colWidth: CGFloat) -> some View {
         MobileTimelineCollection(model: timelineRows(threadId: threadId, colWidth: colWidth),
                                  scrollToEndToken: scrollToEndToken,
                                  focusId: quoteJumpId ?? readAloudItemId(threadId: threadId),
                                  focusRequest: voice.jumpRequest + quoteJumpToken,
-                                 onFocusAway: { away in if voice.awayFromCurrent != away { voice.awayFromCurrent = away } }) { far in
+                                 onFocusAway: { away in if voice.awayFromCurrent != away { voice.awayFromCurrent = away } },
+                                 openThreadId: threadId, openAnchorId: openAnchorId(threadId: threadId)) { far in
             withAnimation(.easeOut(duration: 0.18)) { showScrollToEnd = far }
         }
-        .ignoresSafeArea(.keyboard)
         .overlay(alignment: .bottom) {
             if showScrollToEnd {
-                MobileScrollToEndButton { scrollToEndToken += 1 }
-                    .padding(.bottom, 12)
-                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                // [chat-ui] Au-dessus du composer flottant.
+                MobileAboveFloatingComposer {
+                    MobileScrollToEndButton { scrollToEndToken += 1 }
+                        .padding(.bottom, 12)
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.8)))
             }
         }
     }
 
     private func threadView(threadId: String, width: CGFloat) -> some View {
         let colWidth = min(width - 24, 736)
-        return VStack(spacing: 0) {
+        // [chat-ui] Composer Liquid Glass flottant : le fil prend toute la hauteur et défile dessous
+        // (MobileChatUI.swift). Fil SwiftUI de secours : pile verticale comme avant.
+        return MobileFloatingComposerStack(floating: MobileTimelineMode.uikit) {
             Group { if MobileTimelineMode.uikit {
                 collectionTimeline(threadId: threadId, colWidth: colWidth)
                     .task(id: threadId) { await MobileTimelineMetrics.preloadEarlier(store: store, threadId: threadId) }
@@ -1593,6 +1812,7 @@ struct MobileShellView: View {
                             }
                             MobileThreadB2ThinkingRow(page: page) // [threads-B2] IOS-1312
                             TimelineCompactingFooter(thread: page.thread)
+                            MobileGuestShareBar(store: store, threadId: threadId) // [guest]
                             if let settled = page.thread.settledAtMs {
                                 settledFooter(threadId: threadId, settledAtMs: settled)
                             }
@@ -1640,6 +1860,24 @@ struct MobileShellView: View {
                 }
             }
             } }
+            // [w4] T3 prompt-link-actions : brouillon vide, le prompt le remplit ; sinon « Replace draft? ».
+            .onReceive(NotificationCenter.default.publisher(for: .w4PromptLinkApply)) { note in
+                guard let text = note.userInfo?["text"] as? String else { return }
+                let notice = note.userInfo?["notice"] as? String
+                if promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    promptText = text
+                    composerExpanded = true
+                    MobileAttachmentMedia.shared.show(notice: notice)
+                } else {
+                    let alert = UIAlertController(title: "Linked prompt ready. Replace draft?", message: notice, preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: "Keep mine", style: .cancel))
+                    alert.addAction(UIAlertAction(title: "Replace", style: .default) { _ in
+                        promptText = text
+                        composerExpanded = true
+                    })
+                    W4PromptLinks.present(alert)
+                }
+            }
             // "Use template" / "Add to chat" : texte ajouté au composer (règle T3 O7 pour les modèles).
             .onReceive(NotificationCenter.default.publisher(for: .fondationAddToChat)) { note in
                 guard let text = note.object as? String else { return }
@@ -1653,6 +1891,18 @@ struct MobileShellView: View {
             // T3 iOS onCiteText (ThreadFeed.tsx) : "Cite" du menu de sélection, citation au-dessus du composer.
             .onReceive(NotificationCenter.default.publisher(for: .fondationCiteText)) { note in
                 guard let text = note.object as? String, !text.isEmpty else { return }
+                // [ios-parity2] T3 assistantCitationDraftWithinLimit : citation sérialisée + brouillon sous la limite d'envoi.
+                let probe = AssistantCitation(environmentId: store.shell?.environment.environmentId ?? "local", threadId: store.selectedThreadId ?? "",
+                                              messageId: quoteSourceItem(text)?.id ?? "", text: text, start: 0, prefix: "", suffix: "", comment: "")
+                if probe.serialized.count + 2 + promptText.count > MobileThreadB1ComposerState.maxInputChars {
+                    MobileThreadPRLinks.alert("Could not add quote", "This quote would make the message too long to send. Shorten the draft or select less text.")
+                    return
+                }
+                // [ios-parity2] T3 collectMobileAssistantTextSelectors vide : passage introuvable dans le message source.
+                if quoteSourceItem(text) == nil && !MobileQuoteLocator.found(text, in: store.currentPage?.items.compactMap { $0.kind.text } ?? []) {
+                    MobileThreadPRLinks.alert("Unable to locate quote", "Select more surrounding text to cite its source accurately.")
+                    return
+                }
                 // [threads-B2] passage présent plusieurs fois : la feuille choisit l'occurrence.
                 if let choices = MobileThreadB2Quote.choices(for: text, in: quoteSourceItem(text)?.kind.text) {
                     quoteChoices = choices
@@ -1701,13 +1951,15 @@ struct MobileShellView: View {
                 promptText.removeSubrange(r)
                 promptText = promptText.trimmingCharacters(in: .newlines)
             }
+        } bottom: { // [chat-ui] tout ce qui suit flotte au-dessus du bas du fil
+            NoticeBannerHost(placement: .composer, insets: EdgeInsets(top: 0, leading: 0, bottom: 8, trailing: 0)).frame(width: colWidth) // [notices] other threads, one at a time + "+N"
             if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }), t.runState.isPausedLimit { MobileUsageLimitCard(store: store, thread: t).frame(width: colWidth).padding(.bottom, 8) }
             if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }), MobileThreadBChatGptLimit.applies(t) { MobileThreadBChatGptLimitCard(thread: t).frame(width: colWidth).padding(.bottom, 8) } // [threads-B]
             if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }) { MobileStopPill(store: store, thread: t).padding(.bottom, 8) }
             MobileThreadChildInputPill(store: store, threadId: threadId).padding(.bottom, 8) // [ios-threads] T3 ThreadDetailScreen child-input
             MobileThreadAChildApprovals(store: store, threadId: threadId).frame(width: colWidth) // [threads-A] T3 ChildThreadApprovals
             if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }) { MobileThreadGoalPill(store: store, thread: t).padding(.bottom, 8) } // [ios-thread] objectif (MobileThreadGoals.swift)
-            MobileScreensThreadPreviewControls(store: store, threadId: threadId).padding(.bottom, 8) // [ios-screens] View browser / View device
+            MobileScreensThreadPreviewControls(store: store, threadId: threadId).padding(.bottom, 10) // [ios-screens] View browser / View device
 
             if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }), let n = t.queuedTurns, n > 0, queuedEdit == nil {
                 MobileQueuePill(count: Int(n)) { queueSheetThread = threadId }.padding(.bottom, 8)
@@ -1740,12 +1992,10 @@ struct MobileShellView: View {
                     MobileSubagentBar(store: store, thread: sub, embedded: embedded)
                 } else if MobileThreadBMoveModel.shared.departed(threadId) != nil {
                     EmptyView() // [threads-B] a moved thread's copy is read-only (ThreadHandoffCard)
-                } else if isPad || composerExpanded {
-                    fullComposer(newThread: false)
-                } else if embedded {
-                    nativeCompactComposer
                 } else {
-                    compactComposer
+                    // Composer iPhone à deux niveaux (style app Claude) : champ arrondi en haut, rangée d'accessoires
+                    // dessous ; replié ou non, le champ est directement saisissable.
+                    fullComposer(newThread: false)
                 }
             }
             .frame(width: colWidth)
@@ -1758,6 +2008,18 @@ struct MobileShellView: View {
     }
 
     // MARK: - [threads-B1] suggestion et collage (T3 ThreadComposer.tsx)
+
+    /// T3 ThreadDetailScreen : une approbation en attente fait du message un refus ; « Starting the task… »
+    /// pendant la création du fil.
+    private var composerPlaceholder: String {
+        if b1Submitting { return "Starting the task…" }
+        if let t = store.selectedThread, t.pendingApprovals > 0, t.runState.isAwaitingInput {
+            // Claude reçoit le texte comme motif du refus ; les autres agents refusent puis lisent le message.
+            return t.providerInstanceId.hasPrefix("claude")
+                ? "Send feedback to decline this request" : "Send a message to decline and redirect the agent"
+        }
+        return "Ask anything. @ files, $ skills, / commands"
+    }
 
     /// Suggestion du composer vide (T3 offeredPromptSuggestion) : texte fantôme, une espace la prend.
     private var b1Suggestion: String? {
@@ -1785,6 +2047,7 @@ struct MobileShellView: View {
             MobilePendingTasks.shared.saveDraft(projectId: pid, text: promptText)
         }
         draftProjectId = pid
+        MobileLaunchRoute.recordProject(pid) // dernier projet utilisé (écran d'ouverture New chat)
     }
 
     private func b1HandleTextChange(old: String, new: String) {
@@ -1972,6 +2235,7 @@ extension MobileSurface {
         case .terminal: return "terminal"
         case .pr: return "pr"
         case .browser: return "browser"
+        case .devices: return "devices"
         case .sideChat: return "sideChat"
         }
     }
@@ -1983,6 +2247,7 @@ extension MobileSurface {
         case .terminal: return .squareTerminal
         case .pr: return .gitPullRequest
         case .browser: return .globe
+        case .devices: return .smartphone
         case .sideChat: return .messages
         }
     }
@@ -1995,6 +2260,7 @@ extension MobileSurface {
         case .terminal: return "Terminal"
         case .pr: return "Pull request"
         case .browser: return "Browser"
+        case .devices: return "Devices"
         case .sideChat: return "Side chat"
         }
     }
@@ -2028,14 +2294,9 @@ struct MobileIconButton: View {
 struct MobileProjectBadge: View {
     let name: String
     var size: CGFloat = 14
+    /// Icône du projet (FondationKit) : celle que le démon a trouvée, sinon l'icône générée.
     var body: some View {
-        let tint = MobileProjectIcon.color(for: name)
-        Text(MobileProjectIcon.monogram(name))
-            .font(.system(size: size * 8.25 / 16, weight: .bold))
-            .tracking(-0.3)
-            .foregroundStyle(tint)
-            .frame(width: size, height: size)
-            .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: size * 0.25, style: .continuous))
+        ProjectIconView(name: name, size: size)
     }
 }
 
@@ -2073,5 +2334,56 @@ struct NoProjectGlyph: View {
                                       message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "OK", style: .default))
         top?.present(alert, animated: true)
+    }
+}
+
+
+extension View {
+    /// Composer en Liquid Glass (iOS 26), comme la barre de saisie de T3 ; fond plein et bordure avant iOS 26.
+    @ViewBuilder
+    func mobileComposerGlass<S: Shape>(_ shape: S, fallback: Color, border: Color) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular, in: shape)
+        } else {
+            self.background(fallback, in: shape).overlay(shape.stroke(border, lineWidth: 1))
+        }
+    }
+}
+
+/// [ios-parity2] Le texte sélectionné est le rendu du Markdown : on compare sans la ponctuation Markdown ni les blancs.
+enum MobileQuoteLocator {
+    static func normalized(_ s: String) -> String {
+        String(s.unicodeScalars.filter { !"*_`#>~[]".unicodeScalars.contains($0) && !CharacterSet.whitespacesAndNewlines.contains($0) }.map(Character.init))
+    }
+    static func found(_ quote: String, in sources: [String]) -> Bool {
+        let q = normalized(quote)
+        return !q.isEmpty && sources.contains { normalized($0).contains(q) }
+    }
+}
+
+/// [ios-parity2] T3 floating-working-status connection : « Failed to connect to <env>[: <erreur>] », toucher relance.
+struct MobileConnectionFailedPill: View {
+    let machine: String
+    let error: String?
+    let onRetry: () -> Void
+
+    static func label(machine: String, error: String?) -> String {
+        if let error, !error.isEmpty { return "Failed to connect to \(machine): \(error)" }
+        return "Failed to connect to \(machine)"
+    }
+
+    var body: some View {
+        Button(action: onRetry) {
+            HStack(spacing: 8) {
+                Image(systemName: "bolt.horizontal.circle").font(.system(size: 13)).foregroundStyle(T3M.danger)
+                Text(Self.label(machine: machine, error: error))
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1).truncationMode(.tail)
+            }
+            .padding(.horizontal, 14).frame(height: 36)
+            .background(.regularMaterial, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Retries the connection")
     }
 }

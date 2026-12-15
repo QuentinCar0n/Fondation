@@ -59,10 +59,26 @@ public struct AccountProfile: Codable, Sendable, Equatable {
     public var rootFingerprint: String
     public var identities: [AccountIdentity]
     public var device: CurrentDevice
+    /// Profile image, nil when none is set (or the service predates profile images).
+    public var avatar: AccountAvatarInfo?
     enum CodingKeys: String, CodingKey {
         case id, displayName = "display_name", email, rootDeviceID = "root_device_id"
-        case rootFingerprint = "root_fingerprint", identities, device
+        case rootFingerprint = "root_fingerprint", identities, device, avatar
     }
+}
+
+/// The profile image as the account payload names it. `etag` changes with every new image,
+/// so caches key on it and every device picks up a change on its next profile load.
+public struct AccountAvatarInfo: Codable, Sendable, Equatable {
+    public var etag: String
+    public var url: String
+    public var updatedAt: Date?
+    public init(etag: String, url: String, updatedAt: Date? = nil) {
+        self.etag = etag
+        self.url = url
+        self.updatedAt = updatedAt
+    }
+    enum CodingKeys: String, CodingKey { case etag, url, updatedAt = "updated_at" }
 }
 
 public struct AccountDeviceRecord: Codable, Sendable, Identifiable, Hashable {
@@ -114,6 +130,8 @@ public struct AccountAPIError: Error, LocalizedError, Sendable {
     public var status: Int
     public var code: String
     public var message: String
+    /// Identifiant de la requête (en-tête `X-Request-Id` du service), pour le support.
+    public var traceId: String? = nil
     public var errorDescription: String? { message }
 }
 
@@ -155,12 +173,42 @@ public struct AccountAPI: Sendable {
             let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
             let err = obj["error"] as? [String: Any] ?? obj
             throw AccountAPIError(status: status, code: err["code"] as? String ?? "http_\(status)",
-                                  message: err["message"] as? String ?? "The account service is unreachable.")
+                                  message: err["message"] as? String ?? "The account service is unreachable.",
+                                  traceId: (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "X-Request-Id"))
         }
         return data
     }
 
     public func decode<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T { try Self.decoder.decode(T.self, from: data) }
+
+    /// Raw request for binary bodies (profile image upload and download). Same error mapping
+    /// as `send`. Returns the body and the response headers.
+    public func sendRaw(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil,
+                        contentType: String? = nil, token: String?) async throws -> (Data, HTTPURLResponse?) {
+        var comps = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)
+        if !query.isEmpty { comps?.queryItems = query }
+        guard let url = comps?.url else { throw URLError(.badURL) }
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.timeoutInterval = 30
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        if let body {
+            req.httpBody = body
+            if let contentType { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
+        }
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let http = resp as? HTTPURLResponse
+        let status = http?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+            let err = obj["error"] as? [String: Any] ?? obj
+            throw AccountAPIError(status: status, code: err["code"] as? String ?? "http_\(status)",
+                                  message: err["message"] as? String ?? "The account service is unreachable.",
+                                  traceId: http?.value(forHTTPHeaderField: "X-Request-Id"))
+        }
+        return (data, http)
+    }
 
     public func session(_ data: Data) throws -> AccountSession {
         var s = try decode(AccountSession.self, data)
@@ -217,5 +265,54 @@ public struct AccountAPI: Sendable {
 
     public func refresh(_ refreshToken: String) async throws -> AccountSession {
         try session(await send("POST", "v1/auth/refresh", body: ["refresh_token": refreshToken]))
+    }
+}
+
+/// Alerte d'échec d'une action Fondation Connect (T3 Dialog.alert) : message du service, ou repli, puis le
+/// Trace ID quand le service en renvoie un (T3 T3ConnectProfilePage « Trace ID: »).
+public struct AccountFailureAlert: Sendable, Equatable, Identifiable {
+    public var id: String { title + message }
+    public let title: String
+    public let message: String
+
+    public init(title: String, message: String) {
+        self.title = title
+        self.message = message
+    }
+
+    public init(title: String, error: Error, fallback: String) {
+        let api = error as? AccountAPIError
+        let base = api.map(\.message).flatMap { $0.isEmpty ? nil : $0 } ?? fallback
+        self.title = title
+        self.message = Self.withTrace(base, traceId: api?.traceId)
+    }
+
+    public static func withTrace(_ message: String, traceId: String?) -> String {
+        guard let traceId, !traceId.isEmpty else { return message }
+        return "\(message)\n\nTrace ID: \(traceId)"
+    }
+}
+
+/// Avis « New device signed in » (T3 ConnectDeviceApprovalCoordinator) : appareils approuvés sur le compte
+/// depuis la dernière visite, annoncés une fois. Un appareil du compte atteint toutes ses machines.
+public enum AccountNewDeviceNotice {
+    public static func title(hosts: [String]) -> String {
+        hosts.count == 1 ? "New device signed in to \(hosts[0])"
+            : "New device signed in to \(hosts.count) environments"
+    }
+
+    /// Reformulé : la révocation se fait dans Fondation Account, pas dans « Settings → Access ».
+    public static func message(devices: [String], hostCount: Int) -> String {
+        let place = hostCount == 1 ? "that computer" : "each computer"
+        if devices.count == 1 {
+            return "\(devices[0]) connected through Fondation Connect. If this was not you, revoke it in Settings → Fondation Account. It can reach \(place)."
+        }
+        return "\(devices.count) devices connected through Fondation Connect. If this was not you, revoke them in Settings → Fondation Account. They can reach \(place)."
+    }
+
+    /// Appareils approuvés non encore annoncés ; `seen == nil` (premier lancement) : rien à annoncer.
+    public static func unseen(_ devices: [AccountDeviceRecord], seen: Set<String>?) -> [AccountDeviceRecord] {
+        guard let seen else { return [] }
+        return devices.filter { $0.status == "approved" && !$0.isCurrent && !seen.contains($0.id) }
     }
 }

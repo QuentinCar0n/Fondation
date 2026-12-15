@@ -14,17 +14,26 @@ enum MobileTab: Hashable { case chats, pullRequests, usage, settings, compose }
 enum MobileRoute: Hashable { case thread(String), chooseProject, draft(String?), screen(MobileScreensRoute) }
 
 /// Couleurs du thème sombre de T3 mobile (generated-uniwind-themes.css).
+/// Thème courant (FondationThemeStore) : T3 garde ces valeurs, Claude et Codex remplacent les surfaces,
+/// le texte et l'accent. Chaque lecture abonne la vue au thème (Observation).
 enum T3M {
-    static let screen = T3.hex(0x0A0A0A)
-    static let card = T3.hex(0x111111)
-    static let groupedCard = T3.hex(0x1A1B1B)
-    static let fg = T3.hex(0xF5F5F5)
-    static let muted = T3.hex(0x838383)
-    static let tertiary = T3.hex(0x818181)
-    static let border = T3.hex(0x191919)
-    static let borderSubtle = T3.hex(0x191919, 0.7)
-    static let chevron = T3.hex(0x818181, 0.42)
-    static let primary = T3.hex(0x346BF1)
+    private static var p: ThemePalette? { FondationThemeStore.shared.palette(.dark) }
+    static var screen: Color { p.map { T3.hex($0.canvas) } ?? T3.hex(0x0A0A0A) }
+    static var card: Color { p.map { T3.hex($0.cardBg) } ?? T3.hex(0x111111) }
+    static var groupedCard: Color { p.map { T3.hex($0.groupedCard) } ?? T3.hex(0x1A1B1B) }
+    static var fg: Color { p.map { T3.hex($0.fg) } ?? T3.hex(0xF5F5F5) }
+    static var muted: Color { p.map { T3.hex($0.fgMuted) } ?? T3.hex(0x838383) }
+    static var tertiary: Color { p.map { T3.hex($0.textDim) } ?? T3.hex(0x818181) }
+    static var border: Color { p.map { T3.hex($0.divider) } ?? T3.hex(0x191919) }
+    static var borderSubtle: Color { p.map { T3.hex($0.divider, 0.7) } ?? T3.hex(0x191919, 0.7) }
+    static var chevron: Color { p.map { T3.hex($0.fgMuted, 0.42) } ?? T3.hex(0x818181, 0.42) }
+    /// Accent unique (palette d'accent de FondationKit, ou accent du thème Claude / Codex) :
+    /// boutons, interrupteurs, liens, sélection, badges.
+    static var primary: Color { T3.accent(.dark) }
+    /// Glyphe ou texte posé sur `primary` (flèche d'envoi), blanc ou encre selon le contraste.
+    static var onPrimary: Color { T3.onAccent(.dark) }
+    /// Fond léger teinté d'accent (sélection, puces actives).
+    static var primarySoft: Color { T3.accentSoft(.dark) }
     static let sky = T3.hex(0x00BCFF)        // adaptive-sky-600-400 (sombre)
     static let emerald = T3.hex(0x5EE9B5)    // adaptive-emerald-700-300
     static let indigo = T3.hex(0xA3B3FF)     // adaptive-indigo-600-300
@@ -36,13 +45,16 @@ struct MobileNativeRoot: View {
     @Bindable var store: FondationStoreViewModel
     let voice: VoiceController
     @State private var tab: MobileTab = .chats
-    @State private var path: [MobileRoute] = []
+    // Écran d'ouverture fixé avant la première image (MobileLaunchRoute.swift) : New chat par défaut.
+    @State private var path: [MobileRoute] = MobileLaunchRoute.initialPath()
     @State private var showWelcome = false // [ios-misc] MobileMiscWelcome.swift
     @State private var showPalette = false // [ios-misc] MobileMiscCommandPalette.swift
     @State private var paletteSheet: MobilePaletteSheet?
     @State private var screenSheet: MobileScreensRoute? // [ios-screens] GitOverview / GitBranches
     @Environment(\.horizontalSizeClass) private var sizeClass // [ios-screens] vue partagée iPad
     @AppStorage("fondation.mobile.hiddenTabs") private var hiddenTabsRaw = "" // [ios-screens] WorkspaceNoTabs
+    @Namespace private var zoomNamespace // [motion] MobileZoomTransitions.swift
+    @State private var composeFrame: CGRect = .zero // [motion] cadre du bouton New chat (source du zoom)
 
     var body: some View {
         TabView(selection: tabBinding) {
@@ -58,11 +70,9 @@ struct MobileNativeRoot: View {
                     MobileThreadBRouteState.shared.notFound.insert(id)
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .mobileB2PushThread)) { n in // [threads-B2] lien de fil "Open thread"
-                    if let id = n.object as? String { tab = .chats; path.append(.thread(id)) }
+                    if let id = n.object as? String { pushExternal(.thread(id)) }
                 }
-                .onReceive(NotificationCenter.default.publisher(for: .mobileReplaceThread)) { n in
-                    if let id = n.object as? String { if path.isEmpty { path = [.thread(id)] } else { path[path.count - 1] = .thread(id) } }
-                }
+                .onReceive(NotificationCenter.default.publisher(for: .mobileReplaceThread)) { replaceTopThread($0) }
                 .onReceive(NotificationCenter.default.publisher(for: .mobilePRStartThread)) { n in // [ios-pr] agents PR (brouillon, rien n'est envoyé)
                     guard let pid = n.userInfo?["projectId"] as? String, let text = n.userInfo?["text"] as? String else { return }
                     let tid = n.userInfo?["threadId"] as? String
@@ -79,7 +89,7 @@ struct MobileNativeRoot: View {
                 // [ios-screens] Routes de MobileScreensRouter.swift (push, replace, feuilles Git, projet ajouté).
                 .onReceive(NotificationCenter.default.publisher(for: .mobileScreensPush)) { n in
                     guard let r = n.object as? MobileScreensRoute else { return }
-                    if r.isSheet { screenSheet = r } else { tab = .chats; path.append(.screen(r)) }
+                    if r.isSheet { screenSheet = r } else { pushExternal(.screen(r)) }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .mobileScreensReplace)) { n in
                     guard let r = n.object as? MobileScreensRoute else { return }
@@ -110,7 +120,7 @@ struct MobileNativeRoot: View {
                 MobileTabGlyph.symbol("chart.bar.xaxis").accessibilityLabel("Usage")
             }
             Tab(value: MobileTab.settings) {
-                MobileSettingsTab(store: store).toolbar(.hidden, for: .tabBar).modifier(MobileDockInset(visible: dockVisible))
+                MobileSettingsTab(store: store, onClose: { tab = .chats }).toolbar(.hidden, for: .tabBar).modifier(MobileDockInset(visible: dockVisible))
             } label: {
                 MobileTabGlyph.symbol("gearshape").accessibilityLabel("Settings")
             }
@@ -119,14 +129,28 @@ struct MobileNativeRoot: View {
         .overlay { MSGlobalVoicePill() } // [ios-settings] dictée globale (T3 GlobalVoiceInputControl)
         .overlay(alignment: .bottom) {
             if dockVisible {
-                MobileTabDock(selection: tabBinding, onCompose: compose)
+                MobileTabDock(selection: tabBinding, onCompose: compose, onComposeFrame: { composeFrame = $0 })
+                    .overlay(alignment: .topLeading) { // [motion] source invisible du zoom "New chat"
+                        Color.clear.frame(width: composeFrame.width, height: composeFrame.height)
+                            .mobileZoomSource(.compose, cornerRadius: composeFrame.height / 2)
+                            .offset(x: composeFrame.minX, y: composeFrame.minY)
+                            .allowsHitTesting(false)
+                    }
                     .frame(height: 128)
                     .ignoresSafeArea(edges: .bottom)
                     .transition(.opacity)
             }
         }
         .tint(T3M.primary)
+        // [motion] Zoom natif partout ; iPad en vue partagée : la source est dans une autre pile, pas de zoom.
+        .environment(\.mobileZoomNamespace, MobileScreensIPad.split(sizeClass) ? nil : zoomNamespace)
         .preferredColorScheme(.dark)
+        .task(id: store.isConnected) {
+            guard store.isConnected else { return }
+            await store.pullTheme() // thème partagé avec le Mac
+            await T3ClientPrefs.sync(store, platform: "ios") // préférences importées de T3
+        }
+        .modifier(MobileLaunchRouteTracker(store: store, path: $path, tab: $tab)) // écran d'ouverture
         .onAppear {
             applyDebugEnvironment()
             MobileFrameProbe.shared.startIfRequested()
@@ -149,6 +173,8 @@ struct MobileNativeRoot: View {
         // openSettings(navigation, "SettingsScheduledTasks")) : commande `scheduledSettings` de FondationKit.
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("fondation.command"))) { n in
             if (n.object as? String) == "scheduledSettings" { paletteSheet = .settings("Scheduled tasks") }
+            if (n.object as? String) == "compose" { compose() } // [ios-parity2] raccourci « New task »
+            if (n.object as? String) == "usage" { tab = .usage } // [ios-parity2] widget Usage
         }
     }
 
@@ -203,11 +229,23 @@ struct MobileNativeRoot: View {
                             }
                             }
                             .modifier(MobileScreensSidebarToggleItem())
+                            .mobileZoomDestination(route.zoomID) // [motion]
                         }
                 }
                 } // [ios-screens] MobileScreensIPadChatsSplit
                 // [threads-B1] partage entrant (fichier ouvert dans Fondation, fondation://share?text=) : « Start a task ».
-                .onOpenURL { url in if MobileThreadB1ShareInbox.shared.handle(url: url) { compose() } }
+                .onOpenURL { url in
+                    if MobileAppShortcuts.open(url) { return } // [ios-parity2] widgets et raccourcis de l'icône
+                    // [w4] T3 prompt-links : brouillon prérempli depuis un lien (jamais envoyé seul).
+                    if let r = W4PromptLinks.parse(url) {
+                        Task {
+                            await W4PromptLinks.open(r, store: store, openDraft: { pid in tab = .chats; path = [.draft(pid)] },
+                                                     clone: { tab = .chats; path = [.screen(.addProject)] })
+                        }
+                        return
+                    }
+                    if MobileThreadB1ShareInbox.shared.handle(url: url) { compose() }
+                }
                 .task {
                     MobileThreadB1ShareInbox.shared.seedFromTestHook()
                     if MobileThreadB1ShareInbox.shared.current != nil { compose() }
@@ -216,7 +254,9 @@ struct MobileNativeRoot: View {
 
     /// T3 cache la barre d'onglets sur les écrans poussés de Chats (thread, Choose project, brouillon).
     // T3 : le dock disparaît sur un écran poussé (thread, page de réglages).
-    private var dockVisible: Bool { !(tab == .chats && !path.isEmpty) && MobileDockState.shared.pushed == 0 }
+    private var dockVisible: Bool {
+        tab != .settings && !(tab == .chats && !path.isEmpty) && MobileDockState.shared.pushed == 0
+    }
 
     /// Le faux onglet "New chat" ne se sélectionne jamais : il ouvre "Choose project" dans Chats.
     private var tabBinding: Binding<MobileTab> {
@@ -250,6 +290,23 @@ struct MobileNativeRoot: View {
             default: NotificationCenter.default.post(name: .mobilePaletteCommand, object: c)
             }
         }
+    }
+
+    /// Écran du haut remplacé par un fil (fork, brouillon devenu fil). `instant` : brouillon dont le premier
+    /// message vient de créer le fil, remplacé sans animation (même contenu) et seulement s'il est encore affiché.
+    private func replaceTopThread(_ n: Notification) {
+        guard let id = n.object as? String else { return }
+        let instant = n.userInfo?["instant"] as? Bool == true
+        if instant { guard case .draft? = path.last else { return } }
+        var t = Transaction()
+        t.disablesAnimations = instant
+        withTransaction(t) { if path.isEmpty { path = [.thread(id)] } else { path[path.count - 1] = .thread(id) } }
+    }
+
+    /// Lien entrant (notification, Open thread, route d'écran) : remplace l'écran d'ouverture automatique.
+    private func pushExternal(_ route: MobileRoute) {
+        tab = .chats
+        MobileLaunchRoute.push(route, onto: &path)
     }
 
     private func compose() {
@@ -489,8 +546,39 @@ struct MobileChatsScreen: View {
     }
 }
 
+/// Bulle du compte Fondation Connect (en-tête des fils) : initiales du profil, sinon icône personne.
+/// Taille du bouton loupe voisin ; le verre vient de la barre de navigation (cible 44 pt).
+struct MobileAccountBubble: View {
+    @State private var account = AccountStore.shared
+
+    private var initials: String {
+        guard account.isSignedIn, let p = account.profile else { return "" }
+        return T3.monogram(p.displayName.isEmpty ? p.email : p.displayName)
+    }
+
+    var body: some View {
+        ZStack {
+            if account.isSignedIn, let photo = account.avatarImage {
+                // Photo du compte (synchronisée par etag depuis le service).
+                Image(decorative: photo, scale: 1).resizable().interpolation(.high).scaledToFill()
+                    .frame(width: 28, height: 28).clipShape(Circle())
+            } else if initials.isEmpty {
+                Image(systemName: "person.crop.circle").font(.system(size: 19, weight: .regular)).foregroundStyle(T3M.fg)
+            } else {
+                Circle().fill(T3M.primary.opacity(0.9)).frame(width: 28, height: 28)
+                Text(initials).font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.onPrimary)
+                    .minimumScaleFactor(0.7).lineLimit(1)
+            }
+        }
+        .frame(width: 28, height: 28)
+        .contentShape(Circle())
+    }
+}
+
 /// Titre de marque (CompactBrandTitle.tsx) : mot-symbole, suffixe 21 pt moyen, badge de stade.
 struct MobileBrandTitle: View {
+    /// [w4] T3 CompactBrandTitle : « <produit>, <onglet> », l'onglet affiché suit la navigation.
+    var tabTitle = "Threads"
     var body: some View {
         HStack(spacing: 5) {
             // T3 : mot-symbole "T3" plein + "Code" 21 pt moyen atténué ; version production sans badge de stade.
@@ -505,9 +593,10 @@ struct MobileBrandTitle: View {
         }
         .fixedSize()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Fondation, Threads")
+        .accessibilityLabel("\(Self.product), \(tabTitle)")
         .accessibilityAddTraits(.isHeader)
     }
+    static let product = "Fondation"
 }
 
 /// Tri et filtrage hors du body des lignes : calculé une fois par rendu de la liste.
@@ -548,8 +637,8 @@ struct MobileRowStatus: Equatable {
     let color: Color
 
     static func of(_ t: ThreadSummary, nowMs: Int64) -> MobileRowStatus? {
-        if t.pendingApprovals > 0 { return .init(label: "Approval", symbol: "exclamationmark.shield", color: T3M.warning) }
-        if t.runState.isAwaitingInput { return .init(label: "Input", symbol: "questionmark.bubble", color: T3M.indigo) }
+        if t.waitsOnApproval { return .init(label: "Approval", symbol: "exclamationmark.shield", color: T3M.warning) }
+        if t.runState.isAwaitingInput || t.pendingRequestKind == "user_input" { return .init(label: "Input", symbol: "questionmark.bubble", color: T3M.indigo) }
         if t.runState.kind == "starting" { return .init(label: "Setting up", symbol: "circle.dashed", color: T3M.sky) }
         if t.runState.isWorking { return .init(label: "Working", symbol: "circle.dashed", color: T3M.sky) }
         if t.runState.isPausedLimit { return .init(label: "Limited", symbol: "exclamationmark.circle", color: T3M.warning) }
@@ -622,6 +711,7 @@ struct MobileThreadRow: View, Equatable {
                 .font(.system(size: 16, weight: faded ? .regular : .medium))
                 .foregroundStyle(T3M.fg)
                 .lineLimit(1)
+                .threadTitleFade(t.title)
                 .frame(minHeight: 23, alignment: .leading)
             HStack(spacing: 4) {
                 if let branch = t.branch, !branch.isEmpty {
@@ -633,7 +723,7 @@ struct MobileThreadRow: View, Equatable {
                     Image(systemName: "rectangle.split.3x1").font(.system(size: 10))
                 }
                 Spacer(minLength: 8)
-                MobileProviderLogo(provider: t.providerInstanceId, size: 16).opacity(0.8)
+                MobileInstanceLogo(instanceId: t.providerInstanceId, size: 16).opacity(0.8)
             }
             .font(.system(size: 13))
             .foregroundStyle(T3M.tertiary)
@@ -674,6 +764,14 @@ struct MobileEmbeddedChrome: ViewModifier {
     var branch: String = ""
     /// Contenu réel du menu "Git controls" (MobileThreadGitMenuItems) ; nil = menu de repli.
     var gitItems: AnyView? = nil
+    /// En-tête redessiné : projet (badge), machine et état du fil sous le titre.
+    var projectName: String? = nil
+    var machine: String? = nil
+    var working = false
+    var connected = true
+    /// Écran « New chat » du téléphone : retour seul, sans titre (la salutation fait office de titre)
+    /// ni terminal / Git / fichiers, qui reviennent une fois le fil lancé.
+    var minimal = false
     /// [ios-threads] DraftThreadHeader.tsx : sur un brouillon, terminal et Git demandent un fil enregistré.
     @State private var draftNeedsThread = false
 
@@ -685,26 +783,13 @@ struct MobileEmbeddedChrome: ViewModifier {
                 } message: { Text("This action needs a saved thread.") }
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(.hidden, for: .tabBar)
-                .toolbarBackground(T3M.screen, for: .navigationBar)
+                .modifier(MobileGlassNavBar())
                 .toolbar {
-                    ToolbarItem(placement: .principal) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(title)
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(T3M.fg)
-                                .lineLimit(1)
-                            if !subtitle.isEmpty {
-                                Text(subtitle)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(T3M.muted)
-                                    .lineLimit(1)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityAddTraits(.isHeader)
-                    }
-                    if enabled { // [ios-threads] brouillon aussi (DraftThreadHeader.tsx)
+                    if !minimal { ToolbarItem(placement: .principal) {
+                        MobileThreadHeaderTitle(title: title, subtitle: subtitle, projectName: projectName,
+                                                machine: machine, working: working, connected: connected)
+                    } }
+                    if enabled && !minimal { // [ios-threads] brouillon aussi (DraftThreadHeader.tsx)
                         // ThreadHeader.tsx : menus [Terminal, Git controls] puis action "Open files" (même groupe).
                         ToolbarItemGroup(placement: .topBarTrailing) {
                             Menu {
@@ -715,7 +800,7 @@ struct MobileEmbeddedChrome: ViewModifier {
                                     Label { Text("No project scripts"); Text("This project has no saved scripts yet") } icon: { Image(systemName: "play") }
                                 }
                                 .disabled(true)
-                            } label: { Image(systemName: "apple.terminal").foregroundStyle(T3M.fg) }
+                            } label: { Image(systemName: "terminal").font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.fg) }
                                 .accessibilityLabel("Terminal")
                             Menu {
                                 if let gitItems { gitItems } else {
@@ -731,9 +816,9 @@ struct MobileEmbeddedChrome: ViewModifier {
                                 }
                                 Button(action: onGit) { Label("More", systemImage: "ellipsis") }
                                 }
-                            } label: { Image(systemName: "point.topleft.down.to.point.bottomright.curvepath").foregroundStyle(T3M.fg) }
+                            } label: { Image(systemName: "arrow.triangle.branch").font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.fg) }
                                 .accessibilityLabel("Git controls")
-                            Button(action: onFiles) { Image(systemName: "folder").foregroundStyle(T3M.fg) }
+                            Button(action: onFiles) { Image(systemName: filesActive ? "folder.fill" : "folder").font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.fg).mobileZoomSource(.preview("panel"), cornerRadius: 18) } // [motion]
                                 .accessibilityLabel(filesActive ? "Close files" : "Open files")
                         }
                     }
@@ -801,11 +886,13 @@ enum MobileTabGlyph {
 struct MobileTabDock: UIViewRepresentable {
     @Binding var selection: MobileTab
     let onCompose: () -> Void
+    var onComposeFrame: (CGRect) -> Void = { _ in } // [motion]
 
     func makeUIView(context: Context) -> MobileTabDockView {
         let v = MobileTabDockView()
         v.onSelect = { selection = $0 }
         v.onCompose = onCompose
+        v.onComposeFrame = onComposeFrame
         return v
     }
 
@@ -834,9 +921,11 @@ final class MobileTabDockView: UIView, UITabBarDelegate {
         }
     }
 
-    static let tabs: [MobileTab] = [.chats, .pullRequests, .usage, .settings]
+    /// Settings n'est plus dans le dock : la bulle du compte de l'en-tête des fils l'ouvre.
+    static let tabs: [MobileTab] = [.chats, .pullRequests, .usage]
     var onSelect: (MobileTab) -> Void = { _ in }
     var onCompose: () -> Void = {}
+    var onComposeFrame: (CGRect) -> Void = { _ in } // [motion] source SwiftUI du zoom
     private let tabBar = DockTabBar()
     private let composeButton = UIButton(type: .system)
 
@@ -866,7 +955,6 @@ final class MobileTabDockView: UIView, UITabBarDelegate {
             (.chats, "Chats", UIImage(systemName: "text.bubble"), UIImage(systemName: "text.bubble.fill")),
             (.pullRequests, "PRs", Self.pullRequestImage, nil),
             (.usage, "Usage", UIImage(systemName: "chart.bar.xaxis"), nil),
-            (.settings, "Settings", UIImage(systemName: "gearshape"), nil),
         ]
         tabBar.items = items.enumerated().map { i, t in
             let item = UITabBarItem(title: nil, image: Self.icon(t.2), tag: i)
@@ -893,7 +981,10 @@ final class MobileTabDockView: UIView, UITabBarDelegate {
         guard frame.height > 0 else { return }
         let row = convert(frame, from: tabBar)
         let size = row.height + 8
-        composeButton.frame = CGRect(x: row.maxX + 16, y: row.midY - size / 2, width: size, height: size)
+        let target = CGRect(x: row.maxX + 16, y: row.midY - size / 2, width: size, height: size)
+        guard composeButton.frame != target else { return }
+        composeButton.frame = target
+        DispatchQueue.main.async { [weak self] in self?.onComposeFrame(target) } // [motion] hors de la passe de mise en page
     }
 
     /// Laisse passer les touches hors de la barre et du bouton vers le contenu dessous.
@@ -945,5 +1036,74 @@ struct MobileHidesDock: ViewModifier {
         content
             .onAppear { MobileDockState.shared.pushed += 1 }
             .onDisappear { MobileDockState.shared.pushed = max(0, MobileDockState.shared.pushed - 1) }
+    }
+}
+
+
+/// Barre de navigation des fils : verre système sur iOS 26 (le fil défile dessous, flou en bord d'écran),
+/// fond plein avant.
+struct MobileGlassNavBar: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.toolbarBackgroundVisibility(.automatic, for: .navigationBar)
+        } else {
+            content.toolbarBackground(T3M.screen, for: .navigationBar)
+        }
+    }
+}
+
+/// Titre d'un fil : nom en semi-gras, dessous badge du projet · machine, et l'état
+/// (point vert qui respire pendant un tour, ambre si la machine est injoignable).
+struct MobileThreadHeaderTitle: View {
+    let title: String
+    let subtitle: String
+    let projectName: String?
+    let machine: String?
+    let working: Bool
+    let connected: Bool
+    @State private var breathe = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title.isEmpty ? "New chat" : title)
+                .font(.system(size: 16, weight: .semibold))
+                .kerning(-0.2)
+                .foregroundStyle(T3M.fg)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .contentTransition(.opacity)
+                .animation(.easeOut(duration: 0.25), value: title)
+            HStack(spacing: 5) {
+                if let p = projectName {
+                    MobileProjectBadge(name: p, size: 13)
+                    Text(p).lineLimit(1)
+                } else if machine == nil, !subtitle.isEmpty {
+                    Text(subtitle).lineLimit(1)
+                }
+                if let m = machine {
+                    if projectName != nil { Text("·").foregroundStyle(T3M.tertiary) }
+                    Image(systemName: "laptopcomputer").font(.system(size: 10, weight: .medium))
+                    Text(m).lineLimit(1)
+                }
+                if working || !connected {
+                    Circle()
+                        .fill(!connected ? T3M.warning : T3M.emerald)
+                        .frame(width: 6, height: 6)
+                        .opacity(breathe ? 0.35 : 1)
+                        .animation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: breathe)
+                        .onAppear { breathe = true }
+                        .padding(.leading, 2)
+                        .transition(.scale.combined(with: .opacity))
+                }
+            }
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(T3M.muted)
+            .animation(.snappy, value: working)
+            .animation(.snappy, value: connected)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityValue(working ? "Working" : (connected ? "" : "Reconnecting"))
     }
 }

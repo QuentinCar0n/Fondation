@@ -16,9 +16,13 @@ import Darwin
 final class DaemonSupervisor {
     private var process: Process?
     private var sleepAssertion: NSObjectProtocol?
+    /// The app's supervisor (Settings hands the daemon over to the keep-reachable agent).
+    static weak var current: DaemonSupervisor?
 
-    static let preferredPort = 7480
-    private static let portDefaultsKey = "fondation.app.daemonPort"
+    init() { if Self.current == nil { Self.current = self } }
+
+    nonisolated static let preferredPort = 7480
+    private nonisolated static let portDefaultsKey = "fondation.app.daemonPort"
 
     /// Data directory of the daemon the app owns.
     nonisolated static var appDataDirectory: URL {
@@ -36,6 +40,7 @@ final class DaemonSupervisor {
     /// Makes sure a daemon is reachable and returns its base URL (nil when none could be started).
     @discardableResult
     func ensureDaemonRunning() async -> URL? {
+        Self.current = self
         #if DEBUG
         return await ensureDevelopmentDaemon(port: 7433)
         #else
@@ -116,6 +121,41 @@ final class DaemonSupervisor {
             // The user can still connect manually or run fondationd in a terminal.
         }
         return url
+    }
+
+    /// "Update everything" (sidebar footer): stops the daemon this app started so that
+    /// `ensureDaemonRunning` launches the binary now on disk. A daemon the app did not start
+    /// (reused from an earlier session, a `fondationd service`) is left running.
+    @discardableResult
+    func restartOwnedDaemon() async -> URL? {
+        #if !DEBUG
+        // Keep-reachable agent installed: launchd owns the daemon, so restart it through launchd.
+        if process == nil, Self.explicitDaemonURL == nil, KeepReachableAgent.isInstalled {
+            let saved = UserDefaults.standard.integer(forKey: Self.portDefaultsKey)
+            let port = saved > 0 ? saved : Self.preferredPort
+            if await KeepReachableAgent.restartDaemon(port: port) { return Self.url(port: port) }
+        }
+        #endif
+        if let p = process, p.isRunning {
+            p.terminate()
+            for _ in 0..<40 where p.isRunning { try? await Task.sleep(for: .milliseconds(100)) }
+            process = nil
+        }
+        return await ensureDaemonRunning()
+    }
+
+    /// Command that starts the app's daemon by hand (T3 "Copy relaunch command", shown when the
+    /// server is not back after a restart).
+    nonisolated static var relaunchCommand: String {
+        #if DEBUG
+        let dev = ProcessInfo.processInfo.environment["FONDATION_DEV_DAEMON"] ?? ""
+        return "\(dev.isEmpty ? "fondationd" : "'\(dev)'") up --port 7433"
+        #else
+        if let explicit = explicitDaemonURL { return "fondationd up --port \(explicit.port ?? preferredPort)" }
+        let binary = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/fondationd").path
+        let saved = UserDefaults.standard.integer(forKey: portDefaultsKey)
+        return "'\(binary)' up --port \(saved > 0 ? saved : preferredPort) --data-dir '\(appDataDirectory.path)'"
+        #endif
     }
 
     // MARK: Keep-Awake

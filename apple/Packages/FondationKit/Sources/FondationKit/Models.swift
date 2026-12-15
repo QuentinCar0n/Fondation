@@ -120,8 +120,12 @@ public struct ThreadSummary: Codable, Identifiable, Sendable, Equatable, Hashabl
     public let activeOrder: Int64?
     /// [threads-A] T3 autoSettleDisabledAt : « Auto-settle behavior > Never ».
     public let autoSettleDisabledAtMs: Int64?
+    /// T3 archivedAt : fil archivé (hors des listes, retrouvé par la recherche).
+    public let archivedAtMs: Int64?
     public let lastSeq: UInt64
     public let pendingApprovals: UInt32
+    /// Type de demande en attente (`approval`, `user_input`, `secret`...), nil si rien n'attend.
+    public let pendingRequestKind: String?
     public let diffAdded: UInt32
     public let diffRemoved: UInt32
     public let updatedAtMs: Int64
@@ -147,8 +151,10 @@ public struct ThreadSummary: Codable, Identifiable, Sendable, Equatable, Hashabl
         case pinOrder = "pin_order"
         case activeOrder = "active_order"
         case autoSettleDisabledAtMs = "auto_settle_disabled_at_ms"
+        case archivedAtMs = "archived_at_ms"
         case lastSeq = "last_seq"
         case pendingApprovals = "pending_approvals"
+        case pendingRequestKind = "pending_request_kind"
         case diffAdded = "diff_added"
         case diffRemoved = "diff_removed"
         case updatedAtMs = "updated_at_ms"
@@ -227,6 +233,12 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
     public let answerAttachments: [AssetRef]?
     /// `user_input_request` : question à choix multiples (T3 `multiSelect`, "Select all that apply").
     public let multiSelect: Bool?
+    /// `user_input_request` à plusieurs questions (T3 `pendingUserInput.questions`), vide sinon.
+    public let questions: [UserInputQuestionDTO]?
+    /// Réponses par question une fois envoyées (T3 `answers`).
+    public let answers: [String: UserInputAnswerDTO]?
+    /// T3 `dismissible` : "Dismiss without answering".
+    public let dismissible: Bool?
     public let label: String?
     public let delivery: String?
     public let answered: Bool?
@@ -239,6 +251,10 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
     public let tokensAfter: UInt64?
     public let fromProvider: String?
     public let toProvider: String?
+    /// `handoff` : modèle avant et après (T3 `fromModelSelections` / `toModel`). Deux providers
+    /// égaux : changement de modèle seul (T3 `modelSwitch`).
+    public let fromModel: String?
+    public let toModel: String?
     public let sourceThreadId: String?
     public let sourceOrdinal: UInt64?
     public let initialBranch: String?
@@ -255,6 +271,10 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
     /// `error` : limite d'usage (`usage_limit`) et vérification de compte du fournisseur.
     public let resetAtMs: Int64?
     public let verificationUrl: String?
+    /// `error` : détail technique (code de sortie, fin du stderr du CLI) et compte qui a échoué
+    /// (le fil a pu changer de provider depuis).
+    public let detail: String?
+    public let providerInstanceId: String?
     public let backgroundFork: Bool?
     /// `handoff_request` : machines proposées ("Machine to continue on").
     public let candidates: [HandoffCandidate]?
@@ -296,6 +316,7 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
         case prompt, options, answer, label, delivery, answered, response, added, removed, reason, html
         case isSteer = "is_steer"
         case multiSelect = "multi_select"
+        case questions, answers, dismissible
         case answerAttachments = "answer_attachments"
         case commandId = "command_id"
         case exitCode = "exit_code"
@@ -312,6 +333,8 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
         case tokensAfter = "tokens_after"
         case fromProvider = "from_provider"
         case toProvider = "to_provider"
+        case fromModel = "from_model"
+        case toModel = "to_model"
         case sourceThreadId = "source_thread_id"
         case sourceOrdinal = "source_ordinal"
         case initialBranch = "initial_branch"
@@ -321,6 +344,8 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
         case environmentId = "environment_id"
         case resetAtMs = "reset_at_ms"
         case verificationUrl = "verification_url"
+        case detail
+        case providerInstanceId = "provider_instance_id"
         case backgroundFork = "background_fork"
     }
 }
@@ -422,6 +447,13 @@ public struct DiffFile: Codable, Identifiable, Sendable, Equatable {
     public let added: UInt32
     public let removed: UInt32
     public let hunks: [DiffHunk]
+    /// Ancien chemin d'un fichier renommé (T3 `previousPath`, « Renamed from … »).
+    public var previousPath: String? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case path, status, added, removed, hunks
+        case previousPath = "previous_path"
+    }
 }
 
 public struct FileEntry: Codable, Identifiable, Sendable, Equatable {
@@ -497,11 +529,14 @@ public struct GitBranchRef: Codable, Identifiable, Sendable, Equatable {
     public let name: String
     public let isCurrent: Bool
     public let isRemote: Bool
+    /// Worktree où la branche est extraite (T3 `worktreePath`), s'il y en a un.
+    public var worktreePath: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case name
         case isCurrent = "is_current"
         case isRemote = "is_remote"
+        case worktreePath = "worktree_path"
     }
 }
 
@@ -687,12 +722,32 @@ public struct ModelDescriptor: Codable, Identifiable, Sendable, Equatable {
     public let agents: [String]?
     /// [wave19] T3 descripteurs `select` génériques (lignes de la section Options de Thread settings).
     public let options: [ModelSelectDescriptor]?
+    /// Niveaux d'effort du modèle (manifeste T3, catalogue Codex), parmi low/medium/high/xhigh/max.
+    /// nil ou vide : liste inconnue (démon ancien) ou modèle sans effort (Haiku 4.5, Thinking seul).
+    public let efforts: [String]?
+    /// Effort par défaut du modèle (`isDefault` du manifeste T3, `default_reasoning_level` Codex).
+    public let defaultEffort: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, label, agents, options
+        case id, label, agents, options, efforts
         case contextWindow = "context_window"
         case supportsReasoning = "supports_reasoning"
         case supportsFastMode = "supports_fast_mode"
+        case defaultEffort = "default_effort"
+    }
+
+    public init(id: String, label: String, contextWindow: UInt32 = 200_000, supportsReasoning: Bool = true,
+                supportsFastMode: Bool? = nil, agents: [String]? = nil, options: [ModelSelectDescriptor]? = nil,
+                efforts: [String]? = nil, defaultEffort: String? = nil) {
+        self.id = id
+        self.label = label
+        self.contextWindow = contextWindow
+        self.supportsReasoning = supportsReasoning
+        self.supportsFastMode = supportsFastMode
+        self.agents = agents
+        self.options = options
+        self.efforts = efforts
+        self.defaultEffort = defaultEffort
     }
 }
 
@@ -762,6 +817,14 @@ public struct ProviderInstanceStatus: Codable, Identifiable, Sendable, Equatable
     public var subscriptionSharing: Bool? = nil
     /// T3 `auth.email`: account shown first in "ChatGPT sharing is on".
     public var authEmail: String? = nil
+    /// Couleur (T3 `accentColor`), badge et typographie du compte ; `badgeText` = texte affiché.
+    public var accentColor: String? = nil
+    public var badgeLabel: String? = nil
+    public var badgeText: String? = nil
+    public var fontDesign: String? = nil
+    public var fontWeight: String? = nil
+    /// Dossier Claude (`CLAUDE_CONFIG_DIR`, T3 `homePath`), `~` conservé.
+    public var configDir: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case instanceId = "instance_id"
@@ -773,6 +836,16 @@ public struct ProviderInstanceStatus: Codable, Identifiable, Sendable, Equatable
         case authRequired = "auth_required"
         case subscriptionSharing = "subscription_sharing"
         case authEmail = "auth_email"
+        case accentColor = "accent_color"
+        case badgeLabel = "badge_label"
+        case badgeText = "badge_text"
+        case fontDesign = "font_design"
+        case fontWeight = "font_weight"
+        case configDir = "config_dir"
+    }
+
+    public var appearance: ProviderAppearance {
+        ProviderAppearance(accentColor: accentColor, badgeLabel: badgeText ?? badgeLabel, fontDesign: fontDesign, fontWeight: fontWeight)
     }
 }
 
@@ -973,11 +1046,13 @@ public struct SearchHit: Codable, Identifiable, Sendable, Equatable {
     public let ordinal: UInt64
     public let snippet: String
     public let scoreMillis: UInt32
+    /// Auteur du passage : `user` ou `agent` (daemon récent), nil sinon.
+    public var source: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case threadId = "thread_id"
         case threadTitle = "thread_title"
-        case ordinal, snippet
+        case ordinal, snippet, source
         case scoreMillis = "score_millis"
     }
 }
@@ -985,4 +1060,11 @@ public struct SearchHit: Codable, Identifiable, Sendable, Equatable {
 public struct PairingResponse: Codable, Sendable, Equatable {
     public let uri: String
     public let fingerprint: String
+}
+
+
+public extension ThreadSummary {
+    /// Badge de liste T3 (thread-list-v2-items) : « Approval » pour une approbation, « Input » pour une
+    /// question. Un daemon ancien sans `pending_request_kind` garde « Approval ».
+    var waitsOnApproval: Bool { pendingApprovals > 0 && pendingRequestKind != "user_input" }
 }

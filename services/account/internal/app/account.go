@@ -57,6 +57,7 @@ func (s *Server) getAccount(w http.ResponseWriter, r *http.Request) {
 		"root_device_id":   deref(root),
 		"root_fingerprint": rootFpr,
 		"identities":       ids,
+		"avatar":           s.loadAvatarView(ctx, p.AccountID),
 		"device": map[string]string{
 			"id":            p.DeviceID,
 			"status":        p.DeviceStatus,

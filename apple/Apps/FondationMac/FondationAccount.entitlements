@@ -19,5 +19,22 @@
 		<string>webcredentials:fondation-account.bluesky-d9367e29.westus3.azurecontainerapps.io</string>
 		<string>applinks:fondation-account.bluesky-d9367e29.westus3.azurecontainerapps.io</string>
 	</array>
+	<!-- Account secrets (AccountKeychain) live in the data protection keychain. The first group
+	     (the app identifier) receives the items, so builds signed without this entitlement but with
+	     the same app identifier still find them; the second is shared with future team helpers.
+	     The team profile allows M968YV4J8W.*. Not in Fondation.entitlements: it needs a profile. -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)com.ultra.fondation.mac</string>
+		<string>$(AppIdentifierPrefix)com.ultra.fondation</string>
+	</array>
+	<!-- Connecteurs d'appareil (MacConnectors.swift) : accès aux données personnelles sous le
+	     runtime durci (Calendrier et Rappels, Contacts, Position). -->
+	<key>com.apple.security.personal-information.calendars</key>
+	<true/>
+	<key>com.apple.security.personal-information.addressbook</key>
+	<true/>
+	<key>com.apple.security.personal-information.location</key>
+	<true/>
 </dict>
 </plist>

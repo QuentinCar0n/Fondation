@@ -65,6 +65,7 @@ struct MobileThreadRowsSettings: View {
     @AppStorage("fondation.mobile.threadRowLayout") private var layoutRaw = ""
     @AppStorage("fondation.mobile.rowSameHeight") private var sameHeight = false
     @AppStorage("fondation.mobile.providerStyle") private var providerStyle = "icon"
+    @AppStorage("fondation.mobile.titleForm") private var titleForm = "truncate"
     @AppStorage("fondation.mobile.showBranch") private var showBranch = true
     @AppStorage("fondation.mobile.showMachine") private var showMachine = true
     @AppStorage("fondation.mobile.showProject") private var showProject = true
@@ -120,13 +121,14 @@ struct MobileThreadRowsSettings: View {
                     VStack(spacing: 0) {
                         ForEach(Array(MSPreviewThread.samples(seed: seed).enumerated()), id: \.offset) { i, t in
                             if i > 0 { MSSeparator().padding(.leading, 14) }
-                            MSPreviewRow(thread: t, layout: l, several: several, sameHeight: sameHeight, providerName: providerStyle == "icon-name")
+                            MSPreviewRow(thread: t, layout: l, several: several, sameHeight: sameHeight, providerName: providerStyle == "icon-name", titleLines: titleForm == "truncate" ? 1 : 2)
                         }
                     }
                 }
                 .frame(maxHeight: 320)
             }
-            MSSection("Layout", footer: "Touch and hold an item to drag it to another line, or to Hidden to hide it. Tap the title, Branch or Environment to change how it shows. A thread's status, such as Working or Done, shows in place of its time. With the time hidden, the status stays at the end of the top line.") {
+            MSSection("Layout", footer: "Touch and hold an item to move it.",
+                      info: "Touch and hold an item to drag it to another line, or to Hidden to hide it. Tap the title, Branch or Environment to change how it shows. A thread's status, such as Working or Done, shows in place of its time. With the time hidden, the status stays at the end of the top line.") {
                 trailingSpacer
             } content: {
                 ForEach(["top", "middle", "bottom", "hidden"], id: \.self) { lane in
@@ -145,12 +147,17 @@ struct MobileThreadRowsSettings: View {
                 sameHeight = false
             }
             .background(T3M.groupedCard, in: Capsule())
+            W4SwipeActionsSection() // [w4] T3 « Swipe actions », lu par la liste des fils
         }
         .sheet(item: Binding(get: { formFor.map { MSFormTarget(id: $0) } }, set: { formFor = $0?.id })) { t in
             NavigationStack {
                 MSPage {
                     MSSection {
-                        MSChoiceGroup(options: [("icon", "Icon only", nil), ("icon-name", "Icon and name", nil)], selection: providerStyle) { providerStyle = $0; formFor = nil }
+                        if t.id == "title" {
+                            MSChoiceGroup(options: [("truncate", "One line", nil), ("wrap", "Wrap to two lines", nil)], selection: titleForm) { titleForm = $0; formFor = nil }
+                        } else {
+                            MSChoiceGroup(options: [("icon", "Icon only", nil), ("icon-name", "Icon and name", nil)], selection: providerStyle) { providerStyle = $0; formFor = nil }
+                        }
                     }
                     MSSection { MSActionRow(icon: "eye.slash", label: "Hide \(MSRowLayoutModel.label(t.id))", chevron: false) { edit { $0.move(t.id, to: "hidden") }; formFor = nil } }
                 }
@@ -192,7 +199,7 @@ private struct MSLaneView: View {
                 ForEach(items, id: \.self) { id in chip(id) }
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 10)
+        .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(targeted ? Color.white.opacity(0.05) : .clear)
         .dropDestination(for: String.self) { ids, _ in
@@ -358,6 +365,7 @@ private struct MSPreviewRow: View {
     let several: Bool
     let sameHeight: Bool
     let providerName: Bool
+    var titleLines = 2
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -384,7 +392,7 @@ private struct MSPreviewRow: View {
         case "projectIcon":
             Text(thread.project).font(.system(size: 9, weight: .bold)).foregroundStyle(T3M.sky)
                 .frame(width: 20, height: 18).background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 5))
-        case "title": Text(thread.title).font(.system(size: 16)).lineLimit(2)
+        case "title": Text(thread.title).font(.system(size: 16)).lineLimit(titleLines)
         case "time": Spacer(minLength: 4); status
         case "environment":
             if several { Label(thread.remote ? "Studio Mac" : "This Mac", systemImage: "laptopcomputer").font(.system(size: 13)).foregroundStyle(T3M.muted) }
@@ -448,7 +456,7 @@ private struct MSPictureChoice: View {
                             if i == 0 || sameHeight { Capsule().fill(Color.white.opacity(i == 0 ? 0.18 : 0)).frame(width: 56, height: 3) }
                         }
                         .padding(6).frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+                        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: MSMetrics.hig.radius - 12, style: .continuous))
                     }
                 }
                 HStack(spacing: 8) {
@@ -466,8 +474,8 @@ private struct MSPictureChoice: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity)
-            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(selected ? T3M.primary : .clear, lineWidth: 2))
+            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous).stroke(selected ? T3M.primary : .clear, lineWidth: 2))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -494,6 +502,7 @@ struct MobileProjectOverview: View {
     @State private var confirmRemoveCheckout = false
     @State private var repos: [MSProjectRepo] = []
     @State private var tracked: [String] = []
+    @State private var reposLoaded = false
     @State private var removingFolder: MSProjectRepo?
     @State private var error: (String, String)?
     static let maxFolders = 128
@@ -514,8 +523,8 @@ struct MobileProjectOverview: View {
             organizeSection
             checkoutsSection(host)
             repositoriesSection(host)
-            MSSection("Remove this project everywhere") {
-                MSActionRow(icon: "trash", label: "Remove project", description: "Deletes the project entry and its threads. Files on disk are not touched.", danger: true, chevron: false) {
+            MSSection("Remove this project everywhere", footer: "Files on disk are not touched.") {
+                MSActionRow(icon: "trash", label: "Remove project", hint: "Deletes the project entry and its threads. Files on disk are not touched.", danger: true, chevron: false) {
                     // T3 vérifie l'accès avant toute confirmation. Réglage de test `project-fail` : accès refusé.
                     if MSTest.on("project-fail") { error = ("Failed to remove project", msRemovalDeniedMessage(store)) } else { confirmRemove = true }
                 }
@@ -527,7 +536,7 @@ struct MobileProjectOverview: View {
         let checkoutsText: String = checkouts == 1 ? "1 checkout" : "\(checkouts) checkouts"
         return HStack(spacing: 12) {
             Text(project.monogram).font(.system(size: 15, weight: .bold)).foregroundStyle(T3M.sky)
-                .frame(width: 44, height: 44).background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .frame(width: 44, height: 44).background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(project.name).font(.system(size: 21, weight: .semibold))
                 Text(checkoutsText).font(MSType.footnote).foregroundStyle(T3M.muted)
@@ -542,21 +551,20 @@ struct MobileProjectOverview: View {
     }
 
     private var nameSection: some View {
-        MSSection("Project") {
+        MSSection("Project name") {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Name").font(MSType.footnoteMedium).foregroundStyle(T3M.muted)
                 HStack(spacing: 12) {
                     TextField("Project name", text: nameBinding)
                         .submitLabel(.done).onSubmit(save)
                         .padding(.horizontal, 12).frame(minHeight: 44)
-                        .background(T3M.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .msInnerField()
                         .accessibilityLabel("Project name")
                     if let d = draft, !d.trimmingCharacters(in: .whitespaces).isEmpty, d != project.name {
                         Button("Save", action: save).buttonStyle(.bordered).accessibilityLabel("Save project name")
                     }
                 }
             }
-            .padding(16)
+            .padding(MSMetrics.innerPad)
         }
     }
 
@@ -568,22 +576,24 @@ struct MobileProjectOverview: View {
         let archived: Bool = prefs.values["project.\(project.id).archived"] ?? false
         let archiveLabel: String = archived ? "Unarchive project" : "Archive project"
         let archiveText: String = archived ? "Hidden from project pickers. Threads and files are kept." : "Hides the project from project pickers. Threads and files are kept."
-        return MSSection("Organize") {
-            MSSwitch(icon: "pin", label: "Pin", subtitle: "Pinned projects come first in project pickers.", isOn: pinnedBinding)
-            MSActionRow(icon: "archivebox", label: archiveLabel, description: archiveText,
+        let organizeFooter: String? = store.isConnected ? nil : "Connect every machine with this project to change Pin."
+        return MSSection("Organize", footer: organizeFooter) {
+            // T3 : l'épingle vit sur chaque machine du projet ; hors connexion, elle ne peut pas changer.
+            MSSwitch(icon: "pin", label: "Pin", hint: "Pinned projects come first in project pickers.",
+                     isOn: pinnedBinding, disabled: !store.isConnected)
+            MSActionRow(icon: "archivebox", label: archiveLabel, hint: archiveText, value: archived ? "Archived" : nil,
                         separated: true, chevron: false) { organize("archived", !archived) }
         }
     }
 
     private func checkoutsSection(_ host: String) -> some View {
         MSSection("Checkouts") {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Environment").font(MSType.footnoteMedium).foregroundStyle(T3M.muted)
-                Text(host).font(MSType.headline)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(host).font(MSType.body)
                 Text(project.rootPath).font(MSType.footnote).foregroundStyle(T3M.muted).textSelection(.enabled)
             }
-            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-            MSActionRow(icon: "minus.circle", label: "Remove checkout", description: "Deletes the selected machine's checkout entries and their threads. Other machines and files on disk are not touched.",
+            .padding(.horizontal, 16).padding(.vertical, 11).frame(maxWidth: .infinity, alignment: .leading)
+            MSActionRow(icon: "minus.circle", label: "Remove checkout", hint: "Deletes the selected machine's checkout entries and their threads. Other machines and files on disk are not touched.",
                         separated: true, danger: true, chevron: false) { confirmRemoveCheckout = true }
                 .accessibilityLabel("Remove checkout \(project.rootPath)")
         }
@@ -623,13 +633,13 @@ struct MobileProjectOverview: View {
 
     @ViewBuilder private func repositoriesSection(_ host: String) -> some View {
         let nested = repos.filter { $0.relativePath != "." }
-        MSSection("Repositories · \(host)", footer: "Repositories inside this project's folder are part of it as soon as they are there.") {
+        MSSection("Repositories · \(host)") {
             ForEach(Array(repos.enumerated()), id: \.element) { i, r in
                 let isRoot = r.relativePath == "."
                 let isTracked = isRoot || tracked.contains(r.repositoryPath)
                 VStack(spacing: 0) {
-                    if i > 0 { MSSeparator() }
-                    MSRowLayout(icon: "folder", label: r.name, description: isRoot ? project.defaultBranch.map { "Default branch \($0)" } : "Listed in the workspace file · \(r.relativePath)") {
+                    if i > 0 { MSSeparator(icon: true) }
+                    MSRowLayout(icon: "folder", label: r.name, detail: isRoot ? project.defaultBranch : r.relativePath) {
                         if !isRoot {
                             if isTracked {
                                 Button { removingFolder = r } label: { Image(systemName: "minus.circle").foregroundStyle(T3M.danger) }
@@ -643,7 +653,15 @@ struct MobileProjectOverview: View {
                 }
             }
             if repos.isEmpty {
-                MSRowLayout(icon: "folder", label: (project.rootPath as NSString).lastPathComponent, description: project.defaultBranch.map { "Default branch \($0)" })
+                MSRowLayout(icon: "folder", label: (project.rootPath as NSString).lastPathComponent, detail: project.defaultBranch)
+            }
+            // T3 FOLDER_STATE_LABELS missing : dossier suivi que le démon ne trouve plus sur le disque.
+            ForEach(tracked.filter { p in reposLoaded && !repos.contains { $0.repositoryPath == p } }, id: \.self) { path in
+                MSSeparator(icon: true)
+                MSRowLayout(icon: "folder.badge.questionmark", label: (path as NSString).lastPathComponent, detail: "Missing") {
+                    Button { Task { await setTracked(tracked.filter { $0 != path }) } } label: { Image(systemName: "minus.circle").foregroundStyle(T3M.danger) }
+                        .buttonStyle(.plain).accessibilityLabel("Remove \((path as NSString).lastPathComponent) from the project")
+                }
             }
             if nested.isEmpty { EmptyView() }
         }
@@ -670,7 +688,7 @@ struct MobileProjectOverview: View {
     private func loadRepos() async {
         var req = URLRequest(url: store.baseURL.appendingPathComponent("api/projects/\(project.id)/repositories"))
         req.timeoutInterval = 15
-        if let (d, _) = try? await URLSession.shared.data(for: req), let list = try? JSONDecoder().decode([MSProjectRepo].self, from: d) { repos = list }
+        if let (d, _) = try? await URLSession.shared.data(for: req), let list = try? JSONDecoder().decode([MSProjectRepo].self, from: d) { repos = list; reposLoaded = true }
         if let d = await store.fetchKV(trackedKey), let list = try? JSONDecoder().decode([String].self, from: d) { tracked = list }
     }
 
@@ -750,14 +768,14 @@ struct MobileScheduledTaskEditor: View {
                     Text("Name").font(MSType.footnoteMedium).foregroundStyle(T3M.muted)
                     TextField("Check for issues", text: $title).accessibilityLabel("Name")
                         .padding(.horizontal, 12).frame(minHeight: 44)
-                        .background(T3M.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .msInnerField()
                     Text("Prompt").font(MSType.footnoteMedium).foregroundStyle(T3M.muted).padding(.top, 4)
                     TextField("What should the agent do on each run?", text: $prompt, axis: .vertical).lineLimit(4...10)
                         .accessibilityLabel("Prompt")
                         .padding(12)
-                        .background(T3M.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .msInnerField()
                 }
-                .padding(16)
+                .padding(MSMetrics.innerPad)
             }
             MSSection("Context") {
                 Menu {

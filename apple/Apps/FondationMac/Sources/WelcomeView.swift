@@ -40,6 +40,8 @@ struct WelcomeView: View {
     @State private var reviewAll = false
     @State private var starting = false
     @State private var startError: String?
+    /// Titre T3 au-dessus de `startError` : "Could not finish setup" ou "Some history was not imported".
+    @State private var startErrorTitle: String?
     @State private var discoverError: String?
     @State private var otherFoldersOpen = false
     @State private var signingIn: Set<String> = []
@@ -86,6 +88,8 @@ struct WelcomeView: View {
                     projectsSection
                     OnbSeparator()
                     phoneSection
+                    OnbSeparator()
+                    WelcomeConnectSection() // W4ShellConnectOnboarding.swift
                     OnbSeparator()
                     terminalSection
                     OnbSeparator()
@@ -345,7 +349,13 @@ struct WelcomeView: View {
         guard let cmd = a.installCommandLine else { return }
         let tid = "install-\(a.id)-\(Int(Date().timeIntervalSince1970))"
         installTerminal = tid
+        installErrors[a.id] = nil
         await store.openTerminal(terminalId: tid, cwd: NSHomeDirectory())
+        guard store.terminalSnapshots[tid] != nil else {
+            installTerminal = nil
+            installErrors[a.id] = "Could not open the setup terminal."
+            return
+        }
         await store.writeTerminal(terminalId: tid, input: cmd)
         while installTerminal == tid {
             if let l = await AgentSignInFlow.fetchLines(store: store, tid) { installLines = l.filter { !$0.isEmpty } }
@@ -631,13 +641,26 @@ struct WelcomeView: View {
 
     private var startRow: some View {
         HStack {
-            if let startError { Text(startError).font(.system(size: 12)).foregroundStyle(T3.stop) }
+            if let startError {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let startErrorTitle { Text(startErrorTitle).font(.system(size: 12, weight: .medium)).foregroundStyle(T3.stop) }
+                    Text(startError).font(.system(size: 12)).foregroundStyle(startErrorTitle == nil ? T3.stop : OnbColor.muted(scheme))
+                        .lineLimit(3).textSelection(.enabled)
+                }
+            } else if starting {
+                Text("One moment.").font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
+            }
             Spacer()
-            OnbButton(importPaths.isEmpty ? (readyCount == 0 ? "Start without an agent" : "Start") : "Import \(importPaths.count) project\(importPaths.count == 1 ? "" : "s") and start",
+            OnbButton(startLabel,
                       kind: .primary, size: .lg, busy: starting) { Task { await start() } }
                 .keyboardShortcut(.defaultAction)
                 .disabled(starting)
         }
+    }
+
+    private var startLabel: String {
+        if importPaths.isEmpty { return readyCount == 0 ? "Start without an agent" : "Start" }
+        return importPaths.count == 1 ? "Import 1 project and start" : "Import \(importPaths.count) projects and start"
     }
 
     // ── Bas de page ──
@@ -654,7 +677,7 @@ struct WelcomeView: View {
                     else { others.forEach { importSelected.insert($0.path) } }
                 } label: {
                     Image(systemName: picked == others.count ? "checkmark.square.fill" : picked > 0 ? "minus.square.fill" : "square")
-                        .font(.system(size: 14)).foregroundStyle(picked > 0 ? OnbColor.accent : OnbColor.muted(scheme))
+                        .font(.system(size: 14)).foregroundStyle(picked > 0 ? OnbColor.accent(scheme) : OnbColor.muted(scheme))
                 }
                 .buttonStyle(.plain).padding(.leading, 2).frame(width: 28, alignment: .leading)
                 .accessibilityLabel("Select other folders")
@@ -845,13 +868,19 @@ struct WelcomeView: View {
     private func start() async {
         starting = true
         defer { starting = false }
+        startError = nil; startErrorTitle = nil
         if !importPaths.isEmpty {
             do {
                 let r = try await store.importProjects(paths: importPaths)
                 if !r.skipped.isEmpty {
-                    startError = "Skipped \(r.skipped.count): " + r.skipped.map(\.path).joined(separator: ", ")
+                    // Les projets importés restent : l'onboarding s'arrête pour montrer ce qui manque.
+                    startErrorTitle = "Some history was not imported"
+                    startError = r.skipped.map { "\(($0.path as NSString).lastPathComponent): \($0.reason)" }.joined(separator: ", ")
+                    importAll = false
+                    return
                 }
             } catch {
+                startErrorTitle = "Could not finish setup"
                 startError = error.localizedDescription
                 return
             }
@@ -865,7 +894,14 @@ struct WelcomeView: View {
 
 enum OnbColor {
     /// Bleu des boutons pleins et des cases cochées (oklch(0.571 0.21 264)).
-    static let accent = T3.hex(0x356AF4)
+    /// Accent des boutons primaires : bleu T3 d'origine, sinon l'accent du thème (Claude corail, Codex monochrome ou vert).
+    static func accent(_ s: ColorScheme) -> Color {
+        T3.theme == .t3 ? T3.hex(0x356AF4) : T3.accent(s)
+    }
+    /// Texte et coche posés sur l'accent (sombre sur l'accent blanc de Codex en sombre).
+    static func onAccent(_ s: ColorScheme) -> Color {
+        T3.theme == .t3 ? .white : T3.onAccent(s)
+    }
     /// Vert "Ready" (emerald-400).
     static let ready = T3.hex(0x00D492)
     /// Poids natifs équivalents au rendu web (CoreText épaissit le texte clair sur fond sombre).
@@ -924,21 +960,21 @@ struct OnbButton: View {
 
     private var fg: Color {
         switch kind {
-        case .primary: .white
+        case .primary: OnbColor.onAccent(scheme)
         case .outline, .ghostStrong: OnbColor.strong(scheme)
         case .ghost: OnbColor.muted(scheme)
         }
     }
     private var bg: Color {
         switch kind {
-        case .primary: OnbColor.accent
+        case .primary: OnbColor.accent(scheme)
         case .outline: OnbColor.buttonBg(scheme)
         case .ghost, .ghostStrong: .clear
         }
     }
     private var border: Color {
         switch kind {
-        case .primary: OnbColor.accent
+        case .primary: OnbColor.accent(scheme)
         case .outline: OnbColor.buttonBorder(scheme)
         case .ghost, .ghostStrong: .clear
         }
@@ -953,8 +989,8 @@ struct OnbCheckbox: View {
         Button { isOn.toggle() } label: {
             ZStack {
                 if isOn {
-                    RoundedRectangle(cornerRadius: 4, style: .continuous).fill(OnbColor.accent)
-                    CheckGlyph().stroke(.white, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                    RoundedRectangle(cornerRadius: 4, style: .continuous).fill(OnbColor.accent(scheme))
+                    CheckGlyph().stroke(OnbColor.onAccent(scheme), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
                         .frame(width: 9, height: 7)
                 } else {
                     RoundedRectangle(cornerRadius: 4, style: .continuous).fill(OnbColor.buttonBg(scheme))
@@ -991,18 +1027,12 @@ struct AgentLogo: View {
         Group {
             switch id.lowercased() {
             case let k where k.hasPrefix("claude"):
-                ClaudeBurst().stroke(T3.hex(0xD97757), style: StrokeStyle(lineWidth: size * 0.1, lineCap: .round))
-                    .padding(size * 0.03)
+                T3Icon(name: .claude, size: size)
             case let k where k.hasPrefix("codex"):
-                CodexBlossom().stroke(scheme == .dark ? T3.hex(0x9C9C9C) : T3.hex(0x555555), lineWidth: max(0.9, size * 0.07))
-                    .padding(size * 0.03)
+                T3Icon(name: .openai, size: size, color: T3.fg(scheme))
             case let k where k.hasPrefix("antigravity"):
-                AntigravityArch().fill(LinearGradient(
-                    stops: [.init(color: T3.hex(0xEA5A3C), location: 0.05), .init(color: T3.hex(0xF4B400), location: 0.28),
-                            .init(color: T3.hex(0x3DBB6A), location: 0.48), .init(color: T3.hex(0x4A8CF7), location: 0.72),
-                            .init(color: T3.hex(0x3577F0), location: 1)],
-                    startPoint: .top, endPoint: .bottom))
-                    .padding(.vertical, size * 0.1).padding(.horizontal, size * 0.02)
+                // Marque Antigravity de T3 (image du bundle T3).
+                Image("AntigravityMark").resizable().interpolation(.high).scaledToFit()
             default:
                 Text(T3.monogram(label)).font(.system(size: size * 0.45, weight: .bold, design: .monospaced))
                     .foregroundStyle(OnbColor.muted(scheme))
@@ -1208,6 +1238,7 @@ struct AgentSignInFlow: View {
                         } else {
                             Text("Sign in at \(host)").font(.system(size: 12)).foregroundStyle(OnbColor.strong(scheme))
                             OnbButton("Open \(host)", kind: .primary, size: .sm) { openURL(url); opened = true }
+                                .help(deviceCode != nil ? "This opens \(host) in a new tab. Paste your code there." : "")
                         }
                         Spacer()
                         OnbButton("Copy link", kind: .ghost, size: .sm) {
@@ -1227,8 +1258,13 @@ struct AgentSignInFlow: View {
                         .accessibilityLabel("Copy your code")
                     }
                     Text("Enter it at \(host).").font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
+                    // Le flux suit la sortie de la commande de connexion et passe à "Signed in." seul.
+                    Text("Finish signing in at \(host). This page updates when you are done.")
+                        .font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
                 } else {
                     VStack(alignment: .leading, spacing: 4) {
+                        Text("\(host) shows a code when you finish. Paste it here.")
+                            .font(.system(size: 12)).foregroundStyle(OnbColor.strong(scheme))
                         Text("Paste the code").font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
                         HStack(spacing: 8) {
                             // T3 : champ mot de passe pour Claude, champ texte (adresse) pour les autres agents.

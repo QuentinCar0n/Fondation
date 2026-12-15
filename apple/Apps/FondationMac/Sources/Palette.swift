@@ -16,6 +16,8 @@ struct PaletteEntry: Identifiable {
     var bold: String? = nil
     var description: String? = nil
     var icon: T3IconName = .zap
+    /// Entrée de projet : son icône (FondationKit ProjectIconView) remplace `icon`.
+    var project: (id: String, name: String)? = nil
     /// Raccourci (glyphes) aligné à droite.
     var shortcut: String = ""
     /// Badge discret ("Remote", "Current", "Archived", nom de page).
@@ -43,13 +45,15 @@ struct CommandPaletteView: View {
     @Environment(\.colorScheme) private var scheme
     /// Sections racine, recalculées à chaque frappe (la racine filtre elle-même : Settings n'apparaît qu'avec une requête).
     let root: (String) -> [PaletteSection]
-    let onQuery: (String) -> Void
+    let onQuery: (String) async -> Void
     let onClose: () -> Void
     /// Ouverture directe dans un sous-menu (⌘⌥A "Theme: Select" ouvre "Change theme").
     var start: (title: String, sections: () -> [PaletteSection])? = nil
 
     @State private var query = ""
     @State private var stack: [(title: String, sections: () -> [PaletteSection])] = []
+    /// Recherche plein texte des messages en cours (T3 : « Searching messages… »).
+    @State private var searchingMessages = false
     @State private var highlight = 0
     @State private var keys = PaletteKeys()
     @FocusState private var focused: Bool
@@ -61,7 +65,20 @@ struct CommandPaletteView: View {
                 return items.isEmpty ? nil : PaletteSection(label: s.label, items: items)
             }
         }
-        return root(query).filter { !$0.items.isEmpty }
+        return (root(query) + webSearchSection).filter { !$0.items.isEmpty }
+    }
+
+    /// T3 : dernière entrée "Web search" pour la requête tapée. Ouvre le moteur de recherche par défaut
+    /// du Mac (`x-web-search://`, réglage de Safari) dans le navigateur.
+    private var webSearchSection: [PaletteSection] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty, var c = URLComponents(string: "x-web-search://") else { return [] }
+        c.query = q
+        guard let url = c.url else { return [] }
+        return [PaletteSection(label: "Web", items: [
+            PaletteEntry(id: "web-search", title: "Web search", bold: q, icon: .globe, terms: [q],
+                         kind: .action { NSWorkspace.shared.open(url) }),
+        ])]
     }
 
     private var flat: [PaletteEntry] { sections.flatMap(\.items) }
@@ -92,7 +109,12 @@ struct CommandPaletteView: View {
                     .padding(.leading, 7)
                     .focused($focused)
                     .accessibilityLabel("Search commands, projects, and threads")
-                    .onChange(of: query) { _, v in paletteDiag("query=\(v) fr=\(String(describing: NSApp.keyWindow?.firstResponder))"); highlight = 0; if stack.isEmpty { onQuery(v) } }
+                    .onChange(of: query) { _, v in paletteDiag("query=\(v) fr=\(String(describing: NSApp.keyWindow?.firstResponder))"); highlight = 0
+                        if stack.isEmpty {
+                            searchingMessages = !v.trimmingCharacters(in: .whitespaces).isEmpty
+                            Task { await onQuery(v); if query == v { searchingMessages = false } }
+                        }
+                    }
                     .onSubmit { run(at: highlight, in: all) }
                     .onExitCommand { if stack.isEmpty { onClose() } else { pop() } }
             }
@@ -102,7 +124,7 @@ struct CommandPaletteView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        if all.isEmpty {
+                        if all.isEmpty && !searchingMessages {
                             Text("No results").font(.system(size: 14)).foregroundStyle(T3.fgMuted(scheme))
                                 .frame(maxWidth: .infinity).padding(.vertical, 24)
                         }
@@ -116,6 +138,13 @@ struct CommandPaletteView: View {
                                     .id(e.id)
                                     .onHover { if $0 { highlight = idx } }
                             }
+                        }
+                        if searchingMessages && stack.isEmpty {
+                            HStack(spacing: 8) {
+                                ProgressView().controlSize(.mini)
+                                Text("Searching messages…").font(.system(size: 13)).foregroundStyle(T3.fgMuted(scheme))
+                            }
+                            .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                         }
                     }
                     .padding(.leading, 8)
@@ -169,7 +198,11 @@ struct CommandPaletteView: View {
     private func row(_ e: PaletteEntry, highlighted: Bool, action: @escaping () -> Void) -> some View {
         T3MenuItem(highlighted: highlighted, highlight: 0.04, radius: 8, height: e.description == nil ? 32 : 46, action: action) { _ in
             HStack(spacing: 8) {
-                T3Icon(name: e.icon, size: 16, color: T3.fgMuted(scheme))
+                if let p = e.project {
+                    ProjectIconView(projectId: p.id, name: p.name, size: 16)
+                } else {
+                    T3Icon(name: e.icon, size: 16, color: T3.fgMuted(scheme))
+                }
                 VStack(alignment: .leading, spacing: 1) {
                     Group {
                         if let b = e.bold {
@@ -261,6 +294,8 @@ struct FilePickerView: View {
     let onClose: () -> Void
     @State private var query = ""
     @State private var results: [FileEntry] = []
+    /// Fichiers montrés sans requête (T3 : les premiers fichiers du projet) et leur total.
+    @State private var firstPage: FirstFilesPage?
     @State private var highlight = 0
     @State private var keys = PaletteKeys()
     @FocusState private var focused: Bool
@@ -277,6 +312,10 @@ struct FilePickerView: View {
                         highlight = 0
                         Task {
                             guard let pid = projectId else { return }
+                            if q.trimmingCharacters(in: .whitespaces).isEmpty {
+                                results = firstPage?.files ?? []
+                                return
+                            }
                             let r = await store.searchFiles(projectId: pid, query: q, limit: 60)
                             if q == query { results = r }
                         }
@@ -292,6 +331,11 @@ struct FilePickerView: View {
             } else if results.isEmpty {
                 Text(query.isEmpty ? "Type to search files" : "No matching files").font(.system(size: 14)).foregroundStyle(T3.fgMuted(scheme))
                     .frame(maxWidth: .infinity).padding(.vertical, 24)
+            }
+            if query.isEmpty, let page = firstPage, page.total > page.files.count {
+                Text("Showing the first \(page.files.count) files. Search to find the rest.")
+                    .font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10).padding(.vertical, 6)
             }
             ForEach(Array(results.enumerated()), id: \.element.path) { i, f in
                 T3MenuItem(highlighted: i == highlight, highlight: 0.04, radius: 8, height: 32, action: { open(i) }) { _ in
@@ -315,7 +359,14 @@ struct FilePickerView: View {
             keys.onBackspace = { if query.isEmpty && canGoBack { onBack(); return true }; return false }
             keys.install()
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("File picker")
         .onDisappear { keys.uninstall() }
+        .task(id: projectId) {
+            guard let pid = projectId else { return }
+            firstPage = await store.firstFiles(projectId: pid, limit: 100)
+            if query.isEmpty { results = firstPage?.files ?? [] }
+        }
     }
 
     private var footer: some View {
@@ -379,7 +430,7 @@ struct ProjectSearchView: View {
                 Text("Open a thread in a project to search it.").font(.system(size: 14)).foregroundStyle(T3.fgMuted(scheme))
                     .frame(maxWidth: .infinity).padding(.vertical, 24)
             } else if results.isEmpty {
-                Text(query.isEmpty ? "Type to search" : "No results").font(.system(size: 14)).foregroundStyle(T3.fgMuted(scheme))
+                Text(query.isEmpty ? "Type to search across your project." : "No results").font(.system(size: 14)).foregroundStyle(T3.fgMuted(scheme))
                     .frame(maxWidth: .infinity).padding(.vertical, 24)
             }
             let grouped = Dictionary(grouping: results, by: \.path)
@@ -439,8 +490,16 @@ struct ProjectSearchView: View {
             }
             HStack(spacing: 4) { PaletteKbd(text: "Esc"); PaletteFoot(text: "Close") }
             Spacer()
-            Text("\(results.count) results").font(.system(size: 12)).foregroundStyle(PaletteColor.muted(scheme))
+            Text(resultCountLabel).font(.system(size: 12)).foregroundStyle(PaletteColor.muted(scheme))
         }
+    }
+
+    /// Recherche plafonnée à `Self.limit` correspondances (le démon coupe là) : T3 "200+ results in 12 files".
+    private static let limit = 200
+    private var resultCountLabel: String {
+        let files = Set(results.map(\.path)).count
+        if results.count >= Self.limit { return "\(results.count)+ results in \(files) files" }
+        return "\(results.count) results in \(files) files"
     }
 
     private func search() async {
@@ -448,7 +507,7 @@ struct ProjectSearchView: View {
         var c = URLComponents(url: base.appendingPathComponent("api/shell/projects/\(pid)/content-search"), resolvingAgainstBaseURL: false)!
         c.queryItems = [.init(name: "q", value: query), .init(name: "case", value: matchCase ? "1" : "0"),
                         .init(name: "word", value: wholeWord ? "1" : "0"), .init(name: "regex", value: regex ? "1" : "0"),
-                        .init(name: "limit", value: "200")]
+                        .init(name: "limit", value: "\(Self.limit)")]
         guard let url = c.url, let (data, resp) = try? await URLSession.shared.data(from: url) else { return }
         if (resp as? HTTPURLResponse)?.statusCode == 400 {
             error = String(data: data, encoding: .utf8) ?? "Invalid search"; results = []; return

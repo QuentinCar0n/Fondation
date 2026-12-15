@@ -243,8 +243,21 @@ extension FondationStoreViewModel {
         try await mobilePRRequest("api/mobile/pull-requests", query: [.init(name: "state", value: state), .init(name: "limit", value: String(limit))])
     }
 
-    public func fetchMobilePullRequestDetail(projectId: String, number: UInt64) async throws -> MobilePullRequestDetail {
-        try await mobilePRRequest("api/mobile/projects/\(projectId)/prs/\(number)")
+    /// Liste servie par le cache du daemon ; `fresh` attend une lecture récente. La réponse
+    /// est gardée sur l'appareil (`cachedMobilePullRequests`).
+    public func fetchMobilePullRequestsCached(state: String, limit: Int, fresh: Bool) async throws -> (MobilePullRequestList, ForgeListCacheMeta?) {
+        try await forgeListRequest("api/mobile/pull-requests",
+                                   query: [.init(name: "state", value: state), .init(name: "limit", value: String(limit))],
+                                   fresh: fresh, cacheKey: forgeListCacheKey("mobile-prs", state: state, limit: limit))
+    }
+
+    /// Dernière liste reçue pour cet environnement, cet état et cette limite (premier affichage).
+    public func cachedMobilePullRequests(state: String, limit: Int) -> MobilePullRequestList? {
+        ForgeListDiskCache.load(forgeListCacheKey("mobile-prs", state: state, limit: limit))
+    }
+
+    public func fetchMobilePullRequestDetail(projectId: String, number: UInt64, fresh: Bool = false) async throws -> MobilePullRequestDetail {
+        try await mobilePRRequest("api/mobile/projects/\(projectId)/prs/\(number)", query: fresh ? [.init(name: "fresh", value: "true")] : [])
     }
 
     public func setMobilePullRequestReviewers(projectId: String, number: UInt64, add: [String], remove: [String]) async throws {

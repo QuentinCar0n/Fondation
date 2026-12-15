@@ -13,5 +13,17 @@
 		<string>webcredentials:fondation-account.bluesky-d9367e29.westus3.azurecontainerapps.io</string>
 		<string>applinks:fondation-account.bluesky-d9367e29.westus3.azurecontainerapps.io</string>
 	</array>
+	<!-- Connecteur Santé : lecture seule (MobileConnectors.swift). Demande un profil signé avec la
+	     capacité HealthKit ; le build local sans compte Apple utilise scripts/local/ios-min.entitlements
+	     et montre Health « Unavailable ». -->
+	<key>com.apple.developer.healthkit</key>
+	<true/>
+	<key>com.apple.developer.healthkit.access</key>
+	<array/>
+	<!-- [ios-parity2] Groupe d'apps partagé avec l'extension widget (instantané Agents et Usage). -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.ultra.fondation</string>
+	</array>
 </dict>
 </plist>

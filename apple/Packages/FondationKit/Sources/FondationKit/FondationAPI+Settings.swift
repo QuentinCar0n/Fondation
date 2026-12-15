@@ -10,6 +10,11 @@ public struct ProviderInstanceConfig: Codable, Identifiable, Sendable, Equatable
     public var args: [String]
     public var defaultModel: String?
     public var enabled: Bool
+    /// T3 `accentColor` (`#rrggbb`), badge label (initials when nil) and typography of the account.
+    public var accentColor: String? = nil
+    public var badgeLabel: String? = nil
+    public var fontDesign: String? = nil
+    public var fontWeight: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case instanceId = "instance_id"
@@ -19,6 +24,26 @@ public struct ProviderInstanceConfig: Codable, Identifiable, Sendable, Equatable
         case args
         case defaultModel = "default_model"
         case enabled
+        case accentColor = "accent_color"
+        case badgeLabel = "badge_label"
+        case fontDesign = "font_design"
+        case fontWeight = "font_weight"
+    }
+
+    /// Couleur, badge et typographie de l'instance.
+    public var appearance: ProviderAppearance {
+        get { ProviderAppearance(accentColor: accentColor, badgeLabel: badgeLabel, fontDesign: fontDesign, fontWeight: fontWeight) }
+        set { accentColor = newValue.accentColor; badgeLabel = newValue.badgeLabel; fontDesign = newValue.fontDesign; fontWeight = newValue.fontWeight }
+    }
+
+    /// Dossier `CLAUDE_CONFIG_DIR` (T3 `homePath`), nil pour le dossier par défaut `~/.claude`.
+    public var claudeConfigDir: String? {
+        get { args.first { $0.hasPrefix("CLAUDE_CONFIG_DIR=") }.map { String($0.dropFirst("CLAUDE_CONFIG_DIR=".count)) }.flatMap { $0.isEmpty ? nil : $0 } }
+        set {
+            args.removeAll { $0.hasPrefix("CLAUDE_CONFIG_DIR=") }
+            let d = newValue?.trimmingCharacters(in: .whitespaces) ?? ""
+            if !d.isEmpty && d != "~/.claude" { args.insert("CLAUDE_CONFIG_DIR=\(d)", at: 0) }
+        }
     }
 
     public init(instanceId: String, label: String, driverKind: String, binaryPath: String?, args: [String], defaultModel: String?, enabled: Bool) {
@@ -40,6 +65,10 @@ public struct ProviderInstanceConfig: Codable, Identifiable, Sendable, Equatable
         args = try c.decodeIfPresent([String].self, forKey: .args) ?? []
         defaultModel = try c.decodeIfPresent(String.self, forKey: .defaultModel)
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        accentColor = try c.decodeIfPresent(String.self, forKey: .accentColor)
+        badgeLabel = try c.decodeIfPresent(String.self, forKey: .badgeLabel)
+        fontDesign = try c.decodeIfPresent(String.self, forKey: .fontDesign)
+        fontWeight = try c.decodeIfPresent(String.self, forKey: .fontWeight)
     }
 }
 
@@ -148,6 +177,8 @@ public extension FondationStoreViewModel {
 
     // ── Projets (commande `update_project` / `delete_project`) ──
 
+    /// Code HTTP de la commande (0 : serveur injoignable), pour les toasts « Failed to rename project ».
+    @discardableResult
     func updateProject(
         _ projectId: String,
         name: String? = nil,
@@ -155,7 +186,7 @@ public extension FondationStoreViewModel {
         setupScript: String? = nil,
         autoPull: Bool? = nil,
         defaultProviderInstanceId: String? = nil
-    ) async {
+    ) async -> Int {
         let command: [String: Any] = [
             "type": "update_project",
             "project_id": projectId,
@@ -166,8 +197,9 @@ public extension FondationStoreViewModel {
             "setup_script": setupScript ?? NSNull(),
             "auto_pull": autoPull ?? NSNull(),
         ]
-        await dispatchSettingsCommand(command)
+        let code = await dispatchSettingsCommand(command)
         await refreshShell()
+        return code
     }
 
     /// Code HTTP de la commande (403 : cette connexion ne peut pas changer les projets).

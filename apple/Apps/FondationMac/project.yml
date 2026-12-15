@@ -45,7 +45,15 @@ targets:
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: M968YV4J8W
+        CODE_SIGN_IDENTITY: "Apple Development"
         CODE_SIGNING_ALLOWED: NO
+      configs:
+        # Debug builds (agents included) are signed with the team's Apple Development identity,
+        # never ad-hoc ("Sign to Run Locally"): the account keys then live in the data protection
+        # keychain under the app identifier, and no rebuild makes macOS ask for the login
+        # keychain password. Release builds keep signing off here: scripts sign them.
+        Debug:
+          CODE_SIGNING_ALLOWED: YES
     postBuildScripts:
       - name: Stamp version, update key and embedded daemon
         script: '"$SRCROOT/../../../scripts/release/xcode-stamp-info.sh"'

@@ -316,6 +316,31 @@ async fn dialogs_select_upload_download_scroll_resize_and_frames() {
     page.wait_for(&json!({ "text": "no" }), Duration::from_secs(5))
         .await
         .unwrap();
+    // A Retina pane: the viewport follows the pane and frames come at device pixels.
+    let png_width = |p: &[u8]| u32::from_be_bytes([p[16], p[17], p[18], p[19]]);
+    assert_eq!(png_width(&page.screenshot_png().await.unwrap()), 500);
+    page.fit_viewer(420, 300, 2.0).await.unwrap();
+    assert_eq!(png_width(&page.screenshot_png().await.unwrap()), 840);
+    assert_eq!(
+        page.evaluate("innerWidth", false).await.unwrap(),
+        json!(420)
+    );
+    assert_eq!(
+        page.evaluate("devicePixelRatio", false).await.unwrap(),
+        json!(2)
+    );
+    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+    let retina = loop {
+        assert!(std::time::Instant::now() < deadline, "no 2x frame");
+        if let Ok(Ok(Notice::Frame(f))) =
+            tokio::time::timeout(Duration::from_secs(5), notices.recv()).await
+            && f.css_width == 420
+            && jpeg_size(&f.jpeg) == Some((840, 600))
+        {
+            break f;
+        }
+    };
+    assert_eq!(jpeg_size(&retina.jpeg), Some((840, 600)));
     page.detach_viewer().await;
 
     // Recording to WebM when ffmpeg exists.
@@ -331,4 +356,23 @@ async fn dialogs_select_upload_download_scroll_resize_and_frames() {
         assert!(art["sizeBytes"].as_u64().unwrap() > 0);
     }
     page.close().await.unwrap();
+}
+
+/// Pixel size from a JPEG's SOF marker.
+fn jpeg_size(b: &[u8]) -> Option<(u32, u32)> {
+    let mut i = 2;
+    while i + 9 < b.len() {
+        if b[i] != 0xFF {
+            return None;
+        }
+        let m = b[i + 1];
+        let len = u16::from_be_bytes([b[i + 2], b[i + 3]]) as usize;
+        if (0xC0..=0xCF).contains(&m) && m != 0xC4 && m != 0xC8 && m != 0xCC {
+            let h = u16::from_be_bytes([b[i + 5], b[i + 6]]) as u32;
+            let w = u16::from_be_bytes([b[i + 7], b[i + 8]]) as u32;
+            return Some((w, h));
+        }
+        i += 2 + len;
+    }
+    None
 }

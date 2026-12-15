@@ -21,6 +21,7 @@ struct ThreadsSettingsPage: View {
     @AppStorage(Pref.textGenerationModel) private var textGenModel = ""
     @AppStorage(Pref.textGenerationEffort) private var textGenEffort = "low"
     @AppStorage(Pref.threadTitleInstructions) private var titleInstructions = ""
+    @State private var titleSettingLoaded = false
     @AppStorage(Pref.responseStreaming) private var responseStreaming = "paragraph"
 
     private var snooze: [SnoozeOption] { PrefJSON.decode(snoozeJSON, as: [SnoozeOption].self) ?? SnoozeOption.defaults }
@@ -28,6 +29,7 @@ struct ThreadsSettingsPage: View {
     var body: some View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
             .task(id: scopeProject) { await autoSettle.load(store, scopeProject) }
+        SDeviceScopeNote(scopeProject: scopeProject)
         SSection("New projects") {
             SRow("Add project starts in", "Leave empty to use \"~/\" when the Add Project browser opens.") {
                 STextField(placeholder: "~/", text: $baseDir, width: 286)
@@ -38,8 +40,9 @@ struct ThreadsSettingsPage: View {
                 SSwitch(isOn: $cloneIntoHost, label: "Clone into host folders")
             }
         }
+        .disabled(!scopeProject.isEmpty)
         SSection("New threads") {
-            SRow("Model", "Default model for new threads, selected automatically. Projects can override it.") {
+            SRow("Model", defaultModel.isEmpty ? "Default model for new threads, selected automatically. Projects can override it." : "Default model for new threads. Projects can override it.") {
                 HStack(spacing: 6) {
                     modelMenu(selection: defaultSelection, allowNone: false) { inst, model in
                         store.serverBinding(\.defaultProviderInstanceId, fallback: "claude-default").wrappedValue = inst
@@ -58,14 +61,22 @@ struct ThreadsSettingsPage: View {
                     .accessibilityLabel("Effort")
                 }
             }
+            .titleExtra { SResetIcon(!defaultModel.isEmpty, label: "Reset default model to default") { defaultModel = "" } }
             SRow("Fallback model", "Used for new threads when the default model's provider is out of usage.") {
                 modelMenu(selection: fallbackModel, allowNone: true) { inst, model in
                     fallbackModel = inst.isEmpty ? "" : "\(inst)/\(model)"
+                    // Copie dans le KV du daemon (partagée avec iOS) ; un refus du serveur est signalé.
+                    SettingSave.put(store, "settings.fallbackModel", fallbackModel, failure: "Fallback model not saved")
                 }
             }
             SRow("Permissions", "Default permissions for new threads. Projects can override them.") {
                 SPicker(value: store.serverBinding(\.defaultRuntimeMode, fallback: "auto"), options: Self.runtimeModes, width: 160, label: "Default permissions",
                         icon: ["full_access": "shield-off", "auto": "shield-check", "auto_accept_edits": "file-pen", "supervised": "shield"][store.settings?.defaultRuntimeMode ?? "auto"], details: Self.runtimeModeDetails)
+            }
+            .titleExtra {
+                SResetIcon((store.settings?.defaultRuntimeMode ?? "auto") != "auto", label: "Reset default permissions to default") {
+                    store.serverBinding(\.defaultRuntimeMode, fallback: "auto").wrappedValue = "auto"
+                }
             }
             SRow("Workspace", "Where new threads start. Projects and their t3.json can override it.") {
                 SPicker(value: $defaultWorkspace, options: [("local", "Current checkout"), ("worktree", "New worktree")], width: 160, label: "Default workspace")
@@ -73,7 +84,10 @@ struct ThreadsSettingsPage: View {
         }
         SSection("Snooze") {
             VStack(alignment: .leading, spacing: 0) {
-                SText(text: "Snooze options", size: 14, weight: .medium, lineHeight: 20).foregroundStyle(SettingsColors.strong(scheme))
+                HStack(spacing: 6) {
+                    SText(text: "Snooze options", size: 14, weight: .medium, lineHeight: 20).foregroundStyle(SettingsColors.strong(scheme))
+                    SResetIcon(!snoozeJSON.isEmpty, label: "Reset snooze options to default") { snoozeJSON = "" }
+                }
                 SText(text: "Choices in every snooze menu, listed soonest first. Weekdays mean the next one after today.", size: 12, lineHeight: 18)
                     .foregroundStyle(SettingsColors.muted(scheme)).padding(.top, 4)
                 VStack(alignment: .leading, spacing: 6) {
@@ -84,9 +98,15 @@ struct ThreadsSettingsPage: View {
                     SText(text: "Menu now: " + (sortedSnooze.map(\.label) + ["Indefinitely"]).joined(separator: " · "), size: 12, lineHeight: 18)
                         .foregroundStyle(SettingsColors.muted(scheme))
                     Spacer()
+                    // T3 MAX_SNOOZE_PRESETS = 8 : au plafond, le bouton ne fait plus rien et la limite est dite.
+                    if snooze.count >= 8 {
+                        SText(text: "Up to \(8) options", size: 12, lineHeight: 18).foregroundStyle(SettingsColors.muted(scheme))
+                    }
                     SButton("Add option", systemImage: "plus") {
+                        guard snooze.count < 8 else { return }
                         saveSnooze(snooze + [SnoozeOption(when: "after", amount: 1, unit: "days")])
                     }
+                    .accessibilityHint(snooze.count >= 8 ? "Up to 8 options" : "")
                 }
                 .padding(.top, 12)
             }
@@ -104,13 +124,27 @@ struct ThreadsSettingsPage: View {
         }
         SSection("Auto-settle") {
             SRow("Auto-settle merged threads", "Settle a thread when its pull request merges. Closed pull requests still settle automatically.") {
-                SSwitch(isOn: Binding(get: { autoSettle.merged }, set: { v in Task { await autoSettle.setMerged(store, scopeProject, v) } }),
-                        label: "Auto-settle merged threads")
+                SSwitch(isOn: Binding(get: { autoSettle.merged }, set: { v in
+                    ProjectOverrideIndex.shared.noteWrite(["autoSettleMerged"], scopeProject)
+                    Task { await autoSettle.setMerged(store, scopeProject, v) }
+                }), label: "Auto-settle merged threads")
             }
+            .titleExtra { SInheritance(store: store, scopeProject: scopeProject, names: ["autoSettleMerged"]) { Task { await autoSettle.load(store, scopeProject) } } }
             SRow("Auto-settle inactive threads", "Sidebar threads with no activity for this long settle automatically.") {
                 SSwitch(isOn: Binding(get: { autoSettle.days != nil },
-                                      set: { v in Task { await autoSettle.setDays(store, scopeProject, v ? AutoSettleSettings.defaultDays : nil) } }),
+                                      set: { v in
+                                          ProjectOverrideIndex.shared.noteWrite(["autoSettleAfterDays"], scopeProject)
+                                          Task { await autoSettle.setDays(store, scopeProject, v ? AutoSettleSettings.defaultDays : nil) }
+                                      }),
                         label: "Auto-settle inactive threads")
+            }
+            .titleExtra {
+                HStack(spacing: 2) {
+                    SResetIcon(scopeProject.isEmpty && autoSettle.days != AutoSettleSettings.defaultDays, label: "Reset auto-settle to default") {
+                        Task { await autoSettle.setDays(store, scopeProject, AutoSettleSettings.defaultDays) }
+                    }
+                    SInheritance(store: store, scopeProject: scopeProject, names: ["autoSettleAfterDays"]) { Task { await autoSettle.load(store, scopeProject) } }
+                }
             }
             if let days = autoSettle.days {
                 SRow("Days of inactivity before auto-settle", "Any new activity un-settles a thread automatically.") {
@@ -120,9 +154,13 @@ struct ThreadsSettingsPage: View {
             }
             SRow("Keep threads with a PR", "Inactivity does not settle threads with a pull request. Merge and close still do.") {
                 SSwitch(isOn: Binding(get: { autoSettle.keepPullRequests },
-                                      set: { v in Task { await autoSettle.setKeepPullRequests(store, scopeProject, v) } }),
+                                      set: { v in
+                                          ProjectOverrideIndex.shared.noteWrite(["autoSettleKeepPullRequests"], scopeProject)
+                                          Task { await autoSettle.setKeepPullRequests(store, scopeProject, v) }
+                                      }),
                         label: "Keep threads with a PR")
             }
+            .titleExtra { SInheritance(store: store, scopeProject: scopeProject, names: ["autoSettleKeepPullRequests"]) { Task { await autoSettle.load(store, scopeProject) } } }
             SAdvanced {
                 SRow("Stream reasoning", "Show the model's reasoning while it thinks. Off: reasoning appears once the turn ends.") {
                     SSwitch(isOn: store.serverBinding(\.streamReasoning, fallback: true), label: "Stream reasoning")
@@ -140,16 +178,26 @@ struct ThreadsSettingsPage: View {
         }
         // T3 : section « Text generation » (modèle des titres et textes générés, Advanced ouvert).
         SSection("Text generation") {
+            Color.clear.frame(height: 0)
+                // Réglage du démon (thread_titles.rs) : lu à l'ouverture, renvoyé à chaque changement.
+                .task { await loadTitleSetting() }
+                .task(id: "\(textGenModel)|\(titleInstructions)") {
+                    guard titleSettingLoaded else { return }
+                    try? await Task.sleep(for: .milliseconds(400))
+                    var s = TitleGenerationSetting(instructions: titleInstructions)
+                    s.setSelection(textGenModel)
+                    await store.saveTitleGenerationSetting(s)
+                }
             SRow("Text generation model", "For thread titles and other generated text. Source control has its own setting. Text generators from Providers also appear here.") {
                 HStack(spacing: 6) {
-                    modelMenu(selection: textGenModel, allowNone: false) { inst, model in
-                        textGenModel = inst.isEmpty ? "" : "\(inst)/\(model)"
-                    }
+                    titleModelMenu
                     SPicker(value: $textGenEffort, options: [("low", "low"), ("medium", "medium"), ("high", "high")], width: 80, label: textGenEffort)
                 }
             }
             SAdvanced {
-                SStackRow("Thread title instructions", "Appended to the prompt for new and regenerated thread titles.") {
+                SStackRow(title: "Thread title instructions", detail: "Appended to the prompt for new and regenerated thread titles.", accessory: {
+                    SResetIcon(!titleInstructions.isEmpty, label: "Reset thread title instructions to default") { titleInstructions = "" }
+                }) {
                     STextArea(placeholder: "Keep titles to a few words. Lead with the main subject.", text: $titleInstructions, height: 80, label: "Thread title instructions")
                 }
                 SRow("Response streaming", responseStreaming == "turn" ? "Text appears once the agent finishes its turn." : "Each paragraph or code block appears as soon as it is complete.") {
@@ -177,6 +225,47 @@ struct ThreadsSettingsPage: View {
 
     private var sortedSnooze: [SnoozeOption] {
         snooze.sorted { ($0.targetDate() ?? .distantFuture) < ($1.targetDate() ?? .distantFuture) }
+    }
+
+    private func loadTitleSetting() async {
+        let s = await store.loadTitleGenerationSetting()
+        textGenModel = s.selection
+        titleInstructions = s.instructions
+        titleSettingLoaded = true
+    }
+
+    /// « Same as the thread » (défaut), « Off », ou un modèle d'un fournisseur.
+    private var titleModelMenu: some View {
+        let label: String = {
+            switch textGenModel {
+            case "": return "Same as the thread"
+            case "off": return "Off"
+            default:
+                let parts = textGenModel.split(separator: "/", maxSplits: 1).map(String.init)
+                let p = store.providers.first { $0.instanceId == parts[0] }
+                if parts.count == 2 { return p?.models.first { $0.id == parts[1] }?.label ?? parts[1] }
+                return p?.label ?? parts[0]
+            }
+        }()
+        return Menu {
+            Button("Same as the thread") { textGenModel = "" }
+            Button("Off") { textGenModel = "off" }
+            ForEach(store.providers.filter { ["claude", "codex"].contains($0.driverKind) }) { p in
+                Section(p.label) {
+                    ForEach(p.models) { m in Button(m.label + (p.available ? "" : " (Unavailable)")) { textGenModel = "\(p.instanceId)/\(m.id)" } }
+                    if p.models.isEmpty { Button(p.label) { textGenModel = p.instanceId } }
+                }
+            }
+        } label: {
+            SCompactLabel(text: label) {
+                if !textGenModel.isEmpty && textGenModel != "off" {
+                    let inst = String(textGenModel.split(separator: "/", maxSplits: 1).first ?? "")
+                    AgentLogo(id: store.providers.first { $0.instanceId == inst }?.driverKind ?? inst, label: label, size: 16)
+                }
+            }
+        }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .accessibilityLabel("Text generation model")
     }
 
     private func modelMenu(selection: String, allowNone: Bool, pick: @escaping (String, String) -> Void) -> some View {
@@ -213,7 +302,7 @@ struct ThreadsSettingsPage: View {
                 ("wednesday", "Wednesday"), ("thursday", "Thursday"), ("friday", "Friday"), ("saturday", "Saturday"), ("sunday", "Sunday"),
             ], width: 144, label: "When")
             if opt.when == "after" {
-                SStepper(value: Binding(get: { opt.amount }, set: { v in update(i) { $0.amount = v } }), range: 1...99, label: "Amount")
+                SStepper(value: Binding(get: { opt.amount }, set: { v in update(i) { $0.amount = v } }), range: 1...99, label: "Amount", bareButtonLabels: true)
                 SPicker(value: Binding(get: { opt.unit }, set: { v in update(i) { $0.unit = v } }),
                         options: [("minutes", opt.amount == 1 ? "minute" : "minutes"), ("hours", opt.amount == 1 ? "hour" : "hours"), ("days", opt.amount == 1 ? "day" : "days")],
                         width: 144, label: "Unit")
@@ -291,12 +380,15 @@ struct BrowserSettingsPage: View {
     @Environment(\.colorScheme) private var scheme
     @Bindable var store: FondationStoreViewModel
     @Binding var scopeProject: String
-    @AppStorage(Pref.browserAgentAccess) private var agentAccess = true
+    /// Réglage du démon (`settings.agentBrowserAccess`, défaut ON), lu par fondationd à chaque tour.
+    @State private var agentAccess = AgentBrowserAccessSetting()
     @AppStorage(Pref.browserProfiles) private var profilesJSON = ""
     @AppStorage(Pref.browserDefaultProfile) private var defaultProfile = "Default"
     @AppStorage(Pref.openLinksIn) private var openLinksIn = "system"
     @AppStorage(Pref.autoShowPreview) private var autoShowPreview = true
     @AppStorage(Pref.searchEngine) private var searchEngine = "duckduckgo"
+    @AppStorage(BrowserSearch.customKey) private var searchURL = ""
+    @State private var removingProfile: String?
     @AppStorage(Pref.browserViewport) private var viewport = "fill"
     @AppStorage(Pref.browserViewportW) private var viewportW = 1280
     @AppStorage(Pref.browserViewportH) private var viewportH = 800
@@ -309,6 +401,7 @@ struct BrowserSettingsPage: View {
     @State private var addingProfile = false
     @State private var renaming: String?
     @State private var renameDraft = ""
+    @State private var importingFrom: BrowserCookieReader.Source?
 
     private func renameProfile(_ old: String) {
         let n = renameDraft.trimmingCharacters(in: .whitespaces)
@@ -324,10 +417,16 @@ struct BrowserSettingsPage: View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
         SSection("Agent access") {
             SRow("Agent browser access", "Allow agents to use the shared browser. Projects can override it.") {
-                SSwitch(isOn: $agentAccess, label: "Agent browser access")
+                SSwitch(isOn: Binding(get: { agentAccess.on }, set: { v in
+                    ProjectOverrideIndex.shared.noteWrite(["agentBrowserAccess"], scopeProject)
+                    agentAccess.set(store, scopeProject, v)
+                }), label: "Agent browser access")
             }
-            .titleExtra { SProvenanceButton(environment: store.shell?.environment.name ?? "This Mac", value: agentAccess ? "On" : "Off", builtIn: "On", isSet: agentAccess != true) }
+            .titleExtra { SProvenanceButton(environment: store.shell?.environment.name ?? "This Mac", value: agentAccess.on ? "On" : "Off", builtIn: "On", isSet: agentAccess.isSet) }
         }
+        .task(id: "\(store.baseURL.absoluteString)|\(scopeProject)") { await agentAccess.load(store, scopeProject) }
+        // Politique gérée : « <org>'s policy does not allow importing browser cookies. »
+        ManagedPolicyNote("browserCookieImport", base: store.baseURL).padding(.horizontal, 16)
         SSection("Browsing") {
             SStackRow(title: "Browser profiles", detail: "Profiles separate cookies and logins. Incognito data is cleared when the app closes.", accessory: {
                 Menu {
@@ -338,10 +437,14 @@ struct BrowserSettingsPage: View {
                         profilesJSON = PrefJSON.encode(profiles + ["Blank profile \(n)"])
                     }
                     Section("Import from") {
-                        let found = ["Safari", "Google Chrome", "Arc", "Firefox", "Brave Browser", "Microsoft Edge"]
-                            .filter { FileManager.default.fileExists(atPath: "/Applications/\($0).app") }
+                        // Import de cookies (W4SettingsCookieImport.swift) : lu sur ce Mac, rangé dans le profil choisi.
+                        let found = BrowserCookieReader.installed()
                         if found.isEmpty { Text("No supported browsers found") }
-                        ForEach(found, id: \.self) { b in Button(b) {}.disabled(true) }
+                        if !store.isConnected {
+                            Button("Connect to an environment to import cookies") {}.disabled(true)
+                        } else {
+                            ForEach(found) { b in Button(b.name) { importingFrom = b } }
+                        }
                     }
                 } label: {
                     HStack(spacing: 4) {
@@ -377,10 +480,7 @@ struct BrowserSettingsPage: View {
                                 Button("Set as default") { defaultProfile = p }.disabled(p == defaultProfile)
                                 Button("Clear cookies and cache") { clearData(p) }
                                 Divider()
-                                Button("Remove profile and data", role: .destructive) {
-                                    profilesJSON = PrefJSON.encode(profiles.filter { $0 != p })
-                                    if defaultProfile == p { defaultProfile = profiles.first { $0 != p } ?? "Default" }
-                                }
+                                Button("Remove profile and data", role: .destructive) { removingProfile = p }
                                 .disabled(profiles.count <= 1)
                             } label: {
                                 LucideIcon(name: "ellipsis-vertical", size: 14).foregroundStyle(SettingsColors.muted(scheme))
@@ -408,11 +508,18 @@ struct BrowserSettingsPage: View {
             SRow("Open links in", "Where links in the chat and terminal open. Hold ⌘ while clicking a link to open it in your default browser either way.") {
                 SPicker(value: $openLinksIn, options: [("system", "Your default browser"), ("app", "Fondation browser")], width: 160, label: "Open links in")
             }
+            .titleExtra { SResetIcon(openLinksIn != "system", label: "Reset link target to default") { openLinksIn = "system" } }
             SRow("Auto-show floating preview", "Show the floating preview when an agent opens a browser or device unless the agent says otherwise, and when you close the right panel.") {
                 SSwitch(isOn: $autoShowPreview, label: "Auto-show floating preview")
             }
             SRow("Search engine", "What the address bar searches when you type something that isn't a URL.") {
-                SPicker(value: $searchEngine, options: [("duckduckgo", "DuckDuckGo"), ("google", "Google"), ("bing", "Bing"), ("kagi", "Kagi")], width: 160, label: "Search engine")
+                SPicker(value: $searchEngine, options: [("duckduckgo", "DuckDuckGo"), ("google", "Google"), ("bing", "Bing"), ("kagi", "Kagi"), ("custom", "Custom")], width: 160, label: "Search engine")
+            }
+            if searchEngine == "custom" {
+                SStackRow("Custom search URL", BrowserSearch.isValidTemplate(searchURL) ? "Use %s where the search terms go." : "Enter an http or https URL containing %s. Searches use DuckDuckGo until then.") {
+                    STextField(placeholder: "https://example.com/search?q=%s", text: $searchURL, width: nil, mono: true)
+                        .accessibilityLabel("Custom search URL")
+                }
             }
             // T3 desktop : Advanced = viewport, zoom, apparence par défaut (bannière desktop absente, app native).
             SAdvanced {
@@ -449,8 +556,25 @@ struct BrowserSettingsPage: View {
                 SRow("Default browser appearance", "The color scheme pages are told to prefer. System follows your OS setting.") {
                     SPicker(value: $browserAppearance, options: [("system", "System"), ("light", "Light"), ("dark", "Dark")], width: 160, label: "Default browser appearance")
                 }
+                .titleExtra { SResetIcon(browserAppearance != "system", label: "Reset default browser appearance to default") { browserAppearance = "system" } }
             }
         }
+        Color.clear.frame(height: 0)
+            .confirmationDialog("Remove \(removingProfile ?? "")?", isPresented: Binding(get: { removingProfile != nil }, set: { if !$0 { removingProfile = nil } }), titleVisibility: .visible) {
+                Button("Remove profile", role: .destructive) {
+                    if let p = removingProfile {
+                        clearData(p)
+                        profilesJSON = PrefJSON.encode(profiles.filter { $0 != p })
+                        if defaultProfile == p { defaultProfile = profiles.first { $0 != p } ?? "Default" }
+                    }
+                    removingProfile = nil
+                }
+            } message: { Text("Its cookies and logins are deleted. Tabs already open in this profile stay open until you close them.") }
+            .sheet(item: $importingFrom) { src in
+                BrowserCookieImportSheet(store: store, source: src, profiles: profiles, onCreateProfile: { name in
+                    if !profiles.contains(name) { profilesJSON = PrefJSON.encode(profiles + [name]) }
+                }, onClose: { importingFrom = nil })
+            }
         SSection("Recordings") {
             SRow("Browser recording frame rate", "Maximum recording rate. 30 fps saves CPU and storage; 60 fps is smoother.") {
                 SPicker(value: $fps, options: [("30", "30 fps"), ("60", "60 fps")], width: 160, label: "Browser recording frame rate")
@@ -491,7 +615,11 @@ struct BrowserSettingsPage: View {
     private func clearData(_ profile: String) {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
             .appendingPathComponent("FondationUltra/BrowserProfiles/\(profile)")
-        try? FileManager.default.removeItem(at: base)
+        guard FileManager.default.fileExists(atPath: base.path) else { return }
+        do { try FileManager.default.removeItem(at: base) } catch {
+            let name = profile
+            ToastCenter.shared.show(.error, "Could not clear \(name)'s data", description: error.localizedDescription)
+        }
     }
 }
 
@@ -554,6 +682,7 @@ struct DevicesSettingsPage: View {
             }
             ForEach(sources, id: \.self) { s in
                 SRow(s, "Remote device source") {
+                    SSHDeviceSourceCheck(source: s)
                     Button { sourcesJSON = PrefJSON.encode(sources.filter { $0 != s }) } label: { Image(systemName: "trash") }
                         .buttonStyle(.plain).foregroundStyle(T3.removed).accessibilityLabel("Remove \(s)")
                 }
@@ -563,6 +692,8 @@ struct DevicesSettingsPage: View {
             await store.refreshDevices()
             await checkVersions()
         }
+        // Hôtes Simlock et Expo de l'environnement (W4SettingsDeviceHosts.swift).
+        DeviceHostsSection(store: store)
     }
 
     @State private var checkingVersions = false
@@ -595,13 +726,15 @@ struct ScheduledSettingsPage: View {
     @Binding var scopeProject: String
     @AppStorage(Pref.confirmDelete) private var confirmDelete = true
     @State private var creating = false
-    @State private var title = ""
-    @State private var prompt = ""
-    @State private var minutes = 60
-    @State private var projectId = ""
     @State private var toDelete: ScheduledTask?
     @State private var editing: ScheduledTask?
     @State private var deliveries: ScheduledTask?
+    /// Options KV par tâche (mode, horaire) : libellé « Daily at… », prochaine exécution.
+    @State private var options: [String: MacScheduleOptions] = [:]
+    /// nil : premier chargement en cours (T3 « Loading scheduled tasks… »).
+    @State private var loadState: String? = nil
+    @State private var loadedOnce = false
+    @State private var updateError: String?
     static let openThreadNotification = Notification.Name("fondation.settings.openThread")
 
     private var tasks: [ScheduledTask] {
@@ -612,15 +745,23 @@ struct ScheduledSettingsPage: View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
         SSection("Scheduled tasks", accessory: {
             SGhostButton("New task", icon: "plus") {
-                projectId = scopeProject.isEmpty ? (store.shell?.projects.first?.id ?? "") : scopeProject
+                editing = nil
                 creating = true
             }
         }) {
-            if tasks.isEmpty {
+            if let e = updateError {
+                SRow("Could not update scheduled task", e)
+            }
+            if !loadedOnce {
+                HStack(spacing: 8) { ProgressView().controlSize(.small); SMuted("Loading scheduled tasks…") }
+                    .padding(.vertical, 12).accessibilityLabel("Loading scheduled tasks…")
+            } else if let e = loadState, tasks.isEmpty {
+                SRow("Could not load scheduled tasks: \(store.shell?.environment.name ?? "This Mac")", e)
+            } else if tasks.isEmpty {
                 SRow("No scheduled tasks", "No tasks match this environment and project selection.")
             }
             ForEach(tasks) { t in
-                SRow(t.title, "Every \(t.intervalSecs / 60) min · \(t.runCount) runs\(t.lastRunAtMs.map { " · last " + T3.relative($0) } ?? "") · \(projectName(t.projectId))") {
+                SRow(t.title, rowStatus(t)) {
                     HStack(spacing: 8) {
                         // T3 : lien vers le thread de destination (titre du thread, sinon « Open thread »).
                         if let tid = t.lastThreadId {
@@ -633,15 +774,12 @@ struct ScheduledSettingsPage: View {
                         SSwitch(isOn: Binding(get: { t.enabled }, set: { on in
                             var c = t
                             c.enabled = on
-                            Task { await store.upsertSchedule(c) }
+                            Task { await setEnabled(c) }
                         }), label: "Enable \(t.title)")
                         // T3 : menu « Actions for <titre> » : Edit, Run now (ou Deliveries pour une tâche sur webhook), Delete.
                         Menu {
-                            Button("Edit") {
-                                editing = t; title = t.title; prompt = t.prompt; projectId = t.projectId
-                                minutes = max(1, Int(t.intervalSecs / 60)); creating = true
-                            }
-                            if t.intervalSecs == 0 && (t.cronExpr ?? "").isEmpty {
+                            Button("Edit") { editing = t; creating = true }
+                            if isWebhook(t) {
                                 Button("Deliveries") { deliveries = t }
                             } else {
                                 Button("Run now") { Task { await store.runScheduleNow(t.id) } }
@@ -660,79 +798,78 @@ struct ScheduledSettingsPage: View {
                 }
             }
         }
-        .sheet(isPresented: $creating, onDismiss: { editing = nil }) { newTaskSheet }
-        .sheet(item: $deliveries) { t in deliveriesSheet(t) }
+        .sheet(isPresented: $creating, onDismiss: { editing = nil; Task { await loadOptions() } }) {
+            ScheduledTaskEditorSheet(store: store, task: editing, initialProject: scopeProject) { creating = false }
+        }
+        .sheet(item: $deliveries) { t in WebhookDeliveriesSheet(store: store, task: t) { deliveries = nil } }
         .confirmationDialog("Delete \"\(toDelete?.title ?? "")\"?", isPresented: Binding(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } }), titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
                 if let t = toDelete { Task { await store.deleteSchedule(t.id) } }
                 toDelete = nil
             }
         } message: { Text("This cannot be undone.") }
-        .task { await store.refreshAdminData() }
+        .task { await load() }
+    }
+
+    private func isWebhook(_ t: ScheduledTask) -> Bool {
+        (options[t.id]?.mode ?? (t.cronExpr == "webhook" ? "webhook" : "interval")) == "webhook"
+    }
+
+    /// T3 : « <horaire> · Paused | Listening | Next run <relatif> | Not scheduled » puis le nombre d'exécutions.
+    private func rowStatus(_ t: ScheduledTask) -> String {
+        let o = options[t.id]
+        let state: String
+        if !t.enabled { state = "Paused" }
+        else if isWebhook(t) { state = "Listening" }
+        else if let next = MacSchedule.nextRun(t, o) { state = "Next run \(Self.until(next))" }
+        else { state = "Not scheduled" }
+        let runs = t.runCount == 0 ? "" : " · \(t.runCount) run\(t.runCount == 1 ? "" : "s")"
+        return "\(MacSchedule.label(t, o)) · \(state)\(runs) · \(projectName(t.projectId))"
+    }
+
+    static func until(_ d: Date, now: Date = Date()) -> String {
+        let s = max(0, Int(d.timeIntervalSince(now)))
+        if s < 60 { return "in less than a minute" }
+        if s < 3600 { return "in \(s / 60) min" }
+        if s < 86_400 { return "in \(s / 3600) h" }
+        return "in \(s / 86_400) d"
+    }
+
+    private func load() async {
+        let (code, _) = await MacSchedule.request(store, "api/schedules", method: "GET")
+        await store.refreshAdminData()
+        loadState = (200..<300).contains(code) ? nil : "The environment did not answer."
+        loadedOnce = true
+        await loadOptions()
+        // Captures de parité : FONDATION_SETTINGS_SHEET=schedule-new | schedule-edit | schedule-deliveries.
+        switch ProcessInfo.processInfo.environment["FONDATION_SETTINGS_SHEET"] {
+        case "schedule-new": editing = nil; creating = true
+        case "schedule-edit": editing = tasks.first; creating = editing != nil
+        case "schedule-deliveries": deliveries = tasks.first { isWebhook($0) }
+        default: break
+        }
+    }
+
+    private func loadOptions() async {
+        for t in store.schedules {
+            // Échec réseau : on garde l'option déjà affichée ; 404 : réglages par défaut.
+            switch await MacScheduleOptions.load(store, t.id) {
+            case .some(.some(let o)): options[t.id] = o
+            case .some(.none): options[t.id] = nil
+            case .none: break
+            }
+        }
+    }
+
+    /// T3 : la bascule échoue visiblement (« Could not update scheduled task ») et la ligne garde son état.
+    private func setEnabled(_ t: ScheduledTask) async {
+        let body = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(t))) ?? [:]
+        let (code, data) = await MacSchedule.request(store, "api/schedules", method: "POST", json: body)
+        await store.refreshAdminData()
+        updateError = (200..<300).contains(code) ? nil : (String(decoding: data, as: UTF8.self).isEmpty ? "The environment did not answer." : String(decoding: data, as: UTF8.self))
     }
 
     private func projectName(_ id: String) -> String { store.shell?.projects.first { $0.id == id }?.name ?? id }
-
-    /// T3 « Deliveries » : historique des exécutions de la tâche (Refresh, Back).
-    private func deliveriesSheet(_ t: ScheduledTask) -> some View {
-        let cur = store.schedules.first { $0.id == t.id } ?? t
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                SButton("Back") { deliveries = nil }
-                Text("Deliveries · \(cur.title)").font(.system(size: 16, weight: .semibold))
-                Spacer()
-                SButton("Refresh") { Task { await store.refreshAdminData() } }
-            }
-            if cur.runCount == 0 {
-                Text("No deliveries yet.").font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
-            } else {
-                Text("\(cur.runCount) run\(cur.runCount == 1 ? "" : "s")\(cur.lastRunAtMs.map { " · last " + T3.relative($0) + " ago" } ?? "")")
-                    .font(SFont.ui(13)).foregroundStyle(SettingsColors.strong(scheme))
-                if let tid = cur.lastThreadId {
-                    SButton("Open thread") { deliveries = nil; NotificationCenter.default.post(name: Self.openThreadNotification, object: tid) }
-                }
-            }
-        }
-        .padding(20)
-        .frame(width: 420)
-    }
-
-    private var newTaskSheet: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(editing == nil ? "New task" : "Edit task").font(.system(size: 16, weight: .semibold))
-            STextField(placeholder: "Title", text: $title, width: 380)
-            TextEditor(text: $prompt).font(.system(size: 13)).frame(width: 380, height: 110)
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(SettingsColors.fieldBorder(scheme)))
-            HStack {
-                Text("Project")
-                SPicker(value: $projectId, options: (store.shell?.projects ?? []).map { ($0.id, $0.name) }, width: 200, label: "Project")
-            }
-            HStack {
-                Text("Every")
-                SStepper(value: $minutes, range: 1...10080, step: 5, label: "interval")
-                Text("minutes")
-            }
-            HStack {
-                Spacer()
-                SButton("Cancel") { creating = false }
-                SButton(editing == nil ? "Create" : "Save", prominent: true) {
-                    let t = title, p = prompt, pid = projectId
-                    creating = false
-                    title = ""
-                    prompt = ""
-                    if var e = editing {
-                        e.title = t; e.prompt = p; e.projectId = pid; e.intervalSecs = UInt64(minutes * 60)
-                        editing = nil
-                        Task { await store.upsertSchedule(e) }
-                    } else {
-                        Task { await store.addScheduledTask(projectId: pid, title: t, prompt: p, intervalSecs: UInt64(minutes * 60)) }
-                    }
-                }
-                .disabled(title.isEmpty || prompt.isEmpty || projectId.isEmpty)
-            }
-        }
-        .padding(20)
-    }
 }
 
 // ── Projects ──
@@ -742,6 +879,10 @@ struct ProjectAction: Codable, Hashable, Identifiable {
     var name: String
     var command: String
     var shortcut: String = ""
+    /// t3.json `runOnSettle` : lancée dans le worktree du fil quand il est réglé (SettingsW3Projects.swift).
+    var runOnSettle: Bool? = nil
+    /// t3.json `previewUrl` : ouverte dans le navigateur de l'app quand l'action se lance (app de bureau seulement).
+    var previewUrl: String? = nil
 }
 
 struct ProjectsSettingsPage: View {
@@ -751,6 +892,8 @@ struct ProjectsSettingsPage: View {
     @AppStorage(Pref.confirmDelete) private var confirmDelete = true
     @State private var actions: [ProjectAction] = []
     @State private var deleting = false
+    @State private var deletingAction: ProjectAction?
+    @State private var actionsReadOnly = false
     @State private var workspaceTick = 0
     @State private var pinnedProjects: [String] = UserDefaults.standard.stringArray(forKey: "fondation.sidebar.pinnedProjects") ?? []
 
@@ -780,8 +923,13 @@ struct ProjectsSettingsPage: View {
             SSection("Project") {
                 SRow("Name", "The shared name for this project group in the sidebar and thread lists.") {
                     SCommitField(placeholder: p.name, value: p.name, width: 240) { v in
-                        guard !v.isEmpty, v != p.name else { return }
-                        Task { await store.updateProject(p.id, name: v) }
+                        let title = v.trimmingCharacters(in: .whitespaces)
+                        guard title != p.name else { return }
+                        guard !title.isEmpty else { ToastCenter.shared.show(.warning, "Project title cannot be empty"); return }
+                        Task {
+                            let code = await store.updateProject(p.id, name: title)
+                            if code == 0 || code >= 400 { ToastCenter.shared.show(.error, "Failed to rename project", description: Self.failure(code)) }
+                        }
                     }
                     .accessibilityLabel("Project name")
                 }
@@ -822,8 +970,10 @@ struct ProjectsSettingsPage: View {
                     .id(workspaceTick)
                 }
             }
-            ProjectRepositoriesSection(project: p, environmentName: store.shell?.environment.name ?? "This Mac")
+            ProjectRepositoriesSection(project: p, environmentName: store.shell?.environment.name ?? "This Mac",
+                                       canBrowse: ["127.0.0.1", "localhost", "::1"].contains(store.baseURL.host ?? ""))
             ProjectCheckoutsSection(project: p, environmentName: store.shell?.environment.name ?? "This Mac", environmentId: store.shell?.environment.environmentId ?? "local")
+            ProjectWorktreeLayoutSection(store: store, project: p)
             SSection("Danger") {
                 SRow("Remove checkout", "Deletes the selected machine's checkout entries and their threads. Other machines and files on disk are not touched.") {
                     SButton("Remove checkout", destructive: true) { deleting = true }
@@ -836,21 +986,43 @@ struct ProjectsSettingsPage: View {
                 Button("Remove", role: .destructive) {
                     let id = p.id
                     scopeProject = ""
-                    Task { await store.deleteProject(id) }
+                    Task {
+                        let code = await store.deleteProject(id)
+                        if code == 0 || code >= 400 { ToastCenter.shared.show(.error, "Failed to remove project", description: Self.failure(code)) }
+                    }
                 }
             } message: { Text("Its threads are removed from Fondation. Files on disk are kept.") }
         }
-        SSection("Actions") {
+        SSection("Actions", subtitle: "Actions are project-scoped commands you can run from the top bar or keybindings.") {
+            if actionsReadOnly {
+                Text("This connection cannot change project actions.")
+                    .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.top, 8)
+            }
             SRow("Actions", "Commands that run in this project's checkout or its worktree, with optional shortcuts.") {
                 HStack(spacing: 8) {
-                    SSmallButton("Import from t3.json", icon: "download") {
-                        guard let p = project, let found = ProjectT3Json.actions(in: p.rootPath) else { NSSound.beep(); return }
-                        let have = Set(actions.map(\.command))
-                        actions.append(contentsOf: found.filter { !have.contains($0.command) })
-                        saveActions()
+                    let have = Set(actions.map(\.command))
+                    let importable = project.flatMap { ProjectT3Json.actions(in: $0.rootPath) }?.filter { !have.contains($0.command) } ?? []
+                    if !importable.isEmpty {
+                        Menu {
+                            Section("Import from t3.json") {
+                                Text("Add actions declared by this checkout without editing them first.")
+                                ForEach(importable) { a in
+                                    Button("\(a.name)  \(a.command)") { actions.append(a); saveActions() }
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text("Import scripts").font(SFont.ui(12, .medium))
+                                LucideIcon(name: "chevron-down", size: 12)
+                            }
+                            .foregroundStyle(SettingsColors.strong(scheme))
+                            .padding(.horizontal, 8).frame(height: 24).contentShape(Rectangle())
+                        }
+                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                        .accessibilityLabel("Import scripts")
                     }
-                    .help("Add actions declared by this checkout without editing them first.")
-                    .disabled(project.map { ProjectT3Json.actions(in: $0.rootPath) == nil } ?? true)
                     SSmallButton("Add action", icon: "plus") {
                         actions.append(ProjectAction(name: "New action", command: ""))
                         saveActions()
@@ -866,17 +1038,31 @@ struct ProjectsSettingsPage: View {
             ForEach($actions) { $a in
                 HStack(spacing: 8) {
                     STextField(placeholder: "Name", text: $a.name, width: 140) { saveActions() }
+                    ProjectActionBadges(action: a)
                     STextField(placeholder: "Command", text: $a.command, width: nil, mono: true) { saveActions() }
                     STextField(placeholder: "Shortcut", text: $a.shortcut, width: 90, mono: true) { saveActions() }
                     SButton("Run", systemImage: "play") { run(a) }.disabled(a.command.isEmpty)
-                    Button { actions.removeAll { $0.id == a.id }; saveActions() } label: { LucideIcon(name: "trash-2", size: 16) }
+                    Button { deletingAction = a } label: { LucideIcon(name: "trash-2", size: 16) }
                         .buttonStyle(.plain).foregroundStyle(T3.hex(0xF87171))
+                        .accessibilityLabel("Delete action")
                 }
-                .padding(.horizontal, 16).padding(.vertical, 10)
+                .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, a.command.trimmingCharacters(in: .whitespaces).isEmpty ? 2 : 10)
+                if a.command.trimmingCharacters(in: .whitespaces).isEmpty && a.name != "New action" {
+                    Text("Command is required.").font(SFont.ui(12)).foregroundStyle(T3.hex(0xF87171))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16).padding(.bottom, 8)
+                }
             }
         }
         .padding(.bottom, -8)
-        Text("Choose a project to manage its name, icon, checkouts and actions.").font(SFont.ui(14)).foregroundStyle(SettingsColors.muted(scheme))
+        .alert(deleteActionTitle, isPresented: Binding(get: { deletingAction != nil }, set: { if !$0 { deletingAction = nil } })) {
+            Button("Cancel", role: .cancel) { deletingAction = nil }
+            Button("Delete action", role: .destructive) {
+                if let a = deletingAction { actions.removeAll { $0.id == a.id }; saveActions() }
+                deletingAction = nil
+            }
+        } message: { Text("This action cannot be undone.") }
+        Text((store.shell?.projects ?? []).isEmpty ? "Add a project from the sidebar to configure it here." : "Choose a project to manage its name, icon, checkouts and actions.").font(SFont.ui(14)).foregroundStyle(SettingsColors.muted(scheme))
             .frame(height: 20)
             .padding(.bottom, 12)
         VStack(spacing: 0) {
@@ -885,8 +1071,7 @@ struct ProjectsSettingsPage: View {
                 if i > 0 { Rectangle().fill(SettingsColors.divider(scheme)).frame(height: 1) }
                 Button { scopeProject = scopeProject == p.id ? "" : p.id } label: {
                     HStack(spacing: 12) {
-                        Text(T3.monogram(p.name)).font(.system(size: 7, weight: .bold, design: .monospaced)).foregroundStyle(.black)
-                            .frame(width: 16, height: 16).background(T3.badgeTint(for: p.name)).clipShape(RoundedRectangle(cornerRadius: 4))
+                        ProjectIconView(projectId: p.id, name: p.name, size: 16)
                         VStack(alignment: .leading, spacing: 0) {
                             Text(p.name).font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme)).frame(height: 20)
                             Text(p.rootPath).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1).truncationMode(.tail).frame(height: 16)
@@ -932,17 +1117,27 @@ struct ProjectsSettingsPage: View {
 
     private func loadActions() async {
         guard let p = project else { actions = []; return }
-        if let d = await store.fetchKV("project-actions.\(p.id)"), let list = try? JSONDecoder().decode([ProjectAction].self, from: d) {
-            actions = list
-        } else {
-            actions = []
-        }
+        let key = "project-actions.\(p.id)"
+        actions = MacKV.cached(store, key, as: [ProjectAction].self) ?? []
+        // 404 = aucune action ; échec réseau = la liste affichée reste.
+        if let r = await MacKV.read(store, key, as: [ProjectAction].self) { actions = r ?? [] }
     }
 
     private func saveActions() {
         guard let p = project else { return }
         let data = (try? JSONEncoder().encode(actions)) ?? Data("[]".utf8)
-        Task { await store.putKV("project-actions.\(p.id)", json: data) }
+        MacKV.write(store, "project-actions.\(p.id)", data)
+        Task { actionsReadOnly = await store.putKVStatus("project-actions.\(p.id)", json: data) == 403 }
+    }
+
+    private var deleteActionTitle: String {
+        let deleteName = deletingAction?.name ?? ""
+        return "Delete action \"\(deleteName)\"?"
+    }
+
+    /// Détail des toasts d'échec projet (T3 `reportProjectFailure`).
+    static func failure(_ code: Int) -> String {
+        code == 0 ? "Could not reach the server" : code == 403 ? "This connection cannot change projects." : "The server refused the change (\(code))."
     }
 
     /// Lance l'action dans un terminal PTY du daemon, à la racine du projet.
@@ -953,6 +1148,76 @@ struct ProjectsSettingsPage: View {
             await store.openTerminal(terminalId: tid, cwd: p.rootPath)
             await store.writeTerminal(terminalId: tid, input: a.command + "\n")
         }
+        ProjectSettleActions.openPreview(a)
+    }
+}
+
+// ── Agent browser access (daemon KV, shared with iOS) ──
+
+/// T3 `enableAgentBrowserAccess` (default on). The daemon reads `settings.agentBrowserAccess`, or
+/// `settings.project.<id>.agentBrowserAccess` for a project override, on every turn
+/// (`crates/fondation-remote/src/agent_browser.rs`); an absent key means on.
+/// Older Mac builds kept the switch in UserDefaults only, where the daemon never saw it.
+@MainActor @Observable
+final class AgentBrowserAccessSetting {
+    static let builtIn = true
+    var on = AgentBrowserAccessSetting.builtIn
+    /// A value is stored on the environment (global or for the project), not the built-in default.
+    var isSet = false
+
+    static func key(_ project: String) -> String {
+        project.isEmpty ? "settings.agentBrowserAccess" : "settings.project.\(project).agentBrowserAccess"
+    }
+
+    /// Same values as the daemon's `parse_switch`: Bool, 0/1, "true"/"false"/"1"/"0".
+    static func decode(_ data: Data) -> Bool? {
+        if let b = try? JSONDecoder().decode(Bool.self, from: data) { return b }
+        if let n = try? JSONDecoder().decode(Int.self, from: data) { return n != 0 }
+        if let s = try? JSONDecoder().decode(String.self, from: data) {
+            switch s.trimmingCharacters(in: .whitespaces) {
+            case "true", "1": return true
+            case "false", "0": return false
+            default: return nil
+            }
+        }
+        return nil
+    }
+
+    func load(_ store: FondationStoreViewModel, _ project: String) async {
+        await migrateLegacyPref(store)
+        let scopes = project.isEmpty ? [""] : ["", project]
+        var value = Self.builtIn, set = false
+        for scope in scopes {
+            if let d = MacKV.cached(store, Self.key(scope)), let b = Self.decode(d) { value = b; set = true }
+        }
+        on = value; isSet = set
+        value = Self.builtIn; set = false
+        for scope in scopes {
+            switch await MacKV.read(store, Self.key(scope)) {
+            case .value(let d): if let b = Self.decode(d) { value = b; set = true }
+            case .absent: break
+            case .failed: return
+            }
+        }
+        on = value; isSet = set
+    }
+
+    func set(_ store: FondationStoreViewModel, _ project: String, _ value: Bool) {
+        on = value
+        isSet = true
+        MacKV.write(store, Self.key(project), value)
+    }
+
+    /// Copies an explicit local choice (`pref.browser.agentAccess`, written only when the user flipped
+    /// the old switch) to the daemon when the global key is still absent, then deletes it (once).
+    /// A value already on the daemon wins; nothing else is ever written, so an absent key stays on.
+    private func migrateLegacyPref(_ store: FondationStoreViewModel) async {
+        let d = UserDefaults.standard
+        guard AutoSettleSettings.legacyMigrationAllowed, d.object(forKey: Pref.browserAgentAccess) != nil else { return }
+        let (code, _) = await store.fetchKVStatus(Self.key(""))
+        if code == 404 { MacKV.write(store, Self.key(""), d.bool(forKey: Pref.browserAgentAccess)) }
+        guard code == 404 || (200..<300).contains(code) else { return } // network failure: try again later
+        d.removeObject(forKey: Pref.browserAgentAccess)
     }
 }
 
@@ -1002,21 +1267,40 @@ final class AutoSettleSettings {
 
     func load(_ store: FondationStoreViewModel, _ project: String) async {
         await migrateLegacyPrefs(store)
+        // MacSettingsSync.swift : cache affiché tout de suite, 404 = défaut, échec réseau = valeur gardée.
+        let scopes = project.isEmpty ? [""] : ["", project]
         var mergedValue = true
         var keepValue = false
         var daysValue: Int? = Self.defaultDays
+        for scope in scopes {
+            if let b = MacKV.cached(store, Self.key("autoSettleMerged", scope), as: Bool.self) { mergedValue = b }
+            if let b = MacKV.cached(store, Self.key("autoSettleKeepPullRequests", scope), as: Bool.self) { keepValue = b }
+            if let d = MacKV.cached(store, Self.key("autoSettleAfterDays", scope)), let v = Self.decodeDays(d) { daysValue = v }
+        }
+        merged = mergedValue
+        keepPullRequests = keepValue
+        days = daysValue
         // Global first, then the project override on top (absent override = inherit).
-        for scope in project.isEmpty ? [""] : ["", project] {
-            if let d = await store.fetchKV(Self.key("autoSettleMerged", scope)), let b = try? JSONDecoder().decode(Bool.self, from: d) {
-                mergedValue = b
+        var failed = false
+        mergedValue = true; keepValue = false; daysValue = Self.defaultDays
+        for scope in scopes {
+            switch await MacKV.read(store, Self.key("autoSettleMerged", scope)) {
+            case .value(let d): if let b = try? JSONDecoder().decode(Bool.self, from: d) { mergedValue = b }
+            case .absent: break
+            case .failed: failed = true
             }
-            if let d = await store.fetchKV(Self.key("autoSettleKeepPullRequests", scope)), let b = try? JSONDecoder().decode(Bool.self, from: d) {
-                keepValue = b
+            switch await MacKV.read(store, Self.key("autoSettleKeepPullRequests", scope)) {
+            case .value(let d): if let b = try? JSONDecoder().decode(Bool.self, from: d) { keepValue = b }
+            case .absent: break
+            case .failed: failed = true
             }
-            if let d = await store.fetchKV(Self.key("autoSettleAfterDays", scope)), let v = Self.decodeDays(d) {
-                daysValue = v
+            switch await MacKV.read(store, Self.key("autoSettleAfterDays", scope)) {
+            case .value(let d): if let v = Self.decodeDays(d) { daysValue = v }
+            case .absent: break
+            case .failed: failed = true
             }
         }
+        guard !failed else { return }
         merged = mergedValue
         keepPullRequests = keepValue
         days = daysValue
@@ -1024,12 +1308,12 @@ final class AutoSettleSettings {
 
     func setMerged(_ store: FondationStoreViewModel, _ project: String, _ on: Bool) async {
         merged = on
-        _ = await store.putKV(Self.key("autoSettleMerged", project), json: (try? JSONEncoder().encode(on)) ?? Data("true".utf8))
+        MacKV.write(store, Self.key("autoSettleMerged", project), on)
     }
 
     func setKeepPullRequests(_ store: FondationStoreViewModel, _ project: String, _ on: Bool) async {
         keepPullRequests = on
-        _ = await store.putKV(Self.key("autoSettleKeepPullRequests", project), json: (try? JSONEncoder().encode(on)) ?? Data("false".utf8))
+        MacKV.write(store, Self.key("autoSettleKeepPullRequests", project), on)
     }
 
     func setDays(_ store: FondationStoreViewModel, _ project: String, _ value: Int?) async {
@@ -1037,7 +1321,7 @@ final class AutoSettleSettings {
         days = clamped
         // Same encoding as iOS (MSServerPrefs strings): "N" or "" for off.
         let raw = clamped.map(String.init) ?? ""
-        _ = await store.putKV(Self.key("autoSettleAfterDays", project), json: (try? JSONEncoder().encode(raw)) ?? Data("\"\"".utf8))
+        MacKV.write(store, Self.key("autoSettleAfterDays", project), raw)
     }
 
     /// Older builds kept these settings in UserDefaults (`pref.threads.autoSettle*`), where the daemon

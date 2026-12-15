@@ -124,7 +124,7 @@ pub struct ReviewGuideResult {
 }
 
 /// T3 server settings for review guides.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct ReviewGuideSettings {
     #[serde(default)]
     pub enabled: bool,
@@ -136,18 +136,6 @@ pub struct ReviewGuideSettings {
     pub writer_model: Option<String>,
     #[serde(default)]
     pub instructions: String,
-}
-
-impl Default for ReviewGuideSettings {
-    fn default() -> Self {
-        // T3 decodes `reviewGuidesEnabled` with a default of false.
-        Self {
-            enabled: false,
-            model: None,
-            writer_model: None,
-            instructions: String::new(),
-        }
-    }
 }
 
 // ── Prompt (T3 `buildReviewGuidePrompt`) ──
@@ -514,15 +502,16 @@ fn prepare_checkout(
     })?;
     let has = |sha: &str| git(work, &["cat-file", "-e", &format!("{sha}^{{commit}}")]).is_ok();
     let mut head_ok = has(&facts.head_sha);
-    if !head_ok && std::env::var_os("FONDATION_REVIEW_GUIDE_NO_FETCH").is_none() {
-        if let Ok(url) = git(root, &["remote", "get-url", "origin"]) {
-            head_ok = git(
-                work,
-                &["fetch", "--quiet", &url, &format!("pull/{number}/head")],
-            )
-            .is_ok()
-                && has(&facts.head_sha);
-        }
+    if !head_ok
+        && std::env::var_os("FONDATION_REVIEW_GUIDE_NO_FETCH").is_none()
+        && let Ok(url) = git(root, &["remote", "get-url", "origin"])
+    {
+        head_ok = git(
+            work,
+            &["fetch", "--quiet", &url, &format!("pull/{number}/head")],
+        )
+        .is_ok()
+            && has(&facts.head_sha);
     }
     if head_ok {
         git(work, &["checkout", "--quiet", "--detach", &facts.head_sha])
@@ -596,8 +585,11 @@ async fn run_agent(
         runtime_mode: RuntimeMode::Supervised,
         interaction_mode: InteractionMode::Default,
         mcp_endpoint_url: None,
+        session_mcp: Default::default(),
         handoff_context: None,
         model_options: None,
+        env: vec![],
+        lost_session_replay: None,
     };
     let a2 = Arc::clone(&adapter);
     let turn = tokio::spawn(async move { a2.run_turn(req, tx).await });
@@ -649,8 +641,7 @@ async fn run_agent(
     let text = texts
         .into_iter()
         .map(|(_, t)| t)
-        .filter(|t| t.contains('{'))
-        .last()
+        .rfind(|t| t.contains('{'))
         .ok_or("The agent finished without an answer.")?;
     Ok((text, model_id))
 }

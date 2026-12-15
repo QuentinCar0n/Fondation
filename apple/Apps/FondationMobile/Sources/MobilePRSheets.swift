@@ -11,6 +11,8 @@ struct MobilePRLabelsScreen: View {
     let projectId: String
     let number: UInt64
     let current: [MobilePRLabel]
+    /// viewerCanTriage du dépôt ; nil si inconnu.
+    var canTriage: Bool? = nil
     var onDone: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @State private var all: [ForgeLabel]?
@@ -19,14 +21,25 @@ struct MobilePRLabelsScreen: View {
     @State private var query = ""
     @State private var saveError: String?
 
+    /// T3 PullRequestLabelsScreen : premier obstacle (connexion, portée de l'appareil, accès triage).
+    private var labelsBlockedReason: String? {
+        if !store.isConnected { return "Reconnect to change labels." }
+        if !MobileThreadB2Scopes.shared.canWriteSourceControl { return "This device isn't allowed to change source control on this environment." }
+        // [w4] T3 : le fournisseur sans libellés (capabilities.labels) passe avant l'accès triage.
+        if unsupported { return "This provider doesn't support changing labels." }
+        if canTriage == false { return "Changing labels needs triage access on this repository." }
+        return nil
+    }
+    @State private var unsupported = false
+
     var body: some View {
         NavigationStack {
             Group {
                 if let all {
                     let items = all.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
                     List {
-                        if !store.isConnected {
-                            Text("Reconnect to change labels.").font(.system(size: 13)).foregroundStyle(T3M.muted).listRowBackground(T3M.screen)
+                        if let blocked = labelsBlockedReason {
+                            Text(blocked).font(.system(size: 13)).foregroundStyle(T3M.muted).listRowBackground(T3M.screen)
                         }
                         if all.isEmpty {
                             empty("This repository has no labels", "Create labels on the provider to use them here.")
@@ -44,7 +57,7 @@ struct MobilePRLabelsScreen: View {
                                     if selected.contains(l.name) { Image(systemName: "checkmark").foregroundStyle(T3M.primary) }
                                 }
                             }
-                            .disabled(!store.isConnected)
+                            .disabled(labelsBlockedReason != nil)
                             .listRowBackground(T3M.screen)
                             .accessibilityAddTraits(selected.contains(l.name) ? .isSelected : [])
                         }
@@ -84,7 +97,11 @@ struct MobilePRLabelsScreen: View {
     }
 
     private func load() async {
-        do { all = try await store.fetchRepoLabels(projectId: projectId); error = nil } catch { self.error = mobilePRErrorText(error) }
+        do { all = try await store.fetchRepoLabels(projectId: projectId); error = nil; unsupported = false } catch {
+            let text = mobilePRErrorText(error)
+            // [w4] Fournisseur sans libellés (501, « not supported ») : la liste reste vide, la raison est dite.
+            if W4PullRequests.isUnsupported(text) { unsupported = true; all = []; self.error = nil } else { self.error = text }
+        }
     }
 
     /// T3 envoie les changements à la fermeture de la feuille.
@@ -119,6 +136,8 @@ struct MobilePRReviewersScreen: View {
     @State private var error: String?
     @State private var pending = false
     @State private var saveAlert: MobilePRAlert?
+    @State private var searched: [String] = [] // [w4]
+    @State private var searchFailure: String? // [w4]
 
     private var allowed: Bool { store.isConnected && open }
 
@@ -141,6 +160,10 @@ struct MobilePRReviewersScreen: View {
     private var candidateList: some View {
         let q = query.trimmingCharacters(in: .whitespaces)
         var people = result?.candidates ?? []
+        // [w4] T3 provider search : comptes trouvés sur l'hôte pour la recherche, ajoutés aux candidats listés.
+        for login in searched where !people.contains(where: { $0.login.caseInsensitiveCompare(login) == .orderedSame }) {
+            people.append(MobileReviewerCandidate(id: login, login: login, name: nil, kind: "user"))
+        }
         // PullRequestReviewersScreen : en erreur de lecture, liste vide et état Couldn't load reviewers + Retry.
         for l in requested where loadError == nil && !people.contains(where: { $0.id == l || $0.login == l }) {
             people.append(MobileReviewerCandidate(id: l, login: l, name: nil, kind: "user"))
@@ -152,6 +175,10 @@ struct MobilePRReviewersScreen: View {
                     .font(.system(size: 12)).foregroundStyle(T3M.muted)
                 if !allowed {
                     Text("Requesting reviews requires write access and an open pull request.").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                }
+                if let searchFailure {
+                    Text("Only listed reviewers are matched: the provider search failed. \(searchFailure)")
+                        .font(.system(size: 12)).foregroundStyle(T3M.muted)
                 }
             }
             .listRowBackground(T3M.screen)
@@ -198,6 +225,21 @@ struct MobilePRReviewersScreen: View {
         }
         .listStyle(.plain).scrollContentBackground(.hidden).background(T3M.screen)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search reviewers")
+        .task(id: q) { await searchProvider(q) }
+    }
+
+    /// [w4] Recherche sur l'hôte (GET /api/mobile/authors) dès deux caractères ; l'échec garde la liste.
+    private func searchProvider(_ q: String) async {
+        guard q.count >= 2, result?.listCandidates != false else { searched = []; searchFailure = nil; return }
+        try? await Task.sleep(for: .milliseconds(300))
+        guard !Task.isCancelled else { return }
+        do {
+            searched = try await store.searchMobilePRAuthors(query: q)
+            searchFailure = nil
+        } catch {
+            searched = []
+            searchFailure = mobilePRErrorText(error)
+        }
     }
 
     /// L'hôte accepte un identifiant mais ne liste pas les candidats.
@@ -274,6 +316,8 @@ struct MobilePRReviewSheet: View {
     var drafts: Binding<[MobilePRDraftComment]>? = nil
     /// Tête actuelle de la PR : un brouillon écrit sur une autre tête est périmé.
     var currentHead: String? = nil
+    /// [w4] PR encore ouverte : sinon les commentaires de ligne restent en brouillon (T3 canSubmitComments).
+    var canSubmitComments = true
     /// Toucher un brouillon : l'éditer (ou choisir sa nouvelle ligne s'il est périmé).
     var onEditDraft: ((MobilePRDraftComment) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
@@ -282,7 +326,8 @@ struct MobilePRReviewSheet: View {
     @State private var submitting = false
     @State private var error: String?
 
-    private var pendingDrafts: [MobilePRDraftComment] { postOnly ? [] : (drafts?.wrappedValue ?? []) }
+    private var pendingDrafts: [MobilePRDraftComment] { postOnly || !canSubmitComments ? [] : (drafts?.wrappedValue ?? []) }
+    private var keptDrafts: Bool { !postOnly && !canSubmitComments && !(drafts?.wrappedValue ?? []).isEmpty }
     private func isOutdated(_ d: MobilePRDraftComment) -> Bool { d.headSha != nil && currentHead != nil && d.headSha != currentHead }
     private var stale: Bool { pendingDrafts.contains(where: isOutdated) }
     private var canSubmit: Bool {
@@ -314,6 +359,10 @@ struct MobilePRReviewSheet: View {
                     Text("The branch changed since you wrote a comment. Choose its current line before submitting.")
                         .font(.system(size: 14)).foregroundStyle(T3M.danger)
                 }
+                if keptDrafts {
+                    Text("You can no longer submit line comments on this \(W4PullRequests.term). Your drafts are kept here.")
+                        .font(.system(size: 14)).foregroundStyle(T3M.danger)
+                }
                 if let error { Text(error).font(.system(size: 13)).foregroundStyle(T3M.danger) }
             }
             .padding(16)
@@ -339,6 +388,8 @@ struct MobilePRReviewSheet: View {
     }
 
     private func submit() async {
+        // T3 : garde-fou si l'envoi part malgré un formulaire incomplet (raccourci, double appui).
+        guard canSubmit else { error = "Add your feedback and check your permissions before submitting."; return }
         submitting = true
         defer { submitting = false }
         do {
@@ -399,6 +450,9 @@ struct MobilePREditScreen: View {
     /// T3 nomme le premier obstacle, pour dire ce qui le lèverait.
     private var readOnlyReason: String? {
         if let store, !store.isConnected { return "Reconnect to save changes." }
+        if store != nil && !MobileThreadB2Scopes.shared.canWriteSourceControl {
+            return "This device isn't allowed to change source control on this environment."
+        }
         if !canEdit { return field == "comment" ? "You can't edit this comment." : "You can't edit this pull request." }
         return nil
     }

@@ -127,6 +127,9 @@ func (s *Server) enrollHost(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_signature", "The machine certificate does not verify.")
 		return
 	}
+	if !s.hostSpaceFree(w, r, p.AccountID, id) {
+		return
+	}
 	token := "fht_" + randomToken(32)
 	tag, err := s.db.Exec(ctx, `INSERT INTO hosts (id, account_id, name, os, arch, version, noise_pub, sign_pub, status, host_token_hash, issuer_device_id, cert_sig, requested_ip, approved_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'approved', $9, $10, $11, $12, now())
@@ -195,7 +198,7 @@ func (s *Server) listHosts(w http.ResponseWriter, r *http.Request) {
 		s.internalErr(w, r, err, "list_hosts_failed")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"hosts": hosts})
+	writeJSON(w, http.StatusOK, map[string]any{"hosts": hosts, "host_limit": s.cfg.HostLimit(), "hosts_used": len(hosts)})
 }
 
 func (s *Server) listHostRequests(w http.ResponseWriter, r *http.Request) {
@@ -240,6 +243,9 @@ func (s *Server) approveHostRequest(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_signature", "This request's key does not match. Reject it.")
 		return
 	}
+	if !s.hostSpaceFree(w, r, p.AccountID, id) {
+		return
+	}
 	if _, err := s.db.Exec(ctx, `UPDATE hosts SET status = 'approved', issuer_device_id = $3, cert_sig = $4, approved_at = now() WHERE id = $1 AND account_id = $2 AND status = 'pending'`,
 		id, p.AccountID, p.DeviceID, sig); err != nil {
 		s.internalErr(w, r, err, "approve_host_failed")
@@ -277,7 +283,7 @@ func (s *Server) deregisterHost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r.Context(), s.db, p.AccountID, p.DeviceID, "host_deregistered", id, s.clientIP(r), nil)
-	s.relay.DisconnectHost(id)
+	s.hostRemoved(r.Context(), id)
 	w.WriteHeader(http.StatusNoContent)
 }
 

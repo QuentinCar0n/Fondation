@@ -33,7 +33,28 @@ pub enum OrchestratorError {
     /// [wave19] An answer carries more files than T3's PROVIDER_SEND_TURN_MAX_ATTACHMENTS.
     #[error("Too many attachments.")]
     TooManyAttachments,
+    /// T3 `buildPendingUserInputAnswers` returned null: an answer is missing or invalid.
+    #[error("invalid answer: {0}")]
+    InvalidAnswer(String),
+    /// T3 archive of a running thread: the client must interrupt it first.
+    #[error("This thread is working. Interrupt it first, then try again.")]
+    ThreadWorking,
 }
+
+/// Whether a thread's run is in progress (archive refuses it, T3 "Interrupt it first").
+pub fn thread_is_working(state: &RunState) -> bool {
+    matches!(
+        state,
+        RunState::Starting { .. }
+            | RunState::Running { .. }
+            | RunState::AwaitingInput { .. }
+            | RunState::Compacting { .. }
+            | RunState::AwaitingCheckpoint { .. }
+    )
+}
+
+/// Answer recorded when the user dismisses a question (T3 "Dismiss without answering").
+pub const USER_INPUT_DISMISSED: &str = "The user dismissed the question without answering.";
 
 /// T3 "Inactive days" default (`DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS`, contracts settings.ts).
 pub const DEFAULT_AUTO_SETTLE_AFTER_DAYS: i64 = 7;
@@ -44,7 +65,11 @@ pub const DAY_MS: i64 = 86_400_000;
 
 /// Whether the auto-settle ticker may settle `thread` at `now_ms` after `after_ms` of inactivity.
 /// `Err` names the first rule that keeps the thread out. Pure: the caller passes the clock.
-pub fn auto_settle_eligibility(thread: &ThreadSummary, after_ms: i64, now_ms: i64) -> Result<(), &'static str> {
+pub fn auto_settle_eligibility(
+    thread: &ThreadSummary,
+    after_ms: i64,
+    now_ms: i64,
+) -> Result<(), &'static str> {
     if thread.settled_at_ms.is_some() {
         return Err("already settled");
     }
@@ -53,6 +78,9 @@ pub fn auto_settle_eligibility(thread: &ThreadSummary, after_ms: i64, now_ms: i6
     }
     if thread.user_unsettled_at_ms.is_some() {
         return Err("un-settled by the user since the last activity");
+    }
+    if thread.archived_at_ms.is_some() {
+        return Err("archived");
     }
     if thread.is_side_chat || thread.parent_thread_id.is_some() {
         return Err("not a listed top-level thread");
@@ -70,7 +98,10 @@ pub fn auto_settle_eligibility(thread: &ThreadSummary, after_ms: i64, now_ms: i6
         return Err("queued turns");
     }
     match thread.run_state {
-        RunState::Idle | RunState::Completed { .. } | RunState::Cancelled { .. } | RunState::Failed { .. } => {}
+        RunState::Idle
+        | RunState::Completed { .. }
+        | RunState::Cancelled { .. }
+        | RunState::Failed { .. } => {}
         _ => return Err("turn in progress"),
     }
     if now_ms.saturating_sub(thread.updated_at_ms) < after_ms {
@@ -91,7 +122,10 @@ pub fn merge_settle_eligibility(thread: &ThreadSummary, now_ms: i64) -> Result<(
 
 /// Whether a rejection is temporary: the thread may still settle for the same merge later.
 pub fn merge_settle_retryable(reason: &str) -> bool {
-    matches!(reason, "turn in progress" | "pending approval" | "queued turns" | "thread changed since the scan")
+    matches!(
+        reason,
+        "turn in progress" | "pending approval" | "queued turns" | "thread changed since the scan"
+    )
 }
 
 /// The run a thread is on or last finished, if any.
@@ -107,6 +141,21 @@ pub fn current_run_id(state: &RunState) -> Option<&str> {
         | RunState::Completed { run_id, .. }
         | RunState::Cancelled { run_id }
         | RunState::Failed { run_id, .. } => Some(run_id),
+    }
+}
+
+/// Whether a provider's terminal report (`ProviderTurnCompleted`, or `ProviderTurnFailed` when
+/// `failure`) must be ignored instead of overwriting the thread's run state.
+///
+/// Two cases are stale: the report names a run that is no longer the thread's current run (a
+/// stopped process that exits after the user started a new turn), and a failure report for a run
+/// the user stopped (the CLI exits by signal after Stop: the thread stays Cancelled instead of
+/// showing an error). A completion after Stop still goes through, so the stopped turn's files
+/// are checkpointed.
+pub fn is_stale_terminal_report(state: &RunState, run_id: &str, failure: bool) -> bool {
+    match current_run_id(state) {
+        Some(current) if current != run_id => true,
+        _ => failure && matches!(state, RunState::Cancelled { run_id: r } if r == run_id),
     }
 }
 
@@ -162,6 +211,23 @@ pub fn decide(
     cmd: OrchestrationCommand,
     now_ms: i64,
 ) -> Result<Decision, OrchestratorError> {
+    let mut d = decide_inner(state, cmd, now_ms)?;
+    // Nothing waits any more: the list badge ("Approval" / "Input") goes away with the count.
+    for e in &mut d.events {
+        if let DomainEvent::ThreadUpserted(t) = e
+            && t.pending_approvals == 0
+        {
+            t.pending_request_kind = None;
+        }
+    }
+    Ok(d)
+}
+
+fn decide_inner(
+    state: &OrchestratorState,
+    cmd: OrchestrationCommand,
+    now_ms: i64,
+) -> Result<Decision, OrchestratorError> {
     match cmd {
         OrchestrationCommand::CreateProject {
             project_id,
@@ -200,7 +266,7 @@ pub fn decide(
                 .projects
                 .get(&project_id)
                 .cloned()
-                .ok_or_else(|| OrchestratorError::ProjectNotFound(project_id))?;
+                .ok_or(OrchestratorError::ProjectNotFound(project_id))?;
             if let Some(n) = name {
                 project.monogram = monogram_for(&n);
                 project.name = n;
@@ -263,7 +329,13 @@ pub fn decide(
                 parent_thread_id,
                 link_origin,
                 title,
-                branch: base_branch.clone().or_else(|| project.default_branch.clone()),
+                // An empty base branch means "no branch" (chat outside a repository or on a
+                // detached HEAD, see fondation-remote thread_branch).
+                branch: match base_branch.as_deref() {
+                    Some("") => None,
+                    Some(b) => Some(b.to_string()),
+                    None => project.default_branch.clone(),
+                },
                 worktree_path: None,
                 provider_instance_id,
                 model_id,
@@ -281,8 +353,10 @@ pub fn decide(
                 active_order: None,
                 auto_settle_disabled_at_ms: None,
                 user_unsettled_at_ms: None,
+                archived_at_ms: None,
                 last_seq: 0,
                 pending_approvals: 0,
+                pending_request_kind: None,
                 diff_added: 0,
                 diff_removed: 0,
                 updated_at_ms: now_ms,
@@ -419,8 +493,10 @@ pub fn decide(
                 active_order: None,
                 auto_settle_disabled_at_ms: None,
                 user_unsettled_at_ms: None,
+                archived_at_ms: None,
                 last_seq: 0,
                 pending_approvals: 0,
+                pending_request_kind: None,
                 diff_added: source.diff_added,
                 diff_removed: source.diff_removed,
                 updated_at_ms: now_ms,
@@ -618,43 +694,69 @@ pub fn decide(
 
             // T3 #54104 invariant: switching provider ALWAYS produces an explicit ContextHandoff.
             let mut handoff_context = None;
-            if let Some(new_prov) = provider_instance_id {
-                if new_prov != thread.provider_instance_id {
-                    let from = thread.provider_instance_id.clone();
-                    let summary = format!(
-                        "Portable context handoff from {from} to {new_prov} on thread '{}'",
-                        thread.title
-                    );
-                    d.events.push(DomainEvent::ContextHandoffCreated {
-                        thread_id: thread_id.clone(),
-                        from_provider: from.clone(),
+            // Model of this turn and the one before it (T3 handoff endpoints and `modelSwitch`).
+            let previous_model = thread.model_id.clone();
+            let next_model = model_id
+                .clone()
+                .filter(|m| m != "Default" && !m.is_empty())
+                .or_else(|| previous_model.clone());
+            let mut model_switch = None;
+            if provider_instance_id
+                .as_ref()
+                .is_none_or(|p| *p == thread.provider_instance_id)
+                && previous_model.is_some()
+                && next_model != previous_model
+                && state.next_ordinal.contains_key(&thread_id)
+            {
+                // T3 `modelSwitch`: same instance, other model. Shown under the user message.
+                model_switch = Some(TurnItemKind::Handoff {
+                    from_provider: thread.provider_instance_id.clone(),
+                    to_provider: thread.provider_instance_id.clone(),
+                    summary: String::new(),
+                    from_model: previous_model.clone(),
+                    to_model: next_model.clone(),
+                });
+            }
+            if let Some(new_prov) = provider_instance_id
+                && new_prov != thread.provider_instance_id
+            {
+                let from = thread.provider_instance_id.clone();
+                let summary = format!(
+                    "Portable context handoff from {from} to {new_prov} on thread '{}'",
+                    thread.title
+                );
+                d.events.push(DomainEvent::ContextHandoffCreated {
+                    thread_id: thread_id.clone(),
+                    from_provider: from.clone(),
+                    to_provider: new_prov.clone(),
+                    summary: summary.clone(),
+                });
+                d.events.push(DomainEvent::TurnItemUpserted(TurnItem {
+                    id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                    thread_id: thread_id.clone(),
+                    run_id: run_id.clone(),
+                    ordinal,
+                    created_at_ms: now_ms,
+                    updated_at_ms: now_ms,
+                    kind: TurnItemKind::Handoff {
+                        from_provider: from,
                         to_provider: new_prov.clone(),
                         summary: summary.clone(),
-                    });
-                    d.events.push(DomainEvent::TurnItemUpserted(TurnItem {
-                        id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-                        thread_id: thread_id.clone(),
-                        run_id: run_id.clone(),
-                        ordinal,
-                        created_at_ms: now_ms,
-                        updated_at_ms: now_ms,
-                        kind: TurnItemKind::Handoff {
-                            from_provider: from,
-                            to_provider: new_prov.clone(),
-                            summary: summary.clone(),
-                        },
-                    }));
-                    ordinal += 1;
-                    handoff_context = Some(summary);
-                    thread.provider_instance_id = new_prov;
-                    thread.provider_session_id = None;
-                }
+                        from_model: previous_model.clone(),
+                        to_model: next_model.clone(),
+                    },
+                }));
+                ordinal += 1;
+                handoff_context = Some(summary);
+                thread.provider_instance_id = new_prov;
+                thread.provider_session_id = None;
             }
 
-            if let Some(m) = model_id {
-                if m != "Default" && !m.is_empty() {
-                    thread.model_id = Some(m);
-                }
+            if let Some(m) = model_id
+                && m != "Default"
+                && !m.is_empty()
+            {
+                thread.model_id = Some(m);
             }
             if let Some(rm) = runtime_mode {
                 thread.runtime_mode = rm;
@@ -693,6 +795,17 @@ pub fn decide(
 
             d.events.push(DomainEvent::ThreadUpserted(thread.clone()));
             d.events.push(DomainEvent::TurnItemUpserted(user_item));
+            if let Some(kind) = model_switch {
+                d.events.push(DomainEvent::TurnItemUpserted(TurnItem {
+                    id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                    thread_id: thread_id.clone(),
+                    run_id: run_id.clone(),
+                    ordinal: ordinal + 1,
+                    created_at_ms: now_ms,
+                    updated_at_ms: now_ms,
+                    kind,
+                }));
+            }
             d.effects.push(OutboxEffect::StartProviderTurn {
                 model_options,
                 thread_id,
@@ -736,7 +849,8 @@ pub fn decide(
             if is_idle {
                 return decide(
                     state,
-                    OrchestrationCommand::SendTurn { sender,
+                    OrchestrationCommand::SendTurn {
+                        sender,
                         model_options: None,
                         thread_id,
                         run_id,
@@ -836,12 +950,17 @@ pub fn decide(
                         };
                         // T3 approval feedback: the message declines the request, so the card shows
                         // it as denied with this text, as a Decline from the card would.
-                        if let Some(mut req_item) = state.open_requests.get(&req).cloned() {
-                            if let TurnItemKind::ApprovalRequest { decision: ref mut dec, .. } = req_item.kind {
-                                *dec = Some(ApprovalDecision::Deny { feedback: Some(text.clone()) });
-                                req_item.updated_at_ms = now_ms;
-                                d.events.push(DomainEvent::TurnItemUpserted(req_item));
-                            }
+                        if let Some(mut req_item) = state.open_requests.get(&req).cloned()
+                            && let TurnItemKind::ApprovalRequest {
+                                decision: ref mut dec,
+                                ..
+                            } = req_item.kind
+                        {
+                            *dec = Some(ApprovalDecision::Deny {
+                                feedback: Some(text.clone()),
+                            });
+                            req_item.updated_at_ms = now_ms;
+                            d.events.push(DomainEvent::TurnItemUpserted(req_item));
                         }
                         d.effects.push(OutboxEffect::ResolveProviderRequest {
                             thread_id: thread_id.clone(),
@@ -950,10 +1069,8 @@ pub fn decide(
                     thread.run_state = RunState::Cancelled {
                         run_id: run_id.clone(),
                     };
-                    d.effects.push(OutboxEffect::CancelProviderTurn {
-                        thread_id,
-                        run_id,
-                    });
+                    d.effects
+                        .push(OutboxEffect::CancelProviderTurn { thread_id, run_id });
                 } else {
                     thread.run_state = RunState::Running {
                         run_id,
@@ -977,10 +1094,7 @@ pub fn decide(
                 .cloned()
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
             let mut d = Decision::new(Some(thread_id));
-            if let RunState::Running {
-                pending_steers, ..
-            } = &mut thread.run_state
-            {
+            if let RunState::Running { pending_steers, .. } = &mut thread.run_state {
                 for s in pending_steers.iter_mut() {
                     if s.steer_id == steer_id {
                         s.delivered_at_ms = Some(now_ms);
@@ -1023,6 +1137,18 @@ pub fn decide(
                 _ => now_ms,
             };
             thread.pending_approvals += 1;
+            thread.pending_request_kind = Some(
+                match &item.kind {
+                    TurnItemKind::ApprovalRequest { .. } => "approval",
+                    TurnItemKind::UserInputRequest { .. } => "user_input",
+                    TurnItemKind::SecretRequest { .. } => "secret",
+                    TurnItemKind::FeedbackRequest { .. } => "feedback",
+                    TurnItemKind::LinkRequest { .. } => "link",
+                    TurnItemKind::HandoffRequest { .. } => "handoff",
+                    _ => "approval",
+                }
+                .into(),
+            );
             thread.run_state = RunState::AwaitingInput {
                 run_id,
                 request_id: req_id,
@@ -1050,7 +1176,12 @@ pub fn decide(
             let mut d = Decision::new(Some(thread_id.clone()));
 
             let (approved, feedback) = match &decision {
-                ApprovalDecision::ApproveOnce | ApprovalDecision::ApproveSession => (true, None),
+                ApprovalDecision::ApproveOnce => (true, None),
+                // Adapters that can remember a tool for the session read this marker.
+                ApprovalDecision::ApproveSession => (
+                    true,
+                    Some(fondation_protocol::APPROVE_SESSION_TEXT.to_string()),
+                ),
                 ApprovalDecision::Deny { feedback } => (false, feedback.clone()),
             };
 
@@ -1080,16 +1211,15 @@ pub fn decide(
                 thread.pending_approvals = thread.pending_approvals.saturating_sub(1);
             }
 
-            if let Some(mut req_item) = state.open_requests.get(&request_id).cloned() {
-                if let TurnItemKind::ApprovalRequest {
+            if let Some(mut req_item) = state.open_requests.get(&request_id).cloned()
+                && let TurnItemKind::ApprovalRequest {
                     decision: ref mut dec,
                     ..
                 } = req_item.kind
-                {
-                    *dec = Some(decision);
-                    req_item.updated_at_ms = now_ms;
-                    d.events.push(DomainEvent::TurnItemUpserted(req_item));
-                }
+            {
+                *dec = Some(decision);
+                req_item.updated_at_ms = now_ms;
+                d.events.push(DomainEvent::TurnItemUpserted(req_item));
             }
 
             thread.updated_at_ms = now_ms;
@@ -1103,16 +1233,63 @@ pub fn decide(
             Ok(d)
         }
 
+        OrchestrationCommand::DismissUserInput {
+            thread_id,
+            request_id,
+        } => {
+            // T3 "Dismiss without answering": only a dismissible request closes without answers.
+            let dismissible = matches!(
+                state.open_requests.get(&request_id).map(|i| &i.kind),
+                Some(TurnItemKind::UserInputRequest {
+                    dismissible: true,
+                    ..
+                })
+            );
+            if !state.open_requests.contains_key(&request_id) {
+                return Err(OrchestratorError::PendingRequestNotFound(request_id));
+            }
+            if !dismissible {
+                return Err(OrchestratorError::InvalidAnswer(
+                    "this question cannot be dismissed".into(),
+                ));
+            }
+            decide(
+                state,
+                OrchestrationCommand::RespondUserInput {
+                    thread_id,
+                    request_id,
+                    answer: USER_INPUT_DISMISSED.into(),
+                    attachments: vec![],
+                    answers: Default::default(),
+                },
+                now_ms,
+            )
+        }
+
         OrchestrationCommand::RespondUserInput {
             thread_id,
             request_id,
             answer,
             attachments,
+            answers,
         } => {
             // [wave19] T3 UserInputAttachments: at most PROVIDER_SEND_TURN_MAX_ATTACHMENTS files.
             if attachments.len() > fondation_protocol::USER_INPUT_MAX_ATTACHMENTS {
                 return Err(OrchestratorError::TooManyAttachments);
             }
+            // T3 `answers`: a request with several questions is answered by question id, checked
+            // like `buildPendingUserInputAnswers`; the agent reads one block per question.
+            let questions = match state.open_requests.get(&request_id).map(|i| &i.kind) {
+                Some(TurnItemKind::UserInputRequest { questions, .. }) => questions.clone(),
+                _ => vec![],
+            };
+            let answer = if questions.is_empty() || answer == USER_INPUT_DISMISSED {
+                answer
+            } else {
+                fondation_protocol::validate_user_input_answers(&questions, &answers)
+                    .map_err(|e| OrchestratorError::InvalidAnswer(e.to_string()))?;
+                fondation_protocol::format_user_input_answers(&questions, &answers)
+            };
             let mut thread = state
                 .threads
                 .get(&thread_id)
@@ -1139,11 +1316,13 @@ pub fn decide(
                 if let TurnItemKind::UserInputRequest {
                     answer: ref mut ans,
                     ref mut answer_attachments,
+                    answers: ref mut kept_answers,
                     ..
                 } = req_item.kind
                 {
                     *ans = Some(answer.clone());
                     *answer_attachments = attachments.clone();
+                    *kept_answers = answers.clone();
                     req_item.updated_at_ms = now_ms;
                     d.events.push(DomainEvent::TurnItemUpserted(req_item));
                 }
@@ -1159,7 +1338,12 @@ pub fn decide(
             } else {
                 let names: Vec<String> = attachments
                     .iter()
-                    .map(|a| format!("- {} ({}, {} bytes, asset {})", a.filename, a.mime, a.size_bytes, a.hash_blake3))
+                    .map(|a| {
+                        format!(
+                            "- {} ({}, {} bytes, asset {})",
+                            a.filename, a.mime, a.size_bytes, a.hash_blake3
+                        )
+                    })
                     .collect();
                 format!("{answer}\n\nAttached files:\n{}", names.join("\n"))
             };
@@ -1202,16 +1386,15 @@ pub fn decide(
                     }
                 };
             }
-            if let Some(mut req_item) = state.open_requests.get(&request_id).cloned() {
-                if let TurnItemKind::SecretRequest {
+            if let Some(mut req_item) = state.open_requests.get(&request_id).cloned()
+                && let TurnItemKind::SecretRequest {
                     answered: ref mut ans,
                     ..
                 } = req_item.kind
-                {
-                    *ans = true;
-                    req_item.updated_at_ms = now_ms;
-                    d.events.push(DomainEvent::TurnItemUpserted(req_item));
-                }
+            {
+                *ans = true;
+                req_item.updated_at_ms = now_ms;
+                d.events.push(DomainEvent::TurnItemUpserted(req_item));
             }
             thread.updated_at_ms = now_ms;
             d.events.push(DomainEvent::ThreadUpserted(thread));
@@ -1251,16 +1434,15 @@ pub fn decide(
                     pending_steers: queued_steers,
                 };
             }
-            if let Some(mut req_item) = state.open_requests.get(&request_id).cloned() {
-                if let TurnItemKind::FeedbackRequest {
+            if let Some(mut req_item) = state.open_requests.get(&request_id).cloned()
+                && let TurnItemKind::FeedbackRequest {
                     response: ref mut resp,
                     ..
                 } = req_item.kind
-                {
-                    *resp = Some(response.clone());
-                    req_item.updated_at_ms = now_ms;
-                    d.events.push(DomainEvent::TurnItemUpserted(req_item));
-                }
+            {
+                *resp = Some(response.clone());
+                req_item.updated_at_ms = now_ms;
+                d.events.push(DomainEvent::TurnItemUpserted(req_item));
             }
             thread.updated_at_ms = now_ms;
             d.events.push(DomainEvent::ThreadUpserted(thread));
@@ -1288,7 +1470,7 @@ pub fn decide(
                 .plan_items
                 .get(&item_id)
                 .cloned()
-                .ok_or_else(|| OrchestratorError::PlanItemNotFound(item_id))?;
+                .ok_or(OrchestratorError::PlanItemNotFound(item_id))?;
 
             if let TurnItemKind::ProposedPlan {
                 approved: ref mut app,
@@ -1305,25 +1487,25 @@ pub fn decide(
             let mut d = Decision::new(Some(thread_id.clone()));
             d.events.push(DomainEvent::TurnItemUpserted(plan_item));
             d.events.push(DomainEvent::ThreadUpserted(thread));
-            if let Some(fb) = feedback {
-                if !fb.trim().is_empty() {
-                    let ordinal = *state.next_ordinal.get(&thread_id).unwrap_or(&2);
-                    d.events.push(DomainEvent::TurnItemUpserted(TurnItem {
-                        id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-                        thread_id,
-                        run_id: "plan_feedback".into(),
-                        ordinal,
-                        created_at_ms: now_ms,
-                        updated_at_ms: now_ms,
-                        kind: TurnItemKind::SystemNotice {
-                            level: "info".into(),
-                            message: format!(
-                                "Plan {}: {fb}",
-                                if approved { "approved" } else { "rejected" }
-                            ),
-                        },
-                    }));
-                }
+            if let Some(fb) = feedback
+                && !fb.trim().is_empty()
+            {
+                let ordinal = *state.next_ordinal.get(&thread_id).unwrap_or(&2);
+                d.events.push(DomainEvent::TurnItemUpserted(TurnItem {
+                    id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                    thread_id,
+                    run_id: "plan_feedback".into(),
+                    ordinal,
+                    created_at_ms: now_ms,
+                    updated_at_ms: now_ms,
+                    kind: TurnItemKind::SystemNotice {
+                        level: "info".into(),
+                        message: format!(
+                            "Plan {}: {fb}",
+                            if approved { "approved" } else { "rejected" }
+                        ),
+                    },
+                }));
             }
             Ok(d)
         }
@@ -1440,8 +1622,10 @@ pub fn decide(
                 active_order: None,
                 auto_settle_disabled_at_ms: None,
                 user_unsettled_at_ms: None,
+                archived_at_ms: None,
                 last_seq: 0,
                 pending_approvals: 0,
+                pending_request_kind: None,
                 diff_added: 0,
                 diff_removed: 0,
                 updated_at_ms: now_ms,
@@ -1520,10 +1704,15 @@ pub fn decide(
                 .get(&thread_id)
                 .cloned()
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+            if is_stale_terminal_report(&thread.run_state, &run_id, false) {
+                return Ok(Decision::new(Some(thread_id)));
+            }
             let started = match thread.run_state {
                 RunState::Running { started_at_ms, .. }
                 | RunState::Starting { started_at_ms, .. }
-                | RunState::AwaitingInput { started_at_ms, .. } => started_at_ms,
+                | RunState::AwaitingInput { started_at_ms, .. }
+                // A completion replayed after a restart keeps the turn's real start.
+                | RunState::AwaitingCheckpoint { started_at_ms, .. } => started_at_ms,
                 _ => now_ms,
             };
             thread.pending_approvals = 0;
@@ -1537,7 +1726,8 @@ pub fn decide(
 
             let mut d = Decision::new(Some(thread_id.clone()));
             d.events.push(DomainEvent::ThreadUpserted(thread));
-            d.effects.push(OutboxEffect::CaptureCheckpoint { thread_id, run_id });
+            d.effects
+                .push(OutboxEffect::CaptureCheckpoint { thread_id, run_id });
             Ok(d)
         }
 
@@ -1638,6 +1828,8 @@ pub fn decide(
                     message: "Usage limit reached".into(),
                     reset_at_ms: (reset_at_ms > 0).then_some(reset_at_ms),
                     verification_url: None,
+                    detail: None,
+                    provider_instance_id: Some(thread.provider_instance_id.clone()),
                 },
             });
             thread.run_state = RunState::PausedUsageLimit {
@@ -1661,15 +1853,20 @@ pub fn decide(
             run_id,
             code,
             message,
+            detail,
         } => {
             let mut thread = state
                 .threads
                 .get(&thread_id)
                 .cloned()
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+            if is_stale_terminal_report(&thread.run_state, &run_id, true) {
+                return Ok(Decision::new(Some(thread_id)));
+            }
             let ordinal = *state.next_ordinal.get(&thread_id).unwrap_or(&2);
             let pre_turn_cp = state.last_checkpoint_id.get(&thread_id).cloned();
             thread.pending_approvals = 0;
+            let provider_instance_id = Some(thread.provider_instance_id.clone());
             thread.run_state = RunState::Failed {
                 run_id: run_id.clone(),
                 code: code.clone(),
@@ -1689,17 +1886,27 @@ pub fn decide(
                 updated_at_ms: now_ms,
                 kind: TurnItemKind::Error {
                     verification_url: (code == "provider_verification")
-                        .then(|| message.split_whitespace().find(|w| w.starts_with("https://")).map(String::from))
+                        .then(|| {
+                            message
+                                .split_whitespace()
+                                .find(|w| w.starts_with("https://"))
+                                .map(String::from)
+                        })
                         .flatten(),
                     code,
                     message,
                     reset_at_ms: None,
+                    detail,
+                    provider_instance_id,
                 },
             }));
             Ok(d)
         }
 
-        OrchestrationCommand::ReorderThreads { section, thread_ids } => {
+        OrchestrationCommand::ReorderThreads {
+            section,
+            thread_ids,
+        } => {
             if section != "pinned" && section != "active" {
                 return Err(OrchestratorError::InvalidSection(section));
             }
@@ -1721,7 +1928,10 @@ pub fn decide(
             Ok(d)
         }
 
-        OrchestrationCommand::SetThreadAutoSettle { thread_id, disabled } => {
+        OrchestrationCommand::SetThreadAutoSettle {
+            thread_id,
+            disabled,
+        } => {
             let mut thread = state
                 .threads
                 .get(&thread_id)
@@ -1748,6 +1958,30 @@ pub fn decide(
             Ok(d)
         }
 
+        OrchestrationCommand::ArchiveThread {
+            thread_id,
+            archived,
+        } => {
+            let mut thread = state
+                .threads
+                .get(&thread_id)
+                .cloned()
+                .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+            if archived && thread_is_working(&thread.run_state) {
+                return Err(OrchestratorError::ThreadWorking);
+            }
+            // Archiving again keeps the first date (T3 keeps `archivedAt`).
+            thread.archived_at_ms = if archived {
+                thread.archived_at_ms.or(Some(now_ms))
+            } else {
+                None
+            };
+            thread.updated_at_ms = now_ms;
+            let mut d = Decision::new(Some(thread_id));
+            d.events.push(DomainEvent::ThreadUpserted(thread));
+            Ok(d)
+        }
+
         OrchestrationCommand::AutoSettleThread {
             thread_id,
             snapshot_at_ms,
@@ -1762,7 +1996,9 @@ pub fn decide(
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
             // T3: "Rejects changes since snapshotAt or any explicit settled override".
             if thread.updated_at_ms != snapshot_updated_at_ms {
-                return Err(OrchestratorError::AutoSettleRejected("thread changed since the scan"));
+                return Err(OrchestratorError::AutoSettleRejected(
+                    "thread changed since the scan",
+                ));
             }
             // Unchanged since the scan, so the scan's verdict at `snapshot_at_ms` still holds.
             match merged_at_ms {
@@ -1906,29 +2142,113 @@ mod tests {
     }
 
     #[test]
+    fn create_thread_records_given_branch_and_empty_means_none() {
+        let s = base_state();
+        let create = |id: &str, base: Option<&str>| {
+            let d = decide(
+                &s,
+                OrchestrationCommand::CreateThread {
+                    thread_id: id.into(),
+                    project_id: "p1".into(),
+                    title: "t".into(),
+                    provider_instance_id: "claude-default".into(),
+                    model_id: None,
+                    runtime_mode: RuntimeMode::Auto,
+                    interaction_mode: InteractionMode::Default,
+                    use_worktree: false,
+                    base_branch: base.map(str::to_string),
+                    parent_thread_id: None,
+                    link_origin: None,
+                    is_side_chat: false,
+                },
+                2000,
+            )
+            .unwrap();
+            d.events
+                .iter()
+                .find_map(|e| match e {
+                    DomainEvent::ThreadUpserted(t) => Some(t.branch.clone()),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert_eq!(create("a", Some("master")), Some("master".into()));
+        assert_eq!(create("b", Some("")), None);
+        assert_eq!(create("c", None), Some("main".into()));
+    }
+
+    #[test]
     fn reorder_threads_ranks_a_section_and_auto_settle_opt_out_round_trips() {
         let mut s = base_state();
         let mut t2 = s.threads["t1"].clone();
         t2.id = "t2".into();
         s.threads.insert("t2".into(), t2);
-        let d = decide(&s, OrchestrationCommand::ReorderThreads { section: "active".into(),
-            thread_ids: vec!["t2".into(), "t1".into()] }, 3000).unwrap();
+        let d = decide(
+            &s,
+            OrchestrationCommand::ReorderThreads {
+                section: "active".into(),
+                thread_ids: vec!["t2".into(), "t1".into()],
+            },
+            3000,
+        )
+        .unwrap();
         apply(&mut s, &d);
         assert_eq!(s.threads["t2"].active_order, Some(0));
         assert_eq!(s.threads["t1"].active_order, Some(1));
         assert_eq!(s.threads["t1"].pin_order, None);
-        assert!(decide(&s, OrchestrationCommand::ReorderThreads { section: "settled".into(), thread_ids: vec![] }, 3001).is_err());
-        let d = decide(&s, OrchestrationCommand::SetThreadAutoSettle { thread_id: "t1".into(), disabled: true }, 3002).unwrap();
+        assert!(
+            decide(
+                &s,
+                OrchestrationCommand::ReorderThreads {
+                    section: "settled".into(),
+                    thread_ids: vec![]
+                },
+                3001
+            )
+            .is_err()
+        );
+        let d = decide(
+            &s,
+            OrchestrationCommand::SetThreadAutoSettle {
+                thread_id: "t1".into(),
+                disabled: true,
+            },
+            3002,
+        )
+        .unwrap();
         apply(&mut s, &d);
         assert_eq!(s.threads["t1"].auto_settle_disabled_at_ms, Some(3002));
-        let d = decide(&s, OrchestrationCommand::SetThreadAutoSettle { thread_id: "t1".into(), disabled: false }, 3003).unwrap();
+        let d = decide(
+            &s,
+            OrchestrationCommand::SetThreadAutoSettle {
+                thread_id: "t1".into(),
+                disabled: false,
+            },
+            3003,
+        )
+        .unwrap();
         apply(&mut s, &d);
         assert_eq!(s.threads["t1"].auto_settle_disabled_at_ms, None);
     }
 
-    fn auto_settle(s: &OrchestratorState, tid: &str, after_ms: i64, now_ms: i64) -> Result<Decision, OrchestratorError> {
+    fn auto_settle(
+        s: &OrchestratorState,
+        tid: &str,
+        after_ms: i64,
+        now_ms: i64,
+    ) -> Result<Decision, OrchestratorError> {
         let snapshot_updated_at_ms = s.threads[tid].updated_at_ms;
-        decide(s, OrchestrationCommand::AutoSettleThread { thread_id: tid.into(), snapshot_at_ms: now_ms, snapshot_updated_at_ms, after_ms, merged_at_ms: None }, now_ms)
+        decide(
+            s,
+            OrchestrationCommand::AutoSettleThread {
+                thread_id: tid.into(),
+                snapshot_at_ms: now_ms,
+                snapshot_updated_at_ms,
+                after_ms,
+                merged_at_ms: None,
+            },
+            now_ms,
+        )
     }
 
     #[test]
@@ -1937,23 +2257,85 @@ mod tests {
         let updated = s.threads["t1"].updated_at_ms;
         let after = DEFAULT_AUTO_SETTLE_AFTER_DAYS * DAY_MS;
         // One millisecond short of the delay: still active.
-        assert_eq!(auto_settle(&s, "t1", after, updated + after - 1),
-            Err(OrchestratorError::AutoSettleRejected("recently active")));
+        assert_eq!(
+            auto_settle(&s, "t1", after, updated + after - 1),
+            Err(OrchestratorError::AutoSettleRejected("recently active"))
+        );
         let now = updated + after;
         let d = auto_settle(&s, "t1", after, now).unwrap();
-        assert!(matches!(d.events.as_slice(), [DomainEvent::ThreadUpserted(t)] if t.settled_at_ms == Some(now)));
+        assert!(
+            matches!(d.events.as_slice(), [DomainEvent::ThreadUpserted(t)] if t.settled_at_ms == Some(now))
+        );
         apply(&mut s, &d);
         assert_eq!(s.threads["t1"].settled_at_ms, Some(now));
-        assert_eq!(auto_settle(&s, "t1", after, now + 1), Err(OrchestratorError::AutoSettleRejected("already settled")));
+        assert_eq!(
+            auto_settle(&s, "t1", after, now + 1),
+            Err(OrchestratorError::AutoSettleRejected("already settled"))
+        );
     }
 
     #[test]
     fn auto_settle_never_settles_a_thread_set_to_never() {
         let mut s = base_state();
-        let d = decide(&s, OrchestrationCommand::SetThreadAutoSettle { thread_id: "t1".into(), disabled: true }, 1002).unwrap();
+        let d = decide(
+            &s,
+            OrchestrationCommand::SetThreadAutoSettle {
+                thread_id: "t1".into(),
+                disabled: true,
+            },
+            1002,
+        )
+        .unwrap();
         apply(&mut s, &d);
-        assert_eq!(auto_settle(&s, "t1", DAY_MS, 1001 + 365 * DAY_MS),
-            Err(OrchestratorError::AutoSettleRejected("auto-settle set to Never")));
+        assert_eq!(
+            auto_settle(&s, "t1", DAY_MS, 1001 + 365 * DAY_MS),
+            Err(OrchestratorError::AutoSettleRejected(
+                "auto-settle set to Never"
+            ))
+        );
+    }
+
+    #[test]
+    fn archive_refuses_a_working_thread_and_keeps_the_first_date() {
+        let mut s = base_state();
+        let send = OrchestrationCommand::SendTurn {
+            sender: None,
+            model_options: None,
+            thread_id: "t1".into(),
+            run_id: "r1".into(),
+            text: "go".into(),
+            attachments: vec![],
+            model_id: None,
+            provider_instance_id: None,
+            runtime_mode: None,
+            interaction_mode: None,
+        };
+        let d = decide(&s, send, 2000).unwrap();
+        apply(&mut s, &d);
+        let archive = |archived| OrchestrationCommand::ArchiveThread {
+            thread_id: "t1".into(),
+            archived,
+        };
+        assert_eq!(
+            decide(&s, archive(true), 2001).err(),
+            Some(OrchestratorError::ThreadWorking)
+        );
+        let mut t = s.threads["t1"].clone();
+        t.run_state = RunState::Idle;
+        s.threads.insert("t1".into(), t);
+        let d = decide(&s, archive(true), 3000).unwrap();
+        apply(&mut s, &d);
+        assert_eq!(s.threads["t1"].archived_at_ms, Some(3000));
+        let d = decide(&s, archive(true), 4000).unwrap();
+        apply(&mut s, &d);
+        assert_eq!(s.threads["t1"].archived_at_ms, Some(3000));
+        assert_eq!(
+            auto_settle(&s, "t1", DAY_MS, 1001 + 30 * DAY_MS),
+            Err(OrchestratorError::AutoSettleRejected("archived"))
+        );
+        let d = decide(&s, archive(false), 5000).unwrap();
+        apply(&mut s, &d);
+        assert_eq!(s.threads["t1"].archived_at_ms, None);
     }
 
     #[test]
@@ -1961,41 +2343,107 @@ mod tests {
         let mut s = base_state();
         let late = 1001 + 30 * DAY_MS;
         // A turn in progress.
-        let send = OrchestrationCommand::SendTurn { sender: None, model_options: None, thread_id: "t1".into(),
-            run_id: "r1".into(), text: "go".into(), attachments: vec![], model_id: None,
-            provider_instance_id: None, runtime_mode: None, interaction_mode: None };
+        let send = OrchestrationCommand::SendTurn {
+            sender: None,
+            model_options: None,
+            thread_id: "t1".into(),
+            run_id: "r1".into(),
+            text: "go".into(),
+            attachments: vec![],
+            model_id: None,
+            provider_instance_id: None,
+            runtime_mode: None,
+            interaction_mode: None,
+        };
         let d = decide(&s, send, 2000).unwrap();
         apply(&mut s, &d);
-        assert_eq!(auto_settle(&s, "t1", DAY_MS, late), Err(OrchestratorError::AutoSettleRejected("turn in progress")));
+        assert_eq!(
+            auto_settle(&s, "t1", DAY_MS, late),
+            Err(OrchestratorError::AutoSettleRejected("turn in progress"))
+        );
         let mut t = s.threads["t1"].clone();
         t.run_state = RunState::Idle;
         t.pending_approvals = 1;
         s.threads.insert("t1".into(), t.clone());
-        assert_eq!(auto_settle(&s, "t1", DAY_MS, late), Err(OrchestratorError::AutoSettleRejected("pending approval")));
+        assert_eq!(
+            auto_settle(&s, "t1", DAY_MS, late),
+            Err(OrchestratorError::AutoSettleRejected("pending approval"))
+        );
         t.pending_approvals = 0;
         t.pinned = true;
         s.threads.insert("t1".into(), t.clone());
-        assert_eq!(auto_settle(&s, "t1", DAY_MS, late), Err(OrchestratorError::AutoSettleRejected("pinned")));
+        assert_eq!(
+            auto_settle(&s, "t1", DAY_MS, late),
+            Err(OrchestratorError::AutoSettleRejected("pinned"))
+        );
         t.pinned = false;
         s.threads.insert("t1".into(), t);
         // Settle then un-settle by hand: the ticker leaves it alone until real activity.
-        let d = decide(&s, OrchestrationCommand::SettleThread { thread_id: "t1".into(), settled: true }, 3000).unwrap();
+        let d = decide(
+            &s,
+            OrchestrationCommand::SettleThread {
+                thread_id: "t1".into(),
+                settled: true,
+            },
+            3000,
+        )
+        .unwrap();
         apply(&mut s, &d);
-        let d = decide(&s, OrchestrationCommand::SettleThread { thread_id: "t1".into(), settled: false }, 3001).unwrap();
+        let d = decide(
+            &s,
+            OrchestrationCommand::SettleThread {
+                thread_id: "t1".into(),
+                settled: false,
+            },
+            3001,
+        )
+        .unwrap();
         apply(&mut s, &d);
         assert_eq!(s.threads["t1"].user_unsettled_at_ms, Some(3001));
-        assert_eq!(auto_settle(&s, "t1", DAY_MS, late),
-            Err(OrchestratorError::AutoSettleRejected("un-settled by the user since the last activity")));
+        assert_eq!(
+            auto_settle(&s, "t1", DAY_MS, late),
+            Err(OrchestratorError::AutoSettleRejected(
+                "un-settled by the user since the last activity"
+            ))
+        );
         // A stale snapshot loses to the user's change.
-        let stale = decide(&s, OrchestrationCommand::AutoSettleThread { thread_id: "t1".into(),
-            snapshot_at_ms: late, snapshot_updated_at_ms: 1001, after_ms: DAY_MS, merged_at_ms: None }, late);
-        assert_eq!(stale, Err(OrchestratorError::AutoSettleRejected("thread changed since the scan")));
+        let stale = decide(
+            &s,
+            OrchestrationCommand::AutoSettleThread {
+                thread_id: "t1".into(),
+                snapshot_at_ms: late,
+                snapshot_updated_at_ms: 1001,
+                after_ms: DAY_MS,
+                merged_at_ms: None,
+            },
+            late,
+        );
+        assert_eq!(
+            stale,
+            Err(OrchestratorError::AutoSettleRejected(
+                "thread changed since the scan"
+            ))
+        );
     }
 
-    fn merge_settle(s: &OrchestratorState, tid: &str, merged_at: i64, now_ms: i64) -> Result<Decision, OrchestratorError> {
+    fn merge_settle(
+        s: &OrchestratorState,
+        tid: &str,
+        merged_at: i64,
+        now_ms: i64,
+    ) -> Result<Decision, OrchestratorError> {
         let snapshot_updated_at_ms = s.threads[tid].updated_at_ms;
-        decide(s, OrchestrationCommand::AutoSettleThread { thread_id: tid.into(), snapshot_at_ms: now_ms,
-            snapshot_updated_at_ms, after_ms: 0, merged_at_ms: Some(merged_at) }, now_ms)
+        decide(
+            s,
+            OrchestrationCommand::AutoSettleThread {
+                thread_id: tid.into(),
+                snapshot_at_ms: now_ms,
+                snapshot_updated_at_ms,
+                after_ms: 0,
+                merged_at_ms: Some(merged_at),
+            },
+            now_ms,
+        )
     }
 
     #[test]
@@ -2003,27 +2451,65 @@ mod tests {
         let mut s = base_state();
         // Just active: the inactivity delay does not apply to a merge.
         let d = merge_settle(&s, "t1", 1002, 1003).unwrap();
-        assert!(matches!(d.events.as_slice(), [DomainEvent::ThreadUpserted(t)] if t.settled_at_ms == Some(1003)));
+        assert!(
+            matches!(d.events.as_slice(), [DomainEvent::ThreadUpserted(t)] if t.settled_at_ms == Some(1003))
+        );
         apply(&mut s, &d);
-        assert_eq!(merge_settle(&s, "t1", 1002, 1004), Err(OrchestratorError::AutoSettleRejected("already settled")));
+        assert_eq!(
+            merge_settle(&s, "t1", 1002, 1004),
+            Err(OrchestratorError::AutoSettleRejected("already settled"))
+        );
     }
 
     #[test]
     fn merged_thread_respects_never_user_unsettle_and_ignores_snooze() {
         let mut s = base_state();
-        let d = decide(&s, OrchestrationCommand::SetThreadAutoSettle { thread_id: "t1".into(), disabled: true }, 1002).unwrap();
+        let d = decide(
+            &s,
+            OrchestrationCommand::SetThreadAutoSettle {
+                thread_id: "t1".into(),
+                disabled: true,
+            },
+            1002,
+        )
+        .unwrap();
         apply(&mut s, &d);
-        assert_eq!(merge_settle(&s, "t1", 1003, 1004), Err(OrchestratorError::AutoSettleRejected("auto-settle set to Never")));
-        let d = decide(&s, OrchestrationCommand::SetThreadAutoSettle { thread_id: "t1".into(), disabled: false }, 1005).unwrap();
+        assert_eq!(
+            merge_settle(&s, "t1", 1003, 1004),
+            Err(OrchestratorError::AutoSettleRejected(
+                "auto-settle set to Never"
+            ))
+        );
+        let d = decide(
+            &s,
+            OrchestrationCommand::SetThreadAutoSettle {
+                thread_id: "t1".into(),
+                disabled: false,
+            },
+            1005,
+        )
+        .unwrap();
         apply(&mut s, &d);
         // T3: a snoozed thread still settles when its pull request merges.
         s.threads.get_mut("t1").unwrap().snoozed_until_ms = Some(1_000_000);
         assert!(merge_settle(&s, "t1", 1006, 1007).is_ok());
         // T3 `settledOverride: "active"` (user un-settle) keeps it active until new activity.
-        let d = decide(&s, OrchestrationCommand::SettleThread { thread_id: "t1".into(), settled: false }, 1008).unwrap();
+        let d = decide(
+            &s,
+            OrchestrationCommand::SettleThread {
+                thread_id: "t1".into(),
+                settled: false,
+            },
+            1008,
+        )
+        .unwrap();
         apply(&mut s, &d);
-        assert_eq!(merge_settle(&s, "t1", 1009, 1010),
-            Err(OrchestratorError::AutoSettleRejected("un-settled by the user since the last activity")));
+        assert_eq!(
+            merge_settle(&s, "t1", 1009, 1010),
+            Err(OrchestratorError::AutoSettleRejected(
+                "un-settled by the user since the last activity"
+            ))
+        );
         assert!(merge_settle_retryable("turn in progress"));
         assert!(!merge_settle_retryable("auto-settle set to Never"));
         assert_eq!(current_run_id(&RunState::Idle), None);
@@ -2036,9 +2522,18 @@ mod tests {
         let d = auto_settle(&s, "t1", DAY_MS, now).unwrap();
         apply(&mut s, &d);
         assert!(s.threads["t1"].settled_at_ms.is_some());
-        let send = OrchestrationCommand::SendTurn { sender: None, model_options: None, thread_id: "t1".into(),
-            run_id: "r1".into(), text: "again".into(), attachments: vec![], model_id: None,
-            provider_instance_id: None, runtime_mode: None, interaction_mode: None };
+        let send = OrchestrationCommand::SendTurn {
+            sender: None,
+            model_options: None,
+            thread_id: "t1".into(),
+            run_id: "r1".into(),
+            text: "again".into(),
+            attachments: vec![],
+            model_id: None,
+            provider_instance_id: None,
+            runtime_mode: None,
+            interaction_mode: None,
+        };
         let d = decide(&s, send, now + 1).unwrap();
         apply(&mut s, &d);
         assert_eq!(s.threads["t1"].settled_at_ms, None);
@@ -2048,25 +2543,158 @@ mod tests {
     #[test]
     fn approval_feedback_steer_denies_the_card_with_its_text() {
         let mut s = base_state();
-        let send = OrchestrationCommand::SendTurn { sender: None, model_options: None, thread_id: "t1".into(),
-            run_id: "r1".into(), text: "go".into(), attachments: vec![], model_id: None,
-            provider_instance_id: None, runtime_mode: None, interaction_mode: None };
+        let send = OrchestrationCommand::SendTurn {
+            sender: None,
+            model_options: None,
+            thread_id: "t1".into(),
+            run_id: "r1".into(),
+            text: "go".into(),
+            attachments: vec![],
+            model_id: None,
+            provider_instance_id: None,
+            runtime_mode: None,
+            interaction_mode: None,
+        };
         let d = decide(&s, send, 2000).unwrap();
         apply(&mut s, &d);
-        let d = decide(&s, OrchestrationCommand::ProviderTurnStarted { thread_id: "t1".into(), run_id: "r1".into() }, 2001).unwrap();
+        let d = decide(
+            &s,
+            OrchestrationCommand::ProviderTurnStarted {
+                thread_id: "t1".into(),
+                run_id: "r1".into(),
+            },
+            2001,
+        )
+        .unwrap();
         apply(&mut s, &d);
-        let item = TurnItem { id: "i1".into(), thread_id: "t1".into(), run_id: "r1".into(), ordinal: 0,
-            created_at_ms: 2002, updated_at_ms: 2002,
-            kind: TurnItemKind::ApprovalRequest { request_id: "apr1".into(), title: "Run".into(), command: None,
-                hook_digest: None, subagent_name: None, decision: None } };
-        let d = decide(&s, OrchestrationCommand::ProviderRequestOpened { thread_id: "t1".into(), run_id: "r1".into(), item }, 2002).unwrap();
+        let item = TurnItem {
+            id: "i1".into(),
+            thread_id: "t1".into(),
+            run_id: "r1".into(),
+            ordinal: 0,
+            created_at_ms: 2002,
+            updated_at_ms: 2002,
+            kind: TurnItemKind::ApprovalRequest {
+                request_id: "apr1".into(),
+                title: "Run".into(),
+                command: None,
+                hook_digest: None,
+                subagent_name: None,
+                decision: None,
+            },
+        };
+        let d = decide(
+            &s,
+            OrchestrationCommand::ProviderRequestOpened {
+                thread_id: "t1".into(),
+                run_id: "r1".into(),
+                item,
+            },
+            2002,
+        )
+        .unwrap();
         apply(&mut s, &d);
-        let d = decide(&s, OrchestrationCommand::SteerRun { thread_id: "t1".into(), steer_id: "s1".into(),
-            text: "use staging".into(), decline_pending_request: true }, 2003).unwrap();
+        let d = decide(
+            &s,
+            OrchestrationCommand::SteerRun {
+                thread_id: "t1".into(),
+                steer_id: "s1".into(),
+                text: "use staging".into(),
+                decline_pending_request: true,
+            },
+            2003,
+        )
+        .unwrap();
         let denied = d.events.iter().any(|e| matches!(e, DomainEvent::TurnItemUpserted(TurnItem {
             kind: TurnItemKind::ApprovalRequest { decision: Some(ApprovalDecision::Deny { feedback: Some(f) }), .. }, .. }) if f == "use staging"));
         assert!(denied);
-        assert!(d.effects.iter().any(|e| matches!(e, OutboxEffect::ResolveProviderRequest { approved: false, .. })));
+        assert!(d.effects.iter().any(|e| matches!(
+            e,
+            OutboxEffect::ResolveProviderRequest {
+                approved: false,
+                ..
+            }
+        )));
+    }
+
+    #[test]
+    fn approval_answers_reach_the_provider_with_once_or_session() {
+        let mut s = base_state();
+        let send = OrchestrationCommand::SendTurn {
+            sender: None,
+            model_options: None,
+            thread_id: "t1".into(),
+            run_id: "r1".into(),
+            text: "go".into(),
+            attachments: vec![],
+            model_id: None,
+            provider_instance_id: None,
+            runtime_mode: None,
+            interaction_mode: None,
+        };
+        let d = decide(&s, send, 3000).unwrap();
+        apply(&mut s, &d);
+        let started = OrchestrationCommand::ProviderTurnStarted {
+            thread_id: "t1".into(),
+            run_id: "r1".into(),
+        };
+        let d = decide(&s, started, 3001).unwrap();
+        apply(&mut s, &d);
+        let mut texts = Vec::new();
+        for (i, decision) in [
+            ApprovalDecision::ApproveOnce,
+            ApprovalDecision::ApproveSession,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let rid = format!("apr{i}");
+            let item = TurnItem {
+                id: format!("i{i}"),
+                thread_id: "t1".into(),
+                run_id: "r1".into(),
+                ordinal: 0,
+                created_at_ms: 3002,
+                updated_at_ms: 3002,
+                kind: TurnItemKind::ApprovalRequest {
+                    request_id: rid.clone(),
+                    title: "Run command".into(),
+                    command: Some("gh issue view 14".into()),
+                    hook_digest: None,
+                    subagent_name: None,
+                    decision: None,
+                },
+            };
+            let opened = OrchestrationCommand::ProviderRequestOpened {
+                thread_id: "t1".into(),
+                run_id: "r1".into(),
+                item,
+            };
+            let d = decide(&s, opened, 3002).unwrap();
+            apply(&mut s, &d);
+            assert_eq!(s.threads["t1"].pending_approvals, 1);
+            let respond = OrchestrationCommand::RespondApproval {
+                thread_id: "t1".into(),
+                request_id: rid,
+                decision,
+            };
+            let d = decide(&s, respond, 3003).unwrap();
+            apply(&mut s, &d);
+            assert_eq!(s.threads["t1"].pending_approvals, 0);
+            for e in &d.effects {
+                if let OutboxEffect::ResolveProviderRequest { approved, text, .. } = e {
+                    assert!(approved);
+                    texts.push(text.clone());
+                }
+            }
+        }
+        assert_eq!(
+            texts,
+            vec![
+                None,
+                Some(fondation_protocol::APPROVE_SESSION_TEXT.to_string())
+            ]
+        );
     }
 
     #[test]
@@ -2074,7 +2702,8 @@ mod tests {
         let mut s = base_state();
         let d1 = decide(
             &s,
-            OrchestrationCommand::SendTurn { sender: None,
+            OrchestrationCommand::SendTurn {
+                sender: None,
                 model_options: None,
                 thread_id: "t1".into(),
                 run_id: "r1".into(),
@@ -2117,12 +2746,126 @@ mod tests {
         ));
     }
 
+    fn send_and_start(s: &mut OrchestratorState, run_id: &str, at: i64) {
+        let d = decide(
+            s,
+            OrchestrationCommand::SendTurn {
+                sender: None,
+                model_options: None,
+                thread_id: "t1".into(),
+                run_id: run_id.into(),
+                text: "Go".into(),
+                attachments: vec![],
+                model_id: None,
+                provider_instance_id: None,
+                runtime_mode: None,
+                interaction_mode: None,
+            },
+            at,
+        )
+        .unwrap();
+        apply(s, &d);
+        let d = decide(
+            s,
+            OrchestrationCommand::ProviderTurnStarted {
+                thread_id: "t1".into(),
+                run_id: run_id.into(),
+            },
+            at + 1,
+        )
+        .unwrap();
+        apply(s, &d);
+    }
+
+    fn failed(run_id: &str) -> OrchestrationCommand {
+        OrchestrationCommand::ProviderTurnFailed {
+            thread_id: "t1".into(),
+            run_id: run_id.into(),
+            code: "exit_-1".into(),
+            message: "Claude CLI was stopped by a signal".into(),
+            detail: None,
+        }
+    }
+
+    #[test]
+    fn stop_then_signal_exit_stays_cancelled_without_error_item() {
+        let mut s = base_state();
+        send_and_start(&mut s, "r1", 4000);
+        let d = decide(
+            &s,
+            OrchestrationCommand::CancelRun {
+                thread_id: "t1".into(),
+                reason: "user_stop".into(),
+            },
+            4010,
+        )
+        .unwrap();
+        apply(&mut s, &d);
+
+        let late = decide(&s, failed("r1"), 4020).unwrap();
+        assert!(late.events.is_empty(), "a stopped run must not turn Failed");
+        assert!(late.effects.is_empty());
+        apply(&mut s, &late);
+        assert!(matches!(
+            s.threads["t1"].run_state,
+            RunState::Cancelled { ref run_id } if run_id == "r1"
+        ));
+    }
+
+    #[test]
+    fn late_terminal_reports_of_an_old_run_leave_the_new_run_alone() {
+        let mut s = base_state();
+        send_and_start(&mut s, "r1", 5000);
+        let d = decide(
+            &s,
+            OrchestrationCommand::CancelRun {
+                thread_id: "t1".into(),
+                reason: "user_stop".into(),
+            },
+            5010,
+        )
+        .unwrap();
+        apply(&mut s, &d);
+        send_and_start(&mut s, "r2", 5020);
+
+        for late in [
+            failed("r1"),
+            OrchestrationCommand::ProviderTurnCompleted {
+                thread_id: "t1".into(),
+                run_id: "r1".into(),
+            },
+        ] {
+            let d = decide(&s, late, 5030).unwrap();
+            assert!(d.events.is_empty() && d.effects.is_empty());
+        }
+        assert!(matches!(
+            s.threads["t1"].run_state,
+            RunState::Running { ref run_id, .. } if run_id == "r2"
+        ));
+
+        // The current run still completes normally.
+        let done = decide(
+            &s,
+            OrchestrationCommand::ProviderTurnCompleted {
+                thread_id: "t1".into(),
+                run_id: "r2".into(),
+            },
+            5040,
+        )
+        .unwrap();
+        assert!(matches!(
+            done.effects.as_slice(),
+            [OutboxEffect::CaptureCheckpoint { .. }]
+        ));
+    }
+
     #[test]
     fn steer_queue_fork_subagent_and_usage_limit_invariants() {
         let mut s = base_state();
         let d1 = decide(
             &s,
-            OrchestrationCommand::SendTurn { sender: None,
+            OrchestrationCommand::SendTurn {
+                sender: None,
                 model_options: None,
                 thread_id: "t1".into(),
                 run_id: "r1".into(),
@@ -2177,10 +2920,7 @@ mod tests {
         )
         .unwrap();
         apply(&mut s, &df);
-        assert_eq!(
-            s.threads["t1_fork"].parent_thread_id.as_deref(),
-            Some("t1")
-        );
+        assert_eq!(s.threads["t1_fork"].parent_thread_id.as_deref(), Some("t1"));
 
         // Subagent delegation creates child thread + parent Subagent card
         let ds = decide(
@@ -2228,7 +2968,9 @@ mod tests {
         )
         .unwrap();
         let card_run = ds.events.iter().find_map(|e| match e {
-            DomainEvent::TurnItemUpserted(i) if matches!(i.kind, TurnItemKind::Subagent { .. }) => Some(i.run_id.clone()),
+            DomainEvent::TurnItemUpserted(i) if matches!(i.kind, TurnItemKind::Subagent { .. }) => {
+                Some(i.run_id.clone())
+            }
             _ => None,
         });
         assert_eq!(card_run.as_deref(), Some("run_parent"));
@@ -2250,7 +2992,8 @@ mod tests {
 
         let d = decide(
             &s,
-            OrchestrationCommand::SendTurn { sender: None,
+            OrchestrationCommand::SendTurn {
+                sender: None,
                 model_options: None,
                 thread_id: "t1".into(),
                 run_id: "r2".into(),
@@ -2264,10 +3007,11 @@ mod tests {
             4001,
         )
         .unwrap();
-        assert!(d
-            .events
-            .iter()
-            .any(|e| matches!(e, DomainEvent::ContextHandoffCreated { .. })));
+        assert!(
+            d.events
+                .iter()
+                .any(|e| matches!(e, DomainEvent::ContextHandoffCreated { .. }))
+        );
         apply(&mut s, &d);
         assert_eq!(s.threads["t1"].provider_instance_id, "codex-default");
     }
@@ -2282,7 +3026,8 @@ mod tests {
         for (i, prov) in [None, Some("replay".to_string())].into_iter().enumerate() {
             let d = decide(
                 &s,
-                OrchestrationCommand::SendTurn { sender: None,
+                OrchestrationCommand::SendTurn {
+                    sender: None,
                     model_options: None,
                     thread_id: "t1".into(),
                     run_id: format!("r_keep{i}"),
@@ -2296,16 +3041,93 @@ mod tests {
                 5000 + i as i64,
             )
             .unwrap();
-            assert!(!d
-                .events
-                .iter()
-                .any(|e| matches!(e, DomainEvent::ContextHandoffCreated { .. })));
+            assert!(
+                !d.events
+                    .iter()
+                    .any(|e| matches!(e, DomainEvent::ContextHandoffCreated { .. }))
+            );
             assert!(d.effects.iter().any(|e| matches!(e,
                 OutboxEffect::StartProviderTurn { provider_instance_id, .. } if provider_instance_id == "replay")));
             apply(&mut s, &d);
             assert_eq!(s.threads["t1"].provider_instance_id, "replay");
             s.threads.get_mut("t1").unwrap().run_state = RunState::Idle;
         }
+    }
+
+    /// T3 handoff endpoints carry the models, and a same-instance model change records a
+    /// `modelSwitch` row (a `handoff` item whose two providers are equal) after the user message.
+    #[test]
+    fn handoff_items_carry_models_and_model_switch() {
+        let mut s = base_state();
+        s.next_ordinal.insert("t1".into(), 3);
+        let send = |model: &str, prov: Option<&str>, run: &str| OrchestrationCommand::SendTurn {
+            sender: None,
+            model_options: None,
+            thread_id: "t1".into(),
+            run_id: run.into(),
+            text: "go".into(),
+            attachments: vec![],
+            model_id: Some(model.into()),
+            provider_instance_id: prov.map(Into::into),
+            runtime_mode: None,
+            interaction_mode: None,
+        };
+        type HandoffRow = (String, String, Option<String>, Option<String>, u64);
+        let handoffs = |d: &Decision| -> Vec<HandoffRow> {
+            d.events
+                .iter()
+                .filter_map(|e| match e {
+                    DomainEvent::TurnItemUpserted(TurnItem {
+                        ordinal,
+                        kind:
+                            TurnItemKind::Handoff {
+                                from_provider,
+                                to_provider,
+                                from_model,
+                                to_model,
+                                ..
+                            },
+                        ..
+                    }) => Some((
+                        from_provider.clone(),
+                        to_provider.clone(),
+                        from_model.clone(),
+                        to_model.clone(),
+                        *ordinal,
+                    )),
+                    _ => None,
+                })
+                .collect()
+        };
+        let from_prov = s.threads["t1"].provider_instance_id.clone();
+        let d = decide(&s, send("claude-opus-4-6", None, "r_m"), 6000).unwrap();
+        let h = handoffs(&d);
+        assert_eq!(h.len(), 1);
+        assert_eq!(h[0].0, from_prov);
+        assert_eq!(h[0].1, from_prov);
+        assert_eq!(h[0].2.as_deref(), Some("claude-sonnet-4-6"));
+        assert_eq!(h[0].3.as_deref(), Some("claude-opus-4-6"));
+        assert_eq!(h[0].4, 4, "the note follows the user message");
+        apply(&mut s, &d);
+        s.threads.get_mut("t1").unwrap().run_state = RunState::Idle;
+
+        let d = decide(
+            &s,
+            send("gpt-5.3-codex", Some("codex-default"), "r_p"),
+            6001,
+        )
+        .unwrap();
+        let h = handoffs(&d);
+        assert_eq!(h.len(), 1);
+        assert_eq!(h[0].1, "codex-default");
+        assert_eq!(h[0].2.as_deref(), Some("claude-opus-4-6"));
+        assert_eq!(h[0].3.as_deref(), Some("gpt-5.3-codex"));
+        apply(&mut s, &d);
+        s.threads.get_mut("t1").unwrap().run_state = RunState::Idle;
+
+        // Same model again: nothing to show.
+        let d = decide(&s, send("gpt-5.3-codex", None, "r_same"), 6002).unwrap();
+        assert!(handoffs(&d).is_empty());
     }
 
     #[test]
@@ -2322,15 +3144,24 @@ mod tests {
         )
         .unwrap();
         apply(&mut s, &bound);
-        assert_eq!(s.threads["t1"].provider_session_id.as_deref(), Some("sess_1"));
+        assert_eq!(
+            s.threads["t1"].provider_session_id.as_deref(),
+            Some("sess_1")
+        );
 
         // Ordinal invalide (1 = ThreadCreated) et thread inconnu.
         let invalid = |ord| OrchestrationCommand::TruncateThread {
             thread_id: "t1".into(),
             from_ordinal: ord,
         };
-        assert_eq!(decide(&s, invalid(1), 5001), Err(OrchestratorError::InvalidOrdinal(1)));
-        assert_eq!(decide(&s, invalid(0), 5001), Err(OrchestratorError::InvalidOrdinal(0)));
+        assert_eq!(
+            decide(&s, invalid(1), 5001),
+            Err(OrchestratorError::InvalidOrdinal(1))
+        );
+        assert_eq!(
+            decide(&s, invalid(0), 5001),
+            Err(OrchestratorError::InvalidOrdinal(0))
+        );
         assert!(matches!(
             decide(
                 &s,
@@ -2346,7 +3177,8 @@ mod tests {
         // Tour en cours : refusé.
         let send = decide(
             &s,
-            OrchestrationCommand::SendTurn { sender: None,
+            OrchestrationCommand::SendTurn {
+                sender: None,
                 model_options: None,
                 thread_id: "t1".into(),
                 run_id: "r1".into(),
@@ -2399,6 +3231,9 @@ mod tests {
                 answer: None,
                 answer_attachments: vec![],
                 multi_select: false,
+                questions: vec![],
+                answers: Default::default(),
+                dismissible: false,
             },
         };
         s.open_requests.insert("req_q".into(), item);
@@ -2413,15 +3248,23 @@ mod tests {
             request_id: "req_q".into(),
             answer: "This one".into(),
             attachments: (0..count).map(asset).collect(),
+            answers: Default::default(),
         };
         assert!(matches!(
-            decide(&s, respond(fondation_protocol::USER_INPUT_MAX_ATTACHMENTS + 1), 3000),
+            decide(
+                &s,
+                respond(fondation_protocol::USER_INPUT_MAX_ATTACHMENTS + 1),
+                3000
+            ),
             Err(OrchestratorError::TooManyAttachments)
         ));
         let d = decide(&s, respond(2), 3000).unwrap();
         let kept = d.events.iter().find_map(|e| match e {
             DomainEvent::TurnItemUpserted(TurnItem {
-                kind: TurnItemKind::UserInputRequest { answer_attachments, .. },
+                kind:
+                    TurnItemKind::UserInputRequest {
+                        answer_attachments, ..
+                    },
                 ..
             }) => Some(answer_attachments.clone()),
             _ => None,

@@ -103,13 +103,19 @@ struct MobileLifecycleLine: View {
                 Button {
                     pending = true
                     Task {
+                        let failure: String?
                         if case .settled = state {
-                            await store.settleThread(thread.id, settled: false)
+                            failure = await store.settleThreadReporting(thread.id, settled: false)
+                            if failure == nil { await store.refreshShell(); await store.refreshSettledThreads() }
                         } else {
                             // Wake now et Dismiss effacent tous deux l'échéance du snooze.
-                            await store.snoozeThread(thread.id, until: nil)
+                            failure = await store.wakeThreadReporting(thread.id)
                         }
                         pending = false
+                        // [ios-parity2] T3 ThreadDetailScreen : échec du réveil / un-settle.
+                        if let failure = failure ?? (MobileThreadB2Test.on("thread-update-fail") ? "Try again." : nil) {
+                            MobileThreadPRLinks.alert("Could not update thread", failure)
+                        }
                     }
                 } label: {
                     Text(pending ? busy : action).font(.system(size: 12, weight: .medium)).foregroundStyle(T3M.fg)

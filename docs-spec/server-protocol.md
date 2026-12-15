@@ -158,3 +158,56 @@ L'identité d'un environnement (`EnvironmentId`) est indépendante de sa route r
 - **Devices (iOS Simulator / Android Emulator) :** flux écran + actions (`device_*`) sur la machine locale ou un hôte Mac SSH distant.
 - **Rendu HTML & Visuels :** rendu sandboxé d'HTML/graphiques inline (`html_preview` / `html_render`).
 - **Observabilité & Sonde native :** `native/resource-monitor` (déjà en Rust dans T3 Code !), traces OpenTelemetry asynchrones avec rotation, historique CPU/RAM par process et alertes de pression hôte dans la sidebar.
+
+## 7. File d'attente des messages et questions à plusieurs volets
+
+### 7.1 File d'attente (T3 `ThreadQueueControl`, `ThreadQueueSheet`)
+
+Envoyer pendant un tour : commande `queue_turn` sur `POST /api/dispatch`
+(`{ "type": "queue_turn", "thread_id", "run_id", "text", "attachments": [AssetRef], "sender"? }`).
+La file part toute seule à la fin d'un tour réussi ; après un arrêt, un échec ou une limite d'usage
+elle reste en pause (`is_held`) jusqu'à « Resume queue ». Routes (`crates/fondation-remote/src/turn_queue.rs`) :
+
+| Méthode | Route | Corps | Effet |
+|---|---|---|---|
+| GET | `/api/threads/{thread_id}/queue` | | `{ queued: [QueuedTurn], send_now: "turn"\|"steer"\|"blocked", can_send_now, can_promote_to_steer, is_held }` |
+| PATCH | `/api/threads/{thread_id}/queue/{run_id}` | `{ "text", "attachments"?: [hash_blake3] }` | édite (204) |
+| DELETE | `/api/threads/{thread_id}/queue/{run_id}` | | retire (204) |
+| POST | `/api/threads/{thread_id}/queue/{run_id}/move` | `{ "before_run_id": string\|null }` | réordonne (204) |
+| POST | `/api/threads/{thread_id}/queue/{run_id}/send-now` | | nouveau tour si le fil est libre, sinon steer du tour en cours (204, 409 si `blocked`) |
+| POST | `/api/threads/{thread_id}/queue/resume` | | relance une file en pause (204, 409 si la limite d'usage tient) |
+
+FondationKit : `loadTurnQueue`, `editQueuedTurn`, `removeQueuedTurn`, `moveQueuedTurn`, `sendQueuedTurnNow`,
+`resumeTurnQueue` (`FondationAPI+TurnQueue.swift`).
+
+### 7.2 Questions à plusieurs volets (T3 `pendingUserInput.questions`, `multiSelect`)
+
+L'item `user_input_request` garde `prompt` / `options` / `multi_select` pour une question simple et ajoute :
+
+```json
+{
+  "questions": [
+    { "id": "platforms", "header": "Plateformes", "question": "Markdown",
+      "options": [{ "label": "iOS", "description": "?", "value": "?", "preview": "?" }],
+      "multi_select": true, "min_selections": 2, "allow_custom_answer": true,
+      "initial_answer": "?", "required": true }
+  ],
+  "answers": { "platforms": ["iOS", "macOS"], "channel": "App Store" },
+  "dismissible": true
+}
+```
+
+Champs facultatifs absents du JSON quand ils sont vides : un ancien client relit l'item sans changement.
+
+- Répondre : `{ "type": "respond_user_input", "thread_id", "request_id", "answer": "", "answers": { id: string | [string] } }`.
+  Le daemon vérifie comme T3 `buildPendingUserInputAnswers` (`fondation_protocol::validate_user_input_answers`) :
+  question requise sans réponse, option inconnue, texte libre refusé (`allow_custom_answer: false`), plusieurs
+  options pour un choix simple, moins de `min_selections` cases. Refus : HTTP 400 `invalid answer: ...`.
+  L'agent lit un bloc par question (`question\nréponse`, « None selected » pour un choix multiple vide).
+- Refuser : `{ "type": "dismiss_user_input", "thread_id", "request_id" }`, seulement si `dismissible` (sinon 400).
+  La réponse enregistrée est `USER_INPUT_DISMISSED`.
+- Droits : les deux commandes demandent le scope `orchestration.operate`.
+- FondationKit : `respondUserInput(threadId:requestId:answers:) -> String?` et `dismissUserInput(threadId:requestId:) -> String?`
+  (nil si accepté, sinon le message du daemon), modèles `UserInputQuestionDTO`, `UserInputOptionDTO`,
+  `UserInputAnswerDTO`, règles `PendingUserInput` (`PendingUserInput.swift`).
+- Replay : un tour qui contient `/question form` ouvre une demande à deux questions refusable.

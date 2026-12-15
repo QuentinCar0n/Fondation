@@ -136,10 +136,10 @@ pub fn list_devices() -> Vec<DeviceInfo> {
 }
 
 pub fn boot_device(device_id: &str) -> Result<(), String> {
-    if let Err(err) = run_simctl(&args(&["boot", device_id]), None) {
-        if !err.contains("Booted") {
-            return Err(err);
-        }
+    if let Err(err) = run_simctl(&args(&["boot", device_id]), None)
+        && !err.contains("Booted")
+    {
+        return Err(err);
     }
     if !simctl_overridden() {
         let _ = Command::new("open").args(["-a", "Simulator"]).status();
@@ -155,10 +155,18 @@ pub fn shutdown_device(device_id: &str) -> Result<(), String> {
 }
 
 pub fn screenshot_device_png(device_id: &str) -> Result<Vec<u8>, String> {
-    let tmp = std::env::temp_dir().join(format!("fondation_sim_{device_id}.png"));
+    screenshot_device(device_id, "png")
+}
+
+/// Capture `png` ou `jpeg` (le flux live du panneau prend du JPEG, plus léger).
+pub fn screenshot_device(device_id: &str, kind: &str) -> Result<Vec<u8>, String> {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = std::env::temp_dir().join(format!("fondation_sim_{device_id}_{n}.{kind}"));
     let tmp_s = tmp.to_string_lossy().to_string();
+    let type_arg = format!("--type={kind}");
     let run = |display: Option<&str>| {
-        let mut a = args(&["io", device_id, "screenshot", "--type=png"]);
+        let mut a = args(&["io", device_id, "screenshot", &type_arg]);
         if let Some(d) = display {
             a.push(format!("--display={d}"));
         }
@@ -313,16 +321,28 @@ pub fn privacy_service(permission: &str) -> Result<&'static str, String> {
 
 /// Charge utile APNs : JSON brut s'il contient déjà `aps`, sinon `{"aps":{"alert":<texte>}}`.
 pub fn push_payload(text: &str) -> String {
-    if let Ok(v) = serde_json::from_str::<Value>(text) {
-        if v.get("aps").is_some() {
-            return v.to_string();
-        }
+    if let Ok(v) = serde_json::from_str::<Value>(text)
+        && v.get("aps").is_some()
+    {
+        return v.to_string();
     }
     json!({ "aps": { "alert": text, "sound": "default" } }).to_string()
 }
 
 const UNSUPPORTED_INPUT: &str =
     "Device input is unavailable: simctl cannot press buttons or rotate the simulator.";
+
+/// Entrée (Home, rotation) confiée à `agent-device` quand il est là (`agent_devices.rs`).
+type InputFallback = Box<dyn Fn(&str, &DeviceAction) -> Result<(), String> + Send + Sync>;
+
+fn input_fallback() -> &'static Mutex<Option<InputFallback>> {
+    static F: OnceLock<Mutex<Option<InputFallback>>> = OnceLock::new();
+    F.get_or_init(Default::default)
+}
+
+pub fn set_input_fallback(f: InputFallback) {
+    *input_fallback().lock().unwrap() = Some(f);
+}
 
 /// Traduit une action en invocations simctl (pur, testé unitairement).
 pub fn build_calls(udid: &str, action: &DeviceAction) -> Result<Vec<SimctlCall>, String> {
@@ -472,6 +492,15 @@ pub fn summarize(action: &DeviceAction) -> String {
 /// Exécute une action, met à jour l'app au premier plan et le journal.
 pub fn perform_action(udid: &str, action: &DeviceAction) -> Result<(), String> {
     let summary = summarize(action);
+    if matches!(
+        action,
+        DeviceAction::PressButton { .. }
+            | DeviceAction::SetOrientation { .. }
+            | DeviceAction::Rotate
+    ) && let Some(f) = input_fallback().lock().unwrap().as_ref()
+    {
+        return f(udid, action);
+    }
     let result = build_calls(udid, action).and_then(|calls| {
         for c in &calls {
             run_simctl(&c.args, c.stdin.as_deref().map(str::as_bytes))?;
@@ -601,6 +630,11 @@ fn events_map() -> &'static Mutex<HashMap<String, Vec<DeviceEvent>>> {
 fn foreground_map() -> &'static Mutex<HashMap<String, String>> {
     static M: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
     M.get_or_init(Default::default)
+}
+
+/// Journal du panneau (Event log), aussi pour l'entrée et les outils agent.
+pub fn record_event(udid: &str, summary: &str, ok: bool) {
+    record(udid, summary, ok)
 }
 
 fn record(udid: &str, summary: &str, ok: bool) {

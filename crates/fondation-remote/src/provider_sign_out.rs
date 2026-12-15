@@ -16,10 +16,10 @@ use axum::http::StatusCode;
 use axum::routing::post;
 use axum::{Json, Router};
 use fondation_protocol::CommandEnvelope;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
-use crate::force_stop::cancel_commands;
 use crate::FondationRuntime;
+use crate::force_stop::cancel_commands;
 
 /// What signing out runs for a driver.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -215,9 +215,6 @@ mod tests {
                 env: vec![],
             })
         );
-        assert_eq!(
-            sign_out_command("acp", None, &[], Some("  ")),
-            None
-        );
+        assert_eq!(sign_out_command("acp", None, &[], Some("  ")), None);
     }
 }

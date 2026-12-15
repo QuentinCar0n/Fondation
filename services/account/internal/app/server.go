@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -36,6 +37,7 @@ type Server struct {
 	apple    *AppleVerifier
 	webauthn *webauthn.WebAuthn
 	relay    *relay.Hub
+	connect  *connectState
 	http     *http.Client
 	now      func() time.Time
 
@@ -71,6 +73,7 @@ func New(cfg config.Config, db *pgxpool.Pool, log zerolog.Logger, sender mail.Se
 		limitAccount:   ratelimit.New(300, time.Minute),
 	}
 	s.relay = relay.NewHub(relayAuth{s}, log)
+	s.initConnect()
 	return s, nil
 }
 
@@ -81,6 +84,8 @@ func (s *Server) Relay() *relay.Hub { return s.relay }
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.healthz)
+	mux.HandleFunc("GET /livez", s.livez)
+	mux.HandleFunc("GET /metrics", s.metrics)
 	mux.HandleFunc("GET /v1/auth/providers", s.providers)
 	mux.HandleFunc("GET /v1/test/mailbox", s.testMailbox)
 	mux.HandleFunc("GET /.well-known/apple-app-site-association", s.aasa)
@@ -110,6 +115,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/account/passkeys/finish", s.authed(true, s.passkeyRegisterFinish))
 	mux.HandleFunc("DELETE /v1/account/identities/{id}", s.authed(true, s.deleteIdentity))
 	mux.HandleFunc("GET /v1/account/audit", s.authed(true, s.listAudit))
+	mux.HandleFunc("PUT /v1/account/avatar", s.authed(true, s.putAvatar))
+	mux.HandleFunc("GET /v1/account/avatar", s.authed(false, s.getAvatar))
+	mux.HandleFunc("DELETE /v1/account/avatar", s.authed(true, s.deleteAvatar))
 
 	mux.HandleFunc("GET /v1/devices", s.authed(false, s.listDevices))
 	mux.HandleFunc("POST /v1/devices/{id}/approve", s.authed(true, s.approveDevice))
@@ -127,6 +135,8 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /v1/relay/host", s.relay.ServeHost)
 	mux.HandleFunc("GET /v1/relay/connect", s.relay.ServeDevice)
+	relay.RegisterGuestRoutes(mux, s.relay, s.clientIP) // guest links: /g/<token>
+	s.connectRoutes(mux)
 
 	return securityHeaders(httplog.Middleware(s.log, "account")(mux))
 }
@@ -149,7 +159,41 @@ func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "db_unavailable", "Database unavailable.")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": s.cfg.Version})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": s.cfg.Version, "relay": s.relay.Stats()})
+}
+
+// livez is the liveness probe: the process and the relay hub answer. It never touches the
+// database, so a slow or restarting database never makes the platform restart the relay
+// (which would drop every live socket).
+func (s *Server) livez(w http.ResponseWriter, _ *http.Request) {
+	st := s.relay.Stats()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": s.cfg.Version, "hosts_online": st.HostsOnline, "devices_online": st.DevicesOnline})
+}
+
+// metrics exposes relay counters in the Prometheus text format. Aggregates only: no
+// account, host or device identifier.
+func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
+	st := s.relay.Stats()
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+	w.Header().Set("Cache-Control", "no-store")
+	rows := []struct {
+		name, kind string
+		v          int64
+	}{
+		{"fondation_relay_hosts_online", "gauge", int64(st.HostsOnline)},
+		{"fondation_relay_devices_online", "gauge", int64(st.DevicesOnline)},
+		{"fondation_relay_host_connects_total", "counter", st.HostConnects},
+		{"fondation_relay_device_connects_total", "counter", st.DeviceConnects},
+		{"fondation_relay_host_offline_refused_total", "counter", st.HostOfflineRefuse},
+		{"fondation_relay_auth_refused_total", "counter", st.AuthRefused},
+		{"fondation_relay_rate_limited_total", "counter", st.RateLimited},
+		{"fondation_relay_slow_device_drops_total", "counter", st.SlowDeviceDrops},
+		{"fondation_relay_bytes_host_to_device_total", "counter", st.BytesHostToDevice},
+		{"fondation_relay_bytes_device_to_host_total", "counter", st.BytesDeviceToHost},
+	}
+	for _, r := range rows {
+		_, _ = fmt.Fprintf(w, "# TYPE %s %s\n%s %d\n", r.name, r.kind, r.name, r.v)
+	}
 }
 
 // providers tells the apps which sign-in buttons to show.

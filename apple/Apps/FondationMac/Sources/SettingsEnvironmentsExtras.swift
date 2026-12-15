@@ -372,7 +372,7 @@ struct SavedEnvironmentsSection: View {
         let _ = tick
         SSection("Saved environments") {
             if envs.isEmpty {
-                SRow("No saved environments", "Click “Add environment” to pair another environment.")
+                SRow("No saved environments", "Add one to pair another machine.")
             }
             ForEach(envs) { e in row(e) }
         }
@@ -399,48 +399,50 @@ struct SavedEnvironmentsSection: View {
         }
     }
 
+    /// Une ligne propre par machine : point d'état, nom, un seul sous-titre ("Connected · Fondation Connect").
+    /// L'interrupteur reste visible ; Pin, Rename, copies et Remove passent dans le menu "…" et le clic droit.
     private func row(_ e: Env) -> some View {
         let d = UserDefaults.standard
         let pinned = d.bool(forKey: EnvPrefs.pinned(e.id))
         let on = d.object(forKey: "pref.env.\(e.id).enabled") as? Bool ?? true
-        let routesHidden = d.bool(forKey: "pref.env.\(e.id).routesHidden")
         let name = EnvPrefs.displayName(e.id, fallback: e.name)
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                LucideIcon(name: EnvPrefs.lucide(e.id), size: 16).foregroundStyle(SettingsColors.strong(scheme))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(name).font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
-                    Text(on ? (e.status == "connected" ? "Connected" : "Not connected yet.") : "Switched off").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+        let status = !on ? "Off" : e.status == "connected" ? "Connected" : e.status == "paired" ? "Standby" : "Offline"
+        let dot = !on ? SettingsColors.muted(scheme).opacity(0.5) : e.status == "connected" ? T3.added : e.status == "paired" ? FondationPalette.amber : SettingsColors.muted(scheme)
+        return HStack(spacing: 10) {
+            Circle().fill(dot).frame(width: 7, height: 7)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 5) {
+                    Text(name).font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
+                    if pinned { LucideIcon(name: "pin", size: 11).foregroundStyle(SettingsColors.muted(scheme)) }
                 }
-                Spacer()
-                SSmallButton(pinned ? "Unpin" : "Pin", icon: "pin") { d.set(!pinned, forKey: EnvPrefs.pinned(e.id)); tick += 1 }
-                    .accessibilityLabel(pinned ? "Unpin \(name)" : "Pin \(name)")
-                SSwitch(isOn: Binding(get: { on }, set: { d.set($0, forKey: "pref.env.\(e.id).enabled"); tick += 1 }), label: on ? "Switch off \(name)" : "Switch on \(name)")
-                Menu {
-                    Button("Rename…") { draft = name; renaming = (e.id, e.name) }
-                    Button(routesHidden ? "Show routes" : "Hide routes") { d.set(!routesHidden, forKey: "pref.env.\(e.id).routesHidden"); tick += 1 }
-                    Button("Copy MCP URL") { SettingsShell.copy((URL(string: e.endpoint) ?? store.baseURL).appendingPathComponent("mcp").absoluteString) }
-                    Button("Copy trace ID") { SettingsShell.copy(e.id) }
-                    Divider()
-                    Button("Remove from this device…", role: .destructive) { removing = (e.id, name) }
-                } label: {
-                    LucideIcon(name: "ellipsis", size: 14).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 24, height: 24).contentShape(Rectangle())
-                }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                .accessibilityLabel("More actions for \(name)")
+                Text("\(status) · \(EnvironmentRouteLabel.via(e.endpoint))").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1)
+                    .help(e.endpoint)
             }
-            if !routesHidden {
-                Text("Routes").font(SFont.ui(11, .medium)).foregroundStyle(SettingsColors.muted(scheme)).padding(.leading, 24)
-                HStack(spacing: 6) {
-                    LucideIcon(name: "network", size: 12).foregroundStyle(SettingsColors.muted(scheme))
-                    Text(e.endpoint).font(.system(size: 12, design: .monospaced)).foregroundStyle(SettingsColors.muted(scheme))
-                }
-                .padding(.leading, 24)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("Route \(e.endpoint)")
+            Spacer(minLength: 8)
+            SSwitch(isOn: Binding(get: { on }, set: { d.set($0, forKey: "pref.env.\(e.id).enabled"); tick += 1 }), label: on ? "Switch off \(name)" : "Switch on \(name)")
+            Menu { actions(e, name: name, pinned: pinned) } label: {
+                LucideIcon(name: "ellipsis", size: 14).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 24, height: 24).contentShape(Rectangle())
             }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .accessibilityLabel("More actions for \(name)")
         }
-        .padding(.horizontal, 16).padding(.vertical, 8)
+        .padding(.horizontal, 16)
+        .frame(minHeight: 48)
+        .contentShape(Rectangle())
+        .contextMenu { actions(e, name: name, pinned: pinned) }
+    }
+
+    @ViewBuilder
+    private func actions(_ e: Env, name: String, pinned: Bool) -> some View {
+        let d = UserDefaults.standard
+        Button(pinned ? "Unpin" : "Pin") { d.set(!pinned, forKey: EnvPrefs.pinned(e.id)); tick += 1 }
+        Button("Rename…") { draft = name; renaming = (e.id, e.name) }
+        Divider()
+        Button("Copy address") { SettingsShell.copy(e.endpoint) }
+        Button("Copy MCP URL") { SettingsShell.copy((URL(string: e.endpoint) ?? store.baseURL).appendingPathComponent("mcp").absoluteString) }
+        Button("Copy trace ID") { SettingsShell.copy(e.id) }
+        Divider()
+        Button("Remove from this device…", role: .destructive) { removing = (e.id, name) }
     }
 }
 

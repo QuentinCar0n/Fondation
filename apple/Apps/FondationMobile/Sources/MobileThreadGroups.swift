@@ -49,6 +49,8 @@ enum MobileThreadGroups {
 
     @MainActor
     static func setGroup(_ store: FondationStoreViewModel, ids: [String], name: String) async {
+        // [w4] T3 threadGroupActions : échecs comptés, alerte « Could not update group » ou « N threads could not be updated ».
+        var failures: [String] = []
         for id in ids {
             let body: [String: Any] = [
                 "idempotency_key": "k_\(UUID().uuidString)",
@@ -62,9 +64,21 @@ enum MobileThreadGroups {
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-            _ = try? await URLSession.shared.data(for: req)
+            do {
+                let (data, resp) = try await URLSession.shared.data(for: req)
+                if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                    failures.append(String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmptyB ?? "HTTP \(http.statusCode)")
+                }
+            } catch {
+                failures.append(error.localizedDescription)
+            }
         }
         await store.refreshShell()
+        if let first = failures.first {
+            let n = failures.count
+            let title = n == ids.count ? "Could not update group" : "\(n == 1 ? "1 thread could not be updated" : "\(n) threads could not be updated")"
+            MobileThreadPRLinks.alert(title, first)
+        }
     }
 }
 
@@ -86,13 +100,18 @@ final class MobileThreadGroupFolds {
 struct MobileThreadGroupHeader: View {
     let name: String
     let count: Int
+    /// [w4] Pull requests liées aux fils du groupe (T3 heading.pullRequestCount).
+    var pullRequestCount = 0
     let collapsed: Bool
     let active: Bool
     let onToggle: () -> Void
     let onRename: () -> Void
     let onUngroup: () -> Void
 
-    private var label: String { "\(name), \(count) \(count == 1 ? "thread" : "threads")" }
+    private var label: String {
+        let base = "\(name), \(count) \(count == 1 ? "thread" : "threads")"
+        return pullRequestCount > 0 ? "\(base), \("Pull requests: \(pullRequestCount)")" : base
+    }
 
     var body: some View {
         HStack(spacing: 0) {

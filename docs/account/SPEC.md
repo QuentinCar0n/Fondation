@@ -78,13 +78,16 @@ Un seul binaire Go (`cmd/account`), un seul container. Il porte l'API de compte 
 
 ### 2.2 Relais WebSocket
 
-- L'hôte (fondationd) ouvre `GET /v1/relay/host` en sortie, le garde ouvert et se reconnecte avec un délai exponentiel plafonné (1 s à 60 s, avec gigue).
+- L'hôte (fondationd) ouvre `GET /v1/relay/host` en sortie, le garde ouvert et se reconnecte : 250 ms après une session stable (plus de 30 s en ligne), sinon délai exponentiel avec gigue plafonné à 15 s. Connexion et connexion au compte bornées à 10 s chacune ; ping toutes les 15 s ; socket considérée morte après 50 s sans rien recevoir ; reconnexion immédiate au réveil du Mac (tic du minuteur en retard).
 - Un appareil ouvre `GET /v1/relay/connect?host=<host_id>`.
 - Authentification des deux côtés par défi : le relais envoie un nonce aléatoire de 32 octets, le client répond avec son jeton (jeton d'accès pour l'appareil, jeton d'hôte pour la machine) et une signature Ed25519 du nonce par sa clé (preuve de possession, nonce à usage unique).
 - Le relais attribue un identifiant de canal de 16 octets à chaque appareil connecté et l'annonce à l'hôte par un message de contrôle texte `{"type":"open","channel":"…","device":"dev_…"}`.
 - Ensuite toutes les trames sont binaires : côté hôte `[canal 16 octets][message Noise]`, côté appareil `[message Noise]`. Le relais ne fait que recopier.
 - Le relais refuse un appareil si l'hôte n'appartient pas au même compte, est hors ligne, révoqué, ou si l'appareil n'est pas approuvé.
-- Limites : 64 Kio par trame, 32 canaux par hôte, 8 connexions par appareil, débit par connexion (seau à jetons, 4 Mio/s soutenus, rafale 16 Mio), délai d'inactivité 90 s avec ping toutes les 30 s.
+- Limites : 64 Kio par trame, 32 canaux par hôte, 8 connexions par appareil, débit par connexion (seau à jetons : appareil 8 Mio/s, rafale 32 Mio ; hôte 32 Mio/s, rafale 128 Mio, car il porte tous ses appareils), délai d'inactivité 90 s avec ping toutes les 30 s (un ping client prolonge aussi le délai).
+- Écriture vers un appareil par une file dédiée (1024 trames) : un téléphone lent ne bloque jamais la socket de l'hôte ni les autres appareils ; file pleine, l'appareil est déconnecté et sa session mux reprend sur la socket suivante sans perte.
+- Arrêt du service (nouvelle révision) : chaque socket reçoit une fermeture 1001 « going away » pour que hôtes et appareils se reconnectent aussitôt.
+- Santé : `GET /livez` (processus et relais, sans base : sonde de vie), `GET /healthz` (base + compteurs du relais : sonde de disponibilité), `GET /metrics` (format Prometheus, agrégats uniquement).
 - Aucune journalisation du contenu : seulement des compteurs (octets, trames, durée) par connexion.
 
 ### 2.3 Rôle du démon fondationd
@@ -97,6 +100,24 @@ Nouveau module `crates/fondation-remote/src/cloud_relay.rs` (routes locales `/ap
 - vérification locale des certificats d'appareils (chaîne jusqu'à la racine épinglée), liste de révocation tirée du compte toutes les 60 s et poussée par le relais ;
 - approbation locale optionnelle (« Require approval for new devices ») : réutilise `device_approval.rs` et le toast Mac existant.
 
+### 2.3.1 Multiplexeur reprenable (mux v2)
+
+Dans le canal Noise, chaque trame en clair vaut `[type u8][flux u32 BE][données]` : OPEN 1, DATA 2, CLOSE 3, CONTROL 4, ACK 5. En v1, un flux vivait dans un canal : toute coupure (Wi-Fi vers LTE, redéploiement du relais, app suspendue) tuait les requêtes en vol, la WebSocket d'événements, le terminal et l'aperçu du navigateur.
+
+Mux v2 (`cloud_mux.rs`, `RelayMux.swift`) place une session au-dessus du canal :
+- négociation dans la charge du message Noise 1 : `{"client":…,"mux":2,"resume":"<id>","rx":<n>}` ; le démon répond dans le message 2 `{"status":"ok","mux":2,"session":"<id>","resumed":true|false,"rx":<n>,"direct":{…}}`. Un démon sans v2 ne renvoie pas `mux` : l'appareil reste en v1 ;
+- chaque trame fiable reçoit un numéro implicite et reste en mémoire jusqu'à l'ACK (u64 cumulatif, envoyé toutes les 32 trames ou 150 ms) ; fenêtre de 8 Mio non acquittés, au-delà les lecteurs de flux attendent ;
+- reprise : chaque côté annonce ce qu'il a reçu, l'autre jette ce qui est acquis et renvoie le reste dans l'ordre. Aucune perte, aucun doublon ; les flux TCP au-dessus ne voient rien ;
+- une session détachée attend son appareil 120 s (même appareil seulement), puis ses flux se ferment. Démon redémarré : `resumed:false`, l'appareil ferme ses flux locaux et l'app se reconnecte.
+
+### 2.3.2 Chemin direct sur le réseau local (« Allow LAN connections »)
+
+Parité T3 `serverExposureMode: network-accessible`, activé par défaut (`cloud.json`, `direct`), réglable dans Réglages > Fondation Connect sur le Mac (`POST /api/cloud/direct`). Le démon écoute en TCP sur le port HTTP + 2 (`cloud_direct.rs`), seulement une fois la machine liée et le relais activé. Trames `[longueur u32 BE][octets]` ; le client envoie `{"v":1,"device":"dev_…"}`, puis exactement la même poignée de main Noise_IK et le même mux v2 que par le relais (même vérification de certificat, même clé Noise). Une trame vide est un keepalive renvoyé en écho. Les adresses (LAN privées, puis tailnet 100.64/10) sont annoncées dans le message 2 ; l'appareil les essaie d'abord (1,5 s au plus, LAN seulement sur Wi-Fi ou Ethernet, tailnet seulement avec un VPN actif), puis passe au relais. La session passe librement d'un chemin à l'autre.
+
+### 2.3.3 Rester joignable et lancement à distance
+
+Parité T3 (son serveur tourne comme service de démarrage, `KeepAlive`). Réglages > Fondation Connect > « Keep reachable when Fondation is closed » installe l'agent utilisateur `~/Library/LaunchAgents/com.ultra.fondation.daemon.plist` : le démon embarqué de l'app, même répertoire de données, même port, `RunAtLoad`, `KeepAlive`, `ThrottleInterval` 5 s, `ProcessType` Interactive. L'app adopte ce démon au lancement (identité vérifiée) et ne le tue plus en quittant. Routes (par le même canal Noise, donc appareils approuvés seulement) : `GET /api/host/app` (`app_running`, `keep_reachable`, `launched_by`) et `POST /api/host/app/open` (`open -b com.ultra.fondation.mac`). Sur iOS, une machine qui ne répond pas affiche « Start Fondation on <Mac> », une machine joignable dont l'app est fermée affiche « Open Fondation on <Mac> », avec la progression (joindre le Mac, ouvrir l'app, attendre qu'elle tourne).
+
 ### 2.4 Apps Mac et iOS
 
 Code partagé dans FondationKit (nouveaux fichiers `Account*.swift`) :
@@ -106,6 +127,16 @@ Code partagé dans FondationKit (nouveaux fichiers `Account*.swift`) :
 - `AccountAPI.swift` et `AccountStore.swift` : client du service, état observable (session, profil, machines, appareils, demandes d'hôte), rafraîchissement des jetons.
 
 Mac (`apple/Apps/FondationMac/Sources/Account*.swift`) : page de réglages « Fondation Connect » dans « Connections » (compte, méthodes de connexion liées, cette machine sur le relais, appareils Fondation Connect avec Approve / Deny / Revoke, machines en attente, serveurs enregistrés). iOS (`apple/Apps/FondationMobile/Sources/MobileAccount*.swift`) : ligne « Fondation Account » dans Réglages, écran de connexion, page profil équivalente à T3ConnectProfilePage, section Machines waiting to join, alerte d'approbation, environnements du compte dans Environments.
+
+### 2.5 Fonctions Connect ajoutées le 14 décembre 2026
+
+**Webhooks tenus hors ligne.** Chaque machine reçoit une base publique `POST /v1/hooks/<host_id>/<jeton>` (`<jeton>` = jeton webhook de la tâche planifiée, `whk_…`). Le relais scelle aussitôt la requête (méthode, chemin, query, en-têtes utiles, corps en base64) pour la clé Noise X25519 de la machine : boîte scellée `Noise_N_25519_AESGCM_SHA256`, prologue `fondation-webhook/1\n<host_id>`, message de poignée de main de 48 octets puis tranches de transport d'au plus 60 000 octets préfixées de leur longueur (u32 BE). Le relais ne garde jamais le clair : il stocke le scellé dans `webhook_queue`. Si la machine est en ligne, il pousse `{"type":"webhook","id":N,"sealed":"<b64url>","created_ms":…}` sur le WebSocket hôte et attend `{"type":"webhook_ack","id":N,"status":…}` jusqu'à 8 s : réponse `200 {status:"delivered", result}`. Sinon `202 {status:"queued", id, expires_at, online}`. À la reconnexion (`ready`), une pompe par machine rejoue la file dans l'ordre des id, un message à la fois, et supprime chaque entrée sur accusé. Le démon ouvre la boîte (`cloud_webhooks.rs`), la livre à sa route locale `/api/hooks/<jeton>` (en-tête `x-fondation-connect-webhook: <id>`) puis accuse réception ; un registre `cloud_webhooks.json` garde les id vus 25 h et rend chaque id au plus une fois (pas de doublon si l'accusé se perd). La signature HMAC configurée sur la tâche (`x-hub-signature-256` par défaut) est vérifiée par le démon sur le corps d'origine, inchangé. Limites : 24 h (`WEBHOOK_TTL_SECONDS`), 256 Kio par requête (`WEBHOOK_MAX_BODY`, `413 too_large`), 500 en attente par machine (`WEBHOOK_MAX_QUEUED`, `429 queue_full`), 120 requêtes par minute et par machine (`429 rate_limited`), `404 unknown_environment` pour une machine absente ou révoquée.
+
+**Liaison par code (CLI).** `fondationd connect link` demande `POST /v1/hosts/link` (preuve de possession `host-link`) et affiche le code d'approbation des clés de la machine (`XXXX-XXXX`, 10 min). Un appareil approuvé le tape dans Settings > Fondation Connect > Link a machine (Mac) ou Fondation Account > Link a machine (iOS) : `GET /v1/host-links/{code}` rend les clés, l'app vérifie que leur hachage redonne le code, signe le certificat d'hôte et appelle `POST /v1/host-links/{code}/approve`. `fondationd connect status` lit `/api/cloud/status` du démon et dit l'état et l'étape suivante ; `fondationd connect unlink` appelle `DELETE /v1/hosts/me` (jeton d'hôte) puis oublie la liaison locale (`--local` : oubli local seul, la place reste prise).
+
+**Places de machines.** `MAX_HOSTS_PER_ACCOUNT` (10 par défaut). Enrôlement, approbation de demande ou de code au-delà : `409 host_limit`. `GET /v1/hosts` rend `host_limit` et `hosts_used`. Désenregistrer (`DELETE /v1/hosts/{id}` ou `DELETE /v1/hosts/me`) révoque le jeton d'hôte, vide sa file de webhooks, envoie `{"type":"host_removed"}` puis ferme le WebSocket hôte et toutes les sessions d'appareils ; le démon passe à `revoked` aussitôt.
+
+**Activité vers le mobile sans relais.** L'iPhone affiche notifications locales et une Live Activity (ActivityKit, `MobileTurnActivity.swift`, extension `FondationTurnLiveActivity`) tant que l'app reçoit l'activité par le tunnel ou le chemin direct. L'envoi APNs depuis le relais est prêt (`POST /v1/devices/push-token`, `POST /v1/hosts/me/push`, jeton ES256) mais éteint tant que `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC` et `APNS_PRIVATE_KEY` ne sont pas fournis : `503 push_not_configured`, et `GET /v1/hosts/me/connect` dit `push_configured: false`.
 
 ## 3. Sécurité
 
@@ -197,6 +228,9 @@ Migrations : `services/account/internal/db/migrations/`.
 - `sessions` : compte, appareil, famille, hachage du jeton de rafraîchissement, expiration, rotation, révocation.
 - `hosts` : id dérivé, compte, nom, OS, architecture, clés publiques, statut (`pending`, `approved`, `rejected`, `revoked`), hachage du jeton d'hôte, émetteur et signature du certificat, IP de la demande, dates.
 - `audit_log` : compte, acteur, action, cible, IP, métadonnées, date.
+- `host_links` (0002) : code, machine, clés, hachage du jeton d'hôte, IP, expiration (10 min).
+- `webhook_queue` (0002) : id croissant, machine (suppression en cascade), scellé, taille, création, expiration.
+- `devices.push_token`, `devices.push_sandbox` (0002) : jeton APNs facultatif de l'appareil.
 
 ## 6. API
 
@@ -230,12 +264,22 @@ Préfixe `/v1`, JSON. Authentification `Authorization: Bearer <jeton d'accès>` 
 | `POST /hosts/enroll` | (machine, jeton d'accès d'un appareil approuvé transmis localement par le Mac) enrôlement direct |
 | `GET /hosts/me` | (jeton d'hôte) statut, certificat, appareils du compte |
 | `GET /relay/host`, `GET /relay/connect` | WebSockets du relais |
+| `POST /hosts/link` | (machine, sans compte) code de liaison pour `fondationd connect link` → `{host_id, host_token, code, expires_at}` |
+| `GET /host-links/{code}` | Machine qui attend avec ce code (clés, `host_limit`, `hosts_used`) |
+| `POST /host-links/{code}/approve` | `{cert_sig}` : ajoute la machine dans une place libre |
+| `DELETE /hosts/me` | (jeton d'hôte) `fondationd connect unlink` : révoque et libère la place |
+| `GET /hosts/me/connect` | (jeton d'hôte) base webhook, file, limites, places, `push_configured` |
+| `POST /hooks/{host}/{token}` | (public) webhook scellé pour la machine : `200 delivered`, `202 queued`, `404`, `413`, `429` |
+| `POST /devices/push-token` | Jeton APNs de l'appareil (facultatif) |
+| `POST /hosts/me/push` | (jeton d'hôte) notification aux appareils ; `503 push_not_configured` sans clé APNs |
 | `GET /healthz` | Santé (sans authentification) |
 | `GET /auth/providers` | (sans authentification) méthodes offertes `{email, apple, github, passkey}` ; les apps masquent GitHub tant que `github` est faux (client id vide ou secret `not-configured`) |
 | `GET /test/mailbox?email=` | Mode test explicite seulement (`MAIL_TEST_DOMAIN` et `MAIL_TEST_KEY`, sinon 404) : dernier message gardé pour une adresse du domaine de test, avec `Authorization: Bearer <mail-test-key>`. Ces adresses ne passent jamais par ACS |
 | `GET /updates/{channel}/{file}` | (sans authentification) redirection 302 vers le conteneur Blob `updates` : emplacement réservé au manifeste signé de version de fondationd et à ses artefacts ; 404 `not_configured` tant que `UPDATES_BASE_URL` est vide ; noms limités à `[A-Za-z0-9._-]` |
 
-Côté démon (local, non exposé par le relais) : `GET /api/cloud/status`, `POST /api/cloud/enabled`, `POST /api/cloud/request`, `POST /api/cloud/enroll`, `POST /api/cloud/forget`.
+Côté démon (local, non exposé par le relais) : `GET /api/cloud/status` (avec `webhooks` et `account`), `POST /api/cloud/enabled`, `POST /api/cloud/request`, `POST /api/cloud/enroll`, `POST /api/cloud/forget`, `POST /api/cloud/link-code`, `POST /api/cloud/unlink`.
+
+Messages texte du WebSocket hôte ajoutés (le mux v2 et la compatibilité v1 ne changent pas) : relais vers machine `webhook`, `host_removed` ; machine vers relais `webhook_ack`.
 
 ## 7. Plan de tests
 
@@ -284,9 +328,11 @@ Le trafic relais sortant est facturé au-delà de 100 Gio par mois (environ 0,08
 Lignes aujourd'hui marquées VOLONTAIREMENT DIFFÉRENT ou IMPOSSIBLE à cause de l'absence de compte cloud, et que ce système permet de passer en IDENTIQUE une fois prouvées :
 
 - iOS (`ios-done.csv`) : IOS-0035 (SettingsAuth), IOS-0089 (ConnectOnboarding), IOS-0186 à IOS-0189 (ConnectOnboarding), IOS-0190 à IOS-0195 (Machines waiting to join), IOS-0196 à IOS-0202 (Registered servers, Deregister), IOS-0215 (Managed by <relay>), IOS-0250 (Welcome, Sign in once…), IOS-0706 (Refresh cloud environments), IOS-0769 (T3 Account dans Réglages). IOS-0701 relève de la politique gérée du démon (section 1.5), pas de ce service.
-- Restent différentes (fonctions qui dépendent des notifications push par relais, étape 2) : IOS-0721, IOS-0724, IOS-0725, IOS-0727, IOS-0729, IOS-0733.
-- Mac réglages (`settings-done.csv`) : « T3 Connect: Enable T3 Connect, Sign in, Manage tunnels », « Require approval for new T3 Connect devices », « T3 Connect devices list (Approve / Deny / Revoke) ». Restent différentes : « Publish agent activity to mobile clients », « Hold webhook requests while offline » (étape 2).
+- Restent différentes (fonctions qui dépendent des notifications push par relais, étape 2) : IOS-0721, IOS-0724, IOS-0725, IOS-0727, IOS-0729, IOS-0733. Depuis le 14 décembre 2026, la Live Activity et les notifications existent en local sur l'iPhone ; l'envoi APNs par le relais attend sa clé.
+- Mac réglages (`settings-done.csv`) : « T3 Connect: Enable T3 Connect, Sign in, Manage tunnels », « Require approval for new T3 Connect devices », « T3 Connect devices list (Approve / Deny / Revoke) ». « Hold webhook requests while offline » est fait (section 2.5). « Publish agent activity to mobile clients » : équivalent local sur l'iPhone, APNs éteint sans clé.
 - Mac premier lancement (`panels-pages-done.csv`) : « Sign in with GitHub / Google / email / passkey » (Google remplacé par Apple, décision de Quentin), « Check / Set up / Sign in to T3 Connect ».
 - Mac shell (`shell-done.csv`) : « T3 Connect onboarding: Publish / Connect devices / Require approval ».
+
+Registres `docs-spec/parity/` (14 décembre 2026) : les lignes `impossible` des surfaces environnements, panneau/devices, panneau/diff et shell (hors invités) et les 4 lignes iOS `state` sont passées en `prouvé` ou `diff-voulue` (« équivalent Fondation Connect »), décisions dans `mac-overrides.tsv` et `ios-overrides.tsv` ; menus et onboarding passent `ouvert`. Preuves locales : `~/Library/Application Support/Fondation-backups/proof-connect-2026-12-14/`.
 
 La liste exacte des lignes effectivement passées, avec leurs preuves, est dans le rapport final et dans les CSV (nouvelles lignes « remplace la ligne précédente »).

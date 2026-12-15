@@ -64,7 +64,7 @@ struct MSOpenRouterSignIn: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 40)
                 .foregroundStyle(Color.black)
-                .background(T3M.fg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(T3M.fg, in: RoundedRectangle(cornerRadius: MSMetrics.innerRadius, style: .continuous))
             }
             .buttonStyle(.plain)
             .disabled(phase == "starting")
@@ -82,7 +82,7 @@ struct MSOpenRouterSignIn: View {
             }
             .accessibilityElement(children: .combine)
         }
-        .padding(16)
+        .padding(MSMetrics.innerPad)
     }
 
     private func start() async {

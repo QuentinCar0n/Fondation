@@ -17,15 +17,67 @@ enum MSType {
     static let headline = Font.system(size: 18)
 }
 
-/// Page de réglages T3 : défilement vertical, marges 20 pt, espacement de sections réglable.
+/// Mesures des groupes de lignes, sur le modèle des listes groupées d'iOS : marges 16 pt, lignes de
+/// 44 pt au moins, traits insérés depuis le texte et arrêtés à 16 pt du bord droit. Toutes les cartes
+/// sont concentriques : rayon extérieur = rayon de l'élément intérieur + marge. Référence : l'icône
+/// d'app de 30 pt (coins de 8 pt) posée à 11 pt du bord d'une ligne de 52 pt, d'où 8 + 11 = 19.
+/// Un élément posé dans une carte (champ, aperçu) garde 11 pt de marge et 8 pt de rayon.
+struct MSMetrics: Equatable, Sendable {
+    var hPad: CGFloat
+    var vPad: CGFloat
+    var minRow: CGFloat
+    var minRowDescribed: CGFloat
+    var radius: CGFloat
+    /// Marge des en-têtes, pieds et notes, alignés sur le texte des lignes.
+    var textInset: CGFloat
+    var footerInset: CGFloat
+    var separatorTrailing: CGFloat
+
+    static let appIcon: CGFloat = 30
+    static let appIconRadius: CGFloat = 8
+    static let iconRow: CGFloat = 52
+    static let iconGap: CGFloat = 14
+    /// Élément intérieur d'une carte (champ de saisie, aperçu) : rayon et marge jusqu'au bord de la carte.
+    static let innerRadius: CGFloat = appIconRadius
+    static let innerPad: CGFloat = (iconRow - appIcon) / 2
+    /// Icône de ligne (symbole SF) : cadre et écart avec le libellé.
+    static let rowIcon: CGFloat = 21
+    static let rowIconGap: CGFloat = 10.5
+    /// Début du texte d'une ligne à icône d'app (trait inséré à cet endroit).
+    var appIconTextInset: CGFloat { hPad + Self.appIcon + Self.iconGap }
+    /// Début du texte d'une ligne à symbole.
+    var rowIconTextInset: CGFloat { hPad + Self.rowIcon + Self.rowIconGap }
+
+    static let hig = MSMetrics(hPad: 16, vPad: 11, minRow: 44, minRowDescribed: 58,
+                               radius: innerRadius + innerPad,
+                               textInset: 16, footerInset: 16, separatorTrailing: 16)
+}
+
+extension EnvironmentValues {
+    @Entry var msMetrics: MSMetrics = .hig
+}
+
+extension View {
+    /// Fond d'un élément posé dans une carte de réglages (champ, aperçu), concentrique avec elle.
+    func msInnerField(_ fill: Color = T3M.card) -> some View {
+        background(fill, in: RoundedRectangle(cornerRadius: MSMetrics.innerRadius, style: .continuous))
+    }
+
+    /// Carte seule (hors MSSection) : fond groupé et rayon concentrique des réglages.
+    func msCard(_ fill: Color = T3M.groupedCard) -> some View {
+        background(fill, in: RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
+    }
+}
+
+/// Page de réglages : défilement vertical, marges 16 pt (listes groupées iOS), espacement de sections réglable.
 struct MSPage<Content: View>: View {
     var spacing: CGFloat = 10.5
     @ViewBuilder var content: Content
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: spacing) { content }
-                .padding(.horizontal, 17.5)
-                .padding(.top, 14)
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
                 .padding(.bottom, 36)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -42,10 +94,11 @@ typealias MSList<Content: View> = MSPage<Content>
 /// En-tête de section T3 (footnote, medium, gris, px-2).
 struct MSHeader: View {
     let text: String
+    @Environment(\.msMetrics) private var m
     init(_ text: String) { self.text = text }
     var body: some View {
         Text(text).font(MSType.footnoteMedium).foregroundStyle(T3M.muted)
-            .padding(.horizontal, 7)
+            .padding(.horizontal, m.textInset)
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -53,12 +106,13 @@ struct MSHeader: View {
 /// Texte d'aide sous un groupe (px-2 text-sm text-foreground-muted).
 struct MSNote: View {
     let text: String
+    @Environment(\.msMetrics) private var m
     init(_ text: String) { self.text = text }
     var body: some View {
         Text(text).font(MSType.footnote).foregroundStyle(T3M.muted)
             .lineSpacing(19 - 16.7)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 7)
+            .padding(.horizontal, m.textInset)
     }
 }
 
@@ -67,14 +121,18 @@ struct MSSection<Content: View, Trailing: View>: View {
     var title: String?
     var titleIcon: String?
     var footer: String?
+    /// Explication longue, derrière un bouton (i) à droite du titre, quand elle compte vraiment.
+    var info: String?
     @ViewBuilder var trailing: Trailing
     @ViewBuilder var content: Content
+    @Environment(\.msMetrics) private var m
 
-    init(_ title: String? = nil, titleIcon: String? = nil, footer: String? = nil,
+    init(_ title: String? = nil, titleIcon: String? = nil, footer: String? = nil, info: String? = nil,
          @ViewBuilder trailing: () -> Trailing = { EmptyView() }, @ViewBuilder content: () -> Content) {
         self.title = title
         self.titleIcon = titleIcon
         self.footer = footer
+        self.info = info
         self.trailing = trailing()
         self.content = content()
     }
@@ -87,9 +145,10 @@ struct MSSection<Content: View, Trailing: View>: View {
                         if let titleIcon { Image(systemName: titleIcon).font(.system(size: 13)).foregroundStyle(T3M.muted) }
                         Text(title).font(MSType.footnoteMedium).foregroundStyle(T3M.muted).lineLimit(1)
                     }
-                    .padding(.horizontal, 7)
+                    .padding(.leading, m.textInset)
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isHeader)
+                    if let info { MSInfoButton(title: title, text: info) }
                     Spacer(minLength: 0)
                     trailing
                 }
@@ -97,19 +156,59 @@ struct MSSection<Content: View, Trailing: View>: View {
             VStack(alignment: .leading, spacing: 0) { content }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(T3M.groupedCard)
-                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: m.radius, style: .continuous))
             if let footer {
-                Text(footer).font(MSType.footnote).foregroundStyle(T3M.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 14)
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    Text(footer).font(MSType.footnote).foregroundStyle(T3M.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    // Section sans titre : le bouton (i) suit le pied.
+                    if title == nil, let info { MSInfoButton(title: footer, text: info) }
+                }
+                .padding(.horizontal, m.footerInset)
             }
         }
     }
 }
 
-/// border-t border-border-subtle entre deux lignes d'une carte.
+/// Bouton (i) : ouvre une bulle avec l'explication d'un réglage, au lieu d'un sous-titre permanent.
+struct MSInfoButton: View {
+    let title: String
+    let text: String
+    @State private var shown = false
+    var body: some View {
+        Button { shown = true } label: {
+            Image(systemName: "info.circle").font(.system(size: 13)).foregroundStyle(T3M.muted)
+                .frame(width: 28, height: 28).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.vertical, -8)
+        .accessibilityLabel("About \(title)")
+        .popover(isPresented: $shown) {
+            Text(text).font(MSType.footnote).foregroundStyle(T3M.fg)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(idealWidth: 300, alignment: .leading)
+                .padding(16)
+                .presentationCompactAdaptation(.popover)
+        }
+    }
+}
+
+/// Trait fin entre deux lignes d'une carte, inséré après l'icône ou depuis le texte (marge de la
+/// ligne), arrêté avant le bord droit de la carte : il ne touche jamais les bords.
 struct MSSeparator: View {
-    var body: some View { Rectangle().fill(T3M.borderSubtle).frame(height: 1) }
+    var inset: CGFloat? = nil
+    var icon = false
+    @Environment(\.msMetrics) private var m
+    var body: some View {
+        Rectangle().fill(T3M.fg.opacity(0.08)).frame(height: 0.5)
+            .padding(.leading, inset ?? (icon ? m.rowIconTextInset : m.hPad))
+            .padding(.trailing, m.separatorTrailing)
+    }
+}
+
+extension MSSeparator {
+    /// Trait d'une ligne MSRowLayout : après l'icône quand elle en a une.
+    static func row(icon: String?) -> MSSeparator { MSSeparator(icon: icon != nil) }
 }
 
 /// ListRowLayout : icône 22 pt dans 24, libellé body, description footnote, détail à droite, accessoire.
@@ -121,14 +220,15 @@ struct MSRowLayout<Accessory: View>: View {
     var disabled = false
     var danger = false
     @ViewBuilder var accessory: Accessory
+    @Environment(\.msMetrics) private var m
 
     var body: some View {
-        HStack(alignment: .center, spacing: 10.5) {
+        HStack(alignment: .center, spacing: MSMetrics.rowIconGap) {
             if let icon {
                 Image(systemName: icon)
                     .font(.system(size: 17, weight: .regular))
                     .foregroundStyle(danger ? T3M.danger : T3M.fg)
-                    .frame(width: 21, height: 21)
+                    .frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
             }
             // Hauteurs de ligne T3 : body 16/23, footnote 14/19.
             VStack(alignment: .leading, spacing: 4) {
@@ -149,9 +249,9 @@ struct MSRowLayout<Accessory: View>: View {
             }
             accessory
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10.5)
-        .frame(minHeight: description == nil ? 49 : 63)
+        .padding(.horizontal, m.hPad)
+        .padding(.vertical, m.vPad)
+        .frame(minHeight: description == nil ? m.minRow : m.minRowDescribed)
         .opacity(disabled ? 0.45 : 1)
     }
 }
@@ -171,7 +271,10 @@ struct MSChevron: View {
 /// ListChoiceRow : choix exclusif avec coche bleue à droite (rôle radio).
 struct MSChoice: View {
     let label: String
+    /// État court affiché sous le libellé (valeur, disponibilité, avertissement), jamais une explication.
     var description: String? = nil
+    /// Explication lue par VoiceOver seulement.
+    var hint: String? = nil
     let selected: Bool
     var separated = false
     var disabled = false
@@ -195,14 +298,15 @@ struct MSChoice: View {
             .buttonStyle(MSPressStyle())
             .disabled(disabled)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(label)
-            .accessibilityHint(description ?? "")
+            .accessibilityLabel([label, description].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityHint(hint ?? "")
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         }
     }
 }
 
-/// Groupe de choix T3 (chaque ligne après la première porte un trait de séparation).
+/// Groupe de choix (chaque ligne après la première porte un trait de séparation). Le troisième champ
+/// d'une option est une explication : lue par VoiceOver, pas affichée sous le libellé.
 struct MSChoiceGroup<ID: Hashable>: View {
     let options: [(ID, String, String?)]
     let selection: ID?
@@ -210,7 +314,7 @@ struct MSChoiceGroup<ID: Hashable>: View {
     let onSelect: (ID) -> Void
     var body: some View {
         ForEach(Array(options.enumerated()), id: \.offset) { i, o in
-            MSChoice(label: o.1, description: o.2, selected: selection == o.0, separated: i > 0, disabled: disabled) { onSelect(o.0) }
+            MSChoice(label: o.1, hint: o.2, selected: selection == o.0, separated: i > 0, disabled: disabled) { onSelect(o.0) }
         }
     }
 }
@@ -219,15 +323,19 @@ struct MSChoiceGroup<ID: Hashable>: View {
 struct MSSwitch: View {
     var icon: String? = nil
     let label: String
+    /// État court sous le libellé (réglage géré, permission refusée…), jamais une explication.
     var subtitle: String? = nil
+    /// Explication lue par VoiceOver seulement.
+    var hint: String? = nil
     @Binding var isOn: Bool
     var separated = false
     var disabled = false
 
-    init(icon: String? = nil, label: String, subtitle: String? = nil, isOn: Binding<Bool>, separated: Bool = false, disabled: Bool = false) {
+    init(icon: String? = nil, label: String, subtitle: String? = nil, hint: String? = nil, isOn: Binding<Bool>, separated: Bool = false, disabled: Bool = false) {
         self.icon = icon
         self.label = label
         self.subtitle = subtitle
+        self.hint = hint
         self._isOn = isOn
         self.separated = separated
         self.disabled = disabled
@@ -235,14 +343,15 @@ struct MSSwitch: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if separated { MSSeparator() }
+            if separated { MSSeparator.row(icon: icon) }
             MSRowLayout(icon: icon, label: label, description: subtitle, disabled: disabled) {
                 Toggle(label, isOn: $isOn)
                     .labelsHidden()
                     .tint(T3M.primary)
                     .disabled(disabled)
                     .accessibilityLabel(label)
-                    .accessibilityHint(subtitle ?? "")
+                    .accessibilityValue(subtitle ?? "")
+                    .accessibilityHint(hint ?? "")
             }
         }
     }
@@ -254,13 +363,14 @@ struct MSLinkRow<Destination: View>: View {
     let label: String
     var value: String? = nil
     var description: String? = nil
+    var hint: String? = nil
     var separated = false
     var disabled = false
     @ViewBuilder var destination: Destination
 
     var body: some View {
         VStack(spacing: 0) {
-            if separated { MSSeparator() }
+            if separated { MSSeparator.row(icon: icon) }
             NavigationLink { destination.modifier(MobileHidesDock()) } label: {
                 MSRowLayout(icon: icon, label: label, description: description, detail: value, disabled: disabled) { MSChevron() }
                     .contentShape(Rectangle())
@@ -269,6 +379,7 @@ struct MSLinkRow<Destination: View>: View {
             .disabled(disabled)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel([label, value ?? description].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityHint(hint ?? "")
             .accessibilityAddTraits(.isButton)
         }
     }
@@ -279,6 +390,7 @@ struct MSActionRow: View {
     var icon: String? = nil
     let label: String
     var description: String? = nil
+    var hint: String? = nil
     var value: String? = nil
     var separated = false
     var disabled = false
@@ -288,7 +400,7 @@ struct MSActionRow: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if separated { MSSeparator() }
+            if separated { MSSeparator.row(icon: icon) }
             Button(action: action) {
                 MSRowLayout(icon: icon, label: label, description: description, detail: value, disabled: disabled, danger: danger) {
                     if chevron { MSChevron() }
@@ -299,6 +411,7 @@ struct MSActionRow: View {
             .disabled(disabled)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel([label, value ?? description].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityHint(hint ?? "")
             .accessibilityAddTraits(.isButton)
         }
     }
@@ -360,6 +473,12 @@ final class MSFilter {
 struct MSFilterMenu: View {
     @Bindable var store: FondationStoreViewModel
     @State private var filter = MSFilter.shared
+    @State private var prefs = MSServerPrefs()
+
+    /// T3 SettingsEnvironmentFilterHeader : un projet archivé se lit « <projet> · Archived ».
+    private func projectTitle(_ p: Project) -> String {
+        prefs.values["project.\(p.id).archived"] == true ? "\(p.name) · Archived" : p.name
+    }
 
     var body: some View {
         let host = store.shell?.environment.hostname ?? "This Mac"
@@ -372,14 +491,17 @@ struct MSFilterMenu: View {
             Menu {
                 MSMenuCheck(title: "All projects", on: filter.projectId == nil) { filter.projectId = nil }
                 ForEach(projects) { p in
-                    MSMenuCheck(title: p.name, on: filter.projectId == p.id) { filter.projectId = p.id }
+                    MSMenuCheck(title: projectTitle(p), on: filter.projectId == p.id) { filter.projectId = p.id }
                 }
-            } label: { Text(projects.first { $0.id == filter.projectId }?.name ?? "All projects") }
+            } label: { Text(projects.first { $0.id == filter.projectId }.map(projectTitle) ?? "All projects") }
         } label: {
             Image(systemName: filter.projectId == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
                 .foregroundStyle(T3M.fg)
         }
         .accessibilityLabel("Filter settings environments and projects")
+        .task(id: projects.map(\.id)) {
+            await prefs.load(store, bools: Dictionary(uniqueKeysWithValues: projects.map { ("project.\($0.id).archived", false) }))
+        }
     }
 }
 
@@ -415,35 +537,90 @@ final class MSServerPrefs {
     var values: [String: Bool] = [:]
     var strings: [String: String] = [:]
     var loaded = false
+    /// Clés modifiées pendant une lecture : la réponse du serveur ne doit pas écraser le choix de l'utilisateur.
+    private var touched: Set<String> = []
+
+    // Cache local (par machine) : la valeur connue s'affiche tout de suite, et une écriture
+    // qui n'a pas pu partir (tunnel coupé) est rejouée à la prochaine lecture.
+    private static let cacheKey = "fondation.mobile.settingsCache"
+    private static let pendingKey = "fondation.mobile.settingsPending"
+    private func scope(_ store: FondationStoreViewModel) -> String { store.baseURL.absoluteString }
+    private func cache(_ store: FondationStoreViewModel) -> [String: Data] {
+        (UserDefaults.standard.dictionary(forKey: Self.cacheKey + "." + scope(store)) as? [String: Data]) ?? [:]
+    }
+    private func setCache(_ store: FondationStoreViewModel, _ key: String, _ data: Data?) {
+        var c = cache(store); c[key] = data
+        UserDefaults.standard.set(c, forKey: Self.cacheKey + "." + scope(store))
+    }
+    private func pending(_ store: FondationStoreViewModel) -> [String: Data] {
+        (UserDefaults.standard.dictionary(forKey: Self.pendingKey + "." + scope(store)) as? [String: Data]) ?? [:]
+    }
+    private func setPending(_ store: FondationStoreViewModel, _ key: String, _ data: Data?) {
+        var c = pending(store); c[key] = data
+        UserDefaults.standard.set(c, forKey: Self.pendingKey + "." + scope(store))
+    }
 
     func load(_ store: FondationStoreViewModel, bools: [String: Bool], strings defaults: [String: String] = [:]) async {
         guard !loaded else { return }
-        await withTaskGroup(of: (String, Data?).self) { group in
+        touched = []
+        // 1. Valeur connue (cache) ou défaut, affichée sans attendre le réseau.
+        let cached = cache(store)
+        for (k, d) in bools where values[k] == nil {
+            values[k] = cached[k].flatMap { try? JSONDecoder().decode(Bool.self, from: $0) } ?? d
+        }
+        for (k, d) in defaults where strings[k] == nil {
+            strings[k] = cached[k].flatMap { try? JSONDecoder().decode(String.self, from: $0) } ?? d
+        }
+        // 2. Écritures en attente : rejouées avant de relire.
+        for (k, data) in pending(store) where await store.putKV("settings.\(k)", json: data) { setPending(store, k, nil) }
+        let stillPending = Set(pending(store).keys)
+        // 3. Lecture serveur : 2xx = valeur, 404 = défaut, échec réseau = on garde la valeur affichée.
+        await withTaskGroup(of: (String, Int, Data).self) { group in
             for k in Array(bools.keys) + Array(defaults.keys) {
-                group.addTask { (k, await store.fetchKV("settings.\(k)")) }
+                group.addTask { let (c, d) = await store.fetchKVStatus("settings.\(k)"); return (k, c, d) }
             }
-            for await (k, data) in group {
+            for await (k, code, data) in group {
+                guard !touched.contains(k), !stillPending.contains(k) else { continue }
                 if let d = bools[k] {
-                    values[k] = data.flatMap { try? JSONDecoder().decode(Bool.self, from: $0) } ?? d
+                    if (200..<300).contains(code), let v = try? JSONDecoder().decode(Bool.self, from: data) { values[k] = v; setCache(store, k, data) }
+                    else if code == 404 { values[k] = d; setCache(store, k, nil) }
                 } else if let d = defaults[k] {
-                    strings[k] = data.flatMap { try? JSONDecoder().decode(String.self, from: $0) } ?? d
+                    if (200..<300).contains(code), let v = try? JSONDecoder().decode(String.self, from: data) { strings[k] = v; setCache(store, k, data) }
+                    else if code == 404 { strings[k] = d; setCache(store, k, nil) }
                 }
             }
         }
         loaded = true
     }
 
+    private func write(_ store: FondationStoreViewModel, _ key: String, _ data: Data) {
+        touched.insert(key)
+        setCache(store, key, data)
+        setPending(store, key, data)
+        Task {
+            for attempt in 0..<3 {
+                if await store.putKV("settings.\(key)", json: data) {
+                    // Une écriture plus récente a pu remplacer celle-ci : ne retirer que la nôtre.
+                    if self.pending(store)[key] == data { self.setPending(store, key, nil) }
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(600 * (attempt + 1)))
+            }
+            // Toujours en attente : rejouée à la prochaine ouverture de la page (valeur gardée affichée).
+        }
+    }
+
     func bool(_ store: FondationStoreViewModel, _ key: String) -> Binding<Bool> {
         Binding(get: { self.values[key] ?? false }, set: { v in
             self.values[key] = v
-            Task { _ = await store.putKV("settings.\(key)", json: (try? JSONEncoder().encode(v)) ?? Data()) }
+            self.write(store, key, (try? JSONEncoder().encode(v)) ?? Data())
         })
     }
 
     func string(_ store: FondationStoreViewModel, _ key: String) -> Binding<String> {
         Binding(get: { self.strings[key] ?? "" }, set: { v in
             self.strings[key] = v
-            Task { _ = await store.putKV("settings.\(key)", json: (try? JSONEncoder().encode(v)) ?? Data()) }
+            self.write(store, key, (try? JSONEncoder().encode(v)) ?? Data())
         })
     }
 
@@ -508,7 +685,7 @@ struct MSIndexList: View {
                     }
                 }
             }
-            .padding(.horizontal, 17.5).padding(.top, 14).padding(.bottom, 36)
+            .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 36)
         }
         .scrollIndicators(.hidden)
         .background(T3M.screen.ignoresSafeArea())
@@ -524,19 +701,18 @@ struct MSIndexRow: View, Equatable {
                 Image(systemName: item.icon).font(.system(size: 17)).frame(width: 21, height: 21)
                 Text(item.title).font(MSType.body)
                 Spacer(minLength: 8)
-                if let v = item.value { Text(v).font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(1) }
+                // Page qui demande un environnement connecté : reste ouvrable (elle dit pourquoi elle est vide).
+                if let v = item.value ?? (item.enabled ? nil : MSOffline.label) { Text(v).font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(1) }
                 Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(T3M.chevron)
             }
             .foregroundStyle(T3M.fg)
-            .padding(.horizontal, 14)
-            .frame(height: 49)
-            .opacity(item.enabled ? 1 : 0.45)
+            .padding(.horizontal, MSMetrics.hig.hPad)
+            .frame(height: MSMetrics.iconRow)
             .contentShape(Rectangle())
         }
         .buttonStyle(MSPressStyle())
-        .disabled(!item.enabled)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([item.title, item.value].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([item.title, item.value ?? (item.enabled ? nil : MSOffline.label)].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(.isButton)
     }
 }

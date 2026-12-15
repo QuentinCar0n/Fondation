@@ -64,7 +64,10 @@ async fn api_watch(
 ) -> Result<StatusCode, (StatusCode, String)> {
     let url = body.url.trim();
     if url.is_empty() {
-        return Err((StatusCode::BAD_REQUEST, "A pull request URL is required.".into()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "A pull request URL is required.".into(),
+        ));
     }
     let linked = rt
         .store
@@ -76,7 +79,9 @@ async fn api_watch(
     if linked {
         let key = watch_key(&thread_id, url);
         if body.watching {
-            rt.store.put_kv(&key, &serde_json::json!(true), now_ms()).map_err(ise)?;
+            rt.store
+                .put_kv(&key, &serde_json::json!(true), now_ms())
+                .map_err(ise)?;
         } else {
             rt.store.delete_kv(&key).map_err(ise)?;
         }
@@ -88,7 +93,11 @@ async fn api_watch(
             list.push(url.to_string());
         }
         rt.store
-            .put_kv(&branch_watch_key(&thread_id), &serde_json::json!(list), now_ms())
+            .put_kv(
+                &branch_watch_key(&thread_id),
+                &serde_json::json!(list),
+                now_ms(),
+            )
             .map_err(ise)?;
     }
     Ok(StatusCode::NO_CONTENT)

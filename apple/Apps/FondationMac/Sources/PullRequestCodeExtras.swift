@@ -151,7 +151,9 @@ struct PrCodeToolbar: View {
                 .background(T3.pill(scheme), in: RoundedRectangle(cornerRadius: 6))
                 .accessibilityLabel("Diff scope: \(scopeTitle)")
             }
-            Text("\(viewed)/\(total) viewed").font(T3.small).foregroundStyle(T3.textDim(scheme))
+            // T3 « viewed in {app} » quand l'hôte ne garde pas les coches ; ici elles restent sur ce Mac.
+            Text("\(viewed)/\(total) viewed in Fondation").font(T3.small).foregroundStyle(T3.textDim(scheme))
+                .help("GitHub's own record of viewed files is not read here, so these ticks are kept by Fondation on this Mac. The host's own web UI will not show them.")
                 .help("These ticks are kept here, not on the host")
             if hiddenTests > 0 {
                 Text(hiddenTests == 1 ? "1 test file hidden" : "\(hiddenTests) test files hidden")
@@ -293,7 +295,7 @@ struct PrCommentActions: View {
             }
             if let u = url, let link = URL(string: u) {
                 Button { openURL(link) } label: { Image(systemName: "arrow.up.right.square").font(.system(size: 11)).frame(width: 20, height: 20) }
-                    .buttonStyle(.plain).help("Open on GitHub").accessibilityLabel("Open activity on GitHub")
+                    .buttonStyle(.plain).help("Open on GitHub").accessibilityLabel("Open comment on host")
             }
             if let onFixInThread {
                 Button(action: onFixInThread) { Image(systemName: "wrench.and.screwdriver").font(.system(size: 11)).frame(width: 20, height: 20) }

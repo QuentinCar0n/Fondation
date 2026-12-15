@@ -74,7 +74,8 @@ struct MobileThreadBWorkflowCard: View {
         }
         let phases: [(title: String, members: [MobileThreadBWorkflowMember])] =
             wf.phases.map { ($0.title, $0.members.map(mk)) }
-            + (wf.unphasedMembers.isEmpty ? [] : [("Agents", wf.unphasedMembers.map(mk))])
+            // [w4] T3 threadAgentsPresentation : « Agents » seul, « Other » après des phases.
+            + (wf.unphasedMembers.isEmpty ? [] : [(wf.phases.isEmpty ? "Agents" : "Other", wf.unphasedMembers.map(mk))])
         let all = phases.flatMap(\.members)
         let status = MobileThreadBWorkflows.overall(all)
         let statusLabel = MobileThreadBWorkflows.label(status)

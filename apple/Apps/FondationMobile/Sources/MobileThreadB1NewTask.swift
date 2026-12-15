@@ -163,7 +163,7 @@ final class MobileThreadB1ShareInbox {
     }
 
     /// Imports the reserved share into the draft of `projectId`: files upload as attachments.
-    func importInto(projectId: String?, store: FondationStoreViewModel,
+    func importInto(projectId: String?, store: FondationStoreViewModel, existingCount: Int = 0,
                     onText: (String) -> Void, onAttachment: @escaping @MainActor (AssetRef) -> Void) async {
         guard let s = current, let projectId, s.destination == projectId, importedFor != projectId else { return }
         let missing = s.items.contains { !FileManager.default.fileExists(atPath: $0.path) }
@@ -177,11 +177,28 @@ final class MobileThreadB1ShareInbox {
             try? await Task.sleep(for: .seconds(secs))
         }
         if !s.text.isEmpty { onText(s.text) }
-        for item in s.items {
-            guard let data = FileManager.default.contents(atPath: item.path) else { continue }
-            let mime = UTType(filenameExtension: (item.name as NSString).pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-            if let ref = await store.uploadAttachment(filename: item.name, mime: mime, data: data) { onAttachment(ref) }
+        // Tri T3 (incoming-share-model) : taille inconnue, vide, type ou taille refusés ; avis sous le composer.
+        let mimes = s.items.map { UTType(filenameExtension: ($0.name as NSString).pathExtension)?.preferredMIMEType ?? "application/octet-stream" }
+        let sizes = s.items.map { (try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? Int) ?? nil }
+        let verdict = IncomingShareIntake.evaluate(zip(s.items, zip(mimes, sizes)).map { .init(name: $0.name, mime: $1.0, bytes: $1.1) })
+        var warnings = verdict.warnings
+        // [w4] T3 incomingShareImport : au-delà de la limite du brouillon, les fichiers partagés restent dehors.
+        let room = max(0, AttachmentLimits.maxCount - existingCount)
+        let skipped = max(0, verdict.accepted.count - room)
+        for i in verdict.accepted.prefix(room) {
+            let item = s.items[i]
+            guard let data = FileManager.default.contents(atPath: item.path) else {
+                warnings.append(.unreadable(name: item.name)); continue
+            }
+            var file = MobileIncomingFile(filename: item.name, mime: mimes[i], data: data)
+            if file.isImage { file = await MobileAttachmentIntake.normalize([file]).first ?? file }
+            if let ref = await store.uploadAttachment(filename: file.filename, mime: file.mime, data: file.data) { onAttachment(ref) }
         }
+        let skippedLine: String? = skipped == 0 ? nil : skipped == 1
+            ? "1 shared file was skipped because this draft reached the attachment limit."
+            : "\(skipped) shared files were skipped because this draft reached the attachment limit."
+        let notice = [IncomingShareIntake.message(warnings), skippedLine].compactMap { $0 }.joined(separator: "\n")
+        MobileAttachmentMedia.shared.show(notice: notice.isEmpty ? nil : notice)
         importing = false
         importedFor = projectId
     }
@@ -514,7 +531,8 @@ struct MobileThreadB1NoModelDraft: View {
 
     /// T3 `!flow.selectedModel`: no provider offers a model to choose.
     static func applies(_ store: FondationStoreViewModel) -> Bool {
-        !store.providers.contains { $0.available && ($0.defaultModel != nil || !$0.models.isEmpty) }
+        // Liste vide = fournisseurs pas encore lus (lancement à froid sur New chat) : pas d'écran « no model ».
+        !store.providers.isEmpty && !store.providers.contains { $0.available && ($0.defaultModel != nil || !$0.models.isEmpty) }
     }
 }
 

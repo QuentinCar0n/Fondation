@@ -332,6 +332,10 @@ impl Browser {
             "--password-store=basic",
             "--use-mock-keychain",
             "--window-size=1280,800",
+            // Headless screencast frames ignore the emulated deviceScaleFactor and follow the
+            // browser's own screen scale. At 2 a Retina viewer gets 2x frames; tabs nobody watches
+            // stay emulated at 1, so agent screenshots keep their CSS size.
+            "--force-device-scale-factor=2",
         ])
         .arg(format!("--user-data-dir={}", profile.path().display()));
         // Linux CI and containers: Ubuntu 24.04 blocks the unprivileged user namespaces the

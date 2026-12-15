@@ -5,13 +5,18 @@ import SwiftUI
 import UIKit
 import FondationKit
 
-/// Micro du composer : "Start dictation", "Stop voice input", "Preparing voice input" (roue),
-/// appui long ou action d'accessibilité "Cancel dictation" pendant la préparation ou l'écoute.
+/// Micro du composer : "Start dictation", "Stop voice input", "Preparing voice input" (roue).
+/// Appui court : bascule (un second appui valide). Appui maintenu : parler tant que le doigt reste posé.
+/// Pendant l'écoute : onde du micro (appui = valider), croix « Cancel dictation » et puce de langue
+/// (Auto / FR / EN). Le texte partiel s'écrit dans le champ (MSGlobalVoiceOwner).
 struct MobileDictationButton: View {
     @Environment(\.colorScheme) private var scheme
     let dictation: MobileDictation
     var disabled = false
     let onText: (String) -> Void
+    @AppStorage(DictationPrefs.language) private var language = DictationLanguage.auto.rawValue
+    @State private var pressStart: Date?
+    @State private var startedByPress = false
 
     private var busy: Bool { dictation.preparing }
     private var label: String {
@@ -19,30 +24,102 @@ struct MobileDictationButton: View {
     }
 
     var body: some View {
-        Button {
-            if dictation.recording { dictation.stop() } else if !busy { dictation.start(onText: onText) }
-        } label: {
-            ZStack {
-                if busy {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Image(systemName: dictation.recording ? "stop.fill" : "mic")
-                        .font(.system(size: 18))
-                        .foregroundStyle(dictation.recording ? T3M.danger : T3M.muted)
+        HStack(spacing: 2) {
+            if dictation.recording {
+                Button { dictation.cancel() } label: {
+                    Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.muted)
+                        .frame(width: 26, height: 40).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Cancel dictation")
+                languageChip
+            }
+            mic
+        }
+        .animation(.snappy(duration: 0.2), value: dictation.recording)
+    }
+
+    private var mic: some View {
+        ZStack {
+            if busy {
+                ProgressView().controlSize(.small)
+            } else if dictation.recording {
+                MobileDictationWaveform(levels: dictation.levels, color: T3M.danger)
+                    .frame(width: 26, height: 18)
+            } else {
+                Image(systemName: "mic").font(.system(size: 18)).foregroundStyle(T3M.muted)
+            }
+        }
+        .frame(width: 44, height: 44) // zone de toucher 44 pt, alignée sur le bouton d'envoi
+        .background {
+            if dictation.recording { Capsule().fill(T3M.danger.opacity(0.12)).frame(height: 36) }
+        }
+        .contentShape(Rectangle())
+        .opacity(!busy && !dictation.recording && disabled ? 0.4 : 1)
+        .gesture(DragGesture(minimumDistance: 0)
+            .onChanged { _ in
+                guard pressStart == nil else { return }
+                pressStart = Date()
+                if !dictation.recording && !busy && !disabled {
+                    startedByPress = true
+                    dictation.start(onText: onText, onPartial: { MSGlobalVoice.shared.setLive($0) })
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 }
             }
-            .frame(width: 36, height: 40)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!busy && !dictation.recording && disabled)
-        .simultaneousGesture(LongPressGesture().onEnded { _ in
-            if busy || dictation.recording { dictation.cancel() }
-        })
+            .onEnded { _ in
+                let held = pressStart.map { Date().timeIntervalSince($0) } ?? 0
+                pressStart = nil
+                if startedByPress {
+                    startedByPress = false
+                    // Maintenu : on relâche, on envoie. Appui court : l'écoute continue (bascule).
+                    if held >= 0.4 { dictation.stop() }
+                } else if dictation.recording {
+                    dictation.stop()
+                }
+            })
+        .accessibilityElement()
         .accessibilityLabel(label)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction {
+            if dictation.recording { dictation.stop() }
+            else if !busy && !disabled { dictation.start(onText: onText, onPartial: { MSGlobalVoice.shared.setLive($0) }) }
+        }
         .accessibilityAction(named: "Cancel dictation") {
             if busy || dictation.recording { dictation.cancel() }
         }
+    }
+
+    private var languageChip: some View {
+        Menu {
+            Picker("Dictation language", selection: $language) {
+                ForEach(DictationLanguage.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
+            }
+        } label: {
+            Text(language == "auto" ? "Auto" : language.uppercased())
+                .font(.system(size: 11, weight: .semibold)).foregroundStyle(T3M.muted)
+                .frame(minWidth: 26, minHeight: 40).contentShape(Rectangle())
+        }
+        .onChange(of: language) { _, v in dictation.session.setLanguage(DictationLanguage(rawValue: v) ?? .auto) }
+        .accessibilityLabel("Dictation language")
+    }
+}
+
+/// Onde du micro : barres arrondies qui suivent les derniers niveaux.
+struct MobileDictationWaveform: View {
+    let levels: [Float]
+    var color: Color
+    var bars = 5
+
+    var body: some View {
+        let recent = Array(levels.suffix(bars))
+        HStack(alignment: .center, spacing: 2.5) {
+            ForEach(0..<bars, id: \.self) { i in
+                let v = i < recent.count ? CGFloat(recent[i]) : 0
+                Capsule().fill(color).frame(width: 3, height: max(3, 18 * min(1, v)))
+            }
+        }
+        .animation(.linear(duration: 0.08), value: levels)
+        .accessibilityHidden(true)
     }
 }
 
@@ -50,6 +127,8 @@ struct MobileDictationButton: View {
 enum MobileFollowUp: String {
     case queue, steer
     var title: String { self == .queue ? "Queue" : "Steer now" }
+    /// Libellé du bouton d'envoi (T3 composerSendPresentation `ACTION_LABEL`) : "Queue" ou "Steer".
+    var sendLabel: String { self == .queue ? "Queue" : "Steer" }
     var subtitle: String { self == .queue ? "Run after the current turn" : "Interrupt what the agent is doing" }
     var icon: String { self == .queue ? "list.number" : "arrow.turn.left.up" }
     var other: MobileFollowUp { self == .queue ? .steer : .queue }
@@ -97,11 +176,13 @@ struct MobileComposerActionButton: View {
             } primaryAction: {
                 onSend(nil)
             }
-            .accessibilityLabel(followUp.title)
+            .accessibilityLabel(blockedReason ?? followUp.sendLabel)
             .accessibilityHint("Choose how to send this message")
         } else {
             Button { onSend(nil) } label: {
-                circle(icon: "arrow.up", fill: canSend ? T3M.primary : T3.hex(0x3A3A3A), tint: canSend ? .white : T3M.muted)
+                // Accent quand l'envoi est possible ; sinon disque neutre et flèche atténuée (état désactivé net).
+                circle(icon: "arrow.up", fill: canSend ? T3M.primary : T3M.fg.opacity(0.08),
+                       tint: canSend ? T3M.onPrimary : T3M.muted.opacity(0.55))
             }
             .buttonStyle(MobileOpacityPress())
             .disabled(!canSend)
@@ -115,8 +196,9 @@ struct MobileComposerActionButton: View {
             .foregroundStyle(tint)
             .frame(width: 36, height: 36)
             .background(fill, in: Circle())
-            .frame(width: 40, height: 44)
-            .contentShape(Rectangle())
+            .frame(width: 44, height: 44) // zone de toucher 44 pt, disque concentrique au composer (inset 4)
+            .contentShape(Circle())
+            .animation(.snappy(duration: 0.18), value: canSend)
     }
 }
 

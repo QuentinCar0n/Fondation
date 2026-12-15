@@ -45,6 +45,24 @@ struct TimelineMessageAttachments: View {
         return "\(type), \(ByteCountFormatter.string(fromByteCount: Int64(a.sizeBytes), countStyle: .file))"
     }
 
+    /// Mac (T3 web ChatMarkdown) : "Image attachment, <name>, <size>" ; iPhone (T3 mobile) : "Open <name>".
+    static func imageLabel(_ a: AssetRef) -> String {
+        #if os(macOS)
+        "Image attachment, \(a.filename), \(ByteCountFormatter.string(fromByteCount: Int64(a.sizeBytes), countStyle: .file))"
+        #else
+        "\(openVerb) \(a.filename)"
+        #endif
+    }
+
+    /// Mac (T3 web ReadOnlyThreadTimeline) : "File attachment, <name>, <size>" ; iPhone : verbe + nom, type et taille en valeur.
+    static func fileLabel(_ a: AssetRef) -> String {
+        #if os(macOS)
+        "File attachment, \(a.filename), \(ByteCountFormatter.string(fromByteCount: Int64(a.sizeBytes), countStyle: .file))"
+        #else
+        "\(openVerb) \(a.filename)"
+        #endif
+    }
+
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
             let images = attachments.filter(isImage)
@@ -56,15 +74,20 @@ struct TimelineMessageAttachments: View {
                         }
                         .buttonStyle(.plain)
                         .help(a.filename)
-                        .accessibilityLabel("\(Self.openVerb) \(a.filename)")
+                        .accessibilityLabel(Self.imageLabel(a))
+                        .accessibilityHint("\(Self.openVerb) \(a.filename)")
                     }
                 }
             }
             ForEach(attachments.filter { !isImage($0) }, id: \.hashBlake3) { a in
                 HStack(spacing: 6) {
-                    Image(systemName: a.mime.hasPrefix("video/") ? "play.rectangle" : "doc")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                    // Carte de document : pastille teintée du type (PDF, code, archive...), nom, type et taille.
+                    let kind = AttachmentKind.of(a)
+                    Image(systemName: kind.symbol)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(kind.tint)
+                        .frame(width: 30, height: 30)
+                        .background(kind.tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     Button { Task { await preview(a) } } label: {
                         Text(a.filename)
                             .font(.system(size: 12))
@@ -72,9 +95,9 @@ struct TimelineMessageAttachments: View {
                             .truncationMode(.middle)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(a.mime.hasPrefix("video/") ? "Play \(a.filename)" : "\(Self.openVerb) \(a.filename)")
+                    .accessibilityLabel(a.mime.hasPrefix("video/") ? "Play \(a.filename)" : Self.fileLabel(a))
                     .accessibilityValue(Self.fileValue(a))
-                    Text(ByteCountFormatter.string(fromByteCount: Int64(a.sizeBytes), countStyle: .file))
+                    Text("\(AttachmentKind.badge(filename: a.filename, mime: a.mime)) · \(ByteCountFormatter.string(fromByteCount: Int64(a.sizeBytes), countStyle: .file))")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                     Button { Task { await download(a) } } label: {
@@ -88,10 +111,11 @@ struct TimelineMessageAttachments: View {
                     .help(downloaded.contains(a.hashBlake3) ? "Downloaded" : "Download")
                     .accessibilityLabel(downloaded.contains(a.hashBlake3) ? "Downloaded \(a.filename)" : "Download \(a.filename)")
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
+                .padding(.leading, 6)
+                .padding(.trailing, 8)
+                .padding(.vertical, 6)
                 .background(FondationPalette.surfaceCard(scheme))
-                .clipShape(Capsule())
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
         }
         .quickLookPreview($previewURL)
@@ -152,8 +176,8 @@ private struct TimelineAttachmentThumb: View {
             }
         }
         .frame(width: 64, height: 64)
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.secondary.opacity(0.3)))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.secondary.opacity(0.3)))
         .task(id: attachment.hashBlake3) {
             guard let loader, let url = await loader(attachment) else { return }
             #if canImport(AppKit)

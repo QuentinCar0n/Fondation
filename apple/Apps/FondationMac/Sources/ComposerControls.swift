@@ -190,13 +190,41 @@ struct ModelOption: Identifiable, Hashable, Sendable {
     var supportsFast: Bool = false
     /// T3 `agent` (OpenCode) : ligne "Agent" du menu, premier choix par défaut.
     var agents: [String] = []
+    /// Compte qui sert le modèle (T3 provider instance) : nom du groupe et marque (couleur, badge, typo).
+    var group: String = ""
+    var appearance = ProviderAppearance()
+    /// Efforts du modèle (manifeste T3 côté démon) ; vide = liste inconnue, tous les niveaux.
+    var efforts: [String] = []
+    /// Effort de départ du modèle (Opus 5.5 : Medium, Sonnet 5.5 : High).
+    var defaultEffort: String? = nil
+
+    /// Groupe du rail : un par compte (« Claude », « Claude Augura »...).
+    var groupName: String { group.isEmpty ? provider : group }
+
+    /// Niveaux proposés dans la colonne "Reasoning" : ceux du modèle, sinon les cinq de T3.
+    var effortChoices: [ReasoningEffort] {
+        let own = efforts.compactMap(ReasoningEffort.init(rawValue:))
+        return own.isEmpty ? ReasoningEffort.allCases : own
+    }
+
+    /// Effort à garder en passant sur ce modèle : le courant s'il existe, sinon le défaut du modèle,
+    /// sinon le niveau inférieur le plus proche (même règle que le démon).
+    func effortKeeping(_ current: String) -> String {
+        let choices = effortChoices.map(\.rawValue)
+        if choices.contains(current) { return current }
+        if let d = defaultEffort, choices.contains(d) { return d }
+        let order = ReasoningEffort.allCases.map(\.rawValue)
+        let rank = order.firstIndex(of: current) ?? 1
+        return order[..<rank].reversed().first(where: choices.contains) ?? choices.first ?? current
+    }
 
     private static func claude(_ id: String, _ label: String) -> ModelOption {
         ModelOption(id: id, label: label, provider: "Claude",
                     supportsFast: TurnModelOptionsPayload.claudeModelSupportsFastMode(id))
     }
 
-    /// Les 4 modèles Claude visibles par défaut dans T3 (Fast sur Opus et Fable 5.2, comme son catalogue).
+    /// Les 4 modèles Claude courants du manifeste T3 (Fast sur Opus et Fable 5.2). Seulement en secours :
+    /// la liste vient du démon (manifeste T3 + CLI installé) dès qu'il répond.
     static let claudeDefaults: [ModelOption] = [
         claude("claude-opus-5-5", "Claude Opus 5.5"),
         claude("claude-sonnet-5-5", "Claude Sonnet 5.5"),
@@ -229,14 +257,32 @@ struct ModelOption: Identifiable, Hashable, Sendable {
     }
 
     /// Convertit les providers du daemon en options : les 4 Claude d'abord, puis le reste (dédoublonné).
+    /// Plusieurs comptes Claude (T3 « Claude accounts ») : chaque compte a son groupe, ses modèles gardent
+    /// l'id nu sur le compte principal et une clé `"<instance>|<modèle>"` ailleurs (ComposerSendTarget).
     static func merged(with providers: [ProviderInstanceStatus]) -> [ModelOption] {
-        var out = claudeDefaults
-        var seen = Set(out.map(\.id))
-        for p in providers where p.available {
-            for m in p.models where !seen.contains(m.id) {
-                seen.insert(m.id)
-                out.append(ModelOption(id: m.id, label: m.label, provider: p.label,
-                                       supportsFast: m.supportsFastMode ?? false, agents: m.agents ?? []))
+        let live = providers.filter(\.available)
+        let ordered = live.filter { $0.instanceId.hasSuffix("-default") } + live.filter { !$0.instanceId.hasSuffix("-default") }
+        let isClaude = { (p: ProviderInstanceStatus) in p.driverKind == "claude" }
+        let claudes = ordered.filter(isClaude)
+        func group(_ p: ProviderInstanceStatus) -> String { isClaude(p) && p.label == "Claude Code" ? "Claude" : p.label }
+        var out: [ModelOption] = []
+        var seen = Set<String>()
+        func add(_ o: ModelOption) { if seen.insert(o.id).inserted { out.append(o) } }
+        // Secours seulement : un compte Claude sans liste du démon (démon ancien) garde les 4 modèles courants.
+        if claudes.isEmpty { claudeDefaults.forEach(add) }
+        for c in claudes where c.models.isEmpty {
+            for d in claudeDefaults {
+                add(ModelOption(id: ComposerSendTarget.key(instance: c.instanceId, model: d.id, providers: providers), label: d.label,
+                                provider: "Claude", supportsFast: d.supportsFast, group: group(c), appearance: c.appearance))
+            }
+        }
+        for p in ordered {
+            for m in p.models {
+                add(ModelOption(id: ComposerSendTarget.key(instance: p.instanceId, model: m.id, providers: providers), label: m.label,
+                                provider: isClaude(p) ? "Claude" : p.label,
+                                supportsFast: m.supportsFastMode ?? false, agents: m.agents ?? [],
+                                group: group(p), appearance: p.appearance,
+                                efforts: m.efforts ?? [], defaultEffort: m.defaultEffort))
             }
         }
         return out
@@ -304,6 +350,8 @@ struct ModelPickerButton: View {
     var multi: Binding<[String]>?
     /// Providers installés mais indisponibles : rail grisé, "Set up <provider>".
     var setupProviders: [String] = []
+    /// État des providers (connexion requise) pour le message du provider indisponible.
+    var providerStatuses: [ProviderInstanceStatus] = []
 
     @State private var open = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "model"
 
@@ -323,14 +371,16 @@ struct ModelPickerButton: View {
 
     var buttonTitle: String {
         if multiIds.count > 1 { return MultiModelLabel.text(multiIds, models: models) }
-        let name = current?.label ?? model ?? "Model"
+        let name = current?.label ?? model ?? "Choose model"
+        if let c = current, c.appearance.showsBadge { return "\(name), \(c.groupName), \(effortValue.title)" }
         return "\(name), \(effortValue.title)"
     }
 
     var body: some View {
         Button { open.toggle() } label: {
-            ModelPickerLabel(provider: current?.provider ?? "Claude",
-                             name: multiIds.count > 1 ? MultiModelLabel.text(multiIds, models: models) : (current?.shortLabel ?? model ?? "Model"),
+            ModelPickerLabel(provider: current?.provider ?? "Claude", account: current?.groupName ?? "Claude",
+                             appearance: current?.appearance ?? ProviderAppearance(),
+                             name: multiIds.count > 1 ? MultiModelLabel.text(multiIds, models: models) : (current?.shortLabel ?? model ?? "Choose model"),
                              effort: multiIds.count > 1 ? "" : effortValue.title, active: open, fast: fastShown)
         }
         .buttonStyle(.plain)
@@ -348,6 +398,7 @@ struct ModelPickerButton: View {
                            // FONDATION_SETUP_PROVIDERS=Cursor : provider indisponible simulé (capture de parité).
                            setupProviders: setupProviders + (ProcessInfo.processInfo.environment["FONDATION_SETUP_PROVIDERS"]?
                                 .split(separator: ",").map(String.init) ?? []),
+                           providerStatuses: providerStatuses,
                            onClose: { open = false })
         }
     }
@@ -391,6 +442,7 @@ struct ModelMenuPanel: View {
     let current: ModelOption?
     var multi: Binding<[String]>? = nil
     var setupProviders: [String] = []
+    var providerStatuses: [ProviderInstanceStatus] = []
     let onClose: () -> Void
 
     @State private var showMore = false
@@ -402,6 +454,8 @@ struct ModelMenuPanel: View {
     @State private var showPermissions = false
     /// Favoris T3 (`setModelFavorites`), ids séparés par des virgules.
     @AppStorage("fu.modelFavorites") private var favoritesRaw = ""
+    /// Derniers modèles choisis, partagés avec l'iPhone (KV du démon) : section « Recent » du rail Favorites.
+    private let recents = ModelRecents.shared
     /// Options T3 "Thinking" (Claude, Cursor) et "Agent" (OpenCode).
     @AppStorage("fu.modelThinking") private var thinkingOn = true
     @AppStorage("fu.opencodeAgent") private var opencodeAgent = "build"
@@ -414,7 +468,7 @@ struct ModelMenuPanel: View {
 
     private var providers: [String] {
         var seen: [String] = []
-        for m in models where !seen.contains(m.provider) { seen.append(m.provider) }
+        for m in models where !seen.contains(m.groupName) { seen.append(m.groupName) }
         for p in setupProviders where !seen.contains(p) { seen.append(p) }
         return seen
     }
@@ -425,9 +479,17 @@ struct ModelMenuPanel: View {
         NotificationCenter.default.post(name: .fondationCommand, object: "providerSettings")
     }
 
-    private var selectedProvider: String { providerFilter ?? current?.provider ?? providers.first ?? "Claude" }
+    private var selectedProvider: String { providerFilter ?? current?.groupName ?? providers.first ?? "Claude" }
 
     private var favorites: [String] { favoritesRaw.split(separator: ",").map(String.init) }
+
+    /// Trois derniers modèles choisis encore proposés, hors favoris (comme l'iPhone).
+    private var recentModels: [ModelOption] {
+        recents.visible(available: models.map(\.id), excluding: favorites)
+            .compactMap { id in models.first { $0.id == id } }
+    }
+
+    private var favoriteModels: [ModelOption] { favorites.compactMap { id in models.first { $0.id == id } } }
 
     private func toggleFavorite(_ id: String) {
         var f = favorites
@@ -440,8 +502,8 @@ struct ModelMenuPanel: View {
         let q = query.trimmingCharacters(in: .whitespaces)
         if !q.isEmpty { return models.filter { $0.label.localizedCaseInsensitiveContains(q) } }
         let fav = favorites
-        if showFavorites { return fav.compactMap { id in models.first { $0.id == id } } }
-        let base = models.filter { $0.provider == selectedProvider }
+        if showFavorites { return favoriteModels + recentModels }
+        let base = models.filter { $0.groupName == selectedProvider }
         return base.filter { fav.contains($0.id) } + base.filter { !fav.contains($0.id) }
     }
 
@@ -459,6 +521,8 @@ struct ModelMenuPanel: View {
         guard n >= 1, n <= rows.count else { return }
         multi?.wrappedValue = []
         model = rows[n - 1].id
+        effort = rows[n - 1].effortKeeping(effort)
+        recents.record(rows[n - 1].id)
         onClose()
     }
 
@@ -494,6 +558,7 @@ struct ModelMenuPanel: View {
         }
         // ⌘1 à ⌘9 (modelPicker.jump.N) : routés par ShellKeyRouter tant que le picker est ouvert.
         .onAppear { ModelPickerJump.shared.retain { n in jump(n) } }
+        .task { await recents.refresh() }
         .onDisappear { ModelPickerJump.shared.release() }
     }
 
@@ -501,44 +566,43 @@ struct ModelMenuPanel: View {
     private var rail: some View {
         VStack(spacing: 4) {
             railItem(selected: showFavorites, label: "Favorites") {
-                T3Icon(name: .star, size: 20, color: T3.fg(scheme), filled: true)
+                T3Icon(name: .star, size: 17, color: showFavorites ? T3.hex(0xE5A50A) : T3.fgMuted(scheme), filled: true)
             } action: { showFavorites = true; showMore = false }
-            Rectangle().fill(line).frame(width: 36, height: 1)
-            ForEach(providers, id: \.self) { p in
-                railItem(selected: !showFavorites && p == selectedProvider, label: p) {
-                    ProviderLogo(provider: p, size: 20).opacity(setupProviders.contains(p) ? 0.45 : 1)
-                } action: { showFavorites = false; providerFilter = p; showMore = false }
+            Rectangle().fill(line).frame(width: 24, height: 1).padding(.vertical, 2)
+            // Défile quand les providers dépassent la hauteur du rail : sinon le VStack déborde
+            // et les boutons + / réglages tombent sur le pied (segment Standard / Fast).
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 4) {
+                    ForEach(providers, id: \.self) { p in
+                        railItem(selected: !showFavorites && p == selectedProvider, label: p) {
+                            let first = models.first { $0.groupName == p }
+                            ProviderAccountMark(name: p, appearance: first?.appearance ?? ProviderAppearance(), badgeSize: 12) {
+                                ProviderLogo(provider: first?.provider ?? p, size: 20)
+                            }
+                            .opacity(setupProviders.contains(p) ? 0.45 : 1)
+                        } action: { showFavorites = false; providerFilter = p; showMore = false }
+                        .accessibilityLabel(setupProviders.contains(p) ? "\(p): Not ready." : p)
+                    }
+                }
             }
-            Spacer(minLength: 0)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: .infinity, alignment: .top)
             railItem(selected: false, label: "Add provider") {
                 T3Icon(name: .plus, size: 16, color: T3.fgMuted(scheme))
             } action: { openProviderSettings() }
             railItem(selected: false, label: "Provider settings") {
                 T3Icon(name: .settings, size: 16, color: T3.fgMuted(scheme))
             } action: { openProviderSettings() }
-                .padding(.bottom, 4)
+                .padding(.bottom, 6)
         }
-        .padding(.top, 4)
+        // Premier icône centré sur la ligne de recherche (haut 9 + 26 / 2), loin du coin arrondi.
+        .padding(.top, 6)
         .frame(width: 44)
         .background(T3.fg(scheme).opacity(0.009))
     }
 
     private func railItem<C: View>(selected: Bool, label: String, @ViewBuilder icon: () -> C, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            icon()
-                .frame(width: 36, height: 36)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(label)
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .frame(width: 44)
-        .overlay(alignment: .trailing) {
-            if selected {
-                Capsule().fill(T3.hex(0x346BF1)).frame(width: 3, height: 20).padding(.trailing, 4)
-            }
-        }
+        RailItemButton(selected: selected, label: label, icon: icon(), action: action)
     }
 
     private var modelColumn: some View {
@@ -565,9 +629,19 @@ struct ModelMenuPanel: View {
                     let primary = query.isEmpty && !showFavorites ? Array(all.prefix(visibleCount)) : all
                     if !showFavorites && query.isEmpty && setupProviders.contains(selectedProvider) {
                         VStack(alignment: .leading, spacing: 8) {
+                            // Compte présent mais sans connexion (T3 "{provider} is unauthenticated").
+                            if providerStatuses.first(where: { $0.label == selectedProvider })?.authRequired == "credentials" {
+                                Text("\(selectedProvider) is unauthenticated")
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundStyle(T3.fg(scheme))
+                                Text("Sign in to use it here.")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(T3.fgMuted(scheme))
+                            } else {
                             Text("\(selectedProvider) is not set up on this machine.")
                                 .font(.system(size: 13))
                                 .foregroundStyle(T3.fgMuted(scheme))
+                            }
                             Button { openProviderSettings() } label: {
                                 Text("Set up \(selectedProvider)")
                                     .font(.system(size: 13, weight: .medium))
@@ -582,14 +656,35 @@ struct ModelMenuPanel: View {
                         }
                         .padding(8)
                     } else if all.isEmpty {
-                        Text(showFavorites && query.isEmpty ? "No favorites yet" : "No models found")
+                        // T3 : la recherche attend encore la liste des modèles (providers pas encore lus).
+                        Text(showFavorites && query.isEmpty ? "No favorites yet" : providerStatuses.isEmpty && !query.isEmpty ? "Searching project models..." : "No models found")
                             .font(.system(size: 14))
                             .foregroundStyle(T3.fgMuted(scheme))
                             .frame(maxWidth: .infinity, minHeight: 64)
+                    } else if showFavorites && query.isEmpty {
+                        // Rail Favorites : favoris, puis « Recent » (récents partagés avec l'iPhone).
+                        let favs = favoriteModels, recent = recentModels
+                        if !favs.isEmpty {
+                            sectionHeader("Favorites")
+                            ForEach(favs) { m in modelRow(m) }
+                        }
+                        if !recent.isEmpty {
+                            sectionHeader("Recent")
+                            ForEach(recent, id: \.id) { m in modelRow(m) }
+                        }
                     } else if !showFavorites && query.isEmpty && !favorites.isEmpty && all.contains(where: { favorites.contains($0.id) }) {
                         sectionHeader("Favorites")
                     }
-                    ForEach(primary) { m in modelRow(m) }
+                    if !(showFavorites && query.isEmpty) {
+                        // Vue provider : « Favorites » couvre seulement les favoris, le reste sous le nom du provider.
+                        let splitFavorites = !showFavorites && query.isEmpty && primary.first.map { favorites.contains($0.id) } == true
+                        ForEach(Array(primary.enumerated()), id: \.element.id) { i, m in
+                            if splitFavorites && i > 0 && !favorites.contains(m.id) && favorites.contains(primary[i - 1].id) {
+                                sectionHeader(selectedProvider).padding(.top, 4)
+                            }
+                            modelRow(m)
+                        }
+                    }
                     if query.isEmpty && !showFavorites && all.count > visibleCount {
                         if showMore {
                             ForEach(Array(all.dropFirst(visibleCount))) { m in modelRow(m) }
@@ -643,10 +738,15 @@ struct ModelMenuPanel: View {
             }
             multi?.wrappedValue = []
             model = m.id
+            recents.record(m.id)
+            // Effort que ce modèle accepte (Sonnet 4.6 n'a pas Extra High, Haiku 4.5 n'a que Thinking).
+            effort = m.effortKeeping(effort)
             onClose()
         } label: { hover in
             HStack(spacing: 8) {
-                ProviderLogo(provider: m.provider, size: 16)
+                ProviderAccountMark(name: m.groupName, appearance: m.appearance, badgeSize: 10) {
+                    ProviderLogo(provider: m.provider, size: 16)
+                }
                 Text(m.label).font(.system(size: 14)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
                 if m.isNew {
                     Text("NEW")
@@ -677,14 +777,14 @@ struct ModelMenuPanel: View {
         // Étoile hors du bouton de ligne (un bouton imbriqué ne recevrait pas le clic).
         .overlay(alignment: .trailing) {
             Button { toggleFavorite(m.id) } label: {
-                T3Icon(name: .star, size: 12, color: isFavorite ? T3.hex(0xE5A50A) : T3.fgMuted(scheme), filled: isFavorite)
+                T3Icon(name: .star, size: 13, color: isFavorite ? T3.hex(0xE5A50A) : T3.fgMuted(scheme).opacity(0.8), filled: isFavorite)
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help(isFavorite ? "Remove from favorites" : "Add to favorites")
             .accessibilityLabel(isFavorite ? "Remove from favorites" : "Add to favorites")
-            .opacity(isFavorite || selected || hoveredRow == m.id ? 1 : 0.001)
+            .opacity(isFavorite || hoveredRow == m.id ? 1 : 0.001)
         }
         .onHover { hoveredRow = $0 ? m.id : (hoveredRow == m.id ? nil : hoveredRow) }
     }
@@ -701,26 +801,27 @@ struct ModelMenuPanel: View {
         if thinking || agent {
             VStack(spacing: 2) {
                 if thinking {
-                    HStack {
-                        optionLabel("Thinking", thinkingOn ? "On" : "Off")
+                    HStack(spacing: 8) {
+                        optionLabel("Thinking", nil)
                         Toggle("Thinking", isOn: $thinkingOn)
                             .toggleStyle(.switch)
                             .controlSize(.mini)
                             .labelsHidden()
                             .accessibilityLabel("Thinking")
+                            .accessibilityValue(thinkingOn ? "On" : "Off")
                     }
                     .padding(.horizontal, 8)
-                    .frame(minHeight: 40)
+                    .frame(height: 34)
                 }
                 if agent {
                     // T3 QE : ligne libellé/valeur qui ouvre les choix (Build, Plan).
                     Button { showAgentChoices.toggle() } label: {
-                        HStack {
+                        HStack(spacing: 6) {
                             optionLabel("Agent", agentValue.capitalized)
                             T3Icon(name: showAgentChoices ? .chevronDown : .chevronRight, size: 12, color: T3.fgMuted(scheme))
                         }
                         .padding(.horizontal, 8)
-                        .frame(minHeight: 40)
+                        .frame(height: 34)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -750,11 +851,16 @@ struct ModelMenuPanel: View {
         }
     }
 
-    private func optionLabel(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(label).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
-            Text(value).font(.system(size: 14)).foregroundStyle(T3.fg(scheme))
+    /// Libellé et valeur sur une seule ligne (la valeur, si présente, alignée à droite avant le contrôle).
+    private func optionLabel(_ label: String, _ value: String?) -> some View {
+        HStack(spacing: 6) {
+            Text(label).font(.system(size: 14)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+            Spacer(minLength: 4)
+            if let value {
+                Text(value).font(.system(size: 13)).foregroundStyle(T3.fgMuted(scheme)).lineLimit(1)
+            }
         }
+        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -772,7 +878,7 @@ struct ModelMenuPanel: View {
             .padding(.top, 9)
 
             VStack(spacing: 2) {
-                ForEach(ReasoningEffort.allCases) { e in
+                ForEach(current?.effortChoices ?? ReasoningEffort.allCases) { e in
                     T3MenuItem(highlighted: false, highlight: 0.09, radius: 4, height: 32) {
                         effort = e.rawValue
                     } label: { _ in
@@ -917,6 +1023,8 @@ struct T3Segment: View {
 struct ModelPickerLabel: View {
     @Environment(\.colorScheme) private var scheme
     let provider: String
+    var account: String = ""
+    var appearance = ProviderAppearance()
     let name: String
     let effort: String
     var active = false
@@ -925,19 +1033,33 @@ struct ModelPickerLabel: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            ProviderLogo(provider: provider, size: 16)
-            HStack(spacing: 4) {
-                Text(name).foregroundStyle(T3.controlFg(scheme))
-                Text(effort).foregroundStyle(T3.fgMuted(scheme))
-                if fast { T3Icon(name: .zap, size: 12, color: T3.fgMuted(scheme)) }
+            // T3 : logo du fournisseur + petit badge arrondi aux initiales du compte, dans sa couleur.
+            ProviderAccountMark(name: account.isEmpty ? provider : account, appearance: appearance, badgeSize: 10) {
+                ProviderLogo(provider: provider, size: 16)
             }
-            .font(.system(size: 14, weight: .medium))
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(name).font(.system(size: 13.5, weight: .medium)).foregroundStyle(T3.controlFg(scheme))
+                // Effort en libellé secondaire discret, l'éclair seulement en Fast.
+                if !effort.isEmpty {
+                    Text(effort).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme).opacity(0.85))
+                }
+                if fast { T3Icon(name: .zap, size: 11, color: T3.fgMuted(scheme)) }
+            }
             .lineLimit(1)
+            Image(systemName: "chevron.down")
+                .font(.system(size: 8.5, weight: .semibold))
+                .foregroundStyle(T3.fgMuted(scheme).opacity(hover || active ? 1 : 0.6))
         }
-        .padding(.horizontal, 9)
+        .padding(.leading, 7)
+        .padding(.trailing, 8)
         .frame(height: 28)
-        .background(hover || active ? T3.fg(scheme).opacity(0.06) : .clear)
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background {
+            if hover || active {
+                Color.clear.fondationGlass(Capsule(style: .continuous), fallback: T3.fg(scheme).opacity(0.06),
+                                           border: T3.fg(scheme).opacity(0.08))
+            }
+        }
+        .clipShape(Capsule(style: .continuous))
         .contentShape(Rectangle())
         .onHover { hover = $0 }
     }
@@ -954,6 +1076,8 @@ struct ProviderLogo: View {
             T3Icon(name: .claude, size: size)
         } else if p.contains("codex") || p.contains("openai") || p.contains("gpt") {
             T3Icon(name: .openai, size: size, color: T3.fg(scheme))
+        } else if p.contains("antigravity") {
+            Image("AntigravityMark").resizable().interpolation(.high).scaledToFit().frame(width: size, height: size)
         } else {
             Image(systemName: "sparkle")
                 .font(.system(size: size * 0.8))
@@ -1019,6 +1143,7 @@ struct PermissionsPanel: View {
     @Binding var mode: PermissionMode
     var onPick: () -> Void = {}
     @State private var hovered: PermissionMode?
+    @State private var policy = ManagedPolicyModel.shared
 
     var body: some View {
         let shown = hovered ?? mode
@@ -1030,11 +1155,15 @@ struct PermissionsPanel: View {
                 .padding(.bottom, 6)
             T3Segmented {
                 ForEach(Array(PermissionMode.allCases.enumerated()), id: \.element) { i, p in
+                    // Politique gérée (T3 managedRuntimeModeDenial) : un mode au-dessus du plafond reste visible, inactif.
+                    let denied = policy.runtimeDenial(p.rawValue) != nil
                     T3Segment(icon: p.t3Icon, iconSize: 14, width: 67, selected: p == mode,
                               position: i == 0 ? .first : (i == 3 ? .last : .middle)) {
+                        guard !denied else { return }
                         mode = p
                         onPick()
                     }
+                    .opacity(denied ? 0.35 : 1)
                     .onHover { hovered = $0 ? p : (hovered == p ? nil : hovered) }
                     .help(p.title)
                     .accessibilityLabel(p.title)
@@ -1045,13 +1174,17 @@ struct PermissionsPanel: View {
                 .font(.system(size: 14))
                 .foregroundStyle(T3.fg(scheme))
                 .frame(height: 20)
-            Text(shown.detail)
+            Text(policy.runtimeDenial(shown.rawValue) ?? shown.detail)
                 .font(.system(size: 12))
                 .lineSpacing(0)
                 .foregroundStyle(T3.fgMuted(scheme))
                 .frame(width: 272, height: 32, alignment: .topLeading)
                 .padding(.top, 2)
+            if let org = policy.organization, policy.ceilingMessage != nil {
+                ManagedLockBadge(organization: org).padding(.top, 4)
+            }
         }
+        .task { await policy.load() }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .padding(4)
@@ -1109,8 +1242,9 @@ struct WorkspaceMenuButton: View {
                 workspaceRow(.folder, "Current checkout", selected: !useWorktree && choice.picked == nil) { useWorktree = false; choice.picked = nil }
                 workspaceRow(.folderGit, "New worktree", selected: useWorktree && choice.picked == nil) { useWorktree = true; choice.picked = nil }
                 if let p = previous {
-                    workspaceRow(.folderGit, p.label, selected: choice.picked == p) { useWorktree = false; choice.picked = p }
-                        .help("Previous worktree on \(p.branch)")
+                    // T3 BranchToolbar.logic : « Previous worktree (branche) », le dossier en bulle.
+                    workspaceRow(.folderGit, p.branch.isEmpty ? "Previous worktree" : "Previous worktree (\(p.branch))", selected: choice.picked == p) { useWorktree = false; choice.picked = p }
+                        .help(p.label)
                 }
             }
             .padding(4)
@@ -1619,23 +1753,52 @@ private struct ScriptInputChrome: ViewModifier {
 
 // MARK: - 7. Dictée
 
-/// Dictée réelle : SFSpeechRecognizer + AVAudioEngine, transcription partielle en direct.
-/// Requiert NSMicrophoneUsageDescription et NSSpeechRecognitionUsageDescription dans l'Info.plist.
+/// Réglages de dictée du Mac : clés partagées FondationSpeech (`dictation.*`), avec repli sur les
+/// préférences existantes de la page Voice (`pref.voice.*`, aussi écrites par le miroir des réglages T3).
+enum MacDictation {
+    static func settings(projectId: String? = nil) -> DictationSettings {
+        let d = UserDefaults.standard
+        var s = DictationSettings.load(d)
+        switch d.string(forKey: Pref.transcriber) {
+        case "whisper": s.engine = .local
+        case "cloud": s.engine = .cloud
+        default: s.engine = .apple
+        }
+        s.language = language(d.string(forKey: VoicePrefs.language) ?? "auto")
+        let dictionary = PrefJSON.decode(d.string(forKey: Pref.voiceDictionary) ?? "", as: [String].self) ?? []
+        // Dictionnaires : le sien, celui de l'environnement et celui du projet (Settings > Voice).
+        s.vocabulary = DictationPrefs.parseVocabulary((dictionary + VoiceW3.extraVocabulary(projectId: projectId) + s.vocabulary).joined(separator: ","))
+        s.removeFillers = d.bool(forKey: Pref.removeFillers)
+        return s
+    }
+
+    /// `pref.voice.language` garde un identifiant de locale ("auto", "fr-FR", "en-US"…).
+    static func language(_ id: String) -> DictationLanguage { id.hasPrefix("fr") ? .fr : id.hasPrefix("en") ? .en : .auto }
+    static func localeId(_ l: DictationLanguage) -> String { l.localeIdentifier ?? "auto" }
+}
+
+/// Dictée du composer : FondationSpeech (DictationSession). Moteurs : Apple sur le Mac (SpeechAnalyzer,
+/// texte partiel en direct), modèle Whisper local et cloud par le démon ou le trousseau, avec repli sur
+/// Apple. Requiert NSMicrophoneUsageDescription et NSSpeechRecognitionUsageDescription (Info.plist).
 @MainActor
 @Observable
 final class DictationController {
-    private(set) var isRecording = false
-    private(set) var transcript = ""
+    let session = DictationSession()
+    var isRecording: Bool { session.isRecording || simulated }
+    /// Préparation (autorisations) ou fin de transcription après l'arrêt.
+    var isBusy: Bool { session.isBusy }
+    var transcript: String { session.text }
+    var levels: [Float] { session.levels }
     private(set) var errorMessage: String?
     /// Code d'erreur T3 (`microphone-blocked`, `start-failed`, `transcription-failed`, `no-speech`).
     private(set) var errorCode: String?
-
-    @ObservationIgnored private var engine: AVAudioEngine?
-    @ObservationIgnored private var request: SFSpeechAudioBufferRecognitionRequest?
-    @ObservationIgnored private var task: SFSpeechRecognitionTask?
-    @ObservationIgnored private var recognizer: SFSpeechRecognizer?
+    /// Démon local (moteur Whisper et clés du coffre). Renseigné par le composer.
+    @ObservationIgnored var baseURL: URL?
+    /// Projet du composer : son dictionnaire s'ajoute au vocabulaire.
+    @ObservationIgnored var projectId: String?
     @ObservationIgnored private var onText: ((String) -> Void)?
-    @ObservationIgnored private var session = 0
+    @ObservationIgnored private var simulated = false
+    @ObservationIgnored private var watcher: Task<Void, Never>?
 
     init() {
         if let code = ProcessInfo.processInfo.environment["FONDATION_VOICE_ERROR"] {
@@ -1656,15 +1819,21 @@ final class DictationController {
         }
     }
 
-    private func fail(_ code: String, _ message: String) {
-        errorCode = code
-        errorMessage = message
+    private static func message(_ code: String) -> String {
+        switch code {
+        case "microphone-blocked": "Microphone or speech recognition permission denied. Enable it in System Settings > Privacy & Security."
+        case "unavailable": "No dictation engine is available. Choose one in Settings > Voice."
+        case "no-speech": "No speech was detected."
+        case "transcription-failed": "Transcription failed."
+        default: "Voice input could not start."
+        }
     }
 
     /// "Dismiss voice input error".
     func dismissError() {
         errorCode = nil
         errorMessage = nil
+        session.dismissError()
     }
 
     /// "Record again" / "Retry transcription" : relance une dictée avec le même rappel.
@@ -1675,7 +1844,7 @@ final class DictationController {
     }
 
     func toggle(onText: @escaping (String) -> Void) {
-        if isRecording { stop() } else { start(onText: onText) }
+        if isRecording { stop() } else if !isBusy { start(onText: onText) }
     }
 
     /// T3 "Esc discards" : arrête la dictée sans garder le texte dicté (`onDiscard` remet le composer).
@@ -1683,10 +1852,10 @@ final class DictationController {
     @ObservationIgnored private var escMonitor: Any?
 
     func discard() {
-        guard isRecording else { return }
-        session += 1
-        teardown()
-        transcript = ""
+        guard isRecording || isBusy else { return }
+        simulated = false
+        session.cancel()
+        removeEscape()
         onDiscard?()
     }
 
@@ -1695,7 +1864,7 @@ final class DictationController {
         escMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] ev in
             guard ev.keyCode == 53 else { return ev }
             let handled = MainActor.assumeIsolated { () -> Bool in
-                guard let self, self.isRecording else { return false }
+                guard let self, self.isRecording || self.isBusy else { return false }
                 self.discard()
                 return true
             }
@@ -1708,138 +1877,58 @@ final class DictationController {
         escMonitor = nil
     }
 
-    /// Démarre la dictée. `onText` reçoit la transcription complète de la session à chaque mise à jour.
+    /// Démarre la dictée. `onText` reçoit le texte complet de la dictée à chaque mise à jour (partiel puis final).
     func start(onText: @escaping (String) -> Void) {
-        guard !isRecording else { return }
+        guard !isRecording, !isBusy else { return }
         self.onText = onText
         dismissError()
-        transcript = ""
         // FONDATION_VOICE_SIMULATE="texte" : dictée simulée sans micro (preuve robot, aucune autorisation demandée).
-        if let simulated = ProcessInfo.processInfo.environment["FONDATION_VOICE_SIMULATE"] {
-            session += 1
-            let current = session
-            isRecording = true
+        if let text = ProcessInfo.processInfo.environment["FONDATION_VOICE_SIMULATE"] {
+            simulated = true
             installEscape()
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(300))
-                guard self.session == current, self.isRecording else { return }
-                self.transcript = simulated
-                self.onText?(simulated)
+                guard self.simulated else { return }
+                self.onText?(text)
             }
             return
         }
-        Task {
-            guard await Self.requestSpeechAuthorization() else {
-                fail("microphone-blocked", "Speech recognition permission denied. Enable it in System Settings > Privacy & Security.")
-                return
-            }
-            guard await AVCaptureDevice.requestAccess(for: .audio) else {
-                fail("microphone-blocked", "Microphone permission denied. Enable it in System Settings > Privacy & Security.")
-                return
-            }
-            do {
-                try begin()
-            } catch {
-                fail("start-failed", error.localizedDescription)
-                teardown()
-            }
-        }
-    }
-
-    func stop() {
-        guard isRecording else { return }
-        request?.endAudio()
-        teardown()
-    }
-
-    private func begin() throws {
-        let rec = SFSpeechRecognizer(locale: VoicePrefs.recognizerLocale() ?? Locale.current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
-        guard let rec, rec.isAvailable else {
-            throw NSError(domain: "Dictation", code: 1, userInfo: [NSLocalizedDescriptionKey: "Speech recognition is unavailable."])
-        }
-        let req = SFSpeechAudioBufferRecognitionRequest()
-        req.shouldReportPartialResults = true
-        req.addsPunctuation = true
-
-        let eng = AVAudioEngine()
-        Self.installTap(on: eng.inputNode, request: req)
-        eng.prepare()
-        try eng.start()
-
-        session += 1
-        let current = session
-        recognizer = rec
-        request = req
-        engine = eng
-        isRecording = true
         installEscape()
-        task = Self.startTask(recognizer: rec, request: req) { [weak self] text, isFinal, failed in
-            Task { @MainActor in
-                guard let self, self.session == current else { return }
-                if let text {
-                    self.transcript = text
-                    self.onText?(text)
+        let env = baseURL.map(EnvironmentSpeechClient.init(baseURL:))
+        session.start(settings: MacDictation.settings(projectId: projectId), backends: DictationBackends(environment: env, isMac: true)) { [weak self] text, final in
+            guard let self else { return }
+            if !text.isEmpty || final { self.onText?(text) }
+            if final { self.removeEscape() }
+        }
+        watcher?.cancel()
+        watcher = Task { @MainActor [weak self] in
+            // Erreur de session (permission, moteur) : pill T3.
+            while let self, !Task.isCancelled {
+                if let e = self.session.error {
+                    self.errorCode = e.rawValue
+                    self.errorMessage = Self.message(e.rawValue)
+                    self.removeEscape()
+                    return
                 }
-                if failed && !isFinal {
-                    if self.transcript.isEmpty {
-                        self.fail("no-speech", "No speech was detected.")
-                    } else {
-                        self.fail("transcription-failed", "Transcription failed.")
-                    }
-                }
-                if isFinal || failed { self.teardown() }
+                if self.session.phase == .idle && !self.isRecording { self.removeEscape(); return }
+                try? await Task.sleep(for: .milliseconds(150))
             }
         }
     }
 
-    private func teardown() {
-        if let engine {
-            engine.stop()
-            engine.inputNode.removeTap(onBus: 0)
-        }
-        task?.cancel()
-        task = nil
-        request = nil
-        engine = nil
-        recognizer = nil
-        isRecording = false
-        removeEscape()
+    /// Valide : arrête le micro, le texte final remplace le partiel.
+    func stop() {
+        if simulated { simulated = false; removeEscape(); return }
+        session.stop()
     }
 
-    // Hors acteur : le tap audio et le callback de reconnaissance tournent sur des threads système.
-    nonisolated private static func installTap(on node: AVAudioInputNode, request: SFSpeechAudioBufferRecognitionRequest) {
-        nonisolated(unsafe) let req = request
-        let format = node.outputFormat(forBus: 0)
-        node.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-            req.append(buffer)
-        }
-    }
-
-    nonisolated private static func startTask(
-        recognizer: SFSpeechRecognizer,
-        request: SFSpeechAudioBufferRecognitionRequest,
-        deliver: @escaping @Sendable (String?, Bool, Bool) -> Void
-    ) -> SFSpeechRecognitionTask {
-        recognizer.recognitionTask(with: request) { result, error in
-            deliver(result?.bestTranscription.formattedString, result?.isFinal ?? false, error != nil)
-        }
-    }
-
-    nonisolated private static func requestSpeechAuthorization() async -> Bool {
-        switch SFSpeechRecognizer.authorizationStatus() {
-        case .authorized: return true
-        case .denied, .restricted: return false
-        default:
-            return await withCheckedContinuation { cont in
-                SFSpeechRecognizer.requestAuthorization { status in
-                    cont.resume(returning: status == .authorized)
-                }
-            }
-        }
-    }
+    func setLanguage(_ l: DictationLanguage) { session.setLanguage(l) }
 }
 
-/// Bouton micro du composer branché sur `DictationController`. En cas d'erreur, pill T3 :
+/// Bouton micro du composer branché sur `DictationController`.
+/// Clic : bascule (un second clic valide). Maintenu : parler tant que le bouton reste enfoncé.
+/// ⌘⇧D bascule, Esc annule. Pendant l'écoute : onde du micro et croix « Cancel dictation ».
+/// Clic droit : langue (Auto / Français / English). En cas d'erreur, pill T3 :
 /// Dismiss, libellé court, puis "Record again" / "Retry" (Retry transcription) / "Settings" (Open voice settings).
 struct DictationMicButton: View {
     @Environment(\.colorScheme) private var scheme
@@ -1847,33 +1936,93 @@ struct DictationMicButton: View {
     /// Appelé juste avant le début d'une dictée (clic ou ⌘⇧D) : mémorise le texte déjà tapé.
     var onWillStart: (() -> Void)? = nil
     let onText: (String) -> Void
+    @AppStorage(Pref.dictationMode) private var mode = "auto"
+    @AppStorage(VoicePrefs.language) private var language = "auto"
     @State private var hover = false
+    @State private var pressStart: Date?
+    @State private var startedByPress = false
+    /// Fin du dernier appui souris : le clic du bouton qui suit est déjà traité par le geste.
+    @State private var lastPressEnd = Date.distantPast
 
     var body: some View {
         if controller.errorCode != nil {
             errorPill
         } else {
-            Button {
-                if !controller.isRecording { onWillStart?() }
-                controller.toggle(onText: onText)
-            } label: {
-                T3Icon(name: .mic, size: 16, color: controller.isRecording ? T3.stop : T3.fgMuted(scheme))
-                    .symbolEffect(.pulse, isActive: controller.isRecording)
-                    .frame(width: 28, height: 28)
-                    .background(hover ? T3.fg(scheme).opacity(0.06) : .clear)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .contentShape(Rectangle())
-                    .onHover { hover = $0 }
+            HStack(spacing: 2) {
+                if controller.isRecording {
+                    Button { controller.discard() } label: {
+                        T3Icon(name: .x, size: 11, color: T3.fgMuted(scheme))
+                            .frame(width: 20, height: 28).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Cancel dictation (Esc)")
+                    .accessibilityLabel("Cancel dictation")
+                }
+                micButton
             }
-            .buttonStyle(.plain)
-            .help(controller.isRecording ? "Stop voice input (⌘⇧D)" : "Start voice input (⌘⇧D)")
-            .accessibilityLabel(controller.isRecording ? "Stop voice input" : "Start voice input")
+            .animation(.snappy(duration: 0.18), value: controller.isRecording)
         }
+    }
+
+    private var micButton: some View {
+        Button {
+            // Clic souris : déjà traité à l'appui. Raccourci ⌘⇧D ou accessibilité : bascule.
+            if Date().timeIntervalSince(lastPressEnd) < 0.35 { return }
+            if !controller.isRecording && !controller.isBusy { onWillStart?() }
+            controller.toggle(onText: onText)
+        } label: {
+            ZStack {
+                if controller.isBusy && !controller.isRecording {
+                    ProgressView().controlSize(.small)
+                } else if controller.isRecording {
+                    DictationWaveform(levels: controller.levels, color: T3.stop).frame(width: 18, height: 14)
+                } else {
+                    T3Icon(name: .mic, size: 16, color: T3.fgMuted(scheme))
+                }
+            }
+            .frame(width: controller.isRecording ? 34 : 28, height: 28)
+            .background(controller.isRecording ? T3.stop.opacity(0.12) : hover ? T3.fg(scheme).opacity(0.06) : .clear)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(Rectangle())
+            .onHover { hover = $0 }
+        }
+        .buttonStyle(.plain)
+        .simultaneousGesture(DragGesture(minimumDistance: 0)
+            .onChanged { _ in
+                guard pressStart == nil else { return }
+                pressStart = Date()
+                if !controller.isRecording && !controller.isBusy {
+                    startedByPress = true
+                    onWillStart?()
+                    controller.start(onText: onText)
+                }
+            }
+            .onEnded { _ in
+                let held = pressStart.map { Date().timeIntervalSince($0) } ?? 0
+                pressStart = nil
+                lastPressEnd = Date()
+                if startedByPress {
+                    startedByPress = false
+                    // Auto : maintenu = parler puis valider au relâchement ; clic court = bascule.
+                    if mode == "hold" || (mode == "auto" && held >= 0.4) { controller.stop() }
+                } else if controller.isRecording {
+                    controller.stop()
+                }
+            })
+        .contextMenu {
+            Picker("Dictation language", selection: $language) {
+                ForEach(DictationLanguage.allCases, id: \.rawValue) { Text($0.label).tag(MacDictation.localeId($0)) }
+            }
+            .pickerStyle(.inline)
+        }
+        .onChange(of: language) { _, v in controller.setLanguage(MacDictation.language(v)) }
+        .help(controller.isRecording ? "Finish dictation (\u{2318}\u{21E7}D) \u{00B7} Esc cancels" : "Dictate (\u{2318}\u{21E7}D) \u{00B7} click to toggle, hold to talk \u{00B7} right-click for language")
+        .accessibilityLabel(controller.isRecording ? "Stop voice input" : "Start voice input")
     }
 
     private var errorPill: some View {
         let code = controller.errorCode
-        let settings = code == "microphone-blocked"
+        let settings = code == "microphone-blocked" || code == "unavailable"
         let action: (label: String, text: String) = settings ? ("Open voice settings", "Settings")
             : code == "transcription-failed" ? ("Retry transcription", "Retry") : ("Record again", "Record again")
         return HStack(spacing: 6) {
@@ -1899,6 +2048,8 @@ struct DictationMicButton: View {
                     controller.dismissError()
                     NotificationCenter.default.post(name: .fondationCommand, object: "settings")
                 } else {
+                    // "Record again" : nouvelle prise, le texte déjà tapé est repris comme au clic sur le micro.
+                    onWillStart?()
                     controller.retry()
                 }
             } label: {
@@ -1918,5 +2069,60 @@ struct DictationMicButton: View {
         .background(Capsule().fill(T3.removed.opacity(0.06)))
         .overlay(Capsule().strokeBorder(T3.removed.opacity(0.24), lineWidth: 1))
         .onExitCommand { controller.dismissError() }
+    }
+}
+
+/// Onde du micro : barres arrondies qui suivent les derniers niveaux.
+struct DictationWaveform: View {
+    let levels: [Float]
+    var color: Color
+    var bars = 5
+
+    var body: some View {
+        let recent = Array(levels.suffix(bars))
+        HStack(alignment: .center, spacing: 2) {
+            ForEach(0..<bars, id: \.self) { i in
+                let v = i < recent.count ? CGFloat(recent[i]) : 0
+                Capsule().fill(color).frame(width: 2.5, height: max(2.5, 14 * min(1, v)))
+            }
+        }
+        .animation(.linear(duration: 0.08), value: levels)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Entrée du rail du menu modèle : pastille de fond au survol et sur la sélection, barre bleue
+/// collée au bord droit du rail pour le provider affiché.
+private struct RailItemButton<Icon: View>: View {
+    @Environment(\.colorScheme) private var scheme
+    let selected: Bool
+    let label: String
+    let icon: Icon
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            icon
+                .frame(width: 32, height: 32)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(T3.fg(scheme).opacity(selected ? 0.09 : hover ? 0.05 : 0))
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .help(label)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .frame(width: 44, height: 36)
+        .overlay(alignment: .trailing) {
+            if selected {
+                UnevenRoundedRectangle(topLeadingRadius: 1.5, bottomLeadingRadius: 1.5, style: .continuous)
+                    .fill(T3.hex(0x346BF1)).frame(width: 2.5, height: 18)
+            }
+        }
+        .animation(.easeOut(duration: 0.12), value: hover)
     }
 }

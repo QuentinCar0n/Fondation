@@ -50,6 +50,8 @@ enum TimelineBlock: Identifiable {
     }
 
     static func build(_ items: [TurnItem], workingRunId: String?) -> [TimelineBlock] {
+        // Identical failures in a row show once, with a count (TimelineFailureStreaks, FondationKit).
+        let items = TimelineFailureStreaks.visible(items)
         var out: [TimelineBlock] = []
         var i = 0
         let standalone: Set<String> = [
@@ -108,6 +110,77 @@ enum TimelineBlock: Identifiable {
     }
 }
 
+/// [chat-ui] Chiffres du pli "Worked for" : commandes, fichiers touchés, lignes ajoutées et retirées, échecs.
+struct WorkedForStats: Equatable {
+    var commands = 0
+    var failed = 0
+    var files = 0
+    var added = 0
+    var removed = 0
+    var tools = 0
+
+    init(_ items: [TurnItem]) {
+        var paths = Set<String>()
+        for it in items {
+            switch it.kind.type {
+            case "command_execution":
+                commands += 1
+                if let c = it.kind.exitCode, c != 0 { failed += 1 }
+            case "file_change":
+                paths.insert(it.kind.path ?? it.id)
+                added += Int(it.kind.added ?? 0)
+                removed += Int(it.kind.removed ?? 0)
+            case "dynamic_tool", "mcp_tool_call", "web_search", "file_search":
+                tools += 1
+            default: break
+            }
+        }
+        files = paths.count
+    }
+}
+
+struct WorkedForSummary: View {
+    @Environment(\.colorScheme) private var scheme
+    let stats: WorkedForStats
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if stats.commands > 0 {
+                Label { Text("\(stats.commands)") } icon: { Image(systemName: "terminal") }
+                    .accessibilityLabel("\(stats.commands) \(stats.commands == 1 ? "command" : "commands")")
+            }
+            if stats.tools > 0 {
+                Label { Text("\(stats.tools)") } icon: { Image(systemName: "wrench.and.screwdriver") }
+                    .accessibilityLabel("\(stats.tools) \(stats.tools == 1 ? "tool" : "tools")")
+            }
+            if stats.files > 0 {
+                HStack(spacing: 4) {
+                    Image(systemName: "doc")
+                    Text("\(stats.files)")
+                    if stats.added > 0 { Text("+\(stats.added)").foregroundStyle(FondationPalette.doneGreen.opacity(0.9)) }
+                    if stats.removed > 0 { Text("\u{2212}\(stats.removed)").foregroundStyle(FondationPalette.diffRed.opacity(0.9)) }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(stats.files) \(stats.files == 1 ? "file" : "files"), \(stats.added) added, \(stats.removed) removed")
+            }
+            if stats.failed > 0 {
+                Label { Text("\(stats.failed)") } icon: { Image(systemName: "xmark.circle") }
+                    .foregroundStyle(FondationPalette.diffRed.opacity(0.85))
+                    .accessibilityLabel("\(stats.failed) failed")
+            }
+        }
+        .labelStyle(WorkedForLabelStyle())
+        .font(.system(size: 12, weight: .regular).monospacedDigit())
+        .foregroundStyle(T3.textDim(scheme))
+    }
+}
+
+private struct WorkedForLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 3) { configuration.icon.font(.system(size: 10.5)); configuration.title }
+    }
+}
+
 struct WorkedForRow: View {
     static func hint(expanded: Bool, count: Int) -> String {
         let noun = count == 1 ? "tool call" : "tool calls"
@@ -126,16 +199,21 @@ struct WorkedForRow: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
             Button {
-                expanded.toggle()
+                withAnimation(.snappy(duration: 0.28)) { expanded.toggle() }
             } label: {
-                HStack(spacing: 5) {
-                    Text(running ? "Working for \(T3.duration(durationMs))" : "Worked for \(T3.duration(durationMs))")
-                        .font(T3.body)
+                HStack(spacing: 6) {
+                    Text(TimelineWorkLabels.worked(running: running, duration: T3.duration(durationMs)))
+                        .font(T3.theme == .codex ? TimelineWorkLabels.statusFont(13) : T3.body)
                         .foregroundStyle(T3.textMuted(scheme))
-                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                        .layoutPriority(1)
+                    // [chat-ui] Résumé compact du pli (Claude Code / Codex) : commandes, fichiers, +/-, échecs.
+                    WorkedForSummary(stats: .init(items))
+                    Image(systemName: "chevron.right")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(T3.textDim(scheme))
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
                 }
+                .lineLimit(1)
                 .padding(.vertical, 6)
                 // Toute la largeur de la ligne ouvre le pli (zone exposée à l'accessibilité, fil UIKit compris).
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -148,13 +226,35 @@ struct WorkedForRow: View {
             if let trailing { trailing.frame(maxWidth: 220, alignment: .trailing) }
             }
 
-            Rectangle().fill(T3.divider(scheme)).frame(height: 1)
-
-            if expanded || running {
-                VStack(alignment: .leading, spacing: 10) {
+            if !expanded, running, let last = items.last {
+                // Replié par défaut pendant le run : seule la dernière commande en cours, qui glisse à chaque nouvelle.
+                ZStack(alignment: .leading) {
+                    render(last)
+                        .id(last.id)
+                        .transition(.asymmetric(
+                            insertion: .move(edge: .bottom).combined(with: .opacity),
+                            removal: .move(edge: .top).combined(with: .opacity)))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .clipped()
+                .padding(.leading, 12)
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(T3.divider(scheme)).frame(width: 1)
+                }
+                .padding(.vertical, 4)
+                .animation(.spring(response: 0.38, dampingFraction: 0.86), value: last.id)
+            }
+            if expanded {
+                // [chat-ui] Contenu déplié sous un filet vertical discret (plus de trait plein sous chaque pli).
+                VStack(alignment: .leading, spacing: 8) {
                     ForEach(items) { render($0) }
                 }
-                .padding(.top, 12)
+                .padding(.leading, 12)
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(T3.divider(scheme)).frame(width: 1)
+                }
+                .padding(.top, 4)
+                .padding(.bottom, 4)
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Tool calls")
             }

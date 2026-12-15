@@ -16,9 +16,9 @@ struct SidebarRowLayoutSheet: View {
     @State private var previewWidth: Double = 256
 
     private static let samples: [(title: String, project: String, branch: String, pr: String?, issues: Int, subagents: Int, status: String)] = [
-        ("Fix flaky login test", "fondation", "fix/login-flake", "#18630", 1, 0, "35m"),
-        ("Refactor settings search", "website", "feat/search", nil, 0, 2, "Working"),
-        ("Add Whisper models", "fondation", "voice-models", "#18660", 3, 0, "Needs input"),
+        ("Fix the flaky deploy check", "fondation", "fix/login-flake", "#18630", 1, 0, "35m"),
+        ("Review the onboarding copy", "website", "feat/search", nil, 0, 2, "Working"),
+        ("Rename the settings sections", "fondation", "voice-models", "#18660", 3, 0, "Needs input"),
     ]
 
     var body: some View {
@@ -121,7 +121,13 @@ struct SidebarRowLayoutSheet: View {
             .padding(4)
             .sField()
             .dropDestination(for: String.self) { dropped, _ in
-                for d in dropped { layout.move(d, to: line) }
+                for d in dropped {
+                    let name = SidebarRowLayout.label(SidebarRowLayout.id(d))
+                    // Lâché sur sa propre ligne : rien ne bouge (T3 « Put X back. »).
+                    let same = keys(line).contains { $0.key == d }
+                    layout.move(d, to: line)
+                    if same { AccessibilityNotification.Announcement("Put \(name) back.").post() }
+                }
                 return true
             }
         }
@@ -175,8 +181,11 @@ struct SidebarRowLayoutSheet: View {
             .background(SettingsColors.kbd(scheme), in: RoundedRectangle(cornerRadius: 6))
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-        .draggable(key)
-        .accessibilityLabel(name)
+        .draggable(key) {
+            Text(name).font(SFont.ui(12, .medium)).padding(.horizontal, 8).frame(height: 22)
+                .onAppear { AccessibilityNotification.Announcement("Picked up \(name).").post() }
+        }
+        .accessibilityLabel("Move \(name)")
         .accessibilityHint("Use the arrow keys to move this item: left and right within its line, up and down to another line.")
     }
 

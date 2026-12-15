@@ -55,16 +55,9 @@ final class MobileThreadLinks {
 /// sortHomeProjectScopes (client-runtime homeProjectScopes.ts, projectSortOrder "updated_at"): projects by
 /// their latest thread activity, newest first, then by title. Used by Choose project and the project filter.
 enum MobileProjectOrder {
+    /// Same order as the Mac sidebar's "Last user message" (ThreadListOrder).
     static func byActivity(_ shell: ShellSnapshot?, settled: [ThreadSummary]) -> [Project] {
-        guard let shell else { return [] }
-        var latest: [String: Int64] = [:]
-        for t in shell.activeThreads + settled { latest[t.projectId] = max(latest[t.projectId] ?? .min, t.updatedAtMs) }
-        return shell.projects.sorted { a, b in
-            let ta = latest[a.id] ?? .min, tb = latest[b.id] ?? .min
-            if ta != tb { return ta > tb }
-            if a.name != b.name { return a.name < b.name }
-            return a.id < b.id
-        }
+        ThreadListOrder.projectsByActivity(shell, settled: settled)
     }
 }
 
@@ -97,5 +90,18 @@ extension View {
     @ViewBuilder
     func mobileTopEdgeEffectHidden() -> some View {
         if #available(iOS 26.0, *) { self.scrollEdgeEffectHidden(true, for: .top) } else { self }
+    }
+
+    /// En-tête transparent des racines d'onglet (Threads, PRs, Usage, Settings) : pas de bande pleine,
+    /// le contenu passe sous le titre et les boutons avec l'effet de bord de défilement doux d'iOS 26
+    /// (flou et fondu). Avant iOS 26, barre pleine couleur écran.
+    @ViewBuilder
+    func mobileTransparentHeader() -> some View {
+        if #available(iOS 26.0, *) {
+            self.toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+                .scrollEdgeEffectStyle(.soft, for: .top)
+        } else {
+            self.toolbarBackground(T3M.screen, for: .navigationBar)
+        }
     }
 }

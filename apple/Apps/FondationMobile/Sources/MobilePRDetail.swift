@@ -35,6 +35,8 @@ struct MobilePRDetailScreen: View {
     let summary: MobilePullRequest
     @State private var detail: MobilePullRequestDetail?
     @State private var error: String?
+    /// [w4] Actualisation échouée : le détail affiché est celui gardé (T3 PullRequestStackCard isFresh).
+    @State private var detailStale = false
     @State private var tab = ProcessInfo.processInfo.environment["FONDATION_PR_TAB"] ?? "overview"
     @State private var reviewGuide: ReviewGuideController?
     @State private var sheet: MobilePRSheet?
@@ -84,7 +86,7 @@ struct MobilePRDetailScreen: View {
         .toolbar { ToolbarItem(placement: .topBarTrailing) { actionsMenu } }
         .safeAreaInset(edge: .bottom) { actionToolbar }
         .refreshable { await load() }
-        .task { await load() }
+        .task { await load(fresh: false) }
         .task {
             // [ios-pr] Guide de revue (T3 useReviewGuide) : lu au démon, rafraîchi pendant l'écriture.
             if reviewGuide == nil { reviewGuide = ReviewGuideController(store: store, projectId: summary.projectId, number: summary.number) }
@@ -243,6 +245,7 @@ struct MobilePRDetailScreen: View {
                                       dequeue: { await dequeue() }, retryStack: { await load() },
                                       merge: { method, head in await merge(method, shownHead: head) })
             }
+            MobilePRAppAccessNotice(store: store, host: d.host, repository: d.repository)
             if !d.labels.isEmpty || store.isConnected { labelWrap(d.labels, editable: store.isConnected && d.state == "open") }
             MobilePRDescription(markdown: d.base.body, expanded: $descriptionExpanded) {
                 MobilePRReactions(counts: $reactions) { reaction in await react(reaction) }
@@ -256,7 +259,7 @@ struct MobilePRDetailScreen: View {
             let position = idx + 1, total = stack.layers.count
             MobilePRCardGroup {
                 MobilePRCardRow(title: "Stack", icon: "square.3.layers.3d", value: "\(position) of \(total)", expanded: stackExpanded,
-                                accessibility: "Stack, \(position) of \(total)") { withAnimation(.snappy) { stackExpanded.toggle() } }
+                                accessibility: detailStale ? "Stack, \(position) of \(total), showing saved stack" : "Stack, \(position) of \(total)") { withAnimation(.snappy) { stackExpanded.toggle() } }
                 if stackExpanded {
                     ForEach(Array(stack.layers.enumerated()), id: \.element.number) { i, layer in
                         let selected = layer.number == summary.number
@@ -341,23 +344,27 @@ struct MobilePRDetailScreen: View {
         let approved = reviews.filter { $0.state == "APPROVED" }.count
         let changes = reviews.filter { $0.state == "CHANGES_REQUESTED" }.count
         let (title, icon, tint): (String, String, Color) = changes > 0 ? ("Changes requested", "plusminus", T3M.danger)
-            : approved > 0 ? ("Approved", "checkmark", MobilePR.emerald)
+            // [ios-parity2] T3 pullRequestStatus : « Approved by <login> » pour une seule approbation.
+            : approved > 0 ? (approved == 1 ? reviews.first { $0.state == "APPROVED" }.map { $0.login.isEmpty ? "Approved" : "Approved by \($0.login)" } ?? "Approved" : "Approved",
+                              "checkmark", MobilePR.emerald)
             : !requested.isEmpty ? ("Review requested", "eye", T3M.warning) : ("Reviews", "bubble.left", T3M.muted)
         MobilePRCardRow(title: title, icon: icon, tint: tint, value: reviews.isEmpty && requested.isEmpty ? nil : "\(reviews.count + requested.count)",
                         compact: true, expanded: reviewersExpanded) { withAnimation(.snappy) { reviewersExpanded.toggle() } }
         if reviewersExpanded {
             VStack(spacing: 0) {
                 ForEach(reviews) { r in
-                    let label = r.state == "APPROVED" ? "Approved" : r.state == "CHANGES_REQUESTED" ? "Changes requested" : "Commented"
+                    let label = r.state == "APPROVED" ? (r.outdated == true ? "Approved before the latest commit" : "Approved")
+                        : r.state == "CHANGES_REQUESTED" ? "Changes requested" : "Commented"
+                    let who = r.login.isEmpty ? "Unknown reviewer" : r.login
                     HStack(spacing: 12) {
                         Image(systemName: r.state == "APPROVED" ? "checkmark" : r.state == "CHANGES_REQUESTED" ? "plusminus" : "bubble.left").font(.system(size: 16))
                             .foregroundStyle(r.state == "APPROVED" ? MobilePR.emerald : r.state == "CHANGES_REQUESTED" ? T3M.danger : T3M.muted).frame(width: 20)
                         MobilePRAvatar(login: r.login, size: 32)
-                        Text(r.login).font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg).frame(maxWidth: .infinity, alignment: .leading)
+                        Text(who).font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg).frame(maxWidth: .infinity, alignment: .leading)
                         Text(label).font(.system(size: 12)).foregroundStyle(T3M.muted)
                     }
                     .padding(.horizontal, 16).frame(minHeight: 56)
-                    .accessibilityElement(children: .ignore).accessibilityLabel("\(r.login), \(label)")
+                    .accessibilityElement(children: .ignore).accessibilityLabel("\(who), \(label)")
                 }
                 ForEach(requested) { r in
                     HStack(spacing: 12) {
@@ -462,18 +469,29 @@ struct MobilePRDetailScreen: View {
     @ViewBuilder
     private func activityRow(_ row: MobilePRActivityRow) -> some View {
         if row.kind == "commit" {
-            HStack(spacing: 10) {
-                Image(systemName: "smallcircle.filled.circle").font(.system(size: 12)).foregroundStyle(T3M.muted)
-                Text(row.text).font(.system(size: 14)).foregroundStyle(T3M.fg).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                if let sha = row.detail { Text(sha).font(.system(size: 11, design: .monospaced)).foregroundStyle(T3M.muted) }
+            // [ios-parity2] T3 « View commit <sha>, <titre> » : le commit s'ouvre chez le fournisseur.
+            Button {
+                let base = detail?.base.url ?? summary.url
+                if let sha = row.detail, let u = URL(string: base.replacingOccurrences(of: "/pull/\(summary.number)", with: "/commit/\(sha)")) {
+                    UIApplication.shared.open(u)
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "smallcircle.filled.circle").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                    Text(row.text).font(.system(size: 14)).foregroundStyle(T3M.fg).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                    if let sha = row.detail { Text(sha).font(.system(size: 11, design: .monospaced)).foregroundStyle(T3M.muted) }
+                }
+                .padding(.vertical, 6).contentShape(Rectangle())
             }
-            .padding(.vertical, 6)
+            .buttonStyle(MobileRowPressStyle())
+            .accessibilityLabel("View commit \(String((row.detail ?? "").prefix(7))), \(row.text)")
         } else {
             let content = VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     MobilePRAvatar(login: row.author, size: 22)
                     Text(row.author ?? "Unknown author").font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.fg)
-                    if row.kind == "review", let s = row.detail { Text(s == "APPROVED" ? "approved" : s == "CHANGES_REQUESTED" ? "requested changes" : "reviewed").font(.system(size: 12)).foregroundStyle(T3M.muted) }
+                    if row.kind == "review", let s = row.detail { Text(s == "APPROVED" ? "approved" : s == "CHANGES_REQUESTED" ? "requested changes" : s == "COMMENTED" ? "commented" : "reviewed").font(.system(size: 12)).foregroundStyle(T3M.muted) }
+                    if row.thread != nil { Text("started a discussion").font(.system(size: 12)).foregroundStyle(T3M.muted) }
                     if let t = row.thread {
                         Text(t.outdated ? "Outdated" : t.resolved ? "Resolved" : "Unresolved").font(.system(size: 11, weight: .medium))
                             .foregroundStyle(t.resolved || t.outdated ? T3M.muted : T3M.warning)
@@ -490,7 +508,7 @@ struct MobilePRDetailScreen: View {
             .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 14))
             if let t = row.thread {
                 Button { sheet = .discussion(t) } label: { content }.buttonStyle(MobileRowPressStyle())
-                    .accessibilityLabel("Discussion, \(t.path), \(row.author ?? "Unknown author")")
+                    .accessibilityLabel(t.resolved ? "Open resolved discussion in \(t.path)" : "Open unresolved discussion in \(t.path)")
             } else { content }
         }
     }
@@ -620,7 +638,7 @@ struct MobilePRDetailScreen: View {
         let pid = summary.projectId, n = summary.number
         switch s {
         case .labels:
-            MobilePRLabelsScreen(store: store, projectId: pid, number: n, current: detail?.labels ?? summary.labels) { Task { await load() } }
+            MobilePRLabelsScreen(store: store, projectId: pid, number: n, current: detail?.labels ?? summary.labels, canTriage: detail?.base.viewerCanTriage) { Task { await load() } }
         case .reviewers:
             MobilePRReviewersScreen(store: store, projectId: pid, number: n,
                                     requested: detail?.base.reviewers.filter { $0.state == "PENDING" }.map(\.login) ?? [],
@@ -645,9 +663,9 @@ struct MobilePRDetailScreen: View {
         case .discussion(let t):
             MobilePRDiscussionScreen(store: store, projectId: pid, number: n, thread: t) { Task { await load() } } onViewDiff: { sheet = .file(t.path) }
         case .files:
-            NavigationStack { MobilePRFilesScreen(store: store, projectId: pid, number: n, headSha: detail?.headSha) }
+            NavigationStack { MobilePRFilesScreen(store: store, projectId: pid, number: n, headSha: detail?.headSha, prState: state) }
         case .file(let path):
-            NavigationStack { MobilePRFilesScreen(store: store, projectId: pid, number: n, headSha: detail?.headSha, initialPath: path) }
+            NavigationStack { MobilePRFilesScreen(store: store, projectId: pid, number: n, headSha: detail?.headSha, initialPath: path, prState: state) }
         }
     }
 
@@ -658,16 +676,29 @@ struct MobilePRDetailScreen: View {
 
     // MARK: Données et écritures
 
-    private func load() async {
+    /// [perf] Détail, fils de revue et métadonnées partent en même temps (avant : l'un après
+    /// l'autre). `fresh` (après une écriture, tirage) contourne le cache court du daemon.
+    private func load(fresh: Bool = true) async {
+        let (pid, n) = (summary.projectId, summary.number)
+        async let d = store.fetchMobilePullRequestDetail(projectId: pid, number: n, fresh: fresh)
+        async let t = try? store.fetchMobileReviewThreads(projectId: pid, number: n)
+        async let m = try? store.fetchMobileCommentMeta(projectId: pid, number: n)
         do {
-            detail = try await store.fetchMobilePullRequestDetail(projectId: summary.projectId, number: summary.number)
+            let value = try await d
+            guard !Task.isCancelled else { return }
+            detail = value
             error = nil
+            detailStale = false
             if let m = detail?.autoMergeMethod { mergeMethod = m }
         } catch {
-            if detail == nil { self.error = mobilePRErrorText(error) }
+            if !mobileIsCancellation(error) {
+                if detail == nil { self.error = mobilePRErrorText(error) } else { detailStale = true } // [w4] détail gardé, périmé
+            }
         }
-        threads = (try? await store.fetchMobileReviewThreads(projectId: summary.projectId, number: summary.number)) ?? threads
-        meta = (try? await store.fetchMobileCommentMeta(projectId: summary.projectId, number: summary.number)) ?? meta
+        let (newThreads, newMeta) = await (t, m)
+        guard !Task.isCancelled else { return }
+        threads = newThreads ?? threads
+        meta = newMeta ?? meta
     }
 
     /// Workflow run id from a GitHub check URL (".../actions/runs/<id>/...").
@@ -722,6 +753,11 @@ struct MobilePRDetailScreen: View {
     }
 
     private func startThread(_ d: MobilePullRequestDetail, _ prompt: String, threadId: String? = nil) {
+        // T3 usePullRequestThreads : démarrer un fil depuis la PR demande l'écriture source control.
+        guard MobileThreadB2Scopes.shared.canWriteSourceControl else {
+            alert = MobilePRAlert(title: "Couldn't start work", message: "Starting work from this pull request requires source control write access.")
+            return
+        }
         var info: [String: String] = ["projectId": summary.projectId, "text": "\(prompt)\n\(d.base.url)"]
         if let threadId { info["threadId"] = threadId }
         NotificationCenter.default.post(name: .mobilePRStartThread, object: nil, userInfo: info)
@@ -830,6 +866,20 @@ struct MobilePRMergeControls: View {
     private var reason: String? {
         if !connected { return "Reconnect to merge." }
         if detail.stack == nil && detail.stackError != nil { return "Couldn't check stack membership. Refresh before merging." }
+        // T3 pullRequestStack.ts : la couche doit encore figurer dans la pile, avec au moins une couche ouverte.
+        if let s = detail.stack {
+            guard let i = s.layers.firstIndex(where: { $0.number == detail.base.number }) else {
+                return "This pull request is no longer in the stack. Refresh it."
+            }
+            if !s.layers[...i].contains(where: { $0.state.lowercased() == "open" }) {
+                return "There are no open layers to merge through this pull request."
+            }
+        }
+        // T3 pullRequestActions.ts : permission du compte sur le dépôt (viewerPermission).
+        if detail.base.viewerCanWrite == false { return "Your account cannot merge this pull request." }
+        if !MobileThreadB2Scopes.shared.canWriteSourceControl {
+            return "This device isn't allowed to change source control on this environment."
+        }
         return nil
     }
 

@@ -24,10 +24,10 @@ use crate::FondationRuntime;
 fn parse(raw: &str) -> Vec<AuthScope> {
     let mut out = crate::settings_extras::scopes_for(raw);
     for name in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-        if let Some(s) = AuthScope::ALL.iter().find(|s| s.as_str() == name) {
-            if !out.contains(s) {
-                out.push(*s);
-            }
+        if let Some(s) = AuthScope::ALL.iter().find(|s| s.as_str() == name)
+            && !out.contains(s)
+        {
+            out.push(*s);
         }
     }
     out
@@ -52,7 +52,8 @@ fn needed(command: &OrchestrationCommand) -> Option<(AuthScope, &'static str)> {
             AuthScope::OrchestrationOperate,
             "This connection cannot respond to approvals.",
         )),
-        OrchestrationCommand::RespondUserInput { .. } => Some((
+        OrchestrationCommand::RespondUserInput { .. }
+        | OrchestrationCommand::DismissUserInput { .. } => Some((
             AuthScope::OrchestrationOperate,
             "This connection cannot submit answers.",
         )),
@@ -103,6 +104,7 @@ mod tests {
             request_id: "r".into(),
             answer: "a".into(),
             attachments: vec![],
+            answers: Default::default(),
         };
         assert_eq!(
             needed(&cmd).map(|n| n.0),

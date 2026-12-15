@@ -16,6 +16,16 @@ public struct MermaidGraph: Equatable {
     public var nodes: [Node]
     public var edges: [Edge]
 
+    /// Pourquoi `parse` a échoué (T3 "Unable to render diagram: <raison>").
+    public static func failureReason(_ source: String) -> String {
+        let head = source.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty && !$0.hasPrefix("%%") }
+        guard let head else { return "the diagram is empty" }
+        let kind = String(head.split(separator: " ").first ?? "")
+        if !["graph", "flowchart"].contains(kind.lowercased()) { return "\(kind) diagrams are not supported here" }
+        return "no nodes were found"
+    }
+
     /// `nil` si le texte n'est pas un flowchart pris en charge (T3 : "The diagram could not be rendered.").
     public static func parse(_ source: String) -> MermaidGraph? {
         var lines = source.components(separatedBy: .newlines)
@@ -296,7 +306,7 @@ struct MermaidCodeBlock: View {
                 .sheet(isPresented: $expanded) { DiagramZoomSheet(graph: graph) }
             } else {
                 HStack(spacing: 10) {
-                    Text("The diagram could not be rendered.").font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text("Unable to render diagram: \(MermaidGraph.failureReason(code))").font(.system(size: 12)).foregroundStyle(.secondary)
                     Button("Retry") { attempt += 1 }.controlSize(.small)
                 }
                 .padding(12)

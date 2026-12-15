@@ -35,6 +35,8 @@ struct MobileTimelineToken: Equatable {
     var outputs: [String?] = []
     var running = false
     var durationMs: Int64 = 0
+    /// [chat-ui] Dernière réponse du fil (barre d'actions visible).
+    var latest = false
 }
 
 /// Une ligne du fil. Deux sortes :
@@ -77,6 +79,10 @@ struct MobileTimelineCollection: UIViewRepresentable {
     var focusId: String? = nil
     var focusRequest: Int = 0
     var onFocusAway: (Bool) -> Void = { _ in }
+    /// [w4] Réglages > Chat > « Open threads at your last message » : fil ouvert et ligne du dernier message
+    /// de l'utilisateur, posée en haut de l'écran une fois par ouverture (T3 openThreadsAtLastUserMessage).
+    var openThreadId: String? = nil
+    var openAnchorId: String? = nil
     let onFarFromEnd: (Bool) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -96,6 +102,8 @@ struct MobileTimelineCollection: UIViewRepresentable {
     func updateUIView(_ sv: MobileTimelineScrollView, context: Context) {
         let c = context.coordinator
         c.onFarFromEnd = onFarFromEnd
+        c.setBottomInset(context.environment.mobileFloatingBottomInset) // [chat-ui] composer flottant
+        c.setOpenAnchor(thread: openThreadId, id: openAnchorId) // [w4]
         c.apply(model)
         if scrollToEndToken != c.lastScrollToken {
             c.lastScrollToken = scrollToEndToken
@@ -138,13 +146,70 @@ struct MobileTimelineCollection: UIViewRepresentable {
         private var far = false
         private var pendingEnd = true
         private var adjusting = false
+        /// [w4] Ancre d'ouverture (dernier message de l'utilisateur), appliquée une fois par fil ouvert.
+        private var openThread: String?
+        private var openAnchor: String?
+        private var openAnchorDone = false
+
+        func setOpenAnchor(thread: String?, id: String?) {
+            if thread != openThread {
+                openThread = thread
+                openAnchorDone = false
+            }
+            openAnchor = id
+        }
+
+        /// Pose l'ancre en haut de l'écran dès que sa ligne existe ; sans ancre, rien ne change (fin du fil).
+        private func applyOpenAnchor() {
+            guard !openAnchorDone, let id = openAnchor, index[id] != nil else { return }
+            openAnchorDone = true
+            DispatchQueue.main.async { [weak self] in _ = self?.scrollToTop(id: id) }
+        }
+
+        /// Défile pour que la ligne commence en haut de l'écran, sa suite (la réponse) dessous.
+        @discardableResult
+        func scrollToTop(id: String) -> Bool {
+            guard let sv = scroll, sv.bounds.width > 0, let i = index[id], i < ys.count else { return false }
+            batch {
+                for k in max(0, i - 3)...min(ids.count - 1, i + 6) { measure(ids[k]) }
+            }
+            adjusting = true
+            let y = min(max(-sv.adjustedContentInset.top, ys[i] - sv.adjustedContentInset.top - 8), endOffset(sv))
+            sv.contentOffset.y = y
+            adjusting = false
+            updateMounted()
+            return true
+        }
         private var prewarmScheduled = false
         private var lastWidth: CGFloat = 0
+        private var lastHeight: CGFloat = 0
+        /// [chat-ui] Collé à la fin au dernier défilement (avant un changement de hauteur du cadre).
+        private var stuckToEnd = true
+
+        /// [chat-ui] Retrait bas = hauteur du composer flottant et de ce qui l'accompagne : la dernière ligne
+        /// reste au-dessus, le fil défile dessous. Collé à la fin, on y reste quand le composer grandit.
+        private var floatingInset: CGFloat = 0
+        func setBottomInset(_ raw: CGFloat) {
+            floatingInset = raw
+            guard let sv = scroll else { return }
+            // La pile flottante descend jusqu'au bord de l'écran ; UIKit ajoute déjà la zone sûre du bas
+            // (adjustedContentInset) : on ne la compte pas deux fois.
+            let v = max(0, raw - sv.safeAreaInsets.bottom)
+            guard abs(sv.contentInset.bottom - v) > 0.5 else { return }
+            let atEnd = pendingEnd || distanceToEnd(sv) < 2
+            let was = adjusting
+            adjusting = true
+            sv.contentInset.bottom = v
+            sv.verticalScrollIndicatorInsets.bottom = v
+            if atEnd && !sv.isTracking && !sv.isDecelerating && !pendingEnd { sv.contentOffset.y = endOffset(sv) }
+            adjusting = was
+            if !pendingEnd { updateMounted() }
+        }
 
         static let estimate: CGFloat = 120
         let spacing: CGFloat = 18
         let top: CGFloat = 24
-        let bottom: CGFloat = 24
+        let bottom: CGFloat = 12
         /// Fenêtre de vues : au plus `maxHosts` vues de ligne vivantes (montées autour de l'écran, plus celles
         /// gardées pour une mesure récente). Au-delà, les plus loin de l'écran sont libérées ou recyclées.
         private let maxHosts = 160
@@ -240,6 +305,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
                     sv.setNeedsLayout()
                 }
             }
+            if !pendingEnd && sv.bounds.width > 0 { applyOpenAnchor() } // [w4] après le défilement de fin
         }
 
         /// Dernière ligne de contenu (les lignes de pied fixes sont ignorées).
@@ -320,13 +386,16 @@ struct MobileTimelineCollection: UIViewRepresentable {
             ys.removeAll(keepingCapacity: true)
             hs.removeAll(keepingCapacity: true)
             var y = top
+            var lastGap: CGFloat = 0
             for id in ids {
                 let h = height(id)
                 ys.append(y)
                 hs.append(h)
-                y += h + spacing
+                lastGap = gap(h)
+                y += h + lastGap
             }
-            total = ids.isEmpty ? top + bottom : y - spacing + bottom
+            total = ids.isEmpty ? top + bottom : y - lastGap + bottom
+            fixTotal()
             if abs(sv.contentSize.height - total) > 0.25 || abs(sv.contentSize.width - w) > 0.25 {
                 sv.contentSize = CGSize(width: w, height: total)
             }
@@ -467,17 +536,31 @@ struct MobileTimelineCollection: UIViewRepresentable {
 
         /// Nouvelle hauteur d'une ligne : seules les positions qui suivent bougent (additions, aucun accès au
         /// cache par id). Une mesure ne coûte plus un recalcul de tout le fil (9 000 lignes à 3 000 tours).
+        /// [chat-ui] Espacement après une ligne : aucun pour une ligne vide (pieds "compacting", "background",
+        /// indicateur de réflexion caché…), qui ajoutaient chacune 18 pt de vide sous la dernière réponse.
+        private func gap(_ h: CGFloat) -> CGFloat { h > 1.5 ? spacing : 0 }
+
         private func setHeight(_ id: String, _ h: CGFloat) {
             heights.set(id, width: width, height: h)
             guard let sv = scroll, hs.count == ids.count, let i = index[id], i < hs.count else { return }
-            let d = h - hs[i]
+            let d = (h + gap(h)) - (hs[i] + gap(hs[i]))
             guard abs(d) > 0.25 else { return }
             let topY = sv.contentOffset.y + sv.adjustedContentInset.top
             if ys[i] + hs[i] < topY { pendingOffsetDelta += d }
+            // La dernière ligne n'a pas d'espacement après elle (voir rebuild).
+            total += i == ys.count - 1 ? h - hs[i] : d
             hs[i] = h
             var k = i + 1
             while k < ys.count { ys[k] += d; k += 1 }
-            total += d
+        }
+
+        /// [chat-ui] Fin du contenu = bas de la dernière ligne non vide + marge : les pieds vides (1 pt) en fin
+        /// de fil n'ajoutent ni espacement ni hauteur sous la dernière réponse.
+        private func fixTotal() {
+            guard !ys.isEmpty, ys.count == hs.count else { return }
+            var i = ys.count - 1
+            while i > 0 && hs[i] <= 1.5 { i -= 1 }
+            total = ys[i] + hs[i] + bottom
         }
 
         /// Applique un lot de changements de hauteur : taille du contenu, cadres des vues montées, défilement
@@ -489,6 +572,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
             let wasAdjusting = adjusting
             adjusting = true
             body()
+            fixTotal()
             let w = sv.bounds.width
             if abs(sv.contentSize.height - total) > 0.25 || abs(sv.contentSize.width - w) > 0.25 {
                 sv.contentSize = CGSize(width: w, height: total)
@@ -568,6 +652,21 @@ struct MobileTimelineCollection: UIViewRepresentable {
 
         private func scrollWillLayout() {
             guard let sv = scroll, sv.bounds.width > 0, !adjusting else { return }
+            if abs(sv.contentInset.bottom - max(0, floatingInset - sv.safeAreaInsets.bottom)) > 0.5 { setBottomInset(floatingInset) }
+            // [chat-ui] Cadre plus court ou plus haut (clavier, composer) : on reste collé à la fin si on y était.
+            if abs(sv.bounds.height - lastHeight) > 0.5 {
+                let wasStuck = stuckToEnd
+                lastHeight = sv.bounds.height
+                if wasStuck && !pendingEnd && !sv.isTracking {
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, let sv = self.scroll else { return }
+                        self.adjusting = true
+                        sv.contentOffset.y = self.endOffset(sv)
+                        self.adjusting = false
+                        self.updateMounted()
+                    }
+                }
+            }
             if abs(sv.bounds.width - lastWidth) > 0.5 {
                 lastWidth = sv.bounds.width
                 if !pendingEnd {
@@ -585,6 +684,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
             sv.contentOffset.y = endOffset(sv)
             updateMounted()
             adjusting = false
+            applyOpenAnchor() // [w4]
             schedulePrewarm(after: 0.25)
             if MobileTimelineMetrics.enabled, !openRecorded, ids.count > 2 {
                 openRecorded = true
@@ -757,6 +857,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
                 adjusting = false
             }
             if focusId != nil { checkFocus() }
+            if !adjusting { stuckToEnd = distanceToEnd(s) < 2 }
             let isFar = distanceToEnd(s) > 240
             if isFar != far {
                 far = isFar

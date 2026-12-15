@@ -132,7 +132,7 @@ struct MSMixedValuesLabel: View {
         Text("Mixed")
             .font(MSType.footnote)
             .foregroundStyle(T3M.muted)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, MSMetrics.hig.textInset)
             .accessibilityLabel(projectSelected ? "Selected project checkouts use different values" : "Selected environments use different values")
     }
 }
@@ -178,13 +178,13 @@ struct MSAutoSettleAcrossEnvironments: View {
                             .font(.system(size: 15, weight: .medium))
                             .frame(maxWidth: .infinity, minHeight: 40)
                             .background(T3.pill(.dark))
-                            .clipShape(Capsule())
+                            .clipShape(RoundedRectangle(cornerRadius: MSMetrics.innerRadius, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .disabled(applying)
                     .accessibilityLabel("Apply auto-settle defaults")
                 }
-                .padding(16)
+                .padding(MSMetrics.innerPad)
             }
         }
     }

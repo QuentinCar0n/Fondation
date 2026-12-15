@@ -19,8 +19,11 @@ async fn kinds(text: &str) -> Vec<TurnItemKind> {
                 runtime_mode: RuntimeMode::Auto,
                 interaction_mode: InteractionMode::Default,
                 mcp_endpoint_url: None,
+                session_mcp: Default::default(),
                 handoff_context: None,
                 model_options: None,
+                env: vec![],
+                lost_session_replay: None,
             },
             tx,
         )
@@ -41,7 +44,12 @@ async fn feedback_request_carries_report_and_outline() {
     let (preview, trace) = ks
         .iter()
         .find_map(|k| match k {
-            TurnItemKind::FeedbackRequest { preview, trace, response: None, .. } => Some((preview.clone(), trace.clone())),
+            TurnItemKind::FeedbackRequest {
+                preview,
+                trace,
+                response: None,
+                ..
+            } => Some((preview.clone(), trace.clone())),
             _ => None,
         })
         .expect("feedback request");
@@ -55,7 +63,9 @@ async fn feedback_request_carries_report_and_outline() {
 async fn handoff_request_lists_machines_or_none() {
     let count = |ks: &[TurnItemKind]| {
         ks.iter().find_map(|k| match k {
-            TurnItemKind::HandoffRequest { candidates, status, .. } if status == "pending" => Some(candidates.len()),
+            TurnItemKind::HandoffRequest {
+                candidates, status, ..
+            } if status == "pending" => Some(candidates.len()),
             _ => None,
         })
     };
@@ -81,7 +91,11 @@ async fn mcp_app_call_carries_its_document() {
     let html = ks
         .iter()
         .find_map(|k| match k {
-            TurnItemKind::DynamicTool { server: Some(s), app_html: Some(h), .. } if s == "charts" => Some(h.clone()),
+            TurnItemKind::DynamicTool {
+                server: Some(s),
+                app_html: Some(h),
+                ..
+            } if s == "charts" => Some(h.clone()),
             _ => None,
         })
         .expect("mcp app call");

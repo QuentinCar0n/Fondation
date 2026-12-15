@@ -1,0 +1,126 @@
+import Foundation
+import Testing
+@testable import FondationKit
+
+/// Tunnel decisions around iOS suspension, the LAN/relay race and lost sessions.
+@Suite struct RelayLinkPolicyTests {
+    typealias P = RelayLinkPolicy
+
+    @Test func lateKeepaliveIsAWake() {
+        #expect(P.reason(forTickGap: 10.2, every: 10) == .keepalive)
+        #expect(P.reason(forTickGap: 17, every: 10) == .keepalive)
+        #expect(P.reason(forTickGap: 19, every: 10) == .wake)
+        #expect(P.reason(forTickGap: 240, every: 10) == .wake)
+    }
+
+    /// The bug seen on the phone: after 4 minutes in the background the keepalive fired, saw
+    /// 4 minutes of silence and dropped with "went silent" plus a backoff. A wake within the
+    /// daemon's idle limit now only pings; past it, it reconnects at once (no backoff).
+    @Test func directWakeNeverWaitsOnABackoff() {
+        #expect(P.probe(direct: true, reason: .wake, sinceRx: 20) == .ping(deadline: P.directWakeDeadline))
+        if case .reconnect = P.probe(direct: true, reason: .wake, sinceRx: 240) {} else { Issue.record("expected reconnect") }
+        if case .reconnect = P.probe(direct: true, reason: .resume, sinceRx: 33) {} else { Issue.record("expected reconnect") }
+        #expect(P.probe(direct: true, reason: .resume, sinceRx: 2) == .ping(deadline: 1.0))
+    }
+
+    @Test func foregroundKeepaliveStillCatchesASilentLink() {
+        #expect(P.probe(direct: true, reason: .keepalive, sinceRx: 9) == .ping(deadline: nil))
+        if case .reconnect = P.probe(direct: true, reason: .keepalive, sinceRx: 26) {} else { Issue.record("expected reconnect") }
+    }
+
+    @Test func relayProbes() {
+        #expect(P.probe(direct: false, reason: .keepalive, sinceRx: 100) == .ping(deadline: P.relayKeepaliveDeadline))
+        #expect(P.probe(direct: false, reason: .resume, sinceRx: 20) == .ping(deadline: P.relayWakeDeadline))
+        if case .reconnect = P.probe(direct: false, reason: .wake, sinceRx: 50) {} else { Issue.record("expected reconnect") }
+    }
+
+    @Test func aRepairableDropIsNotShownAsAnError() {
+        #expect(!P.showsFailure(consecutiveFailures: 1, networkAvailable: true))
+        #expect(!P.showsFailure(consecutiveFailures: 2, networkAvailable: true))
+        #expect(P.showsFailure(consecutiveFailures: 3, networkAvailable: true))
+        #expect(P.showsFailure(consecutiveFailures: 1, networkAvailable: false))
+    }
+
+    // MARK: Handshake gate
+
+    final class Box: @unchecked Sendable {
+        let lock = NSLock()
+        var values: [Bool] = []
+        func add(_ v: Bool) { lock.lock(); values.append(v); lock.unlock() }
+        var all: [Bool] { lock.lock(); defer { lock.unlock() }; return values }
+    }
+
+    @Test func gateHandsTheTurnOnAfterAFailure() async {
+        let g = HandshakeGate()
+        #expect(await g.acquire())
+        let box = Box()
+        let waiter = Task { box.add(await g.acquire()) }
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(box.all.isEmpty) // waits while the first path holds the turn
+        g.release(success: false)
+        await waiter.value
+        #expect(box.all == [true])
+    }
+
+    @Test func gateTellsTheLoserToGiveUp() async {
+        let g = HandshakeGate()
+        #expect(await g.acquire())
+        let box = Box()
+        let waiter = Task { box.add(await g.acquire()) }
+        try? await Task.sleep(for: .milliseconds(50))
+        g.release(success: true)
+        await waiter.value
+        #expect(box.all == [false])
+        #expect(await g.acquire() == false)
+        #expect(g.isFinished)
+    }
+
+    @Test func closedGateReleasesWaiters() async {
+        let g = HandshakeGate()
+        #expect(await g.acquire())
+        let box = Box()
+        let waiter = Task { box.add(await g.acquire()) }
+        try? await Task.sleep(for: .milliseconds(50))
+        g.close()
+        await waiter.value
+        #expect(box.all == [false])
+    }
+
+    @Test func freeGateAfterAFailureWithNoWaiter() async {
+        let g = HandshakeGate()
+        #expect(await g.acquire())
+        g.release(success: false)
+        #expect(await g.acquire())
+    }
+
+    // MARK: Streams opened while no link was up
+
+    @Test func pendingFramesOfDeferredStreams() {
+        var m = RelayMuxState()
+        _ = m.accept(reply: ["mux": 2, "session": "aa", "resumed": false, "rx": 0])
+        _ = m.outgoing(RelayMuxState.frameOpen, 1)
+        _ = m.outgoing(RelayMuxState.frameData, 1, Data("GET /api/shell".utf8))
+        _ = m.outgoing(RelayMuxState.frameOpen, 3)
+        _ = m.outgoing(RelayMuxState.frameData, 3, Data("x".utf8))
+        let p = m.pendingFrames(of: [1])
+        #expect(p.count == 2)
+        #expect(p[0].kind == RelayMuxState.frameOpen && p[0].stream == 1)
+        #expect(p[1].kind == RelayMuxState.frameData && p[1].body == Data("GET /api/shell".utf8))
+        #expect(m.pendingFrames(of: []).isEmpty)
+        // The daemon acknowledged everything: nothing is pending any more.
+        _ = m.incoming(RelayMuxState.frame(RelayMuxState.frameAck, 0, withUnsafeBytes(of: UInt64(4).bigEndian) { Data($0) }))
+        #expect(m.pendingFrames(of: [1, 3]).isEmpty)
+    }
+
+    @Test func aNewSessionForgetsPendingFramesAfterTheyAreRead() {
+        var m = RelayMuxState()
+        _ = m.accept(reply: ["mux": 2, "session": "aa", "resumed": false, "rx": 0])
+        _ = m.outgoing(RelayMuxState.frameOpen, 5)
+        let before = m.pendingFrames(of: [5])
+        let (resumed, retransmit) = m.accept(reply: ["mux": 2, "session": "bb", "resumed": false, "rx": 0])
+        #expect(!resumed)
+        #expect(retransmit.isEmpty)
+        #expect(before.count == 1)
+        #expect(m.pendingFrames(of: [5]).isEmpty)
+    }
+}

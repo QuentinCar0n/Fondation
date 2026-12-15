@@ -266,7 +266,7 @@ struct AUControlChrome: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content
-            .background(shape.fill(hover ? Color.white.opacity(0.07) : AU.controlBg(scheme)))
+            .background(shape.fill(hover ? T3.fg(scheme).opacity(0.07) : AU.controlBg(scheme)))
             .overlay(shape.strokeBorder(AU.controlBorder(scheme), lineWidth: 1))
             .overlay(
                 shape.strokeBorder(Color.white.opacity(scheme == .dark ? 0.06 : 0), lineWidth: 1)
@@ -320,20 +320,24 @@ struct AUSearchField: View {
     let placeholder: String
     @Binding var text: String
     var autofocus = true
+    /// 34 pt (T3) ; 28 pt dans la barre unique des pages Issues / Pull requests.
+    var height: CGFloat = 34
+    var fontSize: CGFloat = 14
     @FocusState private var focused: Bool
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: height < 32 ? 7 : 8, style: .continuous)
         HStack(spacing: 0) {
-            AUIcon(glyph: .search, size: 16, color: AU.fg(scheme).opacity(0.85))
-                .padding(.leading, 10)
+            AUIcon(glyph: .search, size: height < 32 ? 14 : 16, color: AU.fg(scheme).opacity(0.85))
+                .padding(.leading, height < 32 ? 8 : 10)
             ZStack(alignment: .leading) {
                 if text.isEmpty {
-                    Text(placeholder).font(.system(size: 14)).foregroundStyle(AU.muted(scheme)).allowsHitTesting(false)
+                    Text(placeholder).font(.system(size: fontSize)).foregroundStyle(AU.muted(scheme)).allowsHitTesting(false)
+                        .lineLimit(1)
                 }
                 TextField("", text: $text)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 14))
+                    .font(.system(size: fontSize))
                     .foregroundStyle(AU.fg(scheme))
                     .focused($focused)
                     .onExitCommand { text = ""; focused = false }
@@ -341,7 +345,7 @@ struct AUSearchField: View {
             .padding(.leading, 5.5)
             .padding(.trailing, 8)
         }
-        .frame(height: 34)
+        .frame(height: height)
         .frame(maxWidth: .infinity)
         .background(shape.fill(AU.controlBg(scheme)))
         .overlay {
@@ -883,6 +887,14 @@ struct AUQuery {
 
 // ── /pull-requests ──
 
+/// Clé de chargement d'une liste : un changement (état, limite, rafraîchissement) annule la
+/// requête en cours (`.task(id:)`) et en lance une nouvelle.
+struct ActivityLoadKey: Hashable {
+    var state: String
+    var limit: Int
+    var nonce: Int
+}
+
 struct PullRequestsPage: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.openURL) private var openURL
@@ -891,6 +903,8 @@ struct PullRequestsPage: View {
     var onAddProject: () -> Void = {}
     /// Ouverture d'une PR ; par défaut, détail dans la page (Back to pull requests).
     var onOpen: ((AggregatedPullRequest) -> Void)?
+    /// Boutons du shell posés dans la barre unique (barre latérale, panneau droit).
+    var headerSlots = ActivityHeaderSlots()
 
     @State private var selected: AggregatedPullRequest?
     @State private var pending: ForgeConfirmation?
@@ -903,9 +917,21 @@ struct PullRequestsPage: View {
     @AppStorage("activity.pr.mergeMethod") private var mergeMethod = "squash"
 
     @State private var result: AggregatedList<AggregatedPullRequest>?
-    @State private var limit = Int(ProcessInfo.processInfo.environment["FONDATION_ACTIVITY_LIMIT"] ?? "") ?? 30
+    /// État et limite de la liste affichée ("open|30").
+    @State private var shownKey: String?
+    @State private var limit = activityFirstPage
     @State private var loading = false
+    /// Échec de la page suivante : la liste reste, le pied propose « Retry ».
+    @State private var loadMoreError: String?
     @State private var error: String?
+    /// Échec d'une revalidation alors qu'une liste (cache ou précédente) est affichée.
+    @State private var refreshError: String?
+    @State private var savedAt: Date?
+    @State private var nonce = 0
+    /// Ligne sélectionnée (flèches, dernière ligne ouverte).
+    @State private var selectedRow: String?
+    @State private var hoverPrefetch: Task<Void, Never>?
+    @FocusState private var listFocused: Bool
     // FONDATION_ACTIVITY_QUERY : recherche initiale (tests de parité, la saisie AX n'atteint pas le champ).
     @State private var query = ProcessInfo.processInfo.environment["FONDATION_ACTIVITY_QUERY"] ?? ""
     @State private var openMenu: String?
@@ -939,8 +965,10 @@ struct PullRequestsPage: View {
     private var items: [AggregatedPullRequest] {
         guard provider == "all" || provider == "github" else { return [] }
         let q = AUQuery(query)
+        var seen = Set<String>()
         var list = (result?.items ?? []).filter { p in
-            (author == "anyone" || p.pr.author == author)
+            seen.insert(p.id).inserted
+                && (author == "anyone" || p.pr.author == author)
                 && (draft == "all" || (draft == "draft") == p.pr.isDraft)
                 && (review == "all" || (p.pr.reviewDecision ?? "NONE") == review)
                 && Self.involvementMatches(involvement, p, viewer: result?.viewer)
@@ -974,13 +1002,21 @@ struct PullRequestsPage: View {
     var body: some View {
         Group {
             if let sel = selected {
-                PullRequestDetailPage(store: store, item: sel, onBack: { selected = nil }, onChanged: { Task { await load() } })
+                VStack(spacing: 0) {
+                    ActivityDetailHeader(slots: headerSlots, title: "Pull requests")
+                    PullRequestDetailPage(store: store, item: sel, onBack: { selected = nil }, onChanged: { reload() })
+                }
             } else {
-                AUListScaffold(gapBelowToolbar: 17) { toolbar } content: {
+                VStack(spacing: 0) {
+                    headerBar
                     VStack(spacing: 0) {
                         if let b = banner { ForgeBanner(message: b.0, isError: b.1) { banner = nil } }
                         content
                     }
+                    .padding(.top, 8)
+                    .frame(maxWidth: AU.maxColumn)
+                    .padding(.horizontal, 8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .background(T3.canvas(scheme))
                 .auMenuHost(open: $openMenu, menus: menus)
@@ -988,9 +1024,31 @@ struct PullRequestsPage: View {
                 .onAppear { openMenu = auDebugMenu() }
             }
         }
-        .task { await load() }
-        .onChange(of: state) { _, _ in Task { await load() } }
+        .task(id: ActivityLoadKey(state: state, limit: limit, nonce: nonce)) { await load() }
+        .onChange(of: state) { limit = activityFirstPage; loadMoreError = nil }
         .forgeConfirm($pending)
+    }
+
+    /// Relit la liste (annule la lecture en cours).
+    private func reload() { nonce += 1 }
+
+    /// Limite de la liste affichée ("open|60" : 60), 0 avant la première liste.
+    private var shownLimit: Int { shownKey.flatMap { $0.split(separator: "|").last.flatMap { Int($0) } } ?? 0 }
+    /// L'hôte a rendu une page pleine : il en reste sans doute une autre.
+    private var hasMore: Bool { shownLimit > 0 && (result?.items.count ?? 0) >= shownLimit }
+    /// Lecture de la page suivante en cours (une seule à la fois).
+    private var pagingMore: Bool { loading && shownLimit > 0 && limit > shownLimit }
+
+    /// Défilement infini : demande la page suivante (lignes proches de la fin, pied visible, flèche bas).
+    private func loadMore() {
+        guard result != nil, hasMore, !pagingMore, loadMoreError == nil else { return }
+        limit = shownLimit + activityPageStep
+    }
+
+    private var footerPhase: AUListFooter.Phase? {
+        if loadMoreError != nil { return .failed }
+        if hasMore || pagingMore { return .loading }
+        return items.isEmpty ? nil : .end
     }
 
     // ── Row speed actions (PullRequestSpeedActions.tsx) ──
@@ -1020,7 +1078,7 @@ struct PullRequestsPage: View {
                     do {
                         try await store.performForgeAction(projectId: p.projectId, number: n, finalAction, confirmed: true)
                         banner = (done, false)
-                        await load()
+                        reload()
                     } catch {
                         banner = (error.localizedDescription, true)
                     }
@@ -1029,32 +1087,58 @@ struct PullRequestsPage: View {
         }
     }
 
-
     private func currentView() -> [String: String] {
         ["sort": sort, "state": state, "author": author, "draft": draft, "review": review, "project": project]
     }
 
     private func toggle(_ id: String) { openMenu = openMenu == id ? nil : id }
 
-    @ViewBuilder private var toolbar: some View {
-        AUSearchField(placeholder: "Search pull requests, or label:bug", text: $query)
-        AUToolbarButton(glyph: .sort, title: "Sort", axLabel: "Sort pull requests: \(Self.sorts.first { $0.0 == sort }?.1 ?? "")") { toggle("sort") }.auMenuAnchor("sort")
-        AUToolbarButton(glyph: .filter, title: "Filters") { toggle("filters") }.auMenuAnchor("filters")
-        AUToolbarButton(glyph: .bookmark, title: "Views", chevron: true, axLabel: "Saved pull request views") { toggle("views") }.auMenuAnchor("views")
-        AUToolbarButton(glyph: .plug, title: provider == "all" ? "All" : "GitHub", axLabel: "Filter by provider: \(provider == "all" ? "All" : "GitHub")") { toggle("provider") }
-            .auMenuAnchor("provider")
-            .help("Filter by provider: \(provider == "all" ? "All" : "GitHub")")
-        AUToolbarButton(glyph: .refresh, axLabel: "Refresh pull requests") { Task { await load() } }
+    /// Titre, recherche et contrôles sur une seule barre de 52 pt ; fenêtre étroite : menu "…".
+    private var headerBar: some View {
+        ActivityHeaderBar(slots: headerSlots) {
+            MainPageTitle(title: "Pull requests", isPullRequests: true)
+        } search: {
+            AUSearchField(placeholder: "Search pull requests, or label:bug", text: $query, height: ALC.control, fontSize: 13)
+        } controls: {
+            ActivityControlGroup {
+                ActivityGroupButton(glyph: .sort, title: "Sort", axLabel: "Sort pull requests: \(Self.sorts.first { $0.0 == sort }?.1 ?? "")") { toggle("sort") }
+                    .auMenuAnchor("sort")
+                ActivityGroupButton(glyph: .filter, title: "Filters", badge: filtersActive) { toggle("filters") }
+                    .auMenuAnchor("filters")
+                ActivityGroupButton(glyph: .bookmark, title: "Views", chevron: true, axLabel: "Saved pull request views") { toggle("views") }
+                    .auMenuAnchor("views")
+                ActivityGroupButton(glyph: .plug, title: providerTitle, chevron: true, axLabel: "Filter by provider: \(providerTitle)") { toggle("provider") }
+                    .auMenuAnchor("provider")
+                    .help("Filter by provider: \(providerTitle)")
+            }
+            refreshButton
+        } compactControls: {
+            ActivityIconButton(glyph: .moreHorizontal, axLabel: "More list controls") { toggle("more") }
+                .auMenuAnchor("more").auMenuAnchor("sort").auMenuAnchor("filters").auMenuAnchor("views").auMenuAnchor("provider")
+                .overlay(alignment: .topTrailing) {
+                    if filtersActive { Circle().fill(AU.blue).frame(width: 6, height: 6).offset(x: 1, y: -1) }
+                }
+            refreshButton
+        }
+    }
+
+    private var providerTitle: String { provider == "all" ? "All" : "GitHub" }
+
+    private var refreshButton: some View {
+        ActivityIconButton(glyph: .refresh, spinning: loading, axLabel: "Refresh pull requests") { reload() }
             .keyboardShortcut("r", modifiers: .command)
             .help(refreshHelp)
-            .opacity(loading ? 0.6 : 1)
     }
 
     private var refreshHelp: String {
-        let errs = result?.errors ?? []
-        guard !errs.isEmpty else { return "Refresh pull requests" }
-        return "Refresh pull requests\n" + errs.map { "\($0.projectName): \($0.message)" }.joined(separator: "\n")
+        var lines = ["Refresh pull requests"]
+        if let savedAt { lines.append("Updated \(savedAt.formatted(.relative(presentation: .named)))") }
+        lines += (result?.errors ?? []).map { "\($0.projectName): \($0.message)" }
+        return lines.joined(separator: "\n")
     }
+
+    /// Entrées du menu "…" (fenêtre étroite) : chaque entrée rouvre le menu correspondant.
+    private func later(_ id: String) -> () -> Void { { DispatchQueue.main.async { openMenu = id } } }
 
     private var menus: [AUMenuSpec] {
         let projects = store.shell?.projects ?? []
@@ -1065,7 +1149,13 @@ struct PullRequestsPage: View {
         let checksLabels = ["all": "All", "passing": "Passing", "failing": "Failing"]
         let reviewLabels = ["all": "All", "APPROVED": "Approved", "CHANGES_REQUESTED": "Changes requested", "REVIEW_REQUIRED": "Review required", "NONE": "No review"]
         return [
-            AUMenuSpec(id: "sort", items: Self.sorts.map { s in
+            AUMenuSpec(id: "more", alignTrailing: true, items: [
+                AUMenuItem(id: "m.sort", glyph: .sort, title: "Sort", value: Self.sorts.first { $0.0 == sort }?.1, action: later("sort")),
+                AUMenuItem(id: "m.filters", glyph: .filter, title: "Filters", value: filtersActive ? "On" : nil, action: later("filters")),
+                AUMenuItem(id: "m.views", glyph: .bookmark, title: "Views", action: later("views")),
+                AUMenuItem(id: "m.provider", glyph: .plug, title: "Provider", value: providerTitle, action: later("provider")),
+            ]),
+            AUMenuSpec(id: "sort", alignTrailing: true, items: Self.sorts.map { s in
                 AUMenuItem(id: "sort.\(s.0)", glyph: Self.sortGlyphs[s.0], glyphMuted: false, title: s.1,
                            selected: s.0 == sort, action: { sort = s.0 })
             }),
@@ -1089,19 +1179,21 @@ struct PullRequestsPage: View {
                            submenu: auChoice("Labels", options: [("any", "Any")] + prLabels.map { ($0, $0) }, defaultGlyph: .tag, value: $label)),
                 AUMenuItem(id: "f.project", glyph: .layers, title: "Project", value: projectName, separatorBefore: true,
                            submenu: auChoice("Project", options: [("all", "All projects")] + projects.map { ($0.id, $0.name) }, defaultGlyph: .layers, value: $project)),
-            ] + (filtersActive ? [AUMenuItem(id: "f.clear", glyph: .x, title: "Clear filters", separatorBefore: true, action: {
-                state = "open"; author = "anyone"; draft = "all"; review = "all"; project = "all"
-                involvement = "all"; checks = "all"; label = "any"
-            })] : [])),
-            AUMenuSpec(id: "views", items: auViewsItems(raw: $viewsRaw, askName: { askViewName = true }, apply: { v in
+            ] + (filtersActive ? [AUMenuItem(id: "f.clear", glyph: .x, title: "Clear filters", separatorBefore: true, action: clearFilters)] : [])),
+            AUMenuSpec(id: "views", alignTrailing: true, items: auViewsItems(raw: $viewsRaw, askName: { askViewName = true }, apply: { v in
                 sort = v["sort"] ?? sort; state = v["state"] ?? state; author = v["author"] ?? author
                 draft = v["draft"] ?? draft; review = v["review"] ?? review; project = v["project"] ?? project
             })),
-            AUMenuSpec(id: "provider", items: [
+            AUMenuSpec(id: "provider", alignTrailing: true, items: [
                 AUMenuItem(id: "p.all", glyph: .plug, glyphMuted: false, title: "All", selected: provider == "all", action: { provider = "all" }),
                 AUMenuItem(id: "p.github", glyph: .prOpen, glyphMuted: false, title: "GitHub", selected: provider == "github", action: { provider = "github" }),
             ]),
         ]
+    }
+
+    private func clearFilters() {
+        state = "open"; author = "anyone"; draft = "all"; review = "all"; project = "all"
+        involvement = "all"; checks = "all"; label = "any"
     }
 
     private var authors: [String] { Array(Set((result?.items ?? []).map(\.pr.author))).sorted() }
@@ -1117,53 +1209,88 @@ struct PullRequestsPage: View {
     }
 
     @ViewBuilder private var content: some View {
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
         if !hasProjects {
             AUEmptyState(title: "No pull requests", message: "Pull requests from every project\nin this workspace appear here.",
                          actionTitle: "Add project", action: onAddProject) { AUPullRequestIllustration() }
         } else if let r = result, !r.ghAvailable {
             AUEmptyState(title: "GitHub CLI not found", message: "Install gh and run `gh auth login`,\nthen check again.",
-                         actionTitle: "Check again", action: { Task { await load() } }) { AUPullRequestIllustration() }
-        } else if let error {
+                         actionTitle: "Check again", action: { reload() }) { AUPullRequestIllustration() }
+        } else if result == nil, let error {
             AUEmptyState(title: "Could not load pull requests", message: error,
-                         actionTitle: "Check again", action: { Task { await load() } }) { AUPullRequestIllustration() }
-        } else if result == nil && loading {
-            ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity).padding(.bottom, 48)
-        } else if items.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                         actionTitle: "Retry", action: { reload() }) { AUPullRequestIllustration() }
+        } else if result == nil {
+            // Vrai premier chargement (rien en cache pour cette liste) : squelette.
+            ActivitySkeletonList()
+        } else if items.isEmpty && !trimmed.isEmpty {
             // T3 : "Nothing matches “q”" + Clear search / Check again.
-            AUEmptyState(title: "Nothing matches “\(query.trimmingCharacters(in: .whitespaces))”",
+            AUEmptyState(title: "Nothing matches “\(trimmed)”",
                          message: "The hosts were searched for it. Try fewer words, or search by number, author or branch.",
-                         actionTitle: "Check again", action: { Task { await load() } },
+                         actionTitle: "Check again", action: { reload() },
                          secondaryTitle: "Clear search", secondaryAction: { query = "" }) { AUPullRequestIllustration() }
+        } else if items.isEmpty && filtersActive {
+            AUEmptyState(title: "No pull requests match", message: "Nothing matches these filters.",
+                         actionTitle: "Check again", action: { reload() },
+                         secondaryTitle: "Clear filters", secondaryAction: clearFilters) { AUPullRequestIllustration() }
         } else if items.isEmpty {
-            AUEmptyState(title: "No pull requests",
-                         message: filtersActive || !query.isEmpty ? "Nothing matches these filters." : "Pull requests from every project\nin this workspace appear here.",
-                         actionTitle: "Check again", action: { Task { await load() } }) { AUPullRequestIllustration() }
+            AUEmptyState(title: "No pull requests", message: "Pull requests from every project\nin this workspace appear here.",
+                         actionTitle: "Check again", action: { reload() }) { AUPullRequestIllustration() }
         } else {
+            list
+        }
+    }
+
+    private func open(_ p: AggregatedPullRequest) {
+        selectedRow = p.id
+        if let onOpen { onOpen(p) } else { selected = p }
+    }
+
+    /// Survol : le détail est lu en fond après 180 ms (l'ouverture qui suit est immédiate).
+    private func hovering(_ p: AggregatedPullRequest, _ inside: Bool) {
+        hoverPrefetch?.cancel()
+        guard inside else { return }
+        hoverPrefetch = Task {
+            try? await Task.sleep(for: .milliseconds(180))
+            guard !Task.isCancelled else { return }
+            store.prefetchPullRequestDetail(projectId: p.projectId, number: p.pr.number)
+        }
+    }
+
+    private var list: some View {
+        let rows = items
+        // Les 8 dernières lignes demandent la page suivante dès qu'elles apparaissent.
+        let prefetchIds = Set(rows.suffix(activityPrefetchRows).map(\.id))
+        return ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(items) { p in
-                        PullRequestActivityRow(item: p, busy: busyRow == p.id, onSpeedAction: { speedAction(p, $0) },
+                LazyVStack(spacing: 2) {
+                    if let refreshError {
+                        ActivityStaleBanner(message: "Showing the last list. Refresh failed: \(refreshError)") { reload() }
+                    }
+                    ForEach(rows) { p in
+                        PullRequestActivityRow(item: p, busy: busyRow == p.id, selected: selectedRow == p.id,
+                                               onSpeedAction: { speedAction(p, $0) },
                                                sweeping: sweepKeys.contains(p.id), sweepOrigin: sweepOrigin == p.id,
-                                               onCloseDrag: { closeSweep(from: p, at: $0) })
+                                               onCloseDrag: { closeSweep(from: p, at: $0) },
+                                               onHover: { hovering(p, $0) })
+                            .id(p.id)
                             .background(GeometryReader { g in
                                 Color.clear.preference(key: PRRowFramesKey.self, value: [p.id: g.frame(in: .named("prList"))])
                             })
-                            .onTapGesture {
-                                if let onOpen { onOpen(p) } else { selected = p }
-                            }
+                            .onTapGesture { open(p) }
+                            .onAppear { if prefetchIds.contains(p.id) { loadMore() } }
                             .accessibilityElement(children: .contain)
-                            .accessibilityAddTraits(.isButton)
+                            .accessibilityAddTraits(selectedRow == p.id ? [.isButton, .isSelected] : .isButton)
                             .accessibilityLabel("\(p.pr.title), #\(p.pr.number), \(p.projectName)")
-                            .accessibilityAction { if let onOpen { onOpen(p) } else { selected = p } }
+                            .accessibilityAction { open(p) }
                             .contextMenu {
                                 Button("Open on GitHub") { if let u = URL(string: p.pr.url) { openURL(u) } }
                                 Button("Copy link") { forgeCopy(p.pr.url) }
                                 Button("Copy checkout command") { forgeCopy("gh pr checkout \(p.pr.number)") }
                             }
-                        Rectangle().fill(AU.hairline(scheme)).frame(height: 1)
                     }
-                    if (result?.items.count ?? 0) >= limit {
-                        AULoadMoreButton(title: "Load more pull requests", loading: loading) { limit += 30; Task { await load() } }
+                    if let phase = footerPhase {
+                        AUListFooter(phase: phase, noun: "pull requests", token: shownLimit, onVisible: loadMore,
+                                     onRetry: { loadMoreError = nil; reload() })
                     }
                 }
                 .padding(.bottom, 48)
@@ -1171,12 +1298,32 @@ struct PullRequestsPage: View {
             .coordinateSpace(name: "prList")
             .onPreferenceChange(PRRowFramesKey.self) { rowFrames = $0 }
             .scrollIndicators(.never)
+            .focusable()
+            .focusEffectDisabled()
+            .focused($listFocused)
+            .onKeyPress(.downArrow) { moveSelection(1, rows, proxy) }
+            .onKeyPress(.upArrow) { moveSelection(-1, rows, proxy) }
+            .onKeyPress(.return) {
+                guard let id = selectedRow, let p = rows.first(where: { $0.id == id }) else { return .ignored }
+                open(p)
+                return .handled
+            }
             // T3 "Pull request scope" : portée compacte dans le titre une fois la liste défilée.
             .onScrollGeometryChange(for: Bool.self) { g in g.contentOffset.y > 24 } action: { _, v in
                 PullRequestScopeState.shared.compact = v
             }
             .onDisappear { PullRequestScopeState.shared.compact = false }
         }
+    }
+
+    private func moveSelection(_ step: Int, _ rows: [AggregatedPullRequest], _ proxy: ScrollViewProxy) -> KeyPress.Result {
+        guard !rows.isEmpty else { return .ignored }
+        let i = rows.firstIndex { $0.id == selectedRow }.map { max(0, min(rows.count - 1, $0 + step)) } ?? 0
+        selectedRow = rows[i].id
+        proxy.scrollTo(rows[i].id)
+        if i >= rows.count - activityPrefetchRows { loadMore() }
+        store.prefetchPullRequestDetail(projectId: rows[i].projectId, number: rows[i].pr.number)
+        return .handled
     }
 
     /// T3 : appui sur Close puis glisser sur les lignes voisines ; au relâché, toutes les lignes balayées sont fermées.
@@ -1209,22 +1356,79 @@ struct PullRequestsPage: View {
             }
             busyRow = nil
             banner = failure.map { ($0, true) } ?? ("Closed " + closed.joined(separator: ", "), false)
-            await load()
+            reload()
         }
     }
 
+    /// Cache disque d'abord (premier rendu sans réseau), puis lecture du démon ; la liste est
+    /// remplacée ligne à ligne (identifiants stables), sans repasser par un état vide.
     private func load() async {
-        loading = true
-        defer { loading = false }
-        do {
-            result = try await store.fetchAllPullRequests(state: state, limit: limit)
+        let st = state, lim = limit, key = "\(state)|\(limit)"
+        ActivityTiming.start("pull-requests")
+        let sessionKey = store.activitySessionKey("pull-requests", state: st)
+        // Pages déjà déroulées pendant la session : même nombre de lignes, revalidé à cette limite.
+        if shownKey?.hasPrefix("\(st)|") != true,
+           let s = ActivityListSession.recall(AggregatedList<AggregatedPullRequest>.self, key: sessionKey, beyond: lim) {
+            result = s.value
+            shownKey = "\(st)|\(s.limit)"
             error = nil
+            loadMoreError = nil
+            limit = s.limit
+            return
+        }
+        let paging = shownKey?.hasPrefix("\(st)|") == true && lim > shownLimit
+        if shownKey != key, !paging, let c = store.cachedAllPullRequests(state: st, limit: lim) {
+            result = c.list
+            shownKey = key
+            savedAt = c.savedAt
+            error = nil
+            ActivityTiming.mark("pull-requests", "first_row", source: "cache", rows: c.list.items.count)
+        } else if shownKey?.hasPrefix("\(st)|") != true {
+            // Autre état sans cache : l'ancienne liste ne correspond plus, squelette.
+            result = nil
+            shownKey = nil
+        }
+        loading = true
+        do {
+            let r = try await store.fetchAllPullRequests(state: st, limit: lim)
+            guard !Task.isCancelled else { return }
+            ActivityListSession.remember(r, key: sessionKey, limit: lim)
+            loadMoreError = nil
+            if result?.items == r.items { result = r } else { withAnimation(.easeOut(duration: 0.18)) { result = r } }
+            shownKey = key
+            savedAt = Date()
+            error = nil
+            refreshError = nil
+            loading = false
+            ActivityTiming.mark("pull-requests", "first_row", source: "network", rows: r.items.count)
+            ActivityTiming.mark("pull-requests", "full_list", source: "network", rows: r.items.count)
             if selected == nil, let n = ActivityRoute.take(.pullRequest) ?? ProcessInfo.processInfo.environment["FONDATION_ACTIVITY_OPEN"].flatMap(UInt64.init) {
                 selected = result?.items.first { $0.pr.number == n }
             }
         } catch {
-            self.error = error.localizedDescription
+            // Requête annulée par un changement de filtre : la suivante prend le relais.
+            if Task.isCancelled || (error as? URLError)?.code == .cancelled { return }
+            loading = false
+            if paging { loadMoreError = error.localizedDescription }
+            else if result != nil { refreshError = error.localizedDescription } else { self.error = error.localizedDescription }
         }
+    }
+}
+
+/// Barre de 44 pt du détail (le shell ne dessine plus d'en-tête sur ces pages).
+struct ActivityDetailHeader: View {
+    @Environment(\.colorScheme) private var scheme
+    var slots: ActivityHeaderSlots
+    let title: String
+    var body: some View {
+        HStack(spacing: 10) {
+            slots.leading
+            Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+            Spacer(minLength: 0)
+            slots.trailing
+        }
+        .padding(.leading, 20).padding(.trailing, 12)
+        .frame(height: ALC.bar)
     }
 }
 
@@ -1234,54 +1438,82 @@ struct PullRequestActivityRow: View {
     @Environment(\.colorScheme) private var scheme
     let item: AggregatedPullRequest
     var busy = false
+    var selected = false
     var onSpeedAction: ((PullRequestSpeedAction) -> Void)?
     var sweeping = false
     var sweepOrigin = false
     /// Position du glisser depuis Close (espace "prList"), `nil` au relâché.
     var onCloseDrag: ((CGPoint?) -> Void)?
+    var onHover: ((Bool) -> Void)?
     @State private var hover = false
+    /// Largeur de la ligne : les puces checks / revue partent sous 640 puis 500 pt.
+    @State private var width: CGFloat = 900
 
     var body: some View {
         let pr = item.pr
+        let actions = !busy && (hover || sweepOrigin) && onSpeedAction != nil
         HStack(alignment: .top, spacing: 12) {
-            AUIcon(glyph: glyph, size: 16, color: tint).padding(.top, 2)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(pr.title).font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme)).lineLimit(1)
-                    if pr.isDraft { tag("Draft") }
-                    if let r = pr.reviewDecision, !r.isEmpty { tag(reviewLabel(r), color: reviewColor(r)) }
-                }
-                HStack(spacing: 6) {
-                    ProjectBadge(name: item.projectName)
-                    Text(item.projectName)
-                    Text("#\(pr.number)")
-                    Text("·")
-                    Text(pr.author)
-                    Text("·")
-                    Text("\(pr.headRef) → \(pr.baseRef)").lineLimit(1)
-                }
-                .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+            ActivityStatusIcon(status: .pullRequest(pr)).padding(.top, 2)
+            VStack(alignment: .leading, spacing: 2) {
+                ActivityRowTitle(title: pr.title)
+                ActivityMetaLine(projectName: item.projectName, number: pr.number, author: pr.author,
+                                 updatedAt: pr.updatedAt, labels: item.labels)
+                    .help("\(pr.headRef) → \(pr.baseRef)")
             }
-            Spacer(minLength: 8)
-            if busy {
-                ProgressView().controlSize(.small)
-            } else if hover || sweepOrigin, let onSpeedAction {
-                speedButtons(onSpeedAction)
-            }
-            VStack(alignment: .trailing, spacing: 4) {
-                Text(activityRelative(pr.updatedAt)).font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
-                HStack(spacing: 4) {
-                    Text("+\(pr.additions)").foregroundStyle(T3.added)
-                    Text("-\(pr.deletions)").foregroundStyle(T3.removed)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            ZStack(alignment: .trailing) {
+                stateCluster.opacity(actions || busy ? 0 : 1)
+                if busy {
+                    ProgressView().controlSize(.small)
+                } else if actions, let onSpeedAction {
+                    speedButtons(onSpeedAction)
                 }
-                .font(.system(size: 12, design: .monospaced))
+            }
+            .frame(height: 40)
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .modifier(ActivityRowChrome(hover: hover, selected: selected, danger: sweeping))
+        .onHover { hover = $0; onHover?($0) }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+
+    /// Checks, revue et taille du diff ; les puces partent d'abord si la place manque.
+    @ViewBuilder private var stateCluster: some View {
+        HStack(spacing: 6) {
+            if width >= 500 { checksChip }
+            if width >= 640 { reviewChip }
+            diffStat
+        }
+    }
+
+    @ViewBuilder private var checksChip: some View {
+        switch item.checks {
+        case "passing": ActivityStateChip(glyph: .check, title: "Checks", tint: T3.done).help("Checks passing")
+        case "failing": ActivityStateChip(glyph: .x, title: "Failing", tint: T3.removed).help("Checks failing")
+        case "pending": ActivityStateChip(glyph: .clock, title: "Pending", tint: T3.hex(0xE3B341)).help("Checks running")
+        default: EmptyView()
+        }
+    }
+
+    @ViewBuilder private var reviewChip: some View {
+        if !item.pr.isDraft {
+            switch item.pr.reviewDecision ?? "" {
+            case "APPROVED": ActivityStateChip(glyph: .circleCheck, title: "Approved", tint: T3.done)
+            case "CHANGES_REQUESTED": ActivityStateChip(glyph: .circleX, title: "Changes", tint: T3.removed).help("Changes requested")
+            case "REVIEW_REQUIRED": ActivityStateChip(glyph: .user, title: "Review", tint: T3.hex(0xE3B341)).help("Review required")
+            default: EmptyView()
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .fill(sweeping ? T3.removed.opacity(0.12) : (hover ? AU.fg(scheme).opacity(0.04) : .clear)))
-        .contentShape(Rectangle())
-        .onHover { hover = $0 }
+    }
+
+    private var diffStat: some View {
+        HStack(spacing: 4) {
+            Text("+\(item.pr.additions)").foregroundStyle(T3.added.opacity(0.85))
+            Text("−\(item.pr.deletions)").foregroundStyle(T3.removed.opacity(0.85))
+        }
+        .font(.system(size: 11, design: .monospaced))
+        .fixedSize()
+        .help("\(item.pr.additions) additions, \(item.pr.deletions) deletions")
     }
 
     @ViewBuilder
@@ -1322,47 +1554,6 @@ struct PullRequestActivityRow: View {
         .help(help ?? title)
         .accessibilityLabel(title)
     }
-
-    private var glyph: AUGlyph {
-        switch item.pr.state.uppercased() {
-        case "MERGED": .merge
-        case "CLOSED": .prClosed
-        default: .prOpen
-        }
-    }
-
-    private var tint: Color {
-        switch item.pr.state.uppercased() {
-        case "MERGED": T3.hex(0xA371F7)
-        case "CLOSED": T3.removed
-        default: item.pr.isDraft ? AU.muted(scheme) : T3.done
-        }
-    }
-
-    private func reviewLabel(_ r: String) -> String {
-        switch r {
-        case "APPROVED": "Approved"
-        case "CHANGES_REQUESTED": "Changes requested"
-        case "REVIEW_REQUIRED": "Review required"
-        default: r.capitalized
-        }
-    }
-
-    private func reviewColor(_ r: String) -> Color {
-        switch r {
-        case "APPROVED": T3.done
-        case "CHANGES_REQUESTED": T3.removed
-        default: AU.muted(scheme)
-        }
-    }
-
-    private func tag(_ s: String, color: Color? = nil) -> some View {
-        Text(s).font(.system(size: 11, weight: .medium))
-            .foregroundStyle(color ?? AU.muted(scheme))
-            .padding(.horizontal, 6).padding(.vertical, 1.5)
-            .background(AU.fg(scheme).opacity(0.06))
-            .clipShape(Capsule())
-    }
 }
 
 // ── /issues ──
@@ -1373,14 +1564,26 @@ struct IssuesPage: View {
     @Bindable var store: FondationStoreViewModel
     var onAddProject: () -> Void = {}
     var onOpen: ((AggregatedIssue) -> Void)?
+    /// Boutons du shell posés dans la barre unique (barre latérale, panneau droit).
+    var headerSlots = ActivityHeaderSlots()
     /// "Start thread from issue" depuis le détail (nil : bouton masqué).
     var onStartThread: ((AggregatedIssue) -> Void)?
 
     @State private var selected: AggregatedIssue?
     @State private var result: AggregatedList<AggregatedIssue>?
-    @State private var limit = Int(ProcessInfo.processInfo.environment["FONDATION_ACTIVITY_LIMIT"] ?? "") ?? 30
+    /// État et limite de la liste affichée ("open|30").
+    @State private var shownKey: String?
+    @State private var limit = activityFirstPage
     @State private var loading = false
+    /// Échec de la page suivante : la liste reste, le pied propose « Retry ».
+    @State private var loadMoreError: String?
     @State private var error: String?
+    @State private var refreshError: String?
+    @State private var savedAt: Date?
+    @State private var nonce = 0
+    @State private var selectedRow: String?
+    @State private var hoverPrefetch: Task<Void, Never>?
+    @FocusState private var listFocused: Bool
     @State private var query = ProcessInfo.processInfo.environment["FONDATION_ACTIVITY_QUERY"] ?? ""
     @State private var openMenu: String?
     @State private var askViewName = false
@@ -1398,8 +1601,10 @@ struct IssuesPage: View {
 
     private var items: [AggregatedIssue] {
         let q = AUQuery(query)
+        var seen = Set<String>()
         var list = (result?.items ?? []).filter { i in
-            !hiddenProjects.contains(i.projectId)
+            seen.insert(i.id).inserted
+                && !hiddenProjects.contains(i.projectId)
                 && (project == "all" || i.projectId == project)
                 && (label == "any" || i.issue.labels.contains(label))
                 && Self.involvementMatches(involvement, i, viewer: result?.viewer)
@@ -1449,33 +1654,50 @@ struct IssuesPage: View {
     var body: some View {
         Group {
             if let sel = selected {
-                IssueDetailPage(store: store, item: sel, onBack: { selected = nil },
-                                onStartThread: onStartThread, onChanged: { Task { await load() } })
+                VStack(spacing: 0) {
+                    ActivityDetailHeader(slots: headerSlots, title: "Issues")
+                    IssueDetailPage(store: store, item: sel, onBack: { selected = nil },
+                                    onStartThread: onStartThread, onChanged: { reload() })
+                }
             } else {
                 listBody
             }
         }
-        .task { await load() }
-        .onChange(of: state) { _, _ in Task { await load() } }
+        .task(id: ActivityLoadKey(state: state, limit: limit, nonce: nonce)) { await load() }
+        .onChange(of: state) { limit = activityFirstPage; loadMoreError = nil }
+    }
+
+    private func reload() { nonce += 1 }
+
+    /// Limite de la liste affichée ("open|60" : 60), 0 avant la première liste.
+    private var shownLimit: Int { shownKey.flatMap { $0.split(separator: "|").last.flatMap { Int($0) } } ?? 0 }
+    /// L'hôte a rendu une page pleine : il en reste sans doute une autre.
+    private var hasMore: Bool { shownLimit > 0 && (result?.items.count ?? 0) >= shownLimit }
+    /// Lecture de la page suivante en cours (une seule à la fois).
+    private var pagingMore: Bool { loading && shownLimit > 0 && limit > shownLimit }
+
+    /// Défilement infini : demande la page suivante (lignes proches de la fin, pied visible, flèche bas).
+    private func loadMore() {
+        guard result != nil, hasMore, !pagingMore, loadMoreError == nil else { return }
+        limit = shownLimit + activityPageStep
+    }
+
+    private var footerPhase: AUListFooter.Phase? {
+        if loadMoreError != nil { return .failed }
+        if hasMore || pagingMore { return .loading }
+        return items.isEmpty ? nil : .end
     }
 
     private func toggle(_ id: String) { openMenu = openMenu == id ? nil : id }
 
     private var listBody: some View {
-        AUListScaffold(gapBelowToolbar: 16) {
-            AUSearchField(placeholder: "Search issues", text: $query, autofocus: false)
-            AUToolbarButton(glyph: .sort, title: "Sort", axLabel: "Sort issues: \(sort == "newest" ? "Newest" : "Recently updated")") { toggle("sort") }.auMenuAnchor("sort")
-            AUToolbarButton(glyph: .filter, title: "Filters") { toggle("filters") }.auMenuAnchor("filters")
-            AUToolbarButton(glyph: .bookmark, title: "Views", chevron: true, axLabel: "Saved issue views") { toggle("views") }.auMenuAnchor("views")
-            AUToolbarButton(glyph: .plug, title: "All", axLabel: "Filter by tracker: All") { toggle("tracker") }
-                .auMenuAnchor("tracker")
-                .help("Filter by tracker: All")
-            AUToolbarButton(glyph: .refresh, axLabel: "Refresh issues") { Task { await load() } }
-                .keyboardShortcut("r", modifiers: .command)
-                .help(refreshHelp)
-                .opacity(loading ? 0.6 : 1)
-        } content: {
+        VStack(spacing: 0) {
+            headerBar
             content
+                .padding(.top, 8)
+                .frame(maxWidth: AU.maxColumn)
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(T3.canvas(scheme))
         .auMenuHost(open: $openMenu, menus: menus)
@@ -1485,22 +1707,70 @@ struct IssuesPage: View {
         }))
     }
 
-    private var refreshHelp: String {
-        let errs = result?.errors ?? []
-        guard !errs.isEmpty else { return "Refresh issues" }
-        return "Refresh issues\n" + errs.map { "\($0.projectName): \($0.message)" }.joined(separator: "\n")
+    private var sortTitle: String { sort == "newest" ? "Newest" : "Recently updated" }
+
+    /// Titre, recherche et contrôles sur une seule barre de 52 pt ; fenêtre étroite : menu "…".
+    private var headerBar: some View {
+        ActivityHeaderBar(slots: headerSlots) {
+            MainPageTitle(title: "Issues", isPullRequests: false)
+        } search: {
+            AUSearchField(placeholder: "Search issues, or label:bug", text: $query, autofocus: false, height: ALC.control, fontSize: 13)
+        } controls: {
+            ActivityControlGroup {
+                ActivityGroupButton(glyph: .sort, title: "Sort", axLabel: "Sort issues: \(sortTitle)") { toggle("sort") }
+                    .auMenuAnchor("sort")
+                ActivityGroupButton(glyph: .filter, title: "Filters", badge: filtersActive) { toggle("filters") }
+                    .auMenuAnchor("filters")
+                ActivityGroupButton(glyph: .bookmark, title: "Views", chevron: true, axLabel: "Saved issue views") { toggle("views") }
+                    .auMenuAnchor("views")
+                ActivityGroupButton(glyph: .plug, title: "All", chevron: true, axLabel: "Filter by tracker: All") { toggle("tracker") }
+                    .auMenuAnchor("tracker")
+                    .help("Filter by tracker: All")
+            }
+            refreshButton
+        } compactControls: {
+            ActivityIconButton(glyph: .moreHorizontal, axLabel: "More list controls") { toggle("more") }
+                .auMenuAnchor("more").auMenuAnchor("sort").auMenuAnchor("filters").auMenuAnchor("views").auMenuAnchor("tracker")
+                .overlay(alignment: .topTrailing) {
+                    if filtersActive { Circle().fill(AU.blue).frame(width: 6, height: 6).offset(x: 1, y: -1) }
+                }
+            refreshButton
+        }
     }
+
+    private var refreshButton: some View {
+        ActivityIconButton(glyph: .refresh, spinning: loading, axLabel: "Refresh issues") { reload() }
+            .keyboardShortcut("r", modifiers: .command)
+            .help(refreshHelp)
+    }
+
+    private var refreshHelp: String {
+        var lines = ["Refresh issues"]
+        if let savedAt { lines.append("Updated \(savedAt.formatted(.relative(presentation: .named)))") }
+        lines += (result?.errors ?? []).map { "\($0.projectName): \($0.message)" }
+        return lines.joined(separator: "\n")
+    }
+
+    private func later(_ id: String) -> () -> Void { { DispatchQueue.main.async { openMenu = id } } }
+
+    private func clearFilters() { state = "open"; project = "all"; label = "any"; author = "anyone"; involvement = "all" }
 
     private var menus: [AUMenuSpec] {
         let projects = store.shell?.projects ?? []
         let projectName = project == "all" ? "All projects" : (projects.first { $0.id == project }?.name ?? project)
         let stateLabels = ["open": "Open", "closed": "Closed", "all": "All"]
         return [
-            AUMenuSpec(id: "tracker", items: [
+            AUMenuSpec(id: "more", alignTrailing: true, items: [
+                AUMenuItem(id: "m.sort", glyph: .sort, title: "Sort", value: sortTitle, action: later("sort")),
+                AUMenuItem(id: "m.filters", glyph: .filter, title: "Filters", value: filtersActive ? "On" : nil, action: later("filters")),
+                AUMenuItem(id: "m.views", glyph: .bookmark, title: "Views", action: later("views")),
+                AUMenuItem(id: "m.tracker", glyph: .plug, title: "Tracker", value: "All", action: later("tracker")),
+            ]),
+            AUMenuSpec(id: "tracker", alignTrailing: true, items: [
                 AUMenuItem(id: "t.all", glyph: .plug, glyphMuted: false, title: "All", selected: true, action: {}),
                 AUMenuItem(id: "t.github", glyph: .circleDot, glyphMuted: false, title: "GitHub", selected: false, action: {}),
             ]),
-            AUMenuSpec(id: "sort", items: [
+            AUMenuSpec(id: "sort", alignTrailing: true, items: [
                 AUMenuItem(id: "s.updated", glyph: .clock, glyphMuted: false, title: "Recently updated", selected: sort != "newest", action: { sort = "updated" }),
                 AUMenuItem(id: "s.newest", glyph: .calendarDown, glyphMuted: false, title: "Newest", selected: sort == "newest", action: { sort = "newest" }),
             ]),
@@ -1517,10 +1787,8 @@ struct IssuesPage: View {
                            submenu: auChoice("Labels", options: [("any", "Any")] + labels.map { ($0, $0) }, defaultGlyph: .tag, value: $label)),
                 AUMenuItem(id: "f.author", glyph: .userRound, title: "Author", value: author == "anyone" ? "Anyone" : author,
                            submenu: auChoice("Author", options: [("anyone", "Anyone")] + authors.map { ($0, $0) }, defaultGlyph: .userRound, value: $author)),
-            ] + (filtersActive ? [AUMenuItem(id: "f.clear", glyph: .x, title: "Clear filters", separatorBefore: true, action: {
-                state = "open"; project = "all"; label = "any"; author = "anyone"; involvement = "all"
-            })] : [])),
-            AUMenuSpec(id: "views", items: auViewsItems(raw: $viewsRaw, askName: { askViewName = true }, apply: { v in
+            ] + (filtersActive ? [AUMenuItem(id: "f.clear", glyph: .x, title: "Clear filters", separatorBefore: true, action: clearFilters)] : [])),
+            AUMenuSpec(id: "views", alignTrailing: true, items: auViewsItems(raw: $viewsRaw, askName: { askViewName = true }, apply: { v in
                 sort = v["sort"] ?? sort; state = v["state"] ?? state; project = v["project"] ?? project
                 label = v["label"] ?? label; author = v["author"] ?? author
             })),
@@ -1528,6 +1796,7 @@ struct IssuesPage: View {
     }
 
     @ViewBuilder private var content: some View {
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
         if everyProjectHidden {
             AUEmptyState(title: "Every project is hidden", message: "",
                          actionTitle: "Show all projects", action: { hiddenRaw = "" }) { AUStackedIcon(glyph: .circleDot) }
@@ -1535,27 +1804,62 @@ struct IssuesPage: View {
             AUEmptyState(title: "No trackers to read", message: "Add a project whose remote is on a supported tracker.") {
                 AUStackedIcon(glyph: .circleDot)
             }
-        } else if let error {
-            AUEmptyState(title: "Could not load issues", message: error, actionTitle: "Retry", action: { Task { await load() } }) { AUStackedIcon(glyph: .circleDot) }
-        } else if result == nil && loading {
-            ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity).padding(.bottom, 48)
+        } else if result == nil, let error {
+            AUEmptyState(title: "Could not load issues", message: error, actionTitle: "Retry", action: { reload() }) { AUStackedIcon(glyph: .circleDot) }
+        } else if result == nil {
+            // Vrai premier chargement (rien en cache pour cette liste) : squelette.
+            ActivitySkeletonList()
+        } else if items.isEmpty && !trimmed.isEmpty {
+            AUEmptyState(title: "Nothing matches “\(trimmed)”", message: "Try fewer words, or search by number, author or label:name.",
+                         actionTitle: "Check again", action: { reload() },
+                         secondaryTitle: "Clear search", secondaryAction: { query = "" }) { AUStackedIcon(glyph: .circleDot) }
+        } else if items.isEmpty && filtersActive {
+            AUEmptyState(title: "No issues match", message: "Nothing matches these filters.",
+                         actionTitle: "Check again", action: { reload() },
+                         secondaryTitle: "Clear filters", secondaryAction: clearFilters) { AUStackedIcon(glyph: .circleDot) }
         } else if items.isEmpty {
-            AUEmptyState(title: "No issues",
-                         message: filtersActive || !query.isEmpty ? "Nothing matches these filters." : "Issues from every project in this workspace appear here.") {
-                AUStackedIcon(glyph: .circleDot)
-            }
+            AUEmptyState(title: "No open issues", message: "Issues from every project in this workspace appear here.",
+                         actionTitle: "Check again", action: { reload() }) { AUStackedIcon(glyph: .circleDot) }
         } else {
+            list
+        }
+    }
+
+    private func open(_ i: AggregatedIssue) {
+        selectedRow = i.id
+        if let onOpen { onOpen(i) } else { selected = i }
+    }
+
+    /// Survol : le détail est lu en fond après 180 ms (l'ouverture qui suit est immédiate).
+    private func hovering(_ i: AggregatedIssue, _ inside: Bool) {
+        hoverPrefetch?.cancel()
+        guard inside else { return }
+        hoverPrefetch = Task {
+            try? await Task.sleep(for: .milliseconds(180))
+            guard !Task.isCancelled else { return }
+            store.prefetchIssueDetail(projectId: i.projectId, number: i.issue.number)
+        }
+    }
+
+    private var list: some View {
+        let rows = items
+        // Les 8 dernières lignes demandent la page suivante dès qu'elles apparaissent.
+        let prefetchIds = Set(rows.suffix(activityPrefetchRows).map(\.id))
+        return ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(items) { i in
-                        IssueActivityRow(item: i)
-                            .onTapGesture {
-                                if let onOpen { onOpen(i) } else { selected = i }
-                            }
+                LazyVStack(spacing: 2) {
+                    if let refreshError {
+                        ActivityStaleBanner(message: "Showing the last list. Refresh failed: \(refreshError)") { reload() }
+                    }
+                    ForEach(rows) { i in
+                        IssueActivityRow(item: i, selected: selectedRow == i.id, onHover: { hovering(i, $0) })
+                            .id(i.id)
+                            .onTapGesture { open(i) }
+                            .onAppear { if prefetchIds.contains(i.id) { loadMore() } }
                             .accessibilityElement(children: .combine)
-                            .accessibilityAddTraits(.isButton)
+                            .accessibilityAddTraits(selectedRow == i.id ? [.isButton, .isSelected] : .isButton)
                             .accessibilityLabel("\(i.issue.title), #\(i.issue.number), \(i.projectName)")
-                            .accessibilityAction { if let onOpen { onOpen(i) } else { selected = i } }
+                            .accessibilityAction { open(i) }
                             .contextMenu {
                                 Button("Open on GitHub") { if let u = URL(string: i.issue.url) { openURL(u) } }
                                 Button("Copy link") { forgeCopy(i.issue.url) }
@@ -1563,70 +1867,109 @@ struct IssuesPage: View {
                                 Divider()
                                 Button("Hide \(i.projectName)") { hide(i.projectId) }
                             }
-                        Rectangle().fill(AU.hairline(scheme)).frame(height: 1)
                     }
-                    if (result?.items.count ?? 0) >= limit {
-                        AULoadMoreButton(title: "Load more issues", loading: loading) { limit += 30; Task { await load() } }
+                    if let phase = footerPhase {
+                        AUListFooter(phase: phase, noun: "issues", token: shownLimit, onVisible: loadMore,
+                                     onRetry: { loadMoreError = nil; reload() })
                     }
                 }
                 .padding(.bottom, 48)
             }
             .scrollIndicators(.never)
+            .focusable()
+            .focusEffectDisabled()
+            .focused($listFocused)
+            .onKeyPress(.downArrow) { moveSelection(1, rows, proxy) }
+            .onKeyPress(.upArrow) { moveSelection(-1, rows, proxy) }
+            .onKeyPress(.return) {
+                guard let id = selectedRow, let i = rows.first(where: { $0.id == id }) else { return .ignored }
+                open(i)
+                return .handled
+            }
         }
     }
 
+    private func moveSelection(_ step: Int, _ rows: [AggregatedIssue], _ proxy: ScrollViewProxy) -> KeyPress.Result {
+        guard !rows.isEmpty else { return .ignored }
+        let n = rows.firstIndex { $0.id == selectedRow }.map { max(0, min(rows.count - 1, $0 + step)) } ?? 0
+        selectedRow = rows[n].id
+        proxy.scrollTo(rows[n].id)
+        if n >= rows.count - activityPrefetchRows { loadMore() }
+        store.prefetchIssueDetail(projectId: rows[n].projectId, number: rows[n].issue.number)
+        return .handled
+    }
+
+    /// Cache disque d'abord (premier rendu sans réseau), puis lecture du démon ; la liste est
+    /// remplacée ligne à ligne (identifiants stables), sans repasser par un état vide.
     private func load() async {
-        loading = true
-        defer { loading = false }
-        do {
-            result = try await store.fetchAllIssues(state: state, limit: limit)
+        let st = state, lim = limit, key = "\(state)|\(limit)"
+        ActivityTiming.start("issues")
+        let sessionKey = store.activitySessionKey("issues", state: st)
+        // Pages déjà déroulées pendant la session : même nombre de lignes, revalidé à cette limite.
+        if shownKey?.hasPrefix("\(st)|") != true,
+           let s = ActivityListSession.recall(AggregatedList<AggregatedIssue>.self, key: sessionKey, beyond: lim) {
+            result = s.value
+            shownKey = "\(st)|\(s.limit)"
             error = nil
+            loadMoreError = nil
+            limit = s.limit
+            return
+        }
+        let paging = shownKey?.hasPrefix("\(st)|") == true && lim > shownLimit
+        if shownKey != key, !paging, let c = store.cachedAllIssues(state: st, limit: lim) {
+            result = c.list
+            shownKey = key
+            savedAt = c.savedAt
+            error = nil
+            ActivityTiming.mark("issues", "first_row", source: "cache", rows: c.list.items.count)
+        } else if shownKey?.hasPrefix("\(st)|") != true {
+            result = nil
+            shownKey = nil
+        }
+        loading = true
+        do {
+            let r = try await store.fetchAllIssues(state: st, limit: lim)
+            guard !Task.isCancelled else { return }
+            ActivityListSession.remember(r, key: sessionKey, limit: lim)
+            loadMoreError = nil
+            if result?.items == r.items { result = r } else { withAnimation(.easeOut(duration: 0.18)) { result = r } }
+            shownKey = key
+            savedAt = Date()
+            error = nil
+            refreshError = nil
+            loading = false
+            ActivityTiming.mark("issues", "first_row", source: "network", rows: r.items.count)
+            ActivityTiming.mark("issues", "full_list", source: "network", rows: r.items.count)
             if selected == nil, let n = ActivityRoute.take(.issue) ?? ProcessInfo.processInfo.environment["FONDATION_ACTIVITY_OPEN"].flatMap(UInt64.init) {
                 selected = result?.items.first { $0.issue.number == n }
             }
         } catch {
-            self.error = error.localizedDescription
+            if Task.isCancelled || (error as? URLError)?.code == .cancelled { return }
+            loading = false
+            if paging { loadMoreError = error.localizedDescription }
+            else if result != nil { refreshError = error.localizedDescription } else { self.error = error.localizedDescription }
         }
     }
 }
 
 struct IssueActivityRow: View {
-    @Environment(\.colorScheme) private var scheme
     let item: AggregatedIssue
+    var selected = false
+    var onHover: ((Bool) -> Void)?
     @State private var hover = false
 
     var body: some View {
-        let open = item.issue.state.uppercased() == "OPEN"
         HStack(alignment: .top, spacing: 12) {
-            AUIcon(glyph: open ? .circleDot : .circleCheck, size: 16, color: open ? T3.done : T3.hex(0xA371F7))
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(item.issue.title).font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme)).lineLimit(1)
-                    ForEach(item.issue.labels.prefix(4), id: \.self) { l in
-                        Text(l).font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(T3.badgeTint(for: l))
-                            .padding(.horizontal, 6).padding(.vertical, 1.5)
-                            .background(T3.badgeTint(for: l).opacity(0.15))
-                            .clipShape(Capsule())
-                    }
-                }
-                HStack(spacing: 6) {
-                    ProjectBadge(name: item.projectName)
-                    Text(item.projectName)
-                    Text("#\(item.issue.number)")
-                    Text("·")
-                    Text(item.issue.author)
-                }
-                .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+            ActivityStatusIcon(status: .issue(item.issue.state)).padding(.top, 2)
+            VStack(alignment: .leading, spacing: 2) {
+                ActivityRowTitle(title: item.issue.title)
+                ActivityMetaLine(projectName: item.projectName, number: item.issue.number, author: item.issue.author,
+                                 updatedAt: item.issue.updatedAt, labels: item.issue.labels)
             }
-            Spacer(minLength: 8)
-            Text(activityRelative(item.issue.updatedAt)).font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? AU.fg(scheme).opacity(0.04) : .clear))
-        .contentShape(Rectangle())
-        .onHover { hover = $0 }
+        .modifier(ActivityRowChrome(hover: hover, selected: selected))
+        .onHover { hover = $0; onHover?($0) }
     }
 }
 
@@ -1637,18 +1980,38 @@ struct AUSegmented: View {
     @Environment(\.colorScheme) private var scheme
     let options: [(String, String)]
     @Binding var value: String
+    /// Interrupteur Cost / Tokens / Limits : capsule Liquid Glass sur macOS 26 (comme l'iPhone).
+    var glass = false
+    @Namespace private var ns
+
     var body: some View {
+        if glass, #available(macOS 26.0, *) {
+            GlassEffectContainer(spacing: 0) { glassRow }
+        } else {
+            plainRow
+        }
+    }
+
+    private var plainRow: some View {
         HStack(spacing: 2) {
             ForEach(options, id: \.0) { opt in
                 let on = opt.0 == value
-                Button { value = opt.0 } label: {
+                Button {
+                    withAnimation(.spring(duration: 0.25, bounce: 0.15)) { value = opt.0 }
+                } label: {
                     Text(opt.1).font(.system(size: 14, weight: .medium))
                         .foregroundStyle(on ? AU.fg(scheme) : AU.muted(scheme))
                         .auLabel(opt.1, size: 14, weight: .medium)
                         .offset(y: -1)
                         .padding(.horizontal, 11)
                         .frame(height: 24)
-                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? Color.white.opacity(0.0792) : .clear))
+                        .background {
+                            // La sélection glisse d'une option à l'autre.
+                            if on {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.0792))
+                                    .matchedGeometryEffect(id: "selection", in: ns)
+                            }
+                        }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -1656,6 +2019,36 @@ struct AUSegmented: View {
         }
         .padding(2)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.044)))
+    }
+
+    @available(macOS 26.0, *)
+    private var glassRow: some View {
+        HStack(spacing: 0) {
+            ForEach(options, id: \.0) { opt in
+                let on = opt.0 == value
+                Button {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { value = opt.0 }
+                } label: {
+                    Text(opt.1).font(.system(size: 13, weight: on ? .semibold : .medium))
+                        .foregroundStyle(on ? AU.fg(scheme) : AU.muted(scheme))
+                        .padding(.horizontal, 14)
+                        .frame(height: 26)
+                        .contentShape(Capsule())
+                        .background {
+                            if on {
+                                Capsule().fill(Color.primary.opacity(0.06))
+                                    .glassEffect(.regular.interactive(), in: Capsule())
+                                    .matchedGeometryEffect(id: "seg", in: ns)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(opt.1)
+                .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+            }
+        }
+        .padding(3)
+        .glassEffect(.regular, in: Capsule())
     }
 }
 
@@ -1671,7 +2064,7 @@ struct AUGhostIconButton: View {
         Button(action: action) {
             AUIcon(glyph: glyph, size: size, color: AU.muted(scheme))
                 .frame(width: 28, height: 28)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? Color.white.opacity(0.06) : .clear))
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? T3.fg(scheme).opacity(0.06) : .clear))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1687,8 +2080,13 @@ struct UsagePage: View {
     @State private var report: UsageReport?
     @State private var loading = false
     @State private var error: String?
+    /// Premier balayage des journaux d'agents (rapport `pending`) : fichiers et octets lus.
+    @State private var scan: UsageScanProgress?
     @State private var openMenu: String?
     @State private var allowClaude = true
+    @State private var allowCodex = true
+    /// Agents dont la page montre les journaux ("claude,codex"), choisis dans "Show agent usage?".
+    @AppStorage("activity.usage.agentSources") private var agentSourcesRaw = "claude,codex"
     /// Fenêtre d'un modèle (clic sur une ligne de "Breakdown") et "Custom model prices".
     @State private var modelDialog: ModelUsage?
     @State private var pricesOpen = ProcessInfo.processInfo.environment["FONDATION_USAGE_PRICES"] == "1"
@@ -1700,13 +2098,43 @@ struct UsagePage: View {
     @AppStorage("activity.usage.agentConsent") private var consent = ""
     /// "cost", "tokens" ou "limits" (raccourcis c / t / l).
     @AppStorage("activity.usage.tab") private var tab = "limits"
+    /// Incrémenté par "Refresh limits" : l'onglet Limits relit sans cache.
+    @State private var limitsRevision = 0
     @AppStorage("activity.usage.provider") private var provider = "all"
     /// "model" ou "day".
     @AppStorage("activity.usage.breakdown") private var breakdown = "model"
 
     static let periods: [(Int, String)] = [(1, "Past 24h"), (7, "7 days"), (30, "30 days"), (90, "90 days")]
 
+    /// Starts from the last report of the saved period and agent choice, so a reopened sheet
+    /// shows it on the first frame (same keys as the @AppStorage properties above).
+    init(store: FondationStoreViewModel) {
+        _store = Bindable(store)
+        let d = UserDefaults.standard
+        Self.enableAgentUsageOnce(d)
+        let days = d.object(forKey: "activity.usage.days") as? Int ?? 30
+        let agents = (d.object(forKey: "onboarding.usageStatsFromAgents") as? Bool ?? true)
+            && d.string(forKey: "activity.usage.agentConsent") != "denied"
+        _report = State(initialValue: Self.memory["\(store.baseURL.absoluteString)#\(days)#\(agents)"])
+    }
+
     private var metric: String { tab == "tokens" ? "tokens" : "cost" }
+
+    /// Clé posée une fois l'usage des agents activé par défaut.
+    static let agentDefaultKey = "activity.usage.agentDefaultOn.v1"
+
+    /// Sur le Mac, les journaux lus sont ceux de cet utilisateur, sur sa machine : l'usage Claude Code
+    /// et Codex est inclus par défaut. Fait une seule fois (un ancien "Don't allow" ou une case
+    /// d'onboarding décochée laissait la page à $0) ; un choix fait ensuite dans la page est gardé.
+    static func enableAgentUsageOnce(_ d: UserDefaults) {
+        guard !d.bool(forKey: agentDefaultKey) else { return }
+        d.set(true, forKey: agentDefaultKey)
+        d.set("allowed", forKey: "activity.usage.agentConsent")
+        d.set(true, forKey: "onboarding.usageStatsFromAgents")
+        let sources = (d.string(forKey: "activity.usage.agentSources") ?? "")
+            .split(separator: ",").map(String.init).filter { agentLogSources.contains($0) }
+        if sources.isEmpty { d.set("claude,codex", forKey: "activity.usage.agentSources") }
+    }
 
     var body: some View {
         GeometryReader { g in
@@ -1767,11 +2195,13 @@ struct UsagePage: View {
                             value: Binding(get: { "\(days)" }, set: { days = Int($0) ?? 30 }))
                     .padding(.trailing, 7.5)
             }
-            AUSegmented(options: [("cost", "Cost"), ("tokens", "Tokens"), ("limits", "Limits")], value: $tab)
+            AUSegmented(options: [("cost", "Cost"), ("tokens", "Tokens"), ("limits", "Limits")], value: $tab, glass: true)
                 .help("Cost (c) · Tokens (t) · Limits (l)")
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Usage metric")
-            AUGhostIconButton(glyph: .refresh, size: 14, axLabel: tab == "limits" ? "Refresh limits" : "Refresh usage") { Task { await load() } }
+            AUGhostIconButton(glyph: .refresh, size: 14, axLabel: tab == "limits" ? "Refresh limits" : "Refresh usage") {
+                if tab == "limits" { limitsRevision += 1 } else { Task { await load() } }
+            }
                 .help(tab == "limits" ? "Refresh limits" : "Refresh usage")
                 .opacity(loading ? 0.6 : 1)
                 .padding(.leading, 8)
@@ -1840,17 +2270,51 @@ struct UsagePage: View {
     private var providers: [String] { Array(Set((report?.byModel ?? []).map(\.provider))).sorted() }
 
     private func providerLabel(_ p: String) -> String {
-        let fromLogs = (report?.byModel ?? []).contains { $0.provider == p && $0.source == "claude" }
-        return fromLogs ? "Claude Code" : p
+        let fromLogs = (report?.byModel ?? []).contains { $0.provider == p && Self.agentLogSources.contains($0.source) }
+        return fromLogs ? UsageProviders.label(p) : p
     }
 
+    /// Sources lues dans les journaux d'agents par le daemon.
+    static let agentLogSources: Set<String> = ["claude", "codex"]
+
+    private var allowedSources: Set<String> {
+        Set(agentSourcesRaw.split(separator: ",").map(String.init)).intersection(Self.agentLogSources)
+    }
+
+    /// Modèle venu d'un journal d'agent autorisé (pas d'un fil Fondation).
+    private func isAgentLog(_ m: ModelUsage) -> Bool { allowedSources.contains(m.source) }
+
     private func models(_ r: UsageReport) -> [ModelUsage] {
-        let list = r.byModel.filter { provider == "all" || $0.provider == provider }
+        let list = r.byModel.filter { (provider == "all" || $0.provider == provider) && ($0.source == "fondation" || isAgentLog($0)) }
         return list.sorted { metric == "cost" ? $0.costUsd > $1.costUsd : $0.totalTokens > $1.totalTokens }
     }
 
-    /// Les tokens par jour viennent des journaux Claude Code (provider "claude").
-    private var dayTokensApply: Bool { provider == "all" || provider == "claude" }
+    /// Agents présents dans le rapport (ordre fixe : Claude Code puis Codex).
+    private func chartSources(_ r: UsageReport) -> [String] {
+        let present = Set(r.byModel.filter(isAgentLog).map(\.source))
+        let wanted = provider == "all" ? present : present.intersection([provider])
+        return ["claude", "codex"].filter { wanted.contains($0) }
+    }
+
+    /// Les tokens par jour viennent des journaux d'agents (providers "claude" et "codex").
+    private var dayTokensApply: Bool { provider == "all" || Self.agentLogSources.contains(provider) }
+
+    /// Montant d'une période pour les agents autorisés (filtre provider compris).
+    private func periodAmount(_ sources: [String: SourceAmount]?, fallbackCost: Double, fallbackTokens: UInt64) -> (Double, UInt64) {
+        guard let sources else {
+            // Ancien daemon : pas de ventilation, tout vient de Claude Code.
+            let ok = allowedSources.contains("claude") && (provider == "all" || provider == "claude")
+            return ok ? (fallbackCost, fallbackTokens) : (0, 0)
+        }
+        let keys = sources.keys.filter { allowedSources.contains($0) && (provider == "all" || provider == $0) }
+        return keys.reduce((0.0, UInt64(0))) { acc, k in (acc.0 + sources[k]!.costUsd, acc.1 + sources[k]!.totalTokens) }
+    }
+
+    private func sourceValue(_ sources: [String: SourceAmount]?, _ src: String, cost: Double, tokens: UInt64) -> Double {
+        let a: (Double, UInt64)
+        if let s = sources { a = s[src].map { ($0.costUsd, $0.totalTokens) } ?? (0, 0) } else { a = src == "claude" ? (cost, tokens) : (0, 0) }
+        return metric == "cost" ? a.0 : Double(a.1)
+    }
 
     // MARK: Contenu
 
@@ -1871,18 +2335,11 @@ struct UsagePage: View {
                 Spacer(minLength: 0)
             }
         } else if tab == "limits" {
-            VStack(spacing: 0) {
-                column {
-                    VStack(spacing: 4) {
-                        Text("No limits to show").font(.system(size: 20, weight: .semibold)).foregroundStyle(AU.fg(scheme)).frame(height: 28)
-                        Text("Rate limits appear here when an allowed agent reports them.")
-                            .font(.system(size: 14)).foregroundStyle(AU.muted(scheme))
-                            .multilineTextAlignment(.center).frame(maxWidth: 384)
-                    }
-                    .frame(maxWidth: .infinity).frame(height: 544)
-                }
-                Spacer(minLength: 0)
+            // Chaque compte Claude, Codex et Antigravity, lu en direct par le daemon (GET /api/usage/limits).
+            ScrollView {
+                column { UsageLimitsList(store: store, revision: limitsRevision) }
             }
+            .scrollIndicators(.never)
         } else if let error {
             ActivityEmptyState(icon: "exclamationmark.triangle", title: "Could not load usage", message: error)
         } else if let r = report {
@@ -1907,8 +2364,14 @@ struct UsagePage: View {
             .scrollIndicators(.never)
         } else {
             VStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                if includeAgents { Text("Reading agent logs…").font(.system(size: 12)).foregroundStyle(AU.muted(scheme)) }
+                if let p = scan, p.filesTotal > 0 {
+                    ProgressView(value: p.fraction).frame(width: 240)
+                    Text("Reading agent logs… \(p.filesDone.formatted()) of \(p.filesTotal.formatted()) files")
+                        .font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).monospacedDigit()
+                } else {
+                    ProgressView().controlSize(.small)
+                    if includeAgents { Text("Reading agent logs…").font(.system(size: 12)).foregroundStyle(AU.muted(scheme)) }
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -1941,6 +2404,22 @@ struct UsagePage: View {
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(T3.hex(0x070707)))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.048), lineWidth: 1))
             .padding(.top, 20)
+            HStack(spacing: 12) {
+                AgentLogo(id: "codex", label: "Codex", size: 16).frame(width: 20, height: 20)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Codex").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                        .offset(y: -1).frame(height: 20)
+                    Text("Reads its session history.").font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                        .offset(y: -0.5).frame(height: 16)
+                }
+                Spacer(minLength: 8)
+                AUSwitch(isOn: $allowCodex)
+            }
+            .padding(.horizontal, 15)
+            .frame(height: 64)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(T3.hex(0x070707)))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.048), lineWidth: 1))
+            .padding(.top, 8)
             HStack(spacing: 8) {
                 Spacer()
                 Button {
@@ -1953,7 +2432,9 @@ struct UsagePage: View {
                 }
                 .buttonStyle(.plain)
                 Button {
-                    consent = "allowed"; includeAgents = allowClaude
+                    consent = "allowed"
+                    agentSourcesRaw = [allowClaude ? "claude" : nil, allowCodex ? "codex" : nil].compactMap { $0 }.joined(separator: ",")
+                    includeAgents = allowClaude || allowCodex
                     if tab == "limits" { tab = "cost" }
                 } label: {
                     Text("Allow").font(.system(size: 14, weight: .medium)).foregroundStyle(.white)
@@ -1974,20 +2455,25 @@ struct UsagePage: View {
 
     private var hourly: Bool { days == 1 }
 
-    /// Points du graphique par provider : journaux d'agents (provider "claude").
+    /// Points du graphique par provider : journaux d'agents (Claude Code, Codex).
     private func chartPoints(_ r: UsageReport) -> [UsagePoint] {
         guard dayTokensApply, includeAgents else { return [] }
+        let srcs = chartSources(r).isEmpty ? ["claude"] : chartSources(r)
         if hourly {
             // 24 heures pleines, heures sans activité à zéro.
             let byHour = Dictionary((r.byHour ?? []).map { ($0.hour, $0) }, uniquingKeysWith: { a, _ in a })
-            return (0..<24).map { i -> UsagePoint in
+            return (0..<24).flatMap { i -> [UsagePoint] in
                 let key = Self.hourKey(Int64(r.sinceMs) + Int64(i) * 3_600_000)
                 let h = byHour[key]
-                return UsagePoint(period: key, provider: "claude",
-                                  value: metric == "cost" ? (h?.costUsd ?? 0) : Double(h?.totalTokens ?? 0))
+                return srcs.map { src in
+                    UsagePoint(period: key, provider: src,
+                               value: sourceValue(h?.sources, src, cost: h?.costUsd ?? 0, tokens: h?.totalTokens ?? 0))
+                }
             }
         }
-        return r.byDay.map { UsagePoint(period: $0.day, provider: "claude", value: dayValue($0)) }
+        return r.byDay.flatMap { d in
+            srcs.map { UsagePoint(period: d.day, provider: $0, value: sourceValue(d.sources, $0, cost: d.costUsd, tokens: d.totalTokens)) }
+        }
     }
 
     static func hourKey(_ ms: Int64) -> String {
@@ -1999,7 +2485,7 @@ struct UsagePage: View {
 
     /// En-tête de T3 : total à gauche (montant, sessions, part par provider), graphique à droite.
     private func hero(_ r: UsageReport) -> some View {
-        let ms = models(r).filter { $0.source == "claude" }
+        let ms = models(r).filter(isAgentLog)
         let cost = ms.reduce(0) { $0 + $1.costUsd }
         let tokens = ms.reduce(UInt64(0)) { $0 + $1.totalTokens }
         let sessions = r.agentScan.map { $0.filesScanned + $0.filesCached } ?? 0
@@ -2009,27 +2495,39 @@ struct UsagePage: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(metric == "cost" ? Self.usd(cost) : Self.compact(tokens))
                         .font(.system(size: 36, weight: .semibold).monospacedDigit()).foregroundStyle(AU.fg(scheme))
+                        .contentTransition(.numericText(value: metric == "cost" ? cost : Double(tokens)))
+                        .animation(.spring(duration: 0.25), value: metric == "cost" ? cost : Double(tokens))
                         .frame(height: 40)
                     Text(metric == "cost" ? "\(sessionText) · API estimate" : sessionText)
                         .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Total")
-                if tokens > 0 {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            Circle().fill(UsageProviders.color("claude", scheme)).frame(width: 8, height: 8)
-                            Image(systemName: "asterisk").font(.system(size: 11, weight: .bold)).foregroundStyle(T3.hex(0xD97757))
-                            Text("Claude Code").font(.system(size: 14)).foregroundStyle(AU.fg(scheme)).lineLimit(1)
-                            Text(sessionText).font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).lineLimit(1)
-                            Spacer(minLength: 8)
-                            Text(metric == "cost" ? Self.usd(cost) : Self.compact(tokens))
-                                .font(.system(size: 14).monospacedDigit()).foregroundStyle(AU.fg(scheme))
+                ForEach(chartSources(r), id: \.self) { src in
+                    let sm = ms.filter { $0.source == src }
+                    let sc = sm.reduce(0) { $0 + $1.costUsd }
+                    let st = sm.reduce(UInt64(0)) { $0 + $1.totalTokens }
+                    let share = metric == "cost" ? (cost > 0 ? sc / cost : 0) : (tokens > 0 ? Double(st) / Double(tokens) : 0)
+                    if st > 0 {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Circle().fill(UsageProviders.color(src, scheme)).frame(width: 8, height: 8)
+                                if src == "claude" {
+                                    Image(systemName: "asterisk").font(.system(size: 11, weight: .bold)).foregroundStyle(T3.hex(0xD97757))
+                                }
+                                Text(UsageProviders.label(src)).font(.system(size: 14)).foregroundStyle(AU.fg(scheme)).lineLimit(1)
+                                Spacer(minLength: 8)
+                                Text(metric == "cost" ? Self.usd(sc) : Self.compact(st))
+                                    .font(.system(size: 14).monospacedDigit()).foregroundStyle(AU.fg(scheme))
+                                    .contentTransition(.numericText())
+                                    .animation(.spring(duration: 0.25), value: metric == "cost" ? sc : Double(st))
+                            }
+                            Text(metric == "cost" ? "\(String(format: "%.1f", share * 100))% of cost · \(Self.compact(st)) tokens"
+                                                  : "\(String(format: "%.1f", share * 100))% of tokens · \(Self.usd(sc))")
+                                .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
                         }
-                        Text(metric == "cost" ? "100.0% of cost · \(Self.compact(tokens)) tokens" : "100.0% of tokens · \(Self.usd(cost))")
-                            .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                        .accessibilityElement(children: .combine)
                     }
-                    .accessibilityElement(children: .combine)
                 }
             }
             .frame(width: 288, alignment: .leading)
@@ -2039,20 +2537,34 @@ struct UsagePage: View {
                                 : (metric == "tokens" ? "Daily processed tokens" : "Daily cost"))
                         .font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
                     Spacer()
-                    if !includeAgents {
-                        Text("Agent usage is off. Claude Code tokens are not included.").font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                    if !includeAgents || consent == "denied" || allowedSources.isEmpty {
+                        // Réglage hors de la page : la ligne le rallume directement.
+                        HStack(spacing: 6) {
+                            Text("Agent usage is off. Claude Code and Codex tokens are not included.")
+                                .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                            Button {
+                                consent = "allowed"
+                                if allowedSources.isEmpty { agentSourcesRaw = "claude,codex" }
+                                if includeAgents { Task { await load() } } else { includeAgents = true }
+                            } label: {
+                                Text("Turn on").font(.system(size: 12, weight: .medium)).foregroundStyle(AU.blue)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Read Claude Code and Codex session logs on this Mac")
+                            .accessibilityLabel("Turn on agent usage")
+                        }
                     } else if !dayTokensApply {
                         Text("No token data for this provider.").font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
                     }
                 }
-                UsageProviderChart(points: chartPoints(r), providers: ["claude"], metric: metric, hourly: hourly)
+                UsageProviderChart(points: chartPoints(r), providers: chartSources(r).isEmpty ? ["claude"] : chartSources(r), metric: metric, hourly: hourly)
             }
         }
     }
 
     /// "Totals" de T3.
     private func totalsSection(_ r: UsageReport) -> some View {
-        let ms = models(r).filter { $0.source == "claude" }
+        let ms = models(r).filter(isAgentLog)
         let cacheRead = ms.reduce(UInt64(0)) { $0 + $1.cacheReadTokens }
         let uncached = ms.reduce(UInt64(0)) { $0 + $1.inputTokens }
         let output = ms.reduce(UInt64(0)) { $0 + $1.outputTokens }
@@ -2076,7 +2588,7 @@ struct UsagePage: View {
 
     /// "Cost by type" (coût) ou "Tokens by type" (tokens), comme T3.
     @ViewBuilder private func typeBars(_ r: UsageReport) -> some View {
-        let ms = models(r).filter { $0.source == "claude" }
+        let ms = models(r).filter(isAgentLog)
         if ms.contains(where: { $0.totalTokens > 0 }) {
             if metric == "tokens" {
                 UsageTypeBar(label: "Tokens by type", segments: UsageTypeBar.tokenSegments(
@@ -2119,7 +2631,8 @@ struct UsagePage: View {
 
     private func dayValue(_ d: DayUsage) -> Double {
         guard dayTokensApply else { return 0 }
-        return metric == "cost" ? d.costUsd : Double(d.totalTokens)
+        let a = periodAmount(d.sources, fallbackCost: d.costUsd, fallbackTokens: d.totalTokens)
+        return metric == "cost" ? a.0 : Double(a.1)
     }
 
     private func breakdownTable(_ r: UsageReport) -> some View {
@@ -2135,16 +2648,27 @@ struct UsagePage: View {
             VStack(spacing: 0) {
                 if breakdown != "model" {
                     let unit = hourly ? "Hour" : "Day"
-                    tableRow([unit, "Claude Code", "Total", "Tokens"], header: true, numericFrom: 1)
-                    let rows: [(String, Double, UInt64)] = hourly
-                        ? chartPoints(r).reversed().compactMap { p in
-                            let h = r.byHour?.first { $0.hour == p.period }
-                            return h.map { (UsageFormat.period($0.hour, hourly: true), $0.costUsd, $0.totalTokens) }
+                    let srcs = chartSources(r).isEmpty ? ["claude"] : chartSources(r)
+                    tableRow([unit] + srcs.map(UsageProviders.label) + ["Total", "Tokens"], header: true, numericFrom: 1)
+                    let periods: [(String, [String: SourceAmount]?, Double, UInt64)] = hourly
+                        ? Array(Set(chartPoints(r).map(\.period))).sorted().reversed().compactMap { key in
+                            r.byHour?.first { $0.hour == key }.map { ($0.hour, $0.sources, $0.costUsd, $0.totalTokens) }
                         }
-                        : r.byDay.reversed().filter { dayValue($0) > 0 || provider == "all" }.map { (UsageFormat.period($0.day, hourly: false), $0.costUsd, $0.totalTokens) }
-                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                        Rectangle().fill(AU.hairline(scheme)).frame(height: 1)
-                        tableRow([row.0, Self.usd(row.1), Self.usd(row.1), Self.compact(row.2)], numericFrom: 1)
+                        : r.byDay.reversed().filter { dayValue($0) > 0 || provider == "all" }.map { ($0.day, $0.sources, $0.costUsd, $0.totalTokens) }
+                    let rows: [[String]] = periods.map { p in
+                        let total = periodAmount(p.1, fallbackCost: p.2, fallbackTokens: p.3)
+                        let perSource = srcs.map { src -> String in
+                            let a = p.1.map { $0[src].map { ($0.costUsd, $0.totalTokens) } ?? (0, 0) } ?? (src == "claude" ? (p.2, p.3) : (0, 0))
+                            return Self.usd(a.0)
+                        }
+                        return [UsageFormat.period(p.0, hourly: hourly)] + perSource + [Self.usd(total.0), Self.compact(total.1)]
+                    }
+                    ForEach(Array(rows.enumerated()), id: \.element.first) { _, row in
+                        VStack(spacing: 0) {
+                            Rectangle().fill(AU.hairline(scheme)).frame(height: 1)
+                            tableRow(row, numericFrom: 1)
+                        }
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                     }
                     if rows.isEmpty { emptyRow }
                 } else {
@@ -2153,8 +2677,9 @@ struct UsagePage: View {
                     let total = ms.reduce(0.0) { $0 + (metric == "tokens" ? Double($1.totalTokens) : $1.costUsd) }
                     let top = ms.map { metric == "tokens" ? Double($0.totalTokens) : $0.costUsd }.max() ?? 0
                     ForEach(Array(ms.enumerated()), id: \.element.id) { i, m in
-                        let logs = m.source == "claude"
+                        let logs = isAgentLog(m)
                         let v = metric == "tokens" ? Double(m.totalTokens) : m.costUsd
+                        VStack(spacing: 0) {
                         Rectangle().fill(AU.hairline(scheme)).frame(height: 1)
                         UsageModelRow(index: i + 1, model: m,
                                       title: logs ? m.model : "\(m.model) (Fondation, \(m.provider))",
@@ -2162,10 +2687,14 @@ struct UsagePage: View {
                                       share: total > 0 && v > 0 ? UsageFormat.percent(v / total) : "",
                                       tokens: logs ? Self.compact(m.totalTokens) : "–",
                                       bar: top > 0 && v > 0 ? v / top : nil) { modelDialog = m }
+                        }
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                     }
                     if ms.isEmpty { emptyRow }
                 }
             }
+            // Lignes qui apparaissent, disparaissent ou changent d'ordre (période, mesure, filtre).
+            .animation(.spring(duration: 0.25), value: "\(breakdown)|\(metric)|\(days)|\(provider)|\(models(r).map(\.id).joined())")
         }
     }
 
@@ -2226,14 +2755,46 @@ struct UsagePage: View {
         return f.string(from: NSNumber(value: v)) ?? String(format: "$%.2f", v)
     }
 
+    /// Last report per daemon, period and agent choice, kept for the life of the app: a reopened
+    /// sheet shows it at once and refreshes it silently.
+    @MainActor static var memory: [String: UsageReport] = [:]
+
+    private var memoryKey: String {
+        "\(store.baseURL.absoluteString)#\(days)#\(includeAgents && consent != "denied")"
+    }
+
     private func load() async {
+        let key = memoryKey
+        // Another period or agent choice: its own last report (or the spinner when there is none).
+        if let last = Self.memory[key] { report = last; error = nil } else { report = nil }
         loading = true
         defer { loading = false }
-        do {
-            report = try await store.fetchUsage(days: days, includeAgents: includeAgents && consent != "denied")
-            error = nil
-        } catch {
-            self.error = error.localizedDescription
+        let agents = includeAgents && consent != "denied"
+        var tries = 0
+        scan = nil
+        while !Task.isCancelled {
+            do {
+                // `progress` : au premier balayage, le daemon répond tout de suite `pending` avec
+                // l'avancement (le balayage continue en arrière-plan) au lieu de bloquer la requête.
+                let r = try await store.fetchUsage(days: days, includeAgents: agents, progress: agents)
+                guard key == memoryKey else { return }
+                if r.pending == true {
+                    scan = r.progress
+                    try? await Task.sleep(for: .seconds(1))
+                    continue
+                }
+                scan = nil
+                report = r
+                Self.memory[key] = r
+                error = nil
+                // The daemon served its cache and recomputes in the background: ask again shortly.
+                guard r.refreshing == true, tries < 15 else { return }
+                tries += 1
+                try? await Task.sleep(for: .seconds(2))
+            } catch {
+                if report == nil { self.error = error.localizedDescription }
+                return
+            }
         }
     }
 }
@@ -2252,12 +2813,15 @@ struct AUCardChrome: ViewModifier {
 
 /// Interrupteur T3 (30x18, piste bleue, pastille noire de 14).
 struct AUSwitch: View {
+    @Environment(\.colorScheme) private var scheme
     @Binding var isOn: Bool
     var body: some View {
         Button { isOn.toggle() } label: {
             ZStack(alignment: isOn ? .trailing : .leading) {
-                Capsule().fill(isOn ? AU.blue : Color.white.opacity(0.16))
-                Circle().fill(Color.black).frame(width: 14, height: 14).padding(2)
+                // Light mode: a grey track and a white knob (a white 16 % track and a black knob vanished).
+                Capsule().fill(isOn ? AU.blue : (scheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.14)))
+                Circle().fill(scheme == .dark ? Color.black : Color.white).frame(width: 14, height: 14).padding(2)
+                    .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.18), radius: 1, y: 0.5)
             }
             .frame(width: 30, height: 18)
             .animation(.easeOut(duration: 0.12), value: isOn)
@@ -2266,23 +2830,50 @@ struct AUSwitch: View {
     }
 }
 
-/// "Load more pull requests" / "Load more issues" (bouton outline sm, "Loading..." pendant le chargement).
-struct AULoadMoreButton: View {
+/// Taille de la première page (disque, premier rendu) et pas du défilement infini.
+let activityFirstPage = Int(ProcessInfo.processInfo.environment["FONDATION_ACTIVITY_LIMIT"] ?? "") ?? 30
+let activityPageStep = 30
+/// Lignes avant la fin qui déclenchent la lecture de la page suivante.
+let activityPrefetchRows = 8
+
+/// Pied des listes Issues / Pull requests à défilement infini : petit indicateur pendant la
+/// lecture de la page suivante, « End of list » à la fin, « Couldn't load more. Retry » après
+/// un échec. Visible, il demande la page suivante (liste courte, filtre qui masque des lignes) ;
+/// `token` change à chaque page reçue, ce qui relance la demande tant que le pied reste visible.
+struct AUListFooter: View {
+    enum Phase: Equatable { case loading, end, failed }
     @Environment(\.colorScheme) private var scheme
-    let title: String
-    var loading = false
-    let action: () -> Void
+    let phase: Phase
+    let noun: String
+    var token = 0
+    var onVisible: () -> Void = {}
+    let onRetry: () -> Void
+
     var body: some View {
-        Button(action: action) {
-            Text(loading ? "Loading..." : title).font(.system(size: 13, weight: .medium)).foregroundStyle(AU.fg(scheme))
-                .padding(.horizontal, 10).frame(height: 28)
-                .modifier(AUControlChrome(radius: 8))
+        Group {
+            switch phase {
+            case .loading:
+                ProgressView().controlSize(.small)
+                    .accessibilityLabel("Loading more \(noun)")
+            case .end:
+                Text("End of list").font(.system(size: 12)).foregroundStyle(AU.muted(scheme).opacity(0.8))
+            case .failed:
+                Button(action: onRetry) {
+                    HStack(spacing: 4) {
+                        Text("Couldn't load more.").foregroundStyle(AU.muted(scheme))
+                        Text("Retry").foregroundStyle(AU.fg(scheme)).underline()
+                    }
+                    .font(.system(size: 12))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Couldn't load more \(noun). Retry")
+            }
         }
-        .buttonStyle(.plain)
-        .disabled(loading)
-        .accessibilityLabel(title)
         .frame(maxWidth: .infinity)
-        .padding(.top, 12)
+        .frame(height: 36)
+        .padding(.top, 4)
+        .task(id: "\(phase)|\(token)") { if phase == .loading { onVisible() } }
     }
 }
 
@@ -2330,15 +2921,21 @@ struct WfEventDTO: Codable, Hashable { let at_ms: Int64; let text: String }
 struct WfQuestionDTO: Codable, Hashable {
     let step: Int; let title: String; let kind: String; let choices: [String]
     let answer: String?; let reason: String?; let skipped: Bool
+    /// Retirée par un autre client ou par le moteur (T3 "Closed elsewhere").
+    var withdrawn_by: String? = nil
+    /// Fil de l'agent qui pose la question (élément lié, touche L).
+    var thread_id: String? = nil
 }
-struct WfBeatDTO: Codable, Hashable { let name: String; let status: String; let step: Int; let attempts: Int? }
+struct WfBeatDTO: Codable, Hashable { let name: String; let status: String; let step: Int; let attempts: Int?; var thread_id: String? = nil }
 struct WfRunDTO: Codable, Hashable, Identifiable {
     let id: String; let workflow: String; let file: String; let status: String; let step: Int
     let started_ms: Int64; let updated_ms: Int64; let transcript: [WfEventDTO]; let questions: [WfQuestionDTO]
     /// Pause (T3 `paused`) : raison, version retirée, pauses d'affilée, reprise automatique (`resumesAt`).
     var detail: String? = nil; var unregistered: Bool? = nil; var pauses: Int? = nil; var resumes_at_ms: Int64? = nil
     var beats: [WfBeatDTO]? = nil
-    var openQuestion: WfQuestionDTO? { status == "waiting" ? questions.first { $0.step == step && $0.answer == nil && !$0.skipped } : nil }
+    /// Issue ou pull request dont parle le run.
+    var subject: WfSubjectDTO? = nil
+    var openQuestion: WfQuestionDTO? { status == "waiting" ? questions.first { $0.step == step && $0.answer == nil && !$0.skipped && $0.withdrawn_by == nil } : nil }
 }
 struct WfListDTO: Codable { let dir: String; let files: [WfFileDTO] }
 
@@ -2362,11 +2959,16 @@ struct WorkflowsClient {
     }
     func save(_ file: String, _ content: String) async -> String {
         guard let (d, c) = await req("api/labs/workflows/definitions/\(file)", "PUT", ["content": content]) else { return "Could not save" }
-        if c != 200 { return String(data: d, encoding: .utf8) ?? "Could not save" }
+        // T3 : un refus du serveur ne change rien (« Not saved. Nothing changed on the server. »).
+        if c != 200 { return "Not saved. Nothing changed on the server. " + (String(data: d, encoding: .utf8) ?? "") }
         let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any]
         return (o?["status"] as? String) ?? "Saved"
     }
-    func delete(_ file: String) async { _ = await req("api/labs/workflows/definitions/\(file)", "DELETE") }
+    @discardableResult
+    func delete(_ file: String) async -> Bool {
+        guard let (_, c) = await req("api/labs/workflows/definitions/\(file)", "DELETE") else { return false }
+        return (200..<300).contains(c)
+    }
     func start(_ file: String) async -> String? {
         guard let (d, c) = await req("api/labs/workflows/runs", "POST", ["file": file]) else { return "Could not start" }
         return c == 200 ? nil : String(data: d, encoding: .utf8)
@@ -2405,6 +3007,24 @@ struct WorkflowsPage: View {
     @FocusState private var reasonFocus: String?
     @State private var confirmDelete = false
     @State private var copied = false
+    /// Première lecture des runs pas encore revenue (T3 "Loading workflow runs").
+    @State private var runsLoaded = false
+    @State private var showKeys = false
+    /// T3 : "Needs you" (runs qui attendent) ou "All runs".
+    @AppStorage("activity.workflows.scope") private var runScope = "all"
+    /// Run ouvert sur sa propre page (T3 "Open on its own page" / "Back to the list").
+    @State private var focusedRun: String?
+    /// Run lu depuis une question (touche o) : "Back to question" y ramène.
+    @State private var returnToQuestion = false
+    /// Élément lié d'une question ouvert (touche L) : clé "<run>#<step>".
+    @State private var linkedItem: String?
+    /// Lien d'un fil d'agent qui ne mène à aucun run listé.
+    @State private var linkProblem: String?
+
+    /// Nom du fichier à supprimer, pour la confirmation T3.
+    private var pickedName: String { pickedFile ?? "" }
+    /// Environnement lié choisi mais injoignable.
+    private var peerOffline: Bool { environment != "local" && loadError }
 
     private var client: WorkflowsClient {
         if environment != "local", let p = store.peers.first(where: { $0.environmentId == environment }), let u = URL(string: p.endpoint) {
@@ -2434,12 +3054,24 @@ struct WorkflowsPage: View {
         .task(id: environment) {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
-                if isOn, let r = await client.runs() { runs = r }
+                if isOn, let r = await client.runs() { runs = r; resolveLink() }
             }
         }
-        .confirmationDialog("Delete \(pickedFile ?? "")?", isPresented: $confirmDelete) {
+        .confirmationDialog("Delete \(pickedName)? The workflows it defines can no longer be started.", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) {
-                if let f = pickedFile { Task { await client.delete(f); pickedFile = nil; draft = ""; fileName = ""; await reload() } }
+                if let f = pickedFile {
+                    Task {
+                        if await client.delete(f) {
+                            pickedFile = nil; draft = ""; fileName = ""
+                            await reload()
+                            // Le moteur relit le dossier en différé : le fichier peut encore être listé.
+                            editorStatus = list?.files.contains { $0.file == f } == true ? "Deleted, but what runs has not caught up yet." : "Deleted"
+                        } else {
+                            editorStatus = "Not deleted. Nothing changed on the server."
+                            await reload()
+                        }
+                    }
+                }
             }
             Button("Cancel", role: .cancel) {}
         } message: { Text("The file leaves the workflows folder. Runs already started keep their history.") }
@@ -2449,6 +3081,20 @@ struct WorkflowsPage: View {
         list = await client.definitions()
         loadError = list == nil
         runs = await client.runs() ?? []
+        runsLoaded = true
+        resolveLink()
+    }
+
+    /// Lien venu d'un fil lancé par un workflow : ouvre son run sur sa propre page.
+    private func resolveLink() {
+        guard let tid = WorkflowLink.take() else { return }
+        view = "runs"
+        if let r = WorkflowLink.run(for: tid, in: runs) {
+            focusedRun = r.id; openRun = r.id; linkProblem = nil
+        } else {
+            focusedRun = nil
+            linkProblem = "This link does not say which run this is from."
+        }
     }
 
     // En-tête : fil d'Ariane "Workflows", Environment, vue Runs / Questions / Definitions.
@@ -2520,16 +3166,68 @@ struct WorkflowsPage: View {
     private var runsView: some View {
         let shown = ordered(runs.filter { r in
             (workflowFilter.isEmpty || r.workflow == workflowFilter)
+                && (runScope == "all" || r.status == "waiting")
                 && (runFilter.isEmpty || r.workflow.localizedCaseInsensitiveContains(runFilter) || r.status.localizedCaseInsensitiveContains(runFilter))
         })
         return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                if returnToQuestion {
+                    Button { returnToQuestion = false; view = "questions" } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold))
+                            Text("Back to question")
+                            Text("Esc").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(AU.muted(scheme))
+                        }
+                        .font(.system(size: 12.5))
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.cancelAction)
+                }
+                Spacer()
+                Picker("Runs to show", selection: $runScope) {
+                    Text("Needs you").tag("queue")
+                    Text("All runs").tag("all")
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                .accessibilityLabel("Runs to show")
+            }
+            .padding(.horizontal, 20).padding(.top, 10)
+            if let linkProblem {
+                Text(linkProblem).font(.system(size: 12.5)).foregroundStyle(.orange)
+                    .padding(.horizontal, 20).padding(.top, 8)
+            }
             filterBar("Filter runs", $runFilter, kinds: false)
-            if loadError {
+            if list?.files.contains(where: { $0.error != nil }) == true {
+                // T3 : un fichier invalide n'arrête pas les runs de sa dernière version valide.
+                (Text("A workflow file has a problem.").fontWeight(.medium) + Text(" The last version that did keeps running."))
+                    .font(.system(size: 12.5)).foregroundStyle(.orange)
+                    .padding(.horizontal, 20).padding(.bottom, 8)
+            }
+            if !runsLoaded {
+                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Loading workflow runs") }
+                    .font(.system(size: 13)).foregroundStyle(AU.muted(scheme)).padding(20)
+            } else if peerOffline {
+                ActivityEmptyState(icon: "bolt.horizontal", title: "\(environmentLabel) is not connected",
+                                   message: "Its workflows show again when it reconnects. Pick another environment to see its runs.")
+            } else if loadError {
                 ActivityEmptyState(icon: "exclamationmark.triangle", title: "Could not load workflow runs", message: "The server did not answer.", actionTitle: "Retry") { Task { await reload() } }
             } else if runs.isEmpty {
                 ActivityEmptyState(icon: "flowchart", title: "No workflow runs yet", message: "Start one from Definitions.")
+            } else if let fid = focusedRun, let r = runs.first(where: { $0.id == fid }) {
+                // T3 : un run sur sa propre page, "Back to the list" revient à la liste.
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Button { focusedRun = nil } label: { Image(systemName: "arrow.left") }
+                            .buttonStyle(.plain).foregroundStyle(AU.muted(scheme))
+                            .help("Back to the list").accessibilityLabel("Back to the list")
+                        runCard(r, standalone: true)
+                    }
+                    .padding(.horizontal, 20).padding(.bottom, 20)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("The picked run")
+                }
             } else if shown.isEmpty {
-                Text("No run matches the filter.").foregroundStyle(AU.muted(scheme)).padding(20)
+                Text(runScope == "queue" && runFilter.isEmpty ? "Nothing waits on you." : "No run matches the filter.").foregroundStyle(AU.muted(scheme)).padding(20)
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
@@ -2553,8 +3251,8 @@ struct WorkflowsPage: View {
         }
     }
 
-    private func runCard(_ r: WfRunDTO) -> some View {
-        let open = openRun == r.id
+    private func runCard(_ r: WfRunDTO, standalone: Bool = false) -> some View {
+        let open = openRun == r.id || standalone
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: r.status == "waiting" ? "questionmark.circle" : r.status == "completed" ? "checkmark.circle" : "circle.dotted")
@@ -2570,19 +3268,32 @@ struct WorkflowsPage: View {
                 if r.status == "stopped" { Button("Resume") { act(r, "resume") } }
                 // T3 : un run en pause n'est pas fini, on peut encore l'annuler (ce qui coupe la reprise).
                 if !["cancelled", "completed"].contains(r.status) { Button("Cancel run") { act(r, "cancel") } }
-                Button(open ? "Back to the runs" : "Open run") { openRun = open ? nil : r.id }
+                if !standalone {
+                    Button(open ? "Back to the runs" : "Open run") { openRun = open ? nil : r.id }
+                    Button { focusedRun = r.id; openRun = r.id } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
+                        .help("Open on its own page").accessibilityLabel("Open on its own page")
+                }
+                Button("Open the file") {
+                    guard let f = list?.files.first(where: { $0.file == r.file }) else { return }
+                    view = "definitions"; pickedFile = f.file; fileName = f.file; draft = f.content; editorStatus = ""
+                }
+                .disabled(list?.files.contains { $0.file == r.file } != true)
             }
             if r.status == "failed" {
                 WorkflowPauseCard(run: r, scheme: scheme) { act(r, "resume") }
             }
             if open {
-                Text("What the run did").font(.system(size: 12, weight: .medium)).foregroundStyle(AU.muted(scheme))
-                ForEach(Array(r.transcript.enumerated()), id: \.offset) { _, e in
-                    HStack(alignment: .top, spacing: 8) {
-                        Text(T3.relative(e.at_ms)).font(.system(size: 11)).foregroundStyle(AU.muted(scheme)).frame(width: 44, alignment: .leading)
-                        Text(e.text).font(.system(size: 13)).foregroundStyle(AU.fg(scheme))
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("What the run did").font(.system(size: 12, weight: .medium)).foregroundStyle(AU.muted(scheme))
+                    ForEach(Array(r.transcript.enumerated()), id: \.offset) { _, e in
+                        HStack(alignment: .top, spacing: 8) {
+                            Text(T3.relative(e.at_ms)).font(.system(size: 11)).foregroundStyle(AU.muted(scheme)).frame(width: 44, alignment: .leading)
+                            Text(e.text).font(.system(size: 13)).foregroundStyle(AU.fg(scheme))
+                        }
                     }
                 }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("The run")
                 if let q = r.openQuestion { questionCard(r, q) }
             }
         }
@@ -2612,6 +3323,12 @@ struct WorkflowsPage: View {
         let done = pairs.filter { $0.0.openQuestion != $0.1 }
         return VStack(alignment: .leading, spacing: 0) {
             filterBar("Filter questions", $questionFilter, kinds: true)
+                .overlay(alignment: .trailing) {
+                    Button { showKeys.toggle() } label: { Image(systemName: "keyboard") }
+                        .buttonStyle(.plain).foregroundStyle(AU.muted(scheme)).padding(.trailing, 20)
+                        .help("Keyboard shortcuts").accessibilityLabel("Keyboard shortcuts")
+                        .popover(isPresented: $showKeys) { inboxKeysLegend }
+                }
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Questions waiting on you").font(.system(size: 12, weight: .medium)).foregroundStyle(AU.muted(scheme))
@@ -2619,14 +3336,27 @@ struct WorkflowsPage: View {
                         Text(pairs.isEmpty && !questionFilter.isEmpty ? "No question matches the filter." : "Nothing waits on you.")
                             .foregroundStyle(AU.muted(scheme))
                     }
-                    ForEach(waiting, id: \.0.id) { r, q in questionCard(r, q) }
+                    // T3 : la question ouverte a été répondue ou retirée ailleurs pendant la lecture de son élément lié.
+                    if let li = linkedItem, !waiting.contains(where: { "\($0.0.id)#\($0.1.step)" == li }) {
+                        HStack(spacing: 8) {
+                            Text("This run no longer lists it.").font(.system(size: 12.5)).foregroundStyle(.orange)
+                            Button("Dismiss") { linkedItem = nil }.controlSize(.small)
+                        }
+                    }
+                    ForEach(waiting, id: \.0.id) { r, q in
+                        if linkedItem == "\(r.id)#\(q.step)" {
+                            WorkflowLinkedItemPane(run: r, question: q, scheme: scheme, store: store) { linkedItem = nil }
+                        } else {
+                            questionCard(r, q)
+                        }
+                    }
                     if !done.isEmpty {
                         Text("Answered").font(.system(size: 12, weight: .medium)).foregroundStyle(AU.muted(scheme)).padding(.top, 8)
                         ForEach(Array(done.enumerated()), id: \.offset) { _, p in
                             HStack {
                                 Text(p.1.title).foregroundStyle(AU.fg(scheme))
                                 Spacer()
-                                Text(p.1.skipped ? "Skipped" : p.1.answer.map { "Answered \($0)" } ?? "Not answered: \(statusLabel(p.0.status))")
+                                Text(p.1.skipped ? "Skipped" : p.1.answer.map { "Answered \($0)" } ?? (p.1.withdrawn_by != nil ? "Closed elsewhere" : "Not answered: \(statusLabel(p.0.status))"))
                                     .foregroundStyle(AU.muted(scheme))
                             }
                             .font(.system(size: 13))
@@ -2638,6 +3368,21 @@ struct WorkflowsPage: View {
         }
         .onAppear { installInboxKeys() }
         .onDisappear { if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil } }
+    }
+
+    /// Légende des touches de l'inbox (T3 "Keyboard shortcuts").
+    private var inboxKeysLegend: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Keyboard shortcuts").font(.system(size: 13, weight: .semibold)).foregroundStyle(AU.fg(scheme))
+            ForEach([("1–9", "answer"), ("r", "reason"), ("o", "read the run"), ("l", "open linked item"), ("esc", "back to the decision"), ("tab", "move between controls")], id: \.0) { k, what in
+                HStack(spacing: 8) {
+                    Text(k).font(.system(size: 11.5, design: .monospaced)).frame(minWidth: 34)
+                        .padding(.vertical, 1).background(RoundedRectangle(cornerRadius: 4).fill(AU.controlBg(scheme)))
+                    Text(what).font(.system(size: 12.5)).foregroundStyle(AU.muted(scheme))
+                }
+            }
+        }
+        .padding(14)
     }
 
     /// T3 : dans l'inbox, 1-9 répond à la première question en attente, r place le curseur dans sa raison.
@@ -2653,6 +3398,10 @@ struct WorkflowsPage: View {
                           && (questionFilter.isEmpty || q.title.localizedCaseInsensitiveContains(questionFilter)) })
             else { return e }
             if ch == "r" { reasonFocus = r.id; return nil }
+            // "o" : lire le run de la question (vue Runs, run ouvert).
+            if ch == "o" { openRun = r.id; focusedRun = nil; returnToQuestion = true; view = "runs"; return nil }
+            // "l" : élément lié de la question (fil de l'agent, issue ou pull request du run).
+            if ch == "l", WorkflowLinkedItemPane.hasLinkedItem(r, q) { linkedItem = "\(r.id)#\(q.step)"; return nil }
             guard let n = Int(ch), (1...9).contains(n), n <= q.choices.count else { return e }
             if !e.isARepeat { act(r, "answer", choice: q.choices[n - 1], reason: reasons[r.id]) }
             return nil
@@ -2672,6 +3421,9 @@ struct WorkflowsPage: View {
                         .accessibilityLabel("Answer \(c)")
                 }
                 Button("Skip") { act(r, "skip") }
+                if WorkflowLinkedItemPane.hasLinkedItem(r, q) {
+                    Button("Open linked item") { linkedItem = "\(r.id)#\(q.step)" }
+                }
             }
             TextField("Reason (r). Goes with whichever answer you pick.", text: Binding(get: { reasons[r.id] ?? "" }, set: { reasons[r.id] = $0 }))
                 .textFieldStyle(.roundedBorder)
@@ -2690,13 +3442,17 @@ struct WorkflowsPage: View {
         let current = files.first { $0.file == pickedFile }
         return HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
-                Button { pickedFile = nil; fileName = ""; draft = "{\n  \"name\": \"New workflow\",\n  \"steps\": [\n    { \"kind\": \"note\", \"text\": \"Hello\" }\n  ]\n}\n"; editorStatus = "" } label: {
+                Button { guard leaveDraftIfConfirmed(files) else { return }; pickedFile = nil; fileName = ""; draft = "{\n  \"name\": \"New workflow\",\n  \"steps\": [\n    { \"kind\": \"note\", \"text\": \"Hello\" }\n  ]\n}\n"; editorStatus = "" } label: {
                     Label("New file", systemImage: "plus")
                 }
                 .accessibilityLabel("New file")
-                if files.isEmpty { Text("Loading the workflow files…").font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).opacity(list == nil ? 1 : 0) }
+                if loadError {
+                    // T3 WorkflowsEmpty : « Could not read the workflow files ».
+                    Text("Could not read the workflow files").font(.system(size: 12, weight: .medium)).foregroundStyle(.orange)
+                } else if files.isEmpty { Text("Loading the workflow files…").font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).opacity(list == nil ? 1 : 0) }
                 ForEach(files) { f in
                     Button {
+                        guard pickedFile == f.file || leaveDraftIfConfirmed(files) else { return }
                         pickedFile = f.file; fileName = f.file; draft = f.content; editorStatus = ""
                     } label: {
                         HStack {
@@ -2737,14 +3493,29 @@ struct WorkflowsPage: View {
                 }
                 if let current {
                     let n = runs.filter { $0.file == current.file }.count
-                    Text(current.error.map { "Does not load: \($0). The last version that did keeps running." }
-                         ?? (n == 0 ? "Has not run yet." : "\(n) run\(n == 1 ? "" : "s")"))
+                    Text(current.error == nil ? (n == 0 ? "Has not run yet." : "\(n) run\(n == 1 ? "" : "s")")
+                         : "The file on disk does not load. The last version that did keeps running.")
                         .font(.system(size: 12)).foregroundStyle(current.error == nil ? AU.muted(scheme) : .orange)
+                    if let err = current.error { Text(err).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(.orange).textSelection(.enabled) }
+                }
+                if peerOffline {
+                    // Le brouillon reste dans l'éditeur ; Save réessaie quand l'environnement revient.
+                    Text("\(environmentLabel) is not connected. What you write here stays, and saves once it is back.")
+                        .font(.system(size: 12)).foregroundStyle(.orange)
+                }
+                // T3 : statut de l'éditeur (« Unsaved changes » tant que le brouillon diffère du fichier).
+                if draftIsDirty(current) {
+                    Text("Unsaved changes").font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).accessibilityAddTraits(.updatesFrequently)
                 }
                 if !editorStatus.isEmpty {
                     Text(editorStatus).font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).accessibilityLabel(editorStatus)
                 }
                 if copied { Text("Copied").font(.system(size: 12)).foregroundStyle(AU.muted(scheme)) }
+                if list == nil && !loadError {
+                    // T3 : éditeur pas encore prêt tant que les fichiers ne sont pas lus.
+                    Text("Loading the editor…").font(.system(size: 13)).foregroundStyle(AU.muted(scheme))
+                        .padding(.vertical, 6).accessibilityAddTraits(.updatesFrequently)
+                }
                 TextEditor(text: $draft).font(.system(size: 12.5, design: .monospaced))
                     .scrollContentBackground(.hidden)
                     .padding(8)
@@ -2752,11 +3523,28 @@ struct WorkflowsPage: View {
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(AU.hairline(scheme)))
                     .accessibilityLabel("Workflow definition")
                 if let dir = list?.dir {
-                    Text(dir).font(.system(size: 11)).foregroundStyle(AU.muted(scheme)).textSelection(.enabled)
+                    Text("Every file in \(dir) defines workflows. A change to one is picked up without a restart.")
+                        .font(.system(size: 11)).foregroundStyle(AU.muted(scheme)).textSelection(.enabled)
                 }
             }
             .padding(16)
         }
+    }
+
+    private func draftIsDirty(_ current: WfFileDTO?) -> Bool {
+        if let current { return draft != current.content }
+        return !fileName.trimmingCharacters(in: .whitespaces).isEmpty && !draft.isEmpty
+    }
+
+    /// T3 WorkflowDefinitionEditor (useBlocker) : quitter un brouillon modifié demande d'abord.
+    private func leaveDraftIfConfirmed(_ files: [WfFileDTO]) -> Bool {
+        guard draftIsDirty(files.first { $0.file == pickedFile }) else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Leave without saving? Your changes to this file are lost."
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Leave")
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     private func save() {
@@ -2850,5 +3638,43 @@ struct WorkflowPauseCard: View {
         let lead = attempts > 0 ? "\(WorkflowPauseText.ordinalTry(attempts)) · " : ""
         return lead + T3.relative(run.updated_ms) + " · "
             + WorkflowPauseText.when(retired: run.unregistered == true, resumesAt: run.resumes_at_ms, now: now)
+    }
+}
+
+// ── Mesures des listes (FONDATION_ACTIVITY_TIMING_FILE) ──
+
+
+/// Mesures des pages Issues / Pull requests : temps jusqu'à la première ligne et jusqu'à la liste
+/// complète. Actif seulement avec `FONDATION_ACTIVITY_TIMING_FILE` (une ligne JSON par mesure).
+@MainActor enum ActivityTiming {
+    nonisolated private static let path = ProcessInfo.processInfo.environment["FONDATION_ACTIVITY_TIMING_FILE"]
+    private static var starts: [String: Date] = [:]
+    private static var firstDone: Set<String> = []
+
+    nonisolated static var enabled: Bool { path != nil }
+
+    /// Début de chargement de la page (montage ou changement de filtre).
+    static func start(_ page: String) {
+        guard enabled else { return }
+        starts[page] = Date()
+        firstDone.remove(page)
+    }
+
+    /// `first_row` (une fois par démarrage) puis `full_list`. `source` : cache ou network.
+    static func mark(_ page: String, _ event: String, source: String, rows: Int) {
+        guard let path, let t0 = starts[page] else { return }
+        if event == "first_row" {
+            guard !firstDone.contains(page) else { return }
+            firstDone.insert(page)
+        }
+        let ms = Int(Date().timeIntervalSince(t0) * 1000)
+        let line = "{\"page\":\"\(page)\",\"event\":\"\(event)\",\"source\":\"\(source)\",\"ms\":\(ms),\"rows\":\(rows),\"at\":\"\(ISO8601DateFormatter().string(from: Date()))\"}\n"
+        if let h = FileHandle(forWritingAtPath: path) {
+            h.seekToEndOfFile()
+            h.write(Data(line.utf8))
+            try? h.close()
+        } else {
+            try? line.write(toFile: path, atomically: true, encoding: .utf8)
+        }
     }
 }

@@ -8,6 +8,7 @@ enum MobileSurface: String, CaseIterable, Identifiable {
     case terminal = "Terminal"
     case pr = "PR & Issues"
     case browser = "Browser"
+    case devices = "Devices"
     case sideChat = "Side Chat"
     var id: String { rawValue }
 }
@@ -15,11 +16,27 @@ enum MobileSurface: String, CaseIterable, Identifiable {
 @main
 struct FondationMobileApp: App {
     // Arguments de lancement (`-FONDATION_DAEMON_URL http://...`, utilisés par agent-device --launch-args) ou variable d'environnement.
-    @State private var store = FondationStoreViewModel(
-        baseURL: UserDefaults.standard.string(forKey: "FONDATION_DAEMON_URL").flatMap(URL.init(string:))
-            ?? FondationStoreViewModel.defaultBaseURL
-    )
+    // Then the environment used last (MobileActiveEnvironment).
+    @State private var store: FondationStoreViewModel = {
+        let s = FondationStoreViewModel(baseURL: MobileActiveEnvironment.launchURL())
+        // Navigation by pushed routes: no thread picked from the disk cache either, or the first
+        // frame of the "New chat" opening screen drew the cache's latest chat.
+        s.draftRequested = true
+        s.selectedThreadId = nil
+        return s
+    }()
     @State private var voice = VoiceController()
+    /// [ios-parity2] Raccourcis de l'icône (Quick Actions) choisis à froid ou à chaud.
+    @UIApplicationDelegateAdaptor(MobileShortcutAppDelegate.self) private var shortcutDelegate
+    @Environment(\.scenePhase) private var scenePhase // [notices] suivi des notifications en arrière-plan
+
+    init() {
+        // [connect] Launch latency: the tunnel opens before the first view, the store logs when
+        // it has a fresh shell and a live stream (Caches/relay-tunnel.log).
+        AccountRelayTunnel.appendDiagnostic("[app] launch")
+        FondationStoreViewModel.diagnostic = { AccountRelayTunnel.appendDiagnostic($0) }
+        MobileActiveEnvironment.warmStart(MobileActiveEnvironment.launchURL())
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -34,16 +51,40 @@ struct FondationMobileApp: App {
                     MobileNativeRoot(store: store, voice: voice)
                 }
             }
+            .task { ChatPerfProbe.startIfRequested(store: store) } // perf bench, inert without FONDATION_PERF_PROBE
+            .environment(\.providerMarks, ProviderMarks(store.providers)) // badge des comptes (lignes de fil)
+            // Logo T3 des lignes "Context handoff" (TimelineHandoffRow, FondationKit).
+            .environment(\.timelineProviderLogo, TimelineProviderLogo { _, driver, size in
+                AnyView(MobileProviderLogo(provider: driver, size: size))
+            })
             .mobileAccountRoot(store: store) // [account] deep links, tunnel restore, device approval alert
+            .onChange(of: store.baseURL) { _, url in MobileActiveEnvironment.save(url) } // [connect]
+            .deviceConnectorsHost(baseURL: store.baseURL) // [connectors] canal fondation-device et invites d'approbation
             .msDebugDeepLinks(store: store) // [ios-settings] liens de test, Debug seulement
+            .msDictationLive(store: store) // [voice] Live Activity de dictée, alertes micro, dictées enregistrées
+            .mobileWidgetPublisher(store: store) // [ios-parity2] widgets Agents et Usage, raccourcis de l'icône
             .task {
+                // iOS navigates by pushed routes: the store must never pick a thread on its own.
+                // Without this, the first shell after launch selected the latest thread and the
+                // "New chat" opening screen turned into that chat.
+                store.draftRequested = true
                 store.startSync()
+                MobileDictation.shared.bind(store) // [voice] moteurs Mac et cloud via l'environnement connecté
                 MSNotifier.shared.start(store)
+                MSTurnActivity.shared.start(store) // [connect] Live Activity locale du tour en cours
                 // [browser] "Prendre la main" ouvre l'écran Browser sur l'onglet ; notification d'intervention.
                 PreviewStreamRouter.open = { tab in MobileScreens.push(.browser(tabId: tab)) }
                 BrowserInterventionNotifier.shared.start(store)
                 MobileThreadA11yDump.startIfRequested() // [ios-threads] test hook, off unless -FONDATION_A11Y_HINT_DUMP 1
             }
+        }
+        // [notices] Notifications locales quand l'app passe en arrière-plan (MSNotifier).
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { MSNotifier.shared.didEnterBackground() }
+            if phase == .active { MSNotifier.shared.didBecomeActive() } // [notices] presence for the other devices
+        }
+        .backgroundTask(.appRefresh(MSNotifier.refreshTaskId)) {
+            await MSNotifier.shared.backgroundRefresh()
         }
     }
 }
@@ -123,7 +164,7 @@ struct FondationMobileRootView: View {
                 }
             }
         }
-        .tint(FondationPalette.terracotta)
+        .tint(T3M.primary)
         .sheet(isPresented: $showQRScanner) {
             QRScannerSheet { uri in
                 _ = store.applyPairingURI(uri)
@@ -435,6 +476,8 @@ struct FondationMobileRootView: View {
                 }
             case .browser:
                 BrowserPreviewView()
+            case .devices:
+                MobileDevicesSurface(store: store)
             case .sideChat:
                 SideChatView(store: store)
             }

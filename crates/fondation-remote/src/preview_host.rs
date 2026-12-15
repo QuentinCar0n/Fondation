@@ -110,7 +110,7 @@ pub fn find_headless_shell(p: &HostProbe) -> Option<PathBuf> {
             Some((rev, e.path()))
         })
         .collect();
-    revs.sort_by(|a, b| b.0.cmp(&a.0));
+    revs.sort_by_key(|r| std::cmp::Reverse(r.0));
     for (_, rev_dir) in revs {
         let Ok(platforms) = std::fs::read_dir(&rev_dir) else {
             continue;

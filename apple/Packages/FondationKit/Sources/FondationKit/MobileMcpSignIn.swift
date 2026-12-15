@@ -76,8 +76,14 @@ struct MobileMcpSignInRow: View {
             .buttonStyle(.plain)
             .disabled(!opensSignIn)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel(opensSignIn ? "Sign in to \(server)" : "\(label), \(signedIn ? "signed in" : "turned off")") // T3 thread-work-log.tsx accessibilityLabel
+            .accessibilityLabel(opensSignIn ? "Sign in to \(server)" : signedIn ? "\(label), signed in" : "\(label), turned off") // T3 thread-work-log.tsx accessibilityLabel
             .accessibilityAddTraits(opensSignIn ? .isButton : [])
+            // [ios-parity2] T3 : indice et copie de la ligne à l'appui long.
+            .accessibilityHint(opensSignIn ? "Opens the sign-in. Long press to copy." : "Long press to copy.")
+            .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
+                UIPasteboard.general.string = label
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            })
             // FONDATION_MCP_SIGNIN_OPEN=<serveur> : ouvre la feuille au démarrage (preuves, sans presser Sign in).
             .onAppear {
                 let forced = ProcessInfo.processInfo.environment["FONDATION_MCP_SIGNIN_OPEN"]

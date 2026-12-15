@@ -38,6 +38,14 @@ struct IssueDetailPage: View {
     private var number: UInt64 { item.issue.number }
     @State private var linkTick = 0
     @State private var linkedPRs: [AggregatedPullRequest] = []
+    /// Commentaires plus anciens déjà lus (T3 « Load more ») et reste à lire.
+    @State private var olderComments: [ForgeComment] = []
+    @State private var olderLeft: UInt64?
+    @State private var loadingOlder = false
+    /// Personnes assignables du dépôt (nil : pas encore lues).
+    @State private var assignable: [ForgePerson]?
+    /// Audience du commentaire sur un tracker qui en a (T3 IssueCommentComposer).
+    @State private var internalNote = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -112,7 +120,7 @@ struct IssueDetailPage: View {
                 }
                 ActivityMenu(icon: "ellipsis", title: "More") {
                     Button("Edit title") { titleDraft = title; editingTitle = true }
-                    Button("Change labels…") { openLabels() }
+                    Button("Change labels…") { openLabels() }.disabled(detail?.viewerCanTriage == false)
                     Button("Copy link") { forgeCopy(detail?.url ?? item.issue.url) }
                 }
             }
@@ -180,10 +188,17 @@ struct IssueDetailPage: View {
                             }
                         }
                         ForgeSection(title: "Activity", trailing: "\(d.comments.count) comment\(d.comments.count == 1 ? "" : "s")") {
-                            if d.comments.isEmpty {
+                            if d.commentsUnavailable == true {
+                                Text("Comments could not be loaded.").font(T3.small).foregroundStyle(T3.textDim(scheme))
+                            } else if d.comments.isEmpty {
                                 Text("No comments yet.").font(T3.small).foregroundStyle(T3.textDim(scheme))
                             }
-                            ForEach(d.comments) { ForgeCommentCard(comment: $0) }
+                            if (olderLeft ?? d.olderComments ?? 0) > 0 {
+                                Button(loadingOlder ? "Loading…" : "Load more") { Task { await loadOlder(d) } }
+                                    .buttonStyle(.link).font(.system(size: 12)).disabled(loadingOlder)
+                            }
+                            ForEach(olderComments + d.comments) { ForgeCommentCard(comment: $0) }
+                            if !d.isOpen { closedEvent(d) }
                         }
                         composer(d)
                     }
@@ -197,7 +212,11 @@ struct IssueDetailPage: View {
                             }
                             Button("Change labels…") { openLabels() }
                                 .buttonStyle(.link).font(.system(size: 12))
+                                .disabled(d.viewerCanTriage == false)
                                 .popover(isPresented: $showLabels, arrowEdge: .leading) { labelsPicker(d) }
+                            if d.viewerCanTriage == false {
+                                Text("Changing labels needs triage access on this tracker.").font(.system(size: 11)).foregroundStyle(T3.textDim(scheme))
+                            }
                         }
                         ForgeSection(title: "Assignees") {
                             if d.assignees.isEmpty {
@@ -228,13 +247,18 @@ struct IssueDetailPage: View {
                 .frame(maxWidth: .infinity)
             }
         } else {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            VStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Loading issue").font(T3.small).foregroundStyle(AU.muted(scheme))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityElement(children: .combine)
         }
     }
 
     /// "Change assignees" : personnes connues de l'issue + saisie libre (Search people).
     private func assigneesPicker(_ d: IssueFullDetail) -> some View {
-        let known = Array(Set(d.assignees + [d.author] + d.comments.map(\.author))).sorted()
+        let known = Array(Set(d.assignees + [d.author] + d.comments.map(\.author) + (assignable ?? []).map(\.login))).sorted()
         let q = assigneeSearch.trimmingCharacters(in: .whitespaces)
         let shown = known.filter { q.isEmpty || $0.localizedCaseInsensitiveContains(q) }
         return VStack(alignment: .leading, spacing: 8) {
@@ -249,6 +273,10 @@ struct IssueDetailPage: View {
                                         set: { if $0 { assigneeSelection.insert(p) } else { assigneeSelection.remove(p) } }))
                     .toggleStyle(.checkbox).font(T3.small)
             }
+            // `gh repo view --json assignableUsers` rend une page de 100 au plus.
+            if (assignable?.count ?? 0) >= 100 {
+                Text("More people exist than are listed here.").font(.system(size: 11)).foregroundStyle(T3.textDim(scheme))
+            }
             HStack {
                 Spacer()
                 Button("Cancel") { showAssignees = false }
@@ -262,6 +290,9 @@ struct IssueDetailPage: View {
             }
         }
         .padding(12).frame(width: 260)
+        .task {
+            if assignable == nil { assignable = (try? await store.fetchAssignableUsers(projectId: item.projectId)) ?? [] }
+        }
     }
 
     private func composer(_ d: IssueFullDetail) -> some View {
@@ -280,6 +311,16 @@ struct IssueDetailPage: View {
                     }
                 }
             HStack {
+                if d.commentAudiences?.contains("internal") == true {
+                    Menu(internalNote ? "Internal note" : "Reply to customer") {
+                        Picker("Comment audience", selection: $internalNote) {
+                            Text("Internal note").tag(true)
+                            Text("Reply to customer").tag(false)
+                        }
+                        .pickerStyle(.inline)
+                    }
+                    .menuStyle(.borderlessButton).fixedSize().font(T3.small)
+                }
                 if d.isOpen {
                     Toggle("Closes this issue", isOn: $closeWithComment).toggleStyle(.checkbox).font(T3.small)
                 }
@@ -289,6 +330,27 @@ struct IssueDetailPage: View {
                     .disabled(busy || comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
+    }
+
+    /// Fin de l'activité d'une issue fermée (T3 IssueDetailPanel `closed` : « closed this as {reason} »).
+    private func closedEvent(_ d: IssueFullDetail) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: d.stateReason == "NOT_PLANNED" ? "nosign" : "checkmark.circle")
+                .font(.system(size: 11)).foregroundStyle(T3.hex(0xA371F7))
+            Text(Self.closedText(d.stateReason)).font(T3.small).foregroundStyle(AU.muted(scheme))
+            if let at = d.closedAt {
+                Text("\(activityRelative(at)) ago").font(T3.small).foregroundStyle(T3.textDim(scheme))
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// T3 `is()` : « NOT_PLANNED » devient « Not planned ».
+    static func closedText(_ reason: String?) -> String {
+        guard let r = reason?.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ")
+            .trimmingCharacters(in: .whitespaces).lowercased(), !r.isEmpty else { return "closed this" }
+        return "closed this as \(r.prefix(1).uppercased() + r.dropFirst())"
     }
 
     // MARK: Linked pull requests / Thread links (T3 IssueDetailPanel, IssueThreadLinks)
@@ -309,7 +371,8 @@ struct IssueDetailPage: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Pull request #\(p.pr.number): \(p.pr.title)")
+                .help("Open pull request #\(p.pr.number) on host")
+                .accessibilityLabel("Open pull request #\(p.pr.number) on host")
             }
         }
         .task(id: item.id) {
@@ -326,6 +389,9 @@ struct IssueDetailPage: View {
         let linked = threads.filter { linkTick >= 0 && ThreadLinkedIssues.numbers($0.id).contains(number) }
         let current = store.selectedThreadId
         return ForgeSection(title: "Threads", trailing: linked.isEmpty ? nil : "\(linked.count)") {
+            if linked.count > 1 {
+                Text("Linked from \(linked.count) threads").font(.system(size: 11)).foregroundStyle(T3.textDim(scheme))
+            }
             ForEach(linked, id: \.id) { t in
                 HStack(spacing: 6) {
                     Image(systemName: "bubble.left").font(.system(size: 10)).foregroundStyle(AU.muted(scheme))
@@ -347,6 +413,7 @@ struct IssueDetailPage: View {
             }
             .menuStyle(.borderlessButton).fixedSize().font(.system(size: 11))
             .disabled(threads.isEmpty)
+            .help("Link issue to a thread").accessibilityLabel("Link issue to a thread")
         }
     }
 
@@ -367,9 +434,19 @@ struct IssueDetailPage: View {
             Text("Change labels").font(.system(size: 12, weight: .semibold))
             TextField("Search labels", text: $labelSearch).textFieldStyle(.roundedBorder)
             if let labelsError {
+                // T3 : « The labels could not be read. » puis la cause.
+                Text("The labels could not be read.").font(T3.small).foregroundStyle(T3.stop)
                 Text(labelsError).font(T3.small).foregroundStyle(T3.stop).lineLimit(3)
             } else if repoLabels == nil {
                 ProgressView().controlSize(.small)
+            } else if all.isEmpty {
+                Text("This tracker has no labels.").font(T3.small).foregroundStyle(.secondary)
+            } else if shown.isEmpty {
+                Text("No label matches that.").font(T3.small).foregroundStyle(.secondary)
+            }
+            // Le démon lit 200 labels au plus (`gh label list --limit 200`).
+            if (repoLabels?.count ?? 0) >= 200 {
+                Text("More labels exist than are listed here.").font(.system(size: 11)).foregroundStyle(.secondary)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
@@ -454,7 +531,7 @@ struct IssueDetailPage: View {
                 }
             }
         } else {
-            run(.issueComment(body: body), success: "Comment posted") { comment = "" }
+            run(.issueComment(body: body, internal: internalNote), success: "Comment posted") { comment = "" }
         }
     }
 
@@ -496,7 +573,23 @@ struct IssueDetailPage: View {
         }
     }
 
+    /// Page de commentaires plus anciens, ajoutée avant ceux déjà affichés.
+    private func loadOlder(_ d: IssueFullDetail) async {
+        loadingOlder = true
+        defer { loadingOlder = false }
+        do {
+            let page = try await store.fetchOlderIssueComments(projectId: item.projectId, number: number,
+                                                               before: d.comments.count + olderComments.count)
+            olderComments = page.comments + olderComments
+            olderLeft = page.older
+        } catch {
+            banner = (error.localizedDescription, true)
+        }
+    }
+
     private func load() async {
+        olderComments = []
+        olderLeft = nil
         loading = true
         defer { loading = false }
         do {

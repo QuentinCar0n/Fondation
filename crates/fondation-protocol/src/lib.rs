@@ -146,7 +146,7 @@ impl ProviderCapabilities {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelDescriptor {
     pub id: String,
     pub label: String,
@@ -164,6 +164,14 @@ pub struct ModelDescriptor {
     /// choice screen titled by the descriptor label, "Option" when it has none).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<ModelSelectDescriptor>,
+    /// T3 manifest `effort` select of the model (Claude profiles, Codex `supportedReasoningEfforts`),
+    /// limited to the levels Fondation sends: `low`, `medium`, `high`, `xhigh`, `max`. Empty when the
+    /// model has no effort control (Claude Haiku 4.5 only has Thinking) or the list is unknown.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub efforts: Vec<String>,
+    /// Effort the model starts with (`isDefault` of the T3 select, Codex `defaultReasoningEffort`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_effort: Option<String>,
 }
 
 /// [wave19] T3 `select` model option descriptor: an id, an optional label, and its choices (the first
@@ -196,6 +204,95 @@ pub struct ProviderInstanceConfig {
     pub default_model: Option<String>,
     #[serde(default)]
     pub enabled: bool,
+    /// T3 `displayName` / `accentColor` plus the badge label and typography of the account.
+    #[serde(default, flatten)]
+    pub appearance: ProviderAppearance,
+}
+
+/// How an instance (a Claude account, for example) is marked across the apps: T3 `accentColor`
+/// and its initials badge, plus a badge label and a typography choice.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderAppearance {
+    /// `#rrggbb`, T3 `accentColor`. None: no badge (T3 shows the badge only with a color).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent_color: Option<String>,
+    /// Up to 3 characters shown in the badge. None: initials of the label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub badge_label: Option<String>,
+    /// `default` | `rounded` | `serif` | `monospaced`, for the name and the badge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_design: Option<String>,
+    /// `regular` | `bold`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_weight: Option<String>,
+}
+
+pub const PROVIDER_FONT_DESIGNS: [&str; 4] = ["default", "rounded", "serif", "monospaced"];
+pub const PROVIDER_FONT_WEIGHTS: [&str; 2] = ["regular", "bold"];
+
+impl ProviderAppearance {
+    /// Drops invalid values: a color that is not `#rgb`/`#rrggbb` (stored lowercase `#rrggbb`),
+    /// an empty badge (longer ones are cut to 3 characters), unknown typography names.
+    pub fn normalized(&self) -> Self {
+        Self {
+            accent_color: self.accent_color.as_deref().and_then(normalize_hex_color),
+            badge_label: self
+                .badge_label
+                .as_deref()
+                .map(|b| {
+                    b.trim()
+                        .chars()
+                        .filter(|c| !c.is_whitespace())
+                        .take(3)
+                        .collect::<String>()
+                })
+                .filter(|b| !b.is_empty()),
+            font_design: self
+                .font_design
+                .as_deref()
+                .map(|f| f.trim().to_ascii_lowercase())
+                .filter(|f| PROVIDER_FONT_DESIGNS.contains(&f.as_str())),
+            font_weight: self
+                .font_weight
+                .as_deref()
+                .map(|f| f.trim().to_ascii_lowercase())
+                .filter(|f| PROVIDER_FONT_WEIGHTS.contains(&f.as_str())),
+        }
+    }
+}
+
+/// `#RGB`, `#RRGGBB` (with or without `#`) to lowercase `#rrggbb`.
+pub fn normalize_hex_color(raw: &str) -> Option<String> {
+    let h = raw.trim().trim_start_matches('#');
+    if !h.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let full = match h.len() {
+        3 => h.chars().flat_map(|c| [c, c]).collect::<String>(),
+        6 => h.to_string(),
+        _ => return None,
+    };
+    Some(format!("#{}", full.to_ascii_lowercase()))
+}
+
+/// Badge initials (T3 provider badge): first letters of the first and last words, or the first
+/// two letters of a single word. "Claude Augura" gives "CA", "Perso" gives "PE".
+pub fn provider_initials(label: &str) -> String {
+    let words: Vec<&str> = label
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let first = |w: &str| {
+        w.chars()
+            .next()
+            .map(|c| c.to_uppercase().collect::<String>())
+            .unwrap_or_default()
+    };
+    match words.as_slice() {
+        [] => "?".into(),
+        [one] => one.chars().take(2).collect::<String>().to_uppercase(),
+        [a, .., b] => format!("{}{}", first(a), first(b)),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -220,6 +317,15 @@ pub struct ProviderInstanceStatus {
     /// T3 `provider.auth.email`: the signed-in account, first line of "ChatGPT sharing is on".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth_email: Option<String>,
+    /// Color, badge and typography of the instance (from its saved config).
+    #[serde(default, flatten)]
+    pub appearance: ProviderAppearance,
+    /// Badge text actually shown: `badge_label`, or the initials of the label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub badge_text: Option<String>,
+    /// Claude config folder (`CLAUDE_CONFIG_DIR`, T3 `homePath`), as typed (`~` kept).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_dir: Option<String>,
 }
 
 // ── Settings & Policies ──
@@ -361,21 +467,23 @@ impl McpServerConfig {
     /// A secret sent back empty keeps the value already stored.
     pub fn keep_secrets_from(&mut self, stored: &McpServerConfig) {
         for k in self.secret_keys.clone() {
-            if self.env.get(&k).is_some_and(|v| v.is_empty()) {
-                if let Some(old) = stored.env.get(&k) {
-                    self.env.insert(k.clone(), old.clone());
-                }
+            if self.env.get(&k).is_some_and(|v| v.is_empty())
+                && let Some(old) = stored.env.get(&k)
+            {
+                self.env.insert(k.clone(), old.clone());
             }
-            if self.headers.get(&k).is_some_and(|v| v.is_empty()) {
-                if let Some(old) = stored.headers.get(&k) {
-                    self.headers.insert(k.clone(), old.clone());
-                }
+            if self.headers.get(&k).is_some_and(|v| v.is_empty())
+                && let Some(old) = stored.headers.get(&k)
+            {
+                self.headers.insert(k.clone(), old.clone());
             }
         }
-        if let (Some(o), Some(old)) = (self.oauth.as_mut(), stored.oauth.as_ref()) {
-            if o.client_secret.is_empty() && o.client_secret_saved && o.client_id == old.client_id {
-                o.client_secret = old.client_secret.clone();
-            }
+        if let (Some(o), Some(old)) = (self.oauth.as_mut(), stored.oauth.as_ref())
+            && o.client_secret.is_empty()
+            && o.client_secret_saved
+            && o.client_id == old.client_id
+        {
+            o.client_secret = old.client_secret.clone();
         }
         if let Some(o) = self.oauth.as_mut() {
             o.client_secret_saved = false;
@@ -512,8 +620,17 @@ pub struct ThreadSummary {
     /// it until real activity (a new turn) clears the pin.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_unsettled_at_ms: Option<i64>,
+    /// T3 `archivedAt`: the thread is archived. List endpoints and the shell leave it out unless
+    /// asked; search still finds it. Older rows have no value (not archived).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived_at_ms: Option<i64>,
     pub last_seq: u64,
     pub pending_approvals: u32,
+    /// Kind of the request the thread waits on (`approval`, `user_input`, `secret`, `feedback`,
+    /// `link`, `handoff`), None once nothing waits. The thread list shows "Input" for `user_input`
+    /// and "Approval" otherwise (T3 thread-list-v2-items `approval` / `input`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_request_kind: Option<String>,
     pub diff_added: u32,
     pub diff_removed: u32,
     pub updated_at_ms: i64,
@@ -538,6 +655,193 @@ pub struct TurnModelOptions {
     /// [wave19] Choices of the model's generic `select` descriptors, by descriptor id.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub selects: std::collections::BTreeMap<String, String>,
+}
+
+/// One question of a user input request (T3 `UserInputQuestion`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct UserInputQuestion {
+    pub id: String,
+    /// Short uppercase label above the question (T3 `header`).
+    #[serde(default)]
+    pub header: String,
+    /// The question itself, in Markdown (T3 `question`).
+    pub question: String,
+    #[serde(default)]
+    pub options: Vec<UserInputOption>,
+    /// T3 `multiSelect`: checkboxes instead of radios; the answer lists the checked values.
+    #[serde(default)]
+    pub multi_select: bool,
+    /// T3 `minSelections`: fewest options a multiple choice needs (default 1 once anything is checked).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_selections: Option<u32>,
+    /// T3 `allowCustomAnswer`: a free text field under the options (default true).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow_custom_answer: Option<bool>,
+    /// T3 `initialAnswer`: prefilled free answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initial_answer: Option<String>,
+    /// T3 `required`: `false` lets the question go unanswered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required: Option<bool>,
+}
+
+/// One option of a question (T3 `UserInputQuestionOption`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct UserInputOption {
+    pub label: String,
+    /// Shown under the label when it differs from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Exact value sent back; options without one answer with their trimmed label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    /// Markdown preview shown under the option (T3 `option.preview`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<String>,
+}
+
+impl UserInputOption {
+    /// The value this option answers with (T3 `option.value ?? option.label.trim()`).
+    pub fn answer_value(&self) -> String {
+        self.value
+            .clone()
+            .unwrap_or_else(|| self.label.trim().to_string())
+    }
+}
+
+/// An answer to one question (T3 `PendingUserInputAnswer`): a text, or the checked options.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum UserInputAnswer {
+    Text(String),
+    Choices(Vec<String>),
+}
+
+impl UserInputAnswer {
+    /// Text the agent reads (T3 `claudeSdkUserInputAnswers`: choices joined by ", ").
+    pub fn display(&self) -> String {
+        match self {
+            UserInputAnswer::Text(t) => t.clone(),
+            UserInputAnswer::Choices(c) => c.join(", "),
+        }
+    }
+}
+
+/// Why a set of answers cannot be submitted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UserInputAnswerError {
+    /// A required question has no answer.
+    Missing(String),
+    /// The answer names an option the question does not offer, or a text where none is allowed.
+    Invalid(String),
+    /// A multiple choice has fewer checked options than `min_selections`.
+    TooFewSelections { question_id: String, min: u32 },
+    /// A single choice received several options.
+    NotMultiple(String),
+    /// An answer for a question the request does not ask.
+    Unknown(String),
+}
+
+impl std::fmt::Display for UserInputAnswerError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Missing(q) => write!(f, "question {q} needs an answer"),
+            Self::Invalid(q) => write!(f, "answer to {q} is not one of its options"),
+            Self::TooFewSelections { question_id, min } => {
+                write!(f, "question {question_id} needs at least {min} choices")
+            }
+            Self::NotMultiple(q) => write!(f, "question {q} takes a single choice"),
+            Self::Unknown(q) => write!(f, "no question {q} in this request"),
+        }
+    }
+}
+
+/// Checks submitted answers the way T3 `buildPendingUserInputAnswers` builds them.
+pub fn validate_user_input_answers(
+    questions: &[UserInputQuestion],
+    answers: &std::collections::BTreeMap<String, UserInputAnswer>,
+) -> Result<(), UserInputAnswerError> {
+    for id in answers.keys() {
+        if !questions.iter().any(|q| &q.id == id) {
+            return Err(UserInputAnswerError::Unknown(id.clone()));
+        }
+    }
+    for q in questions {
+        let values: Vec<String> = q
+            .options
+            .iter()
+            .map(UserInputOption::answer_value)
+            .collect();
+        let custom = q.allow_custom_answer != Some(false);
+        let selections_required =
+            q.multi_select && q.required == Some(true) && q.min_selections.is_some();
+        match answers.get(&q.id) {
+            None => {
+                if q.required != Some(false) {
+                    return Err(UserInputAnswerError::Missing(q.id.clone()));
+                }
+            }
+            Some(UserInputAnswer::Text(t)) => {
+                if selections_required {
+                    return Err(UserInputAnswerError::TooFewSelections {
+                        question_id: q.id.clone(),
+                        min: q.min_selections.unwrap_or(1),
+                    });
+                }
+                let is_option = values.iter().any(|v| v == t);
+                if !is_option && !custom && !(t.is_empty() && q.required == Some(false)) {
+                    return Err(UserInputAnswerError::Invalid(q.id.clone()));
+                }
+                if t.trim().is_empty() && q.required == Some(true) && q.initial_answer.is_none() {
+                    return Err(UserInputAnswerError::Missing(q.id.clone()));
+                }
+            }
+            Some(UserInputAnswer::Choices(c)) => {
+                if !q.multi_select && c.len() > 1 {
+                    return Err(UserInputAnswerError::NotMultiple(q.id.clone()));
+                }
+                if c.iter().any(|v| !values.contains(v)) {
+                    return Err(UserInputAnswerError::Invalid(q.id.clone()));
+                }
+                let mut seen = std::collections::BTreeSet::new();
+                if !c.iter().all(|v| seen.insert(v)) {
+                    return Err(UserInputAnswerError::Invalid(q.id.clone()));
+                }
+                // Checking nothing answers "none of these" unless a choice is required.
+                if c.is_empty() {
+                    if selections_required || q.required == Some(true) {
+                        return Err(UserInputAnswerError::Missing(q.id.clone()));
+                    }
+                } else if (c.len() as u32) < q.min_selections.unwrap_or(1) {
+                    return Err(UserInputAnswerError::TooFewSelections {
+                        question_id: q.id.clone(),
+                        min: q.min_selections.unwrap_or(1),
+                    });
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The text the agent reads for answers to several questions: one block per answered question,
+/// "None selected" for an empty multiple choice (T3 `formatUserInputAnswers`).
+pub fn format_user_input_answers(
+    questions: &[UserInputQuestion],
+    answers: &std::collections::BTreeMap<String, UserInputAnswer>,
+) -> String {
+    let mut parts = Vec::new();
+    for q in questions {
+        let Some(a) = answers.get(&q.id) else {
+            continue;
+        };
+        let shown = match a {
+            UserInputAnswer::Choices(c) if c.is_empty() => "None selected".to_string(),
+            other => other.display(),
+        };
+        parts.push(format!("{}\n{}", q.question, shown));
+    }
+    parts.join("\n\n")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -799,6 +1103,17 @@ pub enum TurnItemKind {
         /// answer then lists them joined by ", ".
         #[serde(default)]
         multi_select: bool,
+        /// T3 `pendingUserInput.questions`: a request that asks several questions at once (header,
+        /// option descriptions, `multiSelect`, `minSelections`, `required`, free answer). Empty for a
+        /// single question, which `prompt` / `options` / `multi_select` describe.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        questions: Vec<UserInputQuestion>,
+        /// Answers by question id once submitted (T3 `answers`): a text, or the checked options.
+        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        answers: std::collections::BTreeMap<String, UserInputAnswer>,
+        /// T3 `pendingUserInput.dismissible` ("Dismiss without answering").
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        dismissible: bool,
     },
     SecretRequest {
         request_id: String,
@@ -871,10 +1186,17 @@ pub enum TurnItemKind {
         tokens_after: u64,
         background_fork: bool,
     },
+    /// T3 `handoff` item (provider instance change) and T3 `modelSwitch` (same instance, other
+    /// model): the latter has `from_provider == to_provider` and differing models.
     Handoff {
         from_provider: String,
         to_provider: String,
         summary: String,
+        /// Model before and after the change (T3 `fromModelSelections` / `toModel`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from_model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to_model: Option<String>,
     },
     Fork {
         source_thread_id: String,
@@ -909,6 +1231,14 @@ pub enum TurnItemKind {
         /// Provider asks the user to verify their account (T3 "Verify Google account").
         #[serde(default, skip_serializing_if = "Option::is_none")]
         verification_url: Option<String>,
+        /// Technical detail behind `message` (exit code, last lines of the CLI's stderr), shown
+        /// under "Details" in the failure row.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
+        /// Provider instance that ran the failed turn: the thread may have switched since, so
+        /// the row names the account that failed, not the current one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provider_instance_id: Option<String>,
     },
     HtmlVisual {
         title: String,
@@ -998,6 +1328,11 @@ pub enum ApprovalDecision {
     ApproveSession,
     Deny { feedback: Option<String> },
 }
+
+/// `text` of the `ResolveProviderRequest` effect for [`ApprovalDecision::ApproveSession`]
+/// (`approved` is true for both approvals): adapters that can remember a tool for the session
+/// (Claude Code `updatedPermissions`) read it, the others ignore it.
+pub const APPROVE_SESSION_TEXT: &str = "approve_session";
 
 /// [wave19] T3 `PROVIDER_SEND_TURN_MAX_ATTACHMENTS`: most files one answer (or turn) may carry.
 pub const USER_INPUT_MAX_ATTACHMENTS: usize = 100;
@@ -1137,6 +1472,16 @@ pub enum OrchestrationCommand {
         /// `USER_INPUT_MAX_ATTACHMENTS`).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<AssetRef>,
+        /// T3 `answers`: answers by question id for a request with `questions`. `answer` is then
+        /// ignored (the daemon writes the text the agent reads).
+        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        answers: std::collections::BTreeMap<String, UserInputAnswer>,
+    },
+    /// T3 "Dismiss without answering": closes a dismissible question, the agent reads that the user
+    /// declined to answer.
+    DismissUserInput {
+        thread_id: String,
+        request_id: String,
     },
     RespondSecret {
         thread_id: String,
@@ -1168,6 +1513,11 @@ pub enum OrchestrationCommand {
     SettleThread {
         thread_id: String,
         settled: bool,
+    },
+    /// T3 `thread.archive` / `thread.unarchive`. A working thread is refused: interrupt it first.
+    ArchiveThread {
+        thread_id: String,
+        archived: bool,
     },
     /// [threads-A] T3 `thread.move` (Arrange threads): `section` is "pinned" or "active";
     /// `thread_ids` lists that section top to bottom and each gets its rank.
@@ -1250,6 +1600,9 @@ pub enum OrchestrationCommand {
         run_id: String,
         code: String,
         message: String,
+        /// Technical detail (exit code, stderr tail) for the failure row's "Details".
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
     },
     CheckpointCaptured {
         thread_id: String,
@@ -1263,6 +1616,7 @@ pub enum OrchestrationCommand {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)] // Wire enum: boxing would churn every match site.
 pub enum DomainEvent {
     ProjectUpserted(Project),
     ProjectDeleted {
@@ -1434,6 +1788,9 @@ pub struct GitBranchRef {
     pub name: String,
     pub is_current: bool,
     pub is_remote: bool,
+    /// Worktree where this branch is checked out (git `%(worktreepath)`), if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1582,6 +1939,9 @@ pub struct DiffFile {
     pub added: u32,
     pub removed: u32,
     pub hunks: Vec<DiffHunk>,
+    /// Ancien chemin d'un fichier renommé (git `rename from`, GitHub `previous_filename`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1629,6 +1989,9 @@ pub struct SearchHit {
     pub ordinal: u64,
     pub snippet: String,
     pub score_millis: u32,
+    /// Auteur du passage : `user` ou `agent` (T3 « You: » / « Agent: »), absent sinon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 // ── Binary & JSON Wire Protocol (rmp-serde + zstd / JSON) ──
@@ -1774,6 +2137,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn provider_appearance_normalizes_and_round_trips() {
+        let a = ProviderAppearance {
+            accent_color: Some("05980C".into()),
+            badge_label: Some(" pro x ".into()),
+            font_design: Some("Rounded".into()),
+            font_weight: Some("heavy".into()),
+        }
+        .normalized();
+        assert_eq!(a.accent_color.as_deref(), Some("#05980c"));
+        assert_eq!(a.badge_label.as_deref(), Some("pro"));
+        assert_eq!(a.font_design.as_deref(), Some("rounded"));
+        assert_eq!(a.font_weight, None);
+        assert_eq!(normalize_hex_color("#abc").as_deref(), Some("#aabbcc"));
+        assert_eq!(normalize_hex_color("#12345g"), None);
+        assert_eq!(provider_initials("Claude Augura"), "CA");
+        assert_eq!(provider_initials("Perso"), "PE");
+        assert_eq!(provider_initials(""), "?");
+        // Old rows without appearance still parse; the fields sit flat in the JSON (T3 shape).
+        let old: ProviderInstanceConfig = serde_json::from_str(
+            r#"{"instance_id":"c","label":"C","driver_kind":"claude","binary_path":null,"enabled":true}"#,
+        )
+        .unwrap();
+        assert_eq!(old.appearance, ProviderAppearance::default());
+        let cfg = ProviderInstanceConfig {
+            appearance: a,
+            ..old
+        };
+        let v = serde_json::to_value(&cfg).unwrap();
+        assert_eq!(v["accent_color"], "#05980c");
+        assert_eq!(
+            serde_json::from_value::<ProviderInstanceConfig>(v).unwrap(),
+            cfg
+        );
+    }
+
+    #[test]
     fn mcp_oauth_client_secret_is_redacted_and_kept_on_save() {
         let stored: McpServerConfig = serde_json::from_value(serde_json::json!({
             "name": "docs", "transport": "http", "command_or_url": "https://x/mcp",
@@ -1833,6 +2232,7 @@ mod tests {
                         ordinal: i,
                         snippet: "Verified 0-RTT connection migration across Wi-Fi and 5G".into(),
                         score_millis: 980,
+                        source: Some("agent".into()),
                     })
                     .collect(),
             },
@@ -1861,5 +2261,137 @@ mod tests {
             caps.clamp_runtime_mode(RuntimeMode::Auto, Some(RuntimeMode::FullAccess)),
             RuntimeMode::Auto
         );
+    }
+}
+
+#[cfg(test)]
+mod user_input_questions_tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    fn q(id: &str, multi: bool) -> UserInputQuestion {
+        UserInputQuestion {
+            id: id.into(),
+            question: format!("{id}?"),
+            options: ["A", "B", "C"]
+                .iter()
+                .map(|l| UserInputOption {
+                    label: (*l).into(),
+                    ..Default::default()
+                })
+                .collect(),
+            multi_select: multi,
+            ..Default::default()
+        }
+    }
+
+    fn answers(v: &[(&str, UserInputAnswer)]) -> BTreeMap<String, UserInputAnswer> {
+        v.iter()
+            .map(|(k, a)| ((*k).to_string(), a.clone()))
+            .collect()
+    }
+
+    /// T3 `buildPendingUserInputAnswers` : choix multiple, minimum, choix simple, texte libre.
+    #[test]
+    fn answers_follow_t3_rules() {
+        let mut multi = q("m", true);
+        multi.min_selections = Some(2);
+        let single = q("s", false);
+        let qs = vec![multi.clone(), single.clone()];
+        let ch = |v: &[&str]| UserInputAnswer::Choices(v.iter().map(|s| s.to_string()).collect());
+        let txt = |s: &str| UserInputAnswer::Text(s.into());
+        assert!(
+            validate_user_input_answers(&qs, &answers(&[("m", ch(&["A", "B"])), ("s", txt("C"))]))
+                .is_ok()
+        );
+        assert_eq!(
+            validate_user_input_answers(&qs, &answers(&[("m", ch(&["A"])), ("s", txt("C"))])),
+            Err(UserInputAnswerError::TooFewSelections {
+                question_id: "m".into(),
+                min: 2
+            })
+        );
+        assert_eq!(
+            validate_user_input_answers(&qs, &answers(&[("m", ch(&["A", "Z"])), ("s", txt("C"))])),
+            Err(UserInputAnswerError::Invalid("m".into()))
+        );
+        assert_eq!(
+            validate_user_input_answers(
+                &qs,
+                &answers(&[("m", ch(&["A", "B"])), ("s", ch(&["A", "B"]))])
+            ),
+            Err(UserInputAnswerError::NotMultiple("s".into()))
+        );
+        assert_eq!(
+            validate_user_input_answers(&qs, &answers(&[("m", ch(&["A", "B"]))])),
+            Err(UserInputAnswerError::Missing("s".into()))
+        );
+        assert_eq!(
+            validate_user_input_answers(
+                &qs,
+                &answers(&[("m", ch(&["A", "B"])), ("s", txt("C")), ("x", txt("?"))])
+            ),
+            Err(UserInputAnswerError::Unknown("x".into()))
+        );
+        // Texte libre accepté par défaut, refusé quand allowCustomAnswer = false.
+        assert!(
+            validate_user_input_answers(
+                std::slice::from_ref(&single),
+                &answers(&[("s", txt("Autre chose"))])
+            )
+            .is_ok()
+        );
+        let mut closed = single.clone();
+        closed.allow_custom_answer = Some(false);
+        assert!(
+            validate_user_input_answers(&[closed], &answers(&[("s", txt("Autre chose"))])).is_err()
+        );
+        // Ne rien cocher répond "aucune" sauf si un choix est requis ; une question facultative peut manquer.
+        let plain_multi = q("p", true);
+        assert!(
+            validate_user_input_answers(
+                std::slice::from_ref(&plain_multi),
+                &answers(&[("p", ch(&[]))])
+            )
+            .is_ok()
+        );
+        let mut required = plain_multi.clone();
+        required.required = Some(true);
+        assert!(validate_user_input_answers(&[required], &answers(&[("p", ch(&[]))])).is_err());
+        let mut optional = single;
+        optional.required = Some(false);
+        assert!(validate_user_input_answers(&[optional], &BTreeMap::new()).is_ok());
+    }
+
+    #[test]
+    fn agent_text_lists_one_block_per_question_and_answers_roundtrip() {
+        let qs = vec![q("m", true), q("s", false)];
+        let a = answers(&[
+            ("m", UserInputAnswer::Choices(vec![])),
+            ("s", UserInputAnswer::Text("B".into())),
+        ]);
+        assert_eq!(
+            format_user_input_answers(&qs, &a),
+            "m?\nNone selected\n\ns?\nB"
+        );
+        let json = serde_json::to_value(&a).unwrap();
+        assert_eq!(json, serde_json::json!({"m": [], "s": "B"}));
+        assert_eq!(
+            serde_json::from_value::<BTreeMap<String, UserInputAnswer>>(json).unwrap(),
+            a
+        );
+        // Une ancienne demande à une question se relit sans `questions`.
+        let old = r#"{"type":"user_input_request","request_id":"a","prompt":"p","options":["x"],"answer":null}"#;
+        match serde_json::from_str::<TurnItemKind>(old).unwrap() {
+            TurnItemKind::UserInputRequest {
+                questions,
+                answers,
+                dismissible,
+                ..
+            } => {
+                assert!(questions.is_empty() && answers.is_empty() && !dismissible)
+            }
+            other => panic!("{other:?}"),
+        }
     }
 }

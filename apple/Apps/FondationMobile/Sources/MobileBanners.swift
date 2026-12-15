@@ -2,55 +2,46 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-/// Bannières système de T3 sous le composer (alert, ambre) : environnement hors ligne ou en reconnexion.
-/// Libellés T3 : "<machine> is reconnecting", "T3 Code on <machine> did not answer", "Show details: …", "Retry now".
+/// Bannière système sous le composer (ambre) : environnement en reconnexion. Compacte (une ligne,
+/// "Retry" en ligne) et retardée : elle n'apparaît qu'après 3 s de coupure et disparaît dès que la
+/// connexion revient (le parent la retire). Libellés T3 : "<machine> is reconnecting", "Retry now".
 struct MobileReconnectBanner: View {
     @Environment(\.colorScheme) private var scheme
     let machine: String
     let detail: String
     let onRetry: () -> Void
-    @State private var showDetails = false
 
     var body: some View {
+        MobileAfterDisconnectDelay { line }
+    }
+
+    private var line: some View {
         let amber = T3.hex(0xF59E0B)
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 10) {
-                Image(systemName: "wifi.slash").font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
-                Text("\(machine) is reconnecting")
-                    .font(.system(size: 13))
-                    .foregroundStyle(T3.fg(scheme))
-                    .lineLimit(1)
-                Button { showDetails.toggle() } label: {
-                    Image(systemName: "info.circle").font(.system(size: 13)).foregroundStyle(T3.fgMuted(scheme))
-                        .frame(width: 28, height: 28)
-                }
+        return HStack(spacing: 8) {
+            Circle().fill(amber).frame(width: 6, height: 6)
+            Text("\(machine) is reconnecting…")
+                .font(.system(size: 12))
+                .foregroundStyle(T3.fgMuted(scheme))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 4)
+            Button("Retry", action: onRetry)
                 .buttonStyle(.plain)
-                .accessibilityLabel("Show details: \(machine) is reconnecting")
-                Spacer(minLength: 0)
-            }
-            if showDetails {
-                Text("Fondation on \(machine) did not answer")
-                    .font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
-                Text(detail).font(.system(size: 11, design: .monospaced)).foregroundStyle(T3.fgMuted(scheme)).lineLimit(3)
-            }
-            HStack {
-                Spacer()
-                Button("Retry now", action: onRetry)
-                    .buttonStyle(.plain)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(T3.fg(scheme))
-                    .padding(.horizontal, 8)
-                    .frame(height: 28)
-            }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(T3.fg(scheme))
+                .padding(.horizontal, 6)
+                .frame(height: 24)
+                .contentShape(Rectangle())
+                .accessibilityLabel("Retry now")
         }
-        .padding(.leading, 16)
+        .padding(.leading, 12)
         .padding(.trailing, 4)
-        .padding(.vertical, 4)
-        .background(amber.opacity(0.16))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(amber.opacity(0.45), lineWidth: 1))
+        .frame(height: 28)
+        .background(amber.opacity(0.10))
+        .clipShape(Capsule())
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(machine) is reconnecting")
+        .accessibilityHint(detail)
     }
 }
 

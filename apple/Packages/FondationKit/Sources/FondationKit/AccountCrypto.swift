@@ -123,50 +123,44 @@ public struct AccountDeviceKeys: Sendable {
 
     /// Loads the keys from the Keychain or creates them once. FONDATION_ACCOUNT_KEYS_ACCOUNT
     /// lets a test run use its own slot.
+    /// Échec de lecture de l'identité dans le trousseau (T3 « Could not load the mobile device identity »).
+    /// Les clés de ce lancement sont alors temporaires : l'identité enregistrée n'est pas écrasée.
+    nonisolated(unsafe) public static var loadError: String?
+
     public static func loadOrCreate() -> AccountDeviceKeys {
         let account = ProcessInfo.processInfo.environment["FONDATION_ACCOUNT_KEYS_ACCOUNT"] ?? "default"
-        if let raw = AccountKeychain.read(service: service, account: account), raw.count == 64,
-           let n = try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: raw.prefix(32)),
-           let s = try? Curve25519.Signing.PrivateKey(rawRepresentation: raw.suffix(32)) {
-            return AccountDeviceKeys(noise: n, signing: s)
+        // macOS: data protection keychain, items left by an older version in the login keychain
+        // move once without UI (AccountKeychain). The identity is never replaced because a read
+        // failed: only when it is absent, or when the one login keychain prompt was refused.
+        switch AccountKeychain.load(service: service, account: account, allowOneTimePrompt: true) {
+        case .found(let raw):
+            if raw.count == 64,
+               let n = try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: raw.prefix(32)),
+               let s = try? Curve25519.Signing.PrivateKey(rawRepresentation: raw.suffix(32)) {
+                return AccountDeviceKeys(noise: n, signing: s)
+            }
+        case .failed(let status):
+            let cause = (SecCopyErrorMessageString(status, nil) as String?) ?? "OSStatus \(status)"
+            #if os(iOS)
+            loadError = "Could not load the mobile device identity: \(cause)"
+            #else
+            loadError = "Could not load the device identity: \(cause)"
+            #endif
+            return AccountDeviceKeys(noise: .init(), signing: .init())
+        case .abandoned:
+            loadError = AccountKeychain.notice
+        case .notFound:
+            break
         }
         let keys = AccountDeviceKeys(noise: .init(), signing: .init())
-        AccountKeychain.write(keys.noise.rawRepresentation + keys.signing.rawRepresentation, service: service, account: account)
+        if !AccountKeychain.write(keys.noise.rawRepresentation + keys.signing.rawRepresentation, service: service, account: account) {
+            loadError = "Could not save the device identity in the keychain: this device will need to sign in again next time."
+        }
         return keys
     }
 
     public static func reset() {
         let account = ProcessInfo.processInfo.environment["FONDATION_ACCOUNT_KEYS_ACCOUNT"] ?? "default"
         AccountKeychain.delete(service: service, account: account)
-    }
-}
-
-/// Minimal Keychain wrapper (generic passwords, this device only).
-public enum AccountKeychain {
-    public static func read(service: String, account: String) -> Data? {
-        let q: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-            kSecAttrAccount as String: account, kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        var out: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess else { return nil }
-        return out as? Data
-    }
-
-    @discardableResult
-    public static func write(_ data: Data, service: String, account: String) -> Bool {
-        delete(service: service, account: account)
-        let q: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-            kSecAttrAccount as String: account, kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-            kSecAttrSynchronizable as String: false,
-        ]
-        return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
-    }
-
-    public static func delete(service: String, account: String) {
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
-        SecItemDelete(q as CFDictionary)
     }
 }

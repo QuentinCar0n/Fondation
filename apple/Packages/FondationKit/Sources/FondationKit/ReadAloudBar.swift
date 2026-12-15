@@ -83,12 +83,12 @@ struct ReadAloudMessageButton: View {
             action()
         } label: {
             Image(systemName: mine ? (mobile ? (v?.isPaused == true ? "play.fill" : "stop.fill") : "speaker.wave.2.fill") : "speaker.wave.2")
-                .font(.system(size: mobile ? 12 : 11.5))
-                .frame(width: mobile ? 28 : 22, height: mobile ? 28 : 20)
+                .font(.system(size: mobile ? 13 : 11.5))
+                .frame(width: mobile ? 32 : 22, height: mobile ? 32 : 20)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(mine ? Color.primary : Color.secondary)
+        .foregroundStyle(mine ? Color.primary : (mobile ? Color.primary.opacity(0.35) : Color.secondary))
         .help(label)
         .accessibilityLabel(label)
         .alert("Could not read aloud", isPresented: $failed) { Button("OK", role: .cancel) {} } message: {

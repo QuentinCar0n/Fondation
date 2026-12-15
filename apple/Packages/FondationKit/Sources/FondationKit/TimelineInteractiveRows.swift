@@ -177,11 +177,16 @@ public struct TimelineApprovalActions: View {
                 Button("Always allow this session") { respond("session", nil) }
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 12))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(T3.fg(scheme))
                     .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
             }
             #if os(macOS)
-            .menuStyle(.borderlessButton)
+            // `.borderlessButton` ignorait le cadre du libellé : le bouton tombait à ~18 × 14 pt,
+            // plus petit que Decline / Approve. Bouton simple : 26 × 26, aligné sur ses voisins.
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             #endif
             .menuIndicator(.hidden)
             .fixedSize()

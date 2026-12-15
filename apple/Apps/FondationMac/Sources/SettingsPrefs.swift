@@ -8,6 +8,9 @@ enum Pref {
     // General
     static let threadNotifications = "pref.threadNotifications"   // "off" | "notifications" | "sound" | "notifications-and-sound"
     static let inAppNotifications = "pref.inAppNotifications"     // Bool
+    // Settings > Notifications (NoticeCenter, design/notifications/inventory.md)
+    static let notifyDockBadge = "pref.notify.dockBadge"          // Bool, unread count on the Dock icon
+    static func notifyCategory(_ s: NoticeSetting) -> String { "pref.notify.\(s.rawValue)" } // Bool
     static let navSearch = "pref.nav.search"                      // Bool
     static let navPRs = "pref.nav.prs"                            // Bool
     static let navSchedules = "pref.nav.schedules"                // Bool
@@ -23,7 +26,7 @@ enum Pref {
     static let timeFormat = "pref.timeFormat"                     // "locale" | "12h" | "24h"
 
     // Appearance
-    static let themeName = "pref.appearance.theme"                // "t3code" | "t3chat" | "grove" | "ocean" | "ember" | "iris" | "custom:<name>"
+    static let themeName = "pref.appearance.theme"                // AccentPalette id (indigo, tide...) or legacy alias (t3code, iris...) or "custom:<name>"
     static let customThemes = "pref.appearance.customThemes"      // JSON [CustomTheme]
     static let contrast = "pref.appearance.contrast"              // Double 50...150 (%)
     static let glassOpacity = "pref.appearance.glassOpacity"      // Double 0...100 (%)
@@ -47,6 +50,8 @@ enum Pref {
     static let fontSmoothing = "pref.appearance.fontSmoothing"    // Bool
     static let promptFontFamily = "pref.appearance.promptFontFamily" // String
     static let terminalFontFamily = "pref.appearance.terminalFontFamily" // String
+    static let promptFontSize = "pref.appearance.promptFontSize"  // Int px (T3 fontSizePrompt)
+    static let terminalFontSize = "pref.appearance.terminalFontSize" // Int px (T3 fontSizeTerminal)
 
     // Chat
     static let richTextComposer = "pref.chat.richTextComposer"    // Bool
@@ -254,6 +259,7 @@ enum KeybindingCatalog {
         .init(id: "thread.pin", command: "thread.pin", title: "Thread: Pin", group: "threads", defaultShortcut: "shift+cmd+p", defaultWhen: "!terminalFocus"),
         .init(id: "thread.previous", command: "thread.previous", title: "Thread: Previous", group: "threads", defaultShortcut: "shift+cmd+[", defaultWhen: ""),
         .init(id: "thread.settle", command: "thread.settle", title: "Thread: Settle", group: "threads", defaultShortcut: "shift+cmd+s", defaultWhen: "!terminalFocus"),
+        .init(id: "thread.archive", command: "thread.archive", title: "Thread: Archive", group: "threads", defaultShortcut: "ctrl+cmd+a", defaultWhen: "!terminalFocus"),
         .init(id: "thread.steerQueuedMessage", command: "thread.steerQueuedMessage", title: "Queue: Send First Queued Message", group: "threads", defaultShortcut: "ctrl+enter", defaultWhen: "(!terminalFocus && (!editableFocus || composerFocus)) && ((isMac || !composerFocus) || composerEmpty)"),
         .init(id: "thread.steerQueuedMessage#2", command: "thread.steerQueuedMessage", title: "Queue: Send First Queued Message", group: "threads", defaultShortcut: "shift+cmd+enter", defaultWhen: "!terminalFocus"),
         .init(id: "thread.undo", command: "thread.undo", title: "Thread: Undo", group: "threads", defaultShortcut: "cmd+z", defaultWhen: "!terminalFocus && !editableFocus"),

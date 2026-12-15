@@ -110,6 +110,14 @@ struct MobileScreensWorkspaceEmptyDetail: View {
         }
         .padding(.horizontal, 40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // [w4] T3 WorkspaceListEmptyDetail : barre de titre « Threads » au-dessus du détail vide des fils.
+        .overlay(alignment: .topLeading) {
+            if tab == .chats {
+                Text("Threads").font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.fg)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.leading, 64).padding(.top, 14)
+            }
+        }
         .background(T3M.screen.ignoresSafeArea())
     }
 

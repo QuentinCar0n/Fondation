@@ -6,29 +6,39 @@ import SwiftUI
 
 enum SettingsColors {
     // Valeurs relevées sur T3 (Tailwind neutral, oklab) au pixel près.
-    static func strong(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xF5F5F5) : T3.hex(0x0A0A0A) }
-    static func muted(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xA1A1A1) : T3.hex(0x737373) }
+    static func strong(_ s: ColorScheme) -> Color { T3.themed(s, \.fg) ?? (s == .dark ? T3.hex(0xF5F5F5) : T3.hex(0x0A0A0A)) }
+    static func muted(_ s: ColorScheme) -> Color { T3.themed(s, \.fgMuted) ?? (s == .dark ? T3.hex(0xA1A1A1) : T3.hex(0x737373)) }
     static func navMuted(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xA1A1A1, 0.8) : T3.hex(0x737373, 0.8) }
     static func navIcon(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x8B8B8B) : T3.hex(0x8B8B8B) }
-    static func card(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x070707) : T3.hex(0xFBFBFB) }
-    static func cardBorder(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x131313) : T3.hex(0xE6E6E6) }
-    static func divider(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x111111) : T3.hex(0xEDEDED) }
-    static func headerDivider(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x141414) : T3.hex(0xEBEBEB) }
-    static func navBorder(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x252525) : T3.hex(0xE3E3E3) }
-    static func panelBorder(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x141414) : T3.hex(0xE3E3E3) }
-    static func navBg(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x121212) : T3.hex(0xF4F4F4) }
-    static func field(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x101010) : T3.hex(0xFFFFFF) }
-    static func fieldBorder(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x2A2A2A) : T3.hex(0xD8D8D8) }
-    static func fieldBorderTop(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x373737) : T3.hex(0xD8D8D8) }
-    static func navSelected(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x191919) : T3.hex(0xEAEAEA) }
+    static func card(_ s: ColorScheme) -> Color { T3.themed(s, \.cardBg) ?? (s == .dark ? T3.hex(0x070707) : T3.hex(0xFBFBFB)) }
+    static func cardBorder(_ s: ColorScheme) -> Color { T3.themed(s, \.cardBorder) ?? (s == .dark ? T3.hex(0x131313) : T3.hex(0xE6E6E6)) }
+    static func divider(_ s: ColorScheme) -> Color { T3.themed(s, \.divider) ?? (s == .dark ? T3.hex(0x111111) : T3.hex(0xEDEDED)) }
+    static func headerDivider(_ s: ColorScheme) -> Color { T3.themed(s, \.divider) ?? (s == .dark ? T3.hex(0x141414) : T3.hex(0xEBEBEB)) }
+    static func navBorder(_ s: ColorScheme) -> Color { T3.themed(s, \.border) ?? (s == .dark ? T3.hex(0x252525) : T3.hex(0xE3E3E3)) }
+    static func panelBorder(_ s: ColorScheme) -> Color { T3.themed(s, \.border) ?? (s == .dark ? T3.hex(0x141414) : T3.hex(0xE3E3E3)) }
+    static func navBg(_ s: ColorScheme) -> Color { T3.themed(s, \.sidebar) ?? (s == .dark ? T3.hex(0x121212) : T3.hex(0xF4F4F4)) }
+    static func field(_ s: ColorScheme) -> Color { T3.themed(s, \.composerBg) ?? (s == .dark ? T3.hex(0x101010) : T3.hex(0xFFFFFF)) }
+    static func fieldBorder(_ s: ColorScheme) -> Color { T3.themed(s, \.composerBorder) ?? (s == .dark ? T3.hex(0x2A2A2A) : T3.hex(0xD8D8D8)) }
+    static func fieldBorderTop(_ s: ColorScheme) -> Color { T3.themed(s, \.composerBorder) ?? (s == .dark ? T3.hex(0x373737) : T3.hex(0xD8D8D8)) }
+    static func navSelected(_ s: ColorScheme) -> Color { T3.themed(s, \.selectedRow) ?? (s == .dark ? T3.hex(0x191919) : T3.hex(0xEAEAEA)) }
     /// Cartes de thème et de mode (fond 60 % gris 0.18 oklab, bordure blanc 5,6 %).
-    static func themeCard(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x0B0B0B) : T3.hex(0xF7F7F7) }
-    static func themeCardBorder(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x191919) : T3.hex(0xE5E5E5) }
+    static func themeCard(_ s: ColorScheme) -> Color { T3.themed(s, \.cardBg) ?? (s == .dark ? T3.hex(0x0B0B0B) : T3.hex(0xF7F7F7)) }
+    static func themeCardBorder(_ s: ColorScheme) -> Color { T3.themed(s, \.cardBorder) ?? (s == .dark ? T3.hex(0x191919) : T3.hex(0xE5E5E5)) }
     static func kbd(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xF5F5F5, 0.07) : T3.hex(0x0A0A0A, 0.06) }
-    /// Interrupteur T3 (bleu `oklch(0.571 0.21 264)`).
-    static let switchOn = T3.hex(0x2D61E8)
-    static func switchOff(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x222222) : T3.hex(0xE5E5E5) }
-    static func switchThumbOff(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x969696) : T3.hex(0xFFFFFF) }
+    /// Interrupteur, anneaux de sélection : accent courant (palette d'accent, ou accent du thème
+    /// Claude / Codex), résolu selon l'apparence dessinée (couleur dynamique AppKit).
+    static var switchOn: Color {
+        _ = AccentStore.shared.lightAccent; _ = AccentStore.shared.darkAccent; _ = T3.theme
+        return Color(nsColor: NSColor(name: nil) { appearance in
+            let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let v = T3.accentHex(dark ? .dark : .light)
+            return NSColor(srgbRed: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255,
+                           blue: CGFloat(v & 0xFF) / 255, alpha: 1)
+        })
+    }
+    static func switchOff(_ s: ColorScheme) -> Color { T3.themed(s, \.pill) ?? (s == .dark ? T3.hex(0x222222) : T3.hex(0xE5E5E5)) }
+    /// Pastille claire en sombre : un gris moyen se lisait comme « désactivé » plutôt que « arrêté ».
+    static func switchThumbOff(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xC8C8C8) : T3.hex(0xFFFFFF) }
 }
 
 /// Bordure intérieure 1 px (comme `border` CSS) : évite le trait à cheval sur deux pixels.
@@ -379,29 +389,35 @@ struct SSection<Content: View, Accessory: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 8) {
-                        if let icon { icon.frame(width: 16, height: 16) }
-                        Text(title).font(SFont.ui(16, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
-                    }
-                    .frame(height: 24)
-                    .padding(.top, 3)
-                    if !subtitle.isEmpty {
-                        Text(subtitle).font(.system(size: 12)).foregroundStyle(SettingsColors.muted(scheme))
-                    }
+            // Title row, then the subtitle on its own full-width row: a wrapped subtitle inside the
+            // title HStack (next to a Spacer) was measured one line short and slid under the card.
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .center, spacing: 8) {
+                    if let icon { icon.frame(width: 16, height: 16) }
+                    Text(title).font(SFont.ui(16, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+                    Spacer(minLength: 8)
+                    accessory()
                 }
-                Spacer()
-                accessory()
+                .frame(minHeight: 28)
+                if !subtitle.isEmpty {
+                    Text(subtitle).font(.system(size: 12)).foregroundStyle(SettingsColors.muted(scheme))
+                        .lineLimit(nil)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
-            .frame(minHeight: 28, alignment: .top)
+            .padding(.top, 3)
             .padding(.horizontal, 16)
             VStack(spacing: 0) {
                 Group(subviews: content()) { subs in
                     ForEach(Array(subs.enumerated()), id: \.offset) { i, sub in
                         sub
                         if i < subs.count - 1 {
+                            // Séparateur aligné sur la colonne de texte (16 pt de chaque côté), comme
+                            // les listes groupées de System Settings ; pleine largeur en mode à plat.
                             Rectangle().fill(SettingsColors.divider(scheme)).frame(height: 1)
+                                .padding(.horizontal, flush ? 0 : 16)
                         }
                     }
                 }
@@ -728,7 +744,11 @@ enum SIcon {
         "square.and.arrow.up": "upload", "link": "link", "checkmark": "check", "xmark": "x",
     ]
     @ViewBuilder static func view(_ name: String, size: CGFloat) -> some View {
-        if Lucide.svg[name] != nil { LucideIcon(name: name, size: size) }
+        // "asset:<Nom>" : glyphe vectoriel monochrome du catalogue (rendu template, couleur du texte).
+        if name.hasPrefix("asset:") {
+            Image(String(name.dropFirst(6))).renderingMode(.template).resizable().scaledToFit()
+                .frame(width: size * 0.9, height: size * 0.9).frame(width: size, height: size)
+        } else if Lucide.svg[name] != nil { LucideIcon(name: name, size: size) }
         else if let l = map[name] { LucideIcon(name: l, size: size) }
         else { Image(systemName: name).font(.system(size: size * 0.8)).frame(width: size, height: size) }
     }
@@ -924,6 +944,8 @@ struct SStepper: View {
     var label = ""
     /// Unité affichée après le champ (T3 : "seconds") ; nomme aussi le champ "<label> in <unit>".
     var unit = ""
+    /// Boutons nommés « Decrease » / « Increase » seuls (T3 NumberField des options de snooze).
+    var bareButtonLabels = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -932,7 +954,7 @@ struct SStepper: View {
                 LucideIcon(name: "minus", size: 16).frame(width: 34, height: 28).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Decrease \(label)")
+            .accessibilityLabel(bareButtonLabels ? "Decrease" : "Decrease \(label)")
             TextField("", value: $value, format: .number)
                 .textFieldStyle(.plain)
                 .multilineTextAlignment(.center)
@@ -944,7 +966,7 @@ struct SStepper: View {
                 LucideIcon(name: "plus", size: 16).frame(width: 34, height: 28).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Increase \(label)")
+            .accessibilityLabel(bareButtonLabels ? "Increase" : "Increase \(label)")
         }
         .foregroundStyle(SettingsColors.strong(scheme))
         .frame(height: 28)
@@ -1195,6 +1217,9 @@ struct SScopeBar: View {
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .accessibilityLabel("Project scope: \(scopeName)")
+            if let project = projects.first(where: { $0.id == projectId }) {
+                SCheckoutScopeChip(project: project)
+            }
             Text(on ? "on" : "across").foregroundStyle(SettingsColors.muted(scheme))
             Menu {
                 Button { } label: { Label(environmentName, systemImage: "checkmark") }
@@ -1443,5 +1468,30 @@ struct SStepperField: View {
     private func commit() {
         if let v = Int(draft.trimmingCharacters(in: .whitespaces)) { value = min(max(v, range.lowerBound), range.upperBound) }
         draft = String(value)
+    }
+}
+
+/// Icône ↺ de T3 (`SettingResetButton`) à côté d'un titre de ligne, visible seulement quand la valeur
+/// diffère du défaut ; un clic remet le défaut.
+struct SResetIcon: View {
+    @Environment(\.colorScheme) private var scheme
+    let changed: Bool
+    let label: String
+    let action: () -> Void
+    init(_ changed: Bool, label: String, action: @escaping () -> Void) {
+        self.changed = changed
+        self.label = label
+        self.action = action
+    }
+    var body: some View {
+        if changed {
+            Button(action: action) {
+                LucideIcon(name: "rotate-ccw", size: 12).foregroundStyle(SettingsColors.muted(scheme))
+                    .frame(width: 18, height: 18).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(label)
+            .accessibilityLabel(label)
+        }
     }
 }

@@ -220,6 +220,10 @@ struct MobileThreadBSubagentGroup: View {
                     Text(e).font(.system(size: 12)).monospacedDigit().foregroundStyle(T3M.muted)
                 }
                 Text(a.statusLabel).font(.system(size: 12)).foregroundStyle(T3M.muted)
+                // [w4] T3 SubagentRow runsOn : machine liée qui exécute l'agent.
+                if let machine = a.linkedLabel {
+                    Text("on \(machine)").font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
+                }
                 MobileThreadBDot(color: a.tone)
             }
             .frame(minHeight: 36)
@@ -333,6 +337,13 @@ struct MobileThreadBAgentsSheet: View {
         .preferredColorScheme(.dark)
     }
 
+    /// Branche du fil enfant quand elle diffère de celle du fil parent.
+    private func childBranch(_ a: MobileThreadBAgent) -> String? {
+        let threads = store.shell?.activeThreads ?? []
+        guard let cid = a.childThreadId, let b = threads.first(where: { $0.id == cid })?.branch, !b.isEmpty else { return nil }
+        return b == threads.first(where: { $0.id == threadId })?.branch ? nil : b
+    }
+
     private func row(_ a: MobileThreadBAgent, now: Date) -> some View {
         HStack(spacing: 10) {
             Button { if let cid = a.childThreadId { onOpen(cid) } } label: {
@@ -343,8 +354,18 @@ struct MobileThreadBAgentsSheet: View {
                         HStack(spacing: 4) {
                             Text(a.statusLabel)
                             if let e = a.elapsed(now: now) { Text("·").accessibilityHidden(true); Text(e).monospacedDigit() }
+                            // [w4] T3 ThreadAgentsSheet runsOn.
+                            if let machine = a.linkedLabel { Text("·").accessibilityHidden(true); Text("on \(machine)").lineLimit(1) }
                         }
                         .font(.system(size: 12)).foregroundStyle(T3M.muted)
+                        // [w4] T3 SubagentRow : branche du fil de l'agent (champ « Branch »).
+                        if let branch = childBranch(a) {
+                            HStack(spacing: 4) {
+                                Text("Branch").foregroundStyle(T3M.muted)
+                                Text(branch).font(.system(size: 12, design: .monospaced)).foregroundStyle(T3M.fg).lineLimit(1).truncationMode(.middle)
+                            }
+                            .font(.system(size: 12))
+                        }
                     }
                     Spacer(minLength: 4)
                 }

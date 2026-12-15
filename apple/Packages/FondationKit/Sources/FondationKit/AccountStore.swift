@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Observation
 
@@ -6,7 +7,30 @@ import Observation
 @MainActor
 @Observable
 public final class AccountStore {
-    public static let shared = AccountStore()
+    /// The shared store. Reading it the first time touches the Keychain (device keys, session),
+    /// which can block on a macOS authorization prompt: screens call `loadShared()` first so that
+    /// read happens off the main thread, and show a loading state until `isSharedLoaded`.
+    public static var shared: AccountStore {
+        if let s = sharedStore { return s }
+        let s = AccountStore()
+        sharedStore = s
+        return s
+    }
+    private static var sharedStore: AccountStore?
+    public static var isSharedLoaded: Bool { sharedStore != nil }
+
+    /// Builds the shared store with its Keychain reads done on a background thread.
+    public static func loadShared() async -> AccountStore {
+        if let s = sharedStore { return s }
+        let service = sessionService, account = keychainAccount
+        let (keys, sessionData) = await Task.detached(priority: .userInitiated) {
+            (AccountDeviceKeys.loadOrCreate(), AccountKeychain.read(service: service, account: account))
+        }.value
+        if let s = sharedStore { return s }
+        let s = AccountStore(keys: keys, sessionData: sessionData)
+        sharedStore = s
+        return s
+    }
 
     /// The account service. Order: environment (tests, local proof), saved setting, built-in.
     public static let builtInServiceURL = "https://fondation-account.bluesky-d9367e29.westus3.azurecontainerapps.io"
@@ -22,11 +46,33 @@ public final class AccountStore {
     public private(set) var devices: [AccountDeviceRecord] = []
     public private(set) var hosts: [AccountHostRecord] = []
     public private(set) var hostRequests: [AccountHostRecord] = []
+    // [connect] Host spaces of the account (T3 "host space"), and why the list is missing.
+    public private(set) var hostLimit: Int?
+    public private(set) var hostsUsed: Int?
+    public private(set) var hostsLoadError: String?
+    /// Last outcome of a machine action, shown under the list ("access was revoked ...").
+    public var connectNotice: String?
     public private(set) var tunnelPhases: [String: AccountRelayTunnel.Phase] = [:]
+    /// Path carrying each tunnel (LAN direct or relay), observable for the connection status.
+    public private(set) var tunnelLinks: [String: AccountRelayTunnel.LinkKind] = [:]
     public private(set) var providers = AccountProviders.assumed
+    /// Profile image of the account (the service's 512 px JPEG), decoded; nil shows initials.
+    public private(set) var avatarImage: CGImage?
+    /// Etag of `avatarImage`: the image is fetched again only when the profile names another.
+    public private(set) var avatarETag: String?
+    /// An upload or removal of the profile image is running.
+    public private(set) var avatarBusy = false
+    /// Last profile image error, shown under the photo controls.
+    public var avatarError: String?
+    /// Disk cache of the profile image (tests point it at a temporary folder).
+    public var avatarCache = AccountAvatarCache()
     public var busy = false
     public var errorMessage: String?
     public var emailPendingAddress: String?
+    /// Échec d'une action sur une machine, en alerte titrée (T3 HostRequestsSection, T3ConnectProfilePage).
+    public var failureAlert: AccountFailureAlert?
+    /// Machines ajoutées qui ne se sont pas encore connectées au relais (T3 « Waiting for the machine to connect »).
+    public private(set) var awaitingHosts: [AccountHostRecord] = []
 
     public let keys: AccountDeviceKeys
     public var deviceName: String
@@ -37,7 +83,13 @@ public final class AccountStore {
     private static let sessionService = "fondation.account.session"
     private static var keychainAccount: String { ProcessInfo.processInfo.environment["FONDATION_ACCOUNT_KEYS_ACCOUNT"] ?? "default" }
 
-    public init(serviceURL: URL = AccountStore.configuredServiceURL, keys: AccountDeviceKeys = AccountDeviceKeys.loadOrCreate()) {
+    public convenience init(serviceURL: URL = AccountStore.configuredServiceURL, keys: AccountDeviceKeys = AccountDeviceKeys.loadOrCreate()) {
+        self.init(serviceURL: serviceURL, keys: keys,
+                  sessionData: AccountKeychain.read(service: Self.sessionService, account: Self.keychainAccount))
+    }
+
+    /// `sessionData`: the saved session, already read from the Keychain (see `loadShared`).
+    init(serviceURL: URL = AccountStore.configuredServiceURL, keys: AccountDeviceKeys, sessionData: Data?) {
         self.serviceURL = serviceURL
         self.keys = keys
         #if os(iOS)
@@ -47,11 +99,62 @@ public final class AccountStore {
         self.platform = "macos"
         self.deviceName = Host.current().localizedName ?? "Mac"
         #endif
-        if let data = AccountKeychain.read(service: Self.sessionService, account: Self.keychainAccount),
+        if let data = sessionData,
            let s = try? JSONDecoder().decode(AccountSession.self, from: data), s.deviceID == keys.deviceID {
             session = s
+            restoreSnapshot()
         }
     }
+
+    // MARK: Session cache
+
+    /// What the account looked like at the last successful refresh (profile, devices, machines),
+    /// kept on disk so every screen opens with the real name, photo and machines instead of a
+    /// generic "Signed in" while the service answers. Tokens stay in the Keychain, never here.
+    private struct Snapshot: Codable {
+        var deviceID: String
+        var serviceURL: String
+        var profile: AccountProfile
+        var devices: [AccountDeviceRecord]
+        var hosts: [AccountHostRecord]
+        var hostLimit: Int?
+        var hostsUsed: Int?
+    }
+
+    private static var snapshotURL: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let folder = dir.appendingPathComponent("FondationAccount", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent("session-cache-\(keychainAccount).json")
+    }
+
+    private func restoreSnapshot() {
+        guard let d = try? Data(contentsOf: Self.snapshotURL),
+              let snap = try? JSONDecoder().decode(Snapshot.self, from: d),
+              snap.deviceID == keys.deviceID, snap.serviceURL == serviceURL.absoluteString else { return }
+        profile = snap.profile
+        devices = snap.devices
+        hosts = snap.hosts
+        hostLimit = snap.hostLimit
+        hostsUsed = snap.hostsUsed
+        if let info = snap.profile.avatar, let cached = avatarCache.load(account: snap.profile.id, etag: info.etag),
+           let img = AvatarImageIO.load(cached, maxSide: 512) {
+            avatarImage = img
+            avatarETag = info.etag
+        }
+    }
+
+    private func saveSnapshot() {
+        guard let p = profile else { return }
+        let snap = Snapshot(deviceID: keys.deviceID, serviceURL: serviceURL.absoluteString, profile: p,
+                            devices: devices, hosts: hosts, hostLimit: hostLimit, hostsUsed: hostsUsed)
+        if let d = try? JSONEncoder().encode(snap) {
+            try? d.write(to: Self.snapshotURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+    }
+
+    private static func clearSnapshot() { try? FileManager.default.removeItem(at: snapshotURL) }
 
     public var api: AccountAPI { AccountAPI(base: serviceURL) }
     public var isSignedIn: Bool { session != nil }
@@ -79,17 +182,43 @@ public final class AccountStore {
     }
 
     /// A valid access token, refreshed once if needed (concurrent callers share the refresh).
-    public func accessToken() async -> String? {
+    /// Only a refresh the service refuses (401) signs this device out. A network error, a
+    /// timeout or a request cut by a suspension keeps the session: the caller retries later.
+    /// `force` refreshes even when the token looks valid (the service just refused it).
+    public func accessToken(force: Bool = false) async -> String? {
         guard let s = session else { return nil }
-        if !s.accessExpired { return s.accessToken }
-        if let t = refreshTask { return await t.value?.accessToken }
+        if !force && !s.accessExpired { return s.accessToken }
+        if let t = refreshTask { return (await t.value)?.accessToken }
         let api = self.api
-        let task = Task<AccountSession?, Never> { try? await api.refresh(s.refreshToken) }
+        let task = Task<AccountSession?, Never> { [weak self] in
+            do {
+                let fresh = try await api.refresh(s.refreshToken)
+                await self?.storeRefreshed(fresh, replacing: s)
+                return fresh
+            } catch let e as AccountAPIError where e.status == 401 {
+                await self?.refreshRefused(s)
+                return nil
+            } catch {
+                AccountRelayTunnel.appendDiagnostic("[account] refresh failed, session kept: \(error.localizedDescription)")
+                return nil
+            }
+        }
         refreshTask = task
         let fresh = await task.value
         refreshTask = nil
-        if let fresh { store(fresh) } else { signOutLocally() }
         return fresh?.accessToken
+    }
+
+    private func storeRefreshed(_ fresh: AccountSession, replacing old: AccountSession) {
+        // A sign-out or a new sign-in during the refresh wins over this result.
+        guard session?.refreshToken == old.refreshToken else { return }
+        store(fresh)
+    }
+
+    private func refreshRefused(_ old: AccountSession) {
+        guard session?.refreshToken == old.refreshToken else { return }
+        AccountRelayTunnel.appendDiagnostic("[account] refresh refused (401): signing out locally")
+        signOutLocally()
     }
 
     private func authed(_ method: String, _ path: String, body: Any? = nil) async throws -> Data {
@@ -98,8 +227,11 @@ public final class AccountStore {
         do {
             return try await api.send(method, path, json: payload, token: token)
         } catch let e as AccountAPIError where e.status == 401 {
-            signOutLocally()
-            throw e
+            // The access token was refused (expired early, clock skew, rotated session):
+            // refresh once and retry. Only a refused refresh signs out (see accessToken).
+            AccountRelayTunnel.appendDiagnostic("[account] \(method) \(path) 401: refreshing and retrying once")
+            guard let fresh = await accessToken(force: true), fresh != token else { throw e }
+            return try await api.send(method, path, json: payload, token: fresh)
         }
     }
 
@@ -178,14 +310,22 @@ public final class AccountStore {
     }
 
     public func signOutLocally() {
+        Self.saveVerifiedHosts([])
+        Self.clearSnapshot()
         for t in tunnels.values { t.stop() }
         tunnels = [:]
         tunnelPhases = [:]
+        tunnelLinks = [:]
         store(nil)
         profile = nil
         devices = []
         hosts = []
         hostRequests = []
+        awaitingHosts = []
+        avatarImage = nil
+        avatarETag = nil
+        avatarError = nil
+        avatarCache.removeAll()
     }
 
     // MARK: Profile, devices, machines
@@ -209,11 +349,26 @@ public final class AccountStore {
             let p = try api.decode(AccountProfile.self, try await authed("GET", "v1/account"))
             try pinRoot(p)
             profile = p
+            await syncAvatar(p)
             let devs = try JSONSerialization.jsonObject(with: try await authed("GET", "v1/devices")) as? [String: Any]
             devices = try api.decode([AccountDeviceRecord].self, JSONSerialization.data(withJSONObject: devs?["devices"] ?? []))
             guard p.device.status == "approved" else { hosts = []; hostRequests = []; return }
-            hosts = try decodeList("hosts", try await authed("GET", "v1/hosts"))
+            do {
+                let raw = try await authed("GET", "v1/hosts")
+                hosts = try decodeList("hosts", raw)
+                let obj = try? JSONSerialization.jsonObject(with: raw) as? [String: Any]
+                hostLimit = obj?["host_limit"] as? Int
+                hostsUsed = obj?["hosts_used"] as? Int
+                hostsLoadError = nil
+            } catch {
+                hostsLoadError = Self.connectMessage(error, fallback: "Could not load Fondation Connect environments.")
+                throw error
+            }
+            pruneVerifiedHosts()
+            saveSnapshot()
             hostRequests = try decodeList("requests", try await authed("GET", "v1/host-requests"))
+            // Une machine ajoutée attend tant qu'elle n'est pas en ligne sur le relais.
+            awaitingHosts.removeAll { a in hosts.contains { $0.id == a.id && $0.online } || hostRequests.contains { $0.id == a.id } }
         }
     }
 
@@ -235,6 +390,93 @@ public final class AccountStore {
             UserDefaults.standard.set(p.rootFingerprint, forKey: key)
         }
     }
+
+    // MARK: Profile image
+
+    /// Initials shown when the account has no image.
+    public var avatarInitials: String {
+        AccountAvatarInitials.from(name: profile?.displayName ?? "", email: profile?.email ?? "")
+    }
+
+    /// Brings the image in line with the profile: cache hit by etag, else one download.
+    /// A failed download keeps the image shown and retries on the next reload.
+    func syncAvatar(_ p: AccountProfile) async {
+        guard let info = p.avatar else {
+            avatarImage = nil
+            avatarETag = nil
+            avatarCache.purge(account: p.id, keeping: nil)
+            return
+        }
+        guard info.etag != avatarETag || avatarImage == nil else { return }
+        if let cached = avatarCache.load(account: p.id, etag: info.etag), let img = AvatarImageIO.load(cached, maxSide: 512) {
+            avatarImage = img
+            avatarETag = info.etag
+            return
+        }
+        guard let token = await accessToken() else { return }
+        do {
+            let (data, _) = try await api.sendRaw("GET", "v1/account/avatar",
+                                                  query: [URLQueryItem(name: "size", value: "512"), URLQueryItem(name: "v", value: info.etag)],
+                                                  token: token)
+            guard let img = AvatarImageIO.load(data, maxSide: 512) else { return }
+            // The profile may have moved on during the download.
+            guard profile?.avatar?.etag == info.etag else { return }
+            avatarCache.save(data, account: p.id, etag: info.etag)
+            avatarImage = img
+            avatarETag = info.etag
+        } catch {
+            AccountRelayTunnel.appendDiagnostic("[account] avatar download failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// Uploads a new profile image (a square JPEG from the crop view) and shows it at once.
+    @discardableResult
+    public func setAvatar(jpeg: Data) async -> Bool {
+        avatarBusy = true
+        avatarError = nil
+        defer { avatarBusy = false }
+        do {
+            let data = try await authedRaw("PUT", "v1/account/avatar", body: jpeg, contentType: "image/jpeg")
+            let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+            let info = try api.decode(AccountAvatarInfo.self, JSONSerialization.data(withJSONObject: obj?["avatar"] ?? [:]))
+            profile?.avatar = info
+            avatarETag = nil
+            if let p = profile { await syncAvatar(p) }
+            return true
+        } catch {
+            avatarError = (error as? LocalizedError)?.errorDescription ?? "The photo could not be saved."
+            return false
+        }
+    }
+
+    /// Removes the profile image; the initials come back on every device.
+    public func removeAvatar() async {
+        avatarBusy = true
+        avatarError = nil
+        defer { avatarBusy = false }
+        do {
+            _ = try await authedRaw("DELETE", "v1/account/avatar", body: nil, contentType: nil)
+            profile?.avatar = nil
+            if let p = profile { await syncAvatar(p) }
+        } catch {
+            avatarError = (error as? LocalizedError)?.errorDescription ?? "The photo could not be removed."
+        }
+    }
+
+    private func authedRaw(_ method: String, _ path: String, body: Data?, contentType: String?) async throws -> Data {
+        guard let token = await accessToken() else { throw AccountAPIError(status: 401, code: "signed_out", message: "Sign in again.") }
+        do {
+            return try await api.sendRaw(method, path, body: body, contentType: contentType, token: token).0
+        } catch let e as AccountAPIError where e.status == 401 {
+            guard let fresh = await accessToken(force: true), fresh != token else { throw e }
+            return try await api.sendRaw(method, path, body: body, contentType: contentType, token: fresh).0
+        }
+    }
+
+    #if DEBUG
+    /// Tests only: sets the profile without the service.
+    func setProfileForTesting(_ p: AccountProfile?) { profile = p }
+    #endif
 
     public func rename(_ name: String) async {
         await run { _ = try await authed("PATCH", "v1/account", body: ["display_name": name]) }
@@ -269,20 +511,98 @@ public final class AccountStore {
             return
         }
         let sig = keys.sign(AccountCerts.hostCert(id: h.id, noise: noise, sign: sign, issuer: keys.deviceID))
-        await run { _ = try await authed("POST", "v1/host-requests/\(h.id)/approve", body: ["cert_sig": AccountB64.encode(sig)]) }
+        if await attempt(failureTitle: "Could not add machine", fallback: "Try again in a moment.", {
+            _ = try await authed("POST", "v1/host-requests/\(h.id)/approve", body: ["cert_sig": AccountB64.encode(sig)])
+        }) {
+            awaitingHosts.removeAll { $0.id == h.id }
+            awaitingHosts.append(h)
+        }
         await reload()
     }
 
     public func rejectHostRequest(_ h: AccountHostRecord) async {
-        await run { _ = try await authed("POST", "v1/host-requests/\(h.id)/reject", body: [String: Any]()) }
+        _ = await attempt(failureTitle: "Could not reject machine", fallback: "Try again in a moment.", {
+            _ = try await authed("POST", "v1/host-requests/\(h.id)/reject", body: [String: Any]())
+        })
         await reload()
     }
 
     public func deregister(_ h: AccountHostRecord) async {
         tunnels.removeValue(forKey: h.id)?.stop()
         tunnelPhases[h.id] = nil
-        await run { _ = try await authed("DELETE", "v1/hosts/\(h.id)") }
+        tunnelLinks[h.id] = nil
+        if await attempt(failureTitle: "Could not deregister server", fallback: "Could not deregister the server.", {
+            _ = try await authed("DELETE", "v1/hosts/\(h.id)")
+        }) {
+            connectNotice = "\(h.name): Fondation Connect access was revoked, any tunnel to it was closed, and a host space is now available."
+        }
         await reload()
+    }
+
+    /// Action dont l'échec s'affiche en alerte titrée, avec le Trace ID du service quand il existe.
+    private func attempt(failureTitle: String, fallback: String, _ work: () async throws -> Void) async -> Bool {
+        busy = true
+        defer { busy = false }
+        do {
+            try await work()
+            return true
+        } catch is CancellationError {
+            return false
+        } catch {
+            failureAlert = AccountFailureAlert(title: failureTitle, error: error, fallback: fallback)
+            return false
+        }
+    }
+
+    // MARK: [connect] Link code (fondationd connect link)
+
+    /// T3 messages for Connect errors: a 403 names the permission, the rest keep the service text.
+    public static func connectMessage(_ error: Error, fallback: String) -> String {
+        if let e = error as? AccountAPIError {
+            if e.status == 403 && e.code == "not_authorized" {
+                return "Your session does not have permission to manage Fondation Connect access."
+            }
+            return e.errorDescription ?? fallback
+        }
+        return fallback
+    }
+
+    /// Spaces left for machines, nil when the service does not say.
+    public var hostSpacesLeft: Int? {
+        guard let limit = hostLimit else { return nil }
+        return max(0, limit - (hostsUsed ?? hosts.count))
+    }
+
+    /// The machine waiting with a code shown by `fondationd connect link`. Its keys must hash to
+    /// the code, as for a host request, so the service cannot swap in another machine.
+    public func lookupLinkCode(_ raw: String) async -> AccountHostRecord? {
+        let code = raw.uppercased().filter { $0.isLetter || $0.isNumber }
+        guard code.count == 8 else { errorMessage = "Enter the 8-character code shown by `fondationd connect link`."; return nil }
+        let pretty = String(code.prefix(4)) + "-" + String(code.suffix(4))
+        var found: AccountHostRecord?
+        await run {
+            let h = try api.decode(AccountHostRecord.self, try await authed("GET", "v1/host-links/\(pretty)"))
+            guard let noise = AccountB64.decode(h.noisePub), let sign = AccountB64.decode(h.signPub),
+                  AccountCerts.hostID(signPub: sign) == h.id,
+                  AccountCerts.approvalCode(signPub: sign, noisePub: noise) == pretty else {
+                throw AccountAPIError(status: 0, code: "key_mismatch", message: "This machine's keys do not match the code. Do not link it.")
+            }
+            found = h
+        }
+        return found
+    }
+
+    /// Signs the machine's certificate and adds it to the account in one of its host spaces.
+    public func approveLinkCode(_ h: AccountHostRecord) async -> Bool {
+        guard let noise = AccountB64.decode(h.noisePub), let sign = AccountB64.decode(h.signPub),
+              let me = session?.deviceID else { return false }
+        let code = h.code
+        let sig = keys.sign(AccountCerts.hostCert(id: h.id, noise: noise, sign: sign, issuer: me))
+        await run { _ = try await authed("POST", "v1/host-links/\(code)/approve", body: ["cert_sig": AccountB64.encode(sig)]) }
+        let ok = errorMessage == nil
+        if ok { connectNotice = "\(h.name) is linked. It connects to Fondation Connect within a few seconds." }
+        await reload()
+        return ok
     }
 
     /// Adds a passkey to the signed-in account (`register` shows the system sheet).
@@ -375,6 +695,15 @@ public final class AccountStore {
         return try? JSONSerialization.jsonObject(with: d) as? [String: Any]
     }
 
+    /// "Allow LAN connections": approved devices reach this daemon directly on the network.
+    public static func setDaemonDirect(daemon: URL, enabled: Bool) async {
+        var req = URLRequest(url: daemon.appendingPathComponent("api/cloud/direct"))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["enabled": enabled])
+        _ = try? await URLSession.shared.data(for: req)
+    }
+
     public static func setDaemonRelay(daemon: URL, enabled: Bool) async {
         var req = URLRequest(url: daemon.appendingPathComponent("api/cloud/enabled"))
         req.httpMethod = "POST"
@@ -389,20 +718,84 @@ public final class AccountStore {
     /// app can use as that machine's address. Refuses machines whose chain does not verify.
     public func openTunnel(to h: AccountHostRecord) throws -> URL {
         if let t = tunnels[h.id] {
-            if case .failed = t.phase { t.reconnect() }
-            if case .approvalRequired = t.phase { t.reconnect() }
+            if t.phase != .online && t.phase != .connecting { t.reconnect() }
             return t.localBaseURL
         }
         guard verify(host: h), let noise = AccountB64.decode(h.noisePub) else {
             throw AccountAPIError(status: 0, code: "untrusted", message: "This machine's certificate does not chain to your account. Deregister it.")
         }
+        rememberVerified(h)
+        return try startTunnel(to: h, noise: noise)
+    }
+
+    /// Cold launch: reopens the tunnel to a machine verified in an earlier session, before the
+    /// account round trips (profile, devices, hosts) finish. Without it the app polled the saved
+    /// loopback address with no listener behind it and showed "Failed to connect to 127.0.0.1".
+    /// `reload()` then re-checks the machine and closes the tunnel if it left the account.
+    @discardableResult
+    public func openCachedTunnel(port: Int) -> URL? {
+        guard session != nil,
+              let h = Self.verifiedHosts().first(where: { Int(AccountRelayTunnel.preferredPort(for: $0.id)) == port })
+        else { return nil }
+        if let t = tunnels[h.id] { return t.localBaseURL }
+        guard let noise = AccountB64.decode(h.noisePub) else { return nil }
+        return try? startTunnel(to: h, noise: noise)
+    }
+
+    /// The account machine behind a loopback tunnel port, from the live list or the cache.
+    public func relayHost(port: Int) -> AccountHostRecord? {
+        let match: (AccountHostRecord) -> Bool = { Int(AccountRelayTunnel.preferredPort(for: $0.id)) == port }
+        return hosts.first(where: match) ?? Self.verifiedHosts().first(where: match)
+    }
+
+    /// Tunnel state for a loopback port: nil when the port is not an account machine. A known
+    /// machine with no tunnel yet (cold launch, account still loading) counts as connecting.
+    public func relayPhase(port: Int) -> AccountRelayTunnel.Phase? {
+        guard session != nil, let h = relayHost(port: port) else { return nil }
+        if let t = tunnels[h.id] { return tunnelPhases[h.id] ?? t.phase }
+        return .connecting
+    }
+
+    private static let verifiedHostsKey = "fondation.account.verifiedHosts.v1"
+
+    private static func verifiedHosts() -> [AccountHostRecord] {
+        guard let d = UserDefaults.standard.data(forKey: verifiedHostsKey) else { return [] }
+        return (try? JSONDecoder().decode([AccountHostRecord].self, from: d)) ?? []
+    }
+
+    private static func saveVerifiedHosts(_ list: [AccountHostRecord]) {
+        if list.isEmpty { UserDefaults.standard.removeObject(forKey: verifiedHostsKey); return }
+        if let d = try? JSONEncoder().encode(list) { UserDefaults.standard.set(d, forKey: verifiedHostsKey) }
+    }
+
+    private func rememberVerified(_ h: AccountHostRecord) {
+        var list = Self.verifiedHosts().filter { $0.id != h.id }
+        list.append(h)
+        Self.saveVerifiedHosts(list)
+    }
+
+    /// After a host list refresh: forget machines that left the account or no longer verify,
+    /// and close a tunnel opened from the cache for one of them.
+    private func pruneVerifiedHosts() {
+        let cached = Self.verifiedHosts()
+        let kept = cached.filter { c in hosts.first(where: { $0.id == c.id }).map { verify(host: $0) && $0.noisePub == c.noisePub } ?? false }
+        for gone in cached where !kept.contains(where: { $0.id == gone.id }) { closeTunnel(hostID: gone.id) }
+        if kept.count != cached.count { Self.saveVerifiedHosts(kept) }
+    }
+
+    private func startTunnel(to h: AccountHostRecord, noise: Data) throws -> URL {
         let t = AccountRelayTunnel(
             target: .init(relayBase: serviceURL, hostID: h.id, hostNoisePub: noise, hostName: h.name),
             keys: keys,
             accessToken: { await AccountStore.shared.accessTokenOrNil() }
         )
         let id = h.id
-        t.onPhase { phase in Task { @MainActor in AccountStore.shared.tunnelPhases[id] = phase } }
+        t.onState { phase, link in
+            Task { @MainActor in
+                AccountStore.shared.tunnelPhases[id] = phase
+                AccountStore.shared.tunnelLinks[id] = link
+            }
+        }
         try t.start()
         tunnels[h.id] = t
         return t.localBaseURL
@@ -410,8 +803,23 @@ public final class AccountStore {
 
     nonisolated func accessTokenOrNil() async -> String? { await accessToken() }
 
+    /// True when a tunnel to this machine is open (in any phase) in this process.
+    public func hasTunnel(hostID: String) -> Bool { tunnels[hostID] != nil }
+
+    /// Loopback address of the tunnel to this machine, when one is open in this process.
+    public func tunnelBaseURL(hostID: String) -> URL? { tunnels[hostID]?.localBaseURL }
+
+    /// Which path carries the tunnel to this machine (relay or LAN direct).
+    public func tunnelLink(hostID: String) -> AccountRelayTunnel.LinkKind { tunnelLinks[hostID] ?? tunnels[hostID]?.linkKind ?? .none }
+
+    /// The app is back in the foreground: every tunnel re-checks its listener and relay socket.
+    public func resumeTunnels() {
+        for t in tunnels.values { t.resume() }
+    }
+
     public func closeTunnel(hostID: String) {
         tunnels.removeValue(forKey: hostID)?.stop()
         tunnelPhases[hostID] = nil
+        tunnelLinks[hostID] = nil
     }
 }

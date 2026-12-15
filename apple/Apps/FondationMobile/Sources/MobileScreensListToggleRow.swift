@@ -10,6 +10,7 @@ struct MobileScreensListToggleRow: View {
     var icon: String? = nil
     let label: String
     var subtitle: String? = nil
+    var hint: String? = nil
     let value: Bool?
     var separated = false
     var disabled = false
@@ -18,11 +19,11 @@ struct MobileScreensListToggleRow: View {
 
     var body: some View {
         if let value {
-            MSSwitch(icon: icon, label: label, subtitle: subtitle,
+            MSSwitch(icon: icon, label: label, subtitle: subtitle, hint: hint,
                      isOn: Binding(get: { value }, set: { picked = $0; onChange($0) }), separated: separated, disabled: disabled)
         } else {
             VStack(spacing: 0) {
-                if separated { MSSeparator() }
+                if separated { MSSeparator.row(icon: icon) }
                 MSRowLayout(icon: icon, label: label, description: subtitle, disabled: disabled) {
                     Button { picked.toggle(); onChange(picked) } label: {
                         Text(picked ? "Mixed · Set off" : "Mixed · Set on")
@@ -33,7 +34,7 @@ struct MobileScreensListToggleRow: View {
                     .buttonStyle(.plain)
                     .disabled(disabled)
                     .accessibilityLabel(picked ? "Set \(label) off for selected environments" : "Set \(label) on for selected environments")
-                    .accessibilityHint(subtitle ?? "")
+                    .accessibilityHint(hint ?? "")
                 }
             }
         }

@@ -1,0 +1,87 @@
+import SwiftUI
+import FondationKit
+
+/// T3 RightPanelTabs `SurfaceLauncher` : panneau ouvert sans onglet. « Open a surface », une ligne par
+/// surface (icône, nom, lettre), lettre au clavier pour ouvrir, flèches + Entrée, raison en bulle
+/// pour une surface indisponible.
+struct PanelSurfaceLauncher: View {
+    @Environment(\.colorScheme) private var scheme
+    let availability: PanelSurfaceAvailability
+    let onOpen: (RightSurface) -> Void
+    @State private var highlight: RightSurface?
+    @FocusState private var focused: Bool
+
+    private var available: [RightSurface] { RightSurface.allCases.filter { availability.reason($0) == nil } }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 24)
+            VStack(spacing: 12) {
+                Text("Open a surface").font(.system(size: 13, weight: .medium)).foregroundStyle(T3.fg(scheme))
+                VStack(spacing: 2) {
+                    ForEach(RightSurface.allCases) { s in row(s) }
+                }
+            }
+            .frame(maxWidth: 320)
+            .padding(.horizontal, 24)
+            Spacer(minLength: 24)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .focusable()
+        .focusEffectDisabled()
+        .focused($focused)
+        .onAppear { focused = true; if highlight == nil { highlight = available.first } }
+        .onKeyPress(.downArrow) { move(1); return .handled }
+        .onKeyPress(.upArrow) { move(-1); return .handled }
+        .onKeyPress(.return) {
+            if let h = highlight { onOpen(h); return .handled }
+            return .ignored
+        }
+        .onKeyPress { press in
+            guard press.modifiers.isEmpty, let c = press.characters.lowercased().first,
+                  let s = available.first(where: { letter($0).lowercased().first == c }) else { return .ignored }
+            onOpen(s)
+            return .handled
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Open a surface")
+    }
+
+    private func letter(_ s: RightSurface) -> String { String(s.key.prefix(1).uppercased()) }
+
+    /// Raccourci global de la surface (boutons ⌘⌥ + lettre de l'en-tête du panneau).
+    private func shortcut(_ s: RightSurface) -> String { "⌥⌘" + letter(s) }
+
+    private func move(_ d: Int) {
+        let list = available
+        guard !list.isEmpty else { return }
+        let i = highlight.flatMap { list.firstIndex(of: $0) } ?? (d > 0 ? -1 : list.count)
+        highlight = list[(i + d + list.count) % list.count]
+    }
+
+    private func row(_ s: RightSurface) -> some View {
+        let reason = availability.reason(s)
+        let on = reason == nil
+        return Button { onOpen(s) } label: {
+            HStack(spacing: 10) {
+                T3Icon(name: s.t3Icon, size: 16, color: T3.fgMuted(scheme)).frame(width: 16, height: 16)
+                Text(s.title).font(.system(size: 13)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                Spacer(minLength: 8)
+                // Raccourci aligné à droite, chiffres et glyphes à chasse fixe pour une colonne nette.
+                Text(shortcut(s)).font(.system(size: 12)).monospacedDigit().tracking(1)
+                    .foregroundStyle(T3.fgMuted(scheme).opacity(0.8))
+                    .fixedSize()
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            .background(RoundedRectangle(cornerRadius: 7).fill(highlight == s && on ? T3.fg(scheme).opacity(0.07) : .clear))
+            .contentShape(Rectangle())
+            .opacity(on ? 1 : 0.5)
+        }
+        .buttonStyle(.plain)
+        .disabled(!on)
+        .onHover { if $0 && on { highlight = s } }
+        .help(reason ?? "\(s.title) (\(shortcut(s)))")
+        .accessibilityHint(reason ?? "Shortcut \(shortcut(s)). Press \(letter(s)) to open.")
+    }
+}

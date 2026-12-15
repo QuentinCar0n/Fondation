@@ -19,7 +19,9 @@ enum MobileThreadArrange {
         return unranked + ranked
     }
 
-    static func pinnedOrdered(_ threads: [ThreadSummary]) -> [ThreadSummary] { ordered(threads) { $0.pinOrder } }
+    static func pinnedOrdered(_ threads: [ThreadSummary]) -> [ThreadSummary] { ThreadListOrder.pinned(threads) }
+    /// Active : rang manuel du démon, les fils jamais déplacés à leur place par activité (comme sur Mac).
+    static func activeOrdered(_ threads: [ThreadSummary]) -> [ThreadSummary] { ThreadListOrder.active(threads) }
 
     /// Fils visibles de la section Pinned, dans l'ordre affiché.
     static func pinned(_ shell: ShellSnapshot?, nowMs: Int64) -> [ThreadSummary] {
@@ -407,7 +409,8 @@ struct MobileThreadArrangementSheet: View {
         #endif
         var seen = Set<String>()
         let settled = (base + older).filter { seen.insert($0.id).inserted }
-        return (MobileThreadArrange.pinnedOrdered(awake.filter { $0.pinned == true }), awake.filter { $0.pinned != true }, snoozed, settled)
+        return (MobileThreadArrange.pinnedOrdered(awake.filter { $0.pinned == true }),
+                MobileThreadArrange.activeOrdered(awake.filter { $0.pinned != true }), snoozed, settled)
     }
 
     private var settledCount: Int { max(Int(store.shell?.settledCount ?? 0), sections.settled.count) }

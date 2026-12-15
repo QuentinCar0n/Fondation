@@ -1,96 +1,388 @@
 import SwiftUI
 import UserNotifications
+import BackgroundTasks
 import FondationKit
 
 // « Notifications » de T3 iOS (SettingsNotificationsRouteScreen.tsx). T3 pousse ses alertes par le
 // relais T3 Connect (compte cloud). Fondation les produit sur l'appareil : MSNotifier suit l'état des
 // fils de l'environnement connecté et poste une notification locale (UNUserNotificationCenter)
 // quand un fil attend une réponse, échoue ou, si « Only when a thread needs you » est coupé, termine.
-// Live Activities : elles passent par le relais T3 Connect côté T3 ; ici l'état est affiché
-// « Live Activities unavailable » faute d'extension ActivityKit.
+// Live Activities : T3 les pousse par le relais T3 Connect ; ici MSTurnActivity les démarre et les met
+// à jour sur l'iPhone tant que l'app reçoit l'activité (tunnel ou chemin direct), sans clé APNs.
+// [notices] Réglages fins sur l'appareil (MobileNotificationPrefs, MobileNoticeCenter.swift) :
+// interrupteurs par événement, heures calmes, projets et fils en sourdine, historique. Notifications
+// actionnables : Approve / Deny d'une approbation, Reply à une question ou à un fil terminé. En
+// arrière-plan : ~30 s de suivi après la mise en veille, puis BGAppRefreshTask quand iOS le permet.
 
 @MainActor
 final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
     static let shared = MSNotifier()
+    nonisolated static let refreshTaskId = "com.ultra.fondation.mobile.notify-refresh"
+    private static let lastKey = "fondation.mobile.notify.lastStates"
     private var task: Task<Void, Never>?
-    private var last: [String: String] = [:]
+    private weak var store: FondationStoreViewModel?
+    /// [notices] Shared thread watcher (FondationKit NoticeSources): its kinds persist across launches.
+    private var watcher = NoticeThreadWatcher(last: (UserDefaults.standard.dictionary(forKey: lastKey) as? [String: String]) ?? [:])
+    private var prWatcher = NoticePullRequestWatcher()
+    private var lastPRCheck: Date?
+    private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+    private let deliverer = SystemNoticeDeliverer()
 
-    /// Lancé au démarrage de l'app et quand le réglage change.
+    private enum Category {
+        static let approval = "fondation.approval"
+        static let question = "fondation.question"
+        static let finished = "fondation.finished"
+        static let failed = "fondation.failed"
+        static let host = "fondation.host"
+        static let info = "fondation.info"
+    }
+
+    private enum Action {
+        static let approve = "fondation.approve"
+        static let deny = "fondation.deny"
+        static let reply = "fondation.reply"
+        static let read = "fondation.markRead"
+    }
+
+    /// Lancé au démarrage de l'app et quand le réglage change. Le suivi tourne toujours (historique
+    /// dans l'app) ; les notifications système dépendent des réglages. [notices] Every notice goes
+    /// through NoticeCenter: dedupe, coalescing, rate limit, current thread, other device active.
     func start(_ store: FondationStoreViewModel) {
-        UNUserNotificationCenter.current().delegate = self
+        self.store = store
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.setNotificationCategories(Self.categories)
+        configureNoticeCenter(store)
+        NoticePresenceSync.shared.start(platform: "ios") { [weak store] in store?.isConnected == true ? store?.baseURL : nil }
         task?.cancel()
-        guard UserDefaults.standard.bool(forKey: "fondation.mobile.deviceNotifications") else { return }
         task = Task { [weak self] in
             while !Task.isCancelled {
-                self?.check(store)
+                await self?.check(store)
                 try? await Task.sleep(for: .seconds(5))
             }
         }
     }
 
-    private func check(_ store: FondationStoreViewModel) {
-        guard let threads = store.shell?.activeThreads else { return }
-        let onlyNeeded = UserDefaults.standard.object(forKey: "fondation.mobile.notifyOnlyWhenNeeded") as? Bool ?? true
-        let first = last.isEmpty
-        for t in threads {
-            let kind = t.runState.kind
-            defer { last[t.id] = kind }
-            guard !first, let before = last[t.id], before != kind else { continue }
-            let body: String?
-            switch kind {
-            case "awaiting_input", "awaiting_approval": body = "Needs your answer"
-            case "failed", "errored": body = "Failed"
-            case "idle", "completed", "settled": body = onlyNeeded ? nil : "Finished"
-            default: body = nil
+    private func configureNoticeCenter(_ store: FondationStoreViewModel) {
+        let nc = NoticeCenter.shared
+        deliverer.categoryIdentifier = { r in
+            switch r.category {
+            case .approval: return Category.approval
+            case .question: return Category.question
+            case .turnFinished: return Category.finished
+            case .failed, .error: return Category.failed
+            case .hostHealth: return Category.host
+            case .pullRequest, .info: return Category.info
             }
-            guard let body else { continue }
-            let c = UNMutableNotificationContent()
-            c.title = t.title.isEmpty ? "Untitled thread" : t.title
-            c.body = body
-            c.sound = .default
-            c.userInfo = ["threadId": t.id]
-            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "\(t.id).\(kind)", content: c, trigger: nil))
         }
+        nc.deliverer = deliverer
+        nc.appActive = { UIApplication.shared.applicationState == .active }
+        nc.viewingThreadId = { [weak store] in store?.selectedThreadId }
+        nc.quiet = { MobileNotificationPrefs.inQuietHours() }
+        nc.preferences = { MobileNotificationPrefs.noticePreferences() }
+        nc.openThread = { id in NotificationCenter.default.post(name: .mobileB2PushThread, object: id) }
+        nc.refreshBadge()
+    }
+
+    private static var categories: Set<UNNotificationCategory> {
+        let approve = UNNotificationAction(identifier: Action.approve, title: "Approve", options: [.authenticationRequired],
+                                           icon: UNNotificationActionIcon(systemImageName: "checkmark"))
+        let deny = UNNotificationAction(identifier: Action.deny, title: "Deny", options: [.authenticationRequired, .destructive],
+                                        icon: UNNotificationActionIcon(systemImageName: "xmark"))
+        let reply = UNTextInputNotificationAction(identifier: Action.reply, title: "Reply", options: [.authenticationRequired],
+                                                  icon: UNNotificationActionIcon(systemImageName: "arrowshape.turn.up.left"),
+                                                  textInputButtonTitle: "Send", textInputPlaceholder: "Message")
+        let read = UNNotificationAction(identifier: Action.read, title: "Mark as read", options: [],
+                                        icon: UNNotificationActionIcon(systemImageName: "envelope.open"))
+        return [
+            UNNotificationCategory(identifier: Category.approval, actions: [approve, deny], intentIdentifiers: []),
+            UNNotificationCategory(identifier: Category.question, actions: [reply], intentIdentifiers: []),
+            UNNotificationCategory(identifier: Category.finished, actions: [reply, read], intentIdentifiers: []),
+            UNNotificationCategory(identifier: Category.failed, actions: [reply, read], intentIdentifiers: []),
+            UNNotificationCategory(identifier: Category.host, actions: [read], intentIdentifiers: []),
+            UNNotificationCategory(identifier: Category.info, actions: [read], intentIdentifiers: []),
+        ]
+    }
+
+    private func check(_ store: FondationStoreViewModel) async {
+        guard let threads = store.shell?.activeThreads else { return }
+        let before = watcher.kinds
+        let change = watcher.update(threads.map(NoticeThreadState.init))
+        if watcher.kinds != before { UserDefaults.standard.set(watcher.kinds, forKey: Self.lastKey) }
+        let nc = NoticeCenter.shared
+        for key in change.resolved { nc.resolve(key: key) }
+        // The thread on screen is read: clear its notices here and on the other devices.
+        if UIApplication.shared.applicationState == .active, let open = store.selectedThreadId {
+            nc.markThreadReadLocally(open)
+        }
+        if !change.drafts.isEmpty {
+            // Before alerting from the background, learn whether the user is on another device.
+            if !nc.appActive() { await NoticePresenceSync.shared.refreshIfStale() }
+            for d in change.drafts { nc.submit(d) }
+        }
+        await checkPullRequests(store)
+    }
+
+    /// CI and review changes on the user's pull requests, from the daemon's cached list, every 5 min.
+    private func checkPullRequests(_ store: FondationStoreViewModel) async {
+        if let l = lastPRCheck, Date().timeIntervalSince(l) < 300 { return }
+        lastPRCheck = Date()
+        guard store.isConnected,
+              let (list, _) = try? await store.fetchMobilePullRequestsCached(state: "open", limit: 30, fresh: false) else { return }
+        for d in prWatcher.update(list.items.map { NoticePullRequestState($0, viewer: list.viewer) }) {
+            NoticeCenter.shared.submit(d)
+        }
+    }
+
+    /// Santé de la machine (MobileNoticePill) : une notice par type et par heure ; NoticeCenter
+    /// décide de l'alerte (seulement hors de l'app, jamais deux fois).
+    func notifyHostHealth(title: String, body: String, kind: String) {
+        NoticeCenter.shared.submit(NoticeDraft(key: NoticeKeys.host(kind), occurrence: "\(Int(Date().timeIntervalSince1970 / 3600))",
+                                               category: .hostHealth, title: title, body: body))
+    }
+
+    // MARK: Arrière-plan
+
+    /// Mise en veille : ~30 s de suivi encore, puis un rafraîchissement d'arrière-plan planifié.
+    func didEnterBackground() {
+        guard let store else { return }
+        Task { await NoticePresenceSync.shared.report() }
+        if backgroundTask == .invalid {
+            backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "fondation.notify") { [weak self] in
+                Task { @MainActor in self?.endBackgroundTask() }
+            }
+            Task { [weak self] in
+                for _ in 0..<5 {
+                    try? await Task.sleep(for: .seconds(5))
+                    guard let self, self.backgroundTask != .invalid else { return }
+                    await store.refreshShell()
+                    await self.check(store)
+                }
+                self?.endBackgroundTask()
+            }
+        }
+        Self.scheduleRefresh()
+    }
+
+    /// Retour au premier plan : présence à jour tout de suite (l'autre appareil se tait).
+    func didBecomeActive() {
+        Task { await NoticePresenceSync.shared.report() }
+    }
+
+    private func endBackgroundTask() {
+        guard backgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTask)
+        backgroundTask = .invalid
+    }
+
+    nonisolated static func scheduleRefresh() {
+        let r = BGAppRefreshTaskRequest(identifier: refreshTaskId)
+        r.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+        try? BGTaskScheduler.shared.submit(r)
+    }
+
+    /// BGAppRefreshTask : relit les fils et notifie ce qui a changé depuis la mise en veille ;
+    /// retire aussi les notifications des fils lus sur un autre appareil.
+    func backgroundRefresh() async {
+        Self.scheduleRefresh()
+        guard let store else { return }
+        await store.refreshShell()
+        await NoticePresenceSync.shared.refreshIfStale(maxAge: 0)
+        await check(store)
     }
 
     /// Enregistre cet appareil auprès de l'environnement (KV `notifications.devices.<id>` du démon) :
     /// l'environnement sait quels appareils suivent ses fils et avec quel filtre. Faux si l'écriture échoue.
     func register(_ store: FondationStoreViewModel) async -> Bool {
         let id = UIDevice.current.identifierForVendor?.uuidString ?? "device"
-        let onlyNeeded = UserDefaults.standard.object(forKey: "fondation.mobile.notifyOnlyWhenNeeded") as? Bool ?? true
-        let body: [String: Any] = ["platform": "ios", "onlyWhenNeeded": onlyNeeded]
+        var body: [String: Any] = ["platform": "ios", "onlyWhenNeeded": !MobileNotificationPrefs.enabled(.finished)]
+        body["events"] = MobileNoticeEvent.allCases.filter { $0 != .error && $0 != .info && MobileNotificationPrefs.enabled($0) }.map(\.rawValue)
+        body["mutedProjects"] = Array(MobileNotificationPrefs.mutedProjects).sorted()
+        if UserDefaults.standard.bool(forKey: MobileNotificationPrefs.quietKey) {
+            body["quietHours"] = ["start": MobileNotificationPrefs.quietStart, "end": MobileNotificationPrefs.quietEnd,
+                                  "timeZone": TimeZone.current.identifier]
+        }
         return await store.putKV("notifications.devices.\(id)", json: (try? JSONSerialization.data(withJSONObject: body)) ?? Data())
     }
 
+    // MARK: Delegate
+
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .sound, .list]
+        // NoticeCenter posts system notifications only in the background; in front, the in-app
+        // banner speaks. Other notifications (browser intervention) keep the full presentation.
+        notification.request.content.userInfo["noticeKey"] != nil ? [.list] : [.banner, .sound, .list]
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let action = response.actionIdentifier
+        let info = response.notification.request.content.userInfo
+        let threadId = info["threadId"] as? String
+        let key = info["noticeKey"] as? String
+        let text = (response as? UNTextInputNotificationResponse)?.userText
+        await handle(action: action, key: key, threadId: threadId, text: text)
+    }
+
+    private func handle(action: String, key: String?, threadId: String?, text: String?) async {
+        if let key { NoticeCenter.shared.setRead(key, true) }
+        if let threadId { NoticeCenter.shared.markThreadReadLocally(threadId) }
+        guard let threadId, let store else { return }
+        switch action {
+        case UNNotificationDefaultActionIdentifier:
+            NotificationCenter.default.post(name: .mobileB2PushThread, object: threadId)
+        case Action.approve, Action.deny:
+            await MSNotificationActions.respondApproval(base: store.baseURL, threadId: threadId, approve: action == Action.approve)
+        case Action.reply:
+            guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            let working = store.shell?.activeThreads.first { $0.id == threadId }?.runState.isWorking == true
+            if await MSNotificationActions.answerQuestion(base: store.baseURL, threadId: threadId, text: text) { break }
+            if working { await store.queueTurn(threadId: threadId, text: text) } else {
+                await MSNotificationActions.sendTurn(base: store.baseURL, threadId: threadId, text: text)
+            }
+        default: break
+        }
+        await store.refreshShell()
+    }
+}
+
+/// Réponses envoyées depuis une notification, sans changer le fil ouvert dans l'app.
+enum MSNotificationActions {
+    /// Dernière demande ouverte d'un type (`approval_request`, `user_input_request`) dans la page du fil.
+    static func openRequest(base: URL, threadId: String, type: String) async -> TurnItem? {
+        guard let (data, resp) = try? await URLSession.shared.data(from: base.appendingPathComponent("api/threads/\(threadId)")),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let page = try? JSONDecoder().decode(TimelinePage.self, from: data) else { return nil }
+        return page.items.last { item in
+            guard item.kind.type == type, item.kind.requestId != nil else { return false }
+            return type == "approval_request" ? item.kind.decision == nil : (item.kind.answer == nil && item.kind.answers == nil)
+        }
+    }
+
+    static func respondApproval(base: URL, threadId: String, approve: Bool) async {
+        guard let rid = await openRequest(base: base, threadId: threadId, type: "approval_request")?.kind.requestId else { return }
+        let decision: Any = approve ? "approve_once" : ["deny": ["feedback": NSNull()]]
+        await dispatch(base: base, ["type": "respond_approval", "thread_id": threadId, "request_id": rid, "decision": decision])
+    }
+
+    /// Réponse à une question simple (une seule question, sans choix multiples). Faux sinon.
+    static func answerQuestion(base: URL, threadId: String, text: String) async -> Bool {
+        guard let item = await openRequest(base: base, threadId: threadId, type: "user_input_request"),
+              let rid = item.kind.requestId, (item.kind.questions ?? []).count <= 1, item.kind.multiSelect != true else { return false }
+        await dispatch(base: base, ["type": "respond_user_input", "thread_id": threadId, "request_id": rid, "answer": text])
+        return true
+    }
+
+    static func sendTurn(base: URL, threadId: String, text: String) async {
+        await dispatch(base: base, [
+            "type": "send_turn", "thread_id": threadId,
+            "run_id": "run_\(UUID().uuidString.prefix(8).lowercased())",
+            "text": text, "attachments": [] as [Any],
+            "model_id": NSNull(), "provider_instance_id": NSNull(), "runtime_mode": NSNull(),
+            "interaction_mode": NSNull(), "model_options": NSNull(),
+        ])
+    }
+
+    private static func dispatch(base: URL, _ command: [String: Any]) async {
+        var req = URLRequest(url: base.appendingPathComponent("api/dispatch"))
+        req.httpMethod = "POST"
+        req.timeoutInterval = 20
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["idempotency_key": "k_\(UUID().uuidString)", "command": command])
+        _ = try? await URLSession.shared.data(for: req)
     }
 }
 
 struct MobileSettingsNotifications: View {
     @Bindable var store: FondationStoreViewModel
     @AppStorage("fondation.mobile.deviceNotifications") private var device = false
-    @AppStorage("fondation.mobile.notifyOnlyWhenNeeded") private var onlyNeeded = true
+    @AppStorage(MobileNotificationPrefs.onlyNeededKey) private var onlyNeeded = true
+    @AppStorage(MSTurnActivity.enabledKey) private var live = true
+    @AppStorage("fondation.mobile.notify.approval") private var approval = true
+    @AppStorage("fondation.mobile.notify.question") private var question = true
+    @AppStorage("fondation.mobile.notify.failed") private var failed = true
+    @AppStorage("fondation.mobile.notify.hostHealth") private var hostHealth = true
+    @AppStorage("fondation.mobile.notify.pullRequest") private var pullRequest = true
+    @AppStorage(MobileNotificationPrefs.soundKey) private var sound = true
+    @AppStorage(MobileNotificationPrefs.inAppKey) private var inApp = true
+    @AppStorage(MobileNotificationPrefs.quietKey) private var quiet = false
+    @AppStorage(MobileNotificationPrefs.quietStartKey) private var quietStart = 22 * 60
+    @AppStorage(MobileNotificationPrefs.quietEndKey) private var quietEnd = 7 * 60
+    @State private var mutedProjects = MobileNotificationPrefs.mutedProjects
+    @State private var center = MobileNoticeCenter.shared
     @State private var status: UNAuthorizationStatus?
     @State private var error: (String, String)?
     @State private var askOpenSettings = false
     @State private var askDisable = false
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         MSPage(spacing: 21) {
-            MSSection("Agent activity") {
-                MSSwitch(icon: "bell.badge", label: "Device Notifications", subtitle: subtitle,
+            MSSection {
+                MSRowLayout(icon: statusIcon, label: "System permission", description: statusDetail) {
+                    Text(statusLabel).font(MSType.footnote).foregroundStyle(statusTint)
+                }
+                .accessibilityElement(children: .combine)
+                MSActionRow(icon: "gear", label: "Open Settings", hint: "Opens Fondation's notification settings in the Settings app.",
+                            separated: true, chevron: false) { openSettings() }
+            }
+            MSSection("Agent activity", footer: "While you use Fondation on another device, this device stays quiet. Reading a thread anywhere clears its notifications here. Repeats of the same event are grouped into one notification.") {
+                MSSwitch(icon: "bell.badge", label: "Device Notifications", subtitle: subtitle, hint: "Agent activity updates for eligible environments.",
                          isOn: Binding(get: { device && status == .authorized }, set: { v in Task { await change(v) } }),
                          disabled: status == nil)
-                MSSwitch(icon: "person.badge.clock", label: "Only when a thread needs you", subtitle: "Approvals, questions and failures. Finished turns stay quiet.",
+                MSSwitch(icon: "person.badge.clock", label: "Only when a thread needs you", hint: "Approvals, questions and failures. Finished turns stay quiet.",
                          isOn: Binding(get: { onlyNeeded }, set: { v in onlyNeeded = v; Task { await updateRegistration() } }), separated: true, disabled: status == nil)
-                MSSwitch(icon: "bolt.circle", label: "Live Activity Updates", subtitle: "Live Activities unavailable", isOn: .constant(false), separated: true, disabled: true)
-                if status == .denied {
-                    MSActionRow(icon: "gear", label: "Open Settings", separated: true, chevron: false) { openSettings() }
+                MSSwitch(icon: "bolt.circle", label: "Live Activity Updates", subtitle: liveSubtitle, hint: "The running turn on the Lock Screen and in the Dynamic Island.",
+                         isOn: Binding(get: { live && MSTurnActivity.available }, set: { v in live = v; MSTurnActivity.shared.sync(store) }),
+                         separated: true, disabled: !MSTurnActivity.available)
+            }
+            MSSection("Notify me about") {
+                eventSwitch("hand.raised", "Approval requests", $approval, first: true)
+                eventSwitch("questionmark.bubble", "Questions and mentions", $question)
+                eventSwitch("xmark.octagon", "Failures", $failed)
+                eventSwitch("checkmark.circle", "Finished runs",
+                            Binding(get: { !onlyNeeded }, set: { onlyNeeded = !$0 }))
+                eventSwitch("exclamationmark.triangle", "Machine health", $hostHealth)
+                eventSwitch("arrow.triangle.pull", "Pull request and CI updates", $pullRequest)
+            }
+            MSSection("Delivery", footer: "In-app banners show above the composer for other threads while Fondation is open. The thread on screen never notifies.") {
+                MSSwitch(icon: "speaker.wave.2", label: "Sound", isOn: $sound)
+                MSSwitch(icon: "rectangle.topthird.inset.filled", label: "In-app banners", isOn: $inApp, separated: true)
+            }
+            MSSection("Quiet hours", footer: "During quiet hours notifications arrive silently in Notification Center.") {
+                MSSwitch(icon: "moon", label: "Quiet hours", isOn: Binding(get: { quiet }, set: { quiet = $0; Task { await updateRegistration() } }))
+                if quiet {
+                    timeRow("From", minutes: $quietStart)
+                    timeRow("To", minutes: $quietEnd)
+                }
+            }
+            if let projects = store.shell?.projects, !projects.isEmpty {
+                MSSection("Projects", footer: "Muted projects stay in the notification history without alerts.") {
+                    ForEach(Array(projects.enumerated()), id: \.element.id) { i, p in
+                        MSSwitch(icon: "folder", label: p.name,
+                                 isOn: Binding(get: { !mutedProjects.contains(p.id) },
+                                               set: { on in
+                                                   if on { mutedProjects.remove(p.id) } else { mutedProjects.insert(p.id) }
+                                                   MobileNotificationPrefs.mutedProjects = mutedProjects
+                                                   Task { await updateRegistration() }
+                                               }),
+                                 separated: i > 0)
+                    }
+                }
+            }
+            MSSection {
+                MSLinkRow(icon: "tray", label: "Notification history",
+                          value: center.unreadCount > 0 ? "\(center.unreadCount) unread" : nil) {
+                    MobileNotificationInbox()
+                }
+                if !center.mutedThreads.isEmpty {
+                    MSActionRow(icon: "bell.slash", label: "Unmute all threads", value: "\(center.mutedThreads.count)",
+                                separated: true, chevron: false) {
+                        for t in center.mutedThreads { center.setMuted(thread: t, false) }
+                    }
                 }
             }
         }
         .msPageChrome("Notifications")
+        .animation(.snappy, value: quiet)
         .alert(error?.0 ?? "", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("OK", role: .cancel) {} } message: { Text(error?.1 ?? "") }
         // T3 handleDeviceNotificationsChange(false) : les notifications se coupent dans les réglages système.
         .alert("Disable notifications", isPresented: $askDisable) {
@@ -102,13 +394,65 @@ struct MobileSettingsNotifications: View {
             Button("Open Settings") { openSettings() }
         } message: { Text("Notifications were denied for this app. Open Settings to enable them.") }
         .task { await refresh() }
+        // Retour des Réglages iOS : l'état de la permission a pu changer.
+        .onChange(of: phase) { _, p in if p == .active { Task { await refresh() } } }
+    }
+
+    private func eventSwitch(_ icon: String, _ label: String, _ on: Binding<Bool>, first: Bool = false) -> some View {
+        MSSwitch(icon: icon, label: label,
+                 isOn: Binding(get: { on.wrappedValue }, set: { on.wrappedValue = $0; Task { await updateRegistration() } }),
+                 separated: !first)
+    }
+
+    private func timeRow(_ label: String, minutes: Binding<Int>) -> some View {
+        let date = Binding<Date>(
+            get: { Calendar.current.startOfDay(for: Date()).addingTimeInterval(TimeInterval(minutes.wrappedValue * 60)) },
+            set: { d in
+                let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+                minutes.wrappedValue = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+                Task { await updateRegistration() }
+            })
+        return VStack(spacing: 0) {
+            MSSeparator.row(icon: "clock")
+            MSRowLayout(icon: "clock", label: label) {
+                DatePicker(label, selection: date, displayedComponents: .hourAndMinute).labelsHidden()
+            }
+        }
+    }
+
+    private var statusLabel: String {
+        switch status {
+        case nil: return "Checking…"
+        case .authorized?: return "Allowed"
+        case .provisional?: return "Delivered quietly"
+        case .ephemeral?: return "Allowed"
+        case .denied?: return "Off"
+        case .notDetermined?: return "Not asked yet"
+        @unknown default: return "Unknown"
+        }
+    }
+
+    private var statusDetail: String? {
+        switch status {
+        case .denied?: return "Turn on Allow Notifications for Fondation in Settings."
+        case .notDetermined?: return nil
+        default: return nil
+        }
+    }
+
+    private var statusIcon: String { status == .denied ? "bell.slash" : "bell" }
+    private var statusTint: Color { status == .denied ? T3M.danger : status == .authorized ? T3M.emerald : T3M.muted }
+
+    /// Live Activities run on this iPhone, without Fondation Connect push (no APNs key yet).
+    private var liveSubtitle: String? {
+        MSTurnActivity.available ? nil : "Live Activities unavailable"
     }
 
     private var subtitle: String? {
         switch status {
         case nil: return "Checking…"
         case .denied?: return "Notifications disabled"
-        default: return device ? "Agent activity updates are enabled for eligible environments." : nil
+        default: return nil
         }
     }
 

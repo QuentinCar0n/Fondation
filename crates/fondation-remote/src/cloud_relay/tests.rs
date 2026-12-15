@@ -14,14 +14,14 @@ fn test_runtime(dir: &std::path::Path) -> Arc<FondationRuntime> {
     FondationRuntime::new(identity, store, assets, reg, 0)
 }
 
-struct TestDevice {
+pub(super) struct TestDevice {
     sign: SigningKey,
-    noise_priv: Vec<u8>,
+    pub(super) noise_priv: Vec<u8>,
     noise_pub: Vec<u8>,
 }
 
 impl TestDevice {
-    fn new(seed: u8) -> Self {
+    pub(super) fn new(seed: u8) -> Self {
         let kp = snow::Builder::new(NOISE_PARAMS.parse().unwrap())
             .generate_keypair()
             .unwrap();
@@ -31,10 +31,10 @@ impl TestDevice {
             noise_pub: kp.public,
         }
     }
-    fn id(&self) -> String {
+    pub(super) fn id(&self) -> String {
         certs::device_id(&self.sign.verifying_key().to_bytes())
     }
-    fn account_device(&self, verified: bool) -> AccountDevice {
+    pub(super) fn account_device(&self, verified: bool) -> AccountDevice {
         let sign = self.sign.verifying_key().to_bytes().to_vec();
         AccountDevice {
             id: self.id(),
@@ -74,7 +74,7 @@ fn frame(kind: u8, sid: u32, payload: &[u8]) -> Vec<u8> {
     v
 }
 
-async fn next_binary(rx: &mut mpsc::Receiver<Message>) -> Option<Vec<u8>> {
+async fn next_binary(rx: &mut mpsc::UnboundedReceiver<Message>) -> Option<Vec<u8>> {
     loop {
         match tokio::time::timeout(Duration::from_secs(3), rx.recv()).await {
             Ok(Some(Message::Binary(b))) => return Some(b.to_vec()),
@@ -94,7 +94,7 @@ async fn approved_device_streams_through_noise_and_unknown_key_is_refused() {
     let dev = TestDevice::new(9);
     st.devices.lock().insert(dev.id(), dev.account_device(true));
 
-    let (tx, mut rx) = mpsc::channel(64);
+    let (tx, mut rx) = mpsc::unbounded_channel();
     let router = FrameRouter::new(Arc::clone(&rt), Arc::clone(&st), tx);
     let ch = [7u8; 16];
     router
@@ -189,7 +189,7 @@ async fn host_level_approval_files_a_request_then_lets_the_device_in() {
     let st = CloudState::load(dir.path());
     let dev = TestDevice::new(21);
     st.devices.lock().insert(dev.id(), dev.account_device(true));
-    let (tx, mut rx) = mpsc::channel(64);
+    let (tx, mut rx) = mpsc::unbounded_channel();
     let router = FrameRouter::new(Arc::clone(&rt), Arc::clone(&st), tx);
 
     let attempt = |ch: [u8; 16]| {

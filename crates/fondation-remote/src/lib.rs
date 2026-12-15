@@ -1,27 +1,43 @@
 pub mod activity;
+pub mod agent_browser;
+pub mod agent_devices;
 pub mod auto_settle;
+pub mod boot_recovery;
 pub mod child_approvals;
 pub mod clone_to_machine;
 pub mod cloud_certs;
+pub mod cloud_direct;
+pub mod cloud_mux;
 pub mod cloud_relay;
+pub mod cloud_webhooks;
 pub mod composer;
 pub mod connection_scopes;
 pub mod device_approval;
+pub mod device_connectors;
 pub mod devices;
 pub mod extension_status;
 pub mod faults;
 pub mod force_stop;
+pub mod forge_cache;
 pub mod git_actions;
+pub mod github_app;
+pub mod guest_share;
+pub mod host_app;
 pub mod host_pressure;
 pub mod linked_threads;
+pub mod local_guard;
+pub mod managed_policy;
 pub mod mcp_bridge;
 pub mod mcp_oauth;
+pub mod memory_backup;
+pub mod merge_conflicts;
 pub mod mobile_pr;
 pub mod models_refresh;
-pub mod provider_sign_out;
 pub mod native_child_work;
 pub mod no_project;
+pub mod notice_presence;
 pub mod observability;
+pub mod peer_link_map;
 pub mod peer_threads;
 pub mod pr_code;
 pub mod pr_poll;
@@ -30,33 +46,52 @@ pub mod preview_control;
 pub mod preview_host;
 pub mod preview_stream;
 pub mod project_clone;
+pub mod project_icon;
 pub mod project_repositories;
+pub mod provider_accounts;
+pub mod provider_sign_out;
 pub mod quic;
+pub mod repository_status;
 pub mod requests;
+pub mod resource_telemetry;
 pub mod review_guide;
 pub mod schedule_options;
 pub mod scm_discovery;
 pub mod screens_extras;
+pub mod secret_providers;
 pub mod secret_requests;
 pub mod self_update;
 pub mod settings_extras;
 pub mod shell;
+pub mod sim_stream;
 pub mod speech_models;
+pub mod t3_import;
+pub mod thread_branch;
+pub mod thread_bulk;
 pub mod thread_goals;
 pub mod thread_handoff;
 pub mod thread_links;
 pub mod thread_merge_back;
 pub mod thread_remote_agents;
 pub mod thread_task_folder;
+pub mod thread_titles;
 pub mod timeline;
 pub mod triage;
 mod turn_options;
 pub mod turn_queue;
 pub mod usage_limit;
+pub mod usage_limit_sources;
 pub mod usage_limits;
 pub mod usage_prices;
+pub mod usage_summary;
+pub mod voice;
+pub mod voice_openrouter;
+pub mod webhook_deliveries;
+// Custom Home Screen widgets ("Make your own widgets"): spec, store, sources, MCP tools.
+pub mod widgets;
 pub mod workflows_labs;
 pub mod workspace_folder;
+pub mod worktree_layout;
 pub mod worktree_repositories;
 pub mod worktree_setup;
 
@@ -95,7 +130,6 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
-use tower_http::cors::CorsLayer;
 use tracing::{error, info, warn};
 
 use crate::mcp_bridge::RuntimeMcpBridge;
@@ -124,6 +158,8 @@ fn stream_coalesce() -> Duration {
 pub struct CommandOutputHub {
     buffers: Mutex<HashMap<String, VecDeque<u8>>>,
     tx: Option<broadcast::Sender<(String, u64, Vec<u8>)>>,
+    /// Output is kept in memory: commands from before this instant have lost theirs.
+    kept_since_ms: i64,
 }
 
 impl CommandOutputHub {
@@ -132,7 +168,17 @@ impl CommandOutputHub {
         Self {
             buffers: Mutex::new(HashMap::new()),
             tx: Some(tx),
+            kept_since_ms: now_ms(),
         }
+    }
+
+    /// Whether any output of this command is still held (T3 « Output is no longer available. »).
+    pub fn contains(&self, command_id: &str) -> bool {
+        self.buffers.lock().contains_key(command_id)
+    }
+
+    pub fn kept_since_ms(&self) -> i64 {
+        self.kept_since_ms
     }
 
     pub fn push(&self, command_id: &str, chunk: &[u8]) {
@@ -248,6 +294,12 @@ pub struct FondationRuntime {
 }
 
 impl FondationRuntime {
+    /// Values typed in `request_secret` cards still held in RAM: the conversation backup masks
+    /// them wherever an agent may have echoed one (memory_backup::redact).
+    pub(crate) fn secret_values_in_memory(&self) -> Vec<String> {
+        self.secret_vault.lock().values().cloned().collect()
+    }
+
     pub fn new(
         identity: HostIdentity,
         store: Arc<FondationStore>,
@@ -393,7 +445,22 @@ impl FondationRuntime {
 
     /// Runs a scheduled task. `prompt` overrides the task prompt (webhook payload filled in).
     /// Options from `schedule.<id>.options`: destination thread and workspace (T3 editor).
+    /// The outcome is kept under `schedule.<id>.last_error` (T3 « Last run failed: … »).
     pub fn trigger_scheduled_task_with(
+        self: &Arc<Self>,
+        task_id: &str,
+        prompt: Option<String>,
+    ) -> Result<String, String> {
+        let res = self.run_scheduled_task(task_id, prompt);
+        schedule_options::record_run_result(
+            &self.store,
+            task_id,
+            res.as_ref().err().map(String::as_str),
+        );
+        res
+    }
+
+    fn run_scheduled_task(
         self: &Arc<Self>,
         task_id: &str,
         prompt: Option<String>,
@@ -449,7 +516,8 @@ impl FondationRuntime {
                         title: format!("[Scheduled] {}", task.title),
                         provider_instance_id: task.provider_instance_id.clone(),
                         model_id: None,
-                        runtime_mode: task.runtime_mode,
+                        // T3 clampManagedRuntimeMode: a task above the ceiling runs at it.
+                        runtime_mode: managed_policy::clamp_runtime_mode(task.runtime_mode),
                         interaction_mode: InteractionMode::Default,
                         use_worktree: opts.workspace == "worktree",
                         base_branch: opts.base_branch.clone().filter(|b| !b.trim().is_empty()),
@@ -515,7 +583,8 @@ impl FondationRuntime {
                 | OrchestrationCommand::ProviderTurnFailed { .. }
         );
 
-        let (receipt, committed, effects) = {
+        let title_hook;
+        let (receipt, effects) = {
             let _guard = self.dispatch_lock.lock();
             if let Ok(Some(existing)) = self.store.get_receipt(&envelope.idempotency_key) {
                 return Ok(existing);
@@ -524,18 +593,29 @@ impl FondationRuntime {
                 .store
                 .load_orchestrator_state()
                 .map_err(|e| e.to_string())?;
-            // T3 server: a turn above the managed policy's limits.maxRuntimeMode is refused
-            // (managedRuntimeModeDenial), whatever the client sent.
-            if matches!(envelope.command, OrchestrationCommand::SendTurn { .. }) {
-                let policy = self_update::load_managed_policy(&self_update::managed_policy_path());
+            // T3 server: a thread, mode switch or turn above the managed policy's
+            // limits.maxRuntimeMode, or on a driver it does not allow, is refused whatever the
+            // client sent (managedRuntimeModeDenial, isManagedDriverAllowed).
+            {
+                let configs = std::cell::OnceCell::new();
+                let driver_of = |id: &str| {
+                    configs
+                        .get_or_init(|| self.store.list_provider_configs().unwrap_or_default())
+                        .iter()
+                        .find(|c: &&ProviderInstanceConfig| c.instance_id == id)
+                        .map(|c| (c.driver_kind.clone(), c.label.clone()))
+                };
                 if let Some(reason) =
-                    self_update::managed_turn_denial(&state, &envelope.command, policy.as_ref())
+                    managed_policy::command_denial(&state, &envelope.command, driver_of)
                 {
                     return Err(reason);
                 }
             }
             let now = now_ms();
-            let decision = decide(&state, envelope.command, now).map_err(|e| e.to_string())?;
+            title_hook = TitleHook::of(&state, &envelope);
+            let mut command = envelope.command;
+            thread_branch::fill_initial_branch(&state, &mut command);
+            let decision = decide(&state, command, now).map_err(|e| e.to_string())?;
             let (receipt, committed) = self
                 .store
                 .commit_decision(&envelope.idempotency_key, &decision, now)
@@ -550,12 +630,13 @@ impl FondationRuntime {
                     idx.apply(ev);
                 }
             }
-            (receipt, committed, decision.effects)
+            // Published under the dispatch lock: two concurrent dispatches reach subscribers in
+            // commit order (seq 10 before 11), never reversed. `send` never blocks.
+            for (seq, ev) in committed {
+                let _ = self.events_tx.send((seq, ev));
+            }
+            (receipt, decision.effects)
         };
-
-        for (seq, ev) in committed {
-            let _ = self.events_tx.send((seq, ev));
-        }
 
         for eff in effects {
             let rt = Arc::clone(self);
@@ -566,6 +647,12 @@ impl FondationRuntime {
 
         if turn_ended {
             auto_settle::settle_merged_due(self, now_ms());
+        }
+
+        match title_hook {
+            TitleHook::FirstMessage(id, text) => thread_titles::spawn_auto_title(self, id, text),
+            TitleHook::UserRenamed(id) => thread_titles::mark_user_renamed(self, &id),
+            TitleHook::None => {}
         }
 
         Ok(receipt)
@@ -594,6 +681,7 @@ impl FondationRuntime {
                             run_id,
                             code: "provider_not_found".into(),
                             message: format!("Unknown provider instance: {provider_instance_id}"),
+                            detail: None,
                         },
                     });
                     return;
@@ -643,11 +731,11 @@ impl FondationRuntime {
                         let Some(ev) = ev else { break };
                         // Keep event order: anything but an item upsert first commits the
                         // pending snapshot.
-                        if !matches!(ev, ProviderEvent::ItemUpserted(_)) {
-                            if let Some(it) = pending.take() {
-                                rt_feed.dispatch_provider_item(it);
-                                last_flush = Instant::now();
-                            }
+                        if !matches!(ev, ProviderEvent::ItemUpserted(_))
+                            && let Some(it) = pending.take()
+                        {
+                            rt_feed.dispatch_provider_item(it);
+                            last_flush = Instant::now();
                         }
                         if matches!(
                             ev,
@@ -702,20 +790,18 @@ impl FondationRuntime {
                                     }
                                 );
                                 let same = pending.as_ref().is_some_and(|p| p.id == item.id);
-                                if !same {
-                                    if let Some(it) = pending.take() {
-                                        rt_feed.dispatch_provider_item(it);
-                                        last_flush = Instant::now();
-                                    }
+                                if !same && let Some(it) = pending.take() {
+                                    rt_feed.dispatch_provider_item(it);
+                                    last_flush = Instant::now();
                                 }
                                 if streaming {
                                     // Newer snapshot of the same message replaces the old one.
                                     pending = Some(item);
-                                    if last_flush.elapsed() >= window {
-                                        if let Some(it) = pending.take() {
-                                            rt_feed.dispatch_provider_item(it);
-                                            last_flush = Instant::now();
-                                        }
+                                    if last_flush.elapsed() >= window
+                                        && let Some(it) = pending.take()
+                                    {
+                                        rt_feed.dispatch_provider_item(it);
+                                        last_flush = Instant::now();
                                     }
                                 } else {
                                     // A final item supersedes its own pending snapshot.
@@ -781,6 +867,7 @@ impl FondationRuntime {
                                 run_id,
                                 code,
                                 message,
+                                detail,
                             } => {
                                 let _ = rt_feed.dispatch(CommandEnvelope {
                                     idempotency_key: format!("err_{run_id}"),
@@ -789,6 +876,7 @@ impl FondationRuntime {
                                         run_id,
                                         code,
                                         message,
+                                        detail,
                                     },
                                 });
                             }
@@ -802,15 +890,44 @@ impl FondationRuntime {
                     }
                 });
 
+                // Settings > Providers > Environment variables, secrets read from their
+                // secret provider now (secret_providers.rs). Unresolved ones are left out.
+                let env = {
+                    let (env, errors) = secret_providers::provider_env(
+                        |k| self.store.get_kv(k).ok().flatten(),
+                        &provider_instance_id,
+                        device_connectors::password_sources::find_op().as_deref(),
+                    )
+                    .await;
+                    for e in errors {
+                        tracing::warn!(provider = %provider_instance_id, "provider env secret unresolved: {e}");
+                    }
+                    env
+                };
+                // T3: a native session the provider no longer has (transcript cleaned up, or made
+                // under another account) is not resumed. The new session gets the conversation.
+                let mut lost_session = false;
+                let provider_session_id = match provider_session_id {
+                    Some(sid) if adapter.session_resumable(&sid, &env) == Some(false) => {
+                        tracing::warn!(thread_id = %thread_id, provider = %provider_instance_id, "provider session missing, starting a fresh one with the conversation replayed");
+                        lost_session = true;
+                        None
+                    }
+                    other => other,
+                };
                 // Après "Edit from here" ou un fork, la session native est oubliée : la session
                 // neuve reçoit la conversation conservée (tronquée ou copiée).
                 let handoff_context = match (&provider_session_id, handoff_context) {
+                    (None, None) if lost_session => {
+                        timeline::lost_session_context(&self.store, &thread_id, &run_id)
+                    }
                     (None, None) => timeline::take_replay_context(&self.store, &thread_id, &run_id),
                     (_, h) => h,
                 };
                 // "Merge back to source" : le dernier tour d'un fork passe avant le prompt.
                 let handoff_context =
                     thread_merge_back::take_context(&self.store, &thread_id, handoff_context);
+                let provider_session_id_for_replay = provider_session_id.is_some();
                 let req = TurnRequest {
                     thread_id: thread_id.clone(),
                     run_id: run_id.clone(),
@@ -822,8 +939,50 @@ impl FondationRuntime {
                     runtime_mode,
                     interaction_mode,
                     mcp_endpoint_url: Some(format!("http://127.0.0.1:{}/mcp", self.http_port)),
+                    // Fondation MCP servers of the session. `fondation-browser` (agent browser
+                    // access, agent_browser.rs) or an "off" note; `fondation-device` (device
+                    // connectors and secrets vault) joins only when the user enabled a connector.
+                    session_mcp: {
+                        let mut s = agent_browser::session_for(self.as_ref(), &thread_id);
+                        // `fondation-devices` (simulators, agent-device): on unless "Allow
+                        // agents to control devices" is turned off.
+                        let d = agent_devices::session_for(self.as_ref(), &thread_id);
+                        s.servers.extend(d.servers);
+                        s.notes.extend(d.notes);
+                        s.servers.extend(device_connectors::session_server(
+                            self.http_port,
+                            &thread_id,
+                        ));
+                        // OnePass (Passwords > OnePass on): its own stdio relay, same command
+                        // as `onepass-mcp install`; OnePass pairs and approves the agent.
+                        if let Some(onepass) = device_connectors::onepass_session_server() {
+                            s.servers.push(onepass);
+                            s.notes
+                                .push(device_connectors::password_sources::ONEPASS_NOTE.into());
+                        }
+                        // `fondation-memory` (conversation backup as memory) and the project's
+                        // MEMORY.md when "Use memory in new threads" is on.
+                        let m = memory_backup::session_for(&self, &thread_id);
+                        s.servers.extend(m.servers);
+                        s.notes.extend(m.notes);
+                        // `fondation-widgets`: Home Screen widgets the agent writes as JSON.
+                        let w = widgets::mcp::session_for(self.http_port, &thread_id);
+                        s.servers.extend(w.servers);
+                        s.notes.extend(w.notes);
+                        s
+                    },
                     handoff_context,
                     model_options,
+                    env,
+                    // A session that still looks resumable can be refused by the CLI once the
+                    // turn runs: the fresh session then gets the conversation too.
+                    lost_session_replay: provider_session_id_for_replay.then(|| {
+                        let rt = Arc::clone(&self);
+                        let (tid, rid) = (thread_id.clone(), run_id.clone());
+                        fondation_providers::ReplayContext::new(move || {
+                            timeline::lost_session_context_for(&rt.store, &tid, &rid)
+                        })
+                    }),
                 };
                 if let Err(e) = adapter.run_turn(req, tx).await {
                     let _ = self.dispatch(CommandEnvelope {
@@ -833,6 +992,7 @@ impl FondationRuntime {
                             run_id,
                             code: "adapter_error".into(),
                             message: e.to_string(),
+                            detail: None,
                         },
                     });
                 }
@@ -931,16 +1091,14 @@ impl FondationRuntime {
                 thread_id,
                 checkpoint_id,
             } => {
-                if let Ok(Some(git_ref)) = self.store.get_checkpoint_git_ref(&checkpoint_id) {
-                    if git_ref != "none" {
-                        if let Some(cwd) = self.resolve_thread_cwd(&thread_id) {
-                            let git = Arc::clone(&self.git);
-                            let _ = tokio::task::spawn_blocking(move || {
-                                git.restore_checkpoint(&cwd, &git_ref)
-                            })
+                if let Ok(Some(git_ref)) = self.store.get_checkpoint_git_ref(&checkpoint_id)
+                    && git_ref != "none"
+                    && let Some(cwd) = self.resolve_thread_cwd(&thread_id)
+                {
+                    let git = Arc::clone(&self.git);
+                    let _ =
+                        tokio::task::spawn_blocking(move || git.restore_checkpoint(&cwd, &git_ref))
                             .await;
-                        }
-                    }
                 }
             }
             OutboxEffect::RunCompaction { thread_id, .. } => {
@@ -955,22 +1113,36 @@ impl FondationRuntime {
                 });
             }
             OutboxEffect::DrainTurnQueue { thread_id } => {
-                if let Ok(Some(q)) = self.store.pop_queued_turn(&thread_id) {
-                    let _ = self.dispatch(CommandEnvelope {
-                        idempotency_key: format!("drain_{}", q.run_id),
-                        command: OrchestrationCommand::SendTurn {
-                            sender: q.sender,
-                            model_options: None,
-                            thread_id,
-                            run_id: q.run_id,
-                            text: q.text,
-                            attachments: q.attachments,
-                            model_id: None,
-                            provider_instance_id: None,
-                            runtime_mode: None,
-                            interaction_mode: None,
-                        },
-                    });
+                let q = match self.store.pop_queued_turn(&thread_id) {
+                    Ok(Some(q)) => q,
+                    Ok(None) => return,
+                    Err(e) => {
+                        warn!(thread_id = %thread_id, error = %e, "turn_queue_pop_failed");
+                        return;
+                    }
+                };
+                let sent = self.dispatch(CommandEnvelope {
+                    idempotency_key: format!("drain_{}", q.run_id),
+                    command: OrchestrationCommand::SendTurn {
+                        sender: q.sender.clone(),
+                        model_options: None,
+                        thread_id: thread_id.clone(),
+                        run_id: q.run_id.clone(),
+                        text: q.text.clone(),
+                        attachments: q.attachments.clone(),
+                        model_id: None,
+                        provider_instance_id: None,
+                        runtime_mode: None,
+                        interaction_mode: None,
+                    },
+                });
+                // The popped message must never vanish: when its turn cannot start, it goes
+                // back to the head of the queue, where the user still sees it.
+                if let Err(e) = sent {
+                    warn!(thread_id = %thread_id, run_id = %q.run_id, error = %e, "turn_queue_send_failed_requeued");
+                    if let Err(e) = self.store.requeue_turn_front(&thread_id, &q) {
+                        error!(thread_id = %thread_id, run_id = %q.run_id, error = %e, "turn_queue_requeue_failed");
+                    }
                 }
             }
             OutboxEffect::CancelProviderTurn { thread_id, .. } => {
@@ -997,14 +1169,28 @@ impl FondationRuntime {
                 let root = PathBuf::from(project_root);
                 let wt_clone = wt_path.clone();
                 let br_clone = branch.clone();
-                // Réglage "Worktree submodules" (KV settings.worktreeSubmodules, défaut récursif).
-                let submodules = self
+                // Réglage "Worktree submodules" : surcharge du projet, environnement, puis t3.json
+                // (worktree_layout.rs), défaut récursif.
+                let thread_project = self
                     .store
-                    .get_kv("settings.worktreeSubmodules")
+                    .load_orchestrator_state()
                     .ok()
-                    .flatten()
-                    .and_then(|v| v.as_str().map(str::to_string))
-                    .unwrap_or_else(|| "recursive".into());
+                    .and_then(|st| st.threads.get(&thread_id).map(|t| t.project_id.clone()));
+                let submodules = worktree_layout::resolve_submodules(
+                    |k| self.store.get_kv(k).ok().flatten(),
+                    thread_project.as_deref(),
+                    &root,
+                );
+                // `worktreeLayout.create` du t3.json, seulement s'il est approuvé tel quel.
+                let layout_create = thread_project.as_deref().and_then(|p| {
+                    let approved = self
+                        .store
+                        .get_kv(&worktree_layout::approvals_key(p))
+                        .ok()
+                        .flatten()
+                        .unwrap_or_default();
+                    worktree_layout::runnable(&root, &approved, "create")
+                });
                 // Suivi réel des étapes (worktree_setup.rs, carte T3 "Worktree setup").
                 let setup_script = self.store.load_orchestrator_state().ok().and_then(|st| {
                     let pid = st.threads.get(&thread_id)?.project_id.clone();
@@ -1030,17 +1216,32 @@ impl FondationRuntime {
                         .file_name()
                         .map(|n| n.to_string_lossy().into_owned())
                         .unwrap_or_default();
-                    let r = worktree_repositories::create_thread_worktrees(
-                        &git,
-                        &root,
-                        &tid,
-                        &br_clone,
-                        base_branch.as_deref(),
-                        chosen.as_deref(),
-                        &submodules,
-                    )
-                    .map(|_| ())
-                    .map_err(|e| e.to_string());
+                    let r = if let Some(cmd) = layout_create.as_deref() {
+                        // Le projet monte lui-même le dossier du fil (t3.json worktreeLayout.create).
+                        let repos = chosen.clone().unwrap_or_default();
+                        let env = worktree_layout::LayoutEnv {
+                            project_root: &root,
+                            worktree_root: &wt_clone,
+                            branch: &br_clone,
+                            base: base_branch.as_deref(),
+                            repositories: &repos,
+                        };
+                        worktree_layout::run(cmd, &env, worktree_layout::CREATE_TIMEOUT, |l| {
+                            tr.push_tail("checkout", l)
+                        })
+                    } else {
+                        worktree_repositories::create_thread_worktrees(
+                            &git,
+                            &root,
+                            &tid,
+                            &br_clone,
+                            base_branch.as_deref(),
+                            chosen.as_deref(),
+                            &submodules,
+                        )
+                        .map(|_| ())
+                        .map_err(|e| e.to_string())
+                    };
                     match &r {
                         Ok(()) => {
                             tr.stage("checkout", "done", None);
@@ -1072,7 +1273,16 @@ impl FondationRuntime {
                         let cwd = wt_path.clone();
                         // Détaché : un script de setup long ne bloque pas les autres effets.
                         drop(tokio::task::spawn_blocking(move || {
+                            // Managed policy (T3 worktreeLayoutCommands: false): none runs.
+                            let denied = managed_policy::capability_denial(
+                                managed_policy::Capability::WorktreeLayoutCommands,
+                            );
                             match tr.setup_command() {
+                                Some(_) if denied.is_some() => {
+                                    let reason = denied.unwrap_or_default();
+                                    tr.push_tail("setup-script", reason.clone());
+                                    tr.stage("setup-script", "skipped", Some(reason));
+                                }
                                 Some(cmd) => {
                                     tr.stage("setup-script", "running", None);
                                     let ok = worktree_setup::run_setup_script(&tr, &cwd, &cmd);
@@ -1111,10 +1321,10 @@ impl FondationRuntime {
     /// index is rebuilt once (covers rows written outside `dispatch`, e.g. in tests).
     fn with_locations<T>(&self, f: impl Fn(&LocationIndex) -> Option<T>) -> Option<T> {
         let mut guard = self.locations.lock();
-        if let Some(idx) = guard.as_ref() {
-            if let Some(v) = f(idx) {
-                return Some(v);
-            }
+        if let Some(idx) = guard.as_ref()
+            && let Some(v) = f(idx)
+        {
+            return Some(v);
         }
         let st = self.store.load_orchestrator_state().ok()?;
         let idx = guard.insert(LocationIndex::from_state(&st));
@@ -1164,10 +1374,12 @@ impl FondationRuntime {
 
 /// Builds the complete Axum router serving HTTP REST, Binary WS (`/ws`), JSON WS (`/ws-json`), and `/mcp`.
 pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
+    let guard = Arc::new(local_guard::Guard::for_data_dir(rt.store.data_dir()));
     let activity = activity::activity_router(Arc::clone(&rt));
     let composer = composer::composer_router(Arc::clone(&rt));
     let timeline = timeline::timeline_router(Arc::clone(&rt));
     let peer_threads = peer_threads::peer_threads_router(Arc::clone(&rt));
+    let peer_link_map = peer_link_map::peer_link_map_router(Arc::clone(&rt));
     let shell = shell::shell_router(Arc::clone(&rt));
     let no_project = no_project::no_project_router(Arc::clone(&rt));
     let project_clone = project_clone::project_clone_router(Arc::clone(&rt));
@@ -1180,6 +1392,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     let settings_extras = settings_extras::settings_extras_router(Arc::clone(&rt));
     let schedule_options_routes = schedule_options::schedule_options_router(Arc::clone(&rt));
     let device_approval = device_approval::device_approval_router(Arc::clone(&rt));
+    let device_connectors_routes = device_connectors::device_connectors_router(Arc::clone(&rt));
     let pr_code = pr_code::pr_code_router(Arc::clone(&rt));
     let mobile_pr = mobile_pr::mobile_pr_router(Arc::clone(&rt));
     let review_guide = review_guide::review_guide_router(Arc::clone(&rt));
@@ -1190,6 +1403,11 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     let mcp_oauth_routes = mcp_oauth::mcp_oauth_router(Arc::clone(&rt));
     let observability_routes = observability::observability_router(Arc::clone(&rt));
     let cloud_relay_routes = cloud_relay::cloud_relay_router(Arc::clone(&rt));
+    let agent_browser_routes = agent_browser::agent_browser_router(Arc::clone(&rt));
+    let agent_devices_routes = agent_devices::agent_devices_router(Arc::clone(&rt));
+    let github_app_routes = github_app::github_app_router(Arc::clone(&rt));
+    let memory_backup_routes = memory_backup::memory_backup_router(Arc::clone(&rt));
+    let widgets_routes = widgets::widgets_router(Arc::clone(&rt));
     let mcp = mcp_router(McpState {
         bridge: Arc::new(RuntimeMcpBridge {
             rt: Arc::clone(&rt),
@@ -1245,6 +1463,10 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .route(
             "/api/projects/{project_id}/files/search",
             get(api_project_search_files),
+        )
+        .route(
+            "/api/projects/{project_id}/files/first",
+            get(api_project_first_files),
         )
         .route(
             "/api/projects/{project_id}/file/raw",
@@ -1306,6 +1528,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
             "/api/terminals",
             get(api_list_terminals).post(api_open_terminal),
         )
+        .route("/api/terminals/status", get(api_terminal_statuses))
         .route(
             "/api/terminals/{terminal_id}/snapshot",
             get(api_terminal_snapshot),
@@ -1336,6 +1559,11 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
             get(api_get_kv).put(api_put_kv).delete(api_delete_kv),
         )
         .route("/api/settings", get(api_get_settings).put(api_put_settings))
+        .route("/api/import/t3-settings", post(api_import_t3_settings))
+        .route(
+            "/api/import/t3-settings/undo",
+            post(api_import_t3_settings_undo),
+        )
         .route(
             "/api/mcp-servers",
             get(api_list_mcp_servers).post(api_upsert_mcp_server),
@@ -1372,10 +1600,12 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .route("/ws", get(ws_binary_upgrade))
         .route("/ws-json", get(ws_json_upgrade))
         .merge(requests::requests_router())
+        .merge(host_app::host_app_router())
         .merge(extension_status::extension_status_router())
         .merge(child_approvals::child_approvals_router())
         .merge(connection_scopes::connection_scopes_router())
         .merge(thread_task_folder::thread_task_folder_router())
+        .merge(repository_status::repository_status_router())
         .merge(models_refresh::models_refresh_router())
         .merge(provider_sign_out::provider_sign_out_router())
         .merge(git_actions::git_actions_router())
@@ -1385,13 +1615,21 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(project_repositories::project_repositories_router())
         .merge(worktree_repositories::worktree_repositories_router())
         .merge(worktree_setup::worktree_setup_router())
+        .merge(worktree_layout::worktree_layout_router())
+        .merge(secret_providers::secret_providers_router())
+        .merge(usage_limit_sources::usage_limit_sources_router())
+        .merge(usage_limit_sources::text_generators_router())
         .merge(usage_limits::usage_limits_router())
         .merge(screens_extras::screens_extras_router())
+        .merge(project_icon::project_icon_router())
         .merge(thread_links::thread_links_router())
         .merge(thread_goals::thread_goals_router())
+        .merge(thread_bulk::thread_bulk_router())
         .merge(thread_merge_back::thread_merge_back_router())
+        .merge(merge_conflicts::merge_conflicts_router())
         .merge(workspace_folder::workspace_folder_router())
         .merge(turn_queue::turn_queue_router())
+        .merge(notice_presence::notice_presence_router())
         .with_state(rt)
         .merge(mcp)
         .merge(cloud_relay_routes)
@@ -1399,6 +1637,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(composer)
         .merge(timeline)
         .merge(peer_threads)
+        .merge(peer_link_map)
         .merge(shell)
         .merge(no_project)
         .merge(project_clone)
@@ -1408,6 +1647,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(host_pressure)
         .merge(devices::devices_router())
         .merge(device_approval)
+        .merge(device_connectors_routes)
         .merge(pr_code)
         .merge(mobile_pr)
         .merge(review_guide)
@@ -1418,13 +1658,26 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(preview_control::preview_control_router())
         .merge(preview_host::preview_host_router())
         .merge(preview_stream::preview_stream_router())
+        .merge(agent_browser_routes)
+        .merge(agent_devices_routes)
         .merge(schedule_options_routes)
         .merge(mcp_oauth_routes)
         .merge(observability_routes)
         .merge(speech_models::speech_models_router())
+        .merge(voice::voice_router())
+        .merge(github_app_routes)
+        .merge(memory_backup_routes)
+        .merge(widgets_routes)
+        .merge(managed_policy::policy_router())
+        .layer(axum::middleware::from_fn(managed_policy::enforce))
         .layer(axum::middleware::from_fn(faults::inject_faults))
         .layer(axum::middleware::from_fn(observability::trace_http))
-        .layer(CorsLayer::permissive())
+        // Host allowlist, Origin check and API token for non-local peers (report F-2). No CORS
+        // layer: browsers on other origins cannot read any answer.
+        .layer(axum::middleware::from_fn_with_state(
+            guard,
+            local_guard::enforce,
+        ))
 }
 
 /// Prevents idle sleep while a provider turn runs (macOS `caffeinate -i`).
@@ -1498,6 +1751,8 @@ async fn api_shell(
 struct ArchivedPageQuery {
     offset: Option<usize>,
     limit: Option<usize>,
+    /// `exclude` (default), `include` or `only` archived threads.
+    archived: Option<String>,
 }
 
 async fn api_archived_threads(
@@ -1512,8 +1767,13 @@ async fn api_archived_threads(
             "older settled threads unavailable".into(),
         ));
     }
+    let filter = fondation_store::thread_archive::ArchivedFilter::parse(q.archived.as_deref())
+        .ok_or((
+            StatusCode::BAD_REQUEST,
+            "archived must be exclude, include or only".to_string(),
+        ))?;
     rt.store
-        .get_settled_threads_page(q.limit.unwrap_or(200).min(500), offset)
+        .get_settled_threads_page_filtered(q.limit.unwrap_or(200).min(500), offset, filter)
         .map(Json)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
@@ -1884,6 +2144,8 @@ async fn api_command_output(
         "command_id": command_id,
         "output": String::from_utf8_lossy(&bytes),
         "bytes": bytes.len(),
+        "available": rt.output_hub.contains(&command_id),
+        "kept_since_ms": rt.output_hub.kept_since_ms(),
     }))
 }
 
@@ -2001,6 +2263,28 @@ async fn api_project_search_files(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map(Json)
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))
+}
+
+#[derive(Deserialize)]
+struct FirstFilesQuery {
+    limit: Option<usize>,
+}
+
+/// Go to file sans requête : les premiers fichiers du projet et leur total.
+async fn api_project_first_files(
+    State(rt): State<Arc<FondationRuntime>>,
+    AxumPath(project_id): AxumPath<String>,
+    Query(q): Query<FirstFilesQuery>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let root = rt
+        .resolve_project_root(&project_id)
+        .ok_or_else(|| (StatusCode::NOT_FOUND, "project not found".into()))?;
+    let git = Arc::clone(&rt.git);
+    let limit = q.limit.unwrap_or(100).min(1000);
+    let (files, total) = tokio::task::spawn_blocking(move || git.first_files(&root, limit))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({ "files": files, "total": total })))
 }
 
 /// Type MIME d'aperçu d'après l'extension (images surtout).
@@ -2145,11 +2429,16 @@ async fn api_git_pull(
         .resolve_project_root(&project_id)
         .ok_or_else(|| (StatusCode::NOT_FOUND, "project not found".into()))?;
     let git = Arc::clone(&rt.git);
-    let out = tokio::task::spawn_blocking(move || git.pull(&root))
+    let out = tokio::task::spawn_blocking(move || git.pull_summary(&root))
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
-    Ok(Json(json!({ "output": out })))
+    Ok(Json(json!({
+        "output": out.output,
+        "status": out.status,
+        "ref_name": out.ref_name,
+        "upstream_ref": out.upstream_ref,
+    })))
 }
 
 #[derive(Deserialize)]
@@ -2451,6 +2740,37 @@ async fn api_list_terminals(State(rt): State<Arc<FondationRuntime>>) -> Json<Vec
     Json(rt.pty.list_ids())
 }
 
+/// Lifecycle of each open terminal (T3 `terminalMenu.ts` `getTerminalStatusLabel`): `starting`,
+/// `running` (with `hasRunningSubprocess` while a job owns the PTY), `exited` or `error`.
+/// A connection without `terminal:read` nor `terminal:operate` gets 403 (T3 "Terminal access unavailable").
+async fn api_terminal_statuses(
+    State(rt): State<Arc<FondationRuntime>>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    use fondation_protocol::AuthScope;
+    if !connection_scopes::has(AuthScope::TerminalRead)
+        && !connection_scopes::has(AuthScope::TerminalOperate)
+    {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "This connection does not have permission to view terminals.".into(),
+        ));
+    }
+    let rows: Vec<Value> = rt
+        .pty
+        .statuses()
+        .into_iter()
+        .map(|s| {
+            json!({
+                "terminalId": s.terminal_id,
+                "status": s.status,
+                "hasRunningSubprocess": s.has_running_subprocess,
+                "exitCode": s.exit_code,
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "terminals": rows })))
+}
+
 #[derive(Deserialize)]
 struct OpenTerminalReq {
     terminal_id: String,
@@ -2544,13 +2864,32 @@ async fn api_terminal_close(
 async fn api_list_providers(
     State(rt): State<Arc<FondationRuntime>>,
 ) -> Json<Vec<ProviderInstanceStatus>> {
-    Json(rt.providers.list_statuses().await)
+    let mut list = rt.providers.list_statuses().await;
+    // Custom models saved in Settings > Providers (KV `provider-models.<id>`) join every picker.
+    for p in &mut list {
+        let key = fondation_providers::custom_models::custom_models_key(&p.instance_id);
+        let custom: Vec<String> = rt
+            .store
+            .get_kv(&key)
+            .ok()
+            .flatten()
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default();
+        if !custom.is_empty() {
+            p.models = fondation_providers::custom_models::with_custom_models(
+                std::mem::take(&mut p.models),
+                &custom,
+            );
+        }
+    }
+    Json(list)
 }
 
 async fn api_upsert_provider(
     State(rt): State<Arc<FondationRuntime>>,
     Json(cfg): Json<ProviderInstanceConfig>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
+    let cfg = provider_accounts::sanitize_config(cfg).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     rt.store
         .upsert_provider_config(&cfg, now_ms())
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -2571,6 +2910,68 @@ async fn api_delete_provider(
         .delete_provider_config(&instance_id)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "deleted": instance_id })))
+}
+
+#[derive(Deserialize, Default)]
+struct ImportT3Body {
+    #[serde(default)]
+    dry_run: bool,
+}
+
+/// Import of the host's T3 Code settings (`~/.t3/userdata`): dry run (plan) or apply.
+async fn api_import_t3_settings(
+    State(rt): State<Arc<FondationRuntime>>,
+    body: Option<Json<ImportT3Body>>,
+) -> Result<Json<t3_import::Plan>, (StatusCode, String)> {
+    let dry_run = body.map(|b| b.0.dry_run).unwrap_or(true);
+    let rt2 = rt.clone();
+    let plan = tokio::task::spawn_blocking(move || {
+        let now = now_ms();
+        let plan = t3_import::build_plan(&rt2.store, &t3_import::default_t3_dir(), now);
+        if dry_run {
+            Ok(plan)
+        } else {
+            t3_import::apply(&rt2.store, plan, now)
+        }
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    if !dry_run {
+        // Reconciled instances take effect without a restart, as with `/api/providers`.
+        for e in plan.entries.iter().filter(|e| {
+            e.target == t3_import::Target::Provider && e.status == t3_import::Status::Apply
+        }) {
+            if let Ok(cfg) = serde_json::from_value::<ProviderInstanceConfig>(e.value.clone()) {
+                if cfg.enabled {
+                    rt.providers.register_from_config(&cfg)
+                } else {
+                    rt.providers.remove(&cfg.instance_id)
+                }
+            }
+        }
+    }
+    Ok(Json(plan))
+}
+
+async fn api_import_t3_settings_undo(
+    State(rt): State<Arc<FondationRuntime>>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let restored =
+        t3_import::undo(&rt.store, now_ms()).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    for cfg in rt.store.list_provider_configs().unwrap_or_default() {
+        if restored
+            .iter()
+            .any(|r| r == &format!("provider:{}", cfg.instance_id))
+        {
+            if cfg.enabled {
+                rt.providers.register_from_config(&cfg)
+            } else {
+                rt.providers.remove(&cfg.instance_id)
+            }
+        }
+    }
+    Ok(Json(json!({ "restored": restored })))
 }
 
 async fn api_acp_registry() -> Json<Vec<ProviderInstanceConfig>> {
@@ -2604,7 +3005,14 @@ async fn api_get_kv(
     if !valid_kv_key(&key) {
         return Err((StatusCode::BAD_REQUEST, "invalid key".into()));
     }
-    match rt.store.get_kv(&key) {
+    let stored = rt.store.get_kv(&key);
+    // Managed policy: a locked setting reads the policy's value, an unset one its default.
+    if let Ok(v) = &stored
+        && let Some(managed) = managed_policy::setting_override(&key, v.as_ref())
+    {
+        return Ok(Json(managed));
+    }
+    match stored {
         Ok(Some(v)) => Ok(Json(v)),
         Ok(None) => Err((StatusCode::NOT_FOUND, format!("no value for {key}"))),
         Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
@@ -2736,6 +3144,7 @@ async fn api_delete_schedule(
     rt.store
         .delete_scheduled_task(&id)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    webhook_deliveries::forget(&rt.store, &id);
     Ok(Json(json!({ "deleted": id })))
 }
 
@@ -2914,12 +3323,41 @@ async fn ws_json_upgrade(
     ws.on_upgrade(move |socket| handle_ws(socket, rt, true))
 }
 
+/// Next item of a broadcast subscription. A receiver that fell behind gets `Err(missed)` and
+/// carries on from the oldest item still buffered, instead of ending: before this, a lagging
+/// `/ws` subscriber kept its socket open but never received another event. `None` once every
+/// sender is gone.
+pub(crate) async fn recv_or_lag<T: Clone>(
+    rx: &mut broadcast::Receiver<T>,
+) -> Option<Result<T, u64>> {
+    match rx.recv().await {
+        Ok(v) => Some(Ok(v)),
+        Err(broadcast::error::RecvError::Lagged(missed)) => Some(Err(missed)),
+        Err(broadcast::error::RecvError::Closed) => None,
+    }
+}
+
 async fn handle_ws(socket: WebSocket, rt: Arc<FondationRuntime>, json_mode: bool) {
     let (mut ws_tx, mut ws_rx) = socket.split();
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<WireFrame>();
+    // Pongs go out at once: with a split socket the automatic pong only leaves with the next
+    // outgoing frame, so a client probing a quiet event stream (phone back from the
+    // background, Fondation Connect) would wrongly see it as dead.
+    let (pong_tx, mut pong_rx) = mpsc::unbounded_channel::<axum::body::Bytes>();
 
     let writer = tokio::spawn(async move {
-        while let Some(frame) = out_rx.recv().await {
+        loop {
+            let frame = tokio::select! {
+                f = out_rx.recv() => match f { Some(f) => f, None => break },
+                p = pong_rx.recv() => {
+                    if let Some(p) = p
+                        && ws_tx.send(Message::Pong(p)).await.is_err()
+                    {
+                        break;
+                    }
+                    continue;
+                }
+            };
             let msg = if json_mode {
                 match serde_json::to_string(&frame) {
                     Ok(txt) => Message::Text(txt.into()),
@@ -2940,13 +3378,29 @@ async fn handle_ws(socket: WebSocket, rt: Arc<FondationRuntime>, json_mode: bool
     // Live DomainEvent push
     let mut ev_rx = rt.events_tx.subscribe();
     let out_ev = out_tx.clone();
+    let rt_ev = Arc::clone(&rt);
     let ev_task = tokio::spawn(async move {
-        while let Ok((seq, event)) = ev_rx.recv().await {
-            let _ = out_ev.send(WireFrame {
+        while let Some(next) = recv_or_lag(&mut ev_rx).await {
+            let payload = match next {
+                Ok((seq, event)) => FramePayload::EventDelta { seq, event },
+                // Events were skipped: a fresh shell makes the client reload what it shows
+                // instead of silently missing them.
+                Err(missed) => {
+                    warn!(missed, "ws_events_lagged");
+                    match rt_ev.store.get_shell_snapshot(rt_ev.descriptor()) {
+                        Ok(snapshot) => FramePayload::Shell { snapshot },
+                        Err(_) => continue,
+                    }
+                }
+            };
+            let frame = WireFrame {
                 protocol_version: PROTOCOL_VERSION,
                 request_id: None,
-                payload: FramePayload::EventDelta { seq, event },
-            });
+                payload,
+            };
+            if out_ev.send(frame).is_err() {
+                break;
+            }
         }
     });
 
@@ -2954,7 +3408,9 @@ async fn handle_ws(socket: WebSocket, rt: Arc<FondationRuntime>, json_mode: bool
     let mut pty_rx = rt.pty.subscribe();
     let out_pty = out_tx.clone();
     let pty_task = tokio::spawn(async move {
-        while let Ok(upd) = pty_rx.recv().await {
+        while let Some(next) = recv_or_lag(&mut pty_rx).await {
+            // A skipped diff only leaves rows stale until the next one: keep streaming.
+            let Ok(upd) = next else { continue };
             let _ = out_pty.send(WireFrame {
                 protocol_version: PROTOCOL_VERSION,
                 request_id: None,
@@ -2974,7 +3430,10 @@ async fn handle_ws(socket: WebSocket, rt: Arc<FondationRuntime>, json_mode: bool
     let mut cmd_rx = rt.output_hub.subscribe();
     let out_cmd = out_tx.clone();
     let cmd_task = tokio::spawn(async move {
-        while let Ok((command_id, seq, data)) = cmd_rx.recv().await {
+        while let Some(next) = recv_or_lag(&mut cmd_rx).await {
+            let Ok((command_id, seq, data)) = next else {
+                continue;
+            };
             let _ = out_cmd.send(WireFrame {
                 protocol_version: PROTOCOL_VERSION,
                 request_id: None,
@@ -2988,14 +3447,12 @@ async fn handle_ws(socket: WebSocket, rt: Arc<FondationRuntime>, json_mode: bool
     });
 
     // Send initial Welcome + Shell immediately on connect in JSON mode for zero-roundtrip hydration
-    if json_mode {
-        if let Ok(snapshot) = rt.store.get_shell_snapshot(rt.descriptor()) {
-            let _ = out_tx.send(WireFrame {
-                protocol_version: PROTOCOL_VERSION,
-                request_id: None,
-                payload: FramePayload::Shell { snapshot },
-            });
-        }
+    if json_mode && let Ok(snapshot) = rt.store.get_shell_snapshot(rt.descriptor()) {
+        let _ = out_tx.send(WireFrame {
+            protocol_version: PROTOCOL_VERSION,
+            request_id: None,
+            payload: FramePayload::Shell { snapshot },
+        });
     }
 
     while let Some(Ok(msg)) = ws_rx.next().await {
@@ -3005,6 +3462,10 @@ async fn handle_ws(socket: WebSocket, rt: Arc<FondationRuntime>, json_mode: bool
                 serde_json::from_str::<WireFrame>(&txt).map_err(|e| e.to_string())
             }
             Message::Close(_) => break,
+            Message::Ping(p) => {
+                let _ = pong_tx.send(p);
+                continue;
+            }
             _ => continue,
         };
         match decoded {
@@ -3089,14 +3550,25 @@ pub async fn serve_http(rt: Arc<FondationRuntime>, addr: SocketAddr) -> std::io:
     schedule_options::spawn_time_scheduler(Arc::clone(&rt));
     cloud_relay::spawn(Arc::clone(&rt));
     if let Some(qport) = rt.quic_port {
-        let qaddr = SocketAddr::new(addr.ip(), qport);
+        // QUIC frames carry no authentication yet (report F-1): loopback only, even with
+        // `--share`.
+        let qaddr = SocketAddr::new(std::net::Ipv4Addr::LOCALHOST.into(), qport);
         if let Err(e) = spawn_quic_server(Arc::clone(&rt), qaddr) {
             warn!("QUIC listener skipped on {qaddr}: {e}");
         }
     }
     let app = build_router(rt);
-    let listener = tokio::net::TcpListener::bind(addr).await?;
+    // TCP_NODELAY: small writes (a video frame's last segment, a touch, a pong) leave at once
+    // instead of waiting for the previous segment's ACK.
+    let listener = axum::serve::ListenerExt::tap_io(
+        tokio::net::TcpListener::bind(addr).await?,
+        |tcp: &mut tokio::net::TcpStream| {
+            let _ = tcp.set_nodelay(true);
+        },
+    );
     info!("fondationd listening on http://{addr}");
+    // Peer addresses let the managed policy tell this machine's clients from remote ones.
+    let app = app.into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, app).await.map_err(|e| {
         error!("server error: {e}");
         e
@@ -3197,6 +3669,67 @@ pub(crate) fn now_ms() -> i64 {
         .as_millis() as i64
 }
 
+/// What `dispatch` does about the thread title once a command is committed
+/// (`thread_titles.rs`): ask a model after the first message, or remember a manual rename.
+enum TitleHook {
+    None,
+    FirstMessage(String, String),
+    UserRenamed(String),
+}
+
+impl TitleHook {
+    fn of(state: &fondation_orchestrator::OrchestratorState, envelope: &CommandEnvelope) -> Self {
+        match &envelope.command {
+            OrchestrationCommand::SendTurn {
+                thread_id, text, ..
+            }
+            | OrchestrationCommand::QueueTurn {
+                thread_id, text, ..
+            } if !text.trim().is_empty()
+                && state
+                    .threads
+                    .get(thread_id)
+                    .is_some_and(|t| thread_titles::is_generic_title(&t.title)) =>
+            {
+                TitleHook::FirstMessage(thread_id.clone(), text.clone())
+            }
+            OrchestrationCommand::UpdateThread {
+                thread_id,
+                title: Some(_),
+                ..
+            } if !envelope
+                .idempotency_key
+                .starts_with(thread_titles::AUTO_KEY_PREFIX)
+                && !envelope
+                    .idempotency_key
+                    .starts_with(thread_titles::REGEN_KEY_PREFIX) =>
+            {
+                TitleHook::UserRenamed(thread_id.clone())
+            }
+            _ => TitleHook::None,
+        }
+    }
+}
+
+/// Capability announcing one-time scheduled tasks (T3 `capabilities.oneTimeSchedules`).
+pub const ONE_TIME_SCHEDULES_CAPABILITY: &str = "oneTimeSchedules";
+
+/// Optional features announced in the environment descriptor (T3 `environment.capabilities`).
+/// Test configuration only: `FONDATION_TEST_DROP_CAPABILITIES` (comma list) hides some of them, so a
+/// client can show the states of an older environment without an old build.
+pub fn environment_capabilities() -> Vec<String> {
+    #[allow(unused_mut)]
+    let mut caps: Vec<String> = vec![
+        triage::TRIAGE_CAPABILITY.into(),
+        ONE_TIME_SCHEDULES_CAPABILITY.into(),
+    ];
+    #[cfg(any(debug_assertions, feature = "test-faults"))]
+    if let Ok(drop) = std::env::var("FONDATION_TEST_DROP_CAPABILITIES") {
+        caps.retain(|c| !drop.split(',').any(|d| d.trim() == c));
+    }
+    caps
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3204,6 +3737,62 @@ mod tests {
     use fondation_providers::ReplayAdapter;
     use quinn::crypto::rustls::QuicClientConfig;
     use rustls::pki_types::CertificateDer;
+
+    #[tokio::test]
+    async fn lagging_ws_subscriber_resyncs_instead_of_going_silent() {
+        let (tx, mut rx) = broadcast::channel::<u32>(2);
+        for i in 0..5 {
+            tx.send(i).unwrap();
+        }
+        // Three items were overwritten: the receiver is told, then keeps streaming.
+        assert_eq!(recv_or_lag(&mut rx).await, Some(Err(3)));
+        assert_eq!(recv_or_lag(&mut rx).await, Some(Ok(3)));
+        assert_eq!(recv_or_lag(&mut rx).await, Some(Ok(4)));
+        tx.send(5).unwrap();
+        assert_eq!(recv_or_lag(&mut rx).await, Some(Ok(5)));
+        drop(tx);
+        assert_eq!(recv_or_lag(&mut rx).await, None);
+    }
+
+    #[test]
+    fn command_output_hub_tells_lost_output_from_silence() {
+        let hub = CommandOutputHub::new();
+        assert!(!hub.contains("cmd_1"));
+        hub.push("cmd_1", b"hello");
+        assert!(hub.contains("cmd_1"));
+        assert!(hub.kept_since_ms() > 0 && hub.kept_since_ms() <= now_ms());
+    }
+
+    #[tokio::test]
+    async fn terminal_statuses_route_lists_open_shells() {
+        use tower::ServiceExt;
+        let dir = tempfile::tempdir().unwrap();
+        let id = HostIdentity::load_or_create(&dir.path().join("id.json")).unwrap();
+        let store = Arc::new(FondationStore::open(&dir.path().join("db")).unwrap());
+        let assets = Arc::new(AssetStore::new(dir.path().join("assets")).unwrap());
+        let rt = FondationRuntime::new(id, store, assets, Arc::new(ProviderRegistry::default()), 0);
+        rt.pty
+            .open("term_status_route".into(), ".", 40, 10)
+            .unwrap();
+        let req = axum::http::Request::builder()
+            .uri("/api/terminals/status")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let resp = build_router(Arc::clone(&rt)).oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let b = axum::body::to_bytes(resp.into_body(), 1 << 16)
+            .await
+            .unwrap();
+        let v: Value = serde_json::from_slice(&b).unwrap();
+        let row = &v["terminals"][0];
+        assert_eq!(row["terminalId"], "term_status_route");
+        assert!(matches!(
+            row["status"].as_str(),
+            Some("starting" | "running")
+        ));
+        assert_eq!(row["hasRunningSubprocess"], false);
+        rt.pty.close("term_status_route");
+    }
 
     #[tokio::test]
     async fn legacy_merge_route_refuses_without_expected_head() {
@@ -3303,24 +3892,4 @@ mod tests {
             other => panic!("unexpected QUIC frame: {other:?}"),
         }
     }
-}
-
-
-/// Capability announcing one-time scheduled tasks (T3 `capabilities.oneTimeSchedules`).
-pub const ONE_TIME_SCHEDULES_CAPABILITY: &str = "oneTimeSchedules";
-
-/// Optional features announced in the environment descriptor (T3 `environment.capabilities`).
-/// Test configuration only: `FONDATION_TEST_DROP_CAPABILITIES` (comma list) hides some of them, so a
-/// client can show the states of an older environment without an old build.
-pub fn environment_capabilities() -> Vec<String> {
-    #[allow(unused_mut)]
-    let mut caps: Vec<String> = vec![
-        triage::TRIAGE_CAPABILITY.into(),
-        ONE_TIME_SCHEDULES_CAPABILITY.into(),
-    ];
-    #[cfg(any(debug_assertions, feature = "test-faults"))]
-    if let Ok(drop) = std::env::var("FONDATION_TEST_DROP_CAPABILITIES") {
-        caps.retain(|c| !drop.split(',').any(|d| d.trim() == c));
-    }
-    caps
 }

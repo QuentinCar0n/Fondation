@@ -1,0 +1,297 @@
+//! Tool approvals of a `claude -p` turn, as T3 Code does them with the Agent SDK's `canUseTool`.
+//!
+//! The CLI runs with `--input-format stream-json --permission-prompt-tool stdio`: the prompt goes
+//! in on stdin as a stream-json user message, and every tool call that needs an answer comes out
+//! as a `control_request` (`subtype: can_use_tool`). The adapter shows it as an approval card and
+//! writes the user's answer back as a `control_response`. Without this channel a print-mode CLI
+//! denies such calls on its own and the user never sees a prompt.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use fondation_protocol::{InteractionMode, RuntimeMode, TurnItemKind};
+use serde_json::{Value, json};
+use tokio::io::AsyncWriteExt;
+use tokio::process::ChildStdin;
+
+/// `text` of a `ResolveProviderRequest` that answers "Allow for this session" (the decision itself
+/// only carries `approved: true`). Re-exported from the protocol crate.
+pub use fondation_protocol::APPROVE_SESSION_TEXT;
+
+/// Stdin of a running `claude -p` process, shared by the turn and the approval answers. `None`
+/// once the turn's `result` arrived (stdin closed so the CLI exits).
+pub type SharedStdin = Arc<tokio::sync::Mutex<Option<ChildStdin>>>;
+
+/// Most characters of a tool input shown on the approval card.
+const CARD_INPUT_MAX: usize = 4000;
+
+/// Permission flags of a turn (T3 `permissionModeForClaudeRuntimePolicy`): Supervised asks for
+/// everything, Auto-accept edits asks for commands, Auto lets Claude's own review ask, Full access
+/// never asks. Plan keeps Claude's plan mode. The prompt tool is always set: Claude routes plan
+/// mode writes and what its Auto review leaves open to it, even in Full access.
+pub fn permission_args(runtime: RuntimeMode, interaction: InteractionMode) -> Vec<String> {
+    let mut args: Vec<String> = Vec::new();
+    if runtime == RuntimeMode::FullAccess {
+        args.push("--dangerously-skip-permissions".into());
+    }
+    let mode = if interaction == InteractionMode::Plan {
+        Some("plan")
+    } else {
+        match runtime {
+            RuntimeMode::Supervised => Some("default"),
+            RuntimeMode::AutoAcceptEdits => Some("acceptEdits"),
+            RuntimeMode::Auto => Some("auto"),
+            RuntimeMode::FullAccess => None,
+        }
+    };
+    if let Some(m) = mode {
+        args.push("--permission-mode".into());
+        args.push(m.into());
+    }
+    args.extend(
+        [
+            "--input-format",
+            "stream-json",
+            "--permission-prompt-tool",
+            "stdio",
+        ]
+        .iter()
+        .map(|s| s.to_string()),
+    );
+    args
+}
+
+/// The stream-json line that carries the prompt on stdin.
+pub fn user_message_line(prompt: &str) -> String {
+    let mut line = json!({
+        "type": "user",
+        "message": { "role": "user", "content": prompt },
+        "parent_tool_use_id": null,
+    })
+    .to_string();
+    line.push('\n');
+    line
+}
+
+/// One `can_use_tool` request waiting for the user.
+pub struct PendingPermission {
+    pub thread_id: String,
+    /// `request_id` of the CLI's `control_request` (answered with the same id).
+    pub cli_request_id: String,
+    pub tool_name: String,
+    pub tool_use_id: Option<String>,
+    pub input: Value,
+    pub suggestions: Option<Value>,
+    pub stdin: SharedStdin,
+}
+
+/// Open approvals of one adapter, by card `request_id`, and the tool calls they asked about.
+#[derive(Default)]
+pub struct PermissionRegistry {
+    pending: parking_lot::Mutex<HashMap<String, PendingPermission>>,
+    /// `tool_use_id`s that had a card (with their thread): their refusal is already on that card.
+    asked: parking_lot::Mutex<HashMap<String, String>>,
+}
+
+impl PermissionRegistry {
+    pub fn insert(&self, card_request_id: String, p: PendingPermission) {
+        if let Some(t) = &p.tool_use_id {
+            self.asked.lock().insert(t.clone(), p.thread_id.clone());
+        }
+        self.pending.lock().insert(card_request_id, p);
+    }
+
+    pub fn take(&self, card_request_id: &str) -> Option<PendingPermission> {
+        self.pending.lock().remove(card_request_id)
+    }
+
+    /// Drops the request the CLI cancelled (`control_cancel_request`).
+    pub fn cancel_cli_request(&self, cli_request_id: &str) {
+        self.pending
+            .lock()
+            .retain(|_, p| p.cli_request_id != cli_request_id);
+    }
+
+    /// Forgets the thread's requests once its process is gone.
+    pub fn clear_thread(&self, thread_id: &str) {
+        self.pending.lock().retain(|_, p| p.thread_id != thread_id);
+        self.asked.lock().retain(|_, t| t != thread_id);
+    }
+
+    pub fn was_asked(&self, tool_use_id: &str) -> bool {
+        self.asked.lock().contains_key(tool_use_id)
+    }
+}
+
+/// Title and detail of the approval card for a tool call.
+pub fn card_text(tool_name: &str, input: &Value) -> (String, Option<String>) {
+    let s = |k: &str| input.get(k).and_then(Value::as_str).map(str::to_string);
+    let (title, detail) = match tool_name {
+        "Bash" => ("Run command".to_string(), s("command")),
+        "Edit" | "MultiEdit" | "NotebookEdit" => (
+            "Edit file".to_string(),
+            s("file_path").or_else(|| s("notebook_path")),
+        ),
+        "Write" => ("Write file".to_string(), s("file_path")),
+        "WebFetch" => ("Fetch URL".to_string(), s("url")),
+        "WebSearch" => ("Search the web".to_string(), s("query")),
+        other => (format!("Use {other}"), None),
+    };
+    let detail = detail.or_else(|| {
+        let raw = input.to_string();
+        (raw != "{}" && raw != "null").then(|| cut(&raw))
+    });
+    (title, detail.map(|d| cut(&d)))
+}
+
+fn cut(s: &str) -> String {
+    if s.chars().count() <= CARD_INPUT_MAX {
+        s.to_string()
+    } else {
+        let head: String = s.chars().take(CARD_INPUT_MAX).collect();
+        format!("{head}…")
+    }
+}
+
+/// The approval card of a `can_use_tool` request.
+pub fn approval_kind(card_request_id: &str, request: &Value) -> TurnItemKind {
+    let tool = request
+        .get("tool_name")
+        .and_then(Value::as_str)
+        .unwrap_or("tool");
+    let input = request.get("input").cloned().unwrap_or(json!({}));
+    let (title, command) = card_text(tool, &input);
+    TurnItemKind::ApprovalRequest {
+        request_id: card_request_id.to_string(),
+        title,
+        command,
+        hook_digest: None,
+        subagent_name: request
+            .get("agent_id")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        decision: None,
+    }
+}
+
+/// The `response` of a `control_response` for the user's decision (T3
+/// `permissionResultFromDecision`): the session answer adds the CLI's suggestions, moved to the
+/// session, or a session rule for the tool.
+pub fn permission_response(p: &PendingPermission, approved: bool, text: Option<&str>) -> Value {
+    let session = text == Some(APPROVE_SESSION_TEXT);
+    if approved {
+        let mut r = json!({ "behavior": "allow", "updatedInput": p.input });
+        if let Some(id) = &p.tool_use_id {
+            r["toolUseID"] = json!(id);
+        }
+        if session {
+            r["updatedPermissions"] = session_updates(&p.tool_name, p.suggestions.as_ref());
+        }
+        return r;
+    }
+    let feedback = text.map(str::trim).filter(|t| !t.is_empty() && !session);
+    let message = match feedback {
+        Some(f) => format!("The user declined this tool call and said:\n{f}"),
+        None => "User declined tool execution.".to_string(),
+    };
+    let mut r = json!({ "behavior": "deny", "message": message });
+    if let Some(id) = &p.tool_use_id {
+        r["toolUseID"] = json!(id);
+    }
+    r
+}
+
+fn session_updates(tool_name: &str, suggestions: Option<&Value>) -> Value {
+    let updates: Vec<Value> = suggestions
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter(|s| s.get("type").and_then(Value::as_str) != Some("setMode"))
+                .map(|s| {
+                    let mut s = s.clone();
+                    s["destination"] = json!("session");
+                    s
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if !updates.is_empty() {
+        return Value::Array(updates);
+    }
+    json!([{
+        "type": "addRules",
+        "rules": [{ "toolName": tool_name }],
+        "behavior": "allow",
+        "destination": "session",
+    }])
+}
+
+/// The full stdin line answering CLI request `cli_request_id` with `response`.
+pub fn control_response_line(cli_request_id: &str, response: Value) -> String {
+    let mut line = json!({
+        "type": "control_response",
+        "response": { "subtype": "success", "request_id": cli_request_id, "response": response },
+    })
+    .to_string();
+    line.push('\n');
+    line
+}
+
+/// The error answer to a control request this adapter does not handle, so the CLI never waits.
+pub fn control_error_line(cli_request_id: &str, error: &str) -> String {
+    let mut line = json!({
+        "type": "control_response",
+        "response": { "subtype": "error", "request_id": cli_request_id, "error": error },
+    })
+    .to_string();
+    line.push('\n');
+    line
+}
+
+/// `AskUserQuestion` has no form here yet: Claude is told to ask in its reply instead, so the
+/// turn ends with the question rather than with a refusal the user never saw.
+pub const ASK_IN_REPLY: &str = "Fondation cannot show this question form. Ask the question in \
+plain text in your reply, with the options listed, and end your turn so the user can answer.";
+
+/// Writes `line` to the process stdin. A process that is gone is not an error: the turn ends on
+/// its own.
+pub async fn write_line(stdin: &SharedStdin, line: &str) {
+    let mut guard = stdin.lock().await;
+    if let Some(w) = guard.as_mut()
+        && (w.write_all(line.as_bytes()).await.is_err() || w.flush().await.is_err())
+    {
+        *guard = None;
+    }
+}
+
+/// Closes stdin so the CLI exits after its `result`.
+pub async fn close(stdin: &SharedStdin) {
+    if let Some(mut w) = stdin.lock().await.take() {
+        let _ = w.shutdown().await;
+    }
+}
+
+/// A short line naming a refused tool call, for the timeline.
+pub fn denial_notice(tool_name: &str, input: &Value) -> String {
+    let (title, detail) = card_text(tool_name, input);
+    let what = match detail {
+        Some(d) => {
+            let first = d.lines().next().unwrap_or("").to_string();
+            format!("{title}: {}", cut_short(&first))
+        }
+        None => title,
+    };
+    format!(
+        "Claude Code refused {what} without asking (permission rules or Auto review). Switch \
+Access to Full access, or allow it in the project's .claude/settings.json, then send the \
+message again."
+    )
+}
+
+fn cut_short(s: &str) -> String {
+    if s.chars().count() <= 160 {
+        s.to_string()
+    } else {
+        format!("{}…", s.chars().take(160).collect::<String>())
+    }
+}

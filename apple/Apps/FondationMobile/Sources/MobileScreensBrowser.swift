@@ -100,9 +100,10 @@ struct MobileScreensThreadPreviewControls: View {
                         }
                     }
                 }
-                .padding(.horizontal, 4)
-                .frame(height: 44)
-                .background(.regularMaterial, in: Capsule())
+                .padding(.horizontal, 2)
+                .frame(height: 40)
+                // Même Liquid Glass que le composer, capsule plus basse : la pilule reste secondaire.
+                .mobileComposerGlass(Capsule(), fallback: T3.hex(0x1A1B1B, 0.9), border: T3M.border)
             }
         }
         .task(id: store.baseURL) {
@@ -117,8 +118,8 @@ struct MobileScreensThreadPreviewControls: View {
     private func previewButton(icon: String, count: Int, label: String, hint: String, text: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Image(systemName: icon).font(.system(size: 18)).foregroundStyle(T3M.fg)
-                Text(text).font(.system(size: 12, weight: .medium)).foregroundStyle(T3M.fg)
+                Image(systemName: icon).font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.fg)
+                Text(text).font(.system(size: 13, weight: .medium)).foregroundStyle(T3M.fg)
             }
             .padding(.horizontal, 14).frame(height: 44)
             .contentShape(Capsule())
@@ -409,6 +410,10 @@ struct MobileScreensBrowserScreen: View {
     @State private var tabsFailed: String?
     /// [ios-screens] IOS-0180 : navigateur d'aperçu absent sur l'hôte (commande à copier).
     @State private var hostSetup: MobileScreensPreviewHost?
+    /// [chat-ui] Flux de l'onglet du démon (navigateur headless, page ouverte par l'agent) : la barre d'adresse,
+    /// précédent / suivant et recharger pilotent la page distante.
+    @State private var remote = PreviewStreamRemote()
+    private var isRemote: Bool { tab?.headless == true }
 
     private var tab: PreviewTabInfo? {
         registry.tabs.first(where: { $0.tabId == selectedTabId }) ?? registry.tabs.last
@@ -419,15 +424,12 @@ struct MobileScreensBrowserScreen: View {
             bar
             if let t = tab, t.headless == true {
                 // [browser] Onglet du navigateur du démon : flux T3 /api/preview-stream (PreviewStream.swift).
-                PreviewStreamView(base: store.baseURL, threadId: t.threadId ?? "", tabId: t.tabId)
+                // [browser] Page à la taille du téléphone (viewport CSS, échelle Retina), zoom au pincement,
+                // barre de pilotage en verre en bas (PreviewStreamMobile.swift).
+                PreviewStreamView(base: store.baseURL, threadId: t.threadId ?? "", tabId: t.tabId, remote: remote,
+                                  pageURL: t.url, fillsPane: true, mobileChrome: true)
                     .id(t.tabId)
             } else {
-                if tab != nil {
-                    MobileScreensPreviewControlRow(control: control) {
-                        guard let id = tab?.tabId else { return }
-                        Task { control = await MobileScreensPreviewControl.send(store.baseURL, tab: id, action: "take") ?? control }
-                    }
-                }
                 ZStack {
                     if tab != nil {
                         MobileBrowserWebHost(webView: model.webView)
@@ -436,9 +438,17 @@ struct MobileScreensBrowserScreen: View {
                     overlay
                     if let fc = model.fileChooser { fileChooserPanel(fc) }
                 }
+                .overlay(alignment: .bottom) {
+                    if tab != nil {
+                        MobileScreensPreviewControlRow(control: control, onTake: { send("take") }, onGiveBack: { send("release") })
+                    }
+                }
             }
         }
         .background(T3M.screen.ignoresSafeArea())
+        // [w4] T3 BrowserUnavailableScreen : sans environnement, l'écran garde seulement « Browser » et sa fermeture.
+        .overlay { if store.shell == nil && !store.isConnected { W4BrowserUnavailable { dismiss() } } }
+        .modifier(W4BrowserDownloadOffer(remote: remote)) // [w4] « Downloaded <nom> »
         .fileImporter(isPresented: $picking, allowedContentTypes: [.item], allowsMultipleSelection: model.fileChooser?.multiple ?? false) { result in
             model.answerFileChooser(try? result.get())
         }
@@ -475,6 +485,12 @@ struct MobileScreensBrowserScreen: View {
         }
         .onDisappear { pip.stop() }
         .sheet(item: $model.dialog) { d in dialogSheet(d).presentationDetents([.height(d.kind == .auth ? 330 : 240)]) }
+    }
+
+    /// Contrôle de l'onglet local (REST /api/preview/{tab}/control) : "take" ou "release".
+    private func send(_ action: String) {
+        guard let id = tab?.tabId else { return }
+        Task { control = await MobileScreensPreviewControl.send(store.baseURL, tab: id, action: action) ?? control }
     }
 
     private func open(_ t: PreviewTabInfo) {
@@ -583,6 +599,11 @@ struct MobileScreensBrowserScreen: View {
         }
     }
 
+    /// Précédent actif : historique local de la WKWebView, ou onglet distant dont on peut prendre la main.
+    private var canBack: Bool {
+        isRemote ? (remote.client?.control?.canOperate == true && remote.client?.control?.controller != "another-viewer") : model.canGoBack
+    }
+
     private var bar: some View {
         HStack(spacing: 8) {
             Button { dismiss() } label: {
@@ -592,27 +613,42 @@ struct MobileScreensBrowserScreen: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Close browser")
             HStack(spacing: 0) {
-                Button { model.webView.goBack() } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 15)).foregroundStyle(T3M.fg.opacity(model.canGoBack ? 0.85 : 0.3))
+                Button { if isRemote { remote.client?.goBack() } else { model.webView.goBack() } } label: {
+                    Image(systemName: "chevron.left").font(.system(size: 15)).foregroundStyle(T3M.fg.opacity(canBack ? 0.85 : 0.3))
                         .frame(width: 32, height: 44)
                 }
-                .buttonStyle(.plain).disabled(!model.canGoBack)
+                .buttonStyle(.plain).disabled(!canBack)
                 .accessibilityLabel("Back")
+                if isRemote {
+                    Button { remote.client?.goForward() } label: {
+                        Image(systemName: "chevron.right").font(.system(size: 15)).foregroundStyle(T3M.fg.opacity(canBack ? 0.85 : 0.3))
+                            .frame(width: 28, height: 44)
+                    }
+                    .buttonStyle(.plain).disabled(!canBack)
+                    .accessibilityLabel("Forward")
+                }
                 TextField("Enter a URL", text: Binding(get: { draft ?? (tab.map { MobileLocalPreviewURL.host($0.url) } ?? "") }, set: { draft = $0 }))
                     .focused($editing)
                     .font(.system(size: 15)).foregroundStyle(T3M.fg)
                     .multilineTextAlignment(draft == nil ? .center : .leading)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .keyboardType(.URL).submitLabel(.go)
-                    .onChange(of: editing) { _, on in draft = on ? (model.webView.url?.absoluteString ?? tab?.url ?? "") : nil }
+                    .onChange(of: editing) { _, on in draft = on ? ((isRemote ? nil : model.webView.url?.absoluteString) ?? tab?.url ?? "") : nil }
                     .onSubmit {
                         let v = draft ?? ""
                         draft = nil
+                        if isRemote {
+                            // Page du Mac : l'adresse est ouverte par le navigateur du démon (prend la main si besoin).
+                            let raw = v.trimmingCharacters(in: .whitespaces)
+                            guard !raw.isEmpty else { return }
+                            remote.client?.navigate(raw.contains("://") ? raw : "https://" + raw)
+                            return
+                        }
                         guard let u = MobileLocalPreviewURL.resolve(v, daemon: store.baseURL), ["http", "https"].contains(u.scheme ?? "") else { badAddress = true; return }
                         model.load(u)
                     }
                     .accessibilityLabel("Address")
-                Button { model.webView.reload() } label: {
+                Button { if isRemote { remote.client?.reload() } else { model.webView.reload() } } label: {
                     Image(systemName: "arrow.clockwise").font(.system(size: 16)).foregroundStyle(T3M.fg.opacity(0.85))
                         .frame(width: 36, height: 44)
                 }
@@ -743,6 +779,8 @@ struct MobileScreensDeviceScreen: View {
     let deviceId: String
     @Environment(\.dismiss) private var dismiss
     @State private var image: UIImage?
+    /// Flux H.264 en direct ; les frames JPEG restent le repli (démon ancien, Android, erreur).
+    @State private var video: DeviceVideoStream?
     @State private var failures = 0
     @State private var attempt = 0
     @State private var controlsHidden = false
@@ -752,39 +790,39 @@ struct MobileScreensDeviceScreen: View {
     @State private var actionError: String?
     @State private var toolsInfo = false
     @State private var selected: String?
+    /// Entrée envoyée dans l'ordre (texte puis Retour, tap puis swipe), une à la fois.
+    @State private var queue = DeviceInputQueue()
 
     private var device: DeviceInfo? { store.devices.first { $0.id == (selected ?? deviceId) } }
-    private var connected: Bool { image != nil && failures == 0 }
+    private var videoLive: Bool { video?.state == .live }
+    private var connected: Bool { (image != nil || videoLive) && failures == 0 }
+    private var isAndroid: Bool { device?.platform == "android" }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if !controlsHidden && !maximized { header }
-            ZStack {
-                screen
-                if controlsHidden || maximized {
-                    VStack {
-                        HStack {
-                            Button { dismiss() } label: {
-                                Image(systemName: "xmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(T3M.fg)
-                                    .frame(width: 40, height: 40).mobileScreensGlass(Circle(), interactive: true)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Close device preview")
-                            Spacer()
-                            Button { controlsHidden = false; maximized = false } label: {
-                                Image(systemName: "slider.horizontal.3").font(.system(size: 14, weight: .semibold)).foregroundStyle(T3M.fg)
-                                    .frame(width: 40, height: 40).mobileScreensGlass(Circle(), interactive: true)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Show device controls")
-                        }
-                        Spacer()
+        ZStack {
+            (maximized ? Color.black : T3M.screen).ignoresSafeArea()
+            if maximized {
+                // Plein écran : le flux prend tout l'écran du téléphone, chrome réduit à deux boutons verre.
+                screen.ignoresSafeArea()
+                floatingControls(exitTitle: "Exit full screen", exitIcon: "arrow.down.right.and.arrow.up.left") {
+                    withAnimation(.snappy(duration: 0.25)) { maximized = false }
+                }
+            } else {
+                VStack(spacing: 8) {
+                    if !controlsHidden { header }
+                    screen
+                    if !controlsHidden && connected { bottomBar }
+                }
+                .padding(.bottom, controlsHidden ? 0 : 4)
+                if controlsHidden {
+                    floatingControls(exitTitle: "Show device controls", exitIcon: "slider.horizontal.3") {
+                        withAnimation(.snappy(duration: 0.25)) { controlsHidden = false }
                     }
-                    .padding(12)
                 }
             }
         }
-        .background(T3M.screen.ignoresSafeArea())
+        .statusBarHidden(maximized)
+        .persistentSystemOverlays(maximized ? .hidden : .automatic)
         .toolbar(.hidden, for: .navigationBar)
         .task(id: "\(selected ?? deviceId)|\(attempt)") { await stream() }
         .task { await store.refreshDevices() }
@@ -800,78 +838,116 @@ struct MobileScreensDeviceScreen: View {
         }
     }
 
+    /// Fermer (ou quitter le plein écran) en haut à gauche, Home en haut à droite : rien d'autre sur le flux.
+    private func floatingControls(exitTitle: String, exitIcon: String, exit: @escaping () -> Void) -> some View {
+        VStack {
+            HStack {
+                glassButton(exitIcon, label: exitTitle, size: 40, action: exit)
+                Spacer()
+                if connected { glassButton("house", label: "Home", size: 40) { input(["type": "key", "key": "home"]) } }
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, maximized ? 6 : 0)
+        .opacity(maximized ? 0.75 : 1)
+    }
+
+    private func glassButton(_ icon: String, label: String, size: CGFloat = 44, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(T3M.fg)
+                .frame(width: size, height: size).mobileScreensGlass(Circle(), interactive: true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
     private var header: some View {
         HStack(spacing: 8) {
-            Button { dismiss() } label: {
-                Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg)
-                    .frame(width: 44, height: 44).mobileScreensGlass(Circle(), interactive: true)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Close device preview")
+            glassButton("xmark", label: "Close device preview") { dismiss() }
             VStack(alignment: .leading, spacing: 1) {
                 Text(device?.name ?? "Device").font(.system(size: 16, weight: .bold)).foregroundStyle(T3M.fg).lineLimit(1)
                 Text(device?.runtime ?? "").font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
             }
             Spacer(minLength: 0)
-            Button { controlsHidden = true } label: {
-                Image(systemName: "eye.slash").font(.system(size: 14)).foregroundStyle(T3M.fg)
-                    .frame(width: 40, height: 40).mobileScreensGlass(Circle(), interactive: true)
+            GlassEffectContainerIfAvailable {
+                HStack(spacing: 8) {
+                    glassButton("eye.slash", label: "Hide device controls", size: 40) {
+                        withAnimation(.snappy(duration: 0.25)) { controlsHidden = true }
+                    }
+                    glassButton("arrow.up.left.and.arrow.down.right", label: "Maximize device", size: 40) {
+                        withAnimation(.snappy(duration: 0.25)) { maximized = true }
+                    }
+                    optionsMenu
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Hide device controls")
-            Button { maximized = true } label: {
-                Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 14)).foregroundStyle(T3M.fg)
-                    .frame(width: 40, height: 40).mobileScreensGlass(Circle(), interactive: true)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Maximize device")
-            Menu {
-                if store.devices.filter({ $0.state == "Booted" }).count > 1 {
-                    Section("Devices") {
-                        ForEach(store.devices.filter { $0.state == "Booted" }) { d in
-                            Button { selected = d.id } label: {
-                                if d.id == device?.id { Label { Text(d.name); Text(d.runtime) } icon: { Image(systemName: "checkmark") } }
-                                else { Text(d.name); Text(d.runtime) }
-                            }
+        }
+        .padding(.horizontal, 12).padding(.top, 2)
+    }
+
+    private var optionsMenu: some View {
+        Menu {
+            if store.devices.filter({ $0.state == "Booted" }).count > 1 {
+                Section("Devices") {
+                    ForEach(store.devices.filter { $0.state == "Booted" }) { d in
+                        Button { selected = d.id } label: {
+                            if d.id == device?.id { Label { Text(d.name); Text(d.runtime) } icon: { Image(systemName: "checkmark") } }
+                            else { Text(d.name); Text(d.runtime) }
                         }
                     }
                 }
-                Button { Task { await store.refreshDevices(); attempt += 1 } } label: {
-                    Label("Check device tool versions", systemImage: "arrow.clockwise")
-                }
-                Button { toolsInfo = true } label: { Label("Device tool versions", systemImage: "info.circle") }
-                Button { image = nil; attempt += 1 } label: { Label("Reload stream", systemImage: "arrow.clockwise") }
-                    .disabled(device == nil || shuttingDown)
-                Button { act(["type": "pressButton", "button": "app-switcher"]) } label: {
-                    Label("App switcher", systemImage: "square.on.square")
-                }
-                .disabled(!connected)
-                Button { act(["type": "rotate"]) } label: { Label("Rotate device", systemImage: "arrow.clockwise") }
-                    .disabled(!connected)
-                Button(role: .destructive) { confirmShutdown = true } label: {
-                    Label(shuttingDown ? "Shutting down…" : "Shut down device", systemImage: "power")
-                }
-                .disabled(device == nil || shuttingDown)
-            } label: {
-                Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg)
-                    .frame(width: 44, height: 44).mobileScreensGlass(Circle(), interactive: true)
             }
-            .accessibilityLabel("Device options")
+            Button { Task { await store.refreshDevices(); attempt += 1 } } label: {
+                Label("Check device tool versions", systemImage: "arrow.clockwise")
+            }
+            Button { toolsInfo = true } label: { Label("Device tool versions", systemImage: "info.circle") }
+            Button { image = nil; attempt += 1 } label: { Label("Reload stream", systemImage: "arrow.clockwise") }
+                .disabled(device == nil || shuttingDown)
+            if isAndroid {
+                // T3 : « Back » (bouton retour Android). Sur iOS, glisser depuis le bord gauche du flux.
+                Button { input(["type": "key", "key": "back"]) } label: { Label("Back", systemImage: "chevron.backward") }
+                    .disabled(!connected)
+            }
+            Button { input(["type": "key", "key": "appSwitcher"]) } label: {
+                Label("App switcher", systemImage: "square.on.square")
+            }
+            .disabled(!connected)
+            Button { input(["type": "key", "key": "rotate"]) } label: { Label("Rotate device", systemImage: "rotate.right") }
+                .disabled(!connected)
+            Button(role: .destructive) { confirmShutdown = true } label: {
+                Label(shuttingDown ? "Shutting down…" : "Shut down device", systemImage: "power")
+            }
+            .disabled(device == nil || shuttingDown)
+        } label: {
+            Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg)
+                .frame(width: 44, height: 44).mobileScreensGlass(Circle(), interactive: true)
         }
-        .padding(.horizontal, 12).padding(.vertical, 6)
+        .accessibilityLabel("Device options")
+    }
+
+    /// Home, saisie et Retour sur une seule rangée de verre : le flux garde toute la hauteur restante.
+    private var bottomBar: some View {
+        HStack(spacing: 8) {
+            glassButton("house", label: "Home", size: 40) { input(["type": "key", "key": "home"]) }
+            DeviceTypeBar { input($0) }
+            if isAndroid {
+                glassButton("chevron.backward", label: "Back", size: 40) { input(["type": "key", "key": "back"]) }
+            }
+        }
+        .padding(.horizontal, 12)
     }
 
     @ViewBuilder
     private var screen: some View {
         ZStack {
-            if let image {
-                Image(uiImage: image).resizable().scaledToFit()
-                    .clipShape(RoundedRectangle(cornerRadius: maximized ? 0 : 28, style: .continuous))
-                    .padding(maximized ? 0 : 16)
-                    .accessibilityLabel(device?.platform == "android" ? "Android Emulator screen" : "iOS Simulator screen")
-                    .accessibilityAddTraits(.isImage)
+            if image != nil || videoLive {
+                // Doigt : en direct sur le flux vidéo (port HID du simulateur), sinon tap, appui long,
+                // swipe ou pan envoyés à l'appareil par l'entrée HTTP.
+                DeviceTouchScreen(image: image, live: video, cornerRadius: maximized ? 0 : 24) { body in input(body) }
+                    .accessibilityLabel(isAndroid ? "Android Emulator screen" : "iOS Simulator screen")
+                    .padding(.horizontal, maximized ? 0 : 8)
             }
-            if image == nil && failures > 0 && device == nil {
+            if image == nil && !videoLive && failures > 0 && device == nil {
                 // [ios-screens] DevicePreviewRouteScreen.tsx 305-312 : erreur d'ouverture sélectionnable + Retry.
                 VStack(spacing: 16) {
                     Text("This device isn't available. It may have shut down.")
@@ -880,7 +956,7 @@ struct MobileScreensDeviceScreen: View {
                     Button("Retry") { Task { await store.refreshDevices(); failures = 0; attempt += 1 } }.buttonStyle(.bordered)
                 }
                 .padding(.horizontal, 24)
-            } else if image == nil || failures > 0 {
+            } else if (image == nil && !videoLive) || failures > 0 {
                 VStack(spacing: 12) {
                     if failures < 3 { ProgressView().tint(T3M.muted) }
                     Text(failures >= 3 ? "Device viewer stopped unexpectedly."
@@ -893,42 +969,52 @@ struct MobileScreensDeviceScreen: View {
                 .padding(16)
                 .background(image == nil ? Color.clear : T3M.screen.opacity(0.75), in: RoundedRectangle(cornerRadius: 16))
             }
-            if !controlsHidden && !maximized && connected {
-                VStack {
-                    Spacer()
-                    Button { act(["type": "pressButton", "button": "home"]) } label: {
-                        Capsule().fill(T3M.fg.opacity(0.7)).frame(width: 120, height: 5).frame(width: 160, height: 28)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Home")
-                }
-                .padding(.bottom, 4)
-            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// Flux long-pollé : le démon ne renvoie une frame que quand l'écran a changé. Le JPEG est
+    /// décodé hors du thread principal, une seule fois par frame.
     private func stream() async {
         let id = selected ?? deviceId
+        var tag: String?
+        // Vidéo d'abord (simulateurs iOS) ; tant qu'elle n'est pas en direct, les frames JPEG
+        // donnent une première image, puis s'arrêtent dès que la vidéo tourne.
+        let live: DeviceVideoStream? = isAndroid ? nil : store.deviceVideoStream(id)
+        video?.stop()
+        video = live
+        live?.start()
+        defer { live?.stop() }
         while !Task.isCancelled {
-            if let d = await store.fetchDeviceScreenshot(id), let img = UIImage(data: d) {
-                image = img
+            if live?.state == .live {
                 failures = 0
-            } else {
+                try? await Task.sleep(for: .milliseconds(250))
+                continue
+            }
+            let wait = live?.state == .connecting ? 400 : 1500
+            switch await store.fetchDeviceFrame(id, since: tag, waitMs: wait) {
+            case .frame(let d, let t):
+                let decoded = await Task.detached(priority: .userInitiated) { DeviceFrameDecoder.decode(d) }.value
+                if let decoded {
+                    var tx = Transaction(); tx.disablesAnimations = true
+                    withTransaction(tx) { image = decoded }
+                    tag = t
+                }
+                failures = 0
+            case .unchanged:
+                failures = 0
+            case .failed:
                 failures += 1
                 if failures >= 3 { return }
+                try? await Task.sleep(for: .milliseconds(900))
             }
-            try? await Task.sleep(for: .milliseconds(900))
         }
     }
 
-    private func act(_ action: [String: Any]) {
+    private func input(_ body: [String: Any]) {
         let id = selected ?? deviceId
-        Task {
-            if let e = await store.deviceAction(id, action) {
-                actionError = nil
-                MobileScreensDeviceToast.show(e)
-            }
+        queue.send(body) { b in
+            if let e = await store.deviceInput(id, b) { MobileScreensDeviceToast.show(e) }
         }
     }
 
@@ -937,6 +1023,14 @@ struct MobileScreensDeviceScreen: View {
         let err = await store.shutdownDevice(selected ?? deviceId)
         shuttingDown = false
         if let err { actionError = err } else { dismiss() }
+    }
+}
+
+/// Regroupe les boutons verre de l'en-tête (morphing Liquid Glass) quand le système l'a.
+private struct GlassEffectContainerIfAvailable<Content: View>: View {
+    @ViewBuilder let content: Content
+    var body: some View {
+        if #available(iOS 26.0, *) { GlassEffectContainer(spacing: 8) { content } } else { content }
     }
 }
 
@@ -950,5 +1044,105 @@ enum MobileScreensDeviceToast {
         let a = UIAlertController(title: nil, message: text, preferredStyle: .alert)
         a.addAction(UIAlertAction(title: "OK", style: .cancel))
         top.present(a, animated: true)
+    }
+}
+
+// MARK: - Surface « Devices » (liste des simulateurs de l'hôte, démarrage, ouverture)
+
+/// Simulateurs et émulateurs de la machine qui fait tourner le démon (aussi à travers le relais).
+struct MobileDevicesSurface: View {
+    @Bindable var store: FondationStoreViewModel
+    @State private var busy: Set<String> = []
+    @State private var toolchain: DeviceToolchainStatus?
+    @State private var error: String?
+    @State private var installing = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if let t = toolchain, !t.input {
+                    notice(icon: "hand.tap", text: t.agentDevice.reason ?? "Touch input needs agent-device on the host.",
+                           action: installing ? "Installing…" : "Install") {
+                        installing = true
+                        Task {
+                            if let e = await store.installDeviceToolchain() { error = e }
+                            toolchain = await store.deviceToolchain()
+                            installing = false
+                        }
+                    }
+                }
+                if let e = error { notice(icon: "exclamationmark.circle", text: e, action: nil) {} }
+                if store.devices.isEmpty {
+                    Text("No simulators or emulators were found on this environment.")
+                        .font(.system(size: 14)).foregroundStyle(T3M.muted)
+                        .frame(maxWidth: .infinity).padding(.top, 40)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(Array(store.devices.enumerated()), id: \.element.id) { i, d in
+                            if i > 0 { Rectangle().fill(T3M.border).frame(height: 1).padding(.leading, 56) }
+                            row(d)
+                        }
+                    }
+                    .background(T3M.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                if let a = toolchain?.android, !a.available {
+                    Text(a.reason ?? "Android is unavailable on this host.")
+                        .font(.system(size: 12)).foregroundStyle(T3M.tertiary)
+                }
+            }
+            .padding(16)
+        }
+        .refreshable { await reload() }
+        .task { await reload() }
+    }
+
+    private func reload() async {
+        await store.refreshDevices()
+        toolchain = await store.deviceToolchain()
+    }
+
+    private func row(_ d: DeviceInfo) -> some View {
+        let booted = d.state == "Booted"
+        return HStack(spacing: 12) {
+            Image(systemName: d.platform == "android" ? "candybarphone" : "iphone")
+                .font(.system(size: 16)).foregroundStyle(T3M.fg)
+                .frame(width: 32, height: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(d.name).font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
+                Text("\(d.runtime) · \(booted ? "Running" : "Stopped")").font(.system(size: 12)).foregroundStyle(T3M.muted)
+            }
+            Spacer(minLength: 8)
+            if busy.contains(d.id) {
+                ProgressView().tint(T3M.muted)
+            } else {
+                Button(booted ? "Open" : "Start") {
+                    if booted { MobileScreens.push(.device(deviceId: d.id)); return }
+                    busy.insert(d.id)
+                    Task {
+                        if let e = await store.bootDevice(d.id) { error = e } else { MobileScreens.push(.device(deviceId: d.id)) }
+                        busy.remove(d.id)
+                    }
+                }
+                .font(.system(size: 14, weight: .semibold)).foregroundStyle(T3M.fg)
+                .padding(.horizontal, 14).frame(height: 34)
+                .mobileScreensGlass(Capsule(), interactive: true)
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(booted ? "Open" : "Start") \(d.name)")
+            }
+        }
+        .padding(.horizontal, 12).frame(minHeight: 60)
+    }
+
+    private func notice(icon: String, text: String, action: String?, run: @escaping () -> Void) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon).font(.system(size: 13)).foregroundStyle(T3M.muted).padding(.top, 2)
+            Text(text).font(.system(size: 13)).foregroundStyle(T3M.muted).frame(maxWidth: .infinity, alignment: .leading)
+            if let action {
+                Button(action, action: run).font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.fg).buttonStyle(.plain)
+                    .disabled(installing)
+            }
+        }
+        .padding(12)
+        .mobileScreensGlass(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }

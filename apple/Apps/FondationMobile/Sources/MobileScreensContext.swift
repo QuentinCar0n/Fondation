@@ -22,6 +22,7 @@ struct MobileScreensContextSheet: View {
     var draftAssets: [AssetRef] = []
     var onOpenThread: ((String) -> Void)?
     @Environment(\.dismiss) private var dismiss
+    @State private var openFailed = false
 
     private var record: ComposerContextRecord? { target.reference.record }
 
@@ -55,12 +56,19 @@ struct MobileScreensContextSheet: View {
                         MobileScreensContextAttachment(store: store, record: r,
                                                        local: draftAssets.first { $0.hashBlake3 == r.attachmentHash })
                     }
-                    if let r = record, r.kind == "review-comment", let url = r.prUrl, url.lowercased().hasPrefix("http") {
-                        Link(destination: URL(string: url)!) {
+                    if let r = record, r.kind == "review-comment", let url = r.prUrl, url.lowercased().hasPrefix("http"), let u = URL(string: url) {
+                        Button {
+                            // T3 : hors connexion, « Could not open pull request » / « Try again when connected. »
+                            guard store.isConnected else { openFailed = true; return }
+                            UIApplication.shared.open(u)
+                        } label: {
                             Text("Open pull request").foregroundStyle(T3M.fg)
                                 .frame(maxWidth: .infinity, alignment: .leading).padding(16)
                                 .background(T3M.card, in: RoundedRectangle(cornerRadius: 12))
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(.isLink)
+                        .alert("Could not open pull request", isPresented: $openFailed) { Button("OK", role: .cancel) {} } message: { Text("Try again when connected.") }
                     }
                     if let onRemove = target.onRemove {
                         secondaryButton("Remove from draft") { onRemove(); dismiss() }
@@ -89,7 +97,7 @@ struct MobileScreensContextSheet: View {
             .background(Color.black, in: RoundedRectangle(cornerRadius: 12))
         case "review-comment":
             if let n = r.prNumber {
-                field("#\(n) · \(r.prState ?? "open")", "\(r.prTitle ?? "")\n\(r.prHead ?? "") → \(r.prBase ?? "")")
+                field("#\(n) · \(r.prIsDraft == true ? "draft" : (r.prState ?? "open").lowercased())", "\(r.prTitle ?? "")\n\(r.prHead ?? "") → \(r.prBase ?? "")")
             }
             field("Path", r.path, code: true)
             field("Comment", r.comment)

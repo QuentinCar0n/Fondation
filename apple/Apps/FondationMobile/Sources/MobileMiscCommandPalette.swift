@@ -37,6 +37,8 @@ struct MobileCommandPalette: View {
     @State private var searching = false
     @State private var searchFailed = false
     @FocusState private var focused: Bool
+    @AppStorage("fondation.mobile.boringSidebar") private var boringSidebar = true
+    static let boringSidebarId = "toggleBoringSidebar"
 
     struct Item: Identifiable, Equatable {
         enum Kind { case action, project, thread }
@@ -49,6 +51,8 @@ struct MobileCommandPalette: View {
         var terms: [String] = []
         var fromMessages = false
         var snippet: String? = nil
+        /// Auteur du passage trouvé (« You: » / « Agent: »).
+        var snippetSource: String? = nil
         let action: MobilePaletteAction
     }
 
@@ -70,6 +74,11 @@ struct MobileCommandPalette: View {
             Item(id: "archive", kind: .action, title: "Archived threads", icon: "archivebox", terms: ["restore", "history"], action: .settings("Archive")),
             Item(id: "workflows", kind: .action, title: "Workflows", icon: "point.3.connected.trianglepath.dotted", terms: ["runs", "questions", "needs you"], action: .settings("Workflows")),
         ]
+        // [w4] T3 toggleBoringSidebar : bascule le réglage Labs « Boring sidebar (group by project) ».
+        actions.append(Item(id: Self.boringSidebarId, kind: .action,
+                            title: boringSidebar ? "Stop grouping chats by project" : "Group chats by project", icon: "folder",
+                            terms: ["toggle boring sidebar", "boring sidebar", "group by project", "project folders", "Boring sidebar (group by project)"],
+                            action: .settings("Labs")))
         // T3 : "Triage an issue" seulement si l'environnement annonce capabilities.triage ; le sous-titre nomme la machine.
         if MobileScreensTriage.supported(store) {
             actions.append(Item(id: "triage", kind: .action, title: "Triage an issue", detail: "On \(envLabel)", icon: "stethoscope",
@@ -129,7 +138,7 @@ struct MobileCommandPalette: View {
             let pname = projects.first { $0.id == t.projectId }?.name
             return Item(id: key, kind: .thread, title: t.title.isEmpty ? "Untitled thread" : t.title,
                         detail: [pname, envLabel].compactMap { $0 }.joined(separator: " · "), icon: "text.bubble",
-                        fromMessages: true, snippet: hit.snippet, action: .openThread(t.id))
+                        fromMessages: true, snippet: hit.snippet, snippetSource: hit.source, action: .openThread(t.id))
         }
         return matched + messageItems.prefix(8)
     }
@@ -228,7 +237,7 @@ struct MobileCommandPalette: View {
                         }
                     }
                     if let s = item.snippet {
-                        Text(s).font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(1).padding(.leading, 40)
+                        SearchMatchExcerpt(snippet: s, source: item.snippetSource, query: query, size: 13).padding(.leading, 40)
                     } else if item.kind == .action, let d = item.detail {
                         Text(d).font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(1).padding(.leading, 40)
                     }
@@ -265,6 +274,11 @@ struct MobileCommandPalette: View {
     }
 
     private func run(_ item: Item) {
+        if item.id == Self.boringSidebarId {
+            boringSidebar.toggle()
+            onClose()
+            return
+        }
         onClose()
         let action = item.action
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { onAction(action) }

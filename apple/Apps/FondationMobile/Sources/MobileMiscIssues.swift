@@ -124,12 +124,17 @@ struct MobileIssuesListContent: View {
     @State private var trackerReadable = true
     @State private var loadingMore = false
     @State private var moreFailure: String?
+    @State private var loadedState: String?
+    /// Lecture de la page suivante ; annulée par un changement d'état.
+    @State private var moreTask: Task<Void, Never>?
 
     private var projects: [Project] { store.shell?.projects ?? [] }
 
     private var shown: [AggregatedIssue] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        var seen = Set<String>()
         var out = items.filter { i in
+            guard seen.insert(i.id).inserted else { return false }
             if let p = filters.projectId, i.projectId != p { return false }
             // Le serveur peut ignorer --state : filtre aussi côté client.
             if filters.state != "all" && i.issue.state.lowercased() != filters.state { return false }
@@ -183,7 +188,12 @@ struct MobileIssuesListContent: View {
                     guard let p = viewNamePrompt else { return }
                     let name = p.name.trimmingCharacters(in: .whitespaces)
                     viewNamePrompt = nil
-                    guard !name.isEmpty else { return }
+                    // T3 savedViewNameError : nom vide, trop long ou déjà pris (casse ignorée).
+                    let taken = savedViews.contains { $0.id != p.rename?.id && $0.name.lowercased() == name.lowercased() }
+                    let problem: String? = name.isEmpty ? "Enter a name for this view."
+                        : name.count > 80 ? "Use 80 characters or fewer."
+                        : taken ? "A view with this name already exists." : nil
+                    if let problem { viewAlert = MobilePRAlert(title: "Could not save view", message: problem); return }
                     if let r = p.rename {
                         persist { $0.map { $0.id == r.id ? MobileIssueSavedView(id: r.id, name: name, filters: $0.filters) : $0 } }
                     } else {
@@ -196,59 +206,56 @@ struct MobileIssuesListContent: View {
 
     private var issuesBody: some View {
         let rows = shown
+        // Pastilles en tête du contenu défilant (pas au-dessus dans un VStack) : sous l'en-tête
+        // transparent, la ScrollView seule reçoit l'inset de la barre, la liste suit sans vide.
         return VStack(spacing: 0) {
-            chips
             ScrollView {
                 LazyVStack(spacing: 0) {
+                    chips
                     ForEach(notices, id: \.self) { n in
                         Text(n).font(.system(size: 14)).foregroundStyle(T3M.muted).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 6)
                     }
+                    // [perf] Erreurs par projet repliées en une ligne ; projets sans remote ignorés (T3).
+                    MobileListErrorsSummary(errors: MobileListErrorsSummary.visible(errors.map { ($0.projectName, $0.message) }))
+                        .padding(.horizontal, 16)
                     if rows.isEmpty {
                         emptyState
                     } else {
+                        // Les 8 dernières lignes demandent la page suivante en apparaissant.
+                        let prefetchIds = Set(rows.suffix(8).map(\.id))
                         ForEach(rows) { i in
-                            MobileScreensDetailLink(value: MobileIssueRoute.issue(i)) { MobileIssueRow(item: i) } // [ios-screens] iPad : détail
+                            MobileScreensDetailLink(value: MobileIssueRoute.issue(i)) { MobileIssueRow(item: i).mobileZoomSource(.issue(i.id), background: T3M.screen) } // [ios-screens] iPad : détail ; [motion] zoom
                                 .buttonStyle(.plain)
+                                .onAppear { if prefetchIds.contains(i.id) { loadMore() } }
                         }
-                        // [ios-screens] IssuesScreen ListFooterComponent : spinner, échec + Try again, Load more.
-                        if loadingMore {
-                            ProgressView().padding(.vertical, 20).accessibilityLabel("Loading more issues")
-                        } else if let moreFailure {
-                            VStack(spacing: 8) {
-                                Text(moreFailure).font(.system(size: 12)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
-                                Button("Try again") { Task { await loadMore() } }
-                                    .buttonStyle(.bordered)
-                                    .accessibilityLabel("Retry loading more issues")
-                            }
-                            .padding(.horizontal, 32).padding(.vertical, 16)
-                        } else if hasMore {
-                            Button("Load more") { Task { await loadMore() } }
-                                .buttonStyle(.bordered).padding(.vertical, 16)
-                                .accessibilityLabel("Load more issues")
-                        }
+                        // Défilement infini : pied discret (spinner, End of list, Retry), sans bouton.
+                        MobileListFooter(phase: moreFailure != nil ? .failed : (loadingMore || hasMore) ? .loading : .end,
+                                         noun: "issues", token: items.count, onVisible: loadMore,
+                                         onRetry: { moreFailure = nil; loadMore() })
                     }
                 }
             }
-            .refreshable { await load() }
+            .refreshable { await load(fresh: true) }
         }
         .navigationDestination(for: MobileIssueRoute.self) { r in
             switch r {
-            case .issue(let i): MobileIssueDetailScreen(store: store, item: i).modifier(MobileHidesDock())
+            case .issue(let i): MobileIssueDetailScreen(store: store, item: i).modifier(MobileHidesDock()).mobileZoomDestination(.issue(i.id)) // [motion]
             }
         }
         .sheet(item: Binding(get: { filterSearch.map { MobileIssueFilterKind(id: $0) } }, set: { filterSearch = $0?.id })) { kind in
             MobileIssueFilterSearchScreen(kind: kind.id, items: items, selectedLabels: $filters.labels, selectedAssignee: $filters.assignee)
         }
         .task(id: filters.state) { await load() }
+        .onChange(of: filters.state) {
+            moreTask?.cancel(); moreTask = nil
+            limit = 50; loadingMore = false; moreFailure = nil
+        }
     }
 
     private var notices: [String] {
         (loadError != nil && !items.isEmpty ? [loadError!] : [])
             + (trackerReadable ? [] : ["github.com: This tracker cannot be read."])
-            + errors.map { e in
-            "\(e.projectName): \(e.message)"
-        }
     }
 
     @ViewBuilder
@@ -263,7 +270,7 @@ struct MobileIssuesListContent: View {
             return (query.isEmpty ? "No matching issues" : "No results", "Issues from your environments' projects appear here.")
         }()
         if title.isEmpty {
-            ProgressView().padding(.vertical, 48)
+            MobileListSkeletonRows(a11y: "Loading issues").padding(.horizontal, 16) // [perf] pas de spinner plein écran
         } else {
             VStack(spacing: 8) {
                 Text(title).font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg)
@@ -336,37 +343,69 @@ struct MobileIssuesListContent: View {
         .background(active ? T3M.primary.opacity(0.25) : T3M.groupedCard, in: Capsule())
     }
 
-    private func load() async {
+    /// [perf] Même chemin que la liste PR : disque, cache du daemon, deuxième passe `fresh` si
+    /// la réponse est périmée. Une tâche annulée (changement d'état) n'écrit rien.
+    private func load(fresh: Bool = false) async {
+        let state = filters.state
+        // Pages déjà déroulées pendant la session : même nombre de lignes, revalidé à cette limite.
+        if loadedState != state,
+           let s = ActivityListSession.recall(AggregatedList<AggregatedIssue>.self,
+                                              key: store.activitySessionKey("mobile-issues", state: state), beyond: limit) {
+            apply(s.value, limit: s.limit)
+            limit = s.limit
+            loadedState = state
+        }
+        let want = limit
+        if loadedState != state {
+            if let saved = store.cachedMobileIssues(state: state, limit: want) { apply(saved, limit: want) }
+            else { items = []; errors = [] }
+            loadedState = state
+        }
         loading = true
-        defer { loading = false }
+        defer { if !Task.isCancelled { loading = false } }
         do {
-            let list = try await store.fetchAllIssues(state: filters.state, limit: limit)
-            items = list.items
-            viewer = list.viewer
-            errors = list.errors
-            trackerReadable = list.trackerReadable != false
-            hasMore = list.items.count >= limit
-            loadError = nil
-            moreFailure = nil
+            var (list, meta) = try await store.fetchAllIssuesCached(state: state, limit: want, fresh: fresh)
+            guard !Task.isCancelled else { return }
+            apply(list, limit: want)
+            if meta?.isStale == true && !fresh {
+                (list, _) = try await store.fetchAllIssuesCached(state: state, limit: want, fresh: true)
+                guard !Task.isCancelled else { return }
+                apply(list, limit: want)
+            }
         } catch {
+            guard !mobileIsCancellation(error) else { return }
             loadError = error.localizedDescription
         }
     }
 
-    /// Page suivante : un échec garde la liste et propose Try again (T3 `moreFailure`).
-    private func loadMore() async {
-        guard !loadingMore else { return }
-        loadingMore = true
+    private func apply(_ list: AggregatedList<AggregatedIssue>, limit: Int) {
+        if items != list.items { items = list.items }
+        viewer = list.viewer
+        errors = list.errors
+        trackerReadable = list.trackerReadable != false
+        hasMore = list.items.count >= limit
+        loadError = nil
         moreFailure = nil
-        defer { loadingMore = false }
-        do {
-            let list = try await store.fetchAllIssues(state: filters.state, limit: limit + 50)
-            limit += 50
-            items = list.items
-            errors = list.errors
-            hasMore = list.items.count >= limit
-        } catch {
-            moreFailure = error.localizedDescription
+    }
+
+    /// Page suivante (une seule à la fois) : un échec garde la liste et propose Retry (T3 `moreFailure`).
+    /// Les lignes sont remplacées par la liste plus longue (mêmes identifiants, position gardée).
+    private func loadMore() {
+        guard hasMore, !loadingMore, moreFailure == nil, loadError == nil else { return }
+        let state = filters.state, want = limit + 50
+        loadingMore = true
+        moreTask = Task {
+            defer { if !Task.isCancelled { loadingMore = false } }
+            do {
+                let (list, _) = try await store.fetchAllIssuesCached(state: state, limit: want, fresh: false)
+                guard !Task.isCancelled, state == filters.state else { return }
+                limit = want
+                apply(list, limit: want)
+                ActivityListSession.remember(list, key: store.activitySessionKey("mobile-issues", state: state), limit: want)
+            } catch {
+                guard !Task.isCancelled, !mobileIsCancellation(error) else { return }
+                moreFailure = error.localizedDescription
+            }
         }
     }
 }
@@ -503,6 +542,12 @@ struct MobileIssueCandidatesSheet: View {
                         }
                         .background(T3M.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                         .padding(.horizontal, 16)
+                        // T3 IssueCandidatesSheet truncated : plafonds du démon (gh label list --limit 200,
+                        // assignableUsers de gh repo view : 100).
+                        if candidates.count >= (people ? 100 : 200) {
+                            Text(people ? "More people exist than are listed here." : "More labels exist than are listed here.")
+                                .font(.system(size: 12)).foregroundStyle(T3M.muted).padding(.horizontal, 20).padding(.vertical, 16)
+                        }
                     }
                 }
                 .padding(.top, 8)
@@ -632,12 +677,14 @@ struct MobileIssueDetailScreen: View {
     }
 
     private func linkedPRRow(_ p: AggregatedPullRequest) -> some View {
-        let label: String = "\(p.pr.state.capitalized) pull request \(p.pr.number), \(p.pr.title)"
+        // [w4] T3 IssueRouteScreen : « · closes » quand la PR ferme l'issue (mot-clé de fermeture devant #N).
+        let closes = W4IssueLinks.closes(title: p.pr.title, number: item.issue.number)
+        let label: String = "\(p.pr.state.capitalized) pull request \(p.pr.number), \(p.pr.title)" + (closes ? ", \(W4IssueLinks.closesWord)" : "")
         return HStack(spacing: 8) {
             Image(systemName: "arrow.triangle.pull").foregroundStyle(T3M.emerald)
             Text(p.pr.title).font(.system(size: 14)).lineLimit(1)
             Spacer()
-            Text("#\(p.pr.number)").font(.system(size: 13)).foregroundStyle(T3M.muted)
+            Text(closes ? "#\(p.pr.number) · \(W4IssueLinks.closesWord)" : "#\(p.pr.number)").font(.system(size: 13)).foregroundStyle(T3M.muted)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
@@ -800,7 +847,9 @@ struct MobileIssueDetailScreen: View {
                 MobileIssueAvatar(login: d.author, size: 20)
                 Text(d.author.isEmpty || d.author == "unknown" ? "Unknown author" : d.author).font(.system(size: 12, weight: .medium)).lineLimit(1)
                 Spacer()
-                Text("Opened \(MobileIssueTime.relative(d.createdAt)) ago").font(.system(size: 11)).foregroundStyle(T3M.muted)
+                // T3 IssueRouteScreen : « Closed … ago » quand closedAt existe, sinon « Opened … ago ».
+                Text(d.closedAt.map { "Closed \(MobileIssueTime.relative($0)) ago" } ?? "Opened \(MobileIssueTime.relative(d.createdAt)) ago")
+                    .font(.system(size: 11)).foregroundStyle(T3M.muted)
             }
             FlowRow(spacing: 8) {
                 ForEach(d.labels) { l in MobileIssueLabelPill(name: l.name, color: l.color) }
@@ -891,7 +940,7 @@ struct MobileIssueDetailScreen: View {
                     if posting { ProgressView() } else { Image(systemName: "arrow.up").font(.system(size: 15, weight: .bold)) }
                 }
                 .frame(width: 34, height: 34)
-                .foregroundStyle(.white)
+                .foregroundStyle(comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .white : T3M.onPrimary)
                 .background(comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? T3M.muted.opacity(0.4) : T3M.primary, in: Circle())
             }
             .disabled(comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || posting)

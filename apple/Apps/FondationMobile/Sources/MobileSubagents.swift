@@ -13,7 +13,9 @@ enum MobileSubagents {
     @MainActor
     static func running(_ store: FondationStoreViewModel, of threadId: String) -> [ThreadSummary] {
         (store.shell?.activeThreads ?? []).filter {
-            $0.parentThreadId == threadId && $0.isSideChat != true && isSubagent($0) && $0.runState.isWorking
+            // [w4] T3 needsUserAction : un sous-agent qui attend une réponse reste dans le travail de fond.
+            $0.parentThreadId == threadId && $0.isSideChat != true && isSubagent($0)
+                && ($0.runState.isWorking || $0.runState.isAwaitingInput || $0.pendingApprovals > 0)
         }
     }
 
@@ -147,13 +149,24 @@ struct MobileBackgroundWorkSheet: View {
                             .font(.system(size: 14)).foregroundStyle(T3M.muted)
                             .frame(maxWidth: .infinity).padding(.top, 24)
                     }
+                    if !items.isEmpty {
+                        // [w4] T3 ThreadBackgroundWorkSheet : section « Subagents ».
+                        Text("Subagents").font(.system(size: 14, weight: .bold)).foregroundStyle(T3M.fg)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
+                            .accessibilityAddTraits(.isHeader)
+                    }
                     ForEach(items) { t in
+                        // [w4] T3 : demande ouverte dans le sous-agent (« Open approval » / « Open question »),
+                        // titre « Waiting on you · <demande> ».
+                        let request: String? = t.pendingApprovals > 0 ? "Open approval" : t.runState.isAwaitingInput ? "Open question" : nil
                         Button { onOpen(t.id) } label: {
                             HStack(spacing: 12) {
-                                Image(systemName: "person.2").font(.system(size: 15)).foregroundStyle(T3M.muted)
+                                Image(systemName: request != nil ? "person.crop.circle.badge.exclamationmark" : "person.2")
+                                    .font(.system(size: 15)).foregroundStyle(request != nil ? T3M.warning : T3M.muted)
                                 VStack(alignment: .leading, spacing: 1) {
-                                    Text(t.title).font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
-                                    Text("Subagent").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                                    Text(request.map { "Waiting on you · \($0)" } ?? t.title)
+                                        .font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(2)
+                                    Text(request ?? "Subagent").font(.system(size: 12)).foregroundStyle(request != nil ? T3M.warning : T3M.muted)
                                 }
                                 Spacer(minLength: 8)
                                 Image(systemName: "chevron.right").font(.system(size: 12)).foregroundStyle(T3M.chevron)

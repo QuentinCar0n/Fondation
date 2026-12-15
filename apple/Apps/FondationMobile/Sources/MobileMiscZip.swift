@@ -17,6 +17,15 @@ struct MobileZipEntry: Identifiable, Hashable {
 
 enum MobileZipError: Error, Equatable {
     case notZip, unsupported, corrupt
+
+    /// [w4] T3 ZIP_ERROR_MESSAGES.
+    var text: String {
+        switch self {
+        case .notZip: "This is not a readable ZIP archive."
+        case .unsupported: "This file uses encryption that the preview cannot open."
+        case .corrupt: "This ZIP directory is damaged."
+        }
+    }
 }
 
 struct MobileZipArchive {

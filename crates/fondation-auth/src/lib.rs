@@ -4,8 +4,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use fondation_protocol::{AssetRef, AuthScope};
 use parking_lot::Mutex;
@@ -116,7 +116,8 @@ pub fn verify_dpop_proof(
         .map_err(|_| AuthError::InvalidProof)?;
     let sig_arr: [u8; 64] = sig_bytes.try_into().map_err(|_| AuthError::InvalidProof)?;
     let sig = Signature::from_bytes(&sig_arr);
-    vk.verify(challenge, &sig).map_err(|_| AuthError::InvalidProof)
+    vk.verify(challenge, &sig)
+        .map_err(|_| AuthError::InvalidProof)
 }
 
 /// Strict scope narrowing: exchanging a grant can only intersect downward, never widen.
@@ -244,7 +245,12 @@ impl AssetStore {
         Ok(Self { root })
     }
 
-    pub fn put_bytes(&self, filename: &str, mime: &str, data: &[u8]) -> Result<AssetRef, AuthError> {
+    pub fn put_bytes(
+        &self,
+        filename: &str,
+        mime: &str,
+        data: &[u8],
+    ) -> Result<AssetRef, AuthError> {
         let hash = blake3::hash(data).to_hex().to_string();
         let path = self.blob_path(&hash);
         if !path.exists() {
@@ -258,14 +264,28 @@ impl AssetStore {
         })
     }
 
+    /// Reads a stored asset. `hash_blake3` comes from clients (`/api/assets/{hash}`): anything
+    /// but a BLAKE3 hex digest is refused, so `..%2F` segments never leave the asset folder.
     pub fn get_bytes(&self, hash_blake3: &str) -> Result<Vec<u8>, AuthError> {
+        if !is_blake3_hex(hash_blake3) {
+            return Err(AuthError::Io(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "not an asset hash",
+            )));
+        }
         Ok(fs::read(self.blob_path(hash_blake3))?)
     }
 
     pub fn blob_path(&self, hash_blake3: &str) -> PathBuf {
-        let prefix = &hash_blake3[..2.min(hash_blake3.len())];
+        // `get` instead of slicing: a multi-byte first character must not panic.
+        let prefix = hash_blake3.get(..2).unwrap_or(hash_blake3);
         self.root.join(prefix).join(hash_blake3)
     }
+}
+
+/// A BLAKE3 digest as `put_bytes` names it: 64 lowercase or uppercase hex characters.
+pub fn is_blake3_hex(hash: &str) -> bool {
+    hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// Computes deterministic BLAKE3 digest over named Git push hooks for human approval.
@@ -319,8 +339,23 @@ mod tests {
         assert_eq!(PairingPayload::parse_uri(&pair.to_uri()).unwrap(), pair);
 
         let store = AssetStore::new(dir.path().join("assets")).unwrap();
-        let a = store.put_bytes("shot.png", "image/png", b"png-bytes").unwrap();
+        let a = store
+            .put_bytes("shot.png", "image/png", b"png-bytes")
+            .unwrap();
         assert_eq!(store.get_bytes(&a.hash_blake3).unwrap(), b"png-bytes");
+        // Client-supplied hashes never leave the asset folder and never panic.
+        std::fs::write(dir.path().join("secret.txt"), b"secret").unwrap();
+        for bad in [
+            "../secret.txt",
+            "../../secret.txt",
+            "é",
+            "",
+            "zz",
+            "/etc/passwd",
+        ] {
+            assert!(store.get_bytes(bad).is_err(), "{bad}");
+        }
+        let _ = store.blob_path("é");
     }
 
     #[test]

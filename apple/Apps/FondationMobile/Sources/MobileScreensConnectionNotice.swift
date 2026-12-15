@@ -14,6 +14,12 @@ enum MobileConnectionPhase: Equatable {
     @MainActor static func of(_ store: FondationStoreViewModel) -> MobileConnectionPhase {
         if store.isConnected && !store.shellIsStale { return .connected }
         if !store.hasAttemptedConnection { return store.shell == nil ? .connecting : .reconnecting }
+        // Fondation Connect: the loopback address only answers once the relay tunnel is up.
+        // While it opens (cold launch, back from background) a refused call is not a failure.
+        if store.baseURL.host() == "127.0.0.1", let port = store.baseURL.port,
+           let tunnel = AccountStore.shared.relayPhase(port: port), tunnel == .connecting || tunnel == .idle {
+            return store.shell == nil ? .connecting : .reconnecting
+        }
         return store.shell == nil ? .unavailable : .reconnecting
     }
 }
@@ -71,7 +77,13 @@ extension FondationStoreViewModel {
     /// Nom de l'environnement actif (même si son état est périmé).
     var environmentLabel: String {
         shell?.environment.name ?? MobileEnvironmentStore.shared.saved.first { $0.url == baseURL.absoluteString }?.label
-            ?? baseURL.host() ?? "Environment"
+            ?? relayMachineName ?? baseURL.host() ?? "Environment"
+    }
+
+    /// Name of the account machine behind a Fondation Connect loopback address (never "127.0.0.1").
+    private var relayMachineName: String? {
+        guard baseURL.host() == "127.0.0.1", let port = baseURL.port else { return nil }
+        return AccountStore.shared.relayHost(port: port)?.name
     }
 
     /// Relance immédiate de la connexion (T3 : "Retry now").
@@ -80,9 +92,26 @@ extension FondationStoreViewModel {
     }
 }
 
-/// [ios-screens] T3 `WorkspaceConnectionTitle.tsx` : tant que l'espace de travail n'est pas connecté,
-/// le titre de l'accueil laisse la marque pour un statut (indicateur ou wifi.slash + libellé).
-/// Le statut est un bouton "Opens environment settings" qui ouvre l'écran Environments.
+/// Délai de grâce des signaux de reconnexion : une coupure courte (retour au premier plan, relais
+/// qui se rouvre) reste invisible. Le contenu n'apparaît qu'après `delay` secondes hors connexion et
+/// disparaît dès que la connexion revient (la vue est retirée, son état repart de zéro).
+struct MobileAfterDisconnectDelay<Content: View>: View {
+    var delay: Double = 3
+    @ViewBuilder let content: () -> Content
+    @State private var shown = false
+
+    var body: some View {
+        Group { if shown { content().transition(.opacity) } }
+            .task {
+                try? await Task.sleep(for: .seconds(delay))
+                if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { shown = true } }
+            }
+    }
+}
+
+/// [ios-screens] T3 `WorkspaceConnectionTitle.tsx`, version discrète : le titre de l'app reste
+/// toujours affiché ; hors connexion depuis plus de 3 s, une petite pastille d'état apparaît à côté
+/// (point ambre + "Reconnecting", ou point rouge + "Offline"). Elle ouvre l'écran Environments.
 struct MobileWorkspaceConnectionTitle<Brand: View>: View {
     @Bindable var store: FondationStoreViewModel
     let onPress: () -> Void
@@ -90,34 +119,52 @@ struct MobileWorkspaceConnectionTitle<Brand: View>: View {
 
     var body: some View {
         let phase = MobileConnectionPhase.of(store)
-        if phase == .connected {
+        HStack(spacing: 8) {
             brand()
-        } else {
-            Button(action: onPress) {
-                HStack(spacing: 8) {
-                    if phase == .unavailable {
-                        Image(systemName: "wifi.slash").font(.system(size: 15)).foregroundStyle(T3M.muted)
-                    } else {
-                        ProgressView().controlSize(.small)
-                    }
-                    Text(label(phase)).font(.system(size: 16, weight: .bold)).foregroundStyle(T3M.muted).lineLimit(1)
+            if phase != .connected {
+                MobileAfterDisconnectDelay {
+                    Button(action: onPress) { MobileConnectionPill(phase: phase) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(label(phase))
+                        .accessibilityHint("Opens environment settings")
                 }
             }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(label(phase))
-            .accessibilityHint("Opens environment settings")
-            .accessibilityAddTraits(.isButton)
-            .transition(.opacity)
         }
+        // A leading toolbar item is proposed the width of what it showed before: without this the
+        // title and its pill get truncated ("Re...").
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private func label(_ phase: MobileConnectionPhase) -> String {
         switch phase {
         case .connected: return ""
-        case .connecting: return "Loading threads..."
+        case .connecting: return "Connecting to \(store.environmentLabel)"
         case .reconnecting: return "Reconnecting to \(store.environmentLabel)"
         case .unavailable: return store.lastError ?? "Not connected"
         }
+    }
+}
+
+/// Pastille d'état compacte (12 pt) : point coloré + un mot.
+struct MobileConnectionPill: View {
+    let phase: MobileConnectionPhase
+    @State private var pulse = false
+
+    var body: some View {
+        let offline = phase == .unavailable
+        let color = offline ? T3M.danger : Color(red: 0.96, green: 0.62, blue: 0.04)
+        HStack(spacing: 5) {
+            Circle().fill(color).frame(width: 6, height: 6)
+                .opacity(offline ? 1 : (pulse ? 0.35 : 1))
+                .animation(offline ? nil : .easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: pulse)
+            Text(offline ? "Offline" : "Reconnecting")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(T3M.muted)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 22)
+        .background(Capsule().fill(T3M.muted.opacity(0.12)))
+        .onAppear { pulse = true }
     }
 }

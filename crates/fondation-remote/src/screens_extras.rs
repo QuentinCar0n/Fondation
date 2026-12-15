@@ -4,24 +4,19 @@
 //! places a web project keeps it, so a project row can show it instead of the monogram. 404 when the
 //! project has none; the client then keeps the monogram.
 //!
-//! Guest links (T3 iOS `ThreadGuestShareSheet.tsx`): `POST /api/threads/{id}/guest-share` makes a link
-//! that one person opens in a browser to watch the thread live; it works once (the first browser keeps
-//! it through a cookie) and expires in 24 hours. Messages the guest sends wait as `pending` until the
-//! owner sends or dismisses them. `GET /api/threads/{id}/guest-share` returns the active link's state,
-//! `DELETE` ends it. A new link ends the previous one.
+//! Guest links (T3 `ThreadGuestShareSheet.tsx`): the owner routes live in `guest_share.rs`
+//! (`/api/threads/{id}/guest-share`, its `messages/{message_id}` decisions and
+//! `/api/guest-shares/settings`). The guest page itself is served by the Fondation Connect relay,
+//! never by this daemon.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
-
+use axum::Router;
 use axum::extract::{Path as AxumPath, State};
-use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::{Html, IntoResponse, Response};
+use axum::http::{StatusCode, header};
+use axum::response::IntoResponse;
 use axum::routing::{get, post};
-use axum::{Json, Router};
-use serde::{Deserialize, Serialize};
 
 use crate::FondationRuntime;
 
@@ -57,13 +52,18 @@ pub fn screens_extras_router() -> Router<Arc<FondationRuntime>> {
         )
         .route(
             "/api/threads/{thread_id}/guest-share",
-            get(api_guest_share_get)
-                .post(api_guest_share_create)
-                .delete(api_guest_share_end),
+            get(crate::guest_share::api_get)
+                .post(crate::guest_share::api_create)
+                .delete(crate::guest_share::api_stop),
         )
-        .route("/guest/{token}", get(guest_page))
-        .route("/guest/{token}/feed", get(guest_feed))
-        .route("/guest/{token}/message", post(guest_message))
+        .route(
+            "/api/threads/{thread_id}/guest-share/messages/{message_id}",
+            post(crate::guest_share::api_resolve),
+        )
+        .route(
+            "/api/guest-shares/settings",
+            get(crate::guest_share::api_settings).post(crate::guest_share::api_set_settings),
+        )
 }
 
 // MARK: assistant citations (T3 packages/shared/src/assistantCitations.ts)
@@ -130,10 +130,7 @@ fn expand_context_for_provider(prompt: &str) -> String {
     let mut out = String::new();
     let mut items: Vec<(String, String, String)> = Vec::new();
     let mut rest = prompt;
-    loop {
-        let Some(open) = rest.find("[Context: ") else {
-            break;
-        };
+    while let Some(open) = rest.find("[Context: ") {
         let Some(mid_rel) = rest[open..].find(CONTEXT_HREF) else {
             break;
         };
@@ -251,258 +248,6 @@ fn expand_assistant_citations(prompt: &str) -> String {
     format!("{out}\n\n<assistant_citations>\n{description}\n{json}\n</assistant_citations>")
 }
 
-// MARK: guest links
-
-pub const GUEST_LINK_TTL_MS: i64 = 24 * 60 * 60 * 1000;
-
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct GuestMessage {
-    pub id: String,
-    pub text: String,
-    /// pending | sent | dismissed
-    pub status: String,
-    pub created_at_ms: i64,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct GuestShare {
-    pub id: String,
-    pub thread_id: String,
-    pub created_at_ms: i64,
-    pub expires_at_ms: i64,
-    /// Set when the guest opened the link (the link then works for that browser only).
-    pub guest_name: Option<String>,
-    pub messages: Vec<GuestMessage>,
-    #[serde(skip)]
-    token: String,
-    #[serde(skip)]
-    claim: Option<String>,
-}
-
-fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
-}
-
-fn guests() -> &'static Mutex<HashMap<String, GuestShare>> {
-    static G: OnceLock<Mutex<HashMap<String, GuestShare>>> = OnceLock::new();
-    G.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-fn random_token() -> String {
-    use rand::Rng;
-    let mut rng = rand::thread_rng();
-    (0..32)
-        .map(|_| format!("{:x}", rng.gen_range(0..16u8)))
-        .collect()
-}
-
-/// Active (unexpired) share of a thread.
-pub fn active_guest_share(thread_id: &str, now: i64) -> Option<GuestShare> {
-    let g = guests().lock().ok()?;
-    g.get(thread_id).filter(|s| s.expires_at_ms > now).cloned()
-}
-
-/// New link for the thread; ends the previous one.
-pub fn create_guest_share(thread_id: &str, now: i64) -> GuestShare {
-    let share = GuestShare {
-        id: format!("gs_{}", random_token()[..12].to_string()),
-        thread_id: thread_id.to_string(),
-        created_at_ms: now,
-        expires_at_ms: now + GUEST_LINK_TTL_MS,
-        guest_name: None,
-        messages: Vec::new(),
-        token: random_token(),
-        claim: None,
-    };
-    if let Ok(mut g) = guests().lock() {
-        g.insert(thread_id.to_string(), share.clone());
-    }
-    share
-}
-
-#[cfg(test)]
-fn share_by_token(token: &str, now: i64) -> Option<GuestShare> {
-    let g = guests().lock().ok()?;
-    g.values()
-        .find(|s| s.token == token && s.expires_at_ms > now)
-        .cloned()
-}
-
-#[derive(Serialize)]
-struct GuestShareCreated {
-    url: String,
-    share: GuestShare,
-}
-
-async fn api_guest_share_get(AxumPath(thread_id): AxumPath<String>) -> Json<Option<GuestShare>> {
-    Json(active_guest_share(&thread_id, now_ms()))
-}
-
-async fn api_guest_share_create(
-    State(rt): State<Arc<FondationRuntime>>,
-    AxumPath(thread_id): AxumPath<String>,
-    headers: HeaderMap,
-) -> Result<Json<GuestShareCreated>, (StatusCode, String)> {
-    rt.store
-        .get_thread_page(&thread_id, None, 1)
-        .map_err(|_| (StatusCode::NOT_FOUND, "This thread was deleted.".into()))?;
-    let now = now_ms();
-    if active_guest_share(&thread_id, now)
-        .is_some_and(|s| s.messages.iter().any(|m| m.status == "pending"))
-    {
-        return Err((
-            StatusCode::CONFLICT,
-            "Send or dismiss pending guest messages in the thread before creating a new link."
-                .into(),
-        ));
-    }
-    let host = headers
-        .get(header::HOST)
-        .and_then(|h| h.to_str().ok())
-        .unwrap_or("127.0.0.1")
-        .to_string();
-    let share = create_guest_share(&thread_id, now);
-    Ok(Json(GuestShareCreated {
-        url: format!("http://{host}/guest/{}", share.token),
-        share,
-    }))
-}
-
-async fn api_guest_share_end(AxumPath(thread_id): AxumPath<String>) -> StatusCode {
-    if let Ok(mut g) = guests().lock() {
-        g.remove(&thread_id);
-    }
-    StatusCode::NO_CONTENT
-}
-
-fn cookie_claim(headers: &HeaderMap) -> Option<String> {
-    headers
-        .get(header::COOKIE)?
-        .to_str()
-        .ok()?
-        .split(';')
-        .filter_map(|c| c.trim().strip_prefix("fondation_guest="))
-        .next()
-        .map(str::to_string)
-}
-
-/// The first browser claims the link; any other gets 403.
-fn check_claim(
-    token: &str,
-    headers: &HeaderMap,
-    claim_now: bool,
-) -> Result<(GuestShare, Option<String>), StatusCode> {
-    let now = now_ms();
-    let mut g = guests()
-        .lock()
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let share = g
-        .values_mut()
-        .find(|s| s.token == token && s.expires_at_ms > now)
-        .ok_or(StatusCode::GONE)?;
-    match (&share.claim, cookie_claim(headers)) {
-        (Some(c), Some(h)) if *c == h => Ok((share.clone(), None)),
-        (Some(_), _) => Err(StatusCode::FORBIDDEN),
-        (None, _) if claim_now => {
-            let c = random_token();
-            share.claim = Some(c.clone());
-            share.guest_name = Some("Guest".into());
-            Ok((share.clone(), Some(c)))
-        }
-        (None, _) => Err(StatusCode::FORBIDDEN),
-    }
-}
-
-async fn guest_page(AxumPath(token): AxumPath<String>, headers: HeaderMap) -> Response {
-    match check_claim(&token, &headers, true) {
-        Ok((_, new_claim)) => {
-            let mut resp = Html(GUEST_PAGE.replace("{{TOKEN}}", &token)).into_response();
-            if let Some(c) = new_claim {
-                if let Ok(v) =
-                    format!("fondation_guest={c}; Path=/guest/{token}; HttpOnly; SameSite=Strict")
-                        .parse()
-                {
-                    resp.headers_mut().insert(header::SET_COOKIE, v);
-                }
-            }
-            resp
-        }
-        Err(StatusCode::FORBIDDEN) => (
-            StatusCode::FORBIDDEN,
-            Html("<p>This guest link was already used.</p>"),
-        )
-            .into_response(),
-        Err(code) => (code, Html("<p>This guest link expired or was ended.</p>")).into_response(),
-    }
-}
-
-async fn guest_feed(
-    State(rt): State<Arc<FondationRuntime>>,
-    AxumPath(token): AxumPath<String>,
-    headers: HeaderMap,
-) -> Result<Json<serde_json::Value>, StatusCode> {
-    let (share, _) = check_claim(&token, &headers, false)?;
-    let page = rt
-        .store
-        .get_thread_page(&share.thread_id, None, 200)
-        .map_err(|_| StatusCode::GONE)?;
-    Ok(Json(serde_json::json!({
-        "title": page.thread.title,
-        "items": page.items,
-        "messages": share.messages,
-    })))
-}
-
-#[derive(Deserialize)]
-struct GuestMessageBody {
-    text: String,
-}
-
-async fn guest_message(
-    AxumPath(token): AxumPath<String>,
-    headers: HeaderMap,
-    Json(body): Json<GuestMessageBody>,
-) -> StatusCode {
-    let text = body.text.trim().to_string();
-    if text.is_empty() || text.len() > 8_000 {
-        return StatusCode::BAD_REQUEST;
-    }
-    let Ok((share, _)) = check_claim(&token, &headers, false) else {
-        return StatusCode::FORBIDDEN;
-    };
-    let Ok(mut g) = guests().lock() else {
-        return StatusCode::INTERNAL_SERVER_ERROR;
-    };
-    if let Some(s) = g.get_mut(&share.thread_id) {
-        s.messages.push(GuestMessage {
-            id: format!("gm_{}", &random_token()[..12]),
-            text,
-            status: "pending".into(),
-            created_at_ms: now_ms(),
-        });
-    }
-    StatusCode::ACCEPTED
-}
-
-const GUEST_PAGE: &str = r#"<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Shared thread</title><style>body{margin:0;font:15px -apple-system,system-ui,sans-serif;background:#171715;color:#ECEBE8}
-main{max-width:720px;margin:0 auto;padding:16px}h1{font-size:18px}.m{white-space:pre-wrap;padding:10px 12px;border-radius:12px;margin:8px 0;background:#232321}
-.u{background:#2C3E50}.c{font-family:ui-monospace,monospace;font-size:13px;color:#A8A29E}.p{opacity:.7}form{display:flex;gap:8px;position:sticky;bottom:0;background:#171715;padding:12px 0}
-textarea{flex:1;border-radius:12px;border:1px solid #3A3A38;background:#232321;color:inherit;padding:8px}button{border-radius:12px;border:0;padding:0 16px;background:#ECEBE8;color:#171715;font-weight:600}</style></head>
-<body><main><h1 id="t">Shared thread</h1><div id="f"></div><form id="s"><textarea id="x" rows="2" placeholder="Message (waits for the owner)"></textarea><button>Send</button></form></main>
-<script>const B="/guest/{{TOKEN}}";function esc(s){return String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}
-async function load(){const r=await fetch(B+"/feed");if(!r.ok){document.getElementById("f").textContent="This guest link expired or was ended.";return}const d=await r.json();
-document.getElementById("t").textContent=d.title||"Shared thread";let h="";for(const it of d.items){const k=it.kind||{};
-if(k.type==="user_message")h+='<div class="m u">'+esc(k.text)+'</div>';else if(k.type==="assistant_message")h+='<div class="m">'+esc(k.text)+'</div>';
-else if(k.type==="reasoning")h+='<div class="m p">'+esc(k.text)+'</div>';else if(k.type==="command_execution")h+='<div class="m c">$ '+esc(k.command)+'</div>'}
-for(const m of d.messages)h+='<div class="m u p">'+esc(m.text)+' · '+esc(m.status)+'</div>';document.getElementById("f").innerHTML=h}
-document.getElementById("s").onsubmit=async e=>{e.preventDefault();const x=document.getElementById("x");if(!x.value.trim())return;
-await fetch(B+"/message",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:x.value})});x.value="";load()};
-load();setInterval(load,3000)</script></body></html>"#;
-
 /// First favicon candidate present under `root`.
 pub fn find_favicon(root: &Path) -> Option<PathBuf> {
     FAVICON_CANDIDATES
@@ -581,18 +326,6 @@ mod tests {
         assert!(out.contains("Latency \\u003c 200 ms"), "{out}");
         assert!(out.contains("\"comment\": \"Check this\""), "{out}");
         assert_eq!(expand_citations_for_provider("plain"), "plain");
-    }
-
-    #[test]
-    fn guest_share_expires_and_replaces_previous_link() {
-        let a = create_guest_share("thr_guest_test", 1_000);
-        assert_eq!(a.expires_at_ms, 1_000 + GUEST_LINK_TTL_MS);
-        assert!(active_guest_share("thr_guest_test", 2_000).is_some());
-        assert!(active_guest_share("thr_guest_test", 1_000 + GUEST_LINK_TTL_MS).is_none());
-        let b = create_guest_share("thr_guest_test", 3_000);
-        assert_ne!(a.token, b.token);
-        assert!(share_by_token(&a.token, 4_000).is_none());
-        assert_eq!(share_by_token(&b.token, 4_000).map(|s| s.id), Some(b.id));
     }
 
     #[test]

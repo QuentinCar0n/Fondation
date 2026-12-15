@@ -780,6 +780,7 @@ private struct ComposerTriggerRow: View {
             let s = PullRequestStateStyle(state: state)
             ComposerIcon(name: s.icon, size: 16).foregroundStyle(s.color(scheme))
                 .accessibilityLabel(s.label)
+                .help(s.tooltipLead(number: String(item.title.drop { $0 == "#" })))
         }
     }
 }
@@ -823,6 +824,16 @@ struct PullRequestStateStyle {
     }
 
     func color(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(dark, 0.9) : T3.hex(light) }
+
+    /// Infobulle T3 d'une pull request : "PR #12 - Open", "PR #12 - Draft", "PR #12 - Closed", "PR #12 - Merged".
+    func tooltipLead(number: String) -> String {
+        switch label {
+        case "Draft": "PR #\(number) - Draft"
+        case "Closed": "PR #\(number) - Closed"
+        case "Merged": "PR #\(number) - Merged"
+        default: "PR #\(number) - Open"
+        }
+    }
 }
 
 extension View {
@@ -886,113 +897,141 @@ enum FollowUpBehavior: String, Sendable {
     var icon: String { self == .steer ? "arrow.turn.down.right" : "text.line.last.and.arrowtriangle.forward" }
 }
 
-struct QueuedMessage: Codable, Identifiable, Hashable, Sendable {
-    var id = UUID()
+struct QueuedMessage: Identifiable, Hashable, Sendable {
+    /// Id du run en attente dans fondationd (`run_id`).
+    let id: String
     let threadId: String
     var text: String
     var attachments: [AssetRef] = []
     var createdAt = Date()
 }
 
-/// File persistante par thread (UserDefaults, une seule clé JSON).
+/// File des follow-ups d'un thread, tenue par fondationd (routes `/api/threads/{id}/queue`,
+/// crates/fondation-remote/src/turn_queue.rs) : la même file sur le Mac, l'iPhone et l'agent, qui
+/// survit à un redémarrage de l'app. Le daemon envoie la tête de file à la fin de chaque tour ; après un
+/// arrêt, un échec ou une limite d'usage, la file attend ("Queue paused") jusqu'à "Resume queue".
 @MainActor
 @Observable
 final class QueuedMessagesStore {
     private(set) var queues: [String: [QueuedMessage]] = [:]
     /// Message en cours d'édition dans le composer ("Editing in the composer" / "Cancel").
     private(set) var editing: QueuedMessage?
+    /// T3 `isHeld` : file en pause après un arrêt, un échec ou une limite d'usage.
+    private(set) var held: Set<String> = []
+    /// Dernière erreur de "Resume queue" (T3 "Could not resume queue").
+    var resumeError: String?
 
-    @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private let key: String
-    @ObservationIgnored private var draining: Set<String> = []
-    /// Debug : file de démonstration en mémoire, jamais sauvegardée.
+    @ObservationIgnored private weak var store: FondationStoreViewModel?
+    /// Debug : file de démonstration en mémoire, jamais envoyée au daemon.
     @ObservationIgnored private var ephemeral = false
 
-    init(defaults: UserDefaults = .standard, key: String = "fondation.composer.queuedMessages") {
-        self.defaults = defaults
-        self.key = key
+    init() {
         if let demo = ComposerDebug.list("FONDATION_COMPOSER_QUEUE"),
            let tid = ComposerDebug.env["FONDATION_THREAD"] {
             ephemeral = true
             queues[tid] = demo.enumerated().map { i, t in
-                QueuedMessage(threadId: tid, text: t, createdAt: Date().addingTimeInterval(Double(i - demo.count) * 60))
+                QueuedMessage(id: "demo_\(i)", threadId: tid, text: t, createdAt: Date().addingTimeInterval(Double(i - demo.count) * 60))
             }
-            return
-        }
-        if let data = defaults.data(forKey: key),
-           let q = try? JSONDecoder().decode([String: [QueuedMessage]].self, from: data) {
-            queues = q
         }
     }
+
+    func attach(_ store: FondationStoreViewModel) { self.store = store }
 
     func messages(for threadId: String?) -> [QueuedMessage] {
         guard let threadId else { return [] }
         return queues[threadId] ?? []
     }
 
+    func isHeld(_ threadId: String?) -> Bool { threadId.map(held.contains) ?? false }
+
+    /// Relit la file du thread dans le daemon (changement de thread, de compteur ou d'état du tour).
+    func refresh(threadId: String) async {
+        guard !ephemeral, let store, let q = await store.loadTurnQueue(threadId: threadId) else { return }
+        let list = q.queued.map {
+            QueuedMessage(id: $0.runId, threadId: threadId, text: $0.text, attachments: $0.attachments,
+                          createdAt: Date(timeIntervalSince1970: TimeInterval($0.queuedAtMs) / 1000))
+        }
+        if queues[threadId] != list { queues[threadId] = list.isEmpty ? nil : list }
+        if q.isHeld { held.insert(threadId) } else { held.remove(threadId) }
+        if let e = editing, e.threadId == threadId, !list.contains(where: { $0.id == e.id }) { editing = nil }
+    }
+
     func enqueue(threadId: String, text: String, attachments: [AssetRef] = []) {
-        queues[threadId, default: []].append(QueuedMessage(threadId: threadId, text: text, attachments: attachments))
-        save()
+        guard let store, !ephemeral else { return }
+        Task {
+            await store.queueTurn(threadId: threadId, text: text, attachments: attachments)
+            await refresh(threadId: threadId)
+        }
     }
 
-    func remove(_ id: UUID) {
-        for k in queues.keys { queues[k]?.removeAll { $0.id == id } }
-        queues = queues.filter { !$0.value.isEmpty }
+    func remove(_ id: String) {
+        guard let m = locate(id) else { return }
+        queues[m.threadId]?.removeAll { $0.id == id }
         if editing?.id == id { editing = nil }
-        save()
+        guard let store, !ephemeral else { return }
+        Task {
+            _ = await store.removeQueuedTurn(threadId: m.threadId, runId: id)
+            await refresh(threadId: m.threadId)
+        }
     }
 
-    func moveToFront(_ id: UUID) {
-        guard let (k, i) = locate(id), i > 0, var list = queues[k] else { return }
-        let m = list.remove(at: i)
-        list.insert(m, at: 0)
-        queues[k] = list
-        save()
+    func moveToFront(_ id: String) {
+        guard let m = locate(id), let first = queues[m.threadId]?.first, first.id != id else { return }
+        queues[m.threadId]?.removeAll { $0.id == id }
+        queues[m.threadId]?.insert(m, at: 0)
+        guard let store, !ephemeral else { return }
+        Task {
+            _ = await store.moveQueuedTurn(threadId: m.threadId, runId: id, beforeRunId: first.id)
+            await refresh(threadId: m.threadId)
+        }
     }
 
     /// Commence l'édition : l'hôte met `text` dans le composer.
-    func beginEdit(_ id: UUID) -> QueuedMessage? {
-        guard let (k, i) = locate(id) else { return nil }
-        editing = queues[k]?[i]
+    func beginEdit(_ id: String) -> QueuedMessage? {
+        editing = locate(id)
         return editing
     }
 
     /// Valide l'édition (envoi du composer pendant l'édition) : le message garde sa place.
+    /// Les pièces jointes ne peuvent qu'être retirées (le daemon garde celles qu'on lui renvoie).
     func commitEdit(text: String, attachments: [AssetRef]? = nil) {
-        guard let e = editing, let (k, i) = locate(e.id) else { editing = nil; return }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty && (attachments ?? e.attachments).isEmpty {
-            queues[k]?.remove(at: i)
-        } else {
-            queues[k]?[i].text = text
-            if let attachments { queues[k]?[i].attachments = attachments }
-        }
-        queues = queues.filter { !$0.value.isEmpty }
+        guard let e = editing else { return }
         editing = nil
-        save()
+        let keep = (attachments ?? e.attachments).filter { a in e.attachments.contains { $0.hashBlake3 == a.hashBlake3 } }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty && keep.isEmpty { remove(e.id); return }
+        if let i = queues[e.threadId]?.firstIndex(where: { $0.id == e.id }) {
+            queues[e.threadId]?[i].text = text
+            queues[e.threadId]?[i].attachments = keep
+        }
+        guard let store, !ephemeral else { return }
+        Task {
+            _ = await store.editQueuedTurn(threadId: e.threadId, runId: e.id, text: text, keepAttachments: keep)
+            await refresh(threadId: e.threadId)
+        }
     }
 
     func cancelEdit() { editing = nil }
 
-    /// Envoie un message tout de suite : steer dans le tour en cours, sinon démarre un tour.
-    func sendNow(_ id: UUID, store: FondationStoreViewModel, isWorking: Bool) async {
-        guard let (k, i) = locate(id), let m = queues[k]?[i] else { return }
-        remove(id)
-        if isWorking && m.attachments.isEmpty {
-            await store.steerRun(threadId: m.threadId, text: m.text, declinePending: false)
-        } else {
-            await store.sendTurn(text: m.text, threadId: m.threadId, attachments: m.attachments)
-        }
+    /// "Send now" : tour immédiat si le thread est au repos, sinon réorientation du tour en cours (daemon).
+    func sendNow(_ id: String, store: FondationStoreViewModel, isWorking: Bool) async {
+        guard let m = locate(id), !ephemeral else { return }
+        queues[m.threadId]?.removeAll { $0.id == id }
+        if editing?.id == id { editing = nil }
+        _ = await store.sendQueuedTurnNow(threadId: m.threadId, runId: id)
+        await refresh(threadId: m.threadId)
     }
 
-    /// Fin de tour : envoie la tête de file (à appeler sur `.onChange(of: isWorking)` passé à faux).
+    /// Fin de tour : le daemon vide la file lui-même ; on relit seulement son état (pause éventuelle).
     func drainIfIdle(threadId: String, isWorking: Bool, store: FondationStoreViewModel) async {
-        guard !ephemeral, !isWorking, !draining.contains(threadId),
-              let head = queues[threadId]?.first, editing?.id != head.id else { return }
-        draining.insert(threadId)
-        defer { draining.remove(threadId) }
-        remove(head.id)
-        await store.sendTurn(text: head.text, threadId: threadId, attachments: head.attachments)
+        await refresh(threadId: threadId)
+    }
+
+    /// "Resume queue" d'une file en pause.
+    func resume(threadId: String) async {
+        guard let store else { return }
+        resumeError = await store.resumeTurnQueue(threadId: threadId)
+        await refresh(threadId: threadId)
     }
 
     /// Envoi depuis le composer pendant un tour, selon la préférence (⌘↵ = opposé).
@@ -1010,20 +1049,17 @@ final class QueuedMessagesStore {
             await store.steerRun(threadId: threadId, text: text, declinePending: false)
             return .steer
         }
-        enqueue(threadId: threadId, text: text, attachments: attachments)
+        self.store = self.store ?? store
+        await store.queueTurn(threadId: threadId, text: text, attachments: attachments)
+        await refresh(threadId: threadId)
         return .queue
     }
 
-    private func locate(_ id: UUID) -> (String, Int)? {
-        for (k, list) in queues {
-            if let i = list.firstIndex(where: { $0.id == id }) { return (k, i) }
+    private func locate(_ id: String) -> QueuedMessage? {
+        for list in queues.values {
+            if let m = list.first(where: { $0.id == id }) { return m }
         }
         return nil
-    }
-
-    private func save() {
-        guard !ephemeral else { return }
-        if let data = try? JSONEncoder().encode(queues) { defaults.set(data, forKey: key) }
     }
 }
 
@@ -1047,6 +1083,18 @@ struct QueuedMessagesView: View {
         if !list.isEmpty, attached || !ComposerDrawerRegistry.shared.installed {
             let visible = list.count > collapseAbove && !expanded ? Array(list.prefix(2)) : list
             VStack(alignment: .trailing, spacing: 8) {
+                if queue.isHeld(threadId), let tid = threadId {
+                    // File en pause (arrêt, échec, limite d'usage) : rien ne part avant "Resume queue".
+                    HStack(spacing: 8) {
+                        Image(systemName: "pause.circle").font(.system(size: 12))
+                        Text(queue.resumeError ?? "Queue paused").lineLimit(1)
+                        Button("Resume queue") { Task { await queue.resume(threadId: tid) } }
+                            .buttonStyle(QueueGhostButtonStyle())
+                    }
+                    .font(.system(size: 12))
+                    .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
+                    .padding(.trailing, 4)
+                }
                 VStack(alignment: .trailing, spacing: 12) {
                     ForEach(Array(visible.enumerated()), id: \.element.id) { idx, m in
                         QueuedMessageRow(
@@ -1103,9 +1151,17 @@ private struct QueuedMessageRow: View {
     let onRemove: () -> Void
     @State private var hover = false
 
+    /// T3 QueuedRunsControl : une commande slash (hors /goal) ne s'injecte pas dans le tour en cours,
+    /// elle passe en tête de file.
+    private var movesCommandFirst: Bool {
+        let t = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return isWorking && t.hasPrefix("/") && !t.hasPrefix("/goal")
+    }
+
     private var sendLabel: String {
-        let base = isWorking ? "Send into the current turn" : "Start a turn with this message"
-        return isHead ? base + " (⌃↵)" : base
+        if movesCommandFirst { return isHead ? "Move this command to the front of the queue (⌃↵)" : "Move this command to the front of the queue" }
+        if isHead { return isWorking ? "Send into the current turn (⌃↵)" : "Start a turn with this message (⌃↵)" }
+        return isWorking ? "Send into the current turn" : "Start a turn with this message"
     }
 
     var body: some View {
@@ -1148,7 +1204,7 @@ private struct QueuedMessageRow: View {
                         .buttonStyle(QueueGhostButtonStyle())
                         .accessibilityLabel("Cancel editing queued message")
                 } else {
-                    Button(action: onSendNow) {
+                    Button(action: movesCommandFirst ? onMoveToFront : onSendNow) {
                         HStack(spacing: 4) {
                             ComposerIcon(name: "arrow-up", size: 14)
                             Text("Send now")
@@ -1525,6 +1581,9 @@ struct AttachmentStrip: View {
     let onRemove: (AssetRef) -> Void
     @State private var previewURL: URL?
     @State private var demo = ComposerDebug.attachments
+    /// T3 : au-delà de `mediaCap` vignettes, un bouton "+N" ("Show N more image attachments") déplie le reste.
+    @State private var showAllMedia = false
+    static let mediaCap = 6
 
     private var all: [AssetRef] { attachments + demo }
     private func isMedia(_ a: AssetRef) -> Bool { a.mime.hasPrefix("image/") || a.mime.hasPrefix("video/") }
@@ -1535,8 +1594,9 @@ struct AttachmentStrip: View {
         if !all.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 if !media.isEmpty {
+                    let overflow = showAllMedia ? 0 : max(0, media.count - Self.mediaCap)
                     HStack(spacing: 8) {
-                        ForEach(media, id: \.hashBlake3) { a in
+                        ForEach(Array(media.prefix(media.count - overflow)), id: \.hashBlake3) { a in
                             ZStack(alignment: .topTrailing) {
                                 Button { Task { await preview(a) } } label: {
                                     AttachmentThumb(attachment: a, store: store)
@@ -1554,6 +1614,18 @@ struct AttachmentStrip: View {
                                 .padding(4)
                                 .accessibilityLabel("Remove \(a.filename)")
                             }
+                        }
+                        if overflow > 0 {
+                            Button { showAllMedia = true } label: {
+                                Text("+\(overflow)").font(.system(size: 12, weight: .medium)).monospacedDigit()
+                                    .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
+                                    .frame(width: 64, height: 64)
+                                    .background(ComposerDrawerStyle.highlight(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(overflow == 1 ? "Show 1 more image attachment" : "Show \(overflow) more image attachments")
+                            .help(overflow == 1 ? "Show 1 more image attachment" : "Show \(overflow) more image attachments")
                         }
                     }
                 }

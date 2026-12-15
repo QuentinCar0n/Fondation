@@ -27,14 +27,34 @@ public enum ComposerSendTarget {
         providers: [ProviderInstanceStatus],
         draftProvider: String
     ) -> Target {
-        let model = pickedModel.flatMap { $0.isEmpty || $0 == "Default" ? nil : $0 }
+        let key = pickedModel.flatMap { $0.isEmpty || $0 == "Default" ? nil : $0 }
+        let model = key.map { split($0).model }
         guard let threadProvider else {
-            return Target(provider: model.flatMap { provider(of: $0, in: providers) } ?? draftProvider, model: model)
+            return Target(provider: key.flatMap { provider(of: $0, in: providers) } ?? draftProvider, model: model)
         }
-        guard pickedExplicitly, let model else { return Target(provider: threadProvider, model: nil) }
+        guard pickedExplicitly, let key, let model else { return Target(provider: threadProvider, model: nil) }
         // Modèle d'un provider absent ou désactivé : on ne change rien plutôt que d'envoyer ailleurs.
-        guard let p = provider(of: model, in: providers) else { return Target(provider: threadProvider, model: nil) }
+        guard let p = provider(of: key, in: providers) else { return Target(provider: threadProvider, model: nil) }
         return Target(provider: p, model: model)
+    }
+
+    /// Plusieurs comptes d'un même fournisseur (T3 « Claude accounts ») servent les mêmes modèles. Le
+    /// sélecteur garde l'id nu pour le premier compte qui sert un modèle et qualifie les autres :
+    /// `"<instance_id>|<model>"`. L'envoi part alors avec `provider_instance_id` = ce compte.
+    public static let instanceSeparator: Character = "|"
+
+    /// `"claude-augura|claude-opus-5-5"` donne (`claude-augura`, `claude-opus-5-5`) ; un id nu donne (nil, id).
+    public static func split(_ key: String) -> (instance: String?, model: String) {
+        guard let i = key.firstIndex(of: instanceSeparator) else { return (nil, key) }
+        let inst = String(key[..<i]), model = String(key[key.index(after: i)...])
+        return inst.isEmpty || model.isEmpty ? (nil, key) : (inst, model)
+    }
+
+    /// Clé du sélecteur pour ce modèle servi par cette instance : id nu si l'instance est celle que
+    /// `provider(of:)` choisit déjà pour ce modèle, sinon qualifiée.
+    public static func key(instance: String, model: String, providers: [ProviderInstanceStatus]) -> String {
+        let bare = split(model).model
+        return provider(of: bare, in: providers) == instance ? bare : "\(instance)\(instanceSeparator)\(bare)"
     }
 
     /// Modèle affiché par le sélecteur du composer dans un thread existant, comme T3
@@ -49,13 +69,20 @@ public enum ComposerSendTarget {
     ) -> String? {
         if pickedExplicitly, let picked { return picked }
         guard let threadProvider else { return picked }
-        if let threadModel, !threadModel.isEmpty { return threadModel }
+        if let threadModel, !threadModel.isEmpty { return key(instance: threadProvider, model: threadModel, providers: providers) }
         return providers.first { $0.instanceId == threadProvider }?.defaultModel ?? picked
     }
 
     /// Provider disponible qui sert ce modèle : liste de modèles du démon, puis famille par préfixe.
     public static func provider(of model: String, in providers: [ProviderInstanceStatus]) -> String? {
-        let live = providers.filter(\.available)
+        let available = providers.filter(\.available)
+        // Compte principal d'abord (`claude-default`, `codex-default`) : un id nu reste sur ce compte.
+        let live = available.filter { $0.instanceId.hasSuffix("-default") } + available.filter { !$0.instanceId.hasSuffix("-default") }
+        let parts = split(model)
+        if let inst = parts.instance {
+            return live.contains { $0.instanceId == inst } ? inst : nil
+        }
+        let model = parts.model
         if let p = live.first(where: { $0.models.contains { $0.id == model } }) { return p.instanceId }
         let kind: String? = model.hasPrefix("claude-") ? "claude" : (model.hasPrefix("gpt-") ? "codex" : nil)
         guard let kind else { return nil }

@@ -216,6 +216,7 @@ struct CardState {
     key: String,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn card_item(
     s: &Session,
     request_id: &str,
@@ -270,27 +271,26 @@ fn update_card(
     card.key = key;
     if reasons.is_empty() {
         // The page no longer needs a person: the open card resolves.
-        if let Some(prev) = card.item.take() {
-            if let TurnItemKind::BrowserIntervention {
+        if let Some(prev) = card.item.take()
+            && let TurnItemKind::BrowserIntervention {
                 request_id,
                 url,
                 title,
                 reasons,
                 ..
             } = &prev.kind
-            {
-                let done = card_item(
-                    s,
-                    request_id,
-                    url,
-                    title,
-                    reasons.clone(),
-                    "resolved",
-                    prev.ordinal,
-                    Some(&prev.id),
-                );
-                push_card(rt, done);
-            }
+        {
+            let done = card_item(
+                s,
+                request_id,
+                url,
+                title,
+                reasons.clone(),
+                "resolved",
+                prev.ordinal,
+                Some(&prev.id),
+            );
+            push_card(rt, done);
         }
         return;
     }
@@ -553,11 +553,10 @@ pub async fn call_tool(
             // The PNG also goes to the asset store so clients can show it.
             if let Some(b64) = snap["screenshot"]["data"].as_str() {
                 use base64::Engine;
-                if let Ok(png) = base64::engine::general_purpose::STANDARD.decode(b64) {
-                    if let Ok(asset) = rt.assets.put_bytes("preview.png", "image/png", &png) {
-                        snap["screenshot"]["url"] =
-                            json!(format!("/api/assets/{}", asset.hash_blake3));
-                    }
+                if let Ok(png) = base64::engine::general_purpose::STANDARD.decode(b64)
+                    && let Ok(asset) = rt.assets.put_bytes("preview.png", "image/png", &png)
+                {
+                    snap["screenshot"]["url"] = json!(format!("/api/assets/{}", asset.hash_blake3));
                 }
             }
             snap["tabId"] = json!(s.tab_id);

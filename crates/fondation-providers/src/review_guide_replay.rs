@@ -9,7 +9,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// First words of T3's review guide prompt.
 pub const REVIEW_GUIDE_PROMPT_PREFIX: &str = "You prepare a guided tour of change request #";
@@ -62,7 +62,11 @@ pub fn parse_unified_diff(diff: &str) -> Vec<DiffFile> {
     for line in diff.lines() {
         if let Some(rest) = line.strip_prefix("diff --git ") {
             let path = rest.rsplit(" b/").next().unwrap_or(rest).to_string();
-            files.push(DiffFile { path, deleted: false, hunks: Vec::new() });
+            files.push(DiffFile {
+                path,
+                deleted: false,
+                hunks: Vec::new(),
+            });
         } else if line.starts_with("deleted file mode") {
             if let Some(f) = files.last_mut() {
                 f.deleted = true;
@@ -88,15 +92,27 @@ pub fn parse_unified_diff(diff: &str) -> Vec<DiffFile> {
         } else if let Some(h) = files.last_mut().and_then(|f| f.hunks.last_mut()) {
             match line.chars().next() {
                 Some('+') => {
-                    h.lines.push(DiffLine { kind: '+', old: None, new: Some(new_at) });
+                    h.lines.push(DiffLine {
+                        kind: '+',
+                        old: None,
+                        new: Some(new_at),
+                    });
                     new_at += 1;
                 }
                 Some('-') => {
-                    h.lines.push(DiffLine { kind: '-', old: Some(old_at), new: None });
+                    h.lines.push(DiffLine {
+                        kind: '-',
+                        old: Some(old_at),
+                        new: None,
+                    });
                     old_at += 1;
                 }
                 Some(' ') | None => {
-                    h.lines.push(DiffLine { kind: ' ', old: Some(old_at), new: Some(new_at) });
+                    h.lines.push(DiffLine {
+                        kind: ' ',
+                        old: Some(old_at),
+                        new: Some(new_at),
+                    });
                     old_at += 1;
                     new_at += 1;
                 }
@@ -109,7 +125,12 @@ pub fn parse_unified_diff(diff: &str) -> Vec<DiffFile> {
 
 /// First run of added (or, for a deletion, removed) lines inside one hunk: (side, start, end).
 pub fn first_run(file: &DiffFile) -> Option<(&'static str, u32, u32)> {
-    let (kind, side) = if file.deleted || !file.hunks.iter().any(|h| h.lines.iter().any(|l| l.kind == '+')) {
+    let (kind, side) = if file.deleted
+        || !file
+            .hunks
+            .iter()
+            .any(|h| h.lines.iter().any(|l| l.kind == '+'))
+    {
         ('-', "old")
     } else {
         ('+', "new")
@@ -124,10 +145,10 @@ pub fn first_run(file: &DiffFile) -> Option<(&'static str, u32, u32)> {
                     Some((s, _)) => (s, n),
                     None => (n, n),
                 });
-                if let Some((s, e)) = run {
-                    if e - s + 1 >= 25 {
-                        break;
-                    }
+                if let Some((s, e)) = run
+                    && e - s + 1 >= 25
+                {
+                    break;
                 }
             } else if run.is_some() {
                 break;
@@ -151,7 +172,10 @@ fn file_name(path: &str) -> &str {
 
 fn stem(path: &str) -> &str {
     let name = file_name(path);
-    name.split('.').next().filter(|s| !s.is_empty()).unwrap_or(name)
+    name.split('.')
+        .next()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(name)
 }
 
 /// Builds the deterministic guide from parsed files and the commit count.
@@ -197,7 +221,8 @@ pub fn build_guide(files: &[DiffFile], commits: usize, preferences: Option<&str>
                 "body": "The rest of this stop follows from this line: it is the first one the change adds here.",
             }));
         } else {
-            files_entry.push(json!({ "path": f.path, "note": "Mode or rename only, no line changes." }));
+            files_entry
+                .push(json!({ "path": f.path, "note": "Mode or rename only, no line changes." }));
         }
         json!({
             "title": format!("{} changes shape", stem(&f.path)),
@@ -254,8 +279,14 @@ pub fn build_guide(files: &[DiffFile], commits: usize, preferences: Option<&str>
 }
 
 fn git(cwd: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("git").current_dir(cwd).args(args).output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    let out = Command::new("git")
+        .current_dir(cwd)
+        .args(args)
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// The replay agent's whole answer to a review guide prompt run in `cwd`.
@@ -306,7 +337,12 @@ mod tests {
         assert_eq!(a, build_guide(&files, 2, Some("Tests first.")));
         let stops = a["stops"].as_array().unwrap();
         assert_eq!(stops.len(), 3);
-        assert!(stops[0]["summary"].as_str().unwrap().contains("Preferences applied: Tests first."));
+        assert!(
+            stops[0]["summary"]
+                .as_str()
+                .unwrap()
+                .contains("Preferences applied: Tests first.")
+        );
         assert_eq!(stops[1]["attention"]["kind"], "contract");
         assert_eq!(stops[1]["excerpts"][0]["start"], 2);
         assert_eq!(stops[2]["title"], "Tests prove the new behavior");

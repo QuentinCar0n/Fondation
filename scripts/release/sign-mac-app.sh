@@ -18,6 +18,8 @@ if [ -n "${MAC_PROVISIONING_PROFILE:-}" ]; then
   ENT="$(mktemp -t fondation-ent).plist"
   trap 'rm -f "$ENT"' EXIT
   cp "$ROOT/apple/Apps/FondationMac/FondationAccount.entitlements" "$ENT"
+  # Xcode expands $(AppIdentifierPrefix) (keychain-access-groups); codesign does not.
+  sed -i '' "s/\$(AppIdentifierPrefix)/$TEAM_ID./g" "$ENT"
   /usr/libexec/PlistBuddy -c "Add :com.apple.application-identifier string $TEAM_ID.com.ultra.fondation.mac" \
     -c "Add :com.apple.developer.team-identifier string $TEAM_ID" "$ENT"
   echo "embedding provisioning profile: account capabilities on"

@@ -269,12 +269,12 @@ impl McpOAuth {
                 return Err(err(format!("Couldn't find how to sign in to {name}.")));
             }
         }
-        if let Some(methods) = meta["code_challenge_methods_supported"].as_array() {
-            if !methods.iter().any(|m| m.as_str() == Some("S256")) {
-                return Err(err(format!(
-                    "{name} doesn't support a secure sign-in (PKCE)."
-                )));
-            }
+        if let Some(methods) = meta["code_challenge_methods_supported"].as_array()
+            && !methods.iter().any(|m| m.as_str() == Some("S256"))
+        {
+            return Err(err(format!(
+                "{name} doesn't support a secure sign-in (PKCE)."
+            )));
         }
         let revocation = meta["revocation_endpoint"].as_str().map(String::from);
         let methods: Vec<String> = meta["token_endpoint_auth_methods_supported"]
@@ -369,10 +369,10 @@ impl McpOAuth {
             self.pending.lock().remove(server);
             return Err(err("This sign-in took too long. Start again."));
         }
-        if let Some(st) = q.get("state") {
-            if st != &pending.state {
-                return Err(err("This address belongs to another sign-in. Start again."));
-            }
+        if let Some(st) = q.get("state")
+            && st != &pending.state
+        {
+            return Err(err("This address belongs to another sign-in. Start again."));
         }
         if q.contains_key("error") {
             self.pending.lock().remove(server);
@@ -601,16 +601,13 @@ impl McpOAuth {
             .json(&json!({"jsonrpc": "2.0", "id": 0, "method": "ping"}))
             .send()
             .await
-        {
-            if let Some(h) = r
+            && let Some(h) = r
                 .headers()
                 .get("www-authenticate")
                 .and_then(|v| v.to_str().ok())
-            {
-                if let Some(u) = auth_param(h, "resource_metadata") {
-                    candidates.push(u);
-                }
-            }
+            && let Some(u) = auth_param(h, "resource_metadata")
+        {
+            candidates.push(u);
         }
         let o = origin(url);
         let path = url.path().trim_end_matches('/');
@@ -653,10 +650,11 @@ impl McpOAuth {
             ]
         };
         for c in candidates {
-            if let Some(v) = self.get_json(&c).await {
-                if v["authorization_endpoint"].is_string() && v["token_endpoint"].is_string() {
-                    return Some(v);
-                }
+            if let Some(v) = self.get_json(&c).await
+                && v["authorization_endpoint"].is_string()
+                && v["token_endpoint"].is_string()
+            {
+                return Some(v);
             }
         }
         None
@@ -789,10 +787,10 @@ fn form_encode(s: &str) -> String {
 
 fn apply_tokens(grant: &mut Grant, v: &Value) -> Option<()> {
     let access = v["access_token"].as_str().filter(|s| !s.is_empty())?;
-    if let Some(t) = v["token_type"].as_str() {
-        if !t.eq_ignore_ascii_case("bearer") {
-            return None;
-        }
+    if let Some(t) = v["token_type"].as_str()
+        && !t.eq_ignore_ascii_case("bearer")
+    {
+        return None;
     }
     grant.access_token = access.to_string();
     if let Some(r) = v["refresh_token"].as_str().filter(|s| !s.is_empty()) {

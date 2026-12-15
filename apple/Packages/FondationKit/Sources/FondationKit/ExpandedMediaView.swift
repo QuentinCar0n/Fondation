@@ -128,7 +128,7 @@ struct ExpandedMediaView: View {
 
     private var toolbar: some View {
         HStack(spacing: 10) {
-            Text(alt.isEmpty ? (url?.lastPathComponent ?? "Image") : alt)
+            Text(alt.isEmpty ? (url?.lastPathComponent ?? "Preview") : alt)
                 .font(.system(size: 13, weight: .semibold)).lineLimit(1)
             if urls.count > 1 {
                 Text("\(index + 1) of \(urls.count)").font(.system(size: 12)).foregroundStyle(.secondary)

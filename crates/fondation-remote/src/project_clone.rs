@@ -102,14 +102,13 @@ fn start(project_id: &str, url: &str, target: &Path) {
 }
 
 fn finish(pid: &str, run: u64, status: CloneStatus) {
-    if let Ok(mut map) = jobs().lock() {
-        if let Some(job) = map.get_mut(pid) {
-            if job.run == run {
-                job.child = None;
-                if !job.cancelled {
-                    job.status = status;
-                }
-            }
+    if let Ok(mut map) = jobs().lock()
+        && let Some(job) = map.get_mut(pid)
+        && job.run == run
+    {
+        job.child = None;
+        if !job.cancelled {
+            job.status = status;
         }
     }
 }
@@ -370,10 +369,10 @@ mod tests {
 
     fn wait_phase(pid: &str, phase: &str) -> CloneStatus {
         for _ in 0..100 {
-            if let Some(s) = clone_status(pid) {
-                if s.phase == phase {
-                    return s;
-                }
+            if let Some(s) = clone_status(pid)
+                && s.phase == phase
+            {
+                return s;
             }
             std::thread::sleep(Duration::from_millis(50));
         }

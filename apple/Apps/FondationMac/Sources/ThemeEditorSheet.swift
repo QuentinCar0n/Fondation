@@ -143,6 +143,7 @@ struct ThemeEditorSheet: View {
             Spacer()
             Text(String(format: "#%06X", Self.hex(c.wrappedValue))).font(.system(size: 12, design: .monospaced))
                 .foregroundStyle(SettingsColors.muted(scheme))
+                .accessibilityLabel("\(label) picker hex value")
             ColorPicker(label, selection: c, supportsOpacity: false).labelsHidden()
                 .accessibilityLabel(label)
         }

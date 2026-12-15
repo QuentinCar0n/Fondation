@@ -27,16 +27,23 @@ struct ProjectIconRow: View {
     let project: Project
     @State private var value: String = ""
     @State private var picking = false
+    @State private var choosingIcon = false
+    @State private var imageQuery = ""
+    @State private var images: [String]?
 
     var body: some View {
         SRow("Project icon", description) {
             HStack(spacing: 8) {
                 preview
-                SSmallButton("Choose icon") { picking = true }
+                SSmallButton("Choose icon") { choosingIcon = true }
                     .accessibilityLabel("Choose a project icon")
-                    .popover(isPresented: $picking, arrowEdge: .bottom) { picker }
-                SSmallButton("Choose file") { chooseFile() }
+                    .sheet(isPresented: $choosingIcon) {
+                        ProjectIconPickerSheet(projectName: project.name, current: ProjectIconChoice(value),
+                                               onSave: { set($0.raw) }, onClose: { choosingIcon = false })
+                    }
+                SSmallButton("Choose file") { picking = true }
                     .accessibilityLabel("Choose a project icon file")
+                    .popover(isPresented: $picking, arrowEdge: .bottom) { picker }
             }
         }
         .titleExtra {
@@ -48,39 +55,49 @@ struct ProjectIconRow: View {
     }
 
     private var description: String {
-        if value.hasPrefix("lucide:") { return "\(value.dropFirst(7)) · default" }
-        if value.hasPrefix("file:") { return (String(value.dropFirst(5)) as NSString).lastPathComponent }
-        return "Automatic"
+        switch ProjectIconChoice(value) {
+        case .lucide(let n, _): return n
+        case .emoji: return "Emoji"
+        case .monogram: return "Monogram"
+        case .file(let p): return (p as NSString).lastPathComponent
+        case nil: return "Automatic"
+        }
     }
 
     @ViewBuilder private var preview: some View {
-        if value.hasPrefix("lucide:") {
-            LucideIcon(name: String(value.dropFirst(7)), size: 16).foregroundStyle(SettingsColors.strong(scheme)).frame(width: 24, height: 24)
-        } else if value.hasPrefix("file:"), let img = NSImage(contentsOfFile: String(value.dropFirst(5))) {
-            Image(nsImage: img).resizable().scaledToFit().frame(width: 24, height: 24).clipShape(RoundedRectangle(cornerRadius: 5))
+        if let c = ProjectIconChoice(value) {
+            ProjectIconGlyph(name: project.name, size: 24, choice: c)
         } else {
-            Text(T3.monogram(project.name)).font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundStyle(.black)
-                .frame(width: 24, height: 24).background(T3.badgeTint(for: project.name)).clipShape(RoundedRectangle(cornerRadius: 5))
+            ProjectIconView(projectId: project.id, name: project.name, size: 24)
         }
     }
 
     private var picker: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Choose project icon").font(SFont.ui(13, .semibold))
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(32), spacing: 6), count: 6), spacing: 6) {
-                ForEach(ProjectLocalPrefs.iconChoices, id: \.self) { name in
-                    Button { set("lucide:\(name)"); picking = false } label: {
-                        LucideIcon(name: name, size: 16).frame(width: 32, height: 32)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(value == "lucide:\(name)" ? Color.accentColor.opacity(0.25) : Color.primary.opacity(0.05)))
+            Text("Image in this project").font(SFont.ui(13, .semibold))
+            TextField("Search image files…", text: $imageQuery)
+                .textFieldStyle(.plain).font(SFont.ui(12)).padding(.horizontal, 8).frame(height: 26).sField()
+                .accessibilityLabel("Search image files…")
+            VStack(alignment: .leading, spacing: 2) {
+                let found = (images ?? []).filter { imageQuery.isEmpty || $0.localizedCaseInsensitiveContains(imageQuery) }
+                ForEach(found.prefix(8), id: \.self) { rel in
+                    Button { set("file:\(project.rootPath)/\(rel)"); picking = false } label: {
+                        Text(rel).font(.system(size: 11.5, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(name)
                 }
+                if images == nil { SMuted("Loading…") } else if found.isEmpty { SMuted("No image files found.") }
             }
-            HStack { Spacer(); SSmallButton("Close") { picking = false } }
+            .frame(width: 220, alignment: .leading)
+            HStack { SSmallButton("Browse…") { picking = false; chooseFile() }; Spacer(); SSmallButton("Close") { picking = false } }
         }
         .padding(12)
-        .accessibilityLabel("Choose project icon")
+        .task {
+            let root = project.rootPath
+            images = await Task.detached { ProjectImageFiles.find(in: root) }.value
+        }
+        .accessibilityLabel("Choose a project icon file")
     }
 
     private func chooseFile() {
@@ -89,13 +106,23 @@ struct ProjectIconRow: View {
         panel.canChooseDirectories = false
         panel.allowedContentTypes = [.png, .jpeg, .svg, .icns, .ico]
         panel.directoryURL = URL(fileURLWithPath: project.rootPath)
-        if panel.runModal() == .OK, let u = panel.url { set("file:\(u.path)") }
+        guard panel.runModal() == .OK, let u = panel.url else { return }
+        guard NSImage(contentsOf: u) != nil else {
+            ToastCenter.shared.show(.error, "Could not open image picker", description: "\(u.lastPathComponent) is not an image Fondation can read.")
+            return
+        }
+        set("file:\(u.path)")
     }
 
     private func set(_ v: String) {
         value = v
-        if v.isEmpty { UserDefaults.standard.removeObject(forKey: ProjectLocalPrefs.iconKey(project.id)) }
-        else { UserDefaults.standard.set(v, forKey: ProjectLocalPrefs.iconKey(project.id)) }
+        if v.isEmpty {
+            UserDefaults.standard.removeObject(forKey: ProjectLocalPrefs.iconKey(project.id))
+            UserDefaults.standard.removeObject(forKey: ProjectIconChoice.byNameKey(project.name))
+        } else {
+            UserDefaults.standard.set(v, forKey: ProjectLocalPrefs.iconKey(project.id))
+            UserDefaults.standard.set(v, forKey: ProjectIconChoice.byNameKey(project.name))
+        }
     }
 }
 
@@ -147,6 +174,10 @@ struct ProjectRepositoriesSection: View {
     @State private var folders: [String] = []
     @State private var adding = false
     @State private var path = ""
+    @State private var entries: [String]?
+    @State private var suggested: [String] = []
+    /// Le parcours des dossiers lit le disque de ce Mac : impossible pour un environnement distant.
+    var canBrowse = true
 
     var body: some View {
         SSection("Repositories", subtitle: "Repositories inside this folder are part of the project as soon as they are there. Add a folder to bring in one from somewhere else.", accessory: {
@@ -160,8 +191,22 @@ struct ProjectRepositoriesSection: View {
                     SButton("Remove") { folders.removeAll { $0 == f }; save() }
                 }
             }
+            ForEach(suggested.filter { !folders.contains($0) }, id: \.self) { f in
+                let name = (f as NSString).lastPathComponent
+                SRow(name, f) {
+                    SIconButton(icon: "plus", label: "Add \(name) to the project") { folders.append(f); save() }
+                }
+                .titleExtra {
+                    Text("In workspace file").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                        .padding(.horizontal, 6).frame(height: 18)
+                        .overlay(Capsule().stroke(SettingsColors.divider(scheme)))
+                }
+            }
         }
-        .onAppear { folders = UserDefaults.standard.stringArray(forKey: ProjectLocalPrefs.foldersKey(project.id)) ?? [] }
+        .onAppear {
+            folders = UserDefaults.standard.stringArray(forKey: ProjectLocalPrefs.foldersKey(project.id)) ?? []
+            suggested = ProjectWorkspaceFile.folders(in: project.rootPath)
+        }
         .sheet(isPresented: $adding) { addSheet }
     }
 
@@ -170,7 +215,7 @@ struct ProjectRepositoriesSection: View {
             Text("Add folder").font(.system(size: 16, weight: .semibold))
             Text("Track a repository or folder anywhere on this project's machine.").font(.system(size: 12.5)).foregroundStyle(.secondary)
             HStack(spacing: 8) {
-                STextField(placeholder: "Folder path", text: $path, width: 360, mono: true).accessibilityLabel("Folder path")
+                STextField(placeholder: "/path/to/repository", text: $path, width: 360, mono: true).accessibilityLabel("Folder path")
                 SButton("Browse…") {
                     let panel = NSOpenPanel()
                     panel.canChooseDirectories = true
@@ -178,6 +223,7 @@ struct ProjectRepositoriesSection: View {
                     if panel.runModal() == .OK, let u = panel.url { path = u.path }
                 }
             }
+            browseList
             HStack {
                 Spacer()
                 SButton("Cancel") { adding = false }
@@ -192,6 +238,95 @@ struct ProjectRepositoriesSection: View {
     }
 
     private func save() { UserDefaults.standard.set(folders, forKey: ProjectLocalPrefs.foldersKey(project.id)) }
+
+    /// Dossiers du répertoire tapé (T3 `ProjectRepositoriesSettings` : 8 suggestions puis « N more »).
+    @ViewBuilder private var browseList: some View {
+        let limit = 8
+        let (dir, prefix) = Self.split(path)
+        let matches = (entries ?? []).filter { prefix.isEmpty || $0.lowercased().hasPrefix(prefix.lowercased()) }
+        VStack(alignment: .leading, spacing: 2) {
+            if !canBrowse {
+                SMuted("This connection cannot browse folders. Enter an absolute path.")
+            } else if entries == nil {
+                SMuted("Loading folders…")
+            } else {
+                ForEach(matches.prefix(limit), id: \.self) { name in
+                    Button { path = (dir as NSString).appendingPathComponent(name) + "/" } label: {
+                        HStack(spacing: 6) {
+                            LucideIcon(name: "folder", size: 13).foregroundStyle(SettingsColors.muted(scheme))
+                            Text(name).font(SFont.ui(12.5)).lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                let hiddenCount = max(0, matches.count - limit)
+                if hiddenCount > 0 { SMuted("\(hiddenCount) more. Keep typing to narrow the list.") }
+            }
+        }
+        .frame(minHeight: 120, alignment: .top)
+        .task(id: dir) {
+            guard canBrowse else { return }
+            entries = nil
+            let target = (dir as NSString).expandingTildeInPath
+            entries = await Task.detached { Self.directories(in: target) }.value
+        }
+    }
+
+    static func split(_ raw: String) -> (String, String) {
+        let p = raw.isEmpty ? "~/" : raw
+        if p.hasSuffix("/") { return (p, "") }
+        return ((p as NSString).deletingLastPathComponent, (p as NSString).lastPathComponent)
+    }
+
+    nonisolated static func directories(in dir: String) -> [String] {
+        let fm = FileManager.default
+        let items = (try? fm.contentsOfDirectory(atPath: dir)) ?? []
+        return items.filter { name in
+            var isDir: ObjCBool = false
+            return !name.hasPrefix(".") && fm.fileExists(atPath: (dir as NSString).appendingPathComponent(name), isDirectory: &isDir) && isDir.boolValue
+        }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+}
+
+/// Dossiers listés par un fichier `*.code-workspace` à la racine du projet (T3 « In workspace file »).
+enum ProjectWorkspaceFile {
+    static func folders(in root: String) -> [String] {
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(atPath: root) else { return [] }
+        var out: [String] = []
+        for n in names where n.hasSuffix(".code-workspace") {
+            guard let data = fm.contents(atPath: (root as NSString).appendingPathComponent(n)),
+                  let obj = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) as? [String: Any],
+                  let list = obj["folders"] as? [[String: Any]] else { continue }
+            for f in list {
+                guard let rel = f["path"] as? String else { continue }
+                let abs = rel.hasPrefix("/") ? rel : ((root as NSString).appendingPathComponent(rel) as NSString).standardizingPath
+                if abs != root, !out.contains(abs), fm.fileExists(atPath: abs) { out.append(abs) }
+            }
+        }
+        return out
+    }
+}
+
+/// Images du projet proposées comme icône (T3 `ProjectFaviconPickerDialog`, « Search image files… »).
+enum ProjectImageFiles {
+    static func find(in root: String) -> [String] {
+        let exts: Set<String> = ["png", "svg", "ico", "icns", "jpg", "jpeg", "webp"]
+        let skip: Set<String> = ["node_modules", ".git", "target", "build", "dist", ".build", "DerivedData"]
+        guard let e = FileManager.default.enumerator(at: URL(fileURLWithPath: root), includingPropertiesForKeys: [.isDirectoryKey],
+                                                     options: [.skipsHiddenFiles]) else { return [] }
+        var out: [String] = []
+        for case let u as URL in e {
+            if skip.contains(u.lastPathComponent) { e.skipDescendants(); continue }
+            if e.level > 4 { e.skipDescendants(); continue }
+            if exts.contains(u.pathExtension.lowercased()) {
+                out.append(String(u.path.dropFirst(root.count + 1)))
+                if out.count >= 400 { break }
+            }
+        }
+        return out.sorted { $0.count < $1.count }
+    }
 }
 
 /// Lit les actions déclarées par le checkout (t3.json ou fondation.json : `actions` [{name, command}] ou `scripts` {nom: commande}).
@@ -207,6 +342,14 @@ enum ProjectT3Json {
                     let cmd = (a["command"] as? String) ?? (a["run"] as? String) ?? ""
                     guard !cmd.isEmpty else { continue }
                     out.append(ProjectAction(name: (a["name"] as? String) ?? cmd, command: cmd, shortcut: (a["shortcut"] as? String) ?? ""))
+                }
+            }
+            // Format T3 (t3ProjectFile.ts) : `scripts` est une liste d'objets.
+            if let list = obj["scripts"] as? [[String: Any]] {
+                for a in list {
+                    guard let cmd = a["command"] as? String, !cmd.isEmpty else { continue }
+                    out.append(ProjectAction(name: (a["name"] as? String) ?? cmd, command: cmd, shortcut: (a["keybinding"] as? String) ?? "",
+                                             runOnSettle: (a["runOnSettle"] as? Bool) == true ? true : nil, previewUrl: a["previewUrl"] as? String))
                 }
             }
             if let scripts = obj["scripts"] as? [String: Any] {

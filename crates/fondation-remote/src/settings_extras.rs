@@ -152,8 +152,7 @@ fn sampler() -> &'static Arc<Sampler> {
         let weak = Arc::downgrade(&s);
         // Samples only once diagnostics has asked for history (T3: "samples only while diagnostics is open").
         tokio::spawn(async move {
-            loop {
-                let Some(s) = weak.upgrade() else { break };
+            while let Some(s) = weak.upgrade() {
                 let root = std::process::id();
                 let rows = ps_snapshot();
                 let own = rows.iter().find(|r| r.pid == root).cloned();
@@ -342,6 +341,7 @@ pub fn settings_extras_router(rt: Arc<FondationRuntime>) -> Router {
         .route("/api/pair/scoped", get(api_scoped_pair))
         .route("/api/pair/redeem", get(api_redeem))
         .with_state(rt)
+        .merge(crate::resource_telemetry::router())
 }
 
 #[cfg(test)]
@@ -418,6 +418,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[allow(clippy::zombie_processes)]
     async fn signal_kills_own_child() {
         let mut child = std::process::Command::new("sleep")
             .arg("30")

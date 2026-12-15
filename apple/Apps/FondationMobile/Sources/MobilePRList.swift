@@ -86,7 +86,8 @@ struct MobilePRListContent: View {
     @State private var loadingMore = false
     @State private var loadMoreError: String?
     @State private var loadedState: String?
-    @State private var expandedError: String?
+    /// Relance la lecture (Retry du pied) sans changer la limite.
+    @State private var nonce = 0
     @State private var searchKind: MobilePRSearchKind?
     @State private var busy: String?
     @State private var confirm: (entry: MobilePullRequest, action: String, label: String)?
@@ -94,7 +95,10 @@ struct MobilePRListContent: View {
     @State private var reviewersFor: MobilePullRequest?
 
     private var viewer: String? { list?.viewer }
-    private var entries: [MobilePullRequest] { filters.apply(list?.items ?? [], viewer: viewer, query: query) }
+    private var entries: [MobilePullRequest] {
+        var seen = Set<String>()
+        return filters.apply((list?.items ?? []).filter { seen.insert($0.id).inserted }, viewer: viewer, query: query)
+    }
     private var authors: [String] { Array(Set((list?.items ?? []).compactMap(\.author))).sorted() }
     private var labelFacets: [MobilePRLabel] {
         var seen = Set<String>(); var out: [MobilePRLabel] = []
@@ -103,13 +107,13 @@ struct MobilePRListContent: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            filterBar
-            listBody
-        }
-        .task(id: "\(filters.state)|\(limit)|\(store.baseURL.absoluteString)|\(store.isConnected)") { await load() }
+        // Pastilles en première ligne de la liste (pas au-dessus dans un VStack) : sous l'en-tête
+        // transparent, la List seule reçoit l'inset de la barre, la liste suit les pastilles sans vide.
+        listBody
+        .task(id: "\(filters.state)|\(limit)|\(nonce)|\(store.baseURL.absoluteString)|\(store.isConnected)") { await load() }
+        .onChange(of: filters.state) { limit = 30; loadingMore = false; loadMoreError = nil }
         .navigationDestination(for: MobilePullRequest.self) { pr in
-            MobilePRDetailScreen(store: store, summary: pr)
+            MobilePRDetailScreen(store: store, summary: pr).mobileZoomDestination(.pullRequest(pr.id)) // [motion]
         }
         .sheet(item: $searchKind) { kind in
             MobilePRFilterSearchScreen(kind: kind, authors: authors, labels: labelFacets, filters: $filters, store: store)
@@ -195,6 +199,19 @@ struct MobilePRListContent: View {
                     }
                     Button("Reset filters") { filters = MobilePRFilters() }.disabled(filters.count == 0 && filters.sort == "updated")
                 }
+                // [ios-parity2] T3 PullRequestListFilters environmentLabel : dès que plusieurs environnements existent.
+                // Fondation garde une seule connexion : choisir un environnement y bascule l'app.
+                let envs = MobileEnvironmentStore.shared.saved
+                if envs.count > 1 {
+                    let current = envs.first { $0.url == store.baseURL.absoluteString }
+                    chip(current?.label ?? "Environment", icon: "desktopcomputer", active: false, a11y: "Choose pull request environment") {
+                        Section("Environment") {
+                            choices(envs.map { ($0.url, $0.label) }, current?.url ?? "") { url in
+                                if let u = URL(string: url), url != store.baseURL.absoluteString { store.reconnect(to: u) }
+                            }
+                        }
+                    }
+                }
                 chip(MobilePRFilters.title(MobilePRFilters.states, filters.state), active: filters.state != "open", a11y: "Filter by state") {
                     choices(MobilePRFilters.states, filters.state) { filters.state = $0 }
                 }
@@ -255,63 +272,56 @@ struct MobilePRListContent: View {
     @ViewBuilder
     private var listBody: some View {
         let items = entries
+        // Défilement infini : les 8 dernières lignes demandent la page suivante en apparaissant.
+        let prefetchIds = Set(items.suffix(8).map(\.id))
         List {
-            ForEach(list?.errors ?? [], id: \.self) { e in errorRow("\(e.projectTitle): \(e.message)") }
-            if items.isEmpty {
+            filterBar
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            // [perf] Une ligne repliée pour toutes les erreurs ; projets sans remote ignorés (T3).
+            MobileListErrorsSummary(errors: MobileListErrorsSummary.visible((list?.errors ?? []).map { ($0.projectTitle, $0.message) }))
+            if items.isEmpty && loading && list == nil {
+                MobileListSkeletonRows(a11y: "Loading pull requests")
+            } else if items.isEmpty {
                 emptyState.listRowBackground(T3M.screen).listRowSeparator(.hidden)
             }
             ForEach(items) { pr in
-                MobileScreensDetailLink(value: pr) { MobilePRListRow(item: pr, busy: busy == pr.id) } // [ios-screens] iPad : détail
+                MobileScreensDetailLink(value: pr) { MobilePRListRow(item: pr, busy: busy == pr.id).mobileZoomSource(.pullRequest(pr.id), background: T3M.screen) } // [ios-screens] iPad : détail ; [motion] zoom
                     .disabled(busy == pr.id)
                     .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 12))
                     .listRowBackground(T3M.screen)
                     .listRowSeparatorTint(T3M.borderSubtle)
                     .contextMenu { rowMenu(pr) } preview: { MobilePRListRow(item: pr, busy: false).frame(width: 360).padding(.horizontal, 12).background(T3M.screen) }
+                    .onAppear { if prefetchIds.contains(pr.id) { loadMore() } }
             }
             footer.listRowBackground(T3M.screen).listRowSeparator(.hidden)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .refreshable { await load() }
+        .refreshable { await load(fresh: true) }
     }
 
     @ViewBuilder
     private var footer: some View {
-        if loadingMore {
-            ProgressView().frame(maxWidth: .infinity).padding(.vertical, 20).accessibilityLabel("Loading more pull requests")
-        } else if let loadMoreError {
-            VStack(spacing: 8) {
-                Text(loadMoreError).font(.system(size: 12)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
-                Button("Try again") { Task { loadingMore = true; await load() } }
-                    .buttonStyle(.bordered)
-                    .accessibilityLabel("Retry loading more pull requests")
-            }
-            .frame(maxWidth: .infinity).padding(.horizontal, 32).padding(.vertical, 16)
-        } else if list?.hasMore == true {
-            Button("Load more") { loadingMore = true; limit += 30 }
-                .buttonStyle(.bordered).frame(maxWidth: .infinity).padding(.vertical, 16)
-                .accessibilityLabel("Load more pull requests")
+        if list != nil, !entries.isEmpty || loadingMore || loadMoreError != nil || list?.hasMore == true {
+            MobileListFooter(phase: loadMoreError != nil ? .failed : (loadingMore || list?.hasMore == true) ? .loading : .end,
+                             noun: "pull requests", token: list?.items.count ?? 0, onVisible: loadMore,
+                             onRetry: { loadMoreError = nil; loadingMore = true; nonce += 1 })
         }
     }
 
-    private func errorRow(_ message: String) -> some View {
-        let expanded = expandedError == message
-        return Button { expandedError = expanded ? nil : message } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "exclamationmark.triangle").font(.system(size: 16)).foregroundStyle(T3M.muted)
-                Text(message).font(.system(size: 14)).foregroundStyle(T3M.muted).lineLimit(expanded ? nil : 1).frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.system(size: 11)).foregroundStyle(T3M.muted)
-            }
-            .frame(minHeight: 44)
-        }
-        .accessibilityLabel(message)
-        .listRowBackground(T3M.screen)
+    /// Page suivante (une seule à la fois) : la limite grandit, `.task(id:)` relit la liste.
+    private func loadMore() {
+        guard list?.hasMore == true, !loadingMore, loadMoreError == nil, store.isConnected else { return }
+        loadingMore = true
+        limit += 30
     }
 
     @ViewBuilder
     private var emptyState: some View {
         if loading && list == nil {
-            ProgressView().frame(maxWidth: .infinity).padding(.vertical, 48)
+            EmptyView() // [perf] squelette dans la liste
         } else {
             let (title, detail): (String, String) = {
                 if let error { return ("Couldn't load pull requests", error) }
@@ -375,10 +385,10 @@ struct MobilePRListContent: View {
             }
             guard valid else {
                 alert = MobilePRAlert(title: "Couldn't update this \(mobilePRTerm(pr))", message: "This action isn't available for this \(mobilePRTerm(pr)).")
-                await load(); return
+                await load(fresh: true); return
             }
             try await store.performForgeAction(projectId: pr.projectId, number: pr.number, forge, confirmed: true)
-            await load()
+            await load(fresh: true)
         } catch {
             alert = MobilePRAlert(title: "Couldn't update this \(mobilePRTerm(pr))", message: mobilePRErrorText(error))
         }
@@ -401,30 +411,63 @@ struct MobilePRListContent: View {
         }
     }
 
-    private func load() async {
+    /// [perf] Liste : premier affichage depuis le disque, réponse du cache du daemon, puis une
+    /// deuxième passe `fresh` si le daemon a servi une liste périmée. Un changement de filtre
+    /// annule la tâche (`.task(id:)`) : une réponse en retard n'écrase jamais la liste courante.
+    private func load(fresh: Bool = false) async {
         // Environnement hors ligne : pas de requête, l'état vide dit « Environment offline » (T3 n'interroge que les cibles connectées).
         guard store.isConnected else {
             // Les résultats gardés ne valent que pour l'état demandé : un autre état n'a rien sur l'appareil.
             if loadedState != filters.state { list = nil }
             error = nil; loadingMore = false; return
         }
-        loading = true
-        defer { loading = false; loadingMore = false }
-        do {
-            let next = try await store.fetchMobilePullRequests(state: filters.state, limit: limit)
-            // Page suivante refusée par l'hôte : la page chargée reste, le pied propose « Try again ».
-            if loadingMore, list != nil, let e = next.errors.first {
-                loadMoreError = e.message
-                return
-            }
-            list = next
-            loadedState = filters.state
-            error = nil
-            loadMoreError = nil
-        } catch {
-            // Une page suivante qui échoue garde la liste chargée (pied « Try again »).
-            if loadingMore && list != nil { loadMoreError = mobilePRErrorText(error) } else { self.error = mobilePRErrorText(error) }
+        let state = filters.state, want = limit
+        let sessionKey = store.activitySessionKey("mobile-prs", state: state)
+        // Pages déjà déroulées pendant la session : même nombre de lignes, revalidé à cette limite.
+        if loadedState != state || list == nil,
+           let s = ActivityListSession.recall(MobilePullRequestList.self, key: sessionKey, beyond: want) {
+            list = s.value; loadedState = state; error = nil; loadMoreError = nil
+            limit = s.limit
+            return
         }
+        if loadedState != state || list == nil {
+            if let saved = store.cachedMobilePullRequests(state: state, limit: want) {
+                list = saved; loadedState = state; error = nil
+            } else if loadedState != state {
+                list = nil
+            }
+        }
+        loading = true
+        defer { if !Task.isCancelled { loading = false; loadingMore = false } }
+        do {
+            var (next, meta) = try await store.fetchMobilePullRequestsCached(state: state, limit: want, fresh: fresh)
+            guard !Task.isCancelled else { return }
+            apply(next)
+            if next.errors.isEmpty || !next.items.isEmpty { ActivityListSession.remember(next, key: sessionKey, limit: want) }
+            if meta?.isStale == true && !fresh {
+                (next, _) = try await store.fetchMobilePullRequestsCached(state: state, limit: want, fresh: true)
+                guard !Task.isCancelled else { return }
+                apply(next)
+            }
+        } catch {
+            guard !mobileIsCancellation(error) else { return }
+            // Une page suivante qui échoue garde la liste chargée (pied « Try again »).
+            if loadingMore && list != nil { loadMoreError = mobilePRErrorText(error) }
+            else if list == nil { self.error = mobilePRErrorText(error) }
+            else { self.error = nil; loadMoreError = mobilePRErrorText(error) }
+        }
+    }
+
+    private func apply(_ next: MobilePullRequestList) {
+        // Page suivante refusée par l'hôte : la page chargée reste, le pied propose « Try again ».
+        if loadingMore, list != nil, let e = next.errors.first {
+            loadMoreError = e.message
+            return
+        }
+        if list != next { list = next }
+        loadedState = filters.state
+        error = nil
+        loadMoreError = nil
     }
 }
 
@@ -576,4 +619,42 @@ struct MobilePRFilterSearchScreen: View {
 /// [threads-A] Terme du fournisseur (T3 changeRequestTermKind) : GitLab parle de merge request.
 func mobilePRTerm(_ pr: MobilePullRequest) -> String {
     pr.host.lowercased().contains("gitlab") ? "merge request" : "pull request"
+}
+
+/// Pied des listes iOS à défilement infini (issues, pull requests) : petit indicateur pendant la
+/// page suivante, « End of list » à la fin, « Couldn't load more. Retry » après un échec.
+/// Visible, il demande la page suivante ; `token` change à chaque page reçue, ce qui relance la
+/// demande tant que le pied reste à l'écran (filtre qui masque les nouvelles lignes).
+struct MobileListFooter: View {
+    enum Phase: Equatable { case loading, end, failed }
+    let phase: Phase
+    let noun: String
+    var token = 0
+    var onVisible: () -> Void = {}
+    let onRetry: () -> Void
+
+    var body: some View {
+        Group {
+            switch phase {
+            case .loading:
+                ProgressView().controlSize(.small).accessibilityLabel("Loading more \(noun)")
+            case .end:
+                Text("End of list").font(.system(size: 12)).foregroundStyle(T3M.muted.opacity(0.8))
+            case .failed:
+                Button(action: onRetry) {
+                    HStack(spacing: 4) {
+                        Text("Couldn't load more.").foregroundStyle(T3M.muted)
+                        Text("Retry").foregroundStyle(T3M.fg).underline()
+                    }
+                    .font(.system(size: 13))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Couldn't load more \(noun). Retry")
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .task(id: "\(phase)|\(token)") { if phase == .loading { onVisible() } }
+    }
 }

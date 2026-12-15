@@ -31,11 +31,12 @@ struct SourceControlSettingsPage: View {
     @AppStorage(Pref.reviewModel) private var reviewModel = ""
     @AppStorage(Pref.reviewInstructions) private var reviewInstructions = ""
     @State private var gitVersion = "Checking…"
+    @State private var githubApp = GitHubAppModel()
     @State private var probes: [String: String] = [:]
     @State private var expanded: Set<String> = Set((ProcessInfo.processInfo.environment["FONDATION_SETTINGS_EXPAND"] ?? "").split(separator: ",").map(String.init))
 
     static let hosts: [SourceHost] = [
-        .init(id: "github", name: "GitHub", probe: "gh --version | head -1 && gh auth status 2>&1 | grep -m1 -i 'logged in'", hint: "Install the GitHub CLI (`brew install gh`), then run `gh auth login`.", issues: false),
+        .init(id: "github", name: "GitHub", probe: "gh --version | head -1 && { gh auth status 2>&1 | grep -m1 -i 'logged in' || true; }", hint: "Install the GitHub CLI (`brew install gh`), then run `gh auth login`.", issues: false),
         .init(id: "origin", name: "Cursor Origin", probe: "origin --version", hint: "Install the Origin CLI with `curl -fsSL https://downloads.cursor.com/origin/install.sh | sh`, then run `origin auth login`.", issues: false),
         .init(id: "gitlab", name: "GitLab", probe: "glab --version | head -1", hint: "Install the GitLab command-line tool (`glab`) from https://gitlab.com/gitlab-org/cli or your package manager (for example `brew install glab`).", issues: false),
         .init(id: "gitcafe", name: "GitCafe", probe: "cafe --version", hint: "Install the GitCafe CLI with `bun install -g @gitcafe/cli`, then run `cafe auth login --host https://git.cafe/api`.", issues: false),
@@ -48,16 +49,23 @@ struct SourceControlSettingsPage: View {
 
     var body: some View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
+        SSection("GitHub App", subtitle: "Fondation's own GitHub App: device sign-in, higher rate limit where it is installed.") {
+            GitHubAppSignInCard(model: githubApp, baseURL: store.baseURL)
+                .padding(12)
+        }
         SSection("Repositories") {
             SRow("Automatically pull", "Keeps the default branch current when the checkout has no local changes or commits. Projects can override it.") {
                 SSwitch(isOn: $autoPull, label: "Default automatic pull")
             }
+            .titleExtra { SResetTip(!autoPull, label: "Reset default automatic pull to default", tooltip: "Reset automatic pull to on") { autoPull = true } }
             SRow("Remove agent credits when merging", "Remove recognized agent credit lines from merge and squash messages on hosts that support it, keeping human co-authors. Includes auto-merge. Excludes merge queues, stack merges, and existing commits.") {
                 SSwitch(isOn: $removeCredits, label: "Remove agent credits when merging")
             }
+            .titleExtra { SResetTip(removeCredits, label: "Reset agent credit removal to default", tooltip: "Keep agent credits") { removeCredits = false } }
             SRow("Default merge method", "Pull requests start with this method. Last selected reuses whatever you chose most recently on this device.") {
                 SPicker(value: $mergeMethod, options: [("last", "Last selected"), ("squash", "Squash and merge"), ("merge", "Create a merge commit"), ("rebase", "Rebase and merge")], width: 160, label: "Default pull request merge method")
             }
+            .titleExtra { SResetTip(mergeMethod != "last", label: "Reset default merge method to default", tooltip: "Reset to last selected") { mergeMethod = "last" } }
         }
         SSection("Version Control", accessory: {
             SIconButton(icon: "refresh-cw", label: "Rescan server environment") { Task { await scan() } }
@@ -70,10 +78,14 @@ struct SourceControlSettingsPage: View {
                 }
             }
             SRow("Jujutsu", "Support for Jujutsu is coming soon.") { SMuted("Coming Soon") }
+            if gitVersion != "Checking…", !gitVersion.hasPrefix("git version"), !probes.isEmpty, probes.values.allSatisfy(\.isEmpty) {
+                SRow("Nothing detected yet", "Install Git on the server, add optional hosting integrations or credentials your workspace needs, then rescan.")
+            }
         }
         SSection("Source control providers", accessory: {
             Button { hideAccounts.toggle() } label: { Image(systemName: hideAccounts ? "eye.slash" : "eye") }
                 .buttonStyle(.plain).accessibilityLabel("Toggle source control account visibility")
+                .help(hideAccounts ? "Click to reveal account" : "Click to hide account")
         }) {
             ForEach(Self.hosts.filter { !$0.issues }) { h in hostRow(h) }
         }
@@ -86,7 +98,7 @@ struct SourceControlSettingsPage: View {
                         options: [("repo_conventions", "Repository conventions"), ("custom", "Custom instructions")], width: 200, label: "Commit and pull request writing")
             }
             if commitWriting == "custom" {
-                SBlock { STextArea(placeholder: "Write the instructions each selected environment should use.", text: $commitInstructions, label: "Custom commit and pull request instructions") }
+                SBlock { STextArea(placeholder: "Keep commit subjects under 60 characters. Keep pull request descriptions short and plain.", text: $commitInstructions, label: "Custom commit and pull request instructions") }
             }
             SRow("Review guides (beta)", "Add a Guide tab to pull requests. An agent explains the changes and points out decisions that need review.") {
                 SSwitch(isOn: $reviewGuides, label: "Review guides")
@@ -107,7 +119,7 @@ struct SourceControlSettingsPage: View {
                         if reviewModelOn { SModelPicker(store: store, value: $reviewModel, width: 280, label: "Review guide model") }
                     }
                     SStackRow("Review guide instructions", "Your preferences for review guides: what to show first, dwell on, or skip. The guide's format and coverage stay the same.") {
-                        STextArea(placeholder: "Review guide instructions", text: $reviewInstructions, height: 80, label: "Review guide instructions")
+                        STextArea(placeholder: "Show service interfaces before implementations. Skip test files unless they change behavior. Keep summaries to two sentences.", text: $reviewInstructions, height: 80, label: "Review guide instructions")
                     }
                 }
             }
@@ -116,7 +128,7 @@ struct SourceControlSettingsPage: View {
             // Review guide settings drive the daemon's engine (T3 server settings).
             .task(id: "\(reviewGuides)|\(reviewModelOn)|\(reviewModel)|\(writerModelOn)|\(writerModel)|\(reviewInstructions)") {
                 try? await Task.sleep(for: .milliseconds(400))
-                await ReviewGuidePrefsSync.push(store)
+                await pushReviewPrefs()
             }
     }
 
@@ -129,6 +141,9 @@ struct SourceControlSettingsPage: View {
                     Text(h.name).font(.system(size: 14, weight: .medium)).foregroundStyle(T3.textStrong(scheme))
                     if h.issues {
                         SMuted("Links issues to threads.")
+                    } else if let status, !status.isEmpty, h.id == "github", !status.lowercased().contains("logged in") {
+                        let tool = "gh"
+                        SMuted("\(h.name) is not authenticated on this server. Sign in or configure credentials using the \(tool) tool on the server host to enable change request features.")
                     } else if let status, !status.isEmpty {
                         SMuted(hideAccounts ? status.components(separatedBy: "\n").first ?? status : status)
                     } else {
@@ -152,6 +167,20 @@ struct SourceControlSettingsPage: View {
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
+    }
+
+    /// Comme `ReviewGuidePrefsSync.push`, avec le toast T3 quand le serveur refuse le modèle d'écriture.
+    private func pushReviewPrefs() async {
+        let s = ReviewGuideSettings(
+            enabled: reviewGuides,
+            model: reviewModelOn && !reviewModel.isEmpty ? reviewModel : nil,
+            writerModel: writerModelOn && !writerModel.isEmpty ? writerModel : nil,
+            instructions: reviewInstructions
+        )
+        do { _ = try await store.saveReviewGuideSettings(s) } catch {
+            guard writerModelOn, store.isConnected else { return }
+            ToastCenter.shared.show(.error, "Source control writer model not saved", description: error.localizedDescription)
+        }
     }
 
     private func scan() async {
@@ -187,10 +216,13 @@ struct WorktreesSettingsPage: View {
     var body: some View {
         let days = store.serverBinding(\.worktreeCleanupAfterDays, fallback: 14)
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
+        // Politique gérée : « <org>'s policy does not allow project worktree layout commands. »
+        ManagedPolicyNote("worktreeLayoutCommands", base: store.baseURL).padding(.horizontal, 16)
         SSection("Creation") {
             SRow("Worktree location", "Folder where new worktrees are created, on any drive, such as ~/worktrees. Existing worktrees stay where they are. Leave empty to use the project's .fondation-worktrees folder.") {
                 STextField(placeholder: "Default", text: $location, width: 176)
                     .accessibilityLabel("Worktree location")
+                    .overlay(alignment: .trailing) { SResetIcon(!location.isEmpty, label: "Reset worktree location to default") { location = "" }.padding(.trailing, 4) }
                     .contextMenu {
                         Button("Choose Folder…") {
                             let panel = NSOpenPanel()
@@ -207,14 +239,22 @@ struct WorktreesSettingsPage: View {
             SAdvanced {
                 SRow("Submodules", "How new worktrees populate git submodules. Projects and their t3.json can override it.") {
                     SPicker(value: $submodules, options: [("recursive", "Recursive"), ("top-level", "Top level only"), ("none", "Skip")], width: 160, label: "Submodules")
-                        // Le daemon lit settings.worktreeSubmodules quand il crée un worktree.
+                        // Le daemon lit settings.project.<id>.worktreeSubmodules, puis settings.worktreeSubmodules,
+                        // puis le t3.json du dépôt quand il crée un worktree.
                         .onChange(of: submodules) { _, v in
-                            Task { await store.putKV("settings.worktreeSubmodules", json: (try? JSONEncoder().encode(v)) ?? Data()) }
+                            guard !loadingSubmodules else { return }
+                            ProjectOverrideIndex.shared.noteWrite(["worktreeSubmodules"], scopeProject)
+                            MacKV.write(store, scopeProject.isEmpty ? "settings.worktreeSubmodules" : ProjectOverrideIndex.key("worktreeSubmodules", scopeProject), v)
                         }
-                        .task {
-                            if let d = await store.fetchKV("settings.worktreeSubmodules"),
-                               let v = try? JSONDecoder().decode(String.self, from: d), v != submodules { submodules = v }
+                        .task(id: scopeProject) { await loadSubmodules() }
+                }
+                .titleExtra {
+                    HStack(spacing: 2) {
+                        SResetIcon(scopeProject.isEmpty && submodules != "recursive", label: "Reset worktree submodules to default") { submodules = "recursive" }
+                        SInheritance(store: store, scopeProject: scopeProject, names: ["worktreeSubmodules"], t3jsonField: "worktreeSubmodules") {
+                            Task { await loadSubmodules() }
                         }
+                    }
                 }
             }
         }
@@ -231,6 +271,7 @@ struct WorktreesSettingsPage: View {
                 SRow("Branch prefix", "For example, fd or fd/ produces fd/add-search. Leave empty for no prefix.") {
                     STextField(placeholder: "No prefix", text: $prefix, width: 176).accessibilityLabel("Branch prefix")
                 }
+                .titleExtra { SResetIcon(prefix != "fondation/", label: "Reset branch prefix to default") { prefix = "fondation/" } }
             }
         }
         SSection("Cleanup") {
@@ -279,6 +320,24 @@ struct WorktreesSettingsPage: View {
         }
     }
 
+    @State private var loadingSubmodules = false
+
+    /// Valeur effective pour la portée : surcharge du projet, sinon environnement, sinon t3.json, sinon récursif.
+    private func loadSubmodules() async {
+        var v: String?
+        if !scopeProject.isEmpty, case .some(.some(let p)) = await MacKV.read(store, ProjectOverrideIndex.key("worktreeSubmodules", scopeProject), as: String.self) { v = p }
+        if v == nil, case .some(.some(let e)) = await MacKV.read(store, "settings.worktreeSubmodules", as: String.self) { v = e }
+        if v == nil, !scopeProject.isEmpty {
+            v = ProjectT3File.value("worktreeSubmodules", root: store.shell?.projects.first { $0.id == scopeProject }?.rootPath) as? String
+        }
+        let next = v ?? "recursive"
+        if next != submodules {
+            loadingSubmodules = true
+            submodules = next
+            DispatchQueue.main.async { loadingSubmodules = false }
+        }
+    }
+
     /// Mode de nettoyage par projet (T3 `worktreeCleanup.mode` : inherit / custom / off), visible seulement avec un projet choisi.
     private var cleanupKey: String { "pref.wt.cleanupMode.\(scopeProject)" }
     private var cleanupMode: String { cleanupTick >= 0 ? (UserDefaults.standard.string(forKey: cleanupKey) ?? "inherit") : "inherit" }
@@ -300,6 +359,7 @@ struct EnvironmentsSettingsPage: View {
     @State private var zoom: CGFloat = 1
     @State private var help = false
     @State private var toRemove: PeerLink?
+    @State private var linkModel = MachineLinksModel()
     @AppStorage("pref.env.loadBalancing") private var loadBalancing = false
     @AppStorage("pref.env.loadWeights") private var loadWeightsJSON = "{}"
     @AppStorage("pref.env.prRouting") private var prRoutingJSON = "{}"
@@ -369,19 +429,48 @@ struct EnvironmentsSettingsPage: View {
                 }
                 Rectangle().fill(SettingsColors.divider(scheme)).frame(height: 1)
             }
-            ForEach(machines, id: \.id) { m in
-                SRow(m.name, m.detail) {
-                    HStack(spacing: 8) {
-                        Circle().fill(m.status == "In use" ? T3.added : m.status == "Standby" ? T3.working : T3.removed).frame(width: 7, height: 7)
-                        SMuted(m.status)
-                        if let p = m.peer {
-                            Button { toRemove = p } label: { Image(systemName: "link.badge.plus").symbolVariant(.slash) }
-                                .buttonStyle(.plain).accessibilityLabel("Unlink \(p.name)")
-                        }
-                    }
-                }
-            }
+            ForEach(machines, id: \.id) { m in machineRow(m) }
             SRow("\(machines.count) machine\(machines.count == 1 ? "" : "s")")
+        }
+    }
+
+    /// Une ligne par machine : point d'état, nom, un seul sous-titre ("Connected · Fondation Connect").
+    /// Les actions secondaires (Unlink, copier l'adresse) passent dans le menu contextuel.
+    private func machineRow(_ m: (id: String, name: String, status: String, detail: String, peer: PeerLink?)) -> some View {
+        let label = m.status == "In use" ? "Connected" : m.status
+        let via = m.peer.map { EnvironmentRouteLabel.via($0.endpoint) } ?? (m.id == store.shell?.environment.environmentId ? "This Mac" : EnvironmentRouteLabel.via(m.detail))
+        return HStack(spacing: 10) {
+            Circle().fill(m.status == "In use" ? T3.added : m.status == "Standby" ? FondationPalette.amber : SettingsColors.muted(scheme))
+                .frame(width: 7, height: 7)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(m.name).font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
+                Text("\(label) · \(via)").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            if m.peer != nil {
+                Menu {
+                    machineActions(m)
+                } label: {
+                    LucideIcon(name: "ellipsis", size: 14).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 24, height: 24).contentShape(Rectangle())
+                }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("More actions for \(m.name)")
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 48)
+        .contentShape(Rectangle())
+        .contextMenu { machineActions(m) }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(m.name), \(label)")
+    }
+
+    @ViewBuilder
+    private func machineActions(_ m: (id: String, name: String, status: String, detail: String, peer: PeerLink?)) -> some View {
+        Button("Copy address") { SettingsShell.copy(m.peer?.endpoint ?? m.detail) }
+        if let p = m.peer {
+            Divider()
+            Button("Unlink \(p.name)…", role: .destructive) { toRemove = p }
         }
     }
 
@@ -403,9 +492,7 @@ struct EnvironmentsSettingsPage: View {
     private var nodeBg: Color { scheme == .dark ? T3.hex(0x111111) : T3.hex(0xFFFFFF) }
 
     private var mapView: some View {
-        let ms = machines
-        let local = ms.first
-        return VStack(spacing: 0) {
+        VStack(spacing: 0) {
             HStack(spacing: 0) {
                 HStack(spacing: 0) {
                     LucideIcon(name: "search", size: 16).foregroundStyle(SettingsColors.strong(scheme)).padding(.leading, 9)
@@ -419,78 +506,16 @@ struct EnvironmentsSettingsPage: View {
                 Spacer()
                 SIconButton(icon: "circle-question-mark", label: "How to use the map") { help.toggle() }
                     .popover(isPresented: $help) {
-                        Text("This device sits on the left, linked environments on the right. Zoom with the buttons.")
-                            .font(SFont.ui(12)).padding(12).frame(width: 260)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Drag a plus onto a machine to link them.")
+                            Text("Arrow keys move between machines. Enter opens a machine's details, with its routes and links. Space selects a machine for linking several at once. Tab from an environment reaches its link button. Plus and minus zoom, zero fits the map.")
+                        }
+                        .font(SFont.ui(12)).padding(12).frame(width: 300).fixedSize(horizontal: false, vertical: true)
                     }
             }
             .padding(.horizontal, 12)
             .frame(height: 40)
             .background(band)
-            Rectangle().fill(hairline).frame(height: 1)
-            ZStack(alignment: .topLeading) {
-                Canvas { ctx, size in
-                    let step: CGFloat = 27.5
-                    var y: CGFloat = 21
-                    while y < size.height {
-                        var x: CGFloat = 8
-                        while x < size.width {
-                            ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 1, height: 1)), with: .color(Color.white.opacity(0.09)))
-                            x += step
-                        }
-                        y += step
-                    }
-                }
-                Group {
-                    Text("This app").font(SFont.ui(11, .medium)).foregroundStyle(SettingsColors.muted(scheme))
-                        .offset(x: 104, y: 35)
-                    Text("Environments").font(SFont.ui(11, .medium)).foregroundStyle(SettingsColors.muted(scheme))
-                        .offset(x: 534, y: 35)
-                    Rectangle().fill(Self.inUse).frame(width: 260, height: 1.75).offset(x: 274, y: 106)
-                    HStack(spacing: 10) {
-                        LucideIcon(name: "monitor", size: 18).foregroundStyle(SettingsColors.muted(scheme))
-                        Text("Fondation").font(SFont.ui(12, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
-                    }
-                    .padding(.horizontal, 17)
-                    .frame(width: 170, height: 51, alignment: .leading)
-                    .background(Capsule().fill(nodeBg))
-                    .overlay(Capsule().strokeBorder(SettingsColors.strong(scheme).opacity(0.25), lineWidth: 1))
-                    .offset(x: 104, y: 81)
-                    Text("This device").font(SFont.ui(11, .medium)).foregroundStyle(SettingsColors.strong(scheme))
-                        .frame(width: 101, height: 21)
-                        .background(Capsule().fill(scheme == .dark ? Color.black : Color.white))
-                        .overlay(Capsule().strokeBorder(Self.inUse.opacity(0.7), lineWidth: 1))
-                        .offset(x: 403, y: 96)
-                    if let m = local {
-                        HStack(alignment: .center, spacing: 9) {
-                            ZStack(alignment: .bottomTrailing) {
-                                LucideIcon(name: "laptop", size: 16).foregroundStyle(SettingsColors.strong(scheme).opacity(0.8))
-                                    .frame(width: 28, height: 28)
-                                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.03)))
-                                Circle().fill(m.status == "In use" ? Self.inUse : SettingsColors.muted(scheme))
-                                    .frame(width: 8, height: 8)
-                                    .overlay(Circle().strokeBorder(nodeBg, lineWidth: 2).frame(width: 12, height: 12))
-                                    .offset(x: -2, y: 3)
-                            }
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text(m.name).font(SFont.ui(12, .semibold)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(2)
-                                Text(linkedEnvironments ? m.status : "Linked environments is off").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1)
-                            }
-                            .frame(width: 138, alignment: .leading)
-                        }
-                        .padding(.horizontal, 12)
-                        .frame(width: 207, height: 78, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(nodeBg))
-                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(SettingsColors.strong(scheme).opacity(0.2), lineWidth: 1))
-                        .offset(x: 534, y: 68)
-                        .accessibilityLabel("\(m.name), \(m.status)")
-                    }
-                }
-                .scaleEffect(zoom, anchor: .center)
-            }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-            .frame(height: 179)
-            .background(band)
-            .clipped()
             Rectangle().fill(hairline).frame(height: 1)
             HStack(spacing: 12) {
                 legend("In use") { Rectangle().fill(Self.inUse).frame(width: 18, height: 2) }
@@ -519,14 +544,16 @@ struct EnvironmentsSettingsPage: View {
             .frame(height: 38)
             .background(band)
             Rectangle().fill(hairline).frame(height: 1)
-            VStack(alignment: .leading, spacing: 0) {
-                SText(text: "\(ms.count) machine\(ms.count == 1 ? "" : "s")", size: 14, weight: .medium, lineHeight: 20)
-                    .foregroundStyle(SettingsColors.strong(scheme))
+            HStack {
+                Text("This app").font(SFont.ui(11, .medium)).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 240, alignment: .leading)
+                Text("Environments").font(SFont.ui(11, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                Spacer()
             }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-            .padding(.horizontal, 16)
-            .padding(.top, 13)
-            .frame(height: 80, alignment: .top)
+            .padding(.horizontal, 36).padding(.top, 8)
+            .background(band)
+            // Carte des liens entre machines (EnvironmentLinkMap.swift) : nœuds, flèches, détails, Link several….
+            EnvironmentLinkMapView(store: store, model: linkModel, find: find, zoom: zoom, onZoom: { zoom = $0 })
+                .background(band)
         }
     }
 
@@ -568,9 +595,9 @@ struct EnvironmentsSettingsPage: View {
             SRow("Automatically balance load", loadSummary) {
                 SSwitch(isOn: $loadBalancing, label: "Automatically balance load")
             }
-            SRow("", "New threads in shared projects start on the machine with the most free CPU and memory, weighted by each machine's preference.")
+            SRow("", "New threads start on the machine with the most free resources.")
             ForEach(machines, id: \.id) { m in
-                SRow(m.name, m.detail) {
+                SRow(m.name) {
                     SPicker(value: Binding(get: { String(bucket(loadWeights[m.id])) },
                                            set: { v in var d = loadWeights; d[m.id] = Int(v) ?? 50; loadWeightsJSON = PrefJSON.encode(d) }),
                             options: Self.loadOptions.map { (String($0.0), $0.1) }, width: 128, label: "\(m.name) load preference")
@@ -582,9 +609,9 @@ struct EnvironmentsSettingsPage: View {
 
     private var prSharingSection: some View {
         SSection("Pull request sharing", subtitle: prSummary) {
-            SRow("", "Machines you trust here can read PR data through each other's source control access. Enable both machines. Read and act may use broader permissions than the machine that owns them. This applies only to this device.")
+            SRow("", "Let trusted machines read pull requests through each other. This device only.")
             ForEach(machines, id: \.id) { m in
-                SRow(m.name, m.detail) {
+                SRow(m.name) {
                     SPicker(value: Binding(get: { prRouting[m.id] ?? "off" },
                                            set: { v in var d = prRouting; d[m.id] = v; prRoutingJSON = PrefJSON.encode(d) }),
                             options: [("off", "Off"), ("read", "Read PRs"), ("read-write", "Read and act")], width: 128, label: "\(m.name) pull request routing")
@@ -650,6 +677,9 @@ struct SharingSettingsPage: View {
     var body: some View {
         let env = store.shell?.environment
         let envId = env?.environmentId ?? "local"
+        // Politique gérée : appareils distants et tunnel de prévisualisation (T3 managedCapabilityDenial).
+        ManagedPolicyNote("remoteClients", base: store.baseURL).padding(.horizontal, 16)
+        ManagedPolicyNote("previewTunnel", base: store.baseURL).padding(.horizontal, 16)
         SSection(EnvPrefs.displayName(envId, fallback: env?.name ?? "This Mac"), icon: AnyView(LucideIcon(name: EnvPrefs.lucide(envId), size: 16).foregroundStyle(SettingsColors.strong(scheme))), accessory: {
             ThisMachineMenu(envId: envId, currentName: env?.name ?? "This Mac")
         }) {
@@ -665,8 +695,9 @@ struct SharingSettingsPage: View {
             SRow("MCP URL", "Give this URL to an agent running on this machine: \(mcpURL)") {
                 SButton(copied == "mcp" ? "Copied" : "Copy") { SettingsShell.copy(mcpURL); copied = "mcp" }
             }
-            SRow("Preview tunnel", "Lets other devices open this machine's local servers: browser tabs loaded on the device, Open on this device, and port forwarding. Off: browser tabs stream from this machine.") {
+            SRow("Preview tunnel", ManagedPolicyModel.shared.denial("previewTunnel") ?? "Lets other devices open this machine's local servers: browser tabs loaded on the device, Open on this device, and port forwarding. Off: browser tabs stream from this machine.") {
                 SSwitch(isOn: $previewTunnel, label: "Allow the preview tunnel")
+                    .disabled(ManagedPolicyModel.shared.denial("previewTunnel") != nil)
             }
             SDetailsRow(title: "Permissions") {
                 SRow("Require approval for new devices", "Ask on this Mac before a newly paired device can connect.") {
@@ -759,11 +790,12 @@ struct MaintenanceSettingsPage: View {
     @Binding var scopeProject: String
     @AppStorage(Pref.providerUpdateChecks) private var updateChecks = true
     @AppStorage(Pref.continueAfterRestart) private var continueAfterRestart = true
-    @AppStorage(Pref.backgroundProfile) private var profile = "balanced"
     @AppStorage(Pref.deleteBrowserArtifactsDays) private var artifactDays = 0
     @AppStorage(Pref.deleteLogsDays) private var logDays = 0
     @AppStorage(Pref.lastCleanup) private var lastCleanup = "0 removed, 0 kept"
-    @State private var policy = false
+    /// Dernier passage du nettoyage (T3 `StorageCleanupReport`) : date, octets libérés, entrées par dossier.
+    @AppStorage("pref.storage.lastCleanupReport") private var reportJSON = ""
+    @State private var cleaning = false
     @State private var diagnostics = ProcessInfo.processInfo.environment["FONDATION_SETTINGS_SHEET"] == "diagnostics"
 
     var body: some View {
@@ -777,20 +809,7 @@ struct MaintenanceSettingsPage: View {
             }
         }
         SSection("Background activity") {
-            SRow("Background activity", "Pauses probes for idle clients, locked hosts, or low power mode.") {
-                SPicker(value: $profile, options: [("performance", "Performance"), ("balanced", "Balanced"), ("saver", "Power saver")], width: 160, label: "Background activity profile")
-            }
-            .titleExtra {
-                Button { policy.toggle() } label: {
-                    LucideIcon(name: "info", size: 14).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 20, height: 20).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Background policy details")
-                .popover(isPresented: $policy) {
-                    Text("Performance: probes never pause. Balanced: probes pause while no client is focused or the Mac is locked. Power saver: probes also pause in Low Power Mode and on battery.")
-                        .font(.system(size: 12.5)).padding(12).frame(width: 300)
-                }
-            }
+            BackgroundActivityRow(scopeProject: scopeProject)
             SRow("Keep awake while agents work", "Stop the computer from going to sleep while agents are working, and let it sleep once they finish. Closing a laptop lid still puts it to sleep.") {
                 SSwitch(isOn: store.serverBinding(\.keepAwakeWhileWorking, fallback: true), label: "Keep awake while agents work")
             }
@@ -800,17 +819,25 @@ struct MaintenanceSettingsPage: View {
             daysRow("Delete old rotated logs", "Delete inactive rotated log files after this many days. Current logs are kept.", $logDays)
         }
         SSection("Cleanup") {
-            SRow("Delete now", artifactDays == 0 && logDays == 0 ? "Turn on a cleanup rule to use this." : "Apply the cleanup rules above now, then compact the database.") {
+            SRow("Delete now", artifactDays == 0 && logDays == 0 ? "Turn on a cleanup rule to use this." : (report.map(lastRunText) ?? "Cleanup hasn't run yet.")) {
                 SConfirmButton(
                     title: "Delete now", destructive: false,
                     confirmTitle: "Delete old artifacts and logs now?",
                     message: "Removes browser captures older than \(artifactDays) days and rotated logs older than \(logDays) days on this Mac, then compacts the database.",
                     confirmLabel: "Delete"
                 ) { Task { await cleanup() } }
-                .disabled(artifactDays == 0 && logDays == 0)
+                .disabled(cleaning || (artifactDays == 0 && logDays == 0))
             }
-            SDisclosureRow(title: "Last run", value: lastCleanup) {
-                SMuted("Removes browser captures and rotated logs older than the rules above, then compacts the database.")
+            if let r = report {
+                SDisclosureRow(title: "Last run", value: lastCleanup) {
+                    ForEach(r.entries, id: \.kind) { e in
+                        let name = e.kind == "logs" ? "Rotated logs" : "Browser artifacts"
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(name).font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                            SMuted("\(e.removed) removed, \(e.kept) kept, \(e.failed) failed · \(ByteCountFormatter.string(fromByteCount: e.bytes, countStyle: .file))")
+                        }
+                    }
+                }
             }
         }
         SSection("Diagnostics") {
@@ -819,6 +846,7 @@ struct MaintenanceSettingsPage: View {
             }
         }
         .sheet(isPresented: $diagnostics) { diagnosticsSheet }
+        T3ImportSection(store: store)
     }
 
     private func daysRow(_ title: String, _ detail: String, _ days: Binding<Int>) -> some View {
@@ -826,6 +854,7 @@ struct MaintenanceSettingsPage: View {
             HStack(spacing: 8) {
                 if days.wrappedValue > 0 {
                     SStepper(value: days, range: 1...365, label: "days")
+                        .accessibilityLabel("\(title) in days")
                 } else {
                     SMuted("Off")
                 }
@@ -870,22 +899,50 @@ struct MaintenanceSettingsPage: View {
         let fm = FileManager.default
         let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!.appendingPathComponent("FondationUltra")
         let logs = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs")
-        var removed = 0, kept = 0
-        func sweep(_ dir: URL, days: Int, match: (URL) -> Bool) {
-            guard days > 0, let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
+        cleaning = true
+        defer { cleaning = false }
+        var entries: [CleanupEntry] = []
+        func sweep(_ kind: String, _ dir: URL, days: Int, match: (URL) -> Bool) {
+            guard days > 0, let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey, .totalFileAllocatedSizeKey]) else { return }
+            var e = CleanupEntry(kind: kind)
             let cutoff = Date().addingTimeInterval(-Double(days) * 86400)
             for u in items where match(u) {
-                let m = (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? Date()
-                if m < cutoff, (try? fm.removeItem(at: u)) != nil { removed += 1 } else { kept += 1 }
+                let v = try? u.resourceValues(forKeys: [.contentModificationDateKey, .totalFileAllocatedSizeKey])
+                guard (v?.contentModificationDate ?? Date()) < cutoff else { e.kept += 1; continue }
+                do { try fm.removeItem(at: u); e.removed += 1; e.bytes += Int64(v?.totalFileAllocatedSize ?? 0) } catch { e.failed += 1 }
             }
+            entries.append(e)
         }
-        sweep(support.appendingPathComponent("BrowserArtifacts"), days: artifactDays) { _ in true }
-        sweep(logs, days: logDays) { u in
+        sweep("browser-artifacts", support.appendingPathComponent("BrowserArtifacts"), days: artifactDays) { _ in true }
+        sweep("logs", logs, days: logDays) { u in
             let n = u.lastPathComponent.lowercased()
             return n.contains("fondation") && (n.hasSuffix(".1") || n.hasSuffix(".gz") || n.range(of: #"\.\d+(\.log)?$"#, options: .regularExpression) != nil)
         }
-        await store.reclaimDatabaseSpace()
-        lastCleanup = "\(removed) removed, \(kept) kept · \(Date().formatted(date: .abbreviated, time: .shortened))"
+        if !store.isConnected {
+            let label = Host.current().localizedName ?? "This Mac"
+            ToastCenter.shared.show(.error, "Could not run cleanup on \(label)", description: "The environment is not connected.")
+        } else {
+            await store.reclaimDatabaseSpace()
+        }
+        let r = CleanupReport(finishedAt: Date().timeIntervalSince1970, entries: entries)
+        if let d = try? JSONEncoder().encode(r) { reportJSON = String(decoding: d, as: UTF8.self) }
+        let removed = entries.reduce(0) { $0 + $1.removed }, kept = entries.reduce(0) { $0 + $1.kept }, failed = entries.reduce(0) { $0 + $1.failed }
+        lastCleanup = failed > 0 ? "\(removed) removed, \(kept) kept, \(failed) failed" : "\(removed) removed, \(kept) kept"
+    }
+
+    struct CleanupEntry: Codable { var kind: String; var removed = 0; var kept = 0; var failed = 0; var bytes: Int64 = 0 }
+    struct CleanupReport: Codable { var finishedAt: Double; var entries: [CleanupEntry] }
+
+    private var report: CleanupReport? { reportJSON.isEmpty ? nil : try? JSONDecoder().decode(CleanupReport.self, from: Data(reportJSON.utf8)) }
+
+    /// Textes T3 « Last run {when}. {bytes} recovered. » (+ « {count} items couldn't be removed. »).
+    private func lastRunText(_ r: CleanupReport) -> String {
+        let when = T3.relative(Int64(r.finishedAt * 1000))
+        let bytes = ByteCountFormatter.string(fromByteCount: r.entries.reduce(0) { $0 + $1.bytes }, countStyle: .file)
+        let count = r.entries.reduce(0) { $0 + $1.failed }
+        if count == 1 { return "Last run \(when). \(bytes) recovered. \(count) item couldn't be removed." }
+        if count > 1 { return "Last run \(when). \(bytes) recovered. \(count) items couldn't be removed." }
+        return "Last run \(when). \(bytes) recovered."
     }
 }
 
@@ -910,15 +967,20 @@ struct LabsSettingsPage: View {
             SRow("Boring sidebar (group by project)", "Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.") {
                 SSwitch(isOn: $boringSidebar, label: "Boring sidebar (group by project)")
             }
-            SRow("Guest links", "Share a thread with a guest who watches it live in a browser and sends messages you approve. Needs network access in Sharing & access. Turning it off stops every guest link.") {
+            if boringSidebar { BoringSidebarMultilineRow().disabled(!scopeProject.isEmpty) }
+            SRow("Guest links", "Share a thread with a guest who watches it live in a browser and sends messages you approve. Needs Fondation Connect: sign in and link this machine in Sharing & access. Turning it off stops every guest link.") {
                 SSwitch(isOn: $guestLinks, label: "Guest links")
             }
+            // Le démon fait foi (guest_share.rs) : couper le réglage met fin à tous les liens invités.
+            .task { if let st = try? await store.guestShareSettings(), st.enabled != guestLinks { guestLinks = st.enabled } }
+            .onChange(of: guestLinks) { _, on in Task { try? await store.setGuestShareEnabled(on) } }
             SRow("Linked environments", "Let agents here work on your other machines, and theirs here. Turn it on for each machine, then link them in Environments. While off, nothing new starts over a link; running tasks finish.") {
                 SSwitch(isOn: $linkedEnvironments, label: "Linked environments")
             }
             SRow("Workflows", "Run multi-step workflows from files in the workflows folder of this server's home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.") {
                 SSwitch(isOn: $workflows, label: "Workflows")
             }
+            if workflows { SkippedRunsKeptRow(store: store).disabled(!scopeProject.isEmpty) }
             SRow("Suggest next prompt", "Show a predicted next message in the empty composer after a Claude or Codex turn. Tab uses it. Each is an extra cached request on your plan.") {
                 SSwitch(isOn: $suggestNextPrompt, label: "Suggest next prompt")
             }
@@ -952,7 +1014,9 @@ struct AboutSettingsPage: View {
     var onOpenWelcome: () -> Void
     @State private var copied = false
     @State private var showPairing = false
+    @State private var showLicenses = false
     @State private var sheetText: (String, String)?
+    @State private var showPrivacy = false
 
     private var version: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] != nil ? AppVersion.display : (store.shell?.environment.daemonVersion ?? "?")
@@ -960,6 +1024,7 @@ struct AboutSettingsPage: View {
 
     var body: some View {
         SSection("App") {
+            ManagedOrganizationRow()
             SRow("Version", "Current version of the application.")
                 .titleExtra {
                     Button { SettingsShell.copy(version); copied = true } label: {
@@ -968,12 +1033,13 @@ struct AboutSettingsPage: View {
                     }
                     .buttonStyle(.plain)
                     .help("Daemon \(store.shell?.environment.daemonVersion ?? "?") · protocol \(store.shell?.environment.protocolVersion ?? 0). Click to copy.")
-                    .accessibilityLabel("Copy version \(version)")
+                    .accessibilityLabel("Copy version")
                 }
             SRow("Mobile app", "Connect to your server from your phone or tablet.") {
                 HStack(spacing: 8) {
-                    SButton("iPhone and iPad", systemImage: "iphone") { showPairing = true }
-                    SButton("Android", systemImage: "smartphone") {
+                    // Vrais logos : Apple (SF Symbol) et robot Android (AndroidMark, vectoriel template).
+                    SButton("iPhone and iPad", systemImage: "apple.logo") { showPairing = true }
+                    SButton("Android", systemImage: "asset:AndroidMark") {
                         sheetText = ("Android", "There is no Android app yet. Use the pairing link from Sharing & access in a browser on the device.")
                     }
                 }
@@ -985,22 +1051,22 @@ struct AboutSettingsPage: View {
             AppUpdateSettingsRows()
         }
         SSection("Legal") {
-            SRow("Privacy policy", "How Fondation handles your data. Everything stays on your machines; no product usage data is collected.") {
-                SButton("View policy") {
-                    sheetText = ("Privacy policy", "Fondation runs entirely on your own machines. Threads, settings and files are stored in the local SQLite database of the daemon. Nothing is sent to Fondation servers. Providers (Claude, Codex, ACP agents) receive your prompts under their own terms.")
-                }
+            SRow("Privacy policy", "What stays on your machines, what Fondation Connect can see, and what is never collected.") {
+                SButton("View policy") { showPrivacy = true }
             }
             SRow("Open source licenses", "Notices for dependencies, assets, and optional tools used by Fondation.") {
-                SButton("View licenses") {
-                    sheetText = ("Open source licenses", "Rust: tokio, axum, tower-http, serde, rusqlite (SQLite, public domain), tantivy, quinn, rmp-serde, zstd, parking_lot, uuid, thiserror, tracing (MIT / Apache-2.0).\nSwift: SwiftUI, AppKit, AVFoundation (Apple SDK), Sparkle (MIT).\nParts are based on the MIT-licensed T3 Code source (Copyright (c) 2026 T3 Tools Inc.). Fondation is an independent project, not affiliated with or endorsed by T3 Tools Inc.")
-                }
+                SButton("View licenses") { showLicenses = true }
             }
         }
+        .sheet(isPresented: $showLicenses) { OpenSourceLicensesSheet { showLicenses = false } }
+        // Politique partagée avec l'iPhone (FondationKit PrivacyPolicy.swift).
+        .sheet(isPresented: $showPrivacy) { PrivacyPolicyView { showPrivacy = false }.frame(width: 560, height: 640) }
+        .task { await ManagedPolicyModel.shared.load(store.baseURL) }
         .sheet(isPresented: $showPairing) {
             VStack(spacing: 12) {
                 if let pair = store.pairingInfo {
                     QRCodeView(payload: pair.uri).frame(width: 200, height: 200)
-                    Text("Scan with Fondation on iPhone or iPad.").font(.system(size: 13))
+                    Text("Scan with your phone camera.").font(.system(size: 13))
                 } else { ProgressView() }
                 SButton("Done") { showPairing = false }
             }
@@ -1022,34 +1088,22 @@ struct AboutSettingsPage: View {
 // ── Archive ──
 
 /// Copie de `_chat.settings.archived` de T3 : threads archivés groupés par projet (titre de section =
-/// projet), "Archived … · Created …", boutons Unarchive / Delete. Les archivés sont ceux que la barre
-/// latérale range sous `fondation.sidebar.archived` (lecture seule ici) ; Unarchive passe par
-/// `unarchiveNotification`, que la barre latérale applique.
+/// projet), recherche sur le titre, boutons Unarchive / Delete. La liste vient du démon
+/// (`GET /api/threads/archived`, `archived_at_ms`) et suit les autres clients en direct.
 struct ArchiveSettingsPage: View {
-    static let archivedKey = "fondation.sidebar.archived"
-    static let unarchiveNotification = Notification.Name("fondation.settings.unarchive")
-
     @Environment(\.colorScheme) private var scheme
     @Bindable var store: FondationStoreViewModel
     @Binding var scopeProject: String
-    @AppStorage(Pref.confirmDelete) private var confirmDelete = true
-    @State private var archivedIds: [String] = ArchiveSettingsPage.readArchived()
-
-    /// Clé de la sidebar, lue seulement. `FONDATION_SETTINGS_ARCHIVED=id1,id2` ajoute des ids pour les captures de preuve.
-    static func readArchived() -> [String] {
-        let extra = (ProcessInfo.processInfo.environment["FONDATION_SETTINGS_ARCHIVED"] ?? "").split(separator: ",").map(String.init)
-        return (UserDefaults.standard.stringArray(forKey: archivedKey) ?? []) + extra
-    }
+    @State private var query = ""
     @State private var busy: Set<String> = []
     @State private var toDelete: ThreadSummary?
+    @State private var loading = true
 
     private var threads: [ThreadSummary] {
-        let ids = Set(archivedIds)
-        var seen = Set<String>()
-        let all = (store.shell?.activeThreads ?? []) + store.settledThreads
-        return all.filter { ids.contains($0.id) && seen.insert($0.id).inserted }
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return store.archivedThreads
             .filter { scopeProject.isEmpty || $0.projectId == scopeProject }
-            .sorted { $0.updatedAtMs > $1.updatedAtMs }
+            .filter { q.isEmpty || $0.title.lowercased().contains(q) || projectName($0.projectId).lowercased().contains(q) }
     }
 
     private var groups: [(project: String, name: String, threads: [ThreadSummary])] {
@@ -1064,10 +1118,25 @@ struct ArchiveSettingsPage: View {
 
     var body: some View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
+        HStack(spacing: 8) {
+            STextField(placeholder: "Search archived threads", text: $query, width: nil)
+                .accessibilityLabel("Search archived threads")
+            if !threads.isEmpty {
+                SButton("Unarchive all", systemImage: "arrow.uturn.backward") { unarchive(threads) }
+            }
+        }
         if groups.isEmpty {
             SSection("Archived threads") {
-                SRow("No archived threads", "Archived threads will appear here.")
-                    .titleIcon("archive")
+                if loading {
+                    SRow("Loading archived threads", "Checking connected environments.")
+                        .titleIcon("archive")
+                } else if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    SRow("No matching archived threads", "Try another title or project name.")
+                        .titleIcon("archive")
+                } else {
+                    SRow("No archived threads", "Archived threads will appear here.")
+                        .titleIcon("archive")
+                }
             }
         }
         ForEach(groups, id: \.project) { g in
@@ -1077,35 +1146,32 @@ struct ArchiveSettingsPage: View {
         }
         Color.clear.frame(height: 1)
             .confirmationDialog("Delete \(toDelete?.title ?? "")?", isPresented: Binding(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } }), titleVisibility: .visible) {
-                Button("Delete", role: .destructive) {
+                Button("Delete permanently", role: .destructive) {
                     if let t = toDelete { delete(t) }
                     toDelete = nil
                 }
             } message: { Text("The thread and its chat history are deleted. This cannot be undone.") }
-            .task { await store.refreshSettledThreads() }
-            .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in
-                let ids = Self.readArchived()
-                if ids != archivedIds { archivedIds = ids }
-            }
+            .task { await store.refreshArchivedThreads(); loading = false }
+            // Archivé ou restauré ailleurs (barre latérale, iOS) : la liste suit.
+            .task(id: store.archivedThreadIds) { await store.refreshArchivedThreads() }
     }
 
     private func row(_ t: ThreadSummary) -> some View {
-        SRow(t.title, "Archived \(T3.relative(t.updatedAtMs)) ago") {
+        let rel = T3.relative(t.archivedAtMs ?? t.updatedAtMs)
+        return SRow(t.title, rel == "now" ? "Archived just now" : "Archived \(rel) ago") {
             HStack(spacing: 8) {
-                iconButton("archive-x", label: "Unarchive \(t.title)", help: "Unarchive", destructive: false) { unarchive(t) }
-                iconButton("trash-2", label: "Delete \(t.title)", help: "Delete", destructive: true) {
-                    if confirmDelete { toDelete = t } else { delete(t) }
-                }
+                iconButton("archive-restore", label: "Unarchive \(t.title)", help: "Unarchive", destructive: false, id: t.id) { unarchive([t]) }
+                iconButton("trash-2", label: "Delete \(t.title)", help: "Delete permanently", destructive: true, id: t.id) { toDelete = t }
             }
         }
         .contextMenu {
-            Button("Unarchive") { unarchive(t) }
-            Button("Delete", role: .destructive) { if confirmDelete { toDelete = t } else { delete(t) } }
+            Button("Unarchive") { unarchive([t]) }
+            Button("Delete permanently…", role: .destructive) { toDelete = t }
         }
     }
 
     /// Bouton `icon-sm` de T3 : 28 px, bordure, variante destructive-outline pour Delete.
-    private func iconButton(_ icon: String, label: String, help: String, destructive: Bool, action: @escaping () -> Void) -> some View {
+    private func iconButton(_ icon: String, label: String, help: String, destructive: Bool, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             LucideIcon(name: icon, size: 14)
                 .foregroundStyle(destructive ? T3.hex(0xF87171) : SettingsColors.strong(scheme))
@@ -1114,23 +1180,78 @@ struct ArchiveSettingsPage: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(busy.contains(label))
+        .disabled(busy.contains(id))
         .help(help)
         .accessibilityLabel(label)
     }
 
     private func projectName(_ id: String) -> String { store.shell?.projects.first { $0.id == id }?.name ?? "No project" }
 
-    private func unarchive(_ t: ThreadSummary) {
-        NotificationCenter.default.post(name: Self.unarchiveNotification, object: [t.id])
-        archivedIds.removeAll { $0 == t.id }
+    private func unarchive(_ list: [ThreadSummary]) {
+        let ids = list.map(\.id)
+        busy.formUnion(ids)
+        Task {
+            let r = await store.archiveThreads(ids, archived: false)
+            busy.subtract(ids)
+            await store.refreshArchivedThreads()
+            if let first = r.failures.values.first {
+                ToastCenter.shared.show(.error, "Could not unarchive \(r.failures.count == 1 ? "thread" : "\(r.failures.count) threads")", description: first)
+            } else if !r.done.isEmpty {
+                ToastCenter.shared.show(.success, r.done.count == 1 ? "Thread unarchived" : "Unarchived \(r.done.count) threads")
+            }
+        }
     }
 
     private func delete(_ t: ThreadSummary) {
+        busy.insert(t.id)
         Task {
-            await store.deleteThread(t.id)
-            NotificationCenter.default.post(name: Self.unarchiveNotification, object: [t.id])
-            await store.refreshSettledThreads()
+            let err = await store.deleteThreadPermanently(t.id)
+            busy.remove(t.id)
+            await store.refreshArchivedThreads()
+            if let err { ToastCenter.shared.show(.error, "Archived thread action failed", description: err) }
         }
+    }
+}
+
+/// Ligne fine de l'étagère du bas : « Archive settled » dans le tiroir Settled, « Archived N » vers
+/// Settings > Archive.
+struct ArchiveShelfButton: View {
+    @Environment(\.colorScheme) private var scheme
+    let title: String
+    let icon: String
+    var count: Int? = nil
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: icon).font(.system(size: 11))
+                Text(title).font(T3.small)
+                Spacer()
+                if let count { Text("\(count)").font(T3.small) }
+                if count != nil { Image(systemName: "chevron.right").font(.system(size: 9.5, weight: .semibold)) }
+            }
+            .foregroundStyle(hover ? T3.text(scheme) : T3.textMuted(scheme))
+            .padding(.horizontal, 18)
+            .frame(height: 30)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .accessibilityLabel(count.map { "\(title), \($0) threads" } ?? title)
+    }
+}
+
+/// Retour d'une archive groupée : T3 « Could not archive N threads » avec le motif du démon.
+@MainActor
+enum ArchiveFeedback {
+    static func report(_ r: ThreadBulkResult, total: Int) {
+        guard let first = r.failures.values.first else { return }
+        let n = r.failures.count
+        let title = r.done.isEmpty && n == total
+            ? (n == 1 ? "Could not archive thread" : "Could not archive threads")
+            : "Could not archive \(n) \(n == 1 ? "thread" : "threads")"
+        ToastCenter.shared.show(.error, title, description: first)
     }
 }

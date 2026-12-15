@@ -81,10 +81,10 @@ pub fn project_keep_prs_key(project_id: &str) -> String {
 /// Whether "Keep threads with a PR" is on for a project (override, else global, else T3's `false`).
 pub fn keep_pull_requests(store: &FondationStore, project_id: &str) -> bool {
     for key in [project_keep_prs_key(project_id), KEEP_PRS_KEY.to_string()] {
-        if let Ok(Some(value)) = store.get_kv(&key) {
-            if let Some(on) = parse_switch(&value) {
-                return on;
-            }
+        if let Ok(Some(value)) = store.get_kv(&key)
+            && let Some(on) = parse_switch(&value)
+        {
+            return on;
         }
     }
     false
@@ -112,10 +112,10 @@ fn parse_switch(value: &serde_json::Value) -> Option<bool> {
 /// Whether merged threads of a project auto-settle (project override, else global, else T3's `true`).
 pub fn on_merge(store: &FondationStore, project_id: &str) -> bool {
     for key in [project_on_merge_key(project_id), ON_MERGE_KEY.to_string()] {
-        if let Ok(Some(value)) = store.get_kv(&key) {
-            if let Some(on) = parse_switch(&value) {
-                return on;
-            }
+        if let Ok(Some(value)) = store.get_kv(&key)
+            && let Some(on) = parse_switch(&value)
+        {
+            return on;
         }
     }
     true
@@ -142,10 +142,10 @@ fn parse_days(value: &serde_json::Value) -> Option<Option<i64>> {
 /// The delay in days for a project's threads, or `None` when auto-settle is off for it.
 pub fn after_days(store: &FondationStore, project_id: &str) -> Option<i64> {
     for key in [project_key(project_id), GLOBAL_KEY.to_string()] {
-        if let Ok(Some(value)) = store.get_kv(&key) {
-            if let Some(days) = parse_days(&value) {
-                return days;
-            }
+        if let Ok(Some(value)) = store.get_kv(&key)
+            && let Some(days) = parse_days(&value)
+        {
+            return days;
         }
     }
     Some(DEFAULT_AUTO_SETTLE_AFTER_DAYS)

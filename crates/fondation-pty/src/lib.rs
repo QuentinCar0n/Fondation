@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use fondation_protocol::{DirtyRow, TerminalSnapshot};
 use parking_lot::Mutex;
-use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
+use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
+use std::sync::atomic::{AtomicU8, Ordering};
 use thiserror::Error;
 use tokio::sync::broadcast;
 use vte::{Params, Parser, Perform};
@@ -239,6 +240,52 @@ struct PtySession {
     writer: Mutex<Box<dyn Write + Send>>,
     master: Mutex<Box<dyn MasterPty + Send>>,
     grid: Arc<Mutex<ScreenGrid>>,
+    child: Mutex<Box<dyn Child + Send + Sync>>,
+    /// Reader state: STARTING until the shell prints, RUNNING after, ERROR on a read failure.
+    phase: Arc<AtomicU8>,
+}
+
+const PHASE_STARTING: u8 = 0;
+const PHASE_RUNNING: u8 = 1;
+const PHASE_ERROR: u8 = 2;
+
+/// Lifecycle of one terminal, as T3 `TerminalSessionState.status` (`terminalMenu.ts`):
+/// `starting` (spawned, no output yet), `running`, `exited` (the shell ended), `error` (the PTY failed).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TerminalStatus {
+    pub terminal_id: String,
+    pub status: &'static str,
+    /// A foreground job other than the shell owns the PTY (T3 "Task running" against "Ready").
+    pub has_running_subprocess: bool,
+    pub exit_code: Option<u32>,
+}
+
+fn status_of(terminal_id: &str, s: &PtySession) -> TerminalStatus {
+    let mut child = s.child.lock();
+    let exited = child.try_wait().ok().flatten();
+    if let Some(code) = exited {
+        return TerminalStatus {
+            terminal_id: terminal_id.to_string(),
+            status: "exited",
+            has_running_subprocess: false,
+            exit_code: Some(code.exit_code()),
+        };
+    }
+    let status = match s.phase.load(Ordering::Relaxed) {
+        PHASE_STARTING => "starting",
+        PHASE_ERROR => "error",
+        _ => "running",
+    };
+    // The PTY's foreground process group differs from the shell's while a command runs.
+    let leader = s.master.lock().process_group_leader();
+    let shell = child.process_id();
+    let busy = matches!((leader, shell), (Some(l), Some(p)) if l > 0 && l as u32 != p);
+    TerminalStatus {
+        terminal_id: terminal_id.to_string(),
+        status,
+        has_running_subprocess: status == "running" && busy,
+        exit_code: None,
+    }
 }
 
 pub struct PtyManager {
@@ -271,6 +318,20 @@ impl PtyManager {
         self.sessions.lock().len()
     }
 
+    /// Status of every open terminal, sorted by id (`GET /api/terminals/status`).
+    pub fn statuses(&self) -> Vec<TerminalStatus> {
+        let sessions: Vec<(String, Arc<PtySession>)> = self
+            .sessions
+            .lock()
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        let mut out: Vec<TerminalStatus> =
+            sessions.iter().map(|(id, s)| status_of(id, s)).collect();
+        out.sort_by(|a, b| a.terminal_id.cmp(&b.terminal_id));
+        out
+    }
+
     pub fn open(
         &self,
         terminal_id: String,
@@ -298,7 +359,7 @@ impl PtyManager {
         }
         cmd.env("TERM", "xterm-256color");
 
-        let _child = pair
+        let child = pair
             .slave
             .spawn_command(cmd)
             .map_err(|e| PtyError::Spawn(e.to_string()))?;
@@ -314,10 +375,13 @@ impl PtyManager {
             .map_err(|e| PtyError::Spawn(e.to_string()))?;
 
         let grid = Arc::new(Mutex::new(ScreenGrid::new(cols, rows)));
+        let phase = Arc::new(AtomicU8::new(PHASE_STARTING));
         let session = Arc::new(PtySession {
             writer: Mutex::new(writer),
             master: Mutex::new(pair.master),
             grid: grid.clone(),
+            child: Mutex::new(child),
+            phase: phase.clone(),
         });
         self.sessions.lock().insert(terminal_id.clone(), session);
 
@@ -325,10 +389,23 @@ impl PtyManager {
         std::thread::spawn(move || {
             let mut parser = Parser::new();
             let mut buf = [0u8; 4096];
-            while let Ok(n) = reader.read(&mut buf) {
-                if n == 0 {
-                    break;
-                }
+            loop {
+                let n = match reader.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => n,
+                    // EIO is how a PTY reports that the shell closed its side: not a failure.
+                    Err(e) if e.raw_os_error() == Some(5) => break,
+                    Err(_) => {
+                        phase.store(PHASE_ERROR, Ordering::Relaxed);
+                        break;
+                    }
+                };
+                let _ = phase.compare_exchange(
+                    PHASE_STARTING,
+                    PHASE_RUNNING,
+                    Ordering::Relaxed,
+                    Ordering::Relaxed,
+                );
                 let (c, r, cr, cc, dirty_rows) = {
                     let mut g = grid.lock();
                     parser.advance(&mut *g, &buf[..n]);
@@ -431,6 +508,50 @@ impl PtyManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn wait_for(m: &PtyManager, id: &str, want: &str) -> TerminalStatus {
+        for _ in 0..200 {
+            let st = m
+                .statuses()
+                .into_iter()
+                .find(|s| s.terminal_id == id)
+                .unwrap();
+            if st.status == want {
+                return st;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        panic!("terminal {id} never reached {want}");
+    }
+
+    #[test]
+    fn statuses_follow_the_shell_lifecycle() {
+        let m = PtyManager::default();
+        m.open("t_status".into(), ".", 40, 10).unwrap();
+        let st = m.statuses();
+        assert_eq!(st.len(), 1);
+        assert!(st[0].status == "starting" || st[0].status == "running");
+        m.write("t_status", b"echo ready\r").unwrap();
+        let running = wait_for(&m, "t_status", "running");
+        assert_eq!(running.exit_code, None);
+        m.write("t_status", b"sleep 2\r").unwrap();
+        let mut busy = false;
+        for _ in 0..80 {
+            if m.statuses()[0].has_running_subprocess {
+                busy = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        assert!(busy, "a foreground job shows as a running task");
+        m.write("t_status", b"\x03").unwrap();
+        m.write("t_status", b"exit 3\r").unwrap();
+        let exited = wait_for(&m, "t_status", "exited");
+        assert_eq!(exited.exit_code, Some(3));
+        assert!(!exited.has_running_subprocess);
+        m.close("t_status");
+        assert!(m.statuses().is_empty());
+    }
 
     #[test]
     fn vt_grid_emits_only_dirty_rows_and_snapshots() {

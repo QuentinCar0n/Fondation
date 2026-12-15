@@ -90,7 +90,8 @@ struct MobileAttachmentScreen: View {
                 .toolbar {
                     ToolbarItem(placement: .principal) {
                         VStack(spacing: 1) {
-                            Text(name).font(.system(size: 16, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                            // [w4] Enregistrement « Raw audio » : titre « Audio » (T3 AttachmentFileScreen).
+                            Text(W4RawAudio.displayName(filename: name, mime: item.asset.mime)).font(.system(size: 16, weight: .semibold)).lineLimit(1).truncationMode(.middle)
                             Text(subtitle).font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
                         }
                         .accessibilityElement(children: .combine)
@@ -102,7 +103,7 @@ struct MobileAttachmentScreen: View {
                     ToolbarItem(placement: .topBarTrailing) { actionsMenu }
                 }
                 .overlay(alignment: .bottom) {
-                    if let toast { MobileFilesToast(text: toast) }
+                    if let toast { MobileFilesToast(text: toast) { withAnimation { self.toast = nil } } }
                 }
         }
         .task(id: revision) { await load() }

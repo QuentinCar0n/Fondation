@@ -58,6 +58,10 @@ struct MobileWelcomeScreen: View {
         .onChange(of: store.isConnected) { _, connected in
             if connected && !MobileWelcomeGate.forced { onDone() }
         }
+        // Signed in (and approved) from the sheet: leave Welcome, the tunnel opens on its own.
+        .onChange(of: AccountStore.shared.isApproved) { _, approved in
+            if approved && !MobileWelcomeGate.forced { signIn = false; onDone() }
+        }
     }
 }
 
@@ -67,6 +71,6 @@ struct MobileWelcomeScreen: View {
 enum MobileWelcomeGate {
     static var forced: Bool { MobileListsDebug.flag("FONDATION_WELCOME") }
     static func shouldShow(store: FondationStoreViewModel) -> Bool {
-        forced || (MobileEnvironmentStore.shared.saved.isEmpty && !store.isConnected)
+        forced || (MobileEnvironmentStore.shared.saved.isEmpty && !store.isConnected && !AccountStore.shared.isSignedIn)
     }
 }

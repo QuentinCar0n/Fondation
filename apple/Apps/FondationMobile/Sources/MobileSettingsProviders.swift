@@ -51,18 +51,18 @@ struct MobileSettingsProviders: View {
             if limited || MSTest.on("providers-limited") {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Limited permissions").font(.system(size: 16, weight: .semibold))
-                    Text("This session can view \(host)'s providers but can't change their settings.").font(MSType.footnote).foregroundStyle(T3M.muted)
+                    Text("View only. Settings can't be changed from this session.").font(MSType.footnote).foregroundStyle(T3M.muted)
                 }
-                .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
+                .msCard()
             }
             MSSection(host) {
                 if !store.isConnected {
-                    Text("Select a connected environment.").font(MSType.body).foregroundStyle(T3M.muted).padding(16)
+                    Text("Select a connected environment.").font(MSType.body).foregroundStyle(T3M.muted).padding(.horizontal, 16).padding(.vertical, 12)
                 } else if !loaded || MSTest.on("providers-discovering") {
-                    Text("Discovering sign-in methods…").font(MSType.body).foregroundStyle(T3M.muted).padding(16)
+                    Text("Discovering sign-in methods…").font(MSType.body).foregroundStyle(T3M.muted).padding(.horizontal, 16).padding(.vertical, 12)
                 } else if store.providers.isEmpty && offConfigs.isEmpty {
-                    Text("Configure a provider with in-app sign-in in web or desktop Settings.").font(MSType.body).foregroundStyle(T3M.muted).padding(16)
+                    Text("No providers yet. Add one in Fondation on the Mac.").font(MSType.body).foregroundStyle(T3M.muted).padding(.horizontal, 16).padding(.vertical, 12)
                 }
                 ForEach(Array(store.providers.enumerated()), id: \.element.id) { i, p in
                     providerRow(p, cfg: configs.first { $0.instanceId == p.instanceId }, separated: i > 0)
@@ -72,27 +72,34 @@ struct MobileSettingsProviders: View {
                 }
             }
             if store.isConnected && loaded && (store.providers.contains(where: { $0.driverKind == "claude" }) || !claudeAccounts.isEmpty) {
-                MSSection("Claude accounts", footer: "Use a Claude config folder that is already signed in on this server.") {
+                MSSection("Claude accounts", footer: "Uses a config folder already signed in on \(host).") {
                     ForEach(Array(claudeAccounts.enumerated()), id: \.element.id) { i, c in
                         let dir = claude_dir(c)
-                        HStack(spacing: 12) {
-                            MobileProviderLogo(provider: "claude", size: 22).frame(width: 24, height: 24)
+                        HStack(spacing: MSMetrics.rowIconGap) {
+                            ProviderAccountMark(name: c.label, appearance: c.appearance, badgeSize: 12) {
+                                MobileProviderLogo(provider: "claude", size: 21)
+                            }
+                            .frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(c.label).font(MSType.body).lineLimit(1)
-                                Text(dir ?? "Default config folder").font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(1).truncationMode(.middle)
+                                Text(c.label).font(c.appearance.nameFont(size: 16)).lineLimit(1)
+                                // [w4] T3 ClaudeAccounts : état du compte devant le dossier (Signed in, Not signed in...).
+                                let st = claudeStatus(c)
+                                Text([st, dir ?? "~/.claude (default)"].compactMap { $0 }.joined(separator: " · "))
+                                    .font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(1).truncationMode(.middle)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityElement(children: .combine)
-                            if dir != nil {
-                                Menu {
-                                    Button("Edit") { editing = c }
+                            Menu {
+                                Button("Edit") { editing = c }
+                                if c.instanceId != "claude-default" {
                                     Button("Remove", role: .destructive) { removing = c }
-                                } label: { optionsLabel }
-                                .accessibilityLabel("\(c.label) options")
-                            }
+                                }
+                            } label: { optionsLabel }
+                            .accessibilityLabel("\(c.label) options")
                         }
-                        .padding(.horizontal, 16).padding(.vertical, 12)
-                        .overlay(alignment: .top) { if i > 0 { MSSeparator() } }
+                        .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, 6)
+                        .frame(minHeight: MSMetrics.hig.minRowDescribed)
+                        .overlay(alignment: .top) { if i > 0 { MSSeparator(icon: true) } }
                     }
                     MSActionRow(icon: "plus", label: "Add Claude account", separated: !claudeAccounts.isEmpty, chevron: false) { adding = true }
                 }
@@ -138,12 +145,25 @@ struct MobileSettingsProviders: View {
         c.args.first { $0.hasPrefix("CLAUDE_CONFIG_DIR=") }.map { String($0.dropFirst("CLAUDE_CONFIG_DIR=".count)) }
     }
 
+    /// [w4] T3 ClaudeAccounts status : Turned off, Signed in, Not signed in, Not installed (instance inconnue : rien).
+    private func claudeStatus(_ c: ProviderInstanceConfig) -> String? {
+        if c.enabled == false { return "Turned off" }
+        guard let p = store.providers.first(where: { $0.instanceId == c.instanceId }) else { return nil }
+        if !p.available { return "Not installed" }
+        return p.models.isEmpty && p.authRequired == nil ? "Not signed in" : p.models.isEmpty ? nil : "Signed in"
+    }
+
     private func status(_ p: ProviderInstanceStatus, cfg: ProviderInstanceConfig?) -> String {
         if cfg?.enabled == false { return "Turned off" }
         if !p.available { return "Not installed" }
         // T3 : needsExternalSetup passe avant usesCredentials.
         if p.models.isEmpty {
-            return p.authRequired == "credentials" ? "Connect to load models" : "No in-app sign-in advertised. Follow the provider's docs to finish setup."
+            // [w4] T3 SettingsProviderAccountsRouteScreen : external, credentials, sinon « Not signed in ».
+            switch p.authRequired {
+            case "credentials": return "Connect to load models"
+            case "external": return "Setup needed"
+            default: return "Not signed in"
+            }
         }
         return "Signed in"
     }
@@ -169,9 +189,12 @@ struct MobileSettingsProviders: View {
     @ViewBuilder
     private func providerRow(_ p: ProviderInstanceStatus, cfg: ProviderInstanceConfig?, separated: Bool) -> some View {
         VStack(spacing: 0) {
-            if separated { MSSeparator() }
-            HStack(spacing: 12) {
-                MobileProviderLogo(provider: p.driverKind, size: 22).frame(width: 24, height: 24)
+            if separated { MSSeparator(icon: true) }
+            HStack(spacing: MSMetrics.rowIconGap) {
+                ProviderAccountMark(name: p.label, appearance: p.appearance, badgeSize: 12) {
+                    MobileProviderLogo(provider: p.driverKind, size: 21)
+                }
+                .frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
                 MSProviderSummary(name: p.label, status: status(p, cfg: cfg), email: email(p, cfg: cfg), note: nil)
                 // T3 : pastille Connect seulement pour un fournisseur à identifiants (usesCredentials).
                 if p.available && p.models.isEmpty && p.authRequired == "credentials" && cfg?.enabled != false {
@@ -203,8 +226,8 @@ struct MobileSettingsProviders: View {
                 } label: { optionsLabel }
                 .accessibilityLabel("\(p.label) account options")
             }
-            .padding(.horizontal, 16).padding(.vertical, 12)
-            .frame(minHeight: 64)
+            .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, 6)
+            .frame(minHeight: MSMetrics.hig.minRowDescribed)
         }
     }
 
@@ -216,9 +239,9 @@ struct MobileSettingsProviders: View {
     @ViewBuilder
     private func offRow(_ cfg: ProviderInstanceConfig, separated: Bool) -> some View {
         VStack(spacing: 0) {
-            if separated { MSSeparator() }
-            HStack(spacing: 12) {
-                MobileProviderLogo(provider: cfg.driverKind, size: 22).frame(width: 24, height: 24)
+            if separated { MSSeparator(icon: true) }
+            HStack(spacing: MSMetrics.rowIconGap) {
+                MobileProviderLogo(provider: cfg.driverKind, size: 21).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(cfg.label).font(MSType.body).lineLimit(1)
                     Text("Turned off").font(MSType.footnote).foregroundStyle(T3M.muted)
@@ -233,8 +256,8 @@ struct MobileSettingsProviders: View {
                 } label: { optionsLabel }
                 .accessibilityLabel("\(cfg.label) account options")
             }
-            .padding(.horizontal, 16).padding(.vertical, 12)
-            .frame(minHeight: 64)
+            .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, 6)
+            .frame(minHeight: MSMetrics.hig.minRowDescribed)
         }
     }
 
@@ -245,7 +268,8 @@ struct MobileSettingsProviders: View {
     }
 }
 
-/// Formulaire « Add Claude account » / « Edit » (ClaudeAccounts.tsx).
+/// Formulaire « Add Claude account » / « Edit » (ClaudeAccounts.tsx) : nom, dossier de config,
+/// couleur (T3 accentColor), libellé du badge et typographie, avec aperçu du badge.
 struct MobileSettingsClaudeAccountForm: View {
     @Bindable var store: FondationStoreViewModel
     let existing: ProviderInstanceConfig?
@@ -253,17 +277,17 @@ struct MobileSettingsClaudeAccountForm: View {
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var folder = ""
+    @State private var appearance = ProviderAppearance()
     @State private var failed = false
 
     var body: some View {
         NavigationStack {
             MSPage(spacing: 21) {
-                MSNote("Point at a CLAUDE_CONFIG_DIR folder on \(msHostLabel(store)) where Claude Code is already signed in. Sign in there with the Claude CLI first.")
-                MSSection {
+                MSSection(footer: "A CLAUDE_CONFIG_DIR folder already signed in on \(msHostLabel(store)).") {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Account name").font(MSType.footnoteMedium).foregroundStyle(T3M.muted)
-                        TextField("Name, e.g. Work", text: $name).autocorrectionDisabled().textInputAutocapitalization(.never).accessibilityLabel("Account name")
-                    }.padding(16)
+                        TextField("Name, e.g. Perso or Pro", text: $name).autocorrectionDisabled().textInputAutocapitalization(.words).accessibilityLabel("Account name")
+                    }.padding(.horizontal, 16).padding(.vertical, 11)
                     MSSeparator()
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Claude config folder").font(MSType.footnoteMedium).foregroundStyle(T3M.muted)
@@ -271,7 +295,13 @@ struct MobileSettingsClaudeAccountForm: View {
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .font(.system(size: 15, design: .monospaced))
                             .accessibilityLabel("Claude config folder")
-                    }.padding(16)
+                    }.padding(.horizontal, 16).padding(.vertical, 11)
+                }
+                MSSection("Appearance", footer: "Marks this account across the app.") {
+                    ProviderAppearanceEditor(name: name, appearance: $appearance) {
+                        MobileProviderLogo(provider: "claude", size: 22)
+                    }
+                    .padding(16)
                 }
             }
             .navigationTitle(existing == nil ? "Add Claude account" : existing!.label)
@@ -285,11 +315,12 @@ struct MobileSettingsClaudeAccountForm: View {
             }
             .alert("Could not save the Claude account.", isPresented: $failed) { Button("OK", role: .cancel) {} }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
         .onAppear {
             if let e = existing {
                 name = e.label
-                folder = e.args.first { $0.hasPrefix("CLAUDE_CONFIG_DIR=") }.map { String($0.dropFirst("CLAUDE_CONFIG_DIR=".count)) } ?? ""
+                folder = e.claudeConfigDir ?? "~/.claude"
+                appearance = e.appearance
             }
         }
     }
@@ -299,13 +330,15 @@ struct MobileSettingsClaudeAccountForm: View {
         let slug = n.lowercased().map { $0.isLetter || $0.isNumber ? $0 : "-" }.reduce("") { $0 + String($1) }
         let id = existing?.instanceId ?? "claude-\(slug.isEmpty ? "account" : slug)"
         let base = store.providers.first { $0.driverKind == "claude" }
-        let cfg = ProviderInstanceConfig(instanceId: id, label: n, driverKind: "claude", binaryPath: existing?.binaryPath,
-                                         args: ["CLAUDE_CONFIG_DIR=\(f)"], defaultModel: existing?.defaultModel ?? base?.defaultModel,
-                                         enabled: existing?.enabled ?? false)
+        var cfg = existing ?? ProviderInstanceConfig(instanceId: id, label: n, driverKind: "claude", binaryPath: nil,
+                                                     args: [], defaultModel: base?.defaultModel, enabled: false)
+        cfg.label = n
+        cfg.claudeConfigDir = f
+        cfg.appearance = appearance
         Task {
             if !MSTest.on("providers-fail") { await store.upsertProvider(cfg) }
             let configs = await store.fetchProviderConfigs()
-            if configs.contains(where: { $0.instanceId == id }) { await onDone(); dismiss() } else { failed = true }
+            if let saved = configs.first(where: { $0.instanceId == id }), saved.label == n { await onDone(); dismiss() } else { failed = true }
         }
     }
 }

@@ -48,7 +48,7 @@ public enum MobileComposerSend {
             let t = ComposerSendTarget.resolve(threadProvider: nil, pickedModel: picked, pickedExplicitly: true,
                                                providers: providers, draftProvider: draft)
             // Modèle d'un provider absent : on ne l'envoie pas au provider de repli.
-            let modelOK = t.model.map { ComposerSendTarget.provider(of: $0, in: providers) == t.provider } ?? false
+            let modelOK = t.model != nil && picked.map { ComposerSendTarget.provider(of: $0, in: providers) == t.provider } == true
             return Plan(provider: t.provider, model: modelOK ? t.model : nil)
         }
         let t = ComposerSendTarget.resolve(threadProvider: threadProvider, pickedModel: picked,

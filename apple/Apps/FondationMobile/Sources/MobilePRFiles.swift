@@ -25,6 +25,8 @@ struct MobilePRFilesScreen: View {
     let headSha: String?
     /// [ios-screens] T3 PullRequestFile `path` : fichier à montrer à l'ouverture (même s'il est vu ou masqué).
     var initialPath: String? = nil
+    /// [w4] État de la PR (open, closed, merged) : fermée, ses commentaires de ligne ne partent plus.
+    var prState: String? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var files: [DiffFile]?
     @State private var error: String?
@@ -49,10 +51,8 @@ struct MobilePRFilesScreen: View {
     @State private var currentHead: String?
     private var staleDiff: Bool { diffHead != nil && currentHead != nil && diffHead != currentHead }
 
-    private static func isTest(_ path: String) -> Bool {
-        let p = path.lowercased()
-        return p.contains("test") || p.contains("spec") || p.hasPrefix("tests/")
-    }
+    /// [ios-parity2] T3 isTestChangedFile : tests et leur support (mocks, fixtures), par conventions de chemin.
+    private static func isTest(_ path: String) -> Bool { ChangedFileKind.isTest(path) }
 
     private var visible: [DiffFile] {
         (files ?? []).filter { $0.path == initialPath || (!(hideTests && Self.isTest($0.path)) && !(hideViewed && viewed.contains($0.path))) }
@@ -63,6 +63,20 @@ struct MobilePRFilesScreen: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
+                    // T3 pullRequestDiffPages : le fournisseur n'a pas renvoyé le contenu de certains fichiers (patch tronqué).
+                    if all.contains(where: { $0.hunks.isEmpty && $0.added + $0.removed > 0 }) {
+                        Text("Some file contents are unavailable. Open the pull request on its provider to see the full changes.")
+                            .font(.system(size: 12)).foregroundStyle(T3M.muted).padding(.horizontal, 4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if replacing != nil {
+                        HStack(spacing: 8) {
+                            Text("Select a current line, then choose “Move draft to this line” from its menu.").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button("Cancel") { replacing = nil }.buttonStyle(.bordered)
+                        }
+                        .padding(.horizontal, 4)
+                    }
                     if staleDiff {
                         HStack(spacing: 8) {
                             Text("The branch changed. Reload before adding line comments.").font(.system(size: 12)).foregroundStyle(T3M.muted)
@@ -84,6 +98,12 @@ struct MobilePRFilesScreen: View {
                             empty(nextPage != nil ? "No non-test files loaded yet" : "Only test files changed", "Test files are hidden from this review.")
                             Button("Show test files") { hideTests = false }.buttonStyle(.borderedProminent).frame(maxWidth: .infinity)
                         }
+                    }
+                    // [ios-parity2] T3 ChangeBreakdownLine : Code / Tests / Mocks / Generated / Docs, toutes pages chargées.
+                    if error == nil, nextPage == nil,
+                       let line = ChangedFileKind.breakdownLine(all.map { ($0.path, Int($0.added), Int($0.removed)) }) {
+                        Text(line).font(.system(size: 12)).monospacedDigit().foregroundStyle(T3M.muted).lineLimit(2)
+                            .padding(.horizontal, 4)
                     }
                     ForEach(visible) { f in fileCard(f).id(f.path) }
                     // T3 FilesFooter : « Load more files », ou « Retry loading files » après un échec de page.
@@ -129,13 +149,15 @@ struct MobilePRFilesScreen: View {
             }
         }
         .sheet(item: $editing) { d in
-            MobilePRInlineCommentScreen(draft: d, isNew: !drafts.contains { $0.id == d.id }) { saved in
+            MobilePRInlineCommentScreen(draft: d, isNew: !drafts.contains { $0.id == d.id },
+                                        stale: d.headSha != nil && (currentHead ?? diffHead) != nil && d.headSha != (currentHead ?? diffHead)) { saved in
                 if let i = drafts.firstIndex(where: { $0.id == saved.id }) { drafts[i] = saved } else { drafts.append(saved) }
             } onDelete: { drafts.removeAll { $0.id == d.id } }
         }
         .sheet(isPresented: $showReview) {
             MobilePRReviewSheet(store: store, projectId: projectId, number: number, headSha: diffHead ?? headSha, postOnly: false,
-                                drafts: $drafts, currentHead: currentHead ?? diffHead ?? headSha) { d in
+                                drafts: $drafts, currentHead: currentHead ?? diffHead ?? headSha,
+                                canSubmitComments: prState == nil || prState == "open") { d in
                 showReview = false
                 Task {
                     try? await Task.sleep(for: .milliseconds(450))
@@ -195,8 +217,13 @@ struct MobilePRFilesScreen: View {
                 Button { if collapsed.contains(f.path) { collapsed.remove(f.path) } else { collapsed.insert(f.path) } } label: {
                     Image(systemName: isCollapsed ? "chevron.right" : "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(T3M.muted)
                 }
-                Text(f.path).font(.system(size: 12, design: .monospaced)).foregroundStyle(T3M.fg).lineLimit(1).truncationMode(.head)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(f.path).font(.system(size: 12, design: .monospaced)).foregroundStyle(T3M.fg).lineLimit(1).truncationMode(.head)
+                    if let old = f.previousPath { // [ios-parity2] T3 PullRequestFiles « Renamed from … »
+                        Text("Renamed from \(old)").font(.system(size: 11)).foregroundStyle(T3M.muted).lineLimit(1).truncationMode(.head)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 MobilePRDiffStats(additions: f.added, deletions: f.removed)
                 Button { if viewed.contains(f.path) { viewed.remove(f.path) } else { viewed.insert(f.path) } } label: {
                     Image(systemName: viewed.contains(f.path) ? "checkmark.square.fill" : "square").foregroundStyle(viewed.contains(f.path) ? T3M.primary : T3M.muted)
@@ -206,6 +233,10 @@ struct MobilePRFilesScreen: View {
             .padding(.horizontal, 12).padding(.vertical, 10)
             if !isCollapsed {
                 Divider().overlay(T3M.borderSubtle)
+                if f.hunks.isEmpty { // [ios-parity2] T3 « No text changes available. » (binaire, renommage pur)
+                    Text("No text changes available.").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                        .padding(.horizontal, 12).padding(.vertical, 12)
+                }
                 ScrollView(wordWrap ? [] : .horizontal) {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(f.hunks.enumerated()), id: \.offset) { _, h in
@@ -247,7 +278,13 @@ struct MobilePRFilesScreen: View {
                         } else {
                             editing = MobilePRDraftComment(path: f.path, line: n, body: "", side: side, headSha: diffHead)
                         }
-                    } label: { Label("Add review comment", systemImage: "plus.bubble") }
+                    } label: {
+                        if let r = replacing, r.path == f.path {
+                            Label("Move draft to this line", systemImage: "arrow.right.to.line")
+                        } else {
+                            Label("Add review comment", systemImage: "plus.bubble")
+                        }
+                    }
                 }
                 Button { UIPasteboard.general.string = l.content } label: { Label("Copy line", systemImage: "doc.on.doc") }
             }
@@ -340,6 +377,8 @@ struct MobilePRReviewFilesSheet: View {
 struct MobilePRInlineCommentScreen: View {
     @State var draft: MobilePRDraftComment
     let isNew: Bool
+    /// [w4] Brouillon écrit sur une autre tête de branche (T3 PullRequestInlineCommentScreen stale).
+    var stale = false
     let onSave: (MobilePRDraftComment) -> Void
     let onDelete: () -> Void
     @Environment(\.dismiss) private var dismiss
@@ -353,6 +392,10 @@ struct MobilePRInlineCommentScreen: View {
                     .lineLimit(4...10).padding(12).background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 12))
                     .accessibilityLabel("Inline review comment")
                 Text("Saved comments are private until you submit your review.").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                if stale {
+                    Text("The branch changed. Return to the current diff and select the line again.")
+                        .font(.system(size: 14)).foregroundStyle(T3M.danger)
+                }
                 if !isNew {
                     Button("Delete draft", role: .destructive) { confirmDelete = true }
                 }

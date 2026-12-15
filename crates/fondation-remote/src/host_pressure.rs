@@ -25,6 +25,8 @@ pub struct HostPressureAgent {
     pub thread_id: Option<String>,
     pub agent: String,
     pub memory_bytes: u64,
+    /// CPU used, in cores (`ps %cpu` / 100, one decimal). T3 `cpuCores`.
+    pub cpu_cores: Option<f64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -32,6 +34,28 @@ pub struct HostPressure {
     pub kinds: Vec<&'static str>,
     pub disk_free_bytes: Option<u64>,
     pub heaviest_agents: Vec<HostPressureAgent>,
+    /// `memory` when memory or disk is short, else `cpu` (T3 `hostPressureRanking`).
+    pub ranked_by: &'static str,
+}
+
+/// Agents ranked by what is short: memory first, else CPU (cores) for CPU or I/O pressure.
+pub fn ranking(kinds: &[&str]) -> &'static str {
+    if kinds.iter().any(|k| *k == "cpu" || *k == "io") && !kinds.contains(&"memory") {
+        "cpu"
+    } else {
+        "memory"
+    }
+}
+
+/// `ps -o rss=,%cpu=` line: resident kilobytes and CPU percent, to bytes and cores.
+pub fn parse_ps_usage(out: &str) -> (u64, Option<f64>) {
+    let mut it = out.split_whitespace();
+    let rss = it.next().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0) * 1024;
+    let cores = it
+        .next()
+        .and_then(|v| v.replace(',', ".").parse::<f64>().ok())
+        .map(|pct| (pct / 10.0).round() / 10.0);
+    (rss, cores)
 }
 
 fn run(cmd: &str, args: &[&str]) -> Option<String> {
@@ -64,10 +88,9 @@ fn measured_kinds(disk_free: Option<u64>) -> Vec<&'static str> {
     // 1 normal, 2 warning, 4 critical.
     if let Some(level) = run("sysctl", &["-n", "kern.memorystatus_vm_pressure_level"])
         .and_then(|s| s.parse::<u32>().ok())
+        && level >= 2
     {
-        if level >= 2 {
-            kinds.push("memory");
-        }
+        kinds.push("memory");
     }
     if disk_free.is_some_and(|b| b < DISK_LOW_BYTES) {
         kinds.push("disk");
@@ -120,23 +143,35 @@ async fn api_host_pressure(State(rt): State<Arc<FondationRuntime>>) -> Json<Host
                 let Some(proc_pid) = adapter.running_pid(id) else {
                     continue;
                 };
-                let rss_kb = run("ps", &["-o", "rss=", "-p", &proc_pid.to_string()])
-                    .and_then(|s| s.trim().parse::<u64>().ok())
-                    .unwrap_or(0);
+                let (memory_bytes, cpu_cores) =
+                    run("ps", &["-o", "rss=,%cpu=", "-p", &proc_pid.to_string()])
+                        .map(|s| parse_ps_usage(&s))
+                        .unwrap_or((0, None));
                 agents.push(HostPressureAgent {
                     thread_id: Some(id.clone()),
                     agent: adapter.label().to_string(),
-                    memory_bytes: rss_kb * 1024,
+                    memory_bytes,
+                    cpu_cores,
                 });
             }
         }
-        agents.sort_by(|a, b| b.memory_bytes.cmp(&a.memory_bytes));
+        if ranking(&kinds) == "cpu" {
+            agents.sort_by(|a, b| {
+                b.cpu_cores
+                    .unwrap_or(0.0)
+                    .total_cmp(&a.cpu_cores.unwrap_or(0.0))
+            });
+        } else {
+            agents.sort_by_key(|a| std::cmp::Reverse(a.memory_bytes));
+        }
         agents.truncate(3);
     }
+    let ranked_by = ranking(&kinds);
     Json(HostPressure {
         kinds,
         disk_free_bytes: disk_free,
         heaviest_agents: agents,
+        ranked_by,
     })
 }
 
@@ -175,6 +210,23 @@ mod tests {
     fn forced_kinds_keep_t3_order_and_skip_unknown() {
         assert_eq!(forced_kinds("disk,memory,bogus"), vec!["memory", "disk"]);
         assert!(forced_kinds("1").is_empty());
+    }
+
+    #[test]
+    fn ranks_by_cpu_only_without_memory_pressure() {
+        assert_eq!(ranking(&["cpu"]), "cpu");
+        assert_eq!(ranking(&["io"]), "cpu");
+        assert_eq!(ranking(&["memory", "cpu"]), "memory");
+        assert_eq!(ranking(&["disk"]), "memory");
+    }
+
+    #[test]
+    fn parses_ps_rss_and_cpu() {
+        assert_eq!(
+            parse_ps_usage("  20480  153.4\n"),
+            (20480 * 1024, Some(1.5))
+        );
+        assert_eq!(parse_ps_usage("1024"), (1024 * 1024, None));
     }
 
     #[test]

@@ -20,7 +20,7 @@ struct ReadAloudSystemRows: View {
     }
 
     var body: some View {
-        SStackRow("Voice", "An empty value uses the provider\u{2019}s default voice.") {
+        SStackRow("Voice", "An empty value uses the provider’s default voice.") {
             VStack(alignment: .leading, spacing: 8) {
                 STextField(placeholder: "Search voices", text: $search, width: nil)
                     .accessibilityLabel("Search voices")
@@ -63,7 +63,7 @@ final class ReadAloudPreview: NSObject, ObservableObject, AVSpeechSynthesizerDel
     }
 
     func play(voiceId: String, speed: Double) {
-        let u = AVSpeechUtterance(string: "This is Fondation. Your agent\u{2019}s response is ready to read aloud.")
+        let u = AVSpeechUtterance(string: "This is Fondation. Your agent’s response is ready to read aloud.")
         if !voiceId.isEmpty { u.voice = AVSpeechSynthesisVoice(identifier: voiceId) }
         u.rate = min(AVSpeechUtteranceMaximumSpeechRate, max(AVSpeechUtteranceMinimumSpeechRate, Float(Double(AVSpeechUtteranceDefaultSpeechRate) * speed)))
         playing = true

@@ -181,7 +181,10 @@ struct MobileUserInputCard: View {
     }
 
     var body: some View {
-        if let ans = item.kind.answer {
+        if !(item.kind.questions ?? []).isEmpty {
+            // Plusieurs questions d'un coup (T3 `pendingUserInput.questions`).
+            MobileUserInputFormCard(item: item)
+        } else if let ans = item.kind.answer {
             // Question déjà réglée : question puis réponse (QuestionAnswerHistory).
             VStack(alignment: .leading, spacing: 6) {
                 Text(item.kind.prompt ?? "")
@@ -492,17 +495,24 @@ struct MobileCommandRow: View {
                 if expanded, let cid = item.kind.commandId { callbacks.onFetchCommandOutput(cid) }
             } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "terminal")
-                        .font(.system(size: 13))
-                        .foregroundStyle(failed ? MT3.dangerFg(scheme).opacity(0.4) : MT3.tertiaryFg(scheme))
+                    Image(systemName: failed ? "xmark.circle" : "terminal")
+                        .font(.system(size: 12))
+                        .foregroundStyle(failed ? MT3.dangerFg(scheme).opacity(0.7) : MT3.tertiaryFg(scheme))
                         .frame(width: 18)
+                    // [chat-ui] Commande en monospace, une ligne repliée ; durée discrète à droite.
                     Text(command)
-                        .font(.system(size: 14))
+                        .font(.system(size: 13, design: .monospaced))
                         .foregroundStyle(MT3.secondaryFg(scheme))
                         .lineLimit(expanded ? nil : 1)
+                        .truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    if let ms = item.kind.durationMs, ms >= 1000 || expanded {
+                        Text(ms < 1000 ? "\(ms) ms" : String(format: "%.1fs", Double(ms) / 1000))
+                            .font(.system(size: 11).monospacedDigit())
+                            .foregroundStyle(MT3.tertiaryFg(scheme))
+                    }
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, 5)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -529,25 +539,44 @@ struct MobileCommandRow: View {
                     .foregroundStyle(MT3.secondaryFg(scheme))
                     .padding(.top, 6)
             }
+            // [chat-ui] Sortie dans un panneau arrondi : hauteur plafonnée (ancrée en bas), copie en haut à droite,
+            // code de sortie quand il n'est pas nul.
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(text)
-                        .font(.system(size: 11, design: .monospaced))
+                        .font(.system(size: 11.5, design: .monospaced))
                         .lineSpacing(2)
                         .foregroundStyle(MT3.secondaryFg(scheme))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.trailing, 8)
+                .padding(.horizontal, 10)
+                .padding(.top, 10)
+                .padding(.bottom, failed ? 4 : 10)
+                if failed, let code = item.kind.exitCode {
+                    Text("Exit code \(code)")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(MT3.dangerFg(scheme).opacity(0.8))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 10)
+                }
             }
             .defaultScrollAnchor(.bottom)
-            .frame(maxHeight: 240)
+            .frame(maxHeight: 220)
             .fixedSize(horizontal: false, vertical: true)
+            .background(Color.primary.opacity(scheme == .dark ? 0.06 : 0.04))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(alignment: .topTrailing) { MT3CopyButton(accessibilityLabel: "Copy output", text: text).padding(2) }
             .padding(.top, 6)
         } else {
             // null = pas encore reçu ; vide = commande finie sans sortie.
             let err = item.kind.commandId.flatMap { outputError($0) }
-            Text(err.map { "Couldn't load output: \($0)" } ?? (output == nil ? "Loading output…" : "No output."))
+            // [ios-parity2] T3 « Output is no longer available. » : sortie perdue au redémarrage du daemon.
+            let gone = err.flatMap { e in e.hasPrefix(FondationStoreViewModel.commandOutputGonePrefix)
+                ? Int64(e.dropFirst(FondationStoreViewModel.commandOutputGonePrefix.count)) : nil }
+            Text(gone.map { item.createdAtMs < $0 ? "Output is no longer available." : "No output." }
+                 ?? err.map { "Couldn't load output: \($0)" } ?? (output == nil ? "Loading output…" : "No output."))
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(MT3.secondaryFg(scheme))
                 .padding(.top, 6)

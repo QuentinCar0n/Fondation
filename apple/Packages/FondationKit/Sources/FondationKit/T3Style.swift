@@ -12,36 +12,54 @@ public enum T3 {
         )
     }
 
-    public static func canvas(_ s: ColorScheme) -> Color { s == .dark ? hex(0x000000) : hex(0xFFFFFF) }
-    public static func sidebarOpaque(_ s: ColorScheme) -> Color { s == .dark ? hex(0x050503) : hex(0xF7F7F7) }
-    public static func border(_ s: ColorScheme) -> Color { s == .dark ? hex(0x303030) : hex(0xE3E3E3) }
-    public static func divider(_ s: ColorScheme) -> Color { s == .dark ? hex(0x1D1D1D) : hex(0xEDEDED) }
-    public static func selectedRow(_ s: ColorScheme) -> Color { s == .dark ? hex(0x383839) : hex(0xE6E6E7) }
-    public static func pill(_ s: ColorScheme) -> Color { s == .dark ? hex(0x282828) : hex(0xEBEBEB) }
-    public static func composerBg(_ s: ColorScheme) -> Color { s == .dark ? hex(0x0B0B0B) : hex(0xFFFFFF) }
-    public static func composerBorder(_ s: ColorScheme) -> Color { s == .dark ? hex(0x333333) : hex(0xDADADA) }
-    public static func cardBg(_ s: ColorScheme) -> Color { s == .dark ? hex(0x0C0C0C) : hex(0xFFFFFF) }
-    public static func cardBorder(_ s: ColorScheme) -> Color { s == .dark ? hex(0x3E3E3E) : hex(0xDADADA) }
-    public static func bubble(_ s: ColorScheme) -> Color { s == .dark ? hex(0x1E1E1E) : hex(0xF0F0F0) }
-    public static func codeBg(_ s: ColorScheme) -> Color { s == .dark ? hex(0x191919) : hex(0xF2F2F2) }
-    public static func text(_ s: ColorScheme) -> Color { s == .dark ? hex(0xE2E2E2) : hex(0x1A1A1A) }
-    public static func textStrong(_ s: ColorScheme) -> Color { s == .dark ? hex(0xF9F9FB) : hex(0x000000) }
-    public static func textMuted(_ s: ColorScheme) -> Color { s == .dark ? hex(0x8A8A8B) : hex(0x6E6E6E) }
-    public static func textDim(_ s: ColorScheme) -> Color { s == .dark ? hex(0x6A6A6A) : hex(0x9A9A9A) }
+    /// Jeton du thème courant, `nil` pour T3 (valeur historique ci-dessous).
+    @inline(__always)
+    public static func themed(_ s: ColorScheme, _ kp: KeyPath<ThemePalette, UInt32>) -> Color? {
+        FondationThemeStore.shared.palette(s).map { hex($0[keyPath: kp]) }
+    }
+
+    public static func canvas(_ s: ColorScheme) -> Color { themed(s, \.canvas) ?? (s == .dark ? hex(0x000000) : hex(0xFFFFFF)) }
+    public static func sidebarOpaque(_ s: ColorScheme) -> Color { themed(s, \.sidebar) ?? (s == .dark ? hex(0x050503) : hex(0xF7F7F7)) }
+    public static func border(_ s: ColorScheme) -> Color { themed(s, \.border) ?? (s == .dark ? hex(0x303030) : hex(0xE3E3E3)) }
+    public static func divider(_ s: ColorScheme) -> Color { themed(s, \.divider) ?? (s == .dark ? hex(0x1D1D1D) : hex(0xEDEDED)) }
+    /// Sélection : gris historique de T3 légèrement teinté par la palette d'accent.
+    public static func selectedRow(_ s: ColorScheme) -> Color {
+        themed(s, \.selectedRow) ?? hex(AccentMath.mix(s == .dark ? 0x2E2E30 : 0xEAEAEB, AccentStore.shared.accent(s), s == .dark ? 0.14 : 0.10))
+    }
+    public static func pill(_ s: ColorScheme) -> Color { themed(s, \.pill) ?? (s == .dark ? hex(0x282828) : hex(0xEBEBEB)) }
+    public static func composerBg(_ s: ColorScheme) -> Color { themed(s, \.composerBg) ?? (s == .dark ? hex(0x0B0B0B) : hex(0xFFFFFF)) }
+    public static func composerBorder(_ s: ColorScheme) -> Color { themed(s, \.composerBorder) ?? (s == .dark ? hex(0x333333) : hex(0xDADADA)) }
+    public static func cardBg(_ s: ColorScheme) -> Color { themed(s, \.cardBg) ?? (s == .dark ? hex(0x0C0C0C) : hex(0xFFFFFF)) }
+    public static func cardBorder(_ s: ColorScheme) -> Color { themed(s, \.cardBorder) ?? (s == .dark ? hex(0x3E3E3E) : hex(0xDADADA)) }
+    /// Bulle utilisateur : neutre de T3 avec une pointe d'accent.
+    public static func bubble(_ s: ColorScheme) -> Color {
+        themed(s, \.bubble) ?? hex(AccentMath.mix(s == .dark ? 0x1E1E1E : 0xF0F0F0, AccentStore.shared.accent(s), s == .dark ? 0.06 : 0.05))
+    }
+    public static func codeBg(_ s: ColorScheme) -> Color { themed(s, \.codeBg) ?? (s == .dark ? hex(0x191919) : hex(0xF2F2F2)) }
+    public static func text(_ s: ColorScheme) -> Color { themed(s, \.text) ?? (s == .dark ? hex(0xE2E2E2) : hex(0x1A1A1A)) }
+    public static func textStrong(_ s: ColorScheme) -> Color { themed(s, \.textStrong) ?? (s == .dark ? hex(0xF9F9FB) : hex(0x000000)) }
+    public static func textMuted(_ s: ColorScheme) -> Color { themed(s, \.textMuted) ?? (s == .dark ? hex(0x8A8A8B) : hex(0x6E6E6E)) }
+    public static func textDim(_ s: ColorScheme) -> Color { themed(s, \.textDim) ?? (s == .dark ? hex(0x6A6A6A) : hex(0x9A9A9A)) }
     /// Valeurs CSS exactes de T3 (oklab 0.97 = #F5F5F5, oklab 0.708 = #A1A1A1).
-    public static func fg(_ s: ColorScheme) -> Color { s == .dark ? hex(0xF5F5F5) : hex(0x0A0A0A) }
-    public static func fgMuted(_ s: ColorScheme) -> Color { s == .dark ? hex(0xA1A1A1) : hex(0x737373) }
+    public static func fg(_ s: ColorScheme) -> Color { themed(s, \.fg) ?? (s == .dark ? hex(0xF5F5F5) : hex(0x0A0A0A)) }
+    public static func fgMuted(_ s: ColorScheme) -> Color { themed(s, \.fgMuted) ?? (s == .dark ? hex(0xA1A1A1) : hex(0x737373)) }
     /// Libellé des contrôles du composer (`text-foreground/80`).
-    public static func controlFg(_ s: ColorScheme) -> Color { s == .dark ? hex(0xF5F5F5, 0.8) : hex(0x0A0A0A, 0.8) }
+    public static func controlFg(_ s: ColorScheme) -> Color {
+        if let p = FondationThemeStore.shared.palette(s) { return hex(p.fg, 0.8) }
+        return s == .dark ? hex(0xF5F5F5, 0.8) : hex(0x0A0A0A, 0.8)
+    }
     // Gris sombres : valeurs compensées pour que la capture de la fenêtre AppKit donne les pixels
     // mesurés dans T3 (composer #0E/#1A, cartes et menus #0F/#26, séparateurs #1B).
     /// Bord des panneaux et menus (T3 : blanc 10 % sur fond, mesuré #262626).
-    public static func hairline(_ s: ColorScheme) -> Color { s == .dark ? hex(0x2A2A2A) : hex(0x000000, 0.1) }
-    public static func newComposerBg(_ s: ColorScheme) -> Color { s == .dark ? hex(0x0B0B0B) : hex(0xFFFFFF) }
-    public static func newComposerBorder(_ s: ColorScheme) -> Color { s == .dark ? hex(0x1B1B1B) : hex(0xE5E5E5) }
+    public static func hairline(_ s: ColorScheme) -> Color {
+        if let p = FondationThemeStore.shared.palette(s) { return hex(p.hairline, p.hairlineAlpha) }
+        return s == .dark ? hex(0x2A2A2A) : hex(0x000000, 0.1)
+    }
+    public static func newComposerBg(_ s: ColorScheme) -> Color { themed(s, \.composerBg) ?? (s == .dark ? hex(0x0B0B0B) : hex(0xFFFFFF)) }
+    public static func newComposerBorder(_ s: ColorScheme) -> Color { themed(s, \.border) ?? (s == .dark ? hex(0x1B1B1B) : hex(0xE5E5E5)) }
     /// Fond des cartes et popovers T3 (mesuré #0F0F0F).
     /// Séparateurs verticaux sidebar / panneau droit (mesuré #141414).
-    public static func panelDivider(_ s: ColorScheme) -> Color { s == .dark ? hex(0x121212) : hex(0xEDEDED) }
+    public static func panelDivider(_ s: ColorScheme) -> Color { themed(s, \.panelDivider) ?? (s == .dark ? hex(0x121212) : hex(0xEDEDED)) }
     public static let surfaceDark = hex(0x0C0C0C)
     /// Séparateur interne des cartes T3 (mesuré #1B1B1B).
     public static let cardDivider = hex(0x1C1C1C)
@@ -81,11 +99,21 @@ public enum T3 {
         return "\(secs / 86400)d"
     }
 
+    /// T3 `formatDuration` (orchestrationTimingCopy) : « 640ms », « 4.2s », « 42s », « 3m 5s »,
+    /// « 1h 2m 3s », « 1h 3s », « 1h ». L'unité est choisie après l'arrondi (59,5 s ne donne pas « 60s »).
     public static func duration(_ ms: Int64) -> String {
-        let s = Double(ms) / 1000
-        if s < 10 { return String(format: "%.1fs", max(0.1, s)) }
-        if s < 60 { return "\(Int(s))s" }
-        return "\(Int(s) / 60)m \(Int(s) % 60)s"
+        if ms < 0 { return "0ms" }
+        if ms < 1_000 { return "\(max(1, ms))ms" }
+        if ms < 10_000 {
+            let tenths = (Double(ms) / 100).rounded() / 10
+            return tenths == tenths.rounded() ? "\(Int(tenths))s" : "\(tenths)s"
+        }
+        let total = Int((Double(ms) / 1000).rounded())
+        if total < 60 { return "\(total)s" }
+        let hours = total / 3600, minutes = (total % 3600) / 60, seconds = total % 60
+        if hours == 0 { return "\(minutes)m \(seconds)s" }
+        if minutes > 0 { return "\(hours)h \(minutes)m \(seconds)s" }
+        return seconds > 0 ? "\(hours)h \(seconds)s" : "\(hours)h"
     }
 }
 

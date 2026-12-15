@@ -30,7 +30,23 @@ struct MobileScreensTerminalScreen: View {
     @State private var captured: String?
     @State private var confirmClose = false
     @State private var closeFailed = false
-    @FocusState private var keyboard: Bool
+    /// [chat-ui] Clavier du terminal : champ UIKit caché qui envoie chaque touche au PTY (MobileTerminalKeyInput).
+    @State private var keyboard = false
+    /// [chat-ui] Pincement : taille de départ du geste en cours.
+    @State private var pinchBase: Double?
+    /// [chat-ui] Grille demandée au démon (colonnes, lignes), d'après la taille de la surface et de la police.
+    @State private var grid: (cols: UInt16, rows: UInt16)?
+    @State private var surfaceSize: CGSize = .zero
+    @State private var copiedScreen = false
+    @Environment(\.scenePhase) private var scenePhase
+    /// T3 ThreadTerminalRouteScreen : droits terminal de la connexion (terminal:read, terminal:operate).
+    @State private var access: MobileTerminalAccess = .checking
+    /// État de chaque terminal (T3 terminalMenu.ts), relu toutes les 2 s tant que l'écran est visible.
+    @State private var statuses: [String: TerminalSessionStatus] = [:]
+    @State private var sessionsError: String?
+    @State private var sessionsPending = true
+    /// Ligne saisie dans la surface texte de repli (T3 FallbackTerminalSurface).
+    @State private var fallbackLine = ""
 
     private var thread: ThreadSummary? {
         store.shell?.activeThreads.first { $0.id == threadId }
@@ -94,7 +110,22 @@ struct MobileScreensTerminalScreen: View {
             }
             .task(id: "\(workspaceRoot ?? "")|\(MobileConnectionPhase.of(store) == .connected)") {
                 guard MobileConnectionPhase.of(store) == .connected else { return }
+                access = await MobileTerminalAccess.load(store.baseURL)
+                guard access.canRead else { return }
                 await bootstrap()
+                // [chat-ui] Reconnexion (tunnel revenu) : l'écran est relu, rien ne reste figé.
+                await resync()
+            }
+            .task(id: access.canRead) {
+                // [ios-parity2] Statuts des terminaux (Ready, Task running, Exited...) relus en continu.
+                while !Task.isCancelled && access.canRead {
+                    await refreshStatuses()
+                    try? await Task.sleep(for: .seconds(2))
+                }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                // [chat-ui] Retour au premier plan : sessions et écran relus (le flux a pu manquer des mises à jour).
+                if phase == .active { Task { await resync() } }
             }
     }
 
@@ -113,6 +144,22 @@ struct MobileScreensTerminalScreen: View {
         } else if workspaceRoot == nil {
             MobileScreensEmptyState(title: "Terminal unavailable",
                                     detail: "This thread does not have a workspace root yet, so there is nowhere to open a shell.")
+        } else if case .checking = access {
+            MobileScreensEmptyState(title: "Checking terminal access", detail: "Waiting for this connection's permissions.")
+        } else if !access.canRead {
+            if case .failed(let error) = access {
+                MobileScreensEmptyState(title: "Could not check terminal access", detail: error)
+            } else {
+                MobileScreensEmptyState(title: "Terminal access unavailable",
+                                        detail: "This connection does not have permission to view terminals.")
+            }
+        } else if let error = sessionsError, terminalId == nil {
+            MobileScreensEmptyState(title: "Could not load terminals", detail: error)
+        } else if sessionsPending && terminalId == nil {
+            MobileScreensEmptyState(title: "Loading terminals", detail: "Reading existing terminal sessions.")
+        } else if !access.canOperate && terminalId == nil {
+            MobileScreensEmptyState(title: "No terminal sessions",
+                                    detail: "Existing terminals will appear here when another client opens one.")
         } else if loading || terminalId == nil {
             VStack(spacing: 12) {
                 ProgressView().tint(T3M.muted)
@@ -121,8 +168,30 @@ struct MobileScreensTerminalScreen: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let tid = terminalId {
             VStack(spacing: 0) {
-                surface(tid)
-                if keyboard {
+                if sessions.count > 1 { sessionTabs }
+                if let line = surfaceStatusLine(tid) {
+                    Text(line)
+                        .font(.system(size: 11)).foregroundStyle(T3M.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10).padding(.top, 6)
+                }
+                if store.terminalSnapshots[tid] == nil && !loading && access.canOperate {
+                    fallbackSurface(tid)
+                } else {
+                    surface(tid)
+                }
+                if statuses[tid].map({ !$0.isRunning }) == true && access.canOperate {
+                    Button { Task { await restart(tid) } } label: {
+                        Label("Open terminal", systemImage: "arrow.clockwise")
+                            .font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.fg)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .mobileScreensGlass(Capsule(), interactive: true)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 16).padding(.bottom, 8)
+                } else if !access.canOperate {
+                    EmptyView()
+                } else if keyboard {
                     accessoryBar(tid)
                 } else {
                     HStack {
@@ -151,36 +220,153 @@ struct MobileScreensTerminalScreen: View {
         }
     }
 
+    /// [chat-ui] Surface du terminal : grille du démon (police monospace, curseur bloc), ajustée à l'écran
+    /// (colonnes et lignes envoyées au PTY), pincement pour zoomer, appui pour ouvrir le clavier.
     private func surface(_ tid: String) -> some View {
-        let lines = store.terminalSnapshots[tid]?.lines ?? []
-        return ScrollViewReader { proxy in
-            ScrollView([.vertical]) {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(lines.enumerated()), id: \.offset) { row, line in
-                        Text(line.isEmpty ? " " : line)
-                            .font(.system(size: fontSize, design: .monospaced))
-                            .foregroundStyle(Color(white: 0.92))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .id(row)
+        let snap = store.terminalSnapshots[tid]
+        let lines = snap?.lines ?? []
+        let cursorRow = Int(snap?.cursorRow ?? 0)
+        let cursorCol = Int(snap?.cursorCol ?? 0)
+        return GeometryReader { geo in
+            ScrollViewReader { proxy in
+                ScrollView([.vertical]) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(lines.enumerated()), id: \.offset) { row, line in
+                            Text(row == cursorRow && keyboard ? Self.withCursor(line, col: cursorCol) : AttributedString(line.isEmpty ? " " : line))
+                                .font(.system(size: fontSize, design: .monospaced))
+                                .foregroundStyle(Color(white: 0.92))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .id(row)
+                        }
+                        Color.clear.frame(height: 1).id("end")
                     }
-                    // NativeTerminalSurface.tsx (surface texte) : saisie "type and press return".
-                    TextField("type and press return", text: $input)
-                        .font(.system(size: fontSize, design: .monospaced))
-                        .foregroundStyle(Color(white: 0.92))
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .focused($keyboard)
-                        .submitLabel(.return)
-                        .onSubmit { send(input + "\r", to: tid); input = ""; keyboard = true }
-                        .accessibilityLabel("type and press return")
-                        .id("input")
+                    .padding(.horizontal, 8).padding(.vertical, 6)
+                    .textSelection(.enabled)
                 }
-                .padding(.horizontal, 8).padding(.vertical, 6)
+                .defaultScrollAnchor(.bottom)
+                .scrollDismissesKeyboard(.never)
+                .accessibilityLabel("Terminal")
+                .onChange(of: lines.count) { proxy.scrollTo("end", anchor: .bottom) }
+                .onChange(of: keyboard) { proxy.scrollTo("end", anchor: .bottom) }
             }
-            .defaultScrollAnchor(.bottom)
-            .accessibilityLabel("Terminal")
-            .onChange(of: lines.count) { proxy.scrollTo("input", anchor: .bottom) }
+            .contentShape(Rectangle())
+            .onTapGesture { if access.canOperate && statuses[tid]?.isRunning != false { keyboard = true } }
+            .simultaneousGesture(
+                MagnifyGesture()
+                    .onChanged { v in
+                        let base = pinchBase ?? fontSize
+                        if pinchBase == nil { pinchBase = fontSize }
+                        let next = (base * v.magnification * 2).rounded() / 2
+                        fontSize = min(MobileTerminalPrefs.maxSize, max(MobileTerminalPrefs.minSize, next))
+                    }
+                    .onEnded { _ in pinchBase = nil; fit(tid) }
+            )
+            .background(alignment: .bottomLeading) {
+                MobileTerminalKeyInput(focused: $keyboard,
+                                       onText: { send($0 == "\n" ? "\r" : $0, to: tid) },
+                                       onKey: { send($0, to: tid) })
+                    .frame(width: 1, height: 1)
+                    .opacity(0.01)
+                    .accessibilityLabel("Terminal input")
+            }
+            .onAppear { surfaceSize = geo.size; fit(tid) }
+            .onChange(of: geo.size) { _, s in surfaceSize = s; fit(tid) }
+            .onChange(of: fontSize) { fit(tid) }
+            .onChange(of: tid) { grid = nil; fit(tid) }
         }
+    }
+
+    /// Ligne avec le curseur (bloc clair sur le caractère courant).
+    static func withCursor(_ line: String, col: Int) -> AttributedString {
+        var chars = Array(line)
+        if chars.count <= col { chars += Array(repeating: " ", count: col - chars.count + 1) }
+        var before = AttributedString(String(chars[..<col]))
+        var cur = AttributedString(String(chars[col]))
+        cur.backgroundColor = Color(white: 0.85)
+        cur.foregroundColor = .black
+        let after = AttributedString(String(chars[(col + 1)...]))
+        before.append(cur)
+        before.append(after)
+        return before
+    }
+
+    /// Colonnes et lignes qui tiennent dans la surface à la taille de police courante.
+    private static func gridFor(size: CGSize, fontSize: Double) -> (cols: UInt16, rows: UInt16)? {
+        guard size.width > 40, size.height > 40 else { return nil }
+        let font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        let cw = ("M" as NSString).size(withAttributes: [.font: font]).width
+        let lh = font.lineHeight
+        let cols = Int((size.width - 16) / max(cw, 1))
+        let rows = Int((size.height - 12) / max(lh, 1))
+        return (UInt16(min(max(cols, 20), 300)), UInt16(min(max(rows, 8), 200)))
+    }
+
+    /// [chat-ui] Envoie la taille de grille au PTY quand elle change (rotation, clavier, zoom).
+    private func fit(_ tid: String) {
+        guard let g = Self.gridFor(size: surfaceSize, fontSize: fontSize) else { return }
+        if let cur = grid, cur.cols == g.cols, cur.rows == g.rows { return }
+        grid = g
+        Task {
+            // Petit délai : un pincement ou une rotation envoient une seule taille finale.
+            try? await Task.sleep(for: .milliseconds(180))
+            guard let now = grid, now.cols == g.cols, now.rows == g.rows else { return }
+            await store.resizeTerminal(terminalId: tid, cols: g.cols, rows: g.rows)
+        }
+    }
+
+    /// [chat-ui] Onglets des terminaux de ce fil (plusieurs shells), "+" pour en ouvrir un autre.
+    private var sessionTabs: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 6) {
+                ForEach(sessions, id: \.self) { s in
+                    Button { terminalId = s } label: {
+                        Text(label(for: s))
+                            .font(.system(size: 13, weight: s == terminalId ? .semibold : .regular))
+                            .foregroundStyle(s == terminalId ? T3M.fg : T3M.muted)
+                            .padding(.horizontal, 12).frame(height: 30)
+                            .background(s == terminalId ? T3M.groupedCard : .clear, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(s == terminalId ? .isSelected : [])
+                }
+                if access.canOperate {
+                    Button { Task { await openNew() } } label: {
+                        Image(systemName: "plus").font(.system(size: 13, weight: .medium)).foregroundStyle(T3M.muted)
+                            .frame(width: 30, height: 30)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Open new terminal")
+                }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 6)
+        }
+        .scrollIndicators(.never)
+        .overlay(alignment: .bottom) { Rectangle().fill(T3M.border).frame(height: 1) }
+    }
+
+    /// [chat-ui] Relit les sessions et l'écran courant (reprise, reconnexion du tunnel).
+    private func resync() async {
+        guard MobileConnectionPhase.of(store) == .connected, terminalId != nil else { return }
+        let list = await listSessions()
+        if !list.isEmpty { sessions = list }
+        guard let t = terminalId else { return }
+        if await store.refreshTerminalSnapshot(terminalId: t) == false {
+            // Terminal fermé côté Mac (redémarrage du démon) : on rouvre le même id dans le même dossier.
+            if let root = workspaceRoot { await store.openTerminal(terminalId: t, cwd: root) }
+        }
+        grid = nil
+        fit(t)
+    }
+
+    private func copyScreen(_ tid: String) {
+        let text = (store.terminalSnapshots[tid]?.lines ?? []).map { $0.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression) }
+            .joined(separator: "\n").trimmingCharacters(in: .newlines)
+        UIPasteboard.general.string = text
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        copiedScreen = true
+        Task { try? await Task.sleep(for: .seconds(1.2)); copiedScreen = false }
     }
 
     private struct Key: Identifiable { let id: String; let label: String; let data: String? }
@@ -212,9 +398,13 @@ struct MobileScreensTerminalScreen: View {
                 }
             }
             .scrollIndicators(.never)
+            Button { copyScreen(tid) } label: {
+                Image(systemName: copiedScreen ? "checkmark" : "doc.on.doc").frame(width: 40, height: 36)
+            }
+                .accessibilityLabel(copiedScreen ? "Copied" : "Copy screen")
             Button {
                 if let s = UIPasteboard.general.string, !s.isEmpty { send(s, to: tid) }
-            } label: { Image(systemName: "doc.on.clipboard").frame(width: 44, height: 36) }
+            } label: { Image(systemName: "doc.on.clipboard").frame(width: 40, height: 36) }
                 .accessibilityLabel("Paste")
             Button { keyboard = false } label: { Image(systemName: "keyboard.chevron.compact.down").frame(width: 44, height: 36) }
                 .accessibilityLabel("Dismiss keyboard")
@@ -244,18 +434,18 @@ struct MobileScreensTerminalScreen: View {
                     Button { terminalId = s } label: {
                         Label {
                             Text(label(for: s))
-                            Text(["Ready", folderName].filter { !$0.isEmpty }.joined(separator: " · "))
+                            Text([statusLabel(s), folderName].filter { !$0.isEmpty }.joined(separator: " · "))
                         } icon: { Image(systemName: s == terminalId ? "checkmark" : "apple.terminal") }
                     }
                 }
-                Button { Task { await openNew() } } label: {
+                if access.canOperate { Button { Task { await openNew() } } label: {
                     Label {
                         Text("Open new terminal")
                         Text(folderName.isEmpty ? "Start another shell in this workspace" : "Start another shell in \(folderName)")
                     } icon: { Image(systemName: "plus") }
-                }
+                } }
             }
-            if terminalId != nil {
+            if terminalId != nil && access.canOperate {
                 Section {
                     Button(role: .destructive) { confirmClose = true } label: { Label("Close terminal", systemImage: "trash") }
                 }
@@ -264,6 +454,59 @@ struct MobileScreensTerminalScreen: View {
             Image(systemName: "apple.terminal").foregroundStyle(T3M.fg)
         }
         .accessibilityLabel("Terminal options")
+    }
+
+    /// T3 getTerminalStatusLabel : statut lu sur le démon, « Not started » pour un terminal qu'il ne connaît plus.
+    private func statusLabel(_ id: String) -> String {
+        (statuses[id] ?? TerminalSessionStatus(terminalId: id, status: statuses.isEmpty ? "running" : "closed")).label
+    }
+
+    /// T3 FallbackTerminalSurface statusLabel : lecture seule, repli texte ou shell arrêté.
+    private func surfaceStatusLine(_ tid: String) -> String? {
+        if !access.canOperate { return "Viewing terminal output." }
+        if let st = statuses[tid], !st.isRunning { return "Open terminal to start a shell." }
+        if store.terminalSnapshots[tid] == nil && !loading { return "Native terminal unavailable. Using text fallback." }
+        return nil
+    }
+
+    /// Surface texte de repli quand la grille du démon est illisible : sortie brute et saisie ligne par ligne.
+    private func fallbackSurface(_ tid: String) -> some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                Text("$ ").font(.system(size: fontSize, design: .monospaced)).foregroundStyle(Color(white: 0.92))
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(10)
+            }
+            HStack(spacing: 8) {
+                TextField("type and press return", text: $fallbackLine)
+                    .font(.system(size: 14, design: .monospaced)).foregroundStyle(Color(white: 0.92))
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .submitLabel(.send)
+                    .onSubmit { send(fallbackLine + "\r", to: tid); fallbackLine = "" }
+            }
+            .padding(10)
+            .overlay(alignment: .top) { Rectangle().fill(T3M.border).frame(height: 1) }
+        }
+        .task(id: tid) { await store.refreshTerminalSnapshot(terminalId: tid) }
+    }
+
+    private func refreshStatuses() async {
+        switch await store.fetchTerminalStatuses() {
+        case .success(let rows):
+            statuses = Dictionary(rows.map { ($0.terminalId, $0) }, uniquingKeysWith: { a, _ in a })
+        case .failure(.forbidden):
+            access = .granted(read: false, operate: false)
+        case .failure:
+            break
+        }
+    }
+
+    /// Shell terminé (Exited, Error) : le même terminal est relancé dans le dossier du fil.
+    private func restart(_ tid: String) async {
+        guard let root = workspaceRoot else { return }
+        await store.closeTerminal(terminalId: tid)
+        let g = Self.gridFor(size: surfaceSize, fontSize: fontSize) ?? (48, 40)
+        await store.openTerminal(terminalId: tid, cwd: root, cols: g.cols, rows: g.rows)
+        await refreshStatuses()
     }
 
     private func label(for id: String) -> String {
@@ -291,8 +534,19 @@ struct MobileScreensTerminalScreen: View {
     private func bootstrap() async {
         guard let root = workspaceRoot else { return }
         guard terminalId == nil else { return }
-        let existing = await listSessions()
+        sessionsPending = true
+        sessionsError = nil
+        let listed = await loadSessions()
+        sessionsPending = false
+        guard let existing = listed else { return }
         sessions = existing
+        // Lecture seule (terminal:read sans terminal:operate) : rien n'est ouvert, on suit un terminal existant.
+        guard access.canOperate else {
+            terminalId = existing.first
+            if let t = terminalId { await store.refreshTerminalSnapshot(terminalId: t) }
+            loading = false
+            return
+        }
         if let want = initialTerminalId, existing.contains(want) {
             terminalId = want
         } else if let first = existing.first {
@@ -315,7 +569,8 @@ struct MobileScreensTerminalScreen: View {
         var n = sessions.count + 1
         var id = "\(prefix)_\(n)"
         while sessions.contains(id) { n += 1; id = "\(prefix)_\(n)" }
-        await store.openTerminal(terminalId: id, cwd: root, cols: 48, rows: 40)
+        let g = Self.gridFor(size: surfaceSize, fontSize: fontSize) ?? (48, 40)
+        await store.openTerminal(terminalId: id, cwd: root, cols: g.cols, rows: g.rows)
         sessions.append(id)
         terminalId = id
     }
@@ -328,6 +583,23 @@ struct MobileScreensTerminalScreen: View {
             if left.contains(t) { closeFailed = true; return }
             sessions = left
             if let next = left.first { terminalId = next } else { dismiss() }
+        }
+    }
+
+    /// Liste des terminaux de ce fil, ou nil (avec `sessionsError`) si le démon ne répond pas.
+    private func loadSessions() async -> [String]? {
+        switch await store.fetchTerminalStatuses() {
+        case .success(let rows):
+            statuses = Dictionary(rows.map { ($0.terminalId, $0) }, uniquingKeysWith: { a, _ in a })
+            return rows.map(\.terminalId).filter { $0.hasPrefix(prefix) }.sorted { a, b in
+                (Int(a.split(separator: "_").last ?? "") ?? 0) < (Int(b.split(separator: "_").last ?? "") ?? 0)
+            }
+        case .failure(.forbidden):
+            access = .granted(read: false, operate: false)
+            return nil
+        case .failure(.failed(let message)):
+            sessionsError = message
+            return nil
         }
     }
 
@@ -436,5 +708,152 @@ struct MobileScreensEmptyState: View {
         .padding(.horizontal, 40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(T3M.screen.ignoresSafeArea())
+    }
+}
+
+// MARK: - [chat-ui] Clavier brut du terminal
+
+/// Champ texte UIKit invisible : chaque touche part tout de suite au PTY (pas de ligne à valider),
+/// Retour arrière envoie DEL même champ vide, Retour envoie CR. Clavier ASCII sans correction ni
+/// majuscule automatique. Un clavier matériel (iPad) a aussi les flèches, Échap et Tab.
+struct MobileTerminalKeyInput: UIViewRepresentable {
+    @Binding var focused: Bool
+    let onText: (String) -> Void
+    let onKey: (String) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> TerminalKeyField {
+        let f = TerminalKeyField()
+        f.autocorrectionType = .no
+        f.autocapitalizationType = .none
+        f.spellCheckingType = .no
+        f.smartQuotesType = .no
+        f.smartDashesType = .no
+        f.smartInsertDeleteType = .no
+        f.keyboardType = .asciiCapable
+        f.keyboardAppearance = .dark
+        f.returnKeyType = .default
+        f.inputAssistantItem.leadingBarButtonGroups = []
+        f.inputAssistantItem.trailingBarButtonGroups = []
+        f.delegate = context.coordinator
+        f.tintColor = .clear
+        // Texte arrivé sans insertText (dictée, collage du menu, outils d'automatisation) : envoyé puis vidé.
+        f.addTarget(f, action: #selector(TerminalKeyField.flushText), for: .editingChanged)
+        return f
+    }
+
+    func updateUIView(_ f: TerminalKeyField, context: Context) {
+        context.coordinator.parent = self
+        f.onText = onText
+        f.onKey = onKey
+        if focused && !f.isFirstResponder {
+            DispatchQueue.main.async { f.becomeFirstResponder() }
+        } else if !focused && f.isFirstResponder {
+            DispatchQueue.main.async { f.resignFirstResponder() }
+        }
+    }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var parent: MobileTerminalKeyInput
+        init(_ p: MobileTerminalKeyInput) { parent = p }
+        func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+            parent.onText("\r")
+            return false
+        }
+        func textFieldDidEndEditing(_ textField: UITextField) {
+            if parent.focused { DispatchQueue.main.async { self.parent.focused = false } }
+        }
+        func textFieldDidBeginEditing(_ textField: UITextField) {
+            if !parent.focused { DispatchQueue.main.async { self.parent.focused = true } }
+        }
+    }
+}
+
+final class TerminalKeyField: UITextField {
+    var onText: (String) -> Void = { _ in }
+    var onKey: (String) -> Void = { _ in }
+
+    override func insertText(_ text: String) { onText(text) }
+    @objc func flushText() {
+        guard let t = text, !t.isEmpty else { return }
+        text = ""
+        onText(t)
+    }
+    override func deleteBackward() { onKey("\u{7f}") }
+    /// Toujours "du texte" : Retour arrière reste actif sur un champ vide.
+    override var hasText: Bool { true }
+
+    override var keyCommands: [UIKeyCommand]? {
+        let map: [(String, String)] = [
+            (UIKeyCommand.inputUpArrow, "\u{1b}[A"), (UIKeyCommand.inputDownArrow, "\u{1b}[B"),
+            (UIKeyCommand.inputRightArrow, "\u{1b}[C"), (UIKeyCommand.inputLeftArrow, "\u{1b}[D"),
+            (UIKeyCommand.inputEscape, "\u{1b}"), ("\t", "\t"),
+        ]
+        var cmds = map.map { input, _ in
+            let c = UIKeyCommand(input: input, modifierFlags: [], action: #selector(hardwareKey(_:)))
+            c.wantsPriorityOverSystemBehavior = true
+            return c
+        }
+        // Ctrl+lettre sur clavier matériel.
+        for scalar in UnicodeScalar("a").value...UnicodeScalar("z").value {
+            let c = UIKeyCommand(input: String(UnicodeScalar(scalar)!), modifierFlags: .control, action: #selector(hardwareKey(_:)))
+            c.wantsPriorityOverSystemBehavior = true
+            cmds.append(c)
+        }
+        return cmds
+    }
+
+    @objc private func hardwareKey(_ c: UIKeyCommand) {
+        guard let input = c.input else { return }
+        if c.modifierFlags.contains(.control), let s = input.unicodeScalars.first {
+            onKey(String(UnicodeScalar(s.value - 96)!))
+            return
+        }
+        switch input {
+        case UIKeyCommand.inputUpArrow: onKey("\u{1b}[A")
+        case UIKeyCommand.inputDownArrow: onKey("\u{1b}[B")
+        case UIKeyCommand.inputRightArrow: onKey("\u{1b}[C")
+        case UIKeyCommand.inputLeftArrow: onKey("\u{1b}[D")
+        case UIKeyCommand.inputEscape: onKey("\u{1b}")
+        case "\t": onKey("\t")
+        default: break
+        }
+    }
+}
+
+/// Droits terminal de la connexion (T3 canReadTerminal / canOperateTerminal), d'après GET /api/connection/scopes.
+enum MobileTerminalAccess: Equatable {
+    case checking
+    case failed(String)
+    case granted(read: Bool, operate: Bool)
+
+    var canOperate: Bool { if case .granted(_, let o) = self { return o }; return false }
+    var canRead: Bool { if case .granted(let r, let o) = self { return r || o }; return false }
+
+    static func load(_ base: URL) async -> MobileTerminalAccess {
+        #if DEBUG
+        if let forced = ProcessInfo.processInfo.environment["FONDATION_TERMINAL_ACCESS"] {
+            switch forced {
+            case "read": return .granted(read: true, operate: false)
+            case "none": return .granted(read: false, operate: false)
+            case "fail": return .failed("The environment did not answer.")
+            default: break
+            }
+        }
+        #endif
+        struct R: Decodable { let scopes: [String] }
+        let data: Data, resp: URLResponse
+        do { (data, resp) = try await URLSession.shared.data(from: base.appendingPathComponent("api/connection/scopes")) } catch {
+            return .failed(error.localizedDescription)
+        }
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        // Démon sans portées (ancienne version) : tout est permis, comme MobileThreadB2Scopes.
+        if code == 404 { return .granted(read: true, operate: true) }
+        guard code == 200, let v = try? JSONDecoder().decode(R.self, from: data) else {
+            return .failed("The request failed (\(code)).")
+        }
+        let set = Set(v.scopes)
+        return .granted(read: set.contains("terminal:read"), operate: set.contains("terminal:operate"))
     }
 }

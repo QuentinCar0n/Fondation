@@ -21,6 +21,8 @@ public struct DocumentPreview: View {
             case .epub: EpubPreview(data: data)
             case .archive, .tar: ArchivePreview(data: data, tar: DocumentPreviewKind.of(path) == .tar)
             case .sqlite: SQLitePreview(data: data)
+            case .notebook: NotebookPreview(data: data)
+            case .font: FontFilePreview(data: data)
             case nil: EmptyView()
             }
         }
@@ -208,6 +210,10 @@ struct SlidesPreview: View {
                 Rectangle().fill(T3.divider(scheme)).frame(height: 1)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
+                        if s.hidden {
+                            Label("Hidden slide", systemImage: "eye.slash")
+                                .font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme))
+                        }
                         if !s.title.isEmpty { Text(s.title).font(.system(size: 20, weight: .semibold)).foregroundStyle(T3.text(scheme)) }
                         ForEach(Array(s.lines.enumerated()), id: \.offset) { _, l in
                             Text(l).font(.system(size: 14)).foregroundStyle(T3.text(scheme))

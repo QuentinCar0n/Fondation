@@ -217,7 +217,13 @@ final class MobileGitRouter {
     var sheet: MobileGitSheet?
     var confirm: MobileGitAction?
     /// Libellé de l'action en cours (T3 `gitOperationLabel`).
-    var busy: String?
+    var busy: String? { didSet { if busy != nil && oldValue == nil { busySince = Date() } } }
+    /// [ios-parity2] Début de l'action (T3 use-vcs-action-state « Running for Ns »).
+    var busySince = Date()
+    /// [ios-parity2] Confirmation brève après une action réussie (T3 reportGitActionResult success).
+    var success: String?
+    /// [w4] PR créée par l'action : bouton « View » de la confirmation.
+    var successURL: URL?
     var failure: String?
     /// [threads-A] Raison d'un pull de brouillon refusé (alerte « Could not pull »).
     var pullFailure: String?
@@ -331,6 +337,14 @@ enum MobileGitRunner {
             try await push(store, projectId: pid)
             if action == .commitPushPR || action == .createPR {
                 try await createPR(store, projectId: pid, title: store.gitCommits.first?.message ?? store.selectedThread?.title ?? "Update")
+                // [w4] T3 GitActionProgressOverlay : la PR créée se voit d'un appui (« View »).
+                await store.refreshPullRequestsAndIssues(projectId: pid)
+                let branch = store.gitStatus?.branch ?? store.selectedThread?.branch
+                if let pr = store.pullRequests.first(where: { $0.state.lowercased() == "open" && $0.headRef == branch }),
+                   let url = URL(string: pr.url) {
+                    MobileGitRouter.shared.successURL = url
+                    MobileGitRouter.shared.success = "Pull request #\(pr.number) created"
+                }
             }
         }
     }
@@ -478,6 +492,12 @@ struct MobileThreadGitSheets: ViewModifier {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
                         Text(label).font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
+                        TimelineView(.periodic(from: router.busySince, by: 1)) { ctx in
+                            let elapsed = Int(ctx.date.timeIntervalSince(router.busySince))
+                            if elapsed >= 2 {
+                                Text("Running for \(elapsed)s").font(.system(size: 12)).monospacedDigit().foregroundStyle(T3M.muted)
+                            }
+                        }
                     }
                     .padding(.horizontal, 14).frame(height: 36)
                     .background(.regularMaterial, in: Capsule())
@@ -485,6 +505,24 @@ struct MobileThreadGitSheets: ViewModifier {
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("Source control, \(label)")
                     .transition(.opacity)
+                } else if let done = router.success {
+                    HStack(spacing: 10) {
+                        Label(done, systemImage: "checkmark.circle.fill")
+                            .font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
+                        if let url = router.successURL {
+                            Button("View") { UIApplication.shared.open(url); router.success = nil; router.successURL = nil }
+                                .font(.system(size: 14, weight: .semibold)).foregroundStyle(T3M.primary)
+                                .accessibilityLabel("View")
+                        }
+                    }
+                        .padding(.horizontal, 14).frame(height: 36)
+                        .background(.regularMaterial, in: Capsule())
+                        .padding(.top, 8)
+                        .transition(.opacity)
+                        .task(id: done) {
+                            try? await Task.sleep(for: .seconds(router.successURL == nil ? 2.5 : 6))
+                            if router.success == done { router.success = nil; router.successURL = nil }
+                        }
                 }
             }
             .alert("Git action failed", isPresented: Binding(get: { router.failure != nil }, set: { if !$0 { router.failure = nil } })) {
@@ -546,19 +584,28 @@ struct MobileGitOverviewSheet: View {
                                          disabled: busy || !s.isRepo) {
                                 guard let pid = thread?.projectId else { return }
                                 MobileGitRouter.shared.sheet = nil
-                                MobileGitRunner.run(store, label: "Pulling…") { try await MobileGitRunner.pull(store, projectId: pid) }
+                                let branch = s.branch
+                                MobileGitRunner.run(store, label: "Pulling…") {
+                                    try await MobileGitRunner.pull(store, projectId: pid)
+                                    if let branch { MobileGitRouter.shared.success = "Pulled latest on \(branch)" }
+                                }
                             }
                         }
                     }
                 }
                 Section {
-                    MobileGitRow(icon: "text.bubble", label: "Review changes", detail: "Inspect changes, uncommitted edits, and turn diffs",
-                                 disabled: busy || !s.isRepo) {
+                    // [ios-parity2] T3 : un projet qui suit des dépôts n'a que les diffs de tours.
+                    let trackedCount = thread.flatMap { MobileThreadARepositoryPins.shared.tracked[$0.projectId] }?.filter { $0.relativePath != "." }.count ?? 0
+                    MobileGitRow(icon: "text.bubble", label: "Review changes",
+                                 detail: trackedCount > 0 ? "Inspect turn diffs" : "Inspect changes, uncommitted edits, and turn diffs",
+                                 disabled: busy || !(s.isRepo || trackedCount > 0)) {
                         MobileGitRouter.shared.sheet = nil
                         onReview()
                     }
+                    // [ios-parity2] T3 canChangeThreadBranch : un fil au travail ne change pas de branche.
                     MobileGitRow(icon: "point.topleft.down.to.point.bottomright.curvepath", label: "Branches & worktrees",
-                                 detail: "Switch branch, create branch, or move to a worktree", disabled: busy || !s.isRepo) {
+                                 detail: thread?.runState.isWorking == true ? "View branches and worktrees" : "Switch branch, create branch, or move to a worktree",
+                                 disabled: busy || !s.isRepo) {
                         MobileGitRouter.shared.sheet = .branches
                     }
                 }

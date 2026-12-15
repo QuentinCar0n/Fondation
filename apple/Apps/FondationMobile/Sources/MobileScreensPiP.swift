@@ -204,24 +204,22 @@ struct MobileScreensPreviewControl: Decodable, Equatable {
     }
 }
 
-/// Bandeau sous la barre quand l'utilisateur n'a pas la main (T3 : masqué quand "you").
+/// Barre de pilotage en verre posée en bas de la page (même barre que le flux du démon) :
+/// "Agent is driving" / "You're driving", "Take control" ou "Give back to agent".
 struct MobileScreensPreviewControlRow: View {
     let control: MobileScreensPreviewControl?
     let onTake: () -> Void
+    let onGiveBack: () -> Void
+
+    private var mode: PreviewDriveMode {
+        guard let c = control else { return .connecting }
+        if c.mine { return .you }
+        if c.anotherViewer { return .otherViewer }
+        return c.controller == "agent" ? .agent : .watching
+    }
 
     var body: some View {
-        if control?.mine != true {
-            HStack(spacing: 8) {
-                Text(control?.label ?? "Connecting...").font(.system(size: 12)).foregroundStyle(T3M.muted)
-                Spacer()
-                if control != nil {
-                    Button("Take control", action: onTake)
-                        .buttonStyle(.bordered).controlSize(.small)
-                        .disabled(control?.anotherViewer == true)
-                }
-            }
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            .overlay(alignment: .bottom) { Rectangle().fill(T3M.fg.opacity(0.1)).frame(height: 1) }
-        }
+        PreviewDriveBar(mode: mode, onTake: onTake, onGiveBack: onGiveBack)
+            .padding(.horizontal, 12).padding(.bottom, 10)
     }
 }

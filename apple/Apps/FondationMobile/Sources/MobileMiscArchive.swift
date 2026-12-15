@@ -28,9 +28,9 @@ struct MobileArchivedThreadsScreen: View {
 
     private var groups: [Group] {
         let q = query.trimmingCharacters(in: .whitespaces)
-        var list = store.settledThreads.filter { q.isEmpty || $0.title.localizedCaseInsensitiveContains(q) }
+        var list = store.archivedThreads.filter { q.isEmpty || $0.title.localizedCaseInsensitiveContains(q) }
         list.sort {
-            let a = $0.settledAtMs ?? $0.updatedAtMs, b = $1.settledAtMs ?? $1.updatedAtMs
+            let a = $0.archivedAtMs ?? $0.updatedAtMs, b = $1.archivedAtMs ?? $1.updatedAtMs
             return newestFirst ? a > b : a < b
         }
         if let env = environmentFilter, env != envLabel { list = [] }
@@ -62,8 +62,8 @@ struct MobileArchivedThreadsScreen: View {
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(T3M.danger.opacity(0.10), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(T3M.danger.opacity(0.35), lineWidth: 1))
+                .background(T3M.danger.opacity(0.10), in: RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous).stroke(T3M.danger.opacity(0.35), lineWidth: 1))
                 .padding(.bottom, 16)
             }
             if groups.isEmpty {
@@ -87,11 +87,11 @@ struct MobileArchivedThreadsScreen: View {
                     projectLabel(g).padding(.top, gi == 0 ? 0 : 16)
                     VStack(spacing: 0) {
                         ForEach(Array(g.threads.enumerated()), id: \.element.id) { i, t in
-                            if i > 0 { MSSeparator() }
+                            if i > 0 { MSSeparator(inset: MSMetrics.hig.appIconTextInset) }
                             row(t)
                         }
                     }
-                    .background(T3M.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .background(T3M.card, in: RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
                 }
             }
         }
@@ -100,7 +100,7 @@ struct MobileArchivedThreadsScreen: View {
         .safeAreaInset(edge: .bottom) { bottomBar }
         .alert("Delete thread?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }), presenting: confirmDelete) { t in
             Button("Cancel", role: .cancel) {}
-            Button("Delete", role: .destructive) { Task { await store.deleteThread(t.id); await reload() } }
+            Button("Delete", role: .destructive) { Task { if let e = await store.deleteThreadPermanently(t.id) { MobileThreadPRLinks.alert("Could not delete thread", e) }; await reload() } }
         } message: { t in Text(t.title) }
         .task { await reload() }
     }
@@ -117,21 +117,23 @@ struct MobileArchivedThreadsScreen: View {
             }
             .foregroundStyle(T3M.tertiary)
         }
-        .padding(.horizontal, 4).padding(.bottom, 8)
+        .padding(.horizontal, MSMetrics.hig.textInset).padding(.bottom, 7)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
 
     private func row(_ t: ThreadSummary) -> some View {
         let subtitle = [envLabel, t.branch].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-        return HStack(spacing: 12) {
-            Image(systemName: "archivebox.fill").font(.system(size: 15)).foregroundStyle(T3M.muted)
-                .frame(width: 34, height: 34).background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        // Icône de 30 pt aux coins de 8 pt, à 11 pt du haut de la ligne : 8 + 11 = rayon de la carte.
+        return HStack(spacing: MSMetrics.iconGap) {
+            Image(systemName: "archivebox.fill").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                .frame(width: MSMetrics.appIcon, height: MSMetrics.appIcon)
+                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: MSMetrics.appIconRadius, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     Text(t.title).font(.system(size: 16, weight: .bold)).lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(T3.relative(t.settledAtMs ?? t.updatedAtMs)).font(.system(size: 12)).monospacedDigit()
+                    Text(T3.relative(t.archivedAtMs ?? t.updatedAtMs)).font(.system(size: 12)).monospacedDigit()
                         .foregroundStyle(T3M.tertiary).frame(minWidth: 30, alignment: .trailing)
                 }
                 if !subtitle.isEmpty {
@@ -142,7 +144,8 @@ struct MobileArchivedThreadsScreen: View {
                 }
             }
         }
-        .padding(.horizontal, 16).padding(.vertical, 12)
+        .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, MSMetrics.innerPad)
+        .frame(minHeight: MSMetrics.iconRow)
         .contentShape(Rectangle())
         .contextMenu {
             Button { Task { await unarchive(t) } } label: { Label("Unarchive", systemImage: "arrow.uturn.backward") }
@@ -181,11 +184,13 @@ struct MobileArchivedThreadsScreen: View {
     }
 
     private func unarchive(_ t: ThreadSummary) async {
-        await store.settleThread(t.id, settled: false)
+        // Retire `archived_at_ms` (POST /api/threads/archive, archived: false) : le fil revient dans sa liste.
+        let r = await store.archiveThreads([t.id], archived: false)
+        if let message = r.failures[t.id] { MobileThreadPRLinks.alert("Could not unarchive thread", message) }
         await reload()
     }
 
-    /// Lecture directe de /api/shell/archived : la vue garde l'erreur (T3 "Could not load every archive").
+    /// Lecture directe de /api/threads/archived : la vue garde l'erreur (T3 "Could not load every archive").
     private func reload() async {
         isLoading = true
         defer { isLoading = false }
@@ -194,14 +199,13 @@ struct MobileArchivedThreadsScreen: View {
             return
         }
         do {
-            let (data, resp) = try await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/shell/archived"))
+            let (_, resp) = try await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/threads/archived"))
             if let http = resp as? HTTPURLResponse, http.statusCode >= 400 {
                 loadError = "\(envLabel): HTTP \(http.statusCode)"
                 return
             }
-            _ = try JSONDecoder().decode([ThreadSummary].self, from: data)
             loadError = nil
-            await store.refreshSettledThreads()
+            await store.refreshArchivedThreads()
         } catch {
             loadError = "\(envLabel): \(error.localizedDescription)"
         }

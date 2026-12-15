@@ -168,6 +168,36 @@ struct MobileModelOption: Identifiable, Hashable {
     /// [threads-A] T3 usesChatGptSharing(provider): the model's provider draws on a ChatGPT plan.
     var chatGptSharing: Bool = false
     var authEmail: String? = nil
+    /// Compte qui sert le modèle (T3 provider instance) : id, nom affiché et marque (couleur, badge, typo).
+    var instanceId: String = ""
+    var group: String = ""
+    var appearance = ProviderAppearance()
+    /// Efforts du modèle (manifeste T3 côté démon) ; vide = liste inconnue, les cinq niveaux.
+    var efforts: [String] = []
+    /// Effort de départ du modèle (Opus 5.5 : Medium, Sonnet 5.5 : High).
+    var defaultEffort: String? = nil
+    /// [w4] Modèle du fil absent du catalogue du fournisseur (T3 isUnavailable) : affiché « Unavailable ».
+    var unavailable = false
+
+    /// Groupe du sélecteur : un groupe par compte (« Claude », « Claude Augura »...).
+    var groupName: String { group.isEmpty ? provider : group }
+
+    /// Niveaux de "Reasoning" proposés pour ce modèle.
+    var effortChoices: [MobileEffort] {
+        let own = efforts.compactMap(MobileEffort.init(rawValue:))
+        return own.isEmpty ? MobileEffort.allCases : own
+    }
+
+    /// Effort gardé en passant sur ce modèle : le courant s'il existe, sinon le défaut du modèle,
+    /// sinon le niveau inférieur le plus proche (même règle que le démon).
+    func effortKeeping(_ current: String) -> String {
+        let choices = effortChoices.map(\.rawValue)
+        if choices.contains(current) { return current }
+        if let d = defaultEffort, choices.contains(d) { return d }
+        let order = MobileEffort.allCases.map(\.rawValue)
+        let rank = order.firstIndex(of: current) ?? 1
+        return order[..<rank].reversed().first(where: choices.contains) ?? choices.first ?? current
+    }
 
     /// "claude-opus-5-5" ou "Claude Opus 5.5" -> "Opus 5.5" (libellé court T3).
     var shortLabel: String { MobileModelOption.short(label) }
@@ -190,7 +220,6 @@ struct MobileModelOption: Identifiable, Hashable {
         .init(id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", provider: "Claude"),
         .init(id: "claude-fable-5-2", label: "Claude Fable 5.2", provider: "Claude", supportsFast: true),
         .init(id: "claude-haiku-5-5", label: "Claude Haiku 5.5", provider: "Claude"),
-        .init(id: "claude-opus-4-6", label: "Claude Opus 4.6", provider: "Claude", supportsFast: true),
     ]
 
     /// Modèles du daemon par provider, les 4 Claude d'abord (comme le Mac).
@@ -202,15 +231,23 @@ struct MobileModelOption: Identifiable, Hashable {
         let isClaude = { (p: ProviderInstanceStatus) in p.driverKind == "claude" || p.label.lowercased().contains("claude") }
         var out: [MobileModelOption] = []
         var seen = Set<String>()
-        for p in usable.filter(isClaude) + usable.filter({ !isClaude($0) }) {
-            let provider = p.label.lowercased().contains("claude") ? "Claude" : p.label
-            for m in p.models where !seen.contains(m.id) {
-                seen.insert(m.id)
-                out.append(.init(id: m.id, label: m.label, provider: provider,
+        let primaryFirst = { (l: [ProviderInstanceStatus]) in l.filter { $0.instanceId.hasSuffix("-default") } + l.filter { !$0.instanceId.hasSuffix("-default") } }
+        for p in primaryFirst(usable.filter(isClaude)) + primaryFirst(usable.filter({ !isClaude($0) })) {
+            let claude = isClaude(p)
+            let provider = claude ? "Claude" : p.label
+            // Plusieurs comptes Claude : chacun garde ses modèles, clé qualifiée hors compte principal.
+            let group = claude && p.label != "Claude Code" ? p.label : provider
+            for m in p.models {
+                let key = ComposerSendTarget.key(instance: p.instanceId, model: m.id, providers: providers)
+                guard !seen.contains(key) else { continue }
+                seen.insert(key)
+                out.append(.init(id: key, label: m.label, provider: provider,
                                  supportsFast: m.supportsFastMode ?? TurnModelOptionsPayload.claudeModelSupportsFastMode(m.id),
                                  agents: m.agents ?? [], selects: m.options ?? [],
                                  chatGptSharing: p.subscriptionSharing == true,
-                                 authEmail: p.authEmail))
+                                 authEmail: p.authEmail,
+                                 instanceId: p.instanceId, group: group, appearance: p.appearance,
+                                 efforts: m.efforts ?? [], defaultEffort: m.defaultEffort))
             }
         }
         return out
@@ -249,6 +286,7 @@ struct MobileModelPicker: View {
     @State private var favoritesOnly = false
     @State private var showMore = false
     @State private var showPermissions = false
+    @State private var policyDenial: String?
     @FocusState private var searchFocused: Bool
 
     private var line: Color { T3.fg(scheme).opacity(0.07) }
@@ -260,17 +298,17 @@ struct MobileModelPicker: View {
 
     private var providers: [String] {
         var seen: [String] = []
-        for m in models where !seen.contains(m.provider) { seen.append(m.provider) }
+        for m in models where !seen.contains(m.groupName) { seen.append(m.groupName) }
         return seen
     }
 
-    private var selectedProvider: String { providerFilter ?? current?.provider ?? providers.first ?? "Claude" }
+    private var selectedProvider: String { providerFilter ?? current?.groupName ?? providers.first ?? "Claude" }
 
     private var filtered: [MobileModelOption] {
         let q = query.trimmingCharacters(in: .whitespaces)
         if !q.isEmpty { return models.filter { $0.label.localizedCaseInsensitiveContains(q) } }
         if favoritesOnly { return models.filter { favorites.contains($0.id) } }
-        return models.filter { $0.provider == selectedProvider }
+        return models.filter { $0.groupName == selectedProvider }
     }
 
     var body: some View {
@@ -291,6 +329,9 @@ struct MobileModelPicker: View {
         .shadow(color: .black.opacity(0.5), radius: 20, y: 8)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Model picker")
+        .alert("Provider not allowed", isPresented: Binding(get: { policyDenial != nil }, set: { if !$0 { policyDenial = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(policyDenial ?? "") }
     }
 
     private var rail: some View {
@@ -301,7 +342,7 @@ struct MobileModelPicker: View {
             Rectangle().fill(line).frame(width: 36, height: 1)
             ForEach(providers, id: \.self) { p in
                 railButton(label: p, selected: !favoritesOnly && p == selectedProvider) {
-                    MobileProviderLogo(provider: p, size: 20)
+                    MobileOptionLogo(option: models.first { $0.groupName == p }, fallback: p, size: 20)
                 } action: { favoritesOnly = false; providerFilter = p; showMore = false }
             }
             Spacer(minLength: 0)
@@ -375,20 +416,27 @@ struct MobileModelPicker: View {
         let fav = favorites.contains(m.id)
         return HStack(spacing: 8) {
             Button {
+                // T3 modelOptions : la politique de l'organisation peut refuser le pilote du modèle.
+                if let denial = MSManagedPolicy.shared.providerDenial(driver: m.provider, label: m.groupName) {
+                    policyDenial = "\(denial) Choose another model."
+                    return
+                }
                 model = m.id
+                effort = m.effortKeeping(effort)
                 onClose()
             } label: {
                 HStack(spacing: 8) {
-                    MobileProviderLogo(provider: m.provider, size: 16)
+                    MobileOptionLogo(option: m, size: 16)
                     Text(m.label).font(.system(size: 14)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
                         .minimumScaleFactor(0.8)
+                    if m.unavailable { Text("Unavailable").font(.system(size: 11)).foregroundStyle(T3.fgMuted(scheme)) } // [w4]
                     if selected { T3Icon(name: .check, size: 14, color: T3.fgMuted(scheme)) }
                     Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(m.label), \(m.provider)")
+            .accessibilityLabel("\(m.label), \(m.groupName)")
             .accessibilityAddTraits(selected ? .isSelected : [])
             Button {
                 var f = favorites
@@ -418,7 +466,7 @@ struct MobileModelPicker: View {
             .padding(.horizontal, 12)
             .padding(.top, 9)
             VStack(spacing: 2) {
-                ForEach(MobileEffort.allCases) { e in
+                ForEach(current?.effortChoices ?? MobileEffort.allCases) { e in
                     Button { effort = e.rawValue } label: {
                         HStack {
                             Text(e.title).font(.system(size: 14)).foregroundStyle(T3.fg(scheme))
@@ -468,7 +516,7 @@ struct MobileModelPicker: View {
     }
 }
 
-/// Logo provider : Claude (étoile orange), OpenAI / Codex, sinon monogramme.
+/// Logo provider : Claude (étoile orange), OpenAI / Codex, Antigravity (arche T3), sinon monogramme.
 struct MobileProviderLogo: View {
     @Environment(\.colorScheme) private var scheme
     let provider: String
@@ -479,6 +527,9 @@ struct MobileProviderLogo: View {
             T3Icon(name: .claude, size: size)
         } else if p.contains("codex") || p.contains("openai") || p.contains("gpt") {
             T3Icon(name: .openai, size: size, color: T3.fg(scheme))
+        } else if p.contains("antigravity") {
+            // Marque Antigravity de T3 (image du bundle T3, AntigravityMark).
+            Image("AntigravityMark").resizable().interpolation(.high).scaledToFit().frame(width: size, height: size)
         } else if MobileAcpLogo.matches(p) {
             MobileAcpLogo(size: size)
         } else {
@@ -488,6 +539,80 @@ struct MobileProviderLogo: View {
                 .frame(width: size, height: size)
                 .background(T3.pill(scheme))
                 .clipShape(RoundedRectangle(cornerRadius: size * 0.25, style: .continuous))
+        }
+    }
+}
+
+/// Logo du fournisseur d'une option avec le badge de son compte (couleur, initiales, typo).
+struct MobileOptionLogo: View {
+    let option: MobileModelOption?
+    var fallback: String = "Claude"
+    var size: CGFloat = 16
+    var body: some View {
+        ProviderAccountMark(name: option?.groupName ?? fallback, appearance: option?.appearance ?? ProviderAppearance(),
+                            badgeSize: max(9, size * 0.62)) {
+            MobileProviderLogo(provider: option?.provider ?? fallback, size: size)
+        }
+    }
+}
+
+/// Puce modèle du composer (style apps Claude / Codex) : logo du fournisseur avec le badge du compte et
+/// nom court (« Opus 5.5 ») sur une seule ligne. L'effort reste dans le menu « Thread settings » et dans le
+/// libellé d'accessibilité ; `showsDetail` l'ajoute en petit libellé secondaire quand la place le permet.
+/// Capsule teintée (pas de verre dans le verre du composer), 36 pt visibles, zone de toucher 44 pt.
+struct MobileComposerModelChip: View {
+    let option: MobileModelOption?
+    var fallback: String = "claude"
+    let effort: String
+    var fast = false
+    var showsDetail = false
+
+    private var name: String { option?.shortLabel ?? MobileModelOption.short(ComposerSendTarget.split(fallback).model) }
+
+    private var detail: String {
+        let e = option.map { $0.effortKeeping(effort) } ?? effort
+        var parts = [MobileEffort(rawValue: e)?.title ?? "Medium"]
+        if fast && option?.supportsFast == true { parts.append("Fast") }
+        return parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            // Logo plus grand : la pastille du compte (« CA ») reste lisible et facile à viser.
+            MobileOptionLogo(option: option, fallback: fallback, size: 20)
+            Text(name)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(T3M.fg)
+            if showsDetail {
+                Text(detail)
+                    .font(.system(size: 12))
+                    .foregroundStyle(T3M.muted)
+            }
+            Image(systemName: "chevron.down")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(T3M.muted)
+        }
+        .lineLimit(1)
+        .fixedSize()
+        .padding(.leading, 10)
+        .padding(.trailing, 11)
+        .frame(height: 36)
+        .background(T3M.fg.opacity(0.08), in: Capsule())
+        .frame(height: 44)
+        .contentShape(Capsule())
+    }
+}
+
+/// Logo d'une instance du démon (fil, sous-agent) avec le badge de son compte (`\.providerMarks`).
+struct MobileInstanceLogo: View {
+    @Environment(\.providerMarks) private var marks
+    let instanceId: String
+    var size: CGFloat = 16
+    var body: some View {
+        let m = marks[instanceId]
+        ProviderAccountMark(name: m?.name ?? instanceId, appearance: m?.appearance ?? ProviderAppearance(),
+                            badgeSize: max(9, size * 0.62)) {
+            MobileProviderLogo(provider: m.map { $0.driverKind == "claude" ? "claude" : $0.name } ?? instanceId, size: size)
         }
     }
 }
@@ -531,127 +656,100 @@ enum MobileVoiceError: String {
 final class MobileDictation {
     /// Une seule dictée pour toute l'app (T3 GlobalVoiceInputControl, MobileSettingsGlobalVoice.swift).
     static let shared = MobileDictation()
-    /// Reconnaissance Speech disponible sur cet appareil.
-    static var speechAvailable: Bool { SFSpeechRecognizer()?.isAvailable ?? false }
-    private(set) var recording = false
-    /// Autorisations et moteur en cours de préparation (T3 phase "preparing" : "Preparing voice input").
-    private(set) var preparing = false
-    var error: MobileVoiceError?
-    @ObservationIgnored private var engine: AVAudioEngine?
-    @ObservationIgnored private var request: SFSpeechAudioBufferRecognitionRequest?
-    @ObservationIgnored private var task: SFSpeechRecognitionTask?
+    /// Dictée possible sur cet appareil : Apple (SpeechAnalyzer ou reconnaissance locale), ou un autre
+    /// moteur (Mac, cloud) choisi dans Settings > Voice.
+    static var speechAvailable: Bool {
+        if AppleSpeech.modernAvailable { return true }
+        if SFSpeechRecognizer()?.isAvailable ?? false { return true }
+        return DictationSettings.load().engine != .apple
+    }
+    /// Moteurs, repli, découpage, aperçu en direct : FondationSpeech (DictationSession).
+    let session = DictationSession()
+    var recording: Bool { session.isRecording }
+    /// Autorisations et moteur en cours de préparation (T3 phase "preparing" : "Preparing voice input"),
+    /// ou fin de transcription après l'arrêt.
+    var preparing: Bool { session.isBusy || debugPreparing }
+    /// Texte de la dictée en cours (partiel), affiché dans le champ par MSGlobalVoiceOwner.
+    var partial: String { session.text }
+    var levels: [Float] { session.levels }
+    private var debugPreparing = false
+    private var injectedError: MobileVoiceError?
+    var error: MobileVoiceError? {
+        get { injectedError ?? session.error.flatMap { MobileVoiceError(rawValue: $0.rawValue) } }
+        set { injectedError = newValue; if newValue == nil { session.dismissError() } }
+    }
     @ObservationIgnored private var onText: ((String) -> Void)?
-    @ObservationIgnored private var heardSomething = false
+    @ObservationIgnored private var onPartial: ((String) -> Void)?
+    @ObservationIgnored private weak var store: FondationStoreViewModel?
 
     init() {
         if let raw = ProcessInfo.processInfo.environment["FONDATION_VOICE_ERROR"] ?? UserDefaults.standard.string(forKey: "FONDATION_VOICE_ERROR") {
-            error = MobileVoiceError(rawValue: raw)
+            injectedError = MobileVoiceError(rawValue: raw)
         }
         #if DEBUG
         // Preuve de l'état "Preparing voice input" sans demander d'autorisation au simulateur.
-        if (UserDefaults.standard.string(forKey: "FONDATION_VOICE_PREPARING") ?? ProcessInfo.processInfo.environment["FONDATION_VOICE_PREPARING"]) == "1" { preparing = true }
+        if (UserDefaults.standard.string(forKey: "FONDATION_VOICE_PREPARING") ?? ProcessInfo.processInfo.environment["FONDATION_VOICE_PREPARING"]) == "1" { debugPreparing = true }
         #endif
     }
+
+    /// Environnement connecté : moteurs « Mac » et cloud avec la clé du coffre du démon.
+    func bind(_ store: FondationStoreViewModel) { self.store = store }
 
     func toggle(onText: @escaping (String) -> Void) {
         if recording { stop() } else { start(onText: onText) }
     }
 
-    func start(onText: @escaping (String) -> Void) {
-        error = nil
+    /// `onText` reçoit le texte final ; `onPartial` le texte partiel pendant l'écoute.
+    func start(onText: @escaping (String) -> Void, onPartial: ((String) -> Void)? = nil) {
+        injectedError = nil
         self.onText = onText
-        preparing = true
-        Task {
-            defer { preparing = false }
-            // Les rappels Speech / AVAudio arrivent hors du fil principal : passer par des fonctions non isolées.
-            let status = await mobileSpeechAuthorization()
-            guard status == .authorized else { error = .microphoneBlocked; return }
-            guard await AVAudioApplication.requestRecordPermission() else { error = .microphoneBlocked; return }
-            begin()
-        }
-    }
-
-    private func begin() {
-        guard let recognizer = SFSpeechRecognizer(), recognizer.isAvailable else { error = .unavailable; return }
-        let engine = AVAudioEngine()
-        let req = SFSpeechAudioBufferRecognitionRequest()
-        req.shouldReportPartialResults = true
-        do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.record, mode: .measurement, options: .duckOthers)
-            try session.setActive(true, options: .notifyOthersOnDeactivation)
-            let input = engine.inputNode
-            let format = input.outputFormat(forBus: 0)
-            guard format.sampleRate > 0 else { error = .microphoneFailed; return }
-            mobileInstallTap(input, format: format, request: req)
-            engine.prepare()
-            try engine.start()
-        } catch {
-            self.error = .startFailed
-            return
-        }
-        self.engine = engine
-        request = req
-        heardSomething = false
-        recording = true
-        task = mobileRecognitionTask(recognizer, request: req) { [weak self] text, isFinal, failed in
+        self.onPartial = onPartial
+        var env: EnvironmentSpeechClient?
+        if let store, store.isConnected { env = EnvironmentSpeechClient(baseURL: store.baseURL) }
+        let settings = DictationSettings.load()
+        // Aucune perte : l'audio de chaque prise est écrit sur le disque au fil de l'eau (récupérable après un
+        // kill, retranscrit plus tard si le moteur échoue). Live Activity, alertes micro : MobileDictationLive.swift.
+        session.journal = DictationJournal(root: DictationJournal.defaultRoot())
+        session.originKey = MSGlobalVoice.shared.ownerKey
+        session.originLabel = MSGlobalVoice.shared.label
+        MSDictationLive.shared.willStart()
+        session.start(settings: settings, backends: DictationBackends(environment: env, isMac: false)) { [weak self] text, final in
             guard let self else { return }
-            if let text {
-                self.heardSomething = true
-                if isFinal { self.onText?(text) }
+            if final {
+                if !text.isEmpty { self.onText?(text) }
+                self.onPartial?("")
+            } else {
+                self.onPartial?(text)
             }
-            if failed, self.recording { self.finish(failed: true) }
         }
     }
 
-    func stop() {
-        request?.endAudio()
-        finish(failed: false)
+    func stop() { session.stop() }
+
+    /// Pause / reprise (bouton Pause de la Live Activity, bannière de pause).
+    func pause() { session.pause() }
+    func resume() { session.resume() }
+    /// Environnement connecté pour les moteurs du Mac (récupération des dictées enregistrées).
+    var backends: DictationBackends {
+        var env: EnvironmentSpeechClient?
+        if let store, store.isConnected { env = EnvironmentSpeechClient(baseURL: store.baseURL) }
+        return DictationBackends(environment: env, isMac: false)
     }
 
     /// T3 "Cancel dictation" (appui long ou action d'accessibilité) : arrête sans insérer le texte.
     func cancel() {
+        onPartial?("")
         onText = nil
-        task?.cancel()
-        task = nil
-        request?.endAudio()
-        finish(failed: false)
-        preparing = false
-    }
-
-    private func finish(failed: Bool) {
-        engine?.stop()
-        engine?.inputNode.removeTap(onBus: 0)
-        engine = nil
-        recording = false
-        if failed { error = heardSomething ? .transcriptionFailed : .noSpeech }
-        request = nil
+        onPartial = nil
+        session.cancel()
+        debugPreparing = false
     }
 
     func dismissError() { error = nil }
 
     func retry() {
         guard let onText else { error = nil; return }
-        start(onText: onText)
-    }
-}
-
-private func mobileSpeechAuthorization() async -> SFSpeechRecognizerAuthorizationStatus {
-    await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) } }
-}
-
-private func mobileInstallTap(_ input: AVAudioInputNode, format: AVAudioFormat, request: SFSpeechAudioBufferRecognitionRequest) {
-    nonisolated(unsafe) let req = request
-    input.installTap(onBus: 0, bufferSize: 1024, format: format) { buf, _ in req.append(buf) }
-}
-
-private func mobileRecognitionTask(_ recognizer: SFSpeechRecognizer, request: SFSpeechAudioBufferRecognitionRequest,
-                                   onResult: @escaping @MainActor (String?, Bool, Bool) -> Void) -> SFSpeechRecognitionTask {
-    recognizer.recognitionTask(with: request) { result, err in
-        let text = result?.bestTranscription.formattedString
-        let isFinal = result?.isFinal ?? false
-        let failed = err != nil
-        Task { @MainActor in onResult(text, isFinal, failed) }
+        start(onText: onText, onPartial: onPartial)
     }
 }
 
@@ -771,6 +869,9 @@ struct MobileThreadSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("fondation.mobile.favoriteModels") private var favoritesRaw = ""
     @AppStorage("fondation.mobile.hiddenModels") private var hiddenRaw = ""
+    /// Derniers modèles validés (plus récent d'abord), section « Recent » sous les favoris ;
+    /// liste partagée avec le Mac par le KV du démon (`ModelRecents`).
+    private let recents = ModelRecents.shared
     @AppStorage("fondation.mobile.ultracode") private var ultracode = false
     @AppStorage("fondation.mobile.fastMode") private var fastMode = false
     @AppStorage("fondation.mobile.thinking") private var thinking = true
@@ -794,7 +895,7 @@ struct MobileThreadSettingsSheet: View {
 
     private var providers: [String] {
         var seen: [String] = []
-        for m in models where !seen.contains(m.provider) { seen.append(m.provider) }
+        for m in models where !seen.contains(m.groupName) { seen.append(m.groupName) }
         return seen
     }
 
@@ -815,7 +916,7 @@ struct MobileThreadSettingsSheet: View {
         var best: [String: [Int]] = [:]
         let keyed = models.map { m -> (MobileModelOption, String, [Int]) in
             let (f, v) = split(m.label)
-            return (m, m.provider + "|" + f, v)
+            return (m, m.groupName + "|" + f, v)
         }
         for (_, k, v) in keyed where !v.isEmpty {
             if let b = best[k] { if !v.lexicographicallyPrecedes(b) { best[k] = v } } else { best[k] = v }
@@ -836,7 +937,7 @@ struct MobileThreadSettingsSheet: View {
         let q = query.trimmingCharacters(in: .whitespaces)
         let legacy = legacyIds
         return models.filter { m in
-            m.provider == provider
+            m.groupName == provider
                 && (providerFilter == nil || providerFilter == provider)
                 && (q.isEmpty || m.label.localizedCaseInsensitiveContains(q) || provider.localizedCaseInsensitiveContains(q))
                 && (manageHidden || !hidden.contains(m.id) || m.id == selected)
@@ -849,9 +950,73 @@ struct MobileThreadSettingsSheet: View {
         isUnfiltered ? models.filter { favorites.contains($0.id) } : []
     }
 
+    /// Trois derniers modèles validés, hors favoris (déjà au-dessus) et hors modèles disparus.
+    private var recentModels: [MobileModelOption] {
+        guard isUnfiltered else { return [] }
+        return recents.visible(available: models.map(\.id), excluding: Array(favorites.union(hidden)))
+            .compactMap { id in models.first { $0.id == id } }
+    }
+
+    /// En-tête : modèle choisi (logo et badge du compte), compte, effort ; en Liquid Glass.
+    private var summaryCard: some View {
+        let opt = selectedOption
+        let effortTitle = MobileEffort(rawValue: draftEffort)?.title ?? "Medium"
+        return HStack(spacing: 12) {
+            MobileOptionLogo(option: opt, fallback: selected ?? "Claude", size: 26)
+                .frame(width: 34, height: 34)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(opt?.shortLabel ?? selected.map(MobileModelOption.short) ?? "Choose model")
+                    .font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.fg)
+                    .lineLimit(1)
+                Text([opt?.groupName, effortTitle, (opt?.supportsFast == true && fastMode) ? "Fast" : nil]
+                        .compactMap { $0 }.joined(separator: " · "))
+                    .font(.system(size: 13)).foregroundStyle(T3M.muted)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .mobileComposerGlass(RoundedRectangle(cornerRadius: 18, style: .continuous),
+                             fallback: T3M.groupedCard, border: T3.hex(0x3A3A3A))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Selected model: \(opt?.label ?? selected ?? "none"), \(opt?.groupName ?? ""), \(effortTitle)")
+    }
+
+    /// Efforts du modèle choisi en pastilles (une ligne, défilante), au lieu d'un écran poussé.
+    private var effortChips: some View {
+        let choices = selectedOption?.effortChoices ?? MobileEffort.allCases
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Reasoning").font(.system(size: 15)).foregroundStyle(T3M.fg)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(choices) { e in
+                        let on = e.rawValue == draftEffort
+                        Button { withAnimation(.snappy(duration: 0.15)) { draftEffort = e.rawValue } } label: {
+                            Text(e == .xhigh ? "X-High" : e.title)
+                                .font(.system(size: 14, weight: on ? .semibold : .regular))
+                                .foregroundStyle(on ? T3M.onPrimary : T3M.fg)
+                                .padding(.horizontal, 12)
+                                .frame(height: 32)
+                                // Même teinte d'accent que les interrupteurs et l'envoi du composer.
+                                .background(on ? T3M.primary : T3M.fg.opacity(0.08), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(e.rawValue == selectedOption?.defaultEffort ? "\(e.title), default" : e.title)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
     var body: some View {
         NavigationStack {
             List {
+                Section { summaryCard }
+                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                    .listRowBackground(Color.clear)
                 if !favoriteModels.isEmpty {
                     Section {
                         if !collapsed.contains("__favorites") {
@@ -861,6 +1026,18 @@ struct MobileThreadSettingsSheet: View {
                         sectionHeader(key: "__favorites", count: favoriteModels.count) {
                             Image(systemName: "star.fill").font(.system(size: 14)).foregroundStyle(T3M.muted)
                             Text("Favorites").font(.system(size: 15)).foregroundStyle(T3M.muted)
+                        }
+                    }
+                }
+                if !recentModels.isEmpty {
+                    Section {
+                        if !collapsed.contains("__recent") {
+                            ForEach(recentModels) { m in modelRow(m, showProvider: true) }
+                        }
+                    } header: {
+                        sectionHeader(key: "__recent", count: recentModels.count, name: "Recent") {
+                            Image(systemName: "clock").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                            Text("Recent").font(.system(size: 15)).foregroundStyle(T3M.muted)
                         }
                     }
                 }
@@ -884,8 +1061,9 @@ struct MobileThreadSettingsSheet: View {
                             }
                         } header: {
                             sectionHeader(key: p, count: rows.count, name: p) {
-                                MobileProviderLogo(provider: p, size: 18)
-                                Text(p).font(.system(size: 15)).foregroundStyle(T3M.muted)
+                                let first = models.first { $0.groupName == p }
+                                MobileOptionLogo(option: first, fallback: p, size: 18)
+                                Text(p).font(first?.appearance.nameFont(size: 15) ?? .system(size: 15)).foregroundStyle(T3M.muted)
                             }
                         }
                     }
@@ -910,12 +1088,7 @@ struct MobileThreadSettingsSheet: View {
                             Text("Your prompt contains \"ultrathink\" in the text. Remove it to change this option.")
                         }
                     } else {
-                    NavigationLink {
-                        MobileSettingsChoiceList(title: "Reasoning", options: MobileEffort.allCases.map { ($0.rawValue, $0.title) },
-                                                 selection: $draftEffort)
-                    } label: {
-                        LabeledContent("Reasoning", value: MobileEffort(rawValue: draftEffort)?.title ?? "Medium")
-                    }
+                        effortChips
                     }
                     // ThreadSettingsSheet.tsx : descripteur booléen "Thinking" (SwitchRow), Claude et Cursor seulement.
                     if TurnModelOptionsPayload.supportsThinking(providerName: models.first { $0.id == selected }?.provider) {
@@ -984,11 +1157,12 @@ struct MobileThreadSettingsSheet: View {
                         model = draftModel
                         effort = draftEffort
                         permission = draftPermission
+                        if let d = draftModel { recents.record(d) }
                         dismiss()
                     } label: { Image(systemName: "checkmark") }
                         .buttonStyle(.borderedProminent)
-                        .tint(T3M.fg)
-                        .foregroundStyle(T3M.screen)
+                        .tint(T3M.primary)
+                        .foregroundStyle(T3M.onPrimary)
                         .accessibilityLabel("Done")
                 }
             }
@@ -1009,7 +1183,7 @@ struct MobileThreadSettingsSheet: View {
             collapsed = Set(providers.filter { p in
                 let k = p.lowercased()
                 let primary = k.contains("claude") || k.contains("codex") || k.contains("antigravity")
-                return !primary && !models.contains { $0.provider == p && $0.id == sel }
+                return !primary && !models.contains { $0.groupName == p && $0.id == sel }
             })
         }
     }
@@ -1054,8 +1228,7 @@ struct MobileThreadSettingsSheet: View {
                     .font(.system(size: 19, weight: .medium))
                     .foregroundStyle(favoritesOnly || providerFilter != nil || showLegacy ? T3M.primary : T3M.fg)
                     .frame(width: 48, height: 48)
-                    .background(T3.hex(0x2A2A2A), in: Circle())
-                    .overlay(Circle().stroke(T3.hex(0x3A3A3A), lineWidth: 0.5))
+                    .mobileComposerGlass(Circle(), fallback: T3.hex(0x2A2A2A), border: T3.hex(0x3A3A3A))
             }
             .accessibilityLabel("Model filters")
             HStack(spacing: 8) {
@@ -1078,8 +1251,7 @@ struct MobileThreadSettingsSheet: View {
             }
             .padding(.horizontal, 14)
             .frame(height: 48)
-            .background(T3.hex(0x2A2A2A), in: Capsule())
-            .overlay(Capsule().stroke(T3.hex(0x3A3A3A), lineWidth: 0.5))
+            .mobileComposerGlass(Capsule(), fallback: T3.hex(0x2A2A2A), border: T3.hex(0x3A3A3A))
         }
         .padding(.horizontal, 28)
         .padding(.top, 8)
@@ -1098,18 +1270,23 @@ struct MobileThreadSettingsSheet: View {
         let isSelected = m.id == selected
         let isFavorite = favorites.contains(m.id)
         return HStack(spacing: 10) {
-            Button { draftModel = m.id } label: {
+            Button {
+                draftModel = m.id
+                // Effort que ce modèle accepte (défaut du modèle quand le niveau courant n'existe pas).
+                draftEffort = m.effortKeeping(draftEffort)
+            } label: {
                 HStack(spacing: 8) {
-                    if showProvider { MobileProviderLogo(provider: m.provider, size: 16) }
+                    if showProvider { MobileOptionLogo(option: m, size: 16) }
                     Text(m.label).font(.system(size: 17)).foregroundStyle(T3M.fg)
                     if hidden.contains(m.id) { Text("Hidden").font(.system(size: 12)).foregroundStyle(T3M.muted) }
+                    if m.unavailable { Text("Unavailable").font(.system(size: 12)).foregroundStyle(T3M.fg) } // [w4]
                     if m.id == fallbackModel {
                         Text("Default").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.muted)
                             .padding(.horizontal, 6).padding(.vertical, 3)
                             .background(T3M.screen, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
                     Spacer(minLength: 4)
-                    if isSelected { Image(systemName: "checkmark").font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg) }
+                    if isSelected { Image(systemName: "checkmark").font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.primary) }
                 }
                 .contentShape(Rectangle())
             }
@@ -1162,7 +1339,7 @@ struct MobileSettingsChoiceList: View {
                     HStack {
                         Text(label).foregroundStyle(T3M.fg)
                         Spacer()
-                        if selection == value { Image(systemName: "checkmark").foregroundStyle(T3M.fg) }
+                        if selection == value { Image(systemName: "checkmark").foregroundStyle(T3M.primary) }
                     }
                     .contentShape(Rectangle())
                 }

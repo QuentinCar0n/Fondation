@@ -25,7 +25,7 @@ use fondation_protocol::{
     PullRequestSummary,
 };
 use fondation_providers::default_acp_registry;
-use fondation_store::usage::{UsageReport, merge_claude_usage_with_prices};
+use fondation_store::usage::UsageReport;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -166,6 +166,10 @@ pub struct AggregatedList<T> {
 pub struct ActivityQuery {
     state: Option<String>,
     limit: Option<usize>,
+    /// Voir `mobile_pr::ListQuery::fresh`.
+    fresh: Option<bool>,
+    /// Voir `mobile_pr::ListQuery::swr`.
+    swr: Option<bool>,
 }
 
 fn gh_available() -> bool {
@@ -209,9 +213,16 @@ where
     for (pref, root) in projects {
         let f = f.clone();
         set.spawn(async move {
+            // Projet sans remote : rien à lister, et pas d'erreur (T3 l'ignore).
             let res = tokio::time::timeout(
-                Duration::from_secs(20),
-                tokio::task::spawn_blocking(move || f(&root)),
+                crate::mobile_pr::PROJECT_TIMEOUT,
+                tokio::task::spawn_blocking(move || {
+                    if crate::forge_cache::has_git_remote(&root) {
+                        f(&root)
+                    } else {
+                        Ok(Vec::new())
+                    }
+                }),
             )
             .await;
             let out = match res {
@@ -228,6 +239,7 @@ where
         let (pref, out) = joined.map_err(internal)?;
         match out {
             Ok(items) => ok.push((pref, items)),
+            Err(message) if crate::forge_cache::is_no_remote_error(&message) => {}
             Err(message) => errors.push(SourceError {
                 project: pref,
                 message,
@@ -237,139 +249,223 @@ where
     Ok((ok, errors, n))
 }
 
-async fn api_all_prs(
-    State(s): State<ActivityState>,
-    Query(q): Query<ActivityQuery>,
-) -> Result<Json<AggregatedList<AggregatedPr>>, ApiError> {
-    let state = q.state.unwrap_or_else(|| "open".into());
-    let limit = q.limit.unwrap_or(30).clamp(1, 100);
-    if !gh_available() {
-        return Ok(Json(AggregatedList {
+/// Liste agrégée servie par le cache des listes forge (voir `forge_cache`) : rendue tout de
+/// suite si connue, revalidée en fond, une seule lecture `gh` pour des appels concurrents.
+async fn cached_aggregate<T, Fut>(
+    rt: &FondationRuntime,
+    kind: &str,
+    q: &ActivityQuery,
+    compute: impl FnOnce(String, usize) -> Fut + Send + 'static,
+) -> Result<Json<Value>, ApiError>
+where
+    T: Serialize,
+    Fut: std::future::Future<Output = Result<AggregatedList<T>, ApiError>> + Send + 'static,
+{
+    let state = q.state.clone().unwrap_or_else(|| "open".into());
+    let limit = q.limit.unwrap_or(30).clamp(1, 1000);
+    let projects = unique_projects(rt)?;
+    let key = format!(
+        "activity-{kind}|{state}|{limit}|{}",
+        crate::mobile_pr::projects_fingerprint(
+            projects
+                .iter()
+                .map(|(p, root)| (p.project_id.as_str(), root.as_path()))
+        )
+    );
+    let cache = crate::forge_cache::lists_for(rt.store.data_dir());
+    let (mut value, meta) = cache
+        .get(
+            &key,
+            crate::mobile_pr::list_policy(q.fresh.unwrap_or(false), q.swr.unwrap_or(false)),
+            move || async move {
+                let list = compute(state, limit).await.map_err(|(_, m)| m)?;
+                let keep = list.errors.is_empty() || !list.items.is_empty();
+                serde_json::to_value(list)
+                    .map(|v| (v, keep))
+                    .map_err(|e| e.to_string())
+            },
+        )
+        .await
+        .map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
+    if let Some(obj) = value.as_object_mut() {
+        obj.insert(
+            "cache".into(),
+            serde_json::to_value(meta).unwrap_or_default(),
+        );
+    }
+    Ok(Json(value))
+}
+
+fn no_gh<T: Serialize>() -> Json<Value> {
+    Json(
+        serde_json::to_value(AggregatedList::<T> {
             items: vec![],
             errors: vec![],
             projects_scanned: 0,
             gh_available: false,
             viewer: None,
             tracker_readable: None,
-        }));
-    }
-    let git = Arc::clone(&s.rt.git);
-    let gh = find_binary("gh");
-    let (ok, errors, n) = fan_out(&s.rt, move |root| {
-        let prs = git
-            .list_pull_requests(root, &state, limit)
-            .map_err(|e| e.to_string())?;
-        let extras = gh
-            .as_deref()
-            .map(|g| fetch_pr_list_extras(g, root, &state, limit))
-            .unwrap_or_default();
-        Ok(prs
-            .into_iter()
-            .map(|pr| {
-                let e = extras.get(&pr.number).cloned().unwrap_or_default();
-                (pr, e)
-            })
-            .collect())
-    })
-    .await?;
-    let viewer = viewer_login(&s.rt).await;
-    let mut items: Vec<AggregatedPr> = ok
-        .into_iter()
-        .flat_map(|(p, prs)| {
-            prs.into_iter().map(move |(pr, extras)| AggregatedPr {
-                project: p.clone(),
-                pr,
-                extras,
-            })
         })
-        .collect();
-    items.sort_by(|a, b| b.pr.updated_at.cmp(&a.pr.updated_at));
-    Ok(Json(AggregatedList {
-        items,
-        errors,
-        projects_scanned: n,
-        gh_available: true,
-        viewer,
-        tracker_readable: None,
-    }))
+        .unwrap_or_default(),
+    )
+}
+
+async fn api_all_prs(
+    State(s): State<ActivityState>,
+    Query(q): Query<ActivityQuery>,
+) -> Result<Json<Value>, ApiError> {
+    if !gh_available() {
+        return Ok(no_gh::<AggregatedPr>());
+    }
+    let rt = Arc::clone(&s.rt);
+    cached_aggregate(&s.rt, "prs", &q, move |state, limit| async move {
+        let git = Arc::clone(&rt.git);
+        let gh = find_binary("gh");
+        let viewer = {
+            let rt = Arc::clone(&rt);
+            tokio::spawn(async move { viewer_login(&rt).await })
+        };
+        let (ok, errors, n) = fan_out(&rt, move |root| {
+            // Liste et extras (libellés, checks, revues) en même temps.
+            let (prs, extras) = std::thread::scope(|sc| {
+                let extras = sc.spawn(|| {
+                    gh.as_deref()
+                        .map(|g| fetch_pr_list_extras(g, root, &state, limit))
+                        .unwrap_or_default()
+                });
+                let prs = git.list_pull_requests(root, &state, limit);
+                (prs, extras.join().unwrap_or_default())
+            });
+            let prs = prs.map_err(|e| e.to_string())?;
+            Ok(prs
+                .into_iter()
+                .map(|pr| {
+                    let e = extras.get(&pr.number).cloned().unwrap_or_default();
+                    (pr, e)
+                })
+                .collect())
+        })
+        .await?;
+        let viewer = viewer.await.ok().flatten();
+        let mut items: Vec<AggregatedPr> = ok
+            .into_iter()
+            .flat_map(|(p, prs)| {
+                prs.into_iter().map(move |(pr, extras)| AggregatedPr {
+                    project: p.clone(),
+                    pr,
+                    extras,
+                })
+            })
+            .collect();
+        items.sort_by(|a, b| b.pr.updated_at.cmp(&a.pr.updated_at));
+        Ok(AggregatedList {
+            items,
+            errors,
+            projects_scanned: n,
+            gh_available: true,
+            viewer,
+            tracker_readable: None,
+        })
+    })
+    .await
+}
+
+/// `gh auth status` coûte un aller-retour réseau : lu au plus toutes les 5 minutes.
+async fn tracker_readable(rt: &FondationRuntime) -> bool {
+    static LAST: parking_lot::Mutex<Option<(std::time::Instant, bool)>> =
+        parking_lot::Mutex::new(None);
+    if let Some((at, v)) = *LAST.lock()
+        && at.elapsed() < Duration::from_secs(300)
+    {
+        return v;
+    }
+    let (Some(g), Ok(Some((_, root)))) = (
+        find_binary("gh"),
+        unique_projects(rt).map(|v| v.into_iter().next()),
+    ) else {
+        return true;
+    };
+    let readable =
+        tokio::task::spawn_blocking(move || fondation_git::forge::gh_tracker_readable(&g, &root))
+            .await
+            .unwrap_or(true);
+    *LAST.lock() = Some((std::time::Instant::now(), readable));
+    readable
 }
 
 async fn api_all_issues(
     State(s): State<ActivityState>,
     Query(q): Query<ActivityQuery>,
-) -> Result<Json<AggregatedList<AggregatedIssue>>, ApiError> {
-    let state = q.state.unwrap_or_else(|| "open".into());
-    let limit = q.limit.unwrap_or(30).clamp(1, 100);
+) -> Result<Json<Value>, ApiError> {
     if !gh_available() {
-        return Ok(Json(AggregatedList {
-            items: vec![],
-            errors: vec![],
-            projects_scanned: 0,
-            gh_available: false,
-            viewer: None,
-            tracker_readable: None,
-        }));
+        return Ok(no_gh::<AggregatedIssue>());
     }
-    if let (Some(g), Ok(Some((_, root)))) = (
-        find_binary("gh"),
-        unique_projects(&s.rt).map(|v| v.into_iter().next()),
-    ) {
-        let readable = tokio::task::spawn_blocking(move || {
-            fondation_git::forge::gh_tracker_readable(&g, &root)
+    let rt = Arc::clone(&s.rt);
+    cached_aggregate(&s.rt, "issues", &q, move |state, limit| async move {
+        let readable = {
+            let rt = Arc::clone(&rt);
+            tokio::spawn(async move { tracker_readable(&rt).await })
+        };
+        let viewer = {
+            let rt = Arc::clone(&rt);
+            tokio::spawn(async move { viewer_login(&rt).await })
+        };
+        let git = Arc::clone(&rt.git);
+        let gh = find_binary("gh");
+        let (ok, errors, n) = fan_out(&rt, move |root| {
+            // Liste et extras (assignés, mentions) en même temps.
+            let (list, extras) = std::thread::scope(|sc| {
+                let extras = sc.spawn(|| {
+                    gh.as_deref()
+                        .map(|g| fetch_issue_list_extras(g, root, &state, limit))
+                        .unwrap_or_default()
+                });
+                let list = git.list_issues(root, &state, limit);
+                (list, extras.join().unwrap_or_default())
+            });
+            let list = list.map_err(|e| e.to_string())?;
+            Ok(list
+                .into_iter()
+                .map(|i| {
+                    let e = extras.get(&i.number).cloned().unwrap_or_default();
+                    (i, e)
+                })
+                .collect())
         })
-        .await
-        .unwrap_or(true);
-        if !readable {
-            return Ok(Json(AggregatedList {
+        .await?;
+        if !readable.await.unwrap_or(true) {
+            return Ok(AggregatedList {
                 items: vec![],
                 errors: vec![],
                 projects_scanned: 0,
                 gh_available: true,
                 viewer: None,
                 tracker_readable: Some(false),
-            }));
+            });
         }
-    }
-    let git = Arc::clone(&s.rt.git);
-    let gh = find_binary("gh");
-    let (ok, errors, n) = fan_out(&s.rt, move |root| {
-        let list = git
-            .list_issues(root, &state, limit)
-            .map_err(|e| e.to_string())?;
-        let extras = gh
-            .as_deref()
-            .map(|g| fetch_issue_list_extras(g, root, &state, limit))
-            .unwrap_or_default();
-        Ok(list
+        let viewer = viewer.await.ok().flatten();
+        let mut items: Vec<AggregatedIssue> = ok
             .into_iter()
-            .map(|i| {
-                let e = extras.get(&i.number).cloned().unwrap_or_default();
-                (i, e)
+            .flat_map(|(p, list)| {
+                list.into_iter()
+                    .map(move |(issue, extras)| AggregatedIssue {
+                        project: p.clone(),
+                        issue,
+                        extras,
+                    })
             })
-            .collect())
-    })
-    .await?;
-    let viewer = viewer_login(&s.rt).await;
-    let mut items: Vec<AggregatedIssue> = ok
-        .into_iter()
-        .flat_map(|(p, list)| {
-            list.into_iter()
-                .map(move |(issue, extras)| AggregatedIssue {
-                    project: p.clone(),
-                    issue,
-                    extras,
-                })
+            .collect();
+        items.sort_by(|a, b| b.issue.updated_at.cmp(&a.issue.updated_at));
+        Ok(AggregatedList {
+            items,
+            errors,
+            projects_scanned: n,
+            gh_available: true,
+            viewer,
+            tracker_readable: None,
         })
-        .collect();
-    items.sort_by(|a, b| b.issue.updated_at.cmp(&a.issue.updated_at));
-    Ok(Json(AggregatedList {
-        items,
-        errors,
-        projects_scanned: n,
-        gh_available: true,
-        viewer,
-        tracker_readable: None,
-    }))
+    })
+    .await
 }
 
 /// Login gh, lu une fois par démon (dans le premier projet), pour les filtres Involvement.
@@ -629,7 +725,11 @@ async fn api_pr_action(
     AxumPath((pid, number)): AxumPath<(String, u64)>,
     Json(body): Json<Value>,
 ) -> Result<Json<ActionOutcome>, ApiError> {
-    run_action(s, pid, number, body, true).await
+    let rt = Arc::clone(&s.rt);
+    let out = run_action(s, pid, number, body, true).await;
+    // Écriture faite (ou tentée) : les listes en cache ne sont plus sûres.
+    crate::mobile_pr::invalidate_lists(&rt);
+    out
 }
 
 async fn api_issue_action(
@@ -637,7 +737,11 @@ async fn api_issue_action(
     AxumPath((pid, number)): AxumPath<(String, u64)>,
     Json(body): Json<Value>,
 ) -> Result<Json<ActionOutcome>, ApiError> {
-    run_action(s, pid, number, body, false).await
+    let rt = Arc::clone(&s.rt);
+    let out = run_action(s, pid, number, body, false).await;
+    // Écriture faite (ou tentée) : les listes en cache ne sont plus sûres.
+    crate::mobile_pr::invalidate_lists(&rt);
+    out
 }
 
 // ── Usage ──
@@ -647,6 +751,10 @@ pub struct UsageQuery {
     days: Option<i64>,
     /// Inclut les journaux Claude Code (tokens, coût estimé).
     agents: Option<bool>,
+    /// Sans rapport en cache, répond tout de suite `pending` avec l'avancement du balayage.
+    progress: Option<bool>,
+    /// Fuseau du client en minutes à l'est d'UTC (-480 en Californie l'hiver) : jours locaux.
+    tz: Option<i32>,
 }
 
 async fn api_usage(
@@ -654,27 +762,26 @@ async fn api_usage(
     Query(q): Query<UsageQuery>,
 ) -> Result<Json<UsageReport>, ApiError> {
     let days = q.days.unwrap_or(30).clamp(1, 365);
-    // Début du jour UTC, `days` jours en arrière (jour courant inclus).
-    let today_start = now_ms().div_euclid(86_400_000) * 86_400_000;
-    // "Past 24h" : fenêtre glissante de 24 heures (heure pleine), comme T3.
-    let since_ms = if days == 1 {
-        (now_ms() - 23 * 3_600_000).div_euclid(3_600_000) * 3_600_000
-    } else {
-        today_start - (days - 1) * 86_400_000
-    };
+    let tz = crate::usage_summary::clamp_tz(q.tz);
     let store = Arc::clone(&s.rt.store);
-    let home = s.home.clone();
-    let agents = q.agents.unwrap_or(false);
-    let report = tokio::task::spawn_blocking(move || -> Result<UsageReport, String> {
-        let mut rep = store.usage_report(since_ms).map_err(|e| e.to_string())?;
-        if agents {
-            merge_claude_usage_with_prices(
-                &mut rep,
-                &home,
-                &crate::usage_prices::load_prices(&store),
-            );
-        }
-        Ok(rep)
+    if q.agents.unwrap_or(false) {
+        // Journaux d'agents : cache de rapports (réponse immédiate, mise à jour en arrière-plan).
+        let rep = crate::usage_summary::agent_usage(
+            store,
+            s.home.clone(),
+            days,
+            tz,
+            q.progress.unwrap_or(false),
+        )
+        .await
+        .map_err(internal)?;
+        return Ok(Json(rep));
+    }
+    let since_ms = crate::usage_summary::since_ms_for(days, tz);
+    let report = tokio::task::spawn_blocking(move || {
+        store
+            .usage_report_tz(since_ms, tz)
+            .map_err(|e| e.to_string())
     })
     .await
     .map_err(internal)?
@@ -1523,6 +1630,89 @@ mod tests {
         assert_eq!(v["totals"]["input_tokens"], 10);
         assert_eq!(v["totals"]["output_tokens"], 5);
         assert_eq!(v["by_model"][0]["model"], "claude-haiku-4-5");
+    }
+
+    #[tokio::test]
+    async fn usage_report_reads_codex_sessions() {
+        let h = harness();
+        let day = fondation_store::usage::day_from_ms(now_ms());
+        let sdir = h.home.path().join(".codex/sessions/2026/12/14");
+        std::fs::create_dir_all(&sdir).unwrap();
+        let tc = |hh: u32, input: u64, cached: u64, output: u64| {
+            format!(
+                "{{\"timestamp\":\"{day}T{hh:02}:00:00Z\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"token_count\",\"info\":{{\"total_token_usage\":{{\"input_tokens\":{input},\"cached_input_tokens\":{cached},\"output_tokens\":{output},\"reasoning_output_tokens\":0,\"total_tokens\":{}}}}}}}}}\n",
+                input + output
+            )
+        };
+        let ctx = format!(
+            "{{\"timestamp\":\"{day}T00:00:00Z\",\"type\":\"turn_context\",\"payload\":{{\"model\":\"gpt-5-codex\"}}}}\n"
+        );
+        std::fs::write(
+            sdir.join("rollout-a.jsonl"),
+            format!("{ctx}{}{}", tc(0, 1000, 400, 100), tc(0, 3000, 1400, 300)),
+        )
+        .unwrap();
+        let (_, v) = call(h.app(), "GET", "/api/usage?days=7", None).await;
+        assert_eq!(
+            v["totals"]["input_tokens"], 0,
+            "agent logs stay off without agents=true"
+        );
+        let (st, v) = call(h.app(), "GET", "/api/usage?days=7&agents=true", None).await;
+        assert_eq!(st, StatusCode::OK);
+        // Cumul final : 3000 en entrée dont 1400 en cache, 300 en sortie.
+        assert_eq!(v["totals"]["input_tokens"], 1600);
+        assert_eq!(v["totals"]["cache_read_tokens"], 1400);
+        assert_eq!(v["totals"]["output_tokens"], 300);
+        let m = v["by_model"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["source"] == "codex")
+            .unwrap();
+        assert_eq!(m["model"], "gpt-5-codex");
+        assert_eq!(m["price_source"], "automatic");
+        assert!(m["cost_usd"].as_f64().unwrap() > 0.0);
+        let d = v["by_day"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["day"] == day.as_str())
+            .unwrap();
+        assert_eq!(d["sources"]["codex"]["total_tokens"], 3300);
+    }
+
+    #[tokio::test]
+    async fn lists_skip_projects_without_remote_and_serve_from_cache() {
+        let h = harness();
+        let repo = tempfile::tempdir().unwrap();
+        let git_ok = std::process::Command::new("git")
+            .current_dir(repo.path())
+            .args(["init", "-q"])
+            .status()
+            .is_ok_and(|s| s.success());
+        if !git_ok {
+            return;
+        }
+        h.rt.dispatch(CommandEnvelope {
+            idempotency_key: "cp_noremote".into(),
+            command: OrchestrationCommand::CreateProject {
+                project_id: "p_noremote".into(),
+                name: "Jumpspace".into(),
+                root_path: repo.path().to_string_lossy().into_owned(),
+            },
+        })
+        .unwrap();
+        for path in ["/api/activity/pull-requests", "/api/activity/issues"] {
+            let (st, v) = call(h.app(), "GET", path, None).await;
+            assert_eq!(st, StatusCode::OK, "{path}: {v}");
+            // Jamais « no git remotes found » par projet : le projet est ignoré.
+            assert_eq!(v["errors"].as_array().unwrap().len(), 0, "{path}: {v}");
+            if v["gh_available"] == true {
+                assert_eq!(v["cache"]["status"], "miss", "{path}: {v}");
+                let (_, again) = call(h.app(), "GET", path, None).await;
+                assert_eq!(again["cache"]["status"], "fresh", "{path}: {again}");
+            }
+        }
     }
 
     #[tokio::test]

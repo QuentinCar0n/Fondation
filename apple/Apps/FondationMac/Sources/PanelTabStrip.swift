@@ -100,7 +100,7 @@ struct PanelTabRenameField: View {
             .foregroundStyle(T3.fg(scheme))
             .frame(width: 110, height: 20)
             .padding(.horizontal, 4)
-            .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.06)))
+            .background(RoundedRectangle(cornerRadius: 4).fill(T3.fg(scheme).opacity(0.06)))
             .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(T3.fg(scheme).opacity(0.2), lineWidth: 1))
             .focused($focused)
             .accessibilityLabel("Device tab name")
@@ -137,6 +137,8 @@ struct PanelTabScroller<Content: View>: View {
                 }
                 .coordinateSpace(name: "panel.tabs")
                 .onPreferenceChange(PanelTabOffsetKey.self) { offset = $0 }
+                // Pas plus large que les onglets : le "+" qui suit reste collé au dernier onglet.
+                .frame(maxWidth: contentWidth > 0 ? contentWidth : .infinity, alignment: .leading)
                 .background(GeometryReader { g in
                     Color.clear
                         .onAppear { viewportWidth = g.size.width }

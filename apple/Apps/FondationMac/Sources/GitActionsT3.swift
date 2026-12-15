@@ -10,7 +10,7 @@ import SwiftUI
 //   Commit on new branch, garde "Run action on default branch?" : Abort / Continue / Check out feature branch & continue),
 // - dialogue Publish (Provider, Repository, Visibility Private/Public, Advanced : Remote, Protocol SSH/HTTPS, Back/Next).
 
-enum T3GitAction: String { case commit, commitPush, push, pull, syncRef, publish, initGit }
+enum T3GitAction: String { case commit, commitPush, commitPushPR, createPR, push, pull, syncRef, publish, initGit }
 
 struct T3GitState {
     var isRepo: Bool
@@ -19,6 +19,12 @@ struct T3GitState {
     var behind: UInt32
     var hasRemote: Bool
     var branch: String
+    /// HEAD détachée : pas de branche courante (T3 `hasBranch == false`).
+    var detached: Bool
+    /// Branche enregistrée sur le thread (nil : thread sans branche).
+    var threadBranch: String?
+    /// Dossier du worktree du thread (nil : checkout principal du projet).
+    var worktreePath: String?
 
     @MainActor init(store: FondationStoreViewModel) {
         let s = store.gitStatus
@@ -28,14 +34,32 @@ struct T3GitState {
         behind = s?.behind ?? 0
         hasRemote = store.gitRefs.contains { $0.isRemote }
         branch = s?.branch ?? store.selectedThread?.branch ?? "main"
+        detached = s != nil && s?.isRepo == true && (s?.branch ?? "").isEmpty
+        threadBranch = store.selectedThread?.branch
+        worktreePath = store.selectedThread?.worktreePath
         let env = ProcessInfo.processInfo.environment
         if env["FONDATION_GIT_TEST"] == "norepo" { isRepo = false }
         if env["FONDATION_GIT_TEST"] == "noremote" { hasRemote = false }
         if env["FONDATION_GIT_TEST"] == "diverged" { ahead = 2; behind = 1; dirty = false; hasRemote = true }
         if env["FONDATION_GIT_TEST"] == "behind" { ahead = 0; behind = 3; dirty = false; hasRemote = true }
+        if env["FONDATION_GIT_TEST"] == "detached" { detached = true; hasRemote = true }
     }
 
     var isDefaultBranch: Bool { ["main", "master", "trunk", "develop"].contains(branch) }
+
+    /// T3 : le thread a été ouvert sur une branche, le checkout en a une autre maintenant.
+    var checkedOutOnAnotherBranch: Bool {
+        guard isRepo, !detached, let t = threadBranch, !t.isEmpty, !branch.isEmpty else { return false }
+        return t != branch
+    }
+
+    /// "Create PR" : branche poussable, ni HEAD détachée ni branche par défaut.
+    var createPRReason: String? {
+        if detached { return "Create and checkout a ref before pushing or opening a pull request." }
+        if !hasRemote { return "Add an \"origin\" remote before pushing." }
+        if isDefaultBranch { return "\(branch) is the default branch. Create a feature ref to open a pull request." }
+        return nil
+    }
 
     /// Action principale et raison d'indisponibilité (libellés T3).
     var primary: (action: T3GitAction, title: String, disabledReason: String?) {
@@ -50,6 +74,7 @@ struct T3GitState {
 
     var commitReason: String? { dirty ? nil : "Worktree is clean. Make changes before committing." }
     var pushReason: String? {
+        if detached { return "Create and checkout a ref before pushing or opening a pull request." }
         if !hasRemote { return "Add an \"origin\" remote before pushing." }
         if behind > 0 { return "Branch is behind upstream. Pull/rebase before pushing." }
         if ahead == 0 { return "No local commits to push." }
@@ -64,7 +89,14 @@ struct EnvGitActionsT3: View {
     @State private var showCommit = ProcessInfo.processInfo.environment["FONDATION_GIT_DIALOG"] == "commit"
     @State private var commitThenPush = false
     @State private var showPublish = ProcessInfo.processInfo.environment["FONDATION_GIT_DIALOG"] == "publish"
+    /// Commit, push puis création de la PR (T3 "Commit, push & create PR").
+    @State private var commitThenPR = false
+    @State private var showCreatePR = false
+    @State private var prSheet: W4PullRequestPickerSheet.Mode?
+    @State private var confirmRemoveCheckout = false
     @State private var error: String?
+    /// Résultat T3 d'un pull : « Updated {ref} from upstream » / « {ref} is already synchronized. »
+    @State private var notice: String?
 
     private var pid: String? { store.activeProject?.id }
 
@@ -96,15 +128,62 @@ struct EnvGitActionsT3: View {
                             row("Pull", .refresh, st.behind == 0 ? "Branch is up to date. No action needed." : nil) { run(.pull, st) }
                         }
                         row("Publish repository...", .cloudUpload, nil) { run(.publish, st) }
+                        if st.hasRemote {
+                            row("Commit, push & create PR", .gitPullRequest, st.commitReason ?? st.createPRReason) { run(.commitPushPR, st) }
+                            row("Create PR", .gitPullRequest, st.createPRReason) { run(.createPR, st) }
+                            row("Checkout pull request", .gitPullRequest, nil) { prSheet = .checkout }
+                            row("Link pull request to thread", .link, store.selectedThreadId == nil ? "Open a thread first." : nil) { prSheet = .link }
+                        }
+                        if st.worktreePath != nil {
+                            row("Remove checkout", .x, nil) { confirmRemoveCheckout = true }
+                        }
+                        if st.checkedOutOnAnotherBranch {
+                            HStack(alignment: .top, spacing: 6) {
+                                Image(systemName: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(T3.hex(0xD97706))
+                                Text("You're currently checked out on another branch.")
+                                    .font(.system(size: 11.5)).foregroundStyle(T3.hex(0xD97706))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .padding(.horizontal, 8).padding(.vertical, 6)
+                            .accessibilityElement(children: .combine)
+                        }
+                        if st.detached {
+                            Text("Detached HEAD: create and check out a branch to enable push and pull request actions.")
+                                .font(.system(size: 11.5)).foregroundStyle(T3.stop)
+                                .padding(.horizontal, 8).padding(.vertical, 6)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
             }
         }
         .sheet(isPresented: $showCommit) {
-            CommitDialogT3(store: store, branch: st.branch, isDefaultBranch: st.isDefaultBranch, push: commitThenPush) { showCommit = false }
+            CommitDialogT3(store: store, branch: st.branch, isDefaultBranch: st.isDefaultBranch, push: commitThenPush || commitThenPR,
+                           createPR: commitThenPR) { showCommit = false }
+        }
+        .sheet(isPresented: $showCreatePR) {
+            if let pid { W4CreatePullRequestSheet(store: store, projectId: pid, branch: st.branch) { showCreatePR = false } }
+        }
+        .sheet(isPresented: Binding(get: { prSheet != nil }, set: { if !$0 { prSheet = nil } })) {
+            if let pid, let mode = prSheet {
+                W4PullRequestPickerSheet(store: store, mode: mode, projectId: pid, threadId: store.selectedThreadId) { prSheet = nil }
+            }
+        }
+        .confirmationDialog(removeCheckoutTitle(st), isPresented: $confirmRemoveCheckout, titleVisibility: .visible) {
+            Button("Remove checkout", role: .destructive) { removeCheckout(st) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The threads are deleted from Fondation. Files on disk are kept.")
         }
         .sheet(isPresented: $showPublish) {
             PublishDialogT3(store: store) { showPublish = false }
+        }
+        .overlay(alignment: .bottomLeading) {
+            if let notice {
+                Text(notice).font(.system(size: 11.5)).foregroundStyle(T3.fgMuted(scheme))
+                    .padding(.horizontal, 10).offset(y: 16)
+                    .task { try? await Task.sleep(for: .seconds(4)); self.notice = nil }
+            }
         }
         .alert("Action failed", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK") { error = nil }
@@ -122,12 +201,47 @@ struct EnvGitActionsT3: View {
     private func run(_ a: T3GitAction, _ st: T3GitState) {
         guard let pid else { return }
         switch a {
-        case .commit: commitThenPush = false; showCommit = true
-        case .commitPush: commitThenPush = true; showCommit = true
+        case .commit: commitThenPush = false; commitThenPR = false; showCommit = true
+        case .commitPush: commitThenPush = true; commitThenPR = false; showCommit = true
+        case .commitPushPR: commitThenPush = true; commitThenPR = true; showCommit = true
+        case .createPR: showCreatePR = true
         case .push: Task { await store.gitPush(projectId: pid) }
-        case .pull, .syncRef: Task { await store.gitPull(projectId: pid) }
+        case .pull, .syncRef:
+            Task {
+                switch await store.gitPullSummary(projectId: pid) {
+                case .success(let s): notice = s.description
+                case .failure(let e): error = e.message
+                }
+            }
         case .publish: showPublish = true
-        case .initGit: Task { if let e = await store.gitInit(projectId: pid) { error = e } }
+        case .initGit:
+            let name = store.activeProject?.name ?? "repository"
+            Task {
+                if let e = await store.gitInit(projectId: pid) { error = e } else {
+                    // `git init` seul : le dépôt existe, sans premier commit (T3 « Created {name} without a first commit »).
+                    notice = "Created \(name) without a first commit"
+                }
+            }
+        }
+    }
+
+    /// Threads ouverts dans le même worktree que le thread courant.
+    private func checkoutThreads(_ st: T3GitState) -> [ThreadSummary] {
+        guard let path = st.worktreePath else { return [] }
+        return (store.shell?.activeThreads ?? []).filter { $0.worktreePath == path }
+    }
+
+    private func removeCheckoutTitle(_ st: T3GitState) -> String {
+        let label = st.threadBranch.flatMap { $0.isEmpty ? nil : $0 } ?? (st.worktreePath as NSString?)?.lastPathComponent ?? st.branch
+        let count = checkoutThreads(st).count
+        return "Remove checkout \"\(label)\" and delete its \(count) thread\(count == 1 ? "" : "s")?"
+    }
+
+    private func removeCheckout(_ st: T3GitState) {
+        let ids = checkoutThreads(st).map(\.id)
+        Task {
+            for id in ids { await store.deleteThread(id) }
+            notice = "Removed checkout"
         }
     }
 }
@@ -140,6 +254,8 @@ struct CommitDialogT3: View {
     let branch: String
     let isDefaultBranch: Bool
     let push: Bool
+    /// Après le push, crée la PR de la branche (T3 "Commit, push & create PR").
+    var createPR = false
     let onClose: () -> Void
     @State private var files: [GitChangedFile] = []
     @State private var excluded: Set<String> = []
@@ -153,7 +269,7 @@ struct CommitDialogT3: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(push ? "Commit & push" : "Commit").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3.textStrong(scheme))
+            Text(actionTitle).font(.system(size: 15, weight: .semibold)).foregroundStyle(T3.textStrong(scheme))
             HStack(spacing: 6) {
                 T3Icon(name: .branch, size: 14, color: T3.fgMuted(scheme))
                 Text(branch).font(.system(size: 12.5, weight: .medium)).foregroundStyle(T3.textStrong(scheme))
@@ -205,7 +321,7 @@ struct CommitDialogT3: View {
                     if newBranch == nil { newBranch = "fondation/\(branch)-changes" } else { commit() }
                 }
                 .disabled(included.isEmpty || busy)
-                Button(push ? "Commit & push" : "Commit") {
+                Button(actionTitle) {
                     if isDefaultBranch && newBranch == nil { askDefault = true } else { commit() }
                 }
                 .keyboardShortcut(.defaultAction)
@@ -215,14 +331,19 @@ struct CommitDialogT3: View {
         .padding(20)
         .frame(width: 520)
         .task { if let pid = store.activeProject?.id { files = await store.gitChangedFiles(projectId: pid) } }
-        .confirmationDialog("Run action on default branch?", isPresented: $askDefault) {
-            Button("Continue") { commit() }
+        .confirmationDialog(createPR ? "Commit, push & create PR from default ref?" : push ? "Commit & push to default ref?" : "Run action on default branch?", isPresented: $askDefault) {
+            Button(createPR ? "Continue on \(branch)" : push ? "Commit & push to \(branch)" : "Continue") { commit() }
             Button("Check out feature branch & continue") { newBranch = newBranch ?? "fondation/\(branch)-changes"; commit() }
             Button("Abort", role: .cancel) {}
         } message: {
-            Text("\(branch) is the default branch.")
+            // T3 GitActionsControl.logic : texte du garde-fou selon l'action.
+            Text(createPR ? "This action will commit, push, and create a pull request on \"\(branch)\". You can continue on this ref or create a feature ref and run the same action there."
+                 : push ? "This action will commit and push changes on \"\(branch)\". You can continue on this ref or create a feature ref and run the same action there."
+                 : "\(branch) is the default branch.")
         }
     }
+
+    private var actionTitle: String { createPR ? "Commit, push & create PR" : push ? "Commit & push" : "Commit" }
 
     private func openInEditor(_ path: String) {
         guard let root = store.activeProject?.rootPath else { return }
@@ -233,8 +354,16 @@ struct CommitDialogT3: View {
         guard let pid = store.activeProject?.id else { return }
         busy = true
         Task {
-            let e = await store.gitCommitSelected(projectId: pid, files: included, message: message, newBranch: newBranch)
+            var e = await store.gitCommitSelected(projectId: pid, files: included, message: message, newBranch: newBranch)
             if e == nil && push { await store.gitPush(projectId: pid) }
+            if e == nil && createPR {
+                let firstLine = message.split(separator: "\n").first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
+                let title = firstLine.isEmpty ? (newBranch ?? branch) : firstLine
+                switch await w4CreatePullRequest(base: store.baseURL, projectId: pid, title: title, body: message, baseRef: nil, draft: false) {
+                case .success(let url): if let u = URL(string: url), !url.isEmpty { NSWorkspace.shared.open(u) }
+                case .failure(let f): e = "Committed and pushed. The pull request was not created: \(f.message)"
+                }
+            }
             busy = false
             if let e { error = e } else { onClose() }
         }

@@ -1,4 +1,13 @@
+pub mod acp_models;
+pub mod claude_permissions;
+pub mod claude_session;
+pub mod custom_models;
+pub mod line_reader;
+pub mod model_catalog;
 pub mod review_guide_replay;
+pub mod session_mcp;
+
+pub use session_mcp::{SessionMcp, SessionMcpServer, SessionMcpStdio};
 
 /// 96x54 PNG (four colour bands) used by the replay agent's `/image` answer.
 const REPLAY_CHART_PNG_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAAGAAAAA2CAYAAAA4T5zSAAAAiklEQVR42u3RMQ0AIAwAsElADJJIOFCBLGShYBjg3dejChp93ayUJ0q1s0vlmKVCgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIEPD3ALJCYI2ax7N6AAAAAElFTkSuQmCC";
@@ -10,14 +19,14 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use fondation_protocol::{
+    InteractionMode, ModelDescriptor, ProviderAppearance, ProviderCapabilities,
+    ProviderInstanceConfig, ProviderInstanceStatus, RuntimeMode, TodoEntry, TurnItem, TurnItemKind,
     TurnModelOptions,
-    InteractionMode, ModelDescriptor, ProviderCapabilities, ProviderInstanceConfig,
-    ProviderInstanceStatus, RuntimeMode, TodoEntry, TurnItem, TurnItemKind,
 };
 use parking_lot::{Mutex, RwLock};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use thiserror::Error;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::{mpsc, oneshot};
 
@@ -42,9 +51,42 @@ pub struct TurnRequest {
     pub runtime_mode: RuntimeMode,
     pub interaction_mode: InteractionMode,
     pub mcp_endpoint_url: Option<String>,
+    /// MCP servers and notes injected into this session (`fondation-browser` for agent browser
+    /// access). Empty when nothing is enabled. See [`session_mcp`].
+    pub session_mcp: SessionMcp,
     pub handoff_context: Option<String>,
     /// Effort / Thinking chosen in the composer for this turn (T3 `modelSelection.options`).
     pub model_options: Option<TurnModelOptions>,
+    /// Environment variables of the provider instance (Settings > Providers > Environment
+    /// variables), secret references already read. Set on the agent's process only.
+    pub env: Vec<(String, String)>,
+    /// Conversation of the thread for a fresh session, built only when the native session named
+    /// by `provider_session_id` turns out to be lost while the turn runs (the CLI refuses
+    /// `--resume`): the retry then gets the conversation, like T3 Code. `None` when there is no
+    /// session to lose or the caller has no history to give.
+    pub lost_session_replay: Option<ReplayContext>,
+}
+
+/// Lazily built replay text (see [`TurnRequest::lost_session_replay`]). Reading the thread's
+/// history costs a store read, so it is done only when a lost session forces a fresh one.
+#[derive(Clone)]
+pub struct ReplayContext(Arc<dyn Fn() -> Option<String> + Send + Sync>);
+
+impl ReplayContext {
+    pub fn new(build: impl Fn() -> Option<String> + Send + Sync + 'static) -> Self {
+        Self(Arc::new(build))
+    }
+
+    /// The replay text, or `None` when the thread has nothing to replay.
+    pub fn build(&self) -> Option<String> {
+        (self.0)()
+    }
+}
+
+impl std::fmt::Debug for ReplayContext {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ReplayContext(..)")
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -81,6 +123,8 @@ pub enum ProviderEvent {
         run_id: String,
         code: String,
         message: String,
+        /// Technical detail (exit code, stderr tail) behind `message`, for the row's "Details".
+        detail: Option<String>,
     },
     /// T3 Pi `extension_ui_request` `setStatus` (provider-pi adapter.ts): a status line an
     /// extension keeps on the provider session; an empty text removes the key.
@@ -122,6 +166,12 @@ pub trait ProviderAdapter: Send + Sync {
     }
     /// Pid of the process running the thread's turn, if any (T3 host pressure "heaviest agents").
     fn running_pid(&self, _thread_id: &str) -> Option<u32> {
+        None
+    }
+    /// `Some(false)` when the native session `session_id` can no longer be resumed for a turn
+    /// with environment `env` (its transcript is gone, or it was made under another account).
+    /// The daemon then starts a fresh session and replays the conversation. `None`: unknown.
+    fn session_resumable(&self, _session_id: &str, _env: &[(String, String)]) -> Option<bool> {
         None
     }
     async fn steer_turn(
@@ -182,7 +232,10 @@ pub fn replay_options_note(opts: Option<&TurnModelOptions>) -> String {
 /// OpenCode agent name from the turn options (T3 `agent`): a plain slug such as `build`.
 fn valid_agent(opts: Option<&TurnModelOptions>) -> Option<&str> {
     opts?.agent.as_deref().filter(|a| {
-        !a.is_empty() && a.len() <= 64 && a.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        !a.is_empty()
+            && a.len() <= 64
+            && a.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     })
 }
 
@@ -209,6 +262,29 @@ pub fn claude_option_args(opts: Option<&TurnModelOptions>) -> Vec<String> {
     args
 }
 
+/// [`claude_option_args`] for a given model: the effort goes through the model's manifest profile
+/// (T3 `effortMap`, then only the levels the profile offers), so the CLI never gets a level the model
+/// rejects. `None` model keeps the effort as chosen.
+pub fn claude_option_args_for(model: Option<&str>, opts: Option<&TurnModelOptions>) -> Vec<String> {
+    let mapped = valid_effort(opts).and_then(|e| model_catalog::claude_effort(model, e));
+    let adjusted = opts.map(|o| TurnModelOptions {
+        reasoning_effort: mapped.clone(),
+        ..o.clone()
+    });
+    claude_option_args(adjusted.as_ref())
+}
+
+/// Codex `turn/start` effort for a model whose catalog lists `supported` levels: the chosen level
+/// when the model has it (GPT-6 models accept `max`), else the next lower one. Unknown list: the
+/// historical mapping of [`codex_effort`].
+pub fn codex_effort_for(opts: Option<&TurnModelOptions>, supported: &[String]) -> Option<String> {
+    let e = valid_effort(opts)?;
+    if supported.is_empty() {
+        return codex_effort(opts).map(String::from);
+    }
+    model_catalog::clamp_effort(e, supported)
+}
+
 /// T3 `getCodexServiceTierOptionValue`: Fast mode sends `serviceTier: "fast"`; Standard sends
 /// nothing (Codex keeps its default tier).
 pub fn codex_service_tier(opts: Option<&TurnModelOptions>) -> Option<&'static str> {
@@ -224,7 +300,11 @@ pub fn claude_model_supports_fast_mode(model_id: &str) -> bool {
 
 /// ACP `session/set_mode` request that selects the OpenCode agent (T3 `agent` option, ACP mode
 /// `build` / `plan`), or None when the turn names no agent.
-pub fn acp_set_mode_request(session_id: &str, opts: Option<&TurnModelOptions>, id: u64) -> Option<Value> {
+pub fn acp_set_mode_request(
+    session_id: &str,
+    opts: Option<&TurnModelOptions>,
+    id: u64,
+) -> Option<Value> {
     let agent = valid_agent(opts)?;
     Some(json!({
         "jsonrpc": "2.0",
@@ -246,11 +326,77 @@ pub fn codex_effort(opts: Option<&TurnModelOptions>) -> Option<&'static str> {
 
 // ── 1. Deterministic Replay Adapter (CI, Benchmarks & Interactive Full-Card Testing) ──
 
+/// Demande de démonstration à deux questions : un choix multiple d'au moins deux options et un
+/// choix simple avec descriptions, refusable (T3 `multiSelect`, `minSelections`, `dismissible`).
+/// Body of the replay agent's `/fail json` failure: a provider API error envelope.
+pub fn replay_json_failure() -> String {
+    serde_json::json!({
+        "type": "error",
+        "error": {
+            "type": "overloaded_error",
+            "message": "Replay agent: the provider is overloaded. Try again in a moment.",
+            "details": {
+                "request_id": "req_replay_0001",
+                "retry_after_seconds": 30,
+                "region": "replay-local",
+                "hint": "This is the full error body the provider returned, kept for diagnosis."
+            }
+        }
+    })
+    .to_string()
+}
+
+pub fn replay_question_form(request_id: String) -> TurnItemKind {
+    use fondation_protocol::{UserInputOption, UserInputQuestion};
+    let opt = |label: &str, description: Option<&str>| UserInputOption {
+        label: label.into(),
+        description: description.map(Into::into),
+        ..Default::default()
+    };
+    TurnItemKind::UserInputRequest {
+        request_id,
+        prompt: "Préparer la version".into(),
+        options: vec![],
+        answer: None,
+        answer_attachments: vec![],
+        multi_select: false,
+        questions: vec![
+            UserInputQuestion {
+                id: "platforms".into(),
+                header: "Plateformes".into(),
+                question: "Quelles plateformes livrer dans cette version ?".into(),
+                options: vec![opt("iOS", None), opt("macOS", None), opt("Web", None)],
+                multi_select: true,
+                min_selections: Some(2),
+                required: Some(true),
+                ..Default::default()
+            },
+            UserInputQuestion {
+                id: "channel".into(),
+                header: "Canal".into(),
+                question: "Par quel canal publier ?".into(),
+                options: vec![
+                    opt(
+                        "TestFlight (Recommandé)",
+                        Some("Testeurs internes, sans revue."),
+                    ),
+                    opt("App Store", Some("Revue Apple, publication publique.")),
+                ],
+                allow_custom_answer: Some(false),
+                ..Default::default()
+            },
+        ],
+        answers: Default::default(),
+        dismissible: true,
+    }
+}
+
 pub struct ReplayAdapter {
     id: String,
     /// Second scripted agent for handoff tests (`replay-alt`, "Test Agent B"): another label, driver
     /// and model, so a thread can really change provider without a paid agent.
     alt: bool,
+    #[allow(clippy::type_complexity)]
     pending_resolvers: Mutex<HashMap<String, oneshot::Sender<(bool, Option<String>)>>>,
 }
 
@@ -265,19 +411,29 @@ impl ReplayAdapter {
 
     /// The "Test Agent B" variant: driver `replay-alt`, model `replay-alt-v1`. Test configuration only.
     pub fn new_alt(id: impl Into<String>) -> Self {
-        Self { alt: true, ..Self::new(id) }
+        Self {
+            alt: true,
+            ..Self::new(id)
+        }
     }
 }
 
 /// [wave19] The replay agent's generic `select` descriptors; it records the chosen values.
 fn replay_select_options() -> Vec<fondation_protocol::ModelSelectDescriptor> {
     use fondation_protocol::{ModelSelectChoice, ModelSelectDescriptor};
-    let choice = |id: &str, label: &str| ModelSelectChoice { id: id.into(), label: label.into() };
+    let choice = |id: &str, label: &str| ModelSelectChoice {
+        id: id.into(),
+        label: label.into(),
+    };
     vec![
         ModelSelectDescriptor {
             id: "verbosity".into(),
             label: Some("Verbosity".into()),
-            choices: vec![choice("low", "Low"), choice("medium", "Medium"), choice("high", "High")],
+            choices: vec![
+                choice("low", "Low"),
+                choice("medium", "Medium"),
+                choice("high", "High"),
+            ],
             default: Some("medium".into()),
         },
         ModelSelectDescriptor {
@@ -293,25 +449,48 @@ fn replay_select_options() -> Vec<fondation_protocol::ModelSelectDescriptor> {
 impl ProviderAdapter for ReplayAdapter {
     /// Test stand-in: `FONDATION_TEST_CHATGPT_SHARING=1` (or `=<account>`) reports a ChatGPT-plan login.
     fn subscription_sharing(&self) -> Option<Option<String>> {
-        let v = std::env::var("FONDATION_TEST_CHATGPT_SHARING").ok().filter(|v| !v.is_empty() && v != "0")?;
+        let v = std::env::var("FONDATION_TEST_CHATGPT_SHARING")
+            .ok()
+            .filter(|v| !v.is_empty() && v != "0")?;
         Some(if v == "1" { None } else { Some(v) })
     }
     fn instance_id(&self) -> &str {
         &self.id
     }
     fn label(&self) -> &str {
-        if self.alt { "Test Agent B" } else { "Replay (Deterministic)" }
+        if self.alt {
+            "Test Agent B"
+        } else {
+            "Replay (Deterministic)"
+        }
     }
     fn driver_kind(&self) -> &str {
         if self.alt { "replay-alt" } else { "replay" }
     }
     fn default_model(&self) -> Option<String> {
-        Some(if self.alt { "replay-alt-v1" } else { "replay-v1" }.into())
+        Some(
+            if self.alt {
+                "replay-alt-v1"
+            } else {
+                "replay-v1"
+            }
+            .into(),
+        )
     }
     fn models(&self) -> Vec<ModelDescriptor> {
         vec![ModelDescriptor {
-            id: if self.alt { "replay-alt-v1" } else { "replay-v1" }.into(),
-            label: if self.alt { "Test Agent B v1" } else { "Replay v1 (Local)" }.into(),
+            id: if self.alt {
+                "replay-alt-v1"
+            } else {
+                "replay-v1"
+            }
+            .into(),
+            label: if self.alt {
+                "Test Agent B v1"
+            } else {
+                "Replay v1 (Local)"
+            }
+            .into(),
             context_window: 200_000,
             supports_reasoning: true,
             // The replay agent accepts every option and records it in its reasoning card.
@@ -320,6 +499,7 @@ impl ProviderAdapter for ReplayAdapter {
             // [wave19] Generic `select` descriptors (T3 ThreadSettingsSheet "Options"): one with a label,
             // one without (the choice screen is then titled "Option", T3's fallback).
             options: replay_select_options(),
+            ..Default::default()
         }]
     }
     fn capabilities(&self) -> ProviderCapabilities {
@@ -362,11 +542,19 @@ impl ProviderAdapter for ReplayAdapter {
         // T3 review guide prompt: answer with a deterministic tour built from the checkout's diff.
         if review_guide_replay::is_review_guide_prompt(&req.text) {
             let (cwd, prompt) = (req.cwd.clone(), req.text.clone());
-            let slow = review_guide_replay::prompt_preferences(&prompt).is_some_and(|p| p.contains("/slow"));
-            tokio::time::sleep(std::time::Duration::from_millis(if slow { 20_000 } else { 1_500 })).await;
-            let answer = tokio::task::spawn_blocking(move || review_guide_replay::replay_review_guide(&cwd, &prompt))
-                .await
-                .unwrap_or_else(|e| Err(e.to_string()));
+            let slow = review_guide_replay::prompt_preferences(&prompt)
+                .is_some_and(|p| p.contains("/slow"));
+            tokio::time::sleep(std::time::Duration::from_millis(if slow {
+                20_000
+            } else {
+                1_500
+            }))
+            .await;
+            let answer = tokio::task::spawn_blocking(move || {
+                review_guide_replay::replay_review_guide(&cwd, &prompt)
+            })
+            .await
+            .unwrap_or_else(|e| Err(e.to_string()));
             match answer {
                 Ok(text) => {
                     let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
@@ -376,9 +564,15 @@ impl ProviderAdapter for ReplayAdapter {
                         ordinal: 0,
                         created_at_ms: now_ms(),
                         updated_at_ms: now_ms(),
-                        kind: TurnItemKind::AssistantMessage { text, streaming: false },
+                        kind: TurnItemKind::AssistantMessage {
+                            text,
+                            streaming: false,
+                        },
                     }));
-                    let _ = tx.send(ProviderEvent::TurnCompleted { thread_id: req.thread_id, run_id: req.run_id });
+                    let _ = tx.send(ProviderEvent::TurnCompleted {
+                        thread_id: req.thread_id,
+                        run_id: req.run_id,
+                    });
                 }
                 Err(message) => {
                     let _ = tx.send(ProviderEvent::TurnFailed {
@@ -386,6 +580,7 @@ impl ProviderAdapter for ReplayAdapter {
                         run_id: req.run_id,
                         code: "replay_failure".into(),
                         message,
+                        detail: None,
                     });
                 }
             }
@@ -420,16 +615,28 @@ impl ProviderAdapter for ReplayAdapter {
                 run_id: req.run_id,
                 code: "provider_verification".into(),
                 message: "This account needs verification before it can continue: https://accounts.google.com/signin/continue".into(),
+                detail: None,
             });
             return Ok(());
         }
         // `/fail`: the turn fails with a provider error (row "Failed" + error line in the thread list).
         if lower.contains("/fail") {
+            // `/fail json`: the raw JSON body a provider API returns; the thread banner shows its nested
+            // message and "Show full error" (T3 ThreadErrorBanner / ExpandableText).
+            let message = if lower.contains("/fail json") {
+                replay_json_failure()
+            } else {
+                "Replay agent: simulated provider failure (rate limited)".into()
+            };
             let _ = tx.send(ProviderEvent::TurnFailed {
                 thread_id: req.thread_id,
                 run_id: req.run_id,
                 code: "replay_failure".into(),
-                message: "Replay agent: simulated provider failure (rate limited)".into(),
+                message,
+                detail: Some(
+                    "Exit code: 1\nstderr (last lines):\nAPI Error: 429 rate_limit_error (simulated by the replay agent)"
+                        .into(),
+                ),
             });
             return Ok(());
         }
@@ -446,6 +653,7 @@ impl ProviderAdapter for ReplayAdapter {
                     "subscription_sharing_usage_limit_exceeded".into()
                 },
                 message: "Usage limit reached for your ChatGPT plan in other apps.".into(),
+                detail: None,
             });
             return Ok(());
         }
@@ -461,7 +669,11 @@ impl ProviderAdapter for ReplayAdapter {
                     .map(|d| d.as_millis() as i64)
                     .unwrap_or(0)
                     + 300_000;
-                let _ = keep.send(ProviderEvent::UsageLimited { thread_id, run_id, reset_at_ms });
+                let _ = keep.send(ProviderEvent::UsageLimited {
+                    thread_id,
+                    run_id,
+                    reset_at_ms,
+                });
             });
             return Ok(());
         }
@@ -486,7 +698,9 @@ impl ProviderAdapter for ReplayAdapter {
         // [threads-A] `/pistatus <key> <text>`: test stand-in for a Pi extension's setStatus, one
         // line per `/pistatus` (each line of the prompt); no text clears the key.
         for line in req.text.lines() {
-            let Some(rest) = line.trim().strip_prefix("/pistatus") else { continue };
+            let Some(rest) = line.trim().strip_prefix("/pistatus") else {
+                continue;
+            };
             let rest = rest.trim();
             let (key, text) = rest.split_once(' ').unwrap_or((rest, ""));
             if !key.is_empty() {
@@ -529,10 +743,17 @@ impl ProviderAdapter for ReplayAdapter {
                         // [threads-B2] `/approve long` (or `long1`): command past T3's 100 000 shown characters,
                         // cut in the middle by the card (PendingApprovalCard "… N characters in the middle").
                         command: Some(if lower.contains("/approve long") {
-                            let total: usize = if lower.contains("/approve long1") { 100_001 } else { 100_250 };
+                            let total: usize = if lower.contains("/approve long1") {
+                                100_001
+                            } else {
+                                100_250
+                            };
                             let head = "echo START ";
                             let tail = " END-OF-COMMAND";
-                            format!("{head}{}{tail}", "x".repeat(total - head.len() - tail.len()))
+                            format!(
+                                "{head}{}{tail}",
+                                "x".repeat(total - head.len() - tail.len())
+                            )
                         } else {
                             "git push origin main".into()
                         }),
@@ -581,7 +802,10 @@ impl ProviderAdapter for ReplayAdapter {
                     ordinal: 0,
                     created_at_ms: now + 1,
                     updated_at_ms: now + 1,
-                    kind: if lower.contains("/question multi") {
+                    kind: if lower.contains("/question form") {
+                        // Plusieurs questions d'un coup (T3 `pendingUserInput.questions`).
+                        replay_question_form(req_id)
+                    } else if lower.contains("/question multi") {
                         // Question à choix multiples (T3 "Select all that apply").
                         TurnItemKind::UserInputRequest {
                             request_id: req_id,
@@ -590,6 +814,9 @@ impl ProviderAdapter for ReplayAdapter {
                             answer: None,
                             answer_attachments: vec![],
                             multi_select: true,
+                            questions: vec![],
+                            answers: Default::default(),
+                            dismissible: false,
                         }
                     } else {
                         TurnItemKind::UserInputRequest {
@@ -602,6 +829,9 @@ impl ProviderAdapter for ReplayAdapter {
                             answer: None,
                             answer_attachments: vec![],
                             multi_select: false,
+                            questions: vec![],
+                            answers: Default::default(),
+                            dismissible: false,
                         }
                     },
                 },
@@ -620,7 +850,11 @@ impl ProviderAdapter for ReplayAdapter {
                 created_at_ms: now_ms(),
                 updated_at_ms: now_ms(),
                 kind: TurnItemKind::AssistantMessage {
-                    text: format!("Choix enregistré : **{ans}**."),
+                    text: if ans.contains('\n') {
+                        format!("Réponses enregistrées :\n\n{ans}")
+                    } else {
+                        format!("Choix enregistré : **{ans}**.")
+                    },
                     streaming: false,
                 },
             }));
@@ -677,7 +911,11 @@ impl ProviderAdapter for ReplayAdapter {
                 updated_at_ms: now + 2,
                 kind: TurnItemKind::CreatedThread {
                     target_thread_id: format!("thr_{}", uuid::Uuid::now_v7().simple()),
-                    title: Some(if side_chat { "Side chat".into() } else { "Investigate flaky test".into() }),
+                    title: Some(if side_chat {
+                        "Side chat".into()
+                    } else {
+                        "Investigate flaky test".into()
+                    }),
                     side_chat,
                     environment_id: None,
                 },
@@ -722,7 +960,10 @@ impl ProviderAdapter for ReplayAdapter {
                 },
             }));
             // Final answer of the turn, so the image is not folded into the work log.
-            let _ = tx.send(ProviderEvent::TurnCompleted { thread_id: req.thread_id, run_id: req.run_id });
+            let _ = tx.send(ProviderEvent::TurnCompleted {
+                thread_id: req.thread_id,
+                run_id: req.run_id,
+            });
             return Ok(());
         }
 
@@ -730,7 +971,13 @@ impl ProviderAdapter for ReplayAdapter {
         // `mcpSignIn`, row "<server> needs a sign-in" that opens the sign-in sheet). Message format of the
         // clients: "<server>\n<summary>".
         if lower.contains("/mcpsignin") {
-            let server = req.text.split_whitespace().skip_while(|w| !w.to_lowercase().starts_with("/mcpsignin")).nth(1).unwrap_or("docs").to_string();
+            let server = req
+                .text
+                .split_whitespace()
+                .skip_while(|w| !w.to_lowercase().starts_with("/mcpsignin"))
+                .nth(1)
+                .unwrap_or("docs")
+                .to_string();
             let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
                 id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
                 thread_id: req.thread_id.clone(),
@@ -759,7 +1006,9 @@ impl ProviderAdapter for ReplayAdapter {
                     request_id: format!("req_{}", uuid::Uuid::now_v7().simple()),
                     hint: "I need to run the integration tests on your build machine.".into(),
                     approved: None,
-                    url: lower.contains("/linkrequest url").then(|| "https://build-box.tailnet.ts.net".into()),
+                    url: lower
+                        .contains("/linkrequest url")
+                        .then(|| "https://build-box.tailnet.ts.net".into()),
                 },
             }));
         }
@@ -770,7 +1019,10 @@ impl ProviderAdapter for ReplayAdapter {
             let html = "<!doctype html><html><body style='margin:0;font-family:-apple-system;background:#171715;color:#ECEBE8'>\
 <div style='padding:12px'><strong>Build times</strong><p>main 4m 12s · feature 3m 58s</p>\
 <button id='fs' onclick=\"window.parent.postMessage({jsonrpc:'2.0',id:2,method:'ui/request-display-mode',params:{mode:'fullscreen'}},'*')\">Full screen</button> \
-<button id='close' onclick=\"window.parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/request-teardown',params:{}},'*')\">Close app</button>\
+<button id='close' onclick=\"window.parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/request-teardown',params:{}},'*')\">Close app</button> \
+<button id='link' onclick=\"window.parent.postMessage({jsonrpc:'2.0',id:3,method:'ui/open-link',params:{url:'https://example.com/builds'}},'*')\">Open report</button> \
+<button id='save' onclick=\"window.parent.postMessage({jsonrpc:'2.0',id:4,method:'ui/download-file',params:{contents:[{type:'resource',resource:{uri:'file:///build-times.csv',mimeType:'text/csv',text:'branch,seconds\\nmain,252\\nfeature,238\\n'}}]}},'*')\">Save CSV</button> \
+<button id='leave' onclick=\"location.href='https://example.com/'\">Leave page</button>\
 </div></body></html>";
             let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
                 id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
@@ -793,7 +1045,13 @@ impl ProviderAdapter for ReplayAdapter {
         // report fields and an outline of the recent turns for "Include the conversation".
         if lower.contains("/feedbackrequest") {
             use fondation_protocol::{FeedbackPreview, FeedbackTrace, FeedbackTraceEntry};
-            let entry = |turn: u32, t: &str, tool: Option<&str>, outcome: Option<&str>, ms: Option<u64>, len: Option<u32>, text: Option<&str>| {
+            let entry = |turn: u32,
+                         t: &str,
+                         tool: Option<&str>,
+                         outcome: Option<&str>,
+                         ms: Option<u64>,
+                         len: Option<u32>,
+                         text: Option<&str>| {
                 FeedbackTraceEntry {
                     entry_type: t.into(),
                     turn,
@@ -828,8 +1086,24 @@ impl ProviderAdapter for ReplayAdapter {
                         truncated: false,
                         entries: vec![
                             entry(1, "user", None, None, None, Some(15), None),
-                            entry(1, "tool", Some("file_search"), Some("ok"), Some(1200), None, None),
-                            entry(2, "agent", None, None, None, Some(35), Some("Found it in target/ and in config/.")),
+                            entry(
+                                1,
+                                "tool",
+                                Some("file_search"),
+                                Some("ok"),
+                                Some(1200),
+                                None,
+                                None,
+                            ),
+                            entry(
+                                2,
+                                "agent",
+                                None,
+                                None,
+                                None,
+                                Some(35),
+                                Some("Found it in target/ and in config/."),
+                            ),
                         ],
                     }),
                 },
@@ -880,12 +1154,14 @@ impl ProviderAdapter for ReplayAdapter {
         // `/workflow`: opening block of a scripted workflow (T3 `workflowOpening`): phases, members
         // that open their thread, and the script behind "Show full script".
         if lower.contains("/workflow") {
-            let member = |title: &str, status: &str, progress: Option<&str>| fondation_protocol::WorkflowMember {
-                id: format!("wfm_{}", uuid::Uuid::now_v7().simple()),
-                title: title.into(),
-                status: status.into(),
-                progress: progress.map(String::from),
-                child_thread_id: Some(format!("thr_{}", uuid::Uuid::now_v7().simple())),
+            let member = |title: &str, status: &str, progress: Option<&str>| {
+                fondation_protocol::WorkflowMember {
+                    id: format!("wfm_{}", uuid::Uuid::now_v7().simple()),
+                    title: title.into(),
+                    status: status.into(),
+                    progress: progress.map(String::from),
+                    child_thread_id: Some(format!("thr_{}", uuid::Uuid::now_v7().simple())),
+                }
             };
             let script = (1..=24)
                 .map(|i| format!("step {i}: agent(\"phase-{}\", brief_{i})", (i - 1) / 8 + 1))
@@ -901,14 +1177,24 @@ impl ProviderAdapter for ReplayAdapter {
                 kind: TurnItemKind::WorkflowOpening {
                     workflow: fondation_protocol::WorkflowOpening {
                         title: "Release notes".into(),
-                        description: Some("Collect the merged changes, then write the notes.".into()),
+                        description: Some(
+                            "Collect the merged changes, then write the notes.".into(),
+                        ),
                         agents: Some("3 agents".into()),
                         phases: vec![
                             fondation_protocol::WorkflowPhase {
                                 title: "Research".into(),
                                 members: vec![
-                                    member("Scan merged PRs", "completed", Some("Found 12 merged pull requests")),
-                                    member("Read changelog", "running", Some("Reading CHANGELOG.md")),
+                                    member(
+                                        "Scan merged PRs",
+                                        "completed",
+                                        Some("Found 12 merged pull requests"),
+                                    ),
+                                    member(
+                                        "Read changelog",
+                                        "running",
+                                        Some("Reading CHANGELOG.md"),
+                                    ),
                                 ],
                             },
                             fondation_protocol::WorkflowPhase {
@@ -916,7 +1202,10 @@ impl ProviderAdapter for ReplayAdapter {
                                 members: vec![member("Draft notes", "pending", None)],
                             },
                             // A phase whose agents have not started yet (T3 "No agents yet").
-                            fondation_protocol::WorkflowPhase { title: "Publish".into(), members: vec![] },
+                            fondation_protocol::WorkflowPhase {
+                                title: "Publish".into(),
+                                members: vec![],
+                            },
                         ],
                         unphased_members: vec![],
                         script,
@@ -944,9 +1233,18 @@ impl ProviderAdapter for ReplayAdapter {
                 updated_at_ms: now + 2,
                 kind: TurnItemKind::TodoList {
                     items: vec![
-                        TodoEntry { title: "Compiler le workspace Rust".into(), status: "done".into() },
-                        TodoEntry { title: "Connecter le flux WebSocket temps réel".into(), status: "done".into() },
-                        TodoEntry { title: "Valider macOS & iOS Simulator".into(), status: "in_progress".into() },
+                        TodoEntry {
+                            title: "Compiler le workspace Rust".into(),
+                            status: "done".into(),
+                        },
+                        TodoEntry {
+                            title: "Connecter le flux WebSocket temps réel".into(),
+                            status: "done".into(),
+                        },
+                        TodoEntry {
+                            title: "Valider macOS & iOS Simulator".into(),
+                            status: "in_progress".into(),
+                        },
                     ],
                 },
             }));
@@ -966,7 +1264,11 @@ impl ProviderAdapter for ReplayAdapter {
             updated_at_ms: now + 3,
             kind: TurnItemKind::CommandExecution {
                 command_id: cmd_id.clone(),
-                command: if big_output { "cargo build -vv".into() } else { "cargo test -p fondation-protocol".into() },
+                command: if big_output {
+                    "cargo build -vv".into()
+                } else {
+                    "cargo test -p fondation-protocol".into()
+                },
                 cwd: Some(req.cwd.display().to_string()),
                 exit_code: Some(if tool_fails { 101 } else { 0 }),
                 duration_ms: Some(12),
@@ -975,11 +1277,17 @@ impl ProviderAdapter for ReplayAdapter {
         let data: Vec<u8> = if tool_fails {
             b"running 2 tests\ntest tests::wire_frame_roundtrip_and_compression ... FAILED\ntest result: FAILED. 1 passed; 1 failed\nerror: test failed, to rerun pass `-p fondation-protocol --lib`\n".to_vec()
         } else if big_output {
-            (0..24_000).map(|i| format!("   Compiling crate-{i:05} v0.1.0 (verbose build line padding)\n")).collect::<String>().into_bytes()
+            (0..24_000)
+                .map(|i| format!("   Compiling crate-{i:05} v0.1.0 (verbose build line padding)\n"))
+                .collect::<String>()
+                .into_bytes()
         } else {
             b"running 2 tests\ntest tests::capability_clamp_never_emulates_unsupported_mode ... ok\ntest tests::wire_frame_roundtrip_and_compression ... ok\ntest result: ok. 2 passed; 0 failed\n".to_vec()
         };
-        let _ = tx.send(ProviderEvent::CommandOutput { command_id: cmd_id, data });
+        let _ = tx.send(ProviderEvent::CommandOutput {
+            command_id: cmd_id,
+            data,
+        });
         // `/filechange` : ajoute une modification de fichier (carte outil dépliable, "Open diff").
         if lower.contains("/filechange") {
             let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
@@ -1005,7 +1313,9 @@ impl ProviderAdapter for ReplayAdapter {
         let fixture = std::env::var("FONDATION_REPLAY_FIXTURES")
             .ok()
             .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|raw| serde_json::from_str::<std::collections::HashMap<String, String>>(&raw).ok())
+            .and_then(|raw| {
+                serde_json::from_str::<std::collections::HashMap<String, String>>(&raw).ok()
+            })
             .and_then(|m| m.get(req.text.trim()).cloned());
         let reply = if let Some(f) = fixture {
             f
@@ -1059,7 +1369,11 @@ impl ProviderAdapter for ReplayAdapter {
             run_id: req.run_id.clone(),
             ordinal: 0,
             created_at_ms: now + 4,
-            updated_at_ms: if stream_chars.is_some() { now_ms().max(now + 4) } else { now + 4 },
+            updated_at_ms: if stream_chars.is_some() {
+                now_ms().max(now + 4)
+            } else {
+                now + 4
+            },
             kind: TurnItemKind::AssistantMessage {
                 text: reply,
                 streaming: false,
@@ -1093,6 +1407,18 @@ impl ProviderAdapter for ReplayAdapter {
 
 // ── 2. Native Claude Code CLI Adapter (`claude -p --verbose --output-format stream-json`) ──
 
+/// How one `claude -p` process ended.
+struct ClaudeRunOutcome {
+    success: bool,
+    exit_code: Option<i32>,
+    rate_limited: bool,
+    /// `--resume` named a session the CLI does not have ("No conversation found").
+    resume_missing: bool,
+    /// Error text of an `is_error` result line.
+    result_error: Option<String>,
+    stderr_tail: String,
+}
+
 pub struct ClaudeCliAdapter {
     id: String,
     label: String,
@@ -1101,6 +1427,11 @@ pub struct ClaudeCliAdapter {
     running_pids: Mutex<HashMap<String, u32>>,
     /// T3 "Claude accounts": a CLAUDE_CONFIG_DIR folder already signed in on this machine.
     config_dir: Option<PathBuf>,
+    /// `claude --version` of the last health check: models whose manifest `minVersion` is above it
+    /// are left out of the picker.
+    cli_version: Mutex<Option<String>>,
+    /// Tool approvals waiting for the user (`--permission-prompt-tool stdio`).
+    permissions: claude_permissions::PermissionRegistry,
 }
 
 impl ClaudeCliAdapter {
@@ -1109,9 +1440,12 @@ impl ClaudeCliAdapter {
             id: id.into(),
             label: "Claude Code".into(),
             binary: binary.unwrap_or_else(|| PathBuf::from("claude")),
-            default_model: Some("claude-sonnet-4-6".into()),
+            // T3 manifest `providers.claudeAgent.defaults.chat` (Opus 5.5 today).
+            default_model: model_catalog::default_model("claudeAgent"),
             running_pids: Mutex::new(HashMap::new()),
             config_dir: None,
+            cli_version: Mutex::new(None),
+            permissions: Default::default(),
         }
     }
 
@@ -1120,179 +1454,131 @@ impl ClaudeCliAdapter {
         self.config_dir = claude_config_dir_from_args(args);
         self
     }
-}
 
-/// `CLAUDE_CONFIG_DIR=<path>` entry of a Claude instance's args, `~/` expanded.
-pub fn claude_config_dir_from_args(args: &[String]) -> Option<PathBuf> {
-    let raw = args.iter().find_map(|a| a.strip_prefix("CLAUDE_CONFIG_DIR="))?.trim();
-    if raw.is_empty() {
-        return None;
-    }
-    if let Some(rest) = raw.strip_prefix("~/") {
-        if let Some(home) = std::env::var_os("HOME") {
-            return Some(PathBuf::from(home).join(rest));
-        }
-    }
-    Some(PathBuf::from(raw))
-}
-
-#[async_trait]
-impl ProviderAdapter for ClaudeCliAdapter {
-    fn running_pid(&self, thread_id: &str) -> Option<u32> {
-        self.running_pids.lock().get(thread_id).copied()
-    }
-
-    fn instance_id(&self) -> &str {
-        &self.id
-    }
-    fn label(&self) -> &str {
-        &self.label
-    }
-    fn driver_kind(&self) -> &str {
-        "claude"
-    }
-    fn default_model(&self) -> Option<String> {
-        self.default_model.clone()
-    }
-    fn models(&self) -> Vec<ModelDescriptor> {
-        vec![
-            ModelDescriptor {
-                id: "claude-opus-4-6".into(),
-                label: "Claude Opus 4.6".into(),
-                context_window: 1_000_000,
-                supports_reasoning: true,
-                supports_fast_mode: claude_model_supports_fast_mode("claude-opus-4-6"),
-                agents: vec![],
-                options: vec![],
-            },
-            ModelDescriptor {
-                id: "claude-sonnet-4-6".into(),
-                label: "Claude Sonnet 4.6".into(),
-                context_window: 1_000_000,
-                supports_reasoning: true,
-                supports_fast_mode: claude_model_supports_fast_mode("claude-sonnet-4-6"),
-                agents: vec![],
-                options: vec![],
-            },
-            ModelDescriptor {
-                id: "claude-haiku-4-5".into(),
-                label: "Claude Haiku 4.5".into(),
-                context_window: 200_000,
-                supports_reasoning: true,
-                supports_fast_mode: claude_model_supports_fast_mode("claude-haiku-4-5"),
-                agents: vec![],
-                options: vec![],
-            },
-        ]
-    }
-    fn capabilities(&self) -> ProviderCapabilities {
-        ProviderCapabilities {
-            can_resume_session: true,
-            can_fork_natively: true,
-            can_steer_mid_turn: true,
-            can_stream_reasoning: true,
-            can_inject_mcp: true,
-            supported_runtime_modes: vec![
-                RuntimeMode::Supervised,
-                RuntimeMode::AutoAcceptEdits,
-                RuntimeMode::Auto,
-                RuntimeMode::FullAccess,
-            ],
-            has_native_plan_mode: true,
-            supports_subagents: true,
-            supports_background_compaction: true,
-            can_rollback_conversation: true,
-            reports_usage_limits: true,
-            provider_enforced_policy: true,
-        }
-    }
-
-    async fn health_check(&self) -> (bool, Option<String>) {
-        match Command::new(&self.binary)
-            .arg("--version")
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .output()
-            .await
-        {
-            Ok(out) if out.status.success() => {
-                let v = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                (true, if v.is_empty() { None } else { Some(v) })
-            }
-            _ => (false, None),
-        }
-    }
-
-    async fn run_turn(
+    /// One `claude -p` process for `req`, resuming `resume` when given. Streams items to `tx`
+    /// and reports how the process ended; `run_turn` turns that into TurnCompleted/TurnFailed.
+    async fn run_claude_once(
         &self,
-        req: TurnRequest,
-        tx: mpsc::UnboundedSender<ProviderEvent>,
-    ) -> Result<(), ProviderError> {
+        req: &TurnRequest,
+        resume: Option<&str>,
+        tx: &mpsc::UnboundedSender<ProviderEvent>,
+        turn_started: &mut bool,
+    ) -> Result<ClaudeRunOutcome, ProviderError> {
         let mut cmd = Command::new(&self.binary);
+        // The account is the instance's, never the daemon's: a daemon started from a Claude Code
+        // shell would otherwise hand that shell's account folder to the default instance.
+        for var in claude_session::INHERITED_ENV_REMOVED {
+            cmd.env_remove(var);
+        }
         if let Some(dir) = &self.config_dir {
             cmd.env("CLAUDE_CONFIG_DIR", dir);
         }
+        cmd.envs(req.env.iter().cloned());
         cmd.current_dir(&req.cwd)
             .args(["-p", "--verbose", "--output-format", "stream-json"])
-            .stdin(Stdio::null())
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
-        if let Some(sid) = req.provider_session_id.as_deref() {
+        if let Some(sid) = resume {
             cmd.args(["--resume", sid]);
         }
 
-        if let Some(m) = req.model_id.as_deref().filter(|m| *m != "Default") {
+        // T3 always sends a model: without one in the turn, the instance default (the model the
+        // picker shows), never the CLI's own default. Aliases and display names become slugs.
+        let model = claude_turn_model(req.model_id.as_deref(), self.default_model.as_deref());
+        if let Some(m) = model.as_deref() {
             cmd.args(["--model", m]);
         }
-        cmd.args(claude_option_args(req.model_options.as_ref()));
+        cmd.args(claude_option_args_for(
+            model.as_deref(),
+            req.model_options.as_ref(),
+        ));
+        cmd.args(session_mcp::claude_args(&req.session_mcp));
 
-        match req.runtime_mode {
-            RuntimeMode::FullAccess => {
-                cmd.arg("--dangerously-skip-permissions");
-            }
-            RuntimeMode::AutoAcceptEdits => {
-                cmd.args(["--permission-mode", "acceptEdits"]);
-            }
-            RuntimeMode::Supervised | RuntimeMode::Auto => {}
-        }
-        if req.interaction_mode == InteractionMode::Plan {
-            cmd.args(["--permission-mode", "plan"]);
-        }
+        // The prompt goes in on stdin and tool approvals come back through it: a print-mode CLI
+        // without a prompt tool refuses every call that needs approval on its own.
+        cmd.args(claude_permissions::permission_args(
+            req.runtime_mode,
+            req.interaction_mode,
+        ));
 
         let prompt = match &req.handoff_context {
             Some(h) => format!("{h}\n\n{}", req.text),
             None => req.text.clone(),
         };
-        cmd.arg(prompt);
 
+        // An early return (`?` below) or a dropped turn future must not leave the CLI running.
+        cmd.kill_on_drop(true);
         let mut child = cmd
             .spawn()
             .map_err(|e| ProviderError::Unavailable(e.to_string()))?;
         if let Some(pid) = child.id() {
             self.running_pids.lock().insert(req.thread_id.clone(), pid);
         }
+        let stdin: claude_permissions::SharedStdin =
+            Arc::new(tokio::sync::Mutex::new(child.stdin.take()));
+        claude_permissions::write_line(&stdin, &claude_permissions::user_message_line(&prompt))
+            .await;
+        // Tool items by `tool_use_id`, so a refused call can be marked on its own row.
+        let mut tool_items: HashMap<String, TurnItem> = HashMap::new();
 
-        let _ = tx.send(ProviderEvent::TurnStarted {
-            thread_id: req.thread_id.clone(),
-            run_id: req.run_id.clone(),
-        });
+        // Drained in the background: the error banner shows its tail, and a chatty CLI never
+        // blocks on a full pipe.
+        let stderr_task = child
+            .stderr
+            .take()
+            .map(|e| tokio::spawn(claude_session::read_stderr_tail(e)));
+
+        if !*turn_started {
+            *turn_started = true;
+            let _ = tx.send(ProviderEvent::TurnStarted {
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+            });
+        }
 
         let stdout = child
             .stdout
             .take()
             .ok_or_else(|| ProviderError::Protocol("missing stdout".into()))?;
-        let mut lines = BufReader::new(stdout).lines();
+        let mut stdout = BufReader::new(stdout);
+        let mut line_buf = Vec::new();
+        let mut read_error = None;
         let msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
         let mut accumulated = String::new();
         let mut rate_limited = false;
+        let mut result_error: Option<String> = None;
+        let mut resume_missing = false;
 
-        while let Ok(Some(line)) = lines.next_line().await {
+        while let Some(line) = match line_reader::next_line_lossy(
+            &mut stdout,
+            &mut line_buf,
+            line_reader::MAX_LINE_BYTES,
+        )
+        .await
+        {
+            Ok(line) => line,
+            Err(e) => {
+                read_error = Some(e);
+                None
+            }
+        } {
             if line.trim().is_empty() {
                 continue;
             }
             if let Ok(val) = serde_json::from_str::<Value>(&line) {
-                if let Some(sid) = val.get("session_id").and_then(Value::as_str) {
+                // A failed `--resume` echoes the missing session id: never bind it again.
+                let resume_failed = val.get("type").and_then(Value::as_str) == Some("result")
+                    && claude_session::is_resume_not_found(&val);
+                if resume_failed {
+                    resume_missing = true;
+                }
+                if let Some(sid) = val
+                    .get("session_id")
+                    .and_then(Value::as_str)
+                    .filter(|_| !resume_failed)
+                {
                     let _ = tx.send(ProviderEvent::SessionBound {
                         thread_id: req.thread_id.clone(),
                         session_id: sid.to_string(),
@@ -1300,7 +1586,12 @@ impl ProviderAdapter for ClaudeCliAdapter {
                 }
 
                 let kind = val.get("type").and_then(Value::as_str).unwrap_or("");
+                // The CLI's own error text ("Not logged in · Please run /login") comes as a synthetic
+                // assistant message before the error result: the failure row says it, not a reply.
+                let api_error_message =
+                    val.get("is_api_error_message").and_then(Value::as_bool) == Some(true);
                 match kind {
+                    "assistant" if api_error_message => {}
                     "assistant" => {
                         if let Some(blocks) =
                             val.pointer("/message/content").and_then(Value::as_array)
@@ -1311,49 +1602,53 @@ impl ProviderAdapter for ClaudeCliAdapter {
                                         if let Some(thinking) =
                                             b.get("thinking").and_then(Value::as_str)
                                         {
-                                            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                                                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-                                                thread_id: req.thread_id.clone(),
-                                                run_id: req.run_id.clone(),
-                                                ordinal: 0,
-                                                created_at_ms: now_ms(),
-                                                updated_at_ms: now_ms(),
-                                                kind: TurnItemKind::Reasoning {
-                                                    text: thinking.to_string(),
-                                                    duration_ms: None,
-                                                    collapsed: true,
-                                                },
-                                            }));
+                                            let _ =
+                                                tx.send(ProviderEvent::ItemUpserted(TurnItem {
+                                                    id: format!(
+                                                        "itm_{}",
+                                                        uuid::Uuid::now_v7().simple()
+                                                    ),
+                                                    thread_id: req.thread_id.clone(),
+                                                    run_id: req.run_id.clone(),
+                                                    ordinal: 0,
+                                                    created_at_ms: now_ms(),
+                                                    updated_at_ms: now_ms(),
+                                                    kind: TurnItemKind::Reasoning {
+                                                        text: thinking.to_string(),
+                                                        duration_ms: None,
+                                                        collapsed: true,
+                                                    },
+                                                }));
                                         }
                                     }
                                     Some("text") => {
                                         if let Some(t) = b.get("text").and_then(Value::as_str) {
                                             accumulated.push_str(t);
-                                            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                                                id: msg_id.clone(),
-                                                thread_id: req.thread_id.clone(),
-                                                run_id: req.run_id.clone(),
-                                                ordinal: 0,
-                                                created_at_ms: now_ms(),
-                                                updated_at_ms: now_ms(),
-                                                kind: TurnItemKind::AssistantMessage {
-                                                    text: accumulated.clone(),
-                                                    streaming: true,
-                                                },
-                                            }));
+                                            let _ =
+                                                tx.send(ProviderEvent::ItemUpserted(TurnItem {
+                                                    id: msg_id.clone(),
+                                                    thread_id: req.thread_id.clone(),
+                                                    run_id: req.run_id.clone(),
+                                                    ordinal: 0,
+                                                    created_at_ms: now_ms(),
+                                                    updated_at_ms: now_ms(),
+                                                    kind: TurnItemKind::AssistantMessage {
+                                                        text: accumulated.clone(),
+                                                        streaming: true,
+                                                    },
+                                                }));
                                         }
                                     }
                                     Some("tool_use") => {
-                                        let tool_name = b
-                                            .get("name")
-                                            .and_then(Value::as_str)
-                                            .unwrap_or("tool");
+                                        let tool_name =
+                                            b.get("name").and_then(Value::as_str).unwrap_or("tool");
                                         let tool_id = b
                                             .get("id")
                                             .and_then(Value::as_str)
                                             .unwrap_or("cmd")
                                             .to_string();
                                         let input = b.get("input").cloned().unwrap_or(json!({}));
+                                        let tool_key = tool_id.clone();
                                         let item_kind = match tool_name {
                                             "Bash" => TurnItemKind::CommandExecution {
                                                 command_id: tool_id,
@@ -1407,7 +1702,7 @@ impl ProviderAdapter for ClaudeCliAdapter {
                                                 app_html: None,
                                             },
                                         };
-                                        let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
+                                        let item = TurnItem {
                                             id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
                                             thread_id: req.thread_id.clone(),
                                             run_id: req.run_id.clone(),
@@ -1415,7 +1710,9 @@ impl ProviderAdapter for ClaudeCliAdapter {
                                             created_at_ms: now_ms(),
                                             updated_at_ms: now_ms(),
                                             kind: item_kind,
-                                        }));
+                                        };
+                                        tool_items.insert(tool_key, item.clone());
+                                        let _ = tx.send(ProviderEvent::ItemUpserted(item));
                                     }
                                     _ => {}
                                 }
@@ -1427,26 +1724,35 @@ impl ProviderAdapter for ClaudeCliAdapter {
                             val.pointer("/message/content").and_then(Value::as_array)
                         {
                             for b in blocks {
-                                if b.get("type").and_then(Value::as_str) == Some("tool_result") {
-                                    if let (Some(cid), Some(content)) = (
+                                if b.get("type").and_then(Value::as_str) == Some("tool_result")
+                                    && let (Some(cid), Some(content)) = (
                                         b.get("tool_use_id").and_then(Value::as_str),
                                         b.get("content").and_then(Value::as_str),
-                                    ) {
-                                        let _ = tx.send(ProviderEvent::CommandOutput {
-                                            command_id: cid.to_string(),
-                                            data: content.as_bytes().to_vec(),
-                                        });
-                                    }
+                                    )
+                                {
+                                    let _ = tx.send(ProviderEvent::CommandOutput {
+                                        command_id: cid.to_string(),
+                                        data: content.as_bytes().to_vec(),
+                                    });
                                 }
                             }
                         }
                     }
+                    "control_request" => {
+                        self.on_control_request(req, &val, &stdin, tx).await;
+                    }
+                    "control_cancel_request" => {
+                        if let Some(id) = val.get("request_id").and_then(Value::as_str) {
+                            self.permissions.cancel_cli_request(id);
+                        }
+                    }
                     "result" => {
+                        // The turn is over: closing stdin lets the CLI exit.
+                        claude_permissions::close(&stdin).await;
+                        self.mark_denials(req, &val, &mut tool_items, tx);
                         if val.get("is_error").and_then(Value::as_bool) == Some(true) {
-                            let err_msg = val
-                                .get("result")
-                                .and_then(Value::as_str)
-                                .unwrap_or("Claude error");
+                            result_error = claude_session::result_error_text(&val);
+                            let err_msg = result_error.as_deref().unwrap_or("Claude error");
                             if err_msg.to_lowercase().contains("rate limit")
                                 || err_msg.to_lowercase().contains("usage limit")
                             {
@@ -1480,25 +1786,359 @@ impl ProviderAdapter for ClaudeCliAdapter {
             }
         }
 
+        claude_permissions::close(&stdin).await;
+        // Nobody reads stdout any more: a CLI still writing would block forever and `wait`
+        // with it. Ending it turns the read failure into a visible failed turn.
+        if let Some(e) = &read_error {
+            tracing::warn!(thread_id = %req.thread_id, error = %e, "claude_stdout_read_failed");
+            let _ = child.start_kill();
+        }
         let status = child.wait().await?;
         self.running_pids.lock().remove(&req.thread_id);
+        self.permissions.clear_thread(&req.thread_id);
+        // A grandchild (MCP server, background shell) that inherited stderr keeps it open after
+        // the CLI exits: bound the wait so the turn still ends.
+        let stderr_tail = match stderr_task {
+            Some(mut t) => {
+                match tokio::time::timeout(std::time::Duration::from_secs(5), &mut t).await {
+                    Ok(tail) => tail.unwrap_or_default(),
+                    Err(_) => {
+                        t.abort();
+                        String::new()
+                    }
+                }
+            }
+            None => String::new(),
+        };
+        if resume.is_some() && claude_session::text_says_resume_not_found(&stderr_tail) {
+            resume_missing = true;
+        }
+        Ok(ClaudeRunOutcome {
+            success: status.success(),
+            exit_code: status.code(),
+            rate_limited,
+            resume_missing: resume.is_some() && resume_missing && !status.success(),
+            result_error,
+            stderr_tail,
+        })
+    }
+}
 
-        if rate_limited {
+impl ClaudeCliAdapter {
+    /// A `control_request` of the CLI: `can_use_tool` opens an approval card and waits for the
+    /// user's answer (written back by `resolve_request`); other subtypes get an error answer so
+    /// the CLI never waits on them.
+    async fn on_control_request(
+        &self,
+        req: &TurnRequest,
+        val: &Value,
+        stdin: &claude_permissions::SharedStdin,
+        tx: &mpsc::UnboundedSender<ProviderEvent>,
+    ) {
+        let Some(cli_id) = val.get("request_id").and_then(Value::as_str) else {
+            return;
+        };
+        let request = val.get("request").cloned().unwrap_or(json!({}));
+        if request.get("subtype").and_then(Value::as_str) != Some("can_use_tool") {
+            let line = claude_permissions::control_error_line(cli_id, "unsupported request");
+            claude_permissions::write_line(stdin, &line).await;
+            return;
+        }
+        let tool_name = request
+            .get("tool_name")
+            .and_then(Value::as_str)
+            .unwrap_or("tool")
+            .to_string();
+        let input = request.get("input").cloned().unwrap_or(json!({}));
+        if tool_name == "AskUserQuestion" {
+            let line = claude_permissions::control_response_line(
+                cli_id,
+                json!({ "behavior": "deny", "message": claude_permissions::ASK_IN_REPLY }),
+            );
+            claude_permissions::write_line(stdin, &line).await;
+            return;
+        }
+        let card_id = format!("apr_{}", uuid::Uuid::now_v7().simple());
+        self.permissions.insert(
+            card_id.clone(),
+            claude_permissions::PendingPermission {
+                thread_id: req.thread_id.clone(),
+                cli_request_id: cli_id.to_string(),
+                tool_name,
+                tool_use_id: request
+                    .get("tool_use_id")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                input,
+                suggestions: request.get("permission_suggestions").cloned(),
+                stdin: Arc::clone(stdin),
+            },
+        );
+        let now = now_ms();
+        let _ = tx.send(ProviderEvent::RequestOpened {
+            thread_id: req.thread_id.clone(),
+            run_id: req.run_id.clone(),
+            item: TurnItem {
+                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+                ordinal: 0,
+                created_at_ms: now,
+                updated_at_ms: now,
+                kind: claude_permissions::approval_kind(&card_id, &request),
+            },
+        });
+    }
+
+    /// Tool calls the turn's `result` lists as refused: their rows show it, and a refusal the
+    /// user never saw a card for gets a notice saying why and what to change.
+    fn mark_denials(
+        &self,
+        req: &TurnRequest,
+        result: &Value,
+        tool_items: &mut HashMap<String, TurnItem>,
+        tx: &mpsc::UnboundedSender<ProviderEvent>,
+    ) {
+        let Some(denials) = result.get("permission_denials").and_then(Value::as_array) else {
+            return;
+        };
+        for d in denials {
+            let tool_use_id = d.get("tool_use_id").and_then(Value::as_str).unwrap_or("");
+            let tool_name = d.get("tool_name").and_then(Value::as_str).unwrap_or("tool");
+            if let Some(mut item) = tool_items.remove(tool_use_id) {
+                let changed = match &mut item.kind {
+                    TurnItemKind::FileChange { status, .. }
+                    | TurnItemKind::DynamicTool { status, .. } => {
+                        *status = "denied".into();
+                        true
+                    }
+                    TurnItemKind::CommandExecution { exit_code, .. } => {
+                        *exit_code = Some(1);
+                        true
+                    }
+                    _ => false,
+                };
+                if changed {
+                    item.updated_at_ms = now_ms();
+                    let _ = tx.send(ProviderEvent::ItemUpserted(item));
+                }
+            }
+            if !tool_use_id.is_empty() && self.permissions.was_asked(tool_use_id) {
+                continue;
+            }
+            let input = d.get("tool_input").cloned().unwrap_or(json!({}));
+            let now = now_ms();
+            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
+                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+                ordinal: 0,
+                created_at_ms: now,
+                updated_at_ms: now,
+                kind: TurnItemKind::SystemNotice {
+                    level: "warning".into(),
+                    message: claude_permissions::denial_notice(tool_name, &input),
+                },
+            }));
+        }
+    }
+}
+
+/// A turn that cannot resume its native session starts a fresh one: unless the caller already
+/// gave a handoff context, the fresh session gets the thread's conversation.
+fn with_lost_session_replay(req: &mut TurnRequest) {
+    if req.handoff_context.is_none() {
+        req.handoff_context = req
+            .lost_session_replay
+            .as_ref()
+            .and_then(ReplayContext::build);
+    }
+}
+
+/// `--model` of a Claude turn: the turn's model, else the instance default; `Default` and empty
+/// mean none; aliases (`opus`) and display names (`Claude Opus 5.5`) become manifest slugs.
+pub fn claude_turn_model(turn: Option<&str>, instance_default: Option<&str>) -> Option<String> {
+    // A picker key `claude-augura|claude-opus-5-5` names the account and the model: keep the model.
+    let pick = |m: Option<&str>| {
+        m.map(|m| m.rsplit('|').next().unwrap_or(m).trim())
+            .filter(|m| !m.is_empty() && *m != "Default")
+            .map(String::from)
+    };
+    pick(turn)
+        .or_else(|| pick(instance_default))
+        .map(|m| model_catalog::canonical_claude_model(&m))
+}
+
+/// `CLAUDE_CONFIG_DIR=<path>` entry of a Claude instance's args, `~/` expanded.
+pub fn claude_config_dir_from_args(args: &[String]) -> Option<PathBuf> {
+    let raw = args
+        .iter()
+        .find_map(|a| a.strip_prefix("CLAUDE_CONFIG_DIR="))?
+        .trim();
+    if raw.is_empty() {
+        return None;
+    }
+    Some(claude_session::expand_home(raw))
+}
+
+#[async_trait]
+impl ProviderAdapter for ClaudeCliAdapter {
+    fn running_pid(&self, thread_id: &str) -> Option<u32> {
+        self.running_pids.lock().get(thread_id).copied()
+    }
+
+    fn instance_id(&self) -> &str {
+        &self.id
+    }
+    fn label(&self) -> &str {
+        &self.label
+    }
+    fn driver_kind(&self) -> &str {
+        "claude"
+    }
+    fn default_model(&self) -> Option<String> {
+        self.default_model.clone()
+    }
+    fn models(&self) -> Vec<ModelDescriptor> {
+        // T3 model manifest (bundled, T3's local copy or refreshed), filtered by the installed CLI.
+        let version = self.cli_version.lock().clone();
+        model_catalog::claude_models(version.as_deref())
+    }
+    fn capabilities(&self) -> ProviderCapabilities {
+        ProviderCapabilities {
+            can_resume_session: true,
+            can_fork_natively: true,
+            can_steer_mid_turn: true,
+            can_stream_reasoning: true,
+            can_inject_mcp: true,
+            supported_runtime_modes: vec![
+                RuntimeMode::Supervised,
+                RuntimeMode::AutoAcceptEdits,
+                RuntimeMode::Auto,
+                RuntimeMode::FullAccess,
+            ],
+            has_native_plan_mode: true,
+            supports_subagents: true,
+            supports_background_compaction: true,
+            can_rollback_conversation: true,
+            reports_usage_limits: true,
+            provider_enforced_policy: true,
+        }
+    }
+
+    async fn health_check(&self) -> (bool, Option<String>) {
+        match Command::new(&self.binary)
+            .arg("--version")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+            .await
+        {
+            Ok(out) if out.status.success() => {
+                let v = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !v.is_empty() {
+                    *self.cli_version.lock() = Some(v.clone());
+                }
+                (true, if v.is_empty() { None } else { Some(v) })
+            }
+            _ => (false, None),
+        }
+    }
+
+    async fn run_turn(
+        &self,
+        req: TurnRequest,
+        tx: mpsc::UnboundedSender<ProviderEvent>,
+    ) -> Result<(), ProviderError> {
+        // T3: a session whose transcript is gone (cleaned up, or made under another account) is
+        // not resumed: `claude --resume` would exit 1 on every message.
+        let mut req = req;
+        let resume = req
+            .provider_session_id
+            .clone()
+            .filter(|sid| self.session_resumable(sid, &req.env) != Some(false));
+        if resume.is_none() && req.provider_session_id.is_some() {
+            tracing::warn!(
+                thread_id = %req.thread_id,
+                "claude session transcript missing, starting a fresh session"
+            );
+            with_lost_session_replay(&mut req);
+        }
+        let mut turn_started = false;
+        let mut out = self
+            .run_claude_once(&req, resume.as_deref(), &tx, &mut turn_started)
+            .await?;
+        if out.resume_missing {
+            // Retried once without `--resume`, with the conversation replayed: the new session id
+            // is bound by the retry.
+            tracing::warn!(
+                thread_id = %req.thread_id,
+                "claude resume target not found, retrying without --resume"
+            );
+            with_lost_session_replay(&mut req);
+            out = self
+                .run_claude_once(&req, None, &tx, &mut turn_started)
+                .await?;
+        }
+
+        if out.rate_limited {
             return Ok(());
         }
-        if status.success() {
+        if out.success {
             let _ = tx.send(ProviderEvent::TurnCompleted {
                 thread_id: req.thread_id,
                 run_id: req.run_id,
             });
         } else {
+            let config_root =
+                claude_session::claude_config_root(&req.env, self.config_dir.as_deref());
+            let default_root = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".claude"));
+            let model = claude_turn_model(req.model_id.as_deref(), self.default_model.as_deref());
+            let failure = claude_session::classify_failure(&claude_session::FailureInput {
+                exit_code: out.exit_code,
+                result_error: out.result_error.as_deref(),
+                stderr_tail: &out.stderr_tail,
+                config_dir: config_root
+                    .as_deref()
+                    .filter(|r| Some(*r) != default_root.as_deref()),
+                model: model.as_deref(),
+            });
+            tracing::warn!(
+                thread_id = %req.thread_id,
+                exit_code = ?out.exit_code,
+                code = %failure.code,
+                "claude turn failed: {}",
+                failure.message
+            );
             let _ = tx.send(ProviderEvent::TurnFailed {
                 thread_id: req.thread_id,
                 run_id: req.run_id,
-                code: format!("exit_{}", status.code().unwrap_or(-1)),
-                message: "Claude CLI exited with non-zero status".into(),
+                code: failure.code,
+                message: failure.message,
+                detail: Some(failure.detail),
             });
         }
+        Ok(())
+    }
+
+    fn session_resumable(&self, session_id: &str, env: &[(String, String)]) -> Option<bool> {
+        let root = claude_session::claude_config_root(env, self.config_dir.as_deref())?;
+        claude_session::session_transcript_exists(&root, session_id)
+    }
+
+    async fn resolve_request(
+        &self,
+        _thread_id: &str,
+        request_id: &str,
+        approved: bool,
+        text: Option<String>,
+    ) -> Result<(), ProviderError> {
+        let Some(p) = self.permissions.take(request_id) else {
+            return Ok(());
+        };
+        let response = claude_permissions::permission_response(&p, approved, text.as_deref());
+        let line = claude_permissions::control_response_line(&p.cli_request_id, response);
+        claude_permissions::write_line(&p.stdin, &line).await;
         Ok(())
     }
 
@@ -1533,6 +2173,9 @@ pub struct CodexAppServerAdapter {
     id: String,
     binary: PathBuf,
     running_pids: Mutex<HashMap<String, u32>>,
+    /// Catalog of the installed CLI (`codex debug models`, what `model/list` serves), read at the
+    /// health check and kept 10 minutes. Empty until then: the manifest list stands in.
+    catalog: Mutex<Option<(std::time::Instant, Vec<ModelDescriptor>)>>,
 }
 
 impl CodexAppServerAdapter {
@@ -1541,7 +2184,44 @@ impl CodexAppServerAdapter {
             id: id.into(),
             binary: binary.unwrap_or_else(|| PathBuf::from("codex")),
             running_pids: Mutex::new(HashMap::new()),
+            catalog: Mutex::new(None),
         }
+    }
+
+    /// Reads `codex debug models` again when the cached catalog is missing or older than 10 minutes.
+    async fn refresh_catalog(&self) {
+        let fresh = self
+            .catalog
+            .lock()
+            .as_ref()
+            .is_some_and(|(at, _)| at.elapsed() < std::time::Duration::from_secs(600));
+        if fresh {
+            return;
+        }
+        let out = tokio::time::timeout(
+            std::time::Duration::from_secs(15),
+            Command::new(&self.binary)
+                .args(["debug", "models"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .output(),
+        )
+        .await;
+        if let Ok(Ok(out)) = out {
+            let models = model_catalog::parse_codex_catalog(&String::from_utf8_lossy(&out.stdout));
+            if !models.is_empty() {
+                *self.catalog.lock() = Some((std::time::Instant::now(), models));
+            }
+        }
+    }
+
+    fn supported_efforts(&self, model: &str) -> Vec<String> {
+        self.models()
+            .into_iter()
+            .find(|m| m.id == model)
+            .map(|m| m.efforts)
+            .unwrap_or_default()
     }
 }
 
@@ -1567,31 +2247,17 @@ impl ProviderAdapter for CodexAppServerAdapter {
         "codex"
     }
     fn default_model(&self) -> Option<String> {
-        Some("gpt-5.3-codex".into())
+        // T3 manifest `providers.codex.defaults.chat` when the CLI offers it, else its first model.
+        let models = self.models();
+        model_catalog::default_model("codex")
+            .filter(|d| models.iter().any(|m| &m.id == d))
+            .or_else(|| models.first().map(|m| m.id.clone()))
     }
     fn models(&self) -> Vec<ModelDescriptor> {
-        vec![
-            ModelDescriptor {
-                id: "gpt-5.3-codex".into(),
-                label: "GPT-5.3 Codex".into(),
-                context_window: 400_000,
-                supports_reasoning: true,
-                // T3 Codex `serviceTier` select (Standard / Fast).
-                supports_fast_mode: true,
-                agents: vec![],
-                options: vec![],
-            },
-            ModelDescriptor {
-                id: "gpt-5.4".into(),
-                label: "GPT-5.4".into(),
-                context_window: 400_000,
-                supports_reasoning: true,
-                // T3 Codex `serviceTier` select (Standard / Fast).
-                supports_fast_mode: true,
-                agents: vec![],
-                options: vec![],
-            },
-        ]
+        if let Some((_, m)) = self.catalog.lock().as_ref() {
+            return m.clone();
+        }
+        model_catalog::codex_manifest_models()
     }
     fn capabilities(&self) -> ProviderCapabilities {
         ProviderCapabilities {
@@ -1623,7 +2289,11 @@ impl ProviderAdapter for CodexAppServerAdapter {
             .await
         {
             Ok(out) if out.status.success() => {
-                (true, Some(String::from_utf8_lossy(&out.stdout).trim().into()))
+                self.refresh_catalog().await;
+                (
+                    true,
+                    Some(String::from_utf8_lossy(&out.stdout).trim().into()),
+                )
             }
             _ => (false, None),
         }
@@ -1634,12 +2304,22 @@ impl ProviderAdapter for CodexAppServerAdapter {
         req: TurnRequest,
         tx: mpsc::UnboundedSender<ProviderEvent>,
     ) -> Result<(), ProviderError> {
+        let model = req
+            .model_id
+            .clone()
+            .map(|m| m.rsplit('|').next().unwrap_or(&m).trim().to_string())
+            .filter(|m| !m.is_empty() && m != "Default")
+            .or_else(|| self.default_model())
+            .unwrap_or_else(|| "gpt-6.3-astra".into());
+        let efforts = self.supported_efforts(&model);
         let mut child = Command::new(&self.binary)
             .arg("app-server")
+            .envs(req.env.iter().cloned())
             .current_dir(&req.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
+            .kill_on_drop(true)
             .spawn()
             .map_err(|e| ProviderError::Unavailable(format!("codex app-server: {e}")))?;
 
@@ -1663,13 +2343,13 @@ impl ProviderAdapter for CodexAppServerAdapter {
         });
         stdin.write_all(format!("{init}\n").as_bytes()).await?;
 
-        let start = json!({
+        let mut start = json!({
             "jsonrpc": "2.0",
             "id": 2,
             "method": "thread/start",
             "params": {
                 "cwd": req.cwd.display().to_string(),
-                "model": req.model_id.unwrap_or_else(|| "gpt-5.3-codex".into()),
+                "model": model,
                 "approvalPolicy": match req.runtime_mode {
                     RuntimeMode::FullAccess => "never",
                     RuntimeMode::Auto | RuntimeMode::AutoAcceptEdits => "on-request",
@@ -1677,6 +2357,9 @@ impl ProviderAdapter for CodexAppServerAdapter {
                 }
             }
         });
+        if let Some(cfg) = session_mcp::codex_config(&req.session_mcp) {
+            start["params"]["config"] = cfg;
+        }
         stdin.write_all(format!("{start}\n").as_bytes()).await?;
         stdin.flush().await?;
 
@@ -1685,12 +2368,17 @@ impl ProviderAdapter for CodexAppServerAdapter {
             run_id: req.run_id.clone(),
         });
 
-        let mut reader = BufReader::new(stdout).lines();
+        let mut reader = BufReader::new(stdout);
+        let mut line_buf = Vec::new();
         let msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
         let mut acc = String::new();
         let mut sent_turn = false;
 
-        while let Ok(Some(line)) = reader.next_line().await {
+        // Lossy and bounded: one bad line must not stop the read and strand the process.
+        while let Ok(Some(line)) =
+            line_reader::next_line_lossy(&mut reader, &mut line_buf, line_reader::MAX_LINE_BYTES)
+                .await
+        {
             if let Ok(v) = serde_json::from_str::<Value>(&line) {
                 if !sent_turn && v.get("id") == Some(&json!(2)) {
                     let codex_tid = v
@@ -1712,14 +2400,15 @@ impl ProviderAdapter for CodexAppServerAdapter {
                         }
                     });
                     let mut turn = turn;
-                    if let Some(e) = codex_effort(req.model_options.as_ref()) {
+                    if let Some(e) = codex_effort_for(req.model_options.as_ref(), &efforts) {
                         turn["params"]["effort"] = json!(e);
                     }
                     if let Some(tier) = codex_service_tier(req.model_options.as_ref()) {
                         turn["params"]["serviceTier"] = json!(tier);
                     }
-                    let _ = stdin.write_all(format!("{turn}\n").as_bytes()).await;
-                    let _ = stdin.flush().await;
+                    // A dead agent must fail the turn, not leave it waiting for an answer.
+                    stdin.write_all(format!("{turn}\n").as_bytes()).await?;
+                    stdin.flush().await?;
                     sent_turn = true;
                 }
                 match v.get("method").and_then(Value::as_str) {
@@ -1808,6 +2497,11 @@ pub struct AcpStdioAdapter {
     /// (its own login writes this file); until then T3 says "No in-app sign-in advertised".
     setup_file: Option<String>,
     running_pids: Mutex<HashMap<String, u32>>,
+    /// Model list the agent publishes in `session/new` (T3 ACP registry probe), read at the health
+    /// check and refreshed every 10 minutes in the background. `Some((_, None))`: probed, no list.
+    #[allow(clippy::type_complexity)]
+    catalog: Arc<Mutex<Option<(std::time::Instant, Option<acp_models::AcpModelCatalog>)>>>,
+    probing: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl AcpStdioAdapter {
@@ -1831,12 +2525,20 @@ impl AcpStdioAdapter {
         command: impl Into<String>,
         args: Vec<String>,
     ) -> Self {
-        let take = |key: &str| args.iter().find_map(|a| a.strip_prefix(key)).map(str::to_string).filter(|v| !v.is_empty());
+        let take = |key: &str| {
+            args.iter()
+                .find_map(|a| a.strip_prefix(key))
+                .map(str::to_string)
+                .filter(|v| !v.is_empty())
+        };
         let credential_env = take("FONDATION_CREDENTIAL_ENV=");
         let setup_file = take("FONDATION_SETUP_FILE=");
         let args = args
             .into_iter()
-            .filter(|a| !a.starts_with("FONDATION_CREDENTIAL_ENV=") && !a.starts_with("FONDATION_SETUP_FILE="))
+            .filter(|a| {
+                !a.starts_with("FONDATION_CREDENTIAL_ENV=")
+                    && !a.starts_with("FONDATION_SETUP_FILE=")
+            })
             .collect();
         Self {
             id: id.into(),
@@ -1846,20 +2548,71 @@ impl AcpStdioAdapter {
             credential_env,
             setup_file,
             running_pids: Mutex::new(HashMap::new()),
+            catalog: Arc::new(Mutex::new(None)),
+            probing: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        }
+    }
+
+    /// The published catalog, when it is a real list (more than one model).
+    pub fn model_catalog(&self) -> Option<acp_models::AcpModelCatalog> {
+        self.catalog
+            .lock()
+            .as_ref()
+            .and_then(|(_, c)| c.clone())
+            .filter(|c| c.advertises())
+    }
+
+    /// Probes the agent's model list: inline the first time, in the background once it is older
+    /// than 10 minutes (T3 re-probes on each provider refresh). One probe at a time.
+    async fn refresh_catalog(&self) {
+        use std::sync::atomic::Ordering;
+        let state = self
+            .catalog
+            .lock()
+            .as_ref()
+            .map(|(at, _)| at.elapsed() < std::time::Duration::from_secs(600));
+        if state == Some(true) || self.probing.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let (command, args) = (self.command.clone(), self.args.clone());
+        let (catalog, probing) = (self.catalog.clone(), self.probing.clone());
+        let job = async move {
+            let dir = std::env::temp_dir().join("fondation-acp-probe");
+            let _ = std::fs::create_dir_all(&dir);
+            let found = acp_models::probe(&command, &args, &dir).await;
+            let mut slot = catalog.lock();
+            // A failed refresh keeps the last good list.
+            let keep = found.is_none() && slot.as_ref().is_some_and(|(_, c)| c.is_some());
+            if keep {
+                if let Some((at, _)) = slot.as_mut() {
+                    *at = std::time::Instant::now();
+                }
+            } else {
+                *slot = Some((std::time::Instant::now(), found));
+            }
+            drop(slot);
+            probing.store(false, Ordering::SeqCst);
+        };
+        if state.is_none() {
+            job.await;
+        } else {
+            tokio::spawn(job);
         }
     }
 
     /// What is still missing before the agent can list models, if anything.
     pub fn missing_auth(&self) -> Option<&'static str> {
-        if let Some(name) = &self.credential_env {
-            if std::env::var(name).map(|v| v.trim().is_empty()).unwrap_or(true) {
-                return Some("credentials");
-            }
+        if let Some(name) = &self.credential_env
+            && std::env::var(name)
+                .map(|v| v.trim().is_empty())
+                .unwrap_or(true)
+        {
+            return Some("credentials");
         }
-        if let Some(path) = &self.setup_file {
-            if !std::path::Path::new(path).exists() {
-                return Some("external");
-            }
+        if let Some(path) = &self.setup_file
+            && !std::path::Path::new(path).exists()
+        {
+            return Some("external");
         }
         None
     }
@@ -1881,11 +2634,16 @@ impl ProviderAdapter for AcpStdioAdapter {
         "acp"
     }
     fn default_model(&self) -> Option<String> {
-        None
+        // T3: the session's current model is the default of a published list.
+        self.model_catalog()
+            .and_then(|c| c.current.filter(|m| c.models.iter().any(|x| &x.id == m)))
     }
     fn models(&self) -> Vec<ModelDescriptor> {
         if self.missing_auth().is_some() {
             return vec![];
+        }
+        if let Some(c) = self.model_catalog() {
+            return acp_models::descriptors(&c, &self.agents());
         }
         vec![ModelDescriptor {
             id: "acp-default".into(),
@@ -1896,6 +2654,7 @@ impl ProviderAdapter for AcpStdioAdapter {
             supports_fast_mode: false,
             agents: self.agents(),
             options: vec![],
+            ..Default::default()
         }]
     }
     fn capabilities(&self) -> ProviderCapabilities {
@@ -1915,6 +2674,9 @@ impl ProviderAdapter for AcpStdioAdapter {
             .await
             .map(|s| s.success())
             .unwrap_or(false);
+        if ok && self.missing_auth().is_none() {
+            self.refresh_catalog().await;
+        }
         (ok, if ok { Some("acp-v1".into()) } else { None })
     }
     fn auth_required(&self) -> Option<String> {
@@ -1927,10 +2689,12 @@ impl ProviderAdapter for AcpStdioAdapter {
     ) -> Result<(), ProviderError> {
         let mut child = Command::new(&self.command)
             .args(&self.args)
+            .envs(req.env.iter().cloned())
             .current_dir(&req.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
+            .kill_on_drop(true)
             .spawn()
             .map_err(|e| ProviderError::Unavailable(e.to_string()))?;
 
@@ -1964,44 +2728,86 @@ impl ProviderAdapter for AcpStdioAdapter {
             run_id: req.run_id.clone(),
         });
 
-        let mut reader = BufReader::new(stdout).lines();
+        let mut reader = BufReader::new(stdout);
+        let mut line_buf = Vec::new();
         let msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
         let mut acc = String::new();
         let mut acp_session: Option<String> = None;
+        // Requests sent between `session/new` and the prompt, one at a time: the model
+        // (`session/set_config_option` or `session/set_model`, id 5) then the OpenCode agent
+        // (`session/set_mode`, id 4). The prompt (id 3) goes on the last reply.
+        let mut pre_prompt: std::collections::VecDeque<Value> = Default::default();
+        let mut waiting: Option<Value> = None;
+        let turn_model = req
+            .model_id
+            .as_deref()
+            .map(|m| m.rsplit('|').next().unwrap_or(m).trim().to_string())
+            .unwrap_or_default();
 
-        while let Ok(Some(line)) = reader.next_line().await {
+        // Lossy and bounded: one bad line must not stop the read and strand the process.
+        while let Ok(Some(line)) =
+            line_reader::next_line_lossy(&mut reader, &mut line_buf, line_reader::MAX_LINE_BYTES)
+                .await
+        {
             if let Ok(v) = serde_json::from_str::<Value>(&line) {
-                if v.get("id") == Some(&json!(1)) {
+                let reply_to_waiting = v.get("method").is_none()
+                    && waiting.is_some()
+                    && v.get("id") == waiting.as_ref();
+                if v.get("id") == Some(&json!(1)) && v.get("method").is_none() {
                     let new_sess = json!({
                         "jsonrpc": "2.0",
                         "id": 2,
                         "method": "session/new",
-                        "params": { "cwd": req.cwd.display().to_string(), "mcpServers": [] }
+                        "params": {
+                            "cwd": req.cwd.display().to_string(),
+                            // HTTP MCP only when the agent advertises it (ACP `mcpCapabilities.http`).
+                            "mcpServers": if v.pointer("/result/agentCapabilities/mcpCapabilities/http") == Some(&json!(true)) {
+                                session_mcp::acp_servers(&req.session_mcp.servers)
+                            } else {
+                                json!([])
+                            }
+                        }
                     });
-                    let _ = stdin.write_all(format!("{new_sess}\n").as_bytes()).await;
-                    let _ = stdin.flush().await;
-                } else if v.get("id") == Some(&json!(2))
+                    // A dead agent must fail the turn, not leave it waiting for an answer.
+                    stdin.write_all(format!("{new_sess}\n").as_bytes()).await?;
+                    stdin.flush().await?;
+                } else if (v.get("id") == Some(&json!(2))
                     && acp_session.is_none()
-                    && acp_set_mode_request("", req.model_options.as_ref(), 4).is_some()
+                    && v.get("method").is_none())
+                    || reply_to_waiting
                 {
-                    // T3 OpenCode agent: switch the session mode first, prompt on the reply (id 4).
-                    let sid = v
-                        .pointer("/result/sessionId")
-                        .and_then(Value::as_str)
-                        .unwrap_or("s1")
-                        .to_string();
-                    if let Some(set_mode) = acp_set_mode_request(&sid, req.model_options.as_ref(), 4) {
-                        let _ = stdin.write_all(format!("{set_mode}\n").as_bytes()).await;
-                        let _ = stdin.flush().await;
-                    }
-                    acp_session = Some(sid);
-                } else if v.get("id") == Some(&json!(2)) || v.get("id") == Some(&json!(4)) {
-                    let sid = acp_session.clone().unwrap_or_else(|| {
-                        v.pointer("/result/sessionId")
+                    if acp_session.is_none() {
+                        let result = v.get("result").cloned().unwrap_or(Value::Null);
+                        let sid = result
+                            .get("sessionId")
                             .and_then(Value::as_str)
                             .unwrap_or("s1")
-                            .to_string()
-                    });
+                            .to_string();
+                        // The session's own list decides how the model is set (T3 applyModelSelection).
+                        let catalog = acp_models::parse_session_result(&result)
+                            .or_else(|| self.model_catalog());
+                        pre_prompt.extend(acp_models::set_model_request(
+                            catalog.as_ref(),
+                            &sid,
+                            &turn_model,
+                            5,
+                        ));
+                        pre_prompt.extend(acp_set_mode_request(
+                            &sid,
+                            req.model_options.as_ref(),
+                            4,
+                        ));
+                        acp_session = Some(sid);
+                    }
+                    if let Some(next) = pre_prompt.pop_front() {
+                        waiting = next.get("id").cloned();
+                        // A dead agent must fail the turn, not leave it waiting for an answer.
+                        stdin.write_all(format!("{next}\n").as_bytes()).await?;
+                        stdin.flush().await?;
+                        continue;
+                    }
+                    waiting = None;
+                    let sid = acp_session.clone().unwrap_or_else(|| "s1".into());
                     let prompt = json!({
                         "jsonrpc": "2.0",
                         "id": 3,
@@ -2011,29 +2817,29 @@ impl ProviderAdapter for AcpStdioAdapter {
                             "prompt": [{ "type": "text", "text": req.text }]
                         }
                     });
-                    let _ = stdin.write_all(format!("{prompt}\n").as_bytes()).await;
-                    let _ = stdin.flush().await;
-                } else if v.get("id") == Some(&json!(3)) {
+                    // A dead agent must fail the turn, not leave it waiting for an answer.
+                    stdin.write_all(format!("{prompt}\n").as_bytes()).await?;
+                    stdin.flush().await?;
+                } else if v.get("id") == Some(&json!(3)) && v.get("method").is_none() {
                     break;
-                } else if v.get("method").and_then(Value::as_str) == Some("session/update") {
-                    if let Some(chunk) = v
+                } else if v.get("method").and_then(Value::as_str) == Some("session/update")
+                    && let Some(chunk) = v
                         .pointer("/params/update/content/text")
                         .and_then(Value::as_str)
-                    {
-                        acc.push_str(chunk);
-                        let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                            id: msg_id.clone(),
-                            thread_id: req.thread_id.clone(),
-                            run_id: req.run_id.clone(),
-                            ordinal: 0,
-                            created_at_ms: now_ms(),
-                            updated_at_ms: now_ms(),
-                            kind: TurnItemKind::AssistantMessage {
-                                text: acc.clone(),
-                                streaming: true,
-                            },
-                        }));
-                    }
+                {
+                    acc.push_str(chunk);
+                    let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
+                        id: msg_id.clone(),
+                        thread_id: req.thread_id.clone(),
+                        run_id: req.run_id.clone(),
+                        ordinal: 0,
+                        created_at_ms: now_ms(),
+                        updated_at_ms: now_ms(),
+                        kind: TurnItemKind::AssistantMessage {
+                            text: acc.clone(),
+                            streaming: true,
+                        },
+                    }));
                 }
             }
         }
@@ -2098,6 +2904,7 @@ pub fn default_acp_registry() -> Vec<ProviderInstanceConfig> {
             args: vec!["acp".into()],
             default_model: None,
             enabled: true,
+            appearance: Default::default(),
         },
         ProviderInstanceConfig {
             instance_id: "gemini-acp".into(),
@@ -2107,6 +2914,7 @@ pub fn default_acp_registry() -> Vec<ProviderInstanceConfig> {
             args: vec!["--experimental-acp".into()],
             default_model: None,
             enabled: true,
+            appearance: Default::default(),
         },
         ProviderInstanceConfig {
             instance_id: "kiro-acp".into(),
@@ -2116,6 +2924,7 @@ pub fn default_acp_registry() -> Vec<ProviderInstanceConfig> {
             args: vec!["acp".into()],
             default_model: None,
             enabled: false,
+            appearance: Default::default(),
         },
     ]
 }
@@ -2124,6 +2933,15 @@ pub fn default_acp_registry() -> Vec<ProviderInstanceConfig> {
 #[derive(Default)]
 pub struct ProviderRegistry {
     instances: RwLock<HashMap<String, Arc<dyn ProviderAdapter>>>,
+    /// Saved display of each configured instance: label, color, badge, typography, config folder.
+    display: RwLock<HashMap<String, InstanceDisplay>>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct InstanceDisplay {
+    label: Option<String>,
+    appearance: ProviderAppearance,
+    config_dir: Option<String>,
 }
 
 impl ProviderRegistry {
@@ -2134,11 +2952,39 @@ impl ProviderRegistry {
     }
 
     pub fn register_from_config(&self, cfg: &ProviderInstanceConfig) {
+        let config_dir = cfg
+            .args
+            .iter()
+            .find_map(|a| a.strip_prefix("CLAUDE_CONFIG_DIR="))
+            .map(|d| d.trim().to_string())
+            .filter(|d| !d.is_empty());
+        self.display.write().insert(
+            cfg.instance_id.clone(),
+            InstanceDisplay {
+                label: Some(cfg.label.trim().to_string()).filter(|l| !l.is_empty()),
+                appearance: cfg.appearance.normalized(),
+                config_dir: if cfg.driver_kind == "claude" {
+                    config_dir.or_else(|| Some("~/.claude".into()))
+                } else {
+                    None
+                },
+            },
+        );
         let adapter: Arc<dyn ProviderAdapter> = match cfg.driver_kind.as_str() {
-            "claude" => Arc::new(
-                ClaudeCliAdapter::new(cfg.instance_id.clone(), cfg.binary_path.as_ref().map(PathBuf::from))
-                    .with_config_dir_from_args(&cfg.args),
-            ),
+            "claude" => {
+                let mut a = ClaudeCliAdapter::new(
+                    cfg.instance_id.clone(),
+                    cfg.binary_path.as_ref().map(PathBuf::from),
+                )
+                .with_config_dir_from_args(&cfg.args);
+                if !cfg.label.trim().is_empty() {
+                    a.label = cfg.label.trim().to_string();
+                }
+                if cfg.default_model.is_some() {
+                    a.default_model = cfg.default_model.clone();
+                }
+                Arc::new(a)
+            }
             "codex" => Arc::new(CodexAppServerAdapter::new(
                 cfg.instance_id.clone(),
                 cfg.binary_path.as_ref().map(PathBuf::from),
@@ -2157,6 +3003,7 @@ impl ProviderRegistry {
 
     pub fn remove(&self, instance_id: &str) {
         self.instances.write().remove(instance_id);
+        self.display.write().remove(instance_id);
     }
 
     pub fn get(&self, instance_id: &str) -> Option<Arc<dyn ProviderAdapter>> {
@@ -2174,15 +3021,35 @@ impl ProviderRegistry {
             let map = self.instances.read();
             let mut keys: Vec<_> = map.keys().cloned().collect();
             keys.sort();
-            keys.into_iter().filter_map(|k| map.get(&k).cloned()).collect()
+            keys.into_iter()
+                .filter_map(|k| map.get(&k).cloned())
+                .collect()
         };
         let mut out = Vec::with_capacity(adapters.len());
         for a in adapters {
             let (available, version) = a.health_check().await;
             let sharing = a.subscription_sharing();
+            let display = self
+                .display
+                .read()
+                .get(a.instance_id())
+                .cloned()
+                .unwrap_or_else(|| InstanceDisplay {
+                    config_dir: (a.driver_kind() == "claude").then(|| "~/.claude".to_string()),
+                    ..Default::default()
+                });
+            let label = display
+                .label
+                .clone()
+                .unwrap_or_else(|| a.label().to_string());
+            let badge_text = display
+                .appearance
+                .badge_label
+                .clone()
+                .unwrap_or_else(|| fondation_protocol::provider_initials(&label));
             out.push(ProviderInstanceStatus {
                 instance_id: a.instance_id().to_string(),
-                label: a.label().to_string(),
+                label,
                 driver_kind: a.driver_kind().to_string(),
                 available,
                 version,
@@ -2192,6 +3059,9 @@ impl ProviderRegistry {
                 auth_required: a.auth_required(),
                 subscription_sharing: sharing.is_some(),
                 auth_email: sharing.flatten(),
+                appearance: display.appearance,
+                badge_text: Some(badge_text),
+                config_dir: display.config_dir,
             });
         }
         out
@@ -2203,7 +3073,10 @@ impl ProviderRegistry {
 pub fn codex_chatgpt_sharing(auth_json: &str) -> Option<Option<String>> {
     let v: serde_json::Value = serde_json::from_str(auth_json).ok()?;
     let mode = v.get("auth_mode").and_then(|m| m.as_str());
-    let has_key = v.get("OPENAI_API_KEY").and_then(|k| k.as_str()).is_some_and(|k| !k.is_empty());
+    let has_key = v
+        .get("OPENAI_API_KEY")
+        .and_then(|k| k.as_str())
+        .is_some_and(|k| !k.is_empty());
     let tokens = v.get("tokens").filter(|t| t.is_object());
     let chatgpt = match mode {
         Some(m) => m.eq_ignore_ascii_case("chatgpt"),
@@ -2253,11 +3126,22 @@ mod chatgpt_sharing_tests {
     fn chatgpt_login_shares_the_plan_and_api_key_does_not() {
         // id token payload {"email":"dev@example.test"}
         let jwt = "x.eyJlbWFpbCI6ImRldkBleGFtcGxlLnRlc3QifQ.y";
-        let chatgpt = format!(r#"{{"auth_mode":"chatgpt","OPENAI_API_KEY":null,"tokens":{{"id_token":"{jwt}"}}}}"#);
-        assert_eq!(codex_chatgpt_sharing(&chatgpt), Some(Some("dev@example.test".into())));
-        assert_eq!(codex_chatgpt_sharing(r#"{"auth_mode":"apikey","OPENAI_API_KEY":"k"}"#), None);
+        let chatgpt = format!(
+            r#"{{"auth_mode":"chatgpt","OPENAI_API_KEY":null,"tokens":{{"id_token":"{jwt}"}}}}"#
+        );
+        assert_eq!(
+            codex_chatgpt_sharing(&chatgpt),
+            Some(Some("dev@example.test".into()))
+        );
+        assert_eq!(
+            codex_chatgpt_sharing(r#"{"auth_mode":"apikey","OPENAI_API_KEY":"k"}"#),
+            None
+        );
         assert_eq!(codex_chatgpt_sharing(r#"{"OPENAI_API_KEY":"k"}"#), None);
-        assert_eq!(codex_chatgpt_sharing(r#"{"OPENAI_API_KEY":null,"tokens":{}}"#), Some(None));
+        assert_eq!(
+            codex_chatgpt_sharing(r#"{"OPENAI_API_KEY":null,"tokens":{}}"#),
+            Some(None)
+        );
     }
 }
 
@@ -2289,6 +3173,7 @@ mod replay_alt_tests {
             args: vec![],
             default_model: None,
             enabled: true,
+            appearance: Default::default(),
         });
         assert_eq!(reg.get("b").unwrap().label(), "Test Agent B");
     }
@@ -2301,7 +3186,12 @@ mod acp_auth_tests {
     #[test]
     fn acp_credential_and_setup_args_gate_models() {
         let var = "FONDATION_TEST_ACP_KEY_UNSET_7F3A";
-        let a = AcpStdioAdapter::new("g", "Gemini", "gemini", vec![format!("FONDATION_CREDENTIAL_ENV={var}"), "--acp".into()]);
+        let a = AcpStdioAdapter::new(
+            "g",
+            "Gemini",
+            "gemini",
+            vec![format!("FONDATION_CREDENTIAL_ENV={var}"), "--acp".into()],
+        );
         assert_eq!(a.args, vec!["--acp".to_string()]);
         assert_eq!(a.auth_required().as_deref(), Some("credentials"));
         assert!(a.models().is_empty());
@@ -2309,7 +3199,12 @@ mod acp_auth_tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("creds.json");
         let _ = std::fs::remove_file(&file);
-        let b = AcpStdioAdapter::new("o", "Other", "other", vec![format!("FONDATION_SETUP_FILE={}", file.display())]);
+        let b = AcpStdioAdapter::new(
+            "o",
+            "Other",
+            "other",
+            vec![format!("FONDATION_SETUP_FILE={}", file.display())],
+        );
         assert_eq!(b.auth_required().as_deref(), Some("external"));
         assert!(b.models().is_empty());
         std::fs::write(&file, "{}").unwrap();
@@ -2328,10 +3223,36 @@ mod claude_config_dir_tests {
 
     #[test]
     fn reads_and_expands_config_dir() {
-        assert_eq!(claude_config_dir_from_args(&["CLAUDE_CONFIG_DIR=/tmp/work".into()]), Some(PathBuf::from("/tmp/work")));
+        assert_eq!(
+            claude_config_dir_from_args(&["CLAUDE_CONFIG_DIR=/tmp/work".into()]),
+            Some(PathBuf::from("/tmp/work"))
+        );
         assert_eq!(claude_config_dir_from_args(&["--x".into()]), None);
-        assert_eq!(claude_config_dir_from_args(&["CLAUDE_CONFIG_DIR=".into()]), None);
+        assert_eq!(
+            claude_config_dir_from_args(&["CLAUDE_CONFIG_DIR=".into()]),
+            None
+        );
         let home = std::env::var("HOME").unwrap();
-        assert_eq!(claude_config_dir_from_args(&["CLAUDE_CONFIG_DIR=~/.claude-work".into()]), Some(PathBuf::from(home).join(".claude-work")));
+        assert_eq!(
+            claude_config_dir_from_args(&["CLAUDE_CONFIG_DIR=~/.claude-work".into()]),
+            Some(PathBuf::from(home).join(".claude-work"))
+        );
+    }
+}
+
+#[cfg(test)]
+mod replay_json_failure_tests {
+    use super::*;
+
+    #[test]
+    fn json_failure_is_an_api_error_envelope_with_a_nested_message() {
+        let body = replay_json_failure();
+        let v: serde_json::Value = serde_json::from_str(&body).expect("valid JSON");
+        assert_eq!(
+            v["error"]["message"].as_str(),
+            Some("Replay agent: the provider is overloaded. Try again in a moment.")
+        );
+        // Long enough that the thread banner folds it behind "Show full error".
+        assert!(body.len() > 180);
     }
 }

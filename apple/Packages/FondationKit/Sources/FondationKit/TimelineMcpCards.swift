@@ -209,11 +209,19 @@ public struct McpSignInSheet: View {
 // MARK: - App frame
 
 @MainActor
-final class McpAppBridge: NSObject, WKScriptMessageHandler {
+final class McpAppBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     weak var webView: WKWebView?
     var server = ""
     var displayMode = "inline"
     var onConfirm: ((String, @escaping (Bool) -> Void) -> Void)?
+    /// [ios-parity2] T3 confirm(title, detail, action) : « Open a link from … ? » / « Save a file from … ? ».
+    var onAsk: ((_ title: String, _ detail: String, _ action: String, _ done: @escaping (Bool) -> Void) -> Void)?
+    /// La page n'a pas pu se charger (T3 « Unable to load the … app »).
+    var onLoadFailed: (() -> Void)?
+    /// La page a voulu quitter son document : l'app est arrêtée (T3 « left its page and was stopped »).
+    var onNavigatedAway: (() -> Void)?
+    /// Taille maximale d'un fichier enregistré depuis une app (T3 MAX_DOWNLOAD_BYTES).
+    static let maxDownloadBytes = 25 * 1024 * 1024
     var onDisplayMode: ((String) -> Void)?
     var onTeardown: (() -> Void)?
     var onHeight: ((CGFloat) -> Void)?
@@ -241,7 +249,7 @@ final class McpAppBridge: NSObject, WKScriptMessageHandler {
             reply(id, result: [
                 "protocolVersion": params["protocolVersion"] as? String ?? "2026-01-26",
                 "hostInfo": ["name": "fondation", "version": "1"],
-                "hostCapabilities": ["serverTools": [:], "message": ["text": [:]], "openLinks": [:]],
+                "hostCapabilities": ["serverTools": [:], "message": ["text": [:]], "openLinks": [:], "downloadFile": [:]],
                 "hostContext": ["displayMode": displayMode, "availableDisplayModes": ["inline", "fullscreen"]],
             ])
         case "ping": reply(id, result: [:])
@@ -260,6 +268,32 @@ final class McpAppBridge: NSObject, WKScriptMessageHandler {
                 if ok { self?.onMessage?(text); self?.reply(id, result: [:]) }
                 else { self?.reply(id, error: "Declined by the user.") }
             }
+        case "ui/open-link":
+            // T3 host.ts : seuls les liens http(s) ; confirmation, une WebView ne prouve pas l'action de l'utilisateur.
+            guard let raw = params["url"] as? String, let url = URL(string: raw),
+                  ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
+                reply(id, error: "Only http(s) links can be opened.", code: -32602)
+                return
+            }
+            onAsk?("Open a link from \(server)?", raw, "Open") { [weak self] ok in
+                guard ok else { self?.reply(id, error: "Declined by the user."); return }
+                Self.open(url)
+                self?.reply(id, result: [:])
+            }
+        case "ui/download-file":
+            guard let files = Self.downloads(params["contents"]) else {
+                reply(id, error: "ui/download-file needs embedded resources or resource links.", code: -32602)
+                return
+            }
+            onAsk?("Save a file from \(server)?", files.map(\.name).joined(separator: ", "), "Save") { [weak self] ok in
+                guard ok else { self?.reply(id, result: ["isError": true]); return }
+                for f in files {
+                    guard let data = f.data else { self?.reply(id, error: "\(f.name) has no contents."); return }
+                    guard data.count <= Self.maxDownloadBytes else { self?.reply(id, error: "\(f.name) is too large to save."); return }
+                }
+                Self.save(files.compactMap { f in f.data.map { (f.name, $0) } })
+                self?.reply(id, result: [:])
+            }
         case "ui/request-display-mode":
             let mode = params["mode"] as? String ?? displayMode
             if mode == "inline" || mode == "fullscreen" { displayMode = mode; onDisplayMode?(mode) }
@@ -271,6 +305,84 @@ final class McpAppBridge: NSObject, WKScriptMessageHandler {
             if id != nil { reply(id, error: "Method not found: \(method)", code: -32601) }
         }
     }
+
+    struct Download { let name: String; let data: Data? }
+
+    /// T3 readDownloads : ressources intégrées (texte ou blob base64) ; un lien de ressource n'a pas de contenu ici.
+    static func downloads(_ contents: Any?) -> [Download]? {
+        guard let list = contents as? [[String: Any]], !list.isEmpty else { return nil }
+        var out: [Download] = []
+        for e in list {
+            if e["type"] as? String == "resource", let r = e["resource"] as? [String: Any] {
+                let data = (r["blob"] as? String).flatMap { Data(base64Encoded: $0) } ?? (r["text"] as? String).map { Data($0.utf8) }
+                out.append(Download(name: name(uri: r["uri"] as? String, name: r["name"] as? String), data: data))
+            } else if e["type"] as? String == "resource_link", let uri = e["uri"] as? String {
+                out.append(Download(name: name(uri: uri, name: e["name"] as? String), data: nil))
+            } else {
+                return nil
+            }
+        }
+        return out
+    }
+
+    private static func name(uri: String?, name: String?) -> String {
+        if let name, !name.isEmpty { return (name as NSString).lastPathComponent }
+        let last = uri.flatMap { URL(string: $0)?.lastPathComponent } ?? ""
+        return last.isEmpty || last == "/" ? "download" : last
+    }
+
+    static func open(_ url: URL) {
+        #if os(macOS)
+        NSWorkspace.shared.open(url)
+        #else
+        UIApplication.shared.open(url)
+        #endif
+    }
+
+    /// Enregistre les fichiers : panneau d'enregistrement sur Mac, feuille de partage sur iPhone (« Save to Files »).
+    static func save(_ files: [(String, Data)]) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mcp-app-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let urls: [URL] = files.compactMap { name, data in
+            let u = dir.appendingPathComponent(name)
+            return (try? data.write(to: u)) == nil ? nil : u
+        }
+        guard !urls.isEmpty else { return }
+        #if os(macOS)
+        for u in urls {
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = u.lastPathComponent
+            if panel.runModal() == .OK, let dest = panel.url {
+                try? FileManager.default.removeItem(at: dest)
+                try? FileManager.default.copyItem(at: u, to: dest)
+            }
+        }
+        #else
+        let sheet = UIActivityViewController(activityItems: urls, applicationActivities: nil)
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
+        var top = scene?.keyWindow?.rootViewController
+        while let next = top?.presentedViewController { top = next }
+        sheet.popoverPresentationController?.sourceView = top?.view
+        top?.present(sheet, animated: true)
+        #endif
+    }
+
+    // MARK: Navigation (T3 onShouldStartLoadWithRequest, onError, onContentProcessDidTerminate)
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+        // Le document de l'app se charge en about:blank ; les cadres internes restent libres (bac à sable).
+        let main = action.targetFrame?.isMainFrame ?? true
+        let scheme = action.request.url?.scheme?.lowercased() ?? "about"
+        guard main, scheme != "about" else { decisionHandler(.allow); return }
+        decisionHandler(.cancel)
+        onNavigatedAway?()
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { onLoadFailed?() }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { onLoadFailed?() }
+    /// Processus de rendu tué : la page est rechargée (T3 restart).
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
 
     private func reply(_ id: Any?, result: [String: Any]) { send(["jsonrpc": "2.0", "id": id ?? NSNull(), "result": result, "__fromHost": true]) }
     private func reply(_ id: Any?, error: String, code: Int = -32000) {
@@ -307,6 +419,7 @@ extension McpAppWebView {
         cfg.userContentController = ucc
         cfg.websiteDataStore = .nonPersistent()
         let wv = WKWebView(frame: .zero, configuration: cfg)
+        wv.navigationDelegate = bridge
         bridge.webView = wv
         wv.loadHTMLString(html, baseURL: nil)
         return wv
@@ -326,10 +439,22 @@ struct McpAppFrame: View {
     @State private var prompt: String?
     @State private var answer: ((Bool) -> Void)?
     @State private var webID = UUID()
+    /// [ios-parity2] Demande de l'app (lien à ouvrir, fichier à enregistrer) : titre, détail, bouton.
+    @State private var ask: (title: String, detail: String, action: String)?
+    @State private var askDone: ((Bool) -> Void)?
+    @State private var loadFailed = false
+    @State private var navigatedAway = false
 
     var body: some View {
         Group {
-            if closed {
+            if html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                // Document absent : le serveur de cet environnement ne lie pas l'app à son document.
+                stateText("The \(server) app needs a newer Fondation server on this environment. Update the server to use it.")
+            } else if navigatedAway {
+                stateText("The \(server) app left its page and was stopped")
+            } else if loadFailed {
+                stateText("Unable to load the \(server) app")
+            } else if closed {
                 HStack {
                     Text("The \(server) app was closed").font(.system(size: 11)).foregroundStyle(.secondary)
                     Spacer()
@@ -362,6 +487,19 @@ struct McpAppFrame: View {
         } message: {
             Text(prompt?.components(separatedBy: "\n").dropFirst().joined(separator: "\n") ?? "")
         }
+        .alert(ask?.title ?? "", isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } })) {
+            Button("Cancel", role: .cancel) { askDone?(false); askDone = nil }
+            Button(ask?.action ?? "OK") { askDone?(true); askDone = nil }
+        } message: {
+            Text(ask?.detail ?? "")
+        }
+    }
+
+    private func stateText(_ text: String) -> some View {
+        Text(text).font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, minHeight: 120)
+            .padding(.horizontal, 16)
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(FondationPalette.hairline(scheme)))
     }
 
     private var fullScreenView: some View {
@@ -387,6 +525,9 @@ struct McpAppFrame: View {
     private func wire() {
         bridge.server = server
         bridge.onConfirm = { text, done in prompt = text; answer = done }
+        bridge.onAsk = { title, detail, action, done in ask = (title, detail, action); askDone = done }
+        bridge.onLoadFailed = { loadFailed = true }
+        bridge.onNavigatedAway = { navigatedAway = true }
         bridge.onDisplayMode = { mode in fullScreen = mode == "fullscreen" }
         bridge.onTeardown = { if fullScreen { fullScreen = false } else { closed = true } }
         bridge.onHeight = { h in height = min(max(h, 80), 900) }

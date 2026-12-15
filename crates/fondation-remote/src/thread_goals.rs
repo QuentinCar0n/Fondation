@@ -450,8 +450,29 @@ async fn api_post(
     apply(&rt, &thread_id, body).map(Json)
 }
 
+/// Threads whose goal is `active` (T3 thread list "Goal" status for a working thread).
+pub fn active_goal_threads(rt: &FondationRuntime) -> Vec<String> {
+    let Ok(state) = rt.store.load_orchestrator_state() else {
+        return vec![];
+    };
+    let mut ids: Vec<String> = state
+        .threads
+        .keys()
+        .filter(|id| load(rt, id).is_some_and(|g| g.status == GoalStatus::Active))
+        .cloned()
+        .collect();
+    ids.sort();
+    ids
+}
+
+async fn api_active(State(rt): State<Arc<FondationRuntime>>) -> Json<serde_json::Value> {
+    Json(serde_json::json!({ "thread_ids": active_goal_threads(&rt) }))
+}
+
 pub fn thread_goals_router() -> Router<Arc<FondationRuntime>> {
-    Router::new().route("/api/threads/{thread_id}/goal", get(api_get).post(api_post))
+    Router::new()
+        .route("/api/threads/goals/active", get(api_active))
+        .route("/api/threads/{thread_id}/goal", get(api_get).post(api_post))
 }
 
 #[cfg(test)]
@@ -621,6 +642,7 @@ mod tests {
             ("Ship it", GoalStatus::Active)
         );
         assert!(v.can_clear && !v.can_resume);
+        assert_eq!(active_goal_threads(&rt), vec!["thr_g".to_string()]);
         // Setting a goal on an idle thread starts a turn that carries the objective.
         let st = rt.store.load_orchestrator_state().unwrap();
         assert!(thread_busy(&st.threads["thr_g"]), "set starts a turn");
@@ -628,6 +650,10 @@ mod tests {
         // Busy thread: pause works, resume waits.
         apply(&rt, "thr_g", body("pause")).unwrap();
         assert_eq!(load(&rt, "thr_g").unwrap().status, GoalStatus::Paused);
+        assert!(
+            active_goal_threads(&rt).is_empty(),
+            "a paused goal is not listed"
+        );
         assert_eq!(
             apply(&rt, "thr_g", body("resume")).unwrap_err().0,
             StatusCode::CONFLICT

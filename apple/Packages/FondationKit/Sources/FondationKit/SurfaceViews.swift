@@ -10,22 +10,33 @@ import UIKit
 
 // ── 1. Diff (calqué sur le panneau Diff de T3) ──
 
+/// Bouton icône des barres de panneau : cible 28 × 28, glyphe 13, survol et état actif sur la même pastille.
 struct PanelIconButton: View {
     @Environment(\.colorScheme) private var scheme
     let symbol: String
     var active = false
     var action: () -> Void = {}
+    @State private var hovered = false
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 12))
-                .foregroundStyle(active ? T3.textStrong(scheme) : T3.textMuted(scheme))
-                .frame(width: 28, height: 26)
-                .background(active ? T3.pill(scheme) : .clear)
+                .font(.system(size: 13))
+                .foregroundStyle(active || hovered ? T3.textStrong(scheme) : T3.textMuted(scheme))
+                .frame(width: 28, height: 28)
+                .background(active ? T3.pill(scheme) : hovered ? T3.textStrong(scheme).opacity(scheme == .dark ? 0.06 : 0.05) : .clear)
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+    }
+}
+
+/// Séparateur vertical fin des barres de panneau.
+struct PanelToolbarSeparator: View {
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        Rectangle().fill(T3.textMuted(scheme).opacity(0.25)).frame(width: 1, height: 16).padding(.horizontal, 4)
     }
 }
 
@@ -130,100 +141,11 @@ public struct DiffInspectorView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                if store.activeProject != nil { repositoryMenu }
-                Menu {
-                    ForEach(Self.scopes, id: \.0) { key, title in
-                        Button { store.diffScope = key } label: {
-                            if store.diffScope == key { Label(title, systemImage: "checkmark") } else { Text(title) }
-                        }
-                    }
-                } label: { DropdownLabel(title: scopeTitle) }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                    .help("Diff scope")
-                    .accessibilityLabel("Diff scope: \(scopeTitle)")
-                Text("vs").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme)).fixedSize()
-                Menu {
-                    Button { store.diffBase = "auto" } label: {
-                        if store.diffBase == "auto" { Label("Automatic", systemImage: "checkmark") } else { Text("Automatic") }
-                    }
-                    let local = store.gitRefs.filter { !$0.isRemote }
-                    let remote = store.gitRefs.filter { $0.isRemote }
-                    if !local.isEmpty {
-                        Section("Branch") {
-                            ForEach(local) { r in Button(r.name) { store.diffBase = r.name } }
-                        }
-                    }
-                    if !remote.isEmpty {
-                        Section("Remote") {
-                            ForEach(remote) { r in Button(r.name) { store.diffBase = r.name } }
-                        }
-                    }
-                } label: { DropdownLabel(title: baseTitle, strong: false) }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                    .disabled(!targetApplies)
-                    .help("Change comparison target")
-                    .accessibilityLabel("Change comparison target. Currently \(baseTitle)")
-                Spacer(minLength: 4)
-                DiffStat(added: totals.0, removed: totals.1).fixedSize()
-                HStack(spacing: 0) {
-                    PanelIconButton(symbol: "sidebar.left", active: showTree) {
-                        showTree.toggle()
-                        UserDefaults.standard.set(showTree, forKey: "pref.diff.showFileTree")
-                    }
-                    .help(showTree ? "Hide file tree" : "Show file tree")
-                    .accessibilityLabel(showTree ? "Hide file tree" : "Show file tree")
-                    PanelIconButton(symbol: "arrow.clockwise") { refresh() }
-                        .help("Refresh diff").accessibilityLabel("Refresh diff")
-                    PanelIconButton(symbol: allExpanded ? "chevron.down.chevron.up" : "chevron.up.chevron.down") {
-                        setAllExpanded(!allExpanded)
-                    }
-                    .help(allExpanded ? "Collapse all files" : "Expand all files")
-                    .accessibilityLabel(allExpanded ? "Collapse all files" : "Expand all files")
-                    PanelIconButton(symbol: "rectangle.split.1x2", active: !split) { split = false }
-                        .help("Stacked diff view").accessibilityLabel("Stacked diff view")
-                    PanelIconButton(symbol: "rectangle.split.2x1", active: split) { split = true }
-                        .help("Split diff view").accessibilityLabel("Split diff view")
-                    PanelIconButton(symbol: "text.word.spacing", active: wrap) { wrap.toggle() }
-                        .help(wrap ? "Disable diff line wrapping" : "Enable diff line wrapping")
-                        .accessibilityLabel(wrap ? "Disable diff line wrapping" : "Enable diff line wrapping")
-                    PanelIconButton(symbol: "paragraphsign", active: store.diffIgnoreWhitespace) { store.diffIgnoreWhitespace.toggle() }
-                        .help(store.diffIgnoreWhitespace ? "Show whitespace changes" : "Ignore whitespace changes")
-                        .accessibilityLabel(store.diffIgnoreWhitespace ? "Show whitespace changes" : "Ignore whitespace changes")
-                    Menu {
-                        Toggle("Hide test files", isOn: Binding(get: { hideTests }, set: {
-                            hideTests = $0
-                            UserDefaults.standard.set($0, forKey: "pref.diff.hideTestFiles")
-                        }))
-                        Button("Expand all files") { setAllExpanded(true) }
-                        Button("Collapse all files") { setAllExpanded(false) }
-                        Divider()
-                        Button("Mark all as viewed") {
-                            for f in store.currentDiffs where !store.viewedFiles.contains(f.path) {
-                                Task { await store.toggleFileViewed(filePath: f.path) }
-                            }
-                        }
-                        Button("Mark all as not viewed") {
-                            for f in store.currentDiffs where store.viewedFiles.contains(f.path) {
-                                Task { await store.toggleFileViewed(filePath: f.path) }
-                            }
-                        }
-                        if let pid = store.activeProject?.id {
-                            Divider()
-                            Button("Push branch") { Task { await store.gitPush(projectId: pid) } }
-                        }
-                    } label: {
-                        Image(systemName: "slider.horizontal.3").font(.system(size: 12))
-                            .foregroundStyle(T3.textMuted(scheme))
-                            .frame(width: 28, height: 26)
-                            .contentShape(Rectangle())
-                    }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                    .help("Diff options")
-                }
-            }
+            diffToolbar
             .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity)
+            // minWidth 0 : un en-tête trop large ne dicte plus la largeur du panneau (sinon toute la
+            // vue s'élargit, se centre et déborde à gauche sous le scroller du fil).
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .frame(height: 40)
             .clipped()
             .onChange(of: store.diffScope) { _, _ in refresh() }
@@ -257,6 +179,9 @@ public struct DiffInspectorView: View {
                 .background(T3.pill(scheme))
             }
 
+            // Merge ou rebase en cours dans le worktree du fil : accès à la résolution des conflits.
+            MergeConflictBanner(store: store)
+
             HStack(spacing: 0) {
             if showTree && !visibleDiffs.isEmpty {
                 fileTree
@@ -269,9 +194,9 @@ public struct DiffInspectorView: View {
                     if hiddenTestCount > 0 {
                         HStack(spacing: 6) {
                             Image(systemName: "eye.slash").font(.system(size: 10.5))
-                            Text("\(hiddenTestCount) test file\(hiddenTestCount == 1 ? "" : "s") hidden")
                             Spacer()
-                            Button("Show") {
+                            // T3 : « Show N hidden test file(s) » réaffiche les fichiers de test.
+                            Button(hiddenTestCount == 1 ? "Show 1 hidden test file" : "Show \(hiddenTestCount) hidden test files") {
                                 hideTests = false
                                 UserDefaults.standard.set(false, forKey: "pref.diff.hideTestFiles")
                             }
@@ -280,7 +205,27 @@ public struct DiffInspectorView: View {
                         .font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
                         .padding(.horizontal, 12).frame(height: 28)
                     }
-                    if visibleDiffs.isEmpty && hiddenTestCount == 0 {
+                    if visibleDiffs.isEmpty && hiddenTestCount == 0 && store.diffLoading {
+                        // T3 DiffPanelLoadingState, libellé selon la portée.
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text(store.diffScope == "turn" ? "Loading checkpoint diff..." : store.diffScope == "commits" ? "Loading commits..." : "Loading diff…")
+                        }
+                        .font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+                        .frame(maxWidth: .infinity).padding(.top, 40)
+                    } else if visibleDiffs.isEmpty && hiddenTestCount == 0 && store.diffLoadFailed {
+                        VStack(spacing: 8) {
+                            Text("Could not load the diff.").foregroundStyle(T3.textMuted(scheme))
+                            Button("Retry loading diff") { refresh() }.buttonStyle(.borderless) // .link est macOS seulement
+                        }
+                        .font(.system(size: 13)).frame(maxWidth: .infinity).padding(.top, 40)
+                    } else if visibleDiffs.isEmpty && hiddenTestCount == 0 && store.diffScope == "turn"
+                                && store.currentPage?.items.contains(where: { $0.kind.type == "checkpoint" }) == false {
+                        // T3 : aucun point de contrôle de fin de tour encore.
+                        Text("No completed turns yet.")
+                            .font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+                            .frame(maxWidth: .infinity).padding(.top, 40)
+                    } else if visibleDiffs.isEmpty && hiddenTestCount == 0 {
                         Text(store.diffScope == "turn" ? "No changes in the latest turn" : "No changes")
                             .font(.system(size: 13))
                             .foregroundStyle(T3.textMuted(scheme))
@@ -304,12 +249,214 @@ public struct DiffInspectorView: View {
             }
             .frame(minWidth: 0, maxWidth: .infinity)
             }
-            .frame(maxWidth: .infinity)
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .clipped()
         }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .clipped()
     }
 
     @State private var scrollTarget: String?
+
+    // MARK: Barre d'outils (pickers, stats, actions ; débordement dans « … » quand le panneau est étroit)
+
+    /// Les variantes vont de la plus complète à la plus compacte ; `ViewThatFits` garde la première qui tient.
+    /// Rien ne se tronque ni ne se rogne au bord droit : ce qui ne tient pas passe dans le menu « More diff actions ».
+    private var diffToolbar: some View {
+        ViewThatFits(in: .horizontal) {
+            toolbarRow(repo: true, base: true, stat: true) {
+                HStack(spacing: 2) {
+                    treeButton; refreshButton; expandButton
+                    PanelToolbarSeparator()
+                    stackedButton; splitButton
+                    PanelToolbarSeparator()
+                    wrapButton; whitespaceButton
+                    overflowMenu(compact: false)
+                }
+            }
+            toolbarRow(repo: true, base: true, stat: true) {
+                HStack(spacing: 2) {
+                    treeButton
+                    PanelToolbarSeparator()
+                    stackedButton; splitButton
+                    overflowMenu(compact: true)
+                }
+            }
+            toolbarRow(repo: false, base: true, stat: true) {
+                HStack(spacing: 2) {
+                    treeButton
+                    PanelToolbarSeparator()
+                    stackedButton; splitButton
+                    overflowMenu(compact: true)
+                }
+            }
+            toolbarRow(repo: false, base: true, stat: true) {
+                HStack(spacing: 2) { overflowMenu(compact: true) }
+            }
+            toolbarRow(repo: false, base: false, stat: false) {
+                HStack(spacing: 2) { overflowMenu(compact: true) }
+            }
+        }
+    }
+
+    private func toolbarRow<Actions: View>(repo: Bool, base: Bool, stat: Bool, @ViewBuilder actions: () -> Actions) -> some View {
+        HStack(spacing: 8) {
+            if repo && store.activeProject != nil { repositoryMenu }
+            scopeMenu
+            if base {
+                Text("vs").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme)).fixedSize()
+                baseMenu
+            }
+            Spacer(minLength: 8)
+            if stat { DiffStat(added: totals.0, removed: totals.1).fixedSize() }
+            actions().fixedSize()
+        }
+    }
+
+    private var scopeMenu: some View {
+        Menu {
+            ForEach(Self.scopes, id: \.0) { key, title in
+                Button { store.diffScope = key } label: {
+                    if store.diffScope == key { Label(title, systemImage: "checkmark") } else { Text(title) }
+                }
+            }
+        } label: { DropdownLabel(title: scopeTitle) }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .frame(height: 28)
+            .help("Diff scope")
+            .accessibilityLabel("Diff scope: \(scopeTitle)")
+    }
+
+    @ViewBuilder private var baseMenuItems: some View {
+        Button { store.diffBase = "auto" } label: {
+            if store.diffBase == "auto" { Label("Automatic", systemImage: "checkmark") } else { Text("Automatic") }
+        }
+        let local = store.gitRefs.filter { !$0.isRemote }
+        let remote = store.gitRefs.filter { $0.isRemote }
+        if !local.isEmpty {
+            Section("Branch") {
+                ForEach(local) { r in Button(r.name) { store.diffBase = r.name } }
+            }
+        }
+        if !remote.isEmpty {
+            Section("Remote") {
+                ForEach(remote) { r in Button(r.name) { store.diffBase = r.name } }
+            }
+        }
+    }
+
+    private var baseMenu: some View {
+        Menu { baseMenuItems } label: { DropdownLabel(title: Self.clipped(baseTitle, 24), strong: false) }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            // Largeur à la taille du libellé (borné à 24 caractères) : pas de vide ni de troncature
+            // arbitraire ; quand la place manque, ViewThatFits passe à une variante plus compacte.
+            .fixedSize()
+            .frame(height: 28)
+            .disabled(!targetApplies)
+            .help("Change comparison target")
+            .accessibilityLabel("Change comparison target. Currently \(baseTitle)")
+    }
+
+    /// Libellé borné pour les pickers : le texte entier reste dans l'infobulle et l'accessibilité.
+    static func clipped(_ s: String, _ max: Int) -> String { s.count > max ? String(s.prefix(max - 1)) + "…" : s }
+
+    private var treeButton: some View {
+        PanelIconButton(symbol: "sidebar.left", active: showTree) { toggleTree() }
+            .help(showTree ? "Hide file tree" : "Show file tree")
+            .accessibilityLabel(showTree ? "Hide file tree" : "Show file tree")
+    }
+
+    private var refreshButton: some View {
+        PanelIconButton(symbol: "arrow.clockwise") { refresh() }
+            .help("Refresh diff").accessibilityLabel("Refresh diff")
+    }
+
+    private var expandButton: some View {
+        PanelIconButton(symbol: allExpanded ? "rectangle.compress.vertical" : "rectangle.expand.vertical") { setAllExpanded(!allExpanded) }
+            .help(allExpanded ? "Collapse all files" : "Expand all files")
+            .accessibilityLabel(allExpanded ? "Collapse all files" : "Expand all files")
+    }
+
+    private var stackedButton: some View {
+        PanelIconButton(symbol: "rectangle.split.1x2", active: !split) { split = false }
+            .help("Stacked diff view").accessibilityLabel("Stacked diff view")
+    }
+
+    private var splitButton: some View {
+        PanelIconButton(symbol: "rectangle.split.2x1", active: split) { split = true }
+            .help("Split diff view").accessibilityLabel("Split diff view")
+    }
+
+    private var wrapButton: some View {
+        PanelIconButton(symbol: "text.word.spacing", active: wrap) { wrap.toggle() }
+            .help(wrap ? "Disable diff line wrapping" : "Enable diff line wrapping")
+            .accessibilityLabel(wrap ? "Disable diff line wrapping" : "Enable diff line wrapping")
+    }
+
+    private var whitespaceButton: some View {
+        PanelIconButton(symbol: "paragraphsign", active: store.diffIgnoreWhitespace) { store.diffIgnoreWhitespace.toggle() }
+            .help(store.diffIgnoreWhitespace ? "Show whitespace changes" : "Ignore whitespace changes")
+            .accessibilityLabel(store.diffIgnoreWhitespace ? "Show whitespace changes" : "Ignore whitespace changes")
+    }
+
+    private func toggleTree() {
+        showTree.toggle()
+        UserDefaults.standard.set(showTree, forKey: "pref.diff.showFileTree")
+    }
+
+    /// Menu « … » : options du diff, plus les actions masquées quand la barre est compacte.
+    private func overflowMenu(compact: Bool) -> some View {
+        Menu {
+            if compact {
+                if store.activeProject != nil {
+                    Picker("Repository", selection: Binding(get: { repoFilter ?? "" }, set: { repoFilter = $0.isEmpty ? nil : $0 })) {
+                        Text("All repositories").tag("")
+                        Text(projectFolderTitle).tag(projectFolderTitle)
+                    }
+                }
+                if targetApplies { Menu("Compare with: \(baseTitle)") { baseMenuItems } }
+                Section {
+                    Toggle("Show file tree", isOn: Binding(get: { showTree }, set: { if $0 != showTree { toggleTree() } }))
+                    Picker("Layout", selection: $split) {
+                        Text("Stacked").tag(false)
+                        Text("Split").tag(true)
+                    }
+                    Toggle("Wrap lines", isOn: $wrap)
+                    Toggle("Ignore whitespace", isOn: Binding(get: { store.diffIgnoreWhitespace }, set: { store.diffIgnoreWhitespace = $0 }))
+                }
+                Button("Refresh diff") { refresh() }
+            }
+            Toggle("Hide test files", isOn: Binding(get: { hideTests }, set: {
+                hideTests = $0
+                UserDefaults.standard.set($0, forKey: "pref.diff.hideTestFiles")
+            }))
+            Button("Expand all files") { setAllExpanded(true) }
+            Button("Collapse all files") { setAllExpanded(false) }
+            Divider()
+            Button("Mark all as viewed") {
+                for f in store.currentDiffs where !store.viewedFiles.contains(f.path) {
+                    Task { await store.toggleFileViewed(filePath: f.path) }
+                }
+            }
+            Button("Mark all as not viewed") {
+                for f in store.currentDiffs where store.viewedFiles.contains(f.path) {
+                    Task { await store.toggleFileViewed(filePath: f.path) }
+                }
+            }
+            if let pid = store.activeProject?.id {
+                Divider()
+                Button("Push branch") { Task { await store.gitPush(projectId: pid) } }
+            }
+        } label: {
+            Image(systemName: compact ? "ellipsis" : "slider.horizontal.3").font(.system(size: 13))
+                .foregroundStyle(T3.textMuted(scheme))
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .help(compact ? "More diff actions" : "Diff options")
+        .accessibilityLabel(compact ? "More diff actions" : "Diff options")
+    }
 
     // MARK: Dépôt (T3 : "Repository: <name>", All repositories / Project folder)
 
@@ -325,11 +472,11 @@ public struct DiffInspectorView: View {
             Button { repoFilter = projectFolderTitle } label: {
                 if repoFilter == projectFolderTitle { Label(projectFolderTitle, systemImage: "checkmark") } else { Text(projectFolderTitle) }
             }
-        } label: { DropdownLabel(title: title, strong: false) }
+        } label: { DropdownLabel(title: Self.clipped(title, 20), strong: false) }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-            .frame(minWidth: 56, maxWidth: 150, alignment: .leading)
-            .layoutPriority(-1)
-            .help("Repository")
+            .fixedSize()
+            .frame(height: 28)
+            .help("Repository: \(title)")
             .accessibilityLabel("Repository: \(title)")
     }
 
@@ -456,7 +603,8 @@ public struct DiffInspectorView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(open ? "Collapse file" : "Expand file")
+            .help(open ? "Collapse diff" : "Expand diff")
+            .accessibilityLabel("\(open ? "Collapse diff" : "Expand diff"), \(file.path)")
             Button { fondationCopyToPasteboard(file.path) } label: {
                 Image(systemName: "doc.on.doc").font(.system(size: 10)).foregroundStyle(T3.textDim(scheme))
                     .frame(width: 20, height: 20).contentShape(Rectangle())
@@ -834,6 +982,9 @@ public struct FilesExplorerView: View {
     @State private var imageFit = true
     @State private var pinchBase: CGFloat = 1
     @State private var copied = false
+    /// Fichier demandé dont la lecture n'a pas encore répondu (T3 "Checking file access...").
+    @State private var reading: String?
+    @State private var fileToast: String?
     @FocusState private var findFocused: Bool
     @FocusState private var searchFocused: Bool
 
@@ -845,7 +996,9 @@ public struct FilesExplorerView: View {
     private struct Row: Identifiable {
         let entry: FileEntry
         let depth: Int
-        var id: String { entry.path }
+        /// Ligne d'état T3 sous un dossier ouvert : « Loading folder… » ou « This folder is empty. ».
+        var note: String? = nil
+        var id: String { entry.path + (note.map { "#" + $0 } ?? "") }
     }
 
     private var rows: [Row] {
@@ -853,7 +1006,11 @@ public struct FilesExplorerView: View {
         func walk(_ path: String, _ depth: Int) {
             for e in children[path] ?? [] {
                 out.append(Row(entry: e, depth: depth))
-                if e.isDir && expandedDirs.contains(e.path) { walk(e.path, depth + 1) }
+                if e.isDir && expandedDirs.contains(e.path) {
+                    if children[e.path] == nil { out.append(Row(entry: e, depth: depth + 1, note: "Loading folder…")) }
+                    else if children[e.path]?.isEmpty == true { out.append(Row(entry: e, depth: depth + 1, note: "This folder is empty.")) }
+                    walk(e.path, depth + 1)
+                }
             }
         }
         walk("", 0)
@@ -912,10 +1069,32 @@ public struct FilesExplorerView: View {
         imageZoom = 1
         imageFit = true
         renderMarkdown = true
+        reading = path
         Task {
             await store.readFile(projectId: pid, path: path)
-            if Self.isImage(path) || Self.isPDF(path) || DocumentPreviewKind.of(path) != nil { await loadImage(path) } else { imageData = nil }
+            if reading == path { reading = nil }
+            guard store.selectedFileContent?.path == path else {
+                showFileToast("Could not read file")
+                return
+            }
+            // Binaires sans aperçu dédié : octets bruts pour la vue hexadécimale.
+            if Self.isImage(path) || Self.isPDF(path) || DocumentPreviewKind.of(path) != nil || store.selectedFileContent?.isBinary == true {
+                await loadImage(path)
+            } else { imageData = nil }
         }
+    }
+
+    private func showFileToast(_ text: String) {
+        withAnimation { fileToast = text }
+        Task {
+            try? await Task.sleep(for: .seconds(2.4))
+            withAnimation { if fileToast == text { fileToast = nil } }
+        }
+    }
+
+    /// Copie vérifiée : T3 "Failed to copy path" / "Failed to copy mention".
+    private func copyChecked(_ text: String, failure: String) {
+        if !fondationCopyPathChecked(text) { showFileToast(failure) }
     }
 
     private func loadImage(_ path: String) async {
@@ -968,12 +1147,34 @@ public struct FilesExplorerView: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(rows) { row in treeRow(row) }
                         if rows.isEmpty && children[""] != nil {
-                            Text("No files").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+                            Text("This folder is empty.").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+                                .frame(maxWidth: .infinity).padding(.top, 40)
+                        } else if children[""] == nil && pid != nil {
+                            // T3 FilePreviewPanel : « Loading files… » tant que la racine n'est pas lue.
+                            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Loading files…") }
+                                .font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
                                 .frame(maxWidth: .infinity).padding(.top, 40)
                         }
                     }
                     .padding(.vertical, 4)
                 }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let fileToast {
+                Text(fileToast)
+                    .font(.system(size: 12.5, weight: .medium)).foregroundStyle(T3.textStrong(scheme))
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .background(T3.composerBg(scheme), in: Capsule())
+                    .overlay(Capsule().stroke(T3.border(scheme), lineWidth: 1))
+                    .padding(.bottom, 14)
+                    .transition(.opacity)
+            } else if reading != nil && store.selectedFileContent?.path != reading {
+                HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Checking file access...") }
+                    .font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(T3.composerBg(scheme), in: Capsule())
+                    .padding(.bottom, 14)
             }
         }
         .task(id: pid) {
@@ -1065,6 +1266,12 @@ public struct FilesExplorerView: View {
                 if contentSearched {
                     if store.fileSearchHits.isEmpty {
                         Text("No matches in file contents").font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
+                            .padding(.horizontal, 16).padding(.vertical, 4)
+                    }
+                    if store.fileSearchHits.count >= 40 {
+                        // Le démon plafonne la recherche de contenu à 40 résultats.
+                        Text("More matches available. Refine your search.")
+                            .font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
                             .padding(.horizontal, 16).padding(.vertical, 4)
                     }
                     ForEach(store.fileSearchHits) { hit in
@@ -1169,9 +1376,9 @@ public struct FilesExplorerView: View {
             Button("Open preview") { openPreview(e.path) }
         }
         Divider()
-        Button("Copy path") { fondationCopyToPasteboard(store.absolutePath(forProjectFile: e.path) ?? e.path) }
-        Button("Copy relative path") { fondationCopyToPasteboard(e.path) }
-        Button("Copy mention") { fondationCopyToPasteboard("@\(e.path)") }
+        Button("Copy path") { copyChecked(store.absolutePath(forProjectFile: e.path) ?? e.path, failure: "Failed to copy path") }
+        Button("Copy relative path") { copyChecked(e.path, failure: "Failed to copy path") }
+        Button("Copy mention") { copyChecked("@\(e.path)", failure: "Failed to copy mention") }
         Button("Add to chat") { addToChat("@\(e.path) ") }
         hostMenu(e.path, isDir: e.isDir)
     }
@@ -1203,7 +1410,17 @@ public struct FilesExplorerView: View {
         #endif
     }
 
+    @ViewBuilder
     private func treeRow(_ row: Row) -> some View {
+        if let note = row.note {
+            Text(note).font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                .padding(.leading, 16 + CGFloat(row.depth) * 16 + 18).frame(height: 24)
+        } else {
+            entryRow(row)
+        }
+    }
+
+    private func entryRow(_ row: Row) -> some View {
         let e = row.entry
         let open = expandedDirs.contains(e.path)
         let hidden = e.name.hasPrefix(".")
@@ -1358,8 +1575,8 @@ public struct FilesExplorerView: View {
                     }
                     Menu {
                         Button("Add to chat") { addToChat("@\(file.path) ") }
-                        Button("Copy path") { fondationCopyToPasteboard(store.absolutePath(forProjectFile: file.path) ?? file.path) }
-                        Button("Copy mention") { fondationCopyToPasteboard("@\(file.path)") }
+                        Button("Copy path") { copyChecked(store.absolutePath(forProjectFile: file.path) ?? file.path, failure: "Failed to copy path") }
+                        Button("Copy mention") { copyChecked("@\(file.path)", failure: "Failed to copy mention") }
                         if !file.isBinary {
                             Button("Copy contents") { fondationCopyToPasteboard(file.content) }
                             Divider()
@@ -1391,9 +1608,16 @@ public struct FilesExplorerView: View {
                 PDFPreview(data: data)
             } else if DocumentPreviewKind.of(file.path) != nil, let data = imageData {
                 DocumentPreview(path: file.path, data: data)
+            } else if file.isBinary, let data = imageData {
+                BinaryHexPreview(data: data)
             } else if file.isBinary {
                 VStack(spacing: 6) {
                     Image(systemName: "doc").font(.system(size: 20)).foregroundStyle(T3.textMuted(scheme))
+                    if imageLoading {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Text("No preview for this file").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+                    }
                     Text("Binary file (\(ByteCountFormatter.string(fromByteCount: Int64(file.sizeBytes), countStyle: .file)))")
                         .font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
                 }
@@ -1461,13 +1685,38 @@ public struct FilesExplorerView: View {
         return a
     }
 
+    /// Colonnes affichées par ligne (T3 LargeTextViewer) ; Source et Save gardent tout.
+    static let maxColumns = 1024
+
     private func sourceView(_ file: FileContent) -> some View {
-        let lines = file.content.components(separatedBy: "\n")
+        let all = file.content.components(separatedBy: "\n")
+        let clipped = all.contains { $0.count > Self.maxColumns }
+        let lines = clipped ? all.map { $0.count > Self.maxColumns ? String($0.prefix(Self.maxColumns)) : $0 } : all
         let matches = findMatches
         let current = matches.isEmpty ? nil : matches[min(findIndex, matches.count - 1)]
         let matchSet = Set(matches)
         let gutter = CGFloat(max(3, String(lines.count).count)) * 8 + 10
-        return ScrollViewReader { proxy in
+        return VStack(spacing: 0) {
+            if file.sizeBytes == 0 {
+                Text("0 bytes").font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.top, 8)
+            } else if clipped || lines.count >= 1000 {
+                HStack(spacing: 8) {
+                    if clipped { Text("Showing the first 1,024 columns. Source and Save retain every column.") }
+                    Spacer(minLength: 0)
+                    if lines.count >= 1000 { Text("\(lines.count.formatted()) rows").monospacedDigit() }
+                }
+                .font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme))
+                .padding(.horizontal, 12).padding(.vertical, 5)
+                .overlay(alignment: .bottom) { Rectangle().fill(T3.divider(scheme)).frame(height: 1) }
+            }
+            sourceLines(lines, current: current, matchSet: matchSet, gutter: gutter)
+        }
+        .accessibilityLabel("File contents")
+    }
+
+    private func sourceLines(_ lines: [String], current: Int?, matchSet: Set<Int>, gutter: CGFloat) -> some View {
+        ScrollViewReader { proxy in
             ScrollView(wrap ? [.vertical] : [.vertical, .horizontal]) {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(lines.enumerated()), id: \.offset) { i, l in
@@ -1535,9 +1784,9 @@ public struct FilesExplorerView: View {
                 PanelIconButton(symbol: "minus.magnifyingglass") { zoom(by: 1 / 1.25) }.help("Zoom out")
                 PanelIconButton(symbol: "plus.magnifyingglass") { zoom(by: 1.25) }.help("Zoom in")
                 PanelIconButton(symbol: "arrow.up.left.and.down.right.magnifyingglass", active: imageFit) { imageFit = true; imageZoom = 1 }
-                    .help("Fit")
+                    .help("Fit image").accessibilityLabel("Fit image")
                 PanelIconButton(symbol: "1.magnifyingglass", active: !imageFit && imageZoom == 1) { imageFit = false; imageZoom = 1 }
-                    .help("Actual size")
+                    .help("Actual image size").accessibilityLabel("Actual image size")
             }
             .padding(.horizontal, 10)
             .frame(height: 30)
@@ -1551,6 +1800,7 @@ public struct FilesExplorerView: View {
                         img.resizable().interpolation(scale > 2 ? .none : .high)
                             .frame(width: max(1, px.width * scale), height: max(1, px.height * scale))
                             .background(checkerboard)
+                            .accessibilityLabel("Zoom \((file.path as NSString).lastPathComponent)")
                             .padding(12)
                             .frame(minWidth: geo.size.width, minHeight: geo.size.height)
                     }
@@ -1571,7 +1821,9 @@ public struct FilesExplorerView: View {
             } else if imageLoading {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                Text("Image preview unavailable").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+                // Octets absents : le fichier n'a pas été lu ; présents mais illisibles : image invalide.
+                Text(imageData == nil ? "Unable to load workspace image." : "Unable to load image.")
+                    .font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -1600,6 +1852,12 @@ public struct FilesExplorerView: View {
 
 // ── 3. Real Interactive PTY Terminal Surface (bound to `fondation-pty` via WS DirtyRow) ──
 
+/// Taille d'un PTY en cellules.
+public struct TerminalGrid: Equatable, Sendable {
+    public let cols: UInt16
+    public let rows: UInt16
+}
+
 public struct LiveTerminalView: View {
     @Environment(\.colorScheme) private var scheme
     @Bindable public var store: FondationStoreViewModel
@@ -1614,6 +1872,8 @@ public struct LiveTerminalView: View {
     /// T3 "Find in terminal" : terminal dont la barre de recherche est ouverte, et texte cherché.
     @State private var findIn: String?
     @State private var findText = ""
+    /// Grille envoyée au PTY de chaque terminal (suit la taille de son panneau).
+    @State private var grids: [String: TerminalGrid] = [:]
     @FocusState private var focused: String?
     /// Ajoute du texte au composer. nil : publie `Notification.Name.fondationAddToChat`.
     public var onAddToChat: ((String) -> Void)?
@@ -1735,7 +1995,7 @@ public struct LiveTerminalView: View {
     // Grappe flottante T3 : scinder horizontalement, verticalement, nouveau, fermer.
     private var actionCluster: some View {
         HStack(spacing: 0) {
-            clusterButton("rectangle.split.2x1", help: "Split Terminal Horizontally (⌘D)", key: "d", enabled: terminals.count < Self.maxPerGroup) { splitVertical = false; newTerminal() }
+            clusterButton("rectangle.split.2x1", help: terminals.count < Self.maxPerGroup ? "Split Terminal Horizontally (⌘D)" : "Split Terminal Horizontally (max \(Self.maxPerGroup) per group)", key: "d", enabled: terminals.count < Self.maxPerGroup) { splitVertical = false; newTerminal() }
             Rectangle().fill(T3.border(scheme).opacity(0.8)).frame(width: 1, height: 16)
             clusterButton("rectangle.split.1x2", help: "Split Terminal Vertically (⇧⌘D)", key: "d", modifiers: [.command, .shift], enabled: terminals.count < Self.maxPerGroup) { splitVertical = true; newTerminal() }
             Rectangle().fill(T3.border(scheme).opacity(0.8)).frame(width: 1, height: 16)
@@ -1850,6 +2110,8 @@ public struct LiveTerminalView: View {
                 }
                 .padding(4)
             }
+            // Grille du PTY adaptée à la taille du panneau (fenêtre, séparation, tiroir), comme sur iPhone.
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size in fit(id, size: size) }
             .onChange(of: lines.count) { _, n in if findIn != id { proxy.scrollTo(n - 1, anchor: .bottom) } }
             .onChange(of: jumpTick) { _, _ in proxy.scrollTo(max(lines.count - 1, 0), anchor: .bottom) }
             .onChange(of: matches.first) { _, m in if let m { proxy.scrollTo(m, anchor: .center) } }
@@ -1935,6 +2197,33 @@ public struct LiveTerminalView: View {
             return String(UnicodeScalar(UInt8(c.value - 96)))
         }
         return press.characters.isEmpty ? nil : press.characters
+    }
+
+    /// Colonnes et lignes qui tiennent dans une surface, police monospace 12 pt et marge de 4 pt.
+    static func terminalGrid(for size: CGSize, fontSize: CGFloat = 12) -> TerminalGrid? {
+        guard size.width > 40, size.height > 30 else { return nil }
+        #if os(macOS)
+        let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        let lineHeight = ceil(font.ascender - font.descender + font.leading)
+        #else
+        let font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        let lineHeight = ceil(font.lineHeight)
+        #endif
+        let cw = ("M" as NSString).size(withAttributes: [.font: font]).width
+        let cols = Int((size.width - 8) / max(cw, 1))
+        let rows = Int((size.height - 8) / max(lineHeight, 1))
+        return TerminalGrid(cols: UInt16(min(max(cols, 20), 400)), rows: UInt16(min(max(rows, 4), 200)))
+    }
+
+    /// Envoie la grille au PTY quand elle change ; un court délai regroupe les redimensionnements en direct.
+    private func fit(_ id: String, size: CGSize) {
+        guard let g = Self.terminalGrid(for: size), grids[id] != g else { return }
+        grids[id] = g
+        Task {
+            try? await Task.sleep(for: .milliseconds(160))
+            guard grids[id] == g else { return }
+            await store.resizeTerminal(terminalId: id, cols: g.cols, rows: g.rows)
+        }
     }
 
     private func newTerminal() {
@@ -2189,11 +2478,11 @@ public struct PullRequestsSurfaceView: View {
             Text("Submits an approving review on GitHub.")
         }
         .alert("Link pull request", isPresented: $showLinkPR) {
-            TextField("#123 or https://github.com/owner/repo/pull/123", text: $linkInput)
+            TextField("Pull request URL or #42", text: $linkInput)
             Button("Link") { Task { await linkPullRequest() } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(linkError ?? "Enter a pull request number or URL.")
+            Text(linkError ?? "Paste a pull request URL or enter 123 / #123.")
         }
     }
 
@@ -2217,7 +2506,7 @@ public struct PullRequestsSurfaceView: View {
 
     private func linkPullRequest() async {
         guard let n = Self.parsePRNumber(linkInput) else {
-            linkError = "Not a pull request number or URL."
+            linkError = linkInput.trimmingCharacters(in: .whitespaces).isEmpty ? "Paste a pull request URL or enter 123 / #123." : "Use a pull request URL, 123, or #123."
             showLinkPR = true
             return
         }
@@ -2388,7 +2677,7 @@ public struct PullRequestsSurfaceView: View {
                             }
                         }
                     }
-                    if allLinked.isEmpty && shownIssues.isEmpty { emptyState("No linked items") }
+                    if allLinked.isEmpty && shownIssues.isEmpty { emptyState("No linked pull requests") }
                 }
                 .padding(.top, 6)
             }
@@ -2601,6 +2890,32 @@ final class BrowserController {
     weak var webView: WKWebView?
 }
 
+/// [browser] Web view with Safari's full user agent. WKWebView's default agent has no
+/// "Version/x Safari/605.1.15" part, so sites such as Google treat it as an unknown browser and
+/// send a fixed-width legacy page (horizontal scrollbar, cut-off content, small bitmaps).
+@MainActor
+enum BrowserWebViews {
+    static let safariSuffix: String = {
+        #if os(macOS)
+        let v = Bundle(path: "/Applications/Safari.app").flatMap { $0.infoDictionary?["CFBundleShortVersionString"] as? String }
+        #else
+        let v = UIDevice.current.systemVersion
+        #endif
+        let major = (v ?? "26.0").split(separator: ".").prefix(2).joined(separator: ".")
+        #if os(macOS)
+        return "Version/\(major) Safari/605.1.15"
+        #else
+        return "Version/\(major) Mobile/15E148 Safari/604.1"
+        #endif
+    }()
+
+    static func make() -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.applicationNameForUserAgent = safariSuffix
+        return WKWebView(frame: .zero, configuration: config)
+    }
+}
+
 #if os(macOS)
 struct ManagedWebView: NSViewRepresentable {
     let url: URL
@@ -2610,7 +2925,8 @@ struct ManagedWebView: NSViewRepresentable {
     /// Erreur de chargement (page injoignable) ; nil quand une page se charge.
     var onError: ((String?) -> Void)? = nil
     func makeNSView(context: Context) -> WKWebView {
-        let wv = WKWebView()
+        let wv = BrowserWebViews.make()
+        wv.appearance = NSAppearance(named: context.environment.colorScheme == .dark ? .darkAqua : .aqua)
         wv.navigationDelegate = context.coordinator
         context.coordinator.url = url
         context.coordinator.token = reloadToken
@@ -2644,6 +2960,12 @@ struct ManagedWebView: NSViewRepresentable {
     }
     func makeCoordinator() -> Coordinator { Coordinator() }
     func updateNSView(_ nsView: WKWebView, context: Context) {
+        // The page's prefers-color-scheme follows the app theme, not the system appearance
+        // (a Light app on a Dark system showed dark pages).
+        let dark = context.environment.colorScheme == .dark
+        if nsView.appearance?.name != (dark ? .darkAqua : .aqua) {
+            nsView.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        }
         context.coordinator.onTitle = onTitle
         context.coordinator.onError = onError
         controller?.webView = nsView
@@ -2763,7 +3085,7 @@ struct ManagedWebView: UIViewRepresentable {
     /// Page injoignable : non relayé sur iOS (paramètre gardé pour la même signature que macOS).
     var onError: ((String?) -> Void)? = nil
     func makeUIView(context: Context) -> WKWebView {
-        let wv = WKWebView()
+        let wv = BrowserWebViews.make()
         wv.navigationDelegate = context.coordinator
         context.coordinator.url = url
         context.coordinator.token = reloadToken
@@ -2837,6 +3159,12 @@ public struct BrowserPreviewView: View {
     /// Toast de capture T3 : "Screenshot saved" avec Attach to chat, Copy path, Show in Finder.
     @State private var captureSaved: URL?
     @State private var capturePathCopied = false
+    /// T3 "Start recording" / "Stop recording" et toast "Recording saved".
+    @State private var recorder = BrowserRecorder()
+    @State private var recording = false
+    @State private var recordingSaved: URL?
+    /// Coin bas-gauche : redimensionner la vue (T3 "Resize browser viewport from bottom-left corner").
+    @State private var resizeStart: CGSize?
     @State private var zoom: CGFloat = 1
     @State private var recents: [BrowserRecent] = BrowserRecent.load()
     @State private var localServers: [LocalServer] = []
@@ -2878,6 +3206,7 @@ public struct BrowserPreviewView: View {
                         onTitle?(t)
                     }, controller: controller, onError: { loadError = $0 })
                         .frame(width: size.width, height: size.height)
+                        .overlay(alignment: .bottomLeading) { if showDeviceToolbar { resizeHandle } }
                         .overlay { if annotate { annotationLayer } }
                         .overlay { if let loadError { unreachableView(url: url, error: loadError) } }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -2891,6 +3220,8 @@ public struct BrowserPreviewView: View {
         .overlay(alignment: .bottom) {
             if let captureSaved {
                 captureToast(captureSaved)
+            } else if let recordingSaved {
+                recordingToast(recordingSaved)
             } else if let toast {
                 Text(toast)
                     .font(.system(size: 12.5, weight: .medium))
@@ -2954,7 +3285,7 @@ public struct BrowserPreviewView: View {
         case "preview.zoomIn": setZoom(zoom + 0.1)
         case "preview.zoomOut": setZoom(zoom - 0.1)
         case "preview.resetZoom": setZoom(1)
-        case "preview.find": showFind = true; findFocused = true
+        case "preview.find": openFind()
         default: break
         }
     }
@@ -3029,14 +3360,17 @@ public struct BrowserPreviewView: View {
                 Button("Screenshot") { Task { await screenshot() } }
                     .disabled(current == nil)
                 Divider()
-                Button("Find on page") { showFind = true; findFocused = true }
-                    .disabled(current == nil)
-                Button("Hard reload") { Task { await hardReload() } }
+                Button(recording ? "Stop recording" : "Start recording") { Task { await toggleRecording() } }
+                    .disabled(current == nil && !recording)
                 Divider()
-                Button("Zoom in") { setZoom(zoom + 0.1) }
-                Button("Zoom out") { setZoom(zoom - 0.1) }
-                Button("Reset zoom (\(Int((zoom * 100).rounded()))%)") { setZoom(1) }
-                    .disabled(zoom == 1)
+                Button("Find on page") { openFind() }
+                Button("Hard reload") { Task { await hardReload() } }
+                Section("Zoom") {
+                    Button("Zoom in") { setZoom(zoom + 0.1) }
+                    Button("Zoom out") { setZoom(zoom - 0.1) }
+                    Button("Reset zoom (\(Int((zoom * 100).rounded()))%)") { setZoom(1) }
+                        .disabled(zoom == 1)
+                }
                 Divider()
                 Button(showDeviceToolbar ? "Hide device toolbar" : "Show device toolbar") { showDeviceToolbar.toggle() }
                 Divider()
@@ -3079,6 +3413,7 @@ public struct BrowserPreviewView: View {
                 .textFieldStyle(.plain)
                 .font(.system(size: 12.5))
                 .focused($findFocused)
+                .accessibilityLabel("Find in page")
                 .onSubmit { Task { await find(backwards: false) } }
                 .onKeyPress(.escape) { closeFind(); return .handled }
                 #if os(macOS)
@@ -3102,6 +3437,16 @@ public struct BrowserPreviewView: View {
         showFind = false
         findText = ""
         findMissed = false
+    }
+
+    /// T3 : la recherche a besoin d'une page chargée ("Find on page isn't available for this page").
+    private func openFind() {
+        guard current != nil, controller.webView != nil, loadError == nil else {
+            showToast("Find on page isn't available for this page")
+            return
+        }
+        showFind = true
+        findFocused = true
     }
 
     private func find(backwards: Bool) async {
@@ -3195,8 +3540,7 @@ public struct BrowserPreviewView: View {
                 }
                 .buttonStyle(.borderedProminent).controlSize(.small)
                 Button(capturePathCopied ? "Copied!" : "Copy path") {
-                    fondationCopyToPasteboard(url.path)
-                    capturePathCopied = true
+                    if fondationCopyPathChecked(url.path) { capturePathCopied = true } else { showToast("Unable to copy screenshot path") }
                 }
                 .controlSize(.small).disabled(capturePathCopied)
                 #if os(macOS)
@@ -3269,6 +3613,87 @@ public struct BrowserPreviewView: View {
             showToast("Screenshot copied to clipboard")
         }
         #endif
+    }
+
+    // MARK: Enregistrement
+
+    private func toggleRecording() async {
+        if recording {
+            recording = false
+            if let url = await recorder.stop() {
+                withAnimation { recordingSaved = url }
+            } else {
+                showToast("Unable to save recording")
+            }
+            return
+        }
+        guard let dir = Self.captureDirectory else { showToast("Unable to start recording"); return }
+        do {
+            try recorder.start(webView: controller.webView, to: dir.appendingPathComponent(BrowserRecorder.filename()))
+            recording = true
+        } catch {
+            showToast("Unable to start recording")
+        }
+    }
+
+    private func recordingToast(_ url: URL) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(T3.added)
+                Text("Recording saved").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(T3.textStrong(scheme))
+                Spacer(minLength: 8)
+                Button { withAnimation { recordingSaved = nil } } label: {
+                    Image(systemName: "xmark").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(T3.textMuted(scheme))
+                }
+                .buttonStyle(.plain).accessibilityLabel("Dismiss")
+            }
+            Text(url.lastPathComponent).font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme)).lineLimit(1).truncationMode(.middle)
+            HStack(spacing: 6) {
+                Button("Attach to chat") {
+                    NotificationCenter.default.post(name: .fondationAddToChat, object: url.path)
+                    withAnimation { recordingSaved = nil }
+                }
+                .buttonStyle(.borderedProminent).controlSize(.small)
+                Button("Copy path") {
+                    if fondationCopyPathChecked(url.path) { showToast("Copied!") } else { showToast("Unable to copy recording path") }
+                }
+                .controlSize(.small)
+                #if os(macOS)
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                    .controlSize(.small)
+                #endif
+            }
+        }
+        .padding(12)
+        .frame(width: 300)
+        .background(T3.composerBg(scheme), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(T3.border(scheme), lineWidth: 1))
+        .padding(.bottom, 14)
+        .transition(.opacity)
+    }
+
+    /// Poignée du coin bas-gauche : glisser change largeur et hauteur (passe en taille Custom).
+    private var resizeHandle: some View {
+        Image(systemName: "arrow.down.left.and.arrow.up.right")
+            .font(.system(size: 9, weight: .semibold))
+            .foregroundStyle(T3.textMuted(scheme))
+            .frame(width: 18, height: 18)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 5))
+            .padding(4)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 1)
+                .onChanged { v in
+                    let base = resizeStart ?? effectiveSize
+                    if resizeStart == nil { resizeStart = base }
+                    // Vers la gauche élargit (coin gauche, vue centrée), vers le bas allonge.
+                    customSize = CGSize(width: max(50, min(base.width - v.translation.width * 2, 4000)).rounded(),
+                                        height: max(50, min(base.height + v.translation.height, 4000)).rounded())
+                    preset = Self.customPreset
+                    rotated = false
+                }
+                .onEnded { _ in resizeStart = nil })
+            .help("Resize browser viewport from bottom-left corner")
+            .accessibilityLabel("Resize browser viewport from bottom-left corner")
     }
 
     private func clearData(cookies: Bool) async {
@@ -3510,7 +3935,7 @@ public struct BrowserPreviewView: View {
             if s.contains(".") || s.hasPrefix("localhost") || s.first?.isNumber == true {
                 s = (s.hasPrefix("localhost") || s.first?.isNumber == true ? "http://" : "https://") + s
             } else {
-                s = "https://duckduckgo.com/?q=" + (s.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? s)
+                s = BrowserSearch.url(for: s)
             }
         }
         guard let u = URL(string: s) else { return }
@@ -3689,6 +4114,8 @@ public struct DeviceSurfaceView: View {
     @State private var showDetails = false
     @State private var retrying = false
     @State private var didApplyDebug = false
+    @State private var toolchain: DeviceToolchainStatus?
+    @State private var installing = false
     /// Assistant T3 "Set up devices" : affiché tant qu'il n'a pas été terminé (FONDATION_DEVICE_SETUP=1 le force).
     @State private var showSetup = !UserDefaults.standard.bool(forKey: "pref.devices.setupDone")
         || ProcessInfo.processInfo.environment["FONDATION_DEVICE_SETUP"] == "1"
@@ -3723,12 +4150,45 @@ public struct DeviceSurfaceView: View {
         .task {
             await store.refreshDevices()
             applyDebug()
+            toolchain = await store.deviceToolchain()
+            // Suit le dernier `device_open` d'un agent (T3 montre l'appareil dans le panneau).
+            var seen = await store.deviceFocus()?.at ?? 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                if let f = await store.deviceFocus(), f.at > seen {
+                    seen = f.at
+                    await store.refreshDevices()
+                    showSetup = false
+                    store.openDeviceId = f.deviceId
+                }
+            }
         }
     }
 
     // ── Bandeaux (avertissement de découverte, erreur, démarrage en cours) ──
 
     @ViewBuilder private var banners: some View {
+        if let t = toolchain, !t.input {
+            HStack(spacing: 8) {
+                Image(systemName: "hand.tap").font(.system(size: 11)).foregroundStyle(T3.textMuted(scheme))
+                Text(t.agentDevice.reason ?? "Device input needs agent-device.")
+                    .font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme)).lineLimit(2)
+                Spacer(minLength: 8)
+                Button(installing ? "Installing device tools…" : "Install") {
+                    installing = true
+                    Task {
+                        if let e = await store.installDeviceToolchain() { error = e }
+                        toolchain = await store.deviceToolchain()
+                        installing = false
+                    }
+                }
+                .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(T3.text(scheme))
+                .disabled(installing)
+                .help("Install agent-device \(t.agentDevice.version ?? "") with npm, as T3 Code does")
+            }
+            .padding(.horizontal, 12).padding(.vertical, 5)
+            .overlay(alignment: .bottom) { Rectangle().fill(T3.border(scheme)).frame(height: 1) }
+        }
         if let w = store.deviceDiscoveryWarning, w != warningDismissed {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(FondationPalette.amber)
@@ -3801,10 +4261,19 @@ public struct DeviceSurfaceView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 80)
                 } else {
-                    Label("iOS Simulators", systemImage: "iphone")
-                        .font(.system(size: 14))
-                        .foregroundStyle(T3.text(scheme))
-                        .padding(.top, 33)
+                    HStack {
+                        Label("iOS Simulators", systemImage: "iphone")
+                            .font(.system(size: 14))
+                            .foregroundStyle(T3.text(scheme))
+                        Spacer()
+                        // T3 "Device host": the machine whose simulators are listed.
+                        Label("This machine", systemImage: "desktopcomputer")
+                            .font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                            .help("Device host")
+                            .accessibilityLabel("Device host")
+                            .accessibilityValue("This machine")
+                    }
+                    .padding(.top, 33)
                     VStack(spacing: 0) {
                         ForEach(Array(store.devices.enumerated()), id: \.element.id) { i, dev in
                             if i > 0 { Rectangle().fill(T3.divider(scheme)).frame(height: 1) }
@@ -3912,12 +4381,19 @@ private struct DeviceOpenView: View {
     let device: DeviceInfo
     let onClose: () -> Void
     let onPowerOff: () -> Void
-    @State private var frame: Data?
+    /// Dernière frame JPEG, décodée hors du thread principal (repli quand la vidéo ne tourne pas).
+    @State private var frame: DevicePlatformImage?
+    /// Flux H.264 du simulateur (iOS) : remplace les frames JPEG dès qu'il est en direct.
+    @State private var video: DeviceVideoStream?
     @State private var toolsOpen = DeviceDebug.tools
     @State private var menu: DeviceRailMenu? = DeviceDebug.menu
     @State private var screenshotPending = false
     @State private var actionError: String?
     @State private var savedTo: URL?
+    @State private var inputReady = false
+    @State private var rotated = false
+    /// First frame request answered: "Connecting video…" before, "Waiting for device video…" after.
+    @State private var videoAnswered = false
 
     private var settings: DeviceSettings? { store.deviceDetails[device.id]?.settings }
 
@@ -3942,10 +4418,48 @@ private struct DeviceOpenView: View {
         .task(id: device.id) {
             await store.refreshDeviceDetail(device.id)
             await store.refreshDeviceEvents(device.id)
-            while !Task.isCancelled {
-                if let d = await store.fetchDeviceScreenshot(device.id) { frame = d }
-                try? await Task.sleep(for: .milliseconds(700))
+            inputReady = await store.deviceToolchain()?.input ?? false
+            await streamScreen()
+        }
+    }
+
+    private var videoLive: Bool { video?.state == .live }
+    private var hasPicture: Bool { frame != nil || videoLive }
+
+    /// Vidéo d'abord (simulateurs iOS) ; tant qu'elle n'est pas en direct, les frames JPEG
+    /// long-pollées donnent une image, puis s'arrêtent dès que la vidéo tourne.
+    private func streamScreen() async {
+        let live: DeviceVideoStream? = device.platform == "android" ? nil : store.deviceVideoStream(device.id)
+        video?.stop()
+        video = live
+        live?.start()
+        defer { live?.stop() }
+        var tag: String?
+        while !Task.isCancelled {
+            if live?.state == .live {
+                videoAnswered = true
+                try? await Task.sleep(for: .milliseconds(250))
+                continue
             }
+            let wait = live?.state == .connecting ? 400 : 1500
+            switch await store.fetchDeviceFrame(device.id, since: tag, waitMs: wait) {
+            case .frame(let d, let t):
+                let decoded = await Task.detached(priority: .userInitiated) { DeviceFrameDecoder.decode(d) }.value
+                if let decoded {
+                    var tx = Transaction(); tx.disablesAnimations = true
+                    withTransaction(tx) { frame = decoded }
+                    tag = t
+                }
+                videoAnswered = true
+            case .unchanged: videoAnswered = true
+            case .failed: videoAnswered = true; try? await Task.sleep(for: .milliseconds(700))
+            }
+        }
+    }
+
+    private func input(_ body: [String: Any]) {
+        Task {
+            if let e = await store.deviceInput(device.id, body) { actionError = e } else { actionError = nil }
         }
     }
 
@@ -3964,15 +4478,18 @@ private struct DeviceOpenView: View {
                     .padding(.horizontal, 12).padding(.vertical, 6)
             }
             ZStack {
-                if frame != nil {
-                    DevFrameImage(data: frame)
-                        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(T3.border(scheme), lineWidth: 1))
+                if hasPicture {
+                    VStack(spacing: 10) {
+                        DeviceTouchScreen(image: frame, live: video, cornerRadius: 22) { body in
+                            if inputReady { input(body) } else { actionError = "Device input needs agent-device. Install it from the Devices list." }
+                        }
                         .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
+                        if inputReady { DeviceTypeBar { input($0) }.frame(maxWidth: 320) }
+                    }
                 } else {
                     VStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Text("Waiting for device video…").font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                        Text(videoAnswered ? "Waiting for device video…" : "Connecting video…").font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
                     }
                 }
             }
@@ -3988,8 +4505,13 @@ private struct DeviceOpenView: View {
 
     private var rail: some View {
         VStack(spacing: 4) {
-            railButton("house", label: "Home", description: "Home needs device input, which simctl does not provide.", disabled: true) {}
-            railButton("arrow.counterclockwise", label: "Rotate device", description: "Rotation needs device input, which simctl does not provide.", disabled: true) {}
+            railButton("house", label: "Home", description: inputReady ? nil : "Home needs agent-device for device input.", disabled: !inputReady) {
+                input(["type": "key", "key": "home"])
+            }
+            railButton("arrow.counterclockwise", label: "Rotate device", description: inputReady ? nil : "Rotation needs agent-device for device input.", disabled: !inputReady) {
+                rotated.toggle()
+                input(["type": "key", "key": rotated ? "rotateLeft" : "portrait"])
+            }
             railSeparator
             let dark = settings?.appearance == "dark"
             railButton(dark ? "sun.max" : "moon", label: dark ? "Switch device to light mode" : "Switch device to dark mode",
@@ -4004,7 +4526,7 @@ private struct DeviceOpenView: View {
             }
             railButton("wrench.adjustable", label: "Device tools", pressed: toolsOpen) { toolsOpen.toggle() }
             railButton("camera", label: screenshotPending ? "Capturing screenshot" : "Save screenshot",
-                       disabled: frame == nil || screenshotPending) { saveScreenshot() }
+                       disabled: !hasPicture || screenshotPending) { saveScreenshot() }
             railButton("ellipsis", label: "More device actions", pressed: menu == .more) {
                 menu = menu == .more ? nil : .more
             }
@@ -4012,8 +4534,8 @@ private struct DeviceOpenView: View {
                 if menu == .more { moreMenu.fixedSize().offset(x: -44) }
             }
             railSeparator
-            railButton("cube", label: "3D view", description: "3D view is unavailable for simctl screenshots.", disabled: true) {}
-            railButton("rectangle", label: "Flat view", disabled: frame == nil, pressed: true) {}
+            railButton("cube", label: "3D view", description: "3D requires the H.264 stream", disabled: true) {}
+            railButton("rectangle", label: "Flat view", disabled: !hasPicture, pressed: true) {}
         }
         .padding(8)
         .background(Capsule().fill(T3.canvas(scheme).opacity(0.8)))
@@ -4117,9 +4639,12 @@ private struct DeviceOpenView: View {
     private func saveScreenshot() {
         screenshotPending = true
         Task {
-            if let url = await store.saveDeviceScreenshot(device.id, name: device.name) {
+            let shot = await store.captureDeviceScreenshot(device.id, name: device.name)
+            if let url = shot.url {
                 savedTo = url
                 actionError = nil
+            } else if let status = shot.status {
+                actionError = "Screenshot capture failed (\(status)). Try again."
             } else {
                 actionError = "Screenshot capture failed. Try again."
             }
@@ -4757,6 +5282,33 @@ public struct SideChatView: View {
             if let tid {
                 await store.sendTurn(text: msg, threadId: tid, attachments: files)
             }
+        }
+    }
+}
+
+
+/// Moteur de la barre d'adresse (réglage Browser > Search engine, clés partagées avec l'app Mac).
+public enum BrowserSearch {
+    public static let engineKey = "pref.browser.searchEngine"
+    public static let customKey = "pref.browser.searchURL"
+
+    /// Un modèle personnalisé valide : URL http(s) contenant `%s`.
+    public static func isValidTemplate(_ t: String) -> Bool {
+        let v = t.trimmingCharacters(in: .whitespaces)
+        return (v.hasPrefix("http://") || v.hasPrefix("https://")) && v.contains("%s") && URL(string: v.replacingOccurrences(of: "%s", with: "q")) != nil
+    }
+
+    public static func url(for query: String, defaults: UserDefaults = .standard) -> String {
+        let q = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
+        switch defaults.string(forKey: engineKey) ?? "duckduckgo" {
+        case "google": return "https://www.google.com/search?q=" + q
+        case "bing": return "https://www.bing.com/search?q=" + q
+        case "kagi": return "https://kagi.com/search?q=" + q
+        case "custom":
+            let t = defaults.string(forKey: customKey) ?? ""
+            // T3 : tant que le modèle est invalide, les recherches passent par DuckDuckGo.
+            return isValidTemplate(t) ? t.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "%s", with: q) : "https://duckduckgo.com/?q=" + q
+        default: return "https://duckduckgo.com/?q=" + q
         }
     }
 }

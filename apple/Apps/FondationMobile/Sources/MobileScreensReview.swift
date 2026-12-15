@@ -210,6 +210,14 @@ struct MobileScreensReviewScreen: View {
                             Text(error).font(.system(size: 12)).foregroundStyle(T3M.muted)
                         }
                     }
+                    // [w4] T3 ReviewSheet unlistedRepositories : les points de contrôle ne couvrent que le dépôt
+                    // racine, les autres dépôts du fil n'ont pas de diff de tour (fondationd api_thread_diff).
+                    if section == .turn, repo == nil, !repositories.isEmpty {
+                        band {
+                            Text("This turn's changes in \(repositories.map(\.name).joined(separator: ", ")) cannot be listed.")
+                                .font(.system(size: 12)).foregroundStyle(T3M.muted)
+                        }
+                    }
                     if truncated {
                         band(warning: true) {
                             Text("PARTIAL DIFF").font(.system(size: 12, weight: .bold)).foregroundStyle(T3M.warning)

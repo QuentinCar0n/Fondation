@@ -66,6 +66,9 @@ func main() {
 		Bool("github_configured", cfg.GitHubEnabled()).Bool("mail_test_mode", cfg.MailTestEnabled()).Str("webauthn_rp_id", cfg.WebAuthnRPID).Msg("service_starting")
 	go func() {
 		<-ctx.Done()
+		// Relay sockets are hijacked: Shutdown does not see them. Close them with "going
+		// away" first so every host and device reconnects to the next revision at once.
+		srv.Relay().Shutdown()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = httpSrv.Shutdown(shutdownCtx)

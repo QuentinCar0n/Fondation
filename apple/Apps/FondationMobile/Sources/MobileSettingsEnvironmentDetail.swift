@@ -22,6 +22,9 @@ struct MobileSettingsEnvironmentDetail: View {
     @State private var editing = false
     @State private var removingRoute: String?
     @State private var addingRoute = false
+    @State private var pairingDirect = false // [w4]
+    /// [w4] L'hôte a refusé la connexion de cet appareil (401 / 403) sur la route en usage.
+    private var refused: Bool { !store.isConnected && W4Routes.isRefusal(store.lastError) }
     @State private var checking = false
     @State private var updateMessage: String?
     @State private var refreshing = false
@@ -48,20 +51,19 @@ struct MobileSettingsEnvironmentDetail: View {
         let connectionText: String = store.isConnected ? "Connected" : "Not connected"
         let versionText: String = env.map { "Version \($0.daemonVersion)" } ?? "Version unknown"
         return MSPage(spacing: 21) {
-            if !store.isConnected {
-                MSNote("Connect this environment to manage it.")
-            }
             MSSection("Connection") {
-                MSRowLayout(icon: connectionIcon, label: label, description: connectionText)
+                MSRowLayout(icon: connectionIcon, label: label, detail: connectionText)
                     .accessibilityElement(children: .combine)
             }
             if updater.outdated { MSEnvUpdateSection(store: store) }
             if let n = updater.notice {
-                Text(n).font(MSType.footnote).foregroundStyle(T3M.muted).padding(.horizontal, 8)
+                Text(n).font(MSType.footnote).foregroundStyle(T3M.muted).padding(.horizontal, MSMetrics.hig.textInset)
             }
-            MSSection("Environment", footer: "Pinned environments come first in environment pickers.") {
-                MSRowLayout(icon: "desktopcomputer", label: label, detail: versionText)
-                MSSwitch(icon: "pin", label: "Pin", isOn: $pinned, separated: true)
+            MSSection("Environment") {
+                // [w4] T3 EnvironmentMachineSymbol : type de machine (Server, Laptop, Desktop...) et son symbole.
+                let kind = W4MachineKind.of(env)
+                MSRowLayout(icon: kind.symbol, label: kind.label, detail: versionText)
+                MSSwitch(icon: "pin", label: "Pin", hint: "Pinned environments come first in environment pickers.", isOn: $pinned, separated: true)
             }
             routesSection
             permissionsSection
@@ -92,7 +94,7 @@ struct MobileSettingsEnvironmentDetail: View {
         let st = updater.providerStates[p.instanceId]
         let busy: Bool = st.map { ["queued", "running"].contains($0.status) } ?? false
         let updatable: Bool = updater.status?.updatableProviders?.contains(p.instanceId) ?? false
-        MSActionRow(icon: "cpu", label: p.label, description: providerDescription(p, st), separated: i > 0, chevron: false) {
+        MSActionRow(icon: "cpu", label: p.label, value: providerDescription(p, st), separated: i > 0, chevron: false) {
             if !updatable { providerUpdate = p.label }
         }
         if updatable {
@@ -114,7 +116,7 @@ struct MobileSettingsEnvironmentDetail: View {
     private func chrome<V: View>(_ content: V, label: String) -> some View {
         content
             .msPageChrome(label)
-            .task { await updater.refresh(store) }
+            .task { await MobileThreadB2Scopes.shared.load(store.baseURL); await updater.refresh(store) }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(editing ? "Done" : "Edit") { editing.toggle() }
@@ -149,7 +151,7 @@ struct MobileSettingsEnvironmentDetail: View {
                 Button("OK", role: .cancel) {}
             } message: { Text("Update this provider on the environment's machine.") }
             .alert(toastTitle, isPresented: toastShown) { Button("OK", role: .cancel) {} }
-            .sheet(isPresented: $addingRoute) { MobileAddEnvironmentSheet(store: store) }
+            .sheet(isPresented: $addingRoute, onDismiss: { pairingDirect = false }) { MobileAddEnvironmentSheet(store: store) }
             .alert("Could not pair directly", isPresented: $pairError) { Button("OK", role: .cancel) {} } message: { Text("\(label) did not answer on this route.") }
             .alert(errorTitle, isPresented: actionErrorShown) { Button("OK", role: .cancel) {} }
     }
@@ -158,7 +160,7 @@ struct MobileSettingsEnvironmentDetail: View {
         let paired = store.baseURL.absoluteString
         let found = (env?.routes ?? []).filter { !removedRoutes.contains($0) }
         let all: [(String, Bool)] = [(paired, false)] + found.map { ($0, true) }
-        MSSection("Routes") {
+        MSSection("Routes", footer: relayRoute(paired) ? "The Fondation Connect route goes away when you sign out." : nil) {
             ForEach(Array(all.enumerated()), id: \.offset) { i, r in
                 VStack(spacing: 0) {
                     if i > 0 { MSSeparator() }
@@ -166,36 +168,51 @@ struct MobileSettingsEnvironmentDetail: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(r.0).font(.system(size: 14, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                             HStack(spacing: 6) {
-                                Text(r.1 ? "Found automatically" : "Paired directly").font(MSType.footnote).foregroundStyle(T3M.muted)
+                                Text(r.1 ? "Found automatically" : relayRoute(r.0) ? "Fondation Connect" : "Paired directly").font(MSType.footnote).foregroundStyle(T3M.muted)
                                 if i == 0 && store.isConnected {
                                     Text("In use").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.primary)
                                         .padding(.horizontal, 6).padding(.vertical, 2).background(T3M.primary.opacity(0.15), in: Capsule())
                                 }
+                                // [w4] T3 EnvironmentRoutesSection : route dont l'hôte refuse la connexion de l'appareil.
+                                if i == 0 && refused {
+                                    Text("Sign-in refused").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.danger)
+                                        .padding(.horizontal, 6).padding(.vertical, 2).background(T3M.danger.opacity(0.15), in: Capsule())
+                                }
+                            }
+                            if i == 0 && refused {
+                                Text(W4Routes.refusedHint).font(MSType.footnote).foregroundStyle(T3M.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("\(r.0) · \(r.1 ? "found automatically" : "paired directly")\(i == 0 && store.isConnected ? ", In use" : ""), Route \(i + 1) of \(all.count)")
+                        .accessibilityLabel(["\(r.0) · \(r.1 ? "found automatically" : "paired directly")\(i == 0 && store.isConnected ? ", In use" : "")",
+                                             i == 0 && refused ? "Sign-in refused" : nil, "Route \(i + 1) of \(all.count)",
+                                             i == 0 && refused ? W4Routes.refusedHint : nil].compactMap { $0 }.joined(separator: ", "))
                         if editing && r.1 {
                             Button { removingRoute = r.0 } label: { Image(systemName: "minus.circle.fill").foregroundStyle(T3M.danger) }
                                 .buttonStyle(.plain).accessibilityLabel("Remove \(r.0) route")
                         }
                     }
-                    .padding(.horizontal, 16).padding(.vertical, 12)
+                    .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, MSMetrics.hig.vPad)
                 }
             }
             MSActionRow(icon: "plus", label: "Add route", separated: true, chevron: false) { addingRoute = true }
-            MSActionRow(icon: "link", label: "Pair directly", separated: true, chevron: false) {
+            // [w4] T3 : « Pairing… » tant que l'appairage direct est en cours (feuille ouverte), bouton désactivé.
+            MSActionRow(icon: "link", label: pairingDirect ? "Pairing…" : "Pair directly", separated: true, disabled: pairingDirect, chevron: false) {
                 // Réglage de test `pair-fail` : la route ne répond pas (« Could not pair directly »).
-                if MSTest.on("pair-fail") { pairError = true } else { addingRoute = true }
+                if MSTest.on("pair-fail") { pairError = true } else { pairingDirect = true; addingRoute = true }
             }
         }
     }
 
+    /// Route ouverte par le relais Fondation Connect (tunnel local, MobileEnvironments relayManaged).
+    private func relayRoute(_ url: String) -> Bool { URL(string: url)?.host == "127.0.0.1" }
+
     private var permissionsSection: some View {
-        MSSection("Your permissions", footer: "Applies to the route marked In use. Other routes may have different permissions and have not been checked.") {
+        MSSection("Your permissions", footer: "For the route marked In use.") {
             ForEach(Array(MSScopes.all.enumerated()), id: \.offset) { i, s in
-                let allowed = store.isConnected
+                let allowed = store.isConnected && MobileThreadB2Scopes.shared.has(s.0)
                 MSRowLayout(label: s.1, detail: allowed ? "Allowed" : "Not granted")
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(s.1): \(allowed ? "Allowed" : "Not granted")")

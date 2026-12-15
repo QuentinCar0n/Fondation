@@ -5,6 +5,41 @@ import SwiftUI
 // ── Bannières de thread (ThreadActivityBanners, ThreadErrorBanner, useSystemComposerBanners) ──
 
 /// Bannière T3 au-dessus du composer : icône, texte, actions à droite.
+/// Bannière de reconnexion : une seule ligne fine, "Retry" en ligne (comme l'iPhone).
+struct ReconnectLine: View {
+    @Environment(\.colorScheme) private var scheme
+    let machine: String
+    let detail: String?
+    let onRetry: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Circle().fill(ConnectionStatusPill.amber).frame(width: 6, height: 6)
+            Text("\(machine) is reconnecting…")
+                .font(.system(size: 12))
+                .foregroundStyle(T3.fgMuted(scheme))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(detail ?? "")
+            Spacer(minLength: 4)
+            Button("Retry", action: onRetry)
+                .buttonStyle(.plain)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(T3.fg(scheme))
+                .padding(.horizontal, 6)
+                .frame(height: 22)
+                .contentShape(Rectangle())
+                .accessibilityLabel("Retry now")
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 4)
+        .frame(height: 26)
+        .background(ConnectionStatusPill.amber.opacity(0.10), in: Capsule())
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(machine) is reconnecting")
+    }
+}
+
 struct ShellBanner: View {
     @Environment(\.colorScheme) private var scheme
     enum Tone { case neutral, warning, error }
@@ -12,6 +47,8 @@ struct ShellBanner: View {
     let icon: String
     let title: String
     var detail: String? = nil
+    /// Détail long repliable (T3 ThreadErrorBanner → ExpandableText, « Show full error »).
+    var expandableDetail: String? = nil
     var actions: [(String, () -> Void)] = []
     var onDismiss: (() -> Void)? = nil
     var dismissLabel = "Dismiss"
@@ -19,6 +56,51 @@ struct ShellBanner: View {
     var trailingText: String? = nil
     /// Infobulle du titre (T3 : "This thread last ran on X. Sending will continue on Y.").
     var help: String? = nil
+
+    private var iconView: some View {
+        Image(systemName: icon).font(.system(size: 12)).foregroundStyle(tint).frame(width: 16)
+    }
+
+    /// Titre en entier dans la mesure ; le détail (repliable ou non) s'adapte à la largeur restante.
+    private func texts(titleLines: Int) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(T3.textStrong(scheme)).lineLimit(titleLines)
+                .fixedSize(horizontal: titleLines == 1, vertical: false)
+                .help(help ?? "")
+            VStack(alignment: .leading, spacing: 1) {
+                if let detail { Text(detail).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme)).lineLimit(2) }
+                if let expandableDetail {
+                    ExpandableErrorText(text: expandableDetail, collapsedText: ThreadErrorMessage.collapsed(expandableDetail))
+                }
+            }
+            .frame(minWidth: 0, idealWidth: 120, maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder private var trailing: some View {
+        if let trailingText {
+            Text(trailingText).font(.system(size: 12)).monospacedDigit().foregroundStyle(T3.fgMuted(scheme))
+        }
+        ForEach(Array(actions.enumerated()), id: \.offset) { _, a in
+            Button(action: a.1) {
+                Text(a.0).font(.system(size: 12, weight: .medium)).foregroundStyle(T3.fg(scheme)).lineLimit(1).fixedSize()
+                    .padding(.horizontal, 9).frame(height: 24)
+                    .background(T3.pill(scheme), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(a.0)
+        }
+    }
+
+    @ViewBuilder private var dismissButton: some View {
+        if let onDismiss {
+            Button(action: onDismiss) {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(T3.fgMuted(scheme))
+                    .frame(width: 22, height: 22).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).help(dismissLabel).accessibilityLabel(dismissLabel)
+        }
+    }
 
     private var tint: Color {
         switch tone {
@@ -29,36 +111,35 @@ struct ShellBanner: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 8) {
-            Image(systemName: icon).font(.system(size: 12)).foregroundStyle(tint).frame(width: 16)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(T3.textStrong(scheme)).lineLimit(1)
-                    .help(help ?? "")
-                if let detail { Text(detail).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme)).lineLimit(2) }
+        // Une ligne quand titre et actions tiennent ; sinon les actions passent sous le texte
+        // (colonne étroite) au lieu de tronquer le titre ou les libellés des boutons.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 8) {
+                iconView
+                texts(titleLines: 1)
+                Spacer(minLength: 8)
+                trailing
+                dismissButton
             }
-            Spacer(minLength: 8)
-            if let trailingText {
-                Text(trailingText).font(.system(size: 12)).monospacedDigit().foregroundStyle(T3.fgMuted(scheme))
-            }
-            ForEach(Array(actions.enumerated()), id: \.offset) { _, a in
-                Button(action: a.1) {
-                    Text(a.0).font(.system(size: 12, weight: .medium)).foregroundStyle(T3.fg(scheme))
-                        .padding(.horizontal, 9).frame(height: 24)
-                        .background(T3.pill(scheme), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top, spacing: 8) {
+                    iconView.padding(.top, 2)
+                    texts(titleLines: 2)
+                    Spacer(minLength: 4)
+                    dismissButton
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(a.0)
-            }
-            if let onDismiss {
-                Button(action: onDismiss) {
-                    Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(T3.fgMuted(scheme))
-                        .frame(width: 22, height: 22).contentShape(Rectangle())
+                if trailingText != nil || !actions.isEmpty {
+                    HStack(spacing: 6) { trailing }.padding(.leading, 24)
                 }
-                .buttonStyle(.plain).help(dismissLabel).accessibilityLabel(dismissLabel)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        // Fond opaque sous la teinte : les bannières flottent au-dessus du fil, qui défile dessous.
+        // Une teinte seule (8 %) laissait le texte des messages transparaître sous le titre.
+        .background {
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(T3.canvas(scheme))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(tint.opacity(0.08)))
+        }
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(tint.opacity(0.25), lineWidth: 1))
     }
 }
@@ -94,17 +175,23 @@ struct ThreadBannerStack: View {
 
     var body: some View {
         let t = store.selectedThread
-        VStack(spacing: 6) {
-            systemBanners
+        // [notices] One banner visible at a time, "+N more" unfolds the rest (NoticeStackLimit);
+        // the most important shows first. NoticeCenter's banners (other threads) join the stack.
+        NoticeStackLimit(spacing: 6) {
+            systemBanners.noticeStackPriority(1)
+            NoticeBannerHost(placement: .embedded)
             if let t {
                 lifecycleBanner(t)
-                MacMissingWorkspaceCard(store: store, thread: t) // ThreadGoalMergeWorkspace.swift
+                delegatedBanner(t)
+                MacMissingWorkspaceCard(store: store, thread: t).noticeStackPriority(1) // ThreadGoalMergeWorkspace.swift
                 activityBanners(t)
                 MacThreadGoalBanner(store: store, thread: t) // ThreadGoalMergeWorkspace.swift
-                usageLimitBanner(t)
-                errorBanner(t)
+                usageLimitBanner(t).noticeStackPriority(2)
+                sendFailureBanner(t).noticeStackPriority(3)
+                errorBanner(t).noticeStackPriority(2)
             }
         }
+        .noticeComposerAnchor()
         // T3 : avec des changements non commités, "Switch to <branche>?" avant de restaurer.
         .confirmationDialog("Switch to \(confirmBranch?.branch ?? "")?", isPresented: Binding(get: { confirmBranch != nil }, set: { if !$0 { confirmBranch = nil } }), titleVisibility: .visible) {
             Button("Switch branch") { if let c = confirmBranch { restoreBranch(c.threadId, c.branch) }; confirmBranch = nil }
@@ -116,11 +203,10 @@ struct ThreadBannerStack: View {
     @ViewBuilder private var systemBanners: some View {
         let env = store.shell?.environment
         if !store.isConnected || ProcessInfo.processInfo.environment["FONDATION_BANNER"] == "offline" {
-            ShellBanner(tone: .warning, icon: "wifi.exclamationmark",
-                        title: store.shell == nil ? "Connecting to \(env?.name ?? "this Mac")…" : "\(env?.name ?? "This Mac") is offline. Reconnecting…",
-                        detail: store.lastError,
-                        actions: [("Retry now", { store.startSync() }),
-                                  ("Reconnect", { store.reconnect(to: store.baseURL) })])
+            // Une ligne fine, après 3 s de coupure seulement ; retirée dès que la connexion revient.
+            AfterDisconnectDelay(delay: ProcessInfo.processInfo.environment["FONDATION_BANNER"] == "offline" ? 0 : 3) {
+                ReconnectLine(machine: env?.name ?? "This Mac", detail: store.lastError) { store.reconnect(to: store.baseURL) }
+            }
         }
         if let env, (env.protocolVersion != Self.protocolVersion || ProcessInfo.processInfo.environment["FONDATION_BANNER"] == "version"),
            !state.dismissed.contains("version:\(env.daemonVersion)") {
@@ -148,6 +234,17 @@ struct ThreadBannerStack: View {
         } else if let until = t.snoozedUntilMs, until <= now {
             ShellBanner(tone: .neutral, icon: "alarm", title: "Woke from snooze",
                         actions: [("Dismiss", { Task { await SidebarAPI.snooze(store.baseURL, t.id, until: nil); await store.refreshShell() } })])
+        }
+    }
+
+    /// T3 ThreadRouteView : thread délégué par l'agent d'une autre machine (`link_origin == "delegate-remote"`,
+    /// thread_remote_agents.rs). Son thread parent vit sur cette machine-là, que le démon ne nomme pas.
+    @ViewBuilder private func delegatedBanner(_ t: ThreadSummary) -> some View {
+        if t.linkOrigin == "delegate-remote", !state.dismissed.contains("delegated:\(t.id)") {
+            ShellBanner(tone: .neutral, icon: "arrow.turn.down.right", title: "Delegated thread",
+                        detail: "Delegated from another machine. Connect to it to open the parent thread.",
+                        actions: [("Open Environments", { onOpenSettings(.environments) })],
+                        onDismiss: { state.dismissed.insert("delegated:\(t.id)") }, dismissLabel: "Dismiss")
         }
     }
 
@@ -195,14 +292,25 @@ struct ThreadBannerStack: View {
         }
         // T3 : "Branch changed from <branche du thread>", infobulle "This thread last ran on X. Sending will continue on Y.",
         // action "Restore branch" / "Restoring..." (bascule directe), croix "Dismiss branch change notice".
-        if let start = state.threadBranch[t.id], let now = store.gitStatus?.branch, start != now, !state.dismissed.contains("branch:\(t.id):\(now)") {
+        // Seulement sur un vrai changement : branche du thread connue et extraite localement, statut et
+        // branches chargés pour ce projet, ni worktree propre, ni chat sans projet, ni HEAD détachée.
+        if let notice = BranchChangeNotice.evaluate(
+            threadProjectId: t.projectId, threadBranch: t.branch, threadWorktreePath: t.worktreePath,
+            status: store.gitStatus, statusProjectId: store.gitStatusProjectId,
+            refs: store.gitRefs, refsProjectId: store.gitRefsProjectId),
+           !state.dismissed.contains("branch:\(t.id):\(notice.from):\(notice.to)"),
+           !BranchChangeNotice.DismissalStore().isDismissed(threadId: t.id, notice: notice) {
+            let start = notice.from, now = notice.to
             let restoring = state.restoringBranch.contains(t.id)
             ShellBanner(tone: .neutral, icon: "arrow.triangle.branch", title: "Branch changed from \(start)",
                         actions: [(restoring ? "Restoring..." : "Restore branch", {
                             guard !restoring else { return }
                             if (store.gitStatus?.dirtyFiles ?? 0) > 0 { confirmBranch = (t.id, start) } else { restoreBranch(t.id, start) }
                         })],
-                        onDismiss: { state.dismissed.insert("branch:\(t.id):\(now)") },
+                        onDismiss: {
+                            BranchChangeNotice.DismissalStore().dismiss(threadId: t.id, notice: notice)
+                            state.dismissed.insert("branch:\(t.id):\(start):\(now)")
+                        },
                         dismissLabel: "Dismiss branch change notice",
                         help: "This thread last ran on \(start). Sending will continue on \(now).")
         }
@@ -273,19 +381,47 @@ struct ThreadBannerStack: View {
         return "\(d.formatted(.dateTime.month(.abbreviated).day())) at \(time)"
     }
 
+    /// Refus ou perte de connexion à l'envoi (`sendTurnFailure`, remis à nil au prochain envoi).
+    /// T3 : sans connexion, ou tant qu'une demande attend une réponse, "Try replying after …".
+    @ViewBuilder private func sendFailureBanner(_ t: ThreadSummary) -> some View {
+        if let failure = store.sendTurnFailure {
+            let status = store.lastSendTurnStatus
+            let blocked = status == 0 || status >= 500 || !store.isConnected || t.runState.isAwaitingInput || t.pendingApprovals > 0
+            ShellBanner(tone: .error, icon: "exclamationmark.bubble", title: "Message not sent",
+                        detail: blocked ? "Try replying after the connection or pending input is resolved." : nil,
+                        expandableDetail: failure.hasPrefix("Message not sent.") ? nil : failure,
+                        onDismiss: { store.sendTurnFailure = nil }, dismissLabel: "Dismiss")
+        }
+    }
+
     @ViewBuilder private func errorBanner(_ t: ThreadSummary) -> some View {
         let key = "error:\(t.id):\(t.runState.runId ?? "")"
-        if t.runState.kind == "failed", !state.dismissed.contains(key) {
+        // L'erreur du run est déjà une ligne du fil (élément `error`) : pas de second bandeau au-dessus du composer.
+        if t.runState.kind == "failed", !state.dismissed.contains(key), !Self.errorShownInTimeline(store.currentPage, thread: t) {
             let msg = t.runState.message ?? "The run failed."
-            ShellBanner(tone: .error, icon: "exclamationmark.triangle", title: "Something went wrong", detail: msg,
-                        actions: [("Copy request for admin", {
+            // T3 ThreadErrorBanner : "Copy request for admin" seulement pour la limite de l'espace de travail
+            // (partage du forfait ChatGPT) ; sinon le texte de l'erreur et la croix.
+            let workspaceLimit = Self.isWorkspaceLimit(t.runState.code, msg)
+            ShellBanner(tone: .error, icon: "exclamationmark.triangle", title: "Something went wrong", expandableDetail: msg,
+                        actions: workspaceLimit ? [("Copy request for admin", {
                             let req = "Please check Fondation on \(store.shell?.environment.name ?? "this Mac"): thread \(t.id) failed with \"\(msg)\"."
                             if shellCopy(req, what: "the request") {
                                 ToastCenter.shared.show(.success, "Request copied", description: "Send it to your workspace admin.")
                             }
-                        })],
+                        })] : [],
                         onDismiss: { state.dismissed.insert(key) }, dismissLabel: "Dismiss error")
         }
+    }
+
+    /// Le fil chargé contient-il déjà la ligne d'erreur de ce run ?
+    static func errorShownInTimeline(_ page: TimelinePage?, thread t: ThreadSummary) -> Bool {
+        guard let page, page.thread.id == t.id, let run = t.runState.runId else { return false }
+        return page.items.contains { $0.runId == run && $0.kind.type == "error" }
+    }
+
+    /// Limite d'usage de l'espace de travail (T3 `subscription_sharing_usage_limit_exceeded`).
+    static func isWorkspaceLimit(_ code: String?, _ message: String) -> Bool {
+        code == "subscription_sharing_usage_limit_exceeded" || message.localizedCaseInsensitiveContains("workspace's limit")
     }
 }
 
@@ -297,7 +433,7 @@ struct ThreadUnavailableView: View {
         VStack(spacing: 10) {
             Image(systemName: "bubble.left.and.exclamationmark.bubble.right").font(.system(size: 26)).foregroundStyle(T3.fgMuted(scheme))
             Text("Thread unavailable").font(.system(size: 16, weight: .semibold)).foregroundStyle(T3.textStrong(scheme))
-            Text("This thread isn't on a connected environment. Check your connections.")
+            Text("This thread is on an environment this app is not connected to.")
                 .font(.system(size: 13)).foregroundStyle(T3.fgMuted(scheme)).multilineTextAlignment(.center)
             SidebarDialogButton(title: "Open Environments", primary: true, action: onOpenEnvironments)
         }
@@ -382,17 +518,25 @@ struct ContinueElsewhereDialog: View {
     var body: some View {
         SidebarDialog(title: "Move thread to another machine", subtitle: "The conversation continues on the machine you pick.", onClose: onClose) {
             if machines.isEmpty {
-                HStack(spacing: 6) {
-                    Text("No other machine is linked.").font(.system(size: 13)).foregroundStyle(T3.fgMuted(scheme))
-                    Button("Link one in Settings", action: onLinkMachine).buttonStyle(.plain)
-                        .font(.system(size: 13, weight: .medium)).foregroundStyle(T3.fg(scheme))
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text("This machine has no linked machines.").font(.system(size: 13)).foregroundStyle(T3.fgMuted(scheme))
+                        Button("Link one in Settings", action: onLinkMachine).buttonStyle(.plain)
+                            .font(.system(size: 13, weight: .medium)).foregroundStyle(T3.fg(scheme))
+                    }
+                    Text("Link another machine running Fondation, such as a VPS, so agents here can launch and drive threads there.")
+                        .font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme)).fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 Picker("Machine", selection: $selected) {
                     Text("Choose a machine").tag(String?.none)
-                    ForEach(machines) { m in Text("\(m.name) (\(m.status))").tag(Optional(m.environmentId)) }
+                    ForEach(machines) { m in Text(Self.machineLabel(m)).tag(Optional(m.environmentId)) }
                 }
                 .labelsHidden()
+                if let m = machines.first(where: { $0.environmentId == selected }), m.status != "connected" {
+                    Text(m.status == "paired" ? "Waiting for the machine to connect" : "Environment unavailable")
+                        .font(.system(size: 12)).foregroundStyle(FondationPalette.amber)
+                }
             }
             HStack {
                 Spacer()
@@ -402,6 +546,17 @@ struct ContinueElsewhereDialog: View {
                     SidebarDialogButton(title: "Move thread", primary: true) { onMove(m, false) }
                 }
             }
+        }
+    }
+}
+
+extension ContinueElsewhereDialog {
+    /// Statut d'un lien (peer_link_map.rs) : "connected" (relié), "paired" (appairé, pas encore relié), sinon hors ligne.
+    static func machineLabel(_ m: PeerLink) -> String {
+        switch m.status {
+        case "connected": return m.name
+        case "paired": return "\(m.name) · Waiting for the machine to connect"
+        default: return "\(m.name) · Environment unavailable"
         }
     }
 }
@@ -454,7 +609,9 @@ final class HostHealth {
     func checkForUpdates() {
         checking = true
         Task.detached {
-            let candidates = ["/usr/local/bin/fondationd", "/opt/homebrew/bin/fondationd",
+            // The app's own embedded daemon first: a normal install has no fondationd on PATH.
+            let candidates = [Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/fondationd").path,
+                              "/usr/local/bin/fondationd", "/opt/homebrew/bin/fondationd",
                               NSHomeDirectory() + "/.cargo/bin/fondationd"]
             var v: String?
             for c in candidates where FileManager.default.isExecutableFile(atPath: c) {
@@ -463,7 +620,12 @@ final class HostHealth {
                 if (try? p.run()) != nil {
                     p.waitUntilExit()
                     let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-                    v = out.split(separator: " ").last.map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+                    // `fondationd 0.1.0 (e8f3ae3b0add)`: the version is the first token starting
+                    // with a digit, not the trailing build hash (that never matched the running
+                    // server's `daemon_version`, so a false update showed and never finished).
+                    v = out.split(whereSeparator: { $0 == " " || $0 == "\n" })
+                        .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+                        .first { $0.first?.isNumber == true }
                     break
                 }
             }
@@ -487,6 +649,11 @@ struct SidebarHealthFooter: View {
     let onRestartDaemon: () -> Void
     @State private var showUpdate = false
     @State private var showEverything = false
+    @State private var updater = AppUpdater.shared
+    /// T3 UpdateEverythingDialog : compte à rebours avant le redémarrage, puis attente du retour du serveur.
+    private enum RestartPhase: Equatable { case idle, countdown(Int), restarting(Date) }
+    @State private var restart: RestartPhase = .idle
+    @State private var restartTick = Date()
 
     private var unavailable: [ProviderInstanceStatus] { store.providers.filter { !$0.available } }
     private var providerSig: String { unavailable.map(\.instanceId).sorted().joined(separator: ",") }
@@ -497,8 +664,17 @@ struct SidebarHealthFooter: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            if !store.isConnected {
-                pill(icon: "wifi.slash", text: store.shell == nil ? "Connecting…" : "Offline", tint: T3.removed, help: "Retry") { store.startSync() }
+            if !store.isConnected || ProcessInfo.processInfo.environment["FONDATION_BANNER"] == "offline" {
+                // Pastille discrète, après 3 s de coupure : ambre "Reconnecting" ou rouge "Offline".
+                let phase = ConnectionPhase.of(store)
+                AfterDisconnectDelay(delay: ProcessInfo.processInfo.environment["FONDATION_BANNER"] == "offline" ? 0 : 3) {
+                    Button { store.reconnect(to: store.baseURL) } label: {
+                        ConnectionStatusPill(offline: phase == .unavailable, muted: T3.fgMuted(scheme), danger: T3.removed)
+                    }
+                    .buttonStyle(.plain)
+                    .help(store.lastError.map { "\($0). Click to retry." } ?? "Click to retry")
+                    .accessibilityLabel(phase == .unavailable ? "Offline" : "Reconnecting")
+                }
             } else if health.showPressure {
                 Menu {
                     Text("This machine is low on memory")
@@ -512,8 +688,18 @@ struct SidebarHealthFooter: View {
                         Button("Until tomorrow") { health.dismissedUntil = Calendar.current.startOfDay(for: Date().addingTimeInterval(86400)) }
                     }
                 } label: {
-                    HStack(spacing: 4) { Image(systemName: "memorychip"); Text("Low memory") }
-                        .font(.system(size: 11, weight: .medium)).foregroundStyle(FondationPalette.amber)
+                    // Compact status chip: soft amber dot that breathes, muted label, hairline capsule.
+                    HStack(spacing: 6) {
+                        Circle().fill(FondationPalette.amber).frame(width: 6, height: 6)
+                            .shadow(color: FondationPalette.amber.opacity(0.6), radius: 3)
+                            .phaseAnimator([1.0, 0.45]) { dot, o in dot.opacity(o) } animation: { _ in .easeInOut(duration: 1.4) }
+                        Text("Memory").font(.system(size: 11, weight: .medium)).foregroundStyle(T3.fg(scheme).opacity(0.85))
+                        Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold)).foregroundStyle(T3.fgMuted(scheme))
+                    }
+                    .padding(.horizontal, 8).frame(height: 20)
+                    .background(FondationPalette.amber.opacity(scheme == .dark ? 0.10 : 0.12), in: Capsule())
+                    .overlay(Capsule().strokeBorder(FondationPalette.amber.opacity(0.28), lineWidth: 0.5))
+                    .contentShape(Capsule())
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                 .help("Host pressure warning").accessibilityLabel("Host pressure warning")
@@ -532,7 +718,9 @@ struct SidebarHealthFooter: View {
                 HStack(spacing: 2) {
                     pill(icon: "exclamationmark.triangle", text: "Update check failed", tint: T3.removed, help: "Could not read the installed fondationd version") { health.checkForUpdates() }
                     Button("Retry") { health.checkForUpdates() }.buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(T3.fg(scheme)).padding(.horizontal, 4)
+                        .lineLimit(1).fixedSize()
                     Button("Dismiss") { health.failDismissed = true }.buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(T3.fgMuted(scheme)).padding(.horizontal, 4)
+                        .lineLimit(1).fixedSize()
                 }
             } else if updateReady && !health.updateLater {
                 pill(icon: "arrow.down.circle", text: "Restart to update", tint: T3.working, help: "Update available") { showUpdate = true }
@@ -565,20 +753,93 @@ struct SidebarHealthFooter: View {
     }
 
     /// UpdateEverythingDialog : This app, Server, Machine, Providers ; Cancel / Update.
+    /// Le serveur redémarre en dernier ("restarts last"), après 5 s ("Restart in 5s", annulable) ;
+    /// sans retour au bout de 2 minutes : "Not back after 2 minutes" et "Copy relaunch command".
     private var updateEverything: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let working = (store.shell?.activeThreads ?? []).filter { $0.runState.isWorking }.count
+        return VStack(alignment: .leading, spacing: 10) {
             Text("Update everything").font(.system(size: 15, weight: .semibold))
-            row("This app", Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
-            row("Server", "\(store.shell?.environment.daemonVersion ?? "?") → \(health.diskDaemonVersion ?? "?")")
+            HStack {
+                Text("This app").font(.system(size: 13))
+                Spacer()
+                Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                    .font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
+                if updater.isAvailable {
+                    Button("Download and install") { updater.checkForUpdates() }
+                        .controlSize(.small).disabled(!updater.canCheckForUpdates)
+                        .help("Check for a new Fondation app and install it")
+                }
+            }
+            HStack(alignment: .firstTextBaseline) {
+                Text("Server").font(.system(size: 13))
+                Text("restarts last").font(.system(size: 11)).foregroundStyle(T3.fgMuted(scheme))
+                Spacer()
+                Text("\(store.shell?.environment.daemonVersion ?? "?") → \(health.diskDaemonVersion ?? "?")")
+                    .font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
+            }
             row("Machine", store.shell?.environment.name ?? "")
             ForEach(store.providers) { p in row(p.label, p.version ?? (p.available ? "" : "Not installed")) }
+            if working > 0 {
+                Text("\(working) can resume after the restart.").font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
+            }
+            restartStatus
             HStack {
+                if case .restarting = restart, restartMinutes >= 2 {
+                    Button("Copy relaunch command") {
+                        _ = shellCopy(DaemonSupervisor.relaunchCommand, what: "the relaunch command")
+                    }
+                }
                 Spacer()
-                Button("Cancel") { showEverything = false }.keyboardShortcut(.cancelAction)
-                Button("Update") { showEverything = false; onRestartDaemon() }.keyboardShortcut(.defaultAction)
+                Button(restart == .idle ? "Cancel" : "Close") {
+                    if case .countdown = restart { restart = .idle } else { showEverything = false }
+                }
+                .keyboardShortcut(.cancelAction)
+                if restart == .idle {
+                    Button("Update") { restart = .countdown(5) }.keyboardShortcut(.defaultAction)
+                }
             }
         }
-        .padding(18).frame(width: 360)
+        .padding(18).frame(width: 380)
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { now in
+            restartTick = now
+            switch restart {
+            case .countdown(let s) where s <= 1:
+                restart = .restarting(now)
+                Task {
+                    if let url = await DaemonSupervisor.current?.restartOwnedDaemon() { store.reconnect(to: url) }
+                    onRestartDaemon()
+                }
+            case .countdown(let s): restart = .countdown(s - 1)
+            case .restarting(let since):
+                // Retour : connecté, et sur la version installée quand elle est connue.
+                let back = store.isConnected && (health.diskDaemonVersion == nil || store.shell?.environment.daemonVersion == health.diskDaemonVersion)
+                if back && now.timeIntervalSince(since) > 2 { restart = .idle; showEverything = false }
+            case .idle: break
+            }
+        }
+        .onDisappear { if case .countdown = restart { restart = .idle } }
+    }
+
+    private var restartMinutes: Int {
+        guard case .restarting(let since) = restart else { return 0 }
+        return Int(restartTick.timeIntervalSince(since) / 60)
+    }
+
+    @ViewBuilder private var restartStatus: some View {
+        switch restart {
+        case .idle: EmptyView()
+        case .countdown(let s):
+            Text("Restart in \(s)s").font(.system(size: 12, weight: .medium)).monospacedDigit().foregroundStyle(T3.fg(scheme))
+        case .restarting:
+            if restartMinutes >= 2 {
+                Text("Not back after \(restartMinutes) minutes").font(.system(size: 12, weight: .medium)).foregroundStyle(FondationPalette.amber)
+            } else {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("Restarting…").font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
+                }
+            }
+        }
     }
 
     private func row(_ k: String, _ v: String) -> some View {

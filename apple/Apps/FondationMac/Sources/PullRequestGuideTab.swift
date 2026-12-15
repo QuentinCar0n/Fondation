@@ -32,6 +32,8 @@ struct PullRequestGuideTab: View {
     let loadDiff: () async -> Void
     var onOpenFile: (String) -> Void = { _ in }
     var onFinish: (() -> Void)?
+    /// T3 `onAskAboutStop` : ouvre un fil sur ce point du guide, avec la question choisie (vide : question libre).
+    var onAsk: ((ReviewGuideStop, Int, String) -> Void)?
 
     @State private var position = 0
     @State private var seen: Set<Int> = []
@@ -160,6 +162,7 @@ struct PullRequestGuideTab: View {
                                 Circle().strokeBorder(AU.controlBorder(scheme), lineWidth: 1)
                                 if seen.contains(i) && i != pos {
                                     Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(AU.muted(scheme))
+                                        .accessibilityLabel("Stop \(i + 1), read")
                                 } else {
                                     Text("\(i + 1)").font(.system(size: 11, weight: .medium)).monospacedDigit().foregroundStyle(AU.fg(scheme))
                                 }
@@ -232,7 +235,8 @@ struct PullRequestGuideTab: View {
                 VStack(alignment: .leading, spacing: 16) {
                     ForEach(Array(stop.excerpts.enumerated()), id: \.offset) { _, e in
                         GuideExcerptView(excerpt: e, file: diff?.first { $0.path == e.path }, loading: diff == nil && diffError == nil,
-                                         markers: stop.markers(for: e), onOpen: { onOpenFile(e.path) })
+                                         markers: stop.markers(for: e), onOpen: { onOpenFile(e.path) },
+                                         onAskLines: onAsk.map { ask in { q in ask(stop, index, "\(e.path) lines \(e.start)-\(e.end): \(q)") } })
                     }
                 }
             }
@@ -284,8 +288,22 @@ struct PullRequestGuideTab: View {
             if !stop.questions.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Questions to consider").font(.system(size: 12, weight: .medium)).foregroundStyle(AU.muted(scheme))
-                    ForEach(stop.questions, id: \.self) { q in ForgeMarkdown(text: q) }
+                    ForEach(stop.questions, id: \.self) { q in
+                        if let onAsk {
+                            // T3 GuideStop : une question se pose à l'agent d'un clic.
+                            Button { onAsk(stop, index, q) } label: { ForgeMarkdown(text: q) }
+                                .buttonStyle(.plain).help("Ask agent")
+                        } else {
+                            ForgeMarkdown(text: q)
+                        }
+                    }
                 }
+            }
+            if let onAsk {
+                Button { onAsk(stop, index, "") } label: {
+                    Label("Ask about this stop", systemImage: "questionmark.bubble").font(.system(size: 12, weight: .medium))
+                }
+                .buttonStyle(.plain).foregroundStyle(AU.muted(scheme))
             }
             HStack {
                 Spacer()
@@ -340,6 +358,12 @@ struct GuideExcerptView: View {
     let loading: Bool
     let markers: [UInt32: [String]]
     let onOpen: () -> Void
+    /// Au-delà, l'extrait est coupé (T3 `slice.shown` / `slice.total`).
+    static let maxRows = 60
+    /// T3 GuideExcerpt sans droit de commenter : la question part à l'agent (« Ask agent »).
+    var onAskLines: ((String) -> Void)?
+    @State private var asking = false
+    @State private var question = ""
 
     var body: some View {
         let rows = excerpt.rows(in: file)
@@ -362,13 +386,29 @@ struct GuideExcerptView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Open \(excerpt.path) at line \(excerpt.start) in full diff")
                 Divider().overlay(AU.hairline(scheme))
-                if rows.isEmpty {
-                    Text(loading ? "Loading \(excerpt.path)..." : "This file is not in the loaded diff.")
+                if rows.isEmpty && loading {
+                    Text("Loading \(excerpt.path)...")
                         .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
                         .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                } else if rows.isEmpty {
+                    // T3 GuideExcerpt : plage absente du diff chargé, avec « Open in Code ».
+                    HStack(spacing: 8) {
+                        Text("\(excerpt.path) lines \(excerpt.start)-\(excerpt.end) are not in the loaded diff.")
+                            .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                        Spacer(minLength: 4)
+                        Button("Open in Code", action: onOpen).controlSize(.small)
+                    }
+                    .padding(12).frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     VStack(spacing: 0) {
-                        ForEach(rows) { r in row(r) }
+                        ForEach(rows.prefix(Self.maxRows)) { r in row(r) }
+                        if rows.count > Self.maxRows {
+                            // T3 : extrait tronqué, « showing N of M diff lines ».
+                            Text(rows.count == 1 ? "showing \(Self.maxRows) of 1 diff line" : "showing \(Self.maxRows) of \(rows.count) diff lines")
+                                .font(.system(size: 11)).foregroundStyle(AU.muted(scheme))
+                                .padding(.horizontal, 12).padding(.vertical, 4)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
                     .padding(.vertical, 4)
                 }
@@ -376,7 +416,33 @@ struct GuideExcerptView: View {
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(AU.card(scheme)))
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(AU.hairline(scheme), lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            if let onAskLines {
+                if asking {
+                    HStack(spacing: 6) {
+                        TextField("Ask the agent about these lines…", text: $question)
+                            .textFieldStyle(.roundedBorder).font(.system(size: 12))
+                            .onSubmit { send(onAskLines) }
+                        Button("Cancel") { asking = false; question = "" }
+                        Button("Ask agent") { send(onAskLines) }
+                            .disabled(question.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                    .controlSize(.small)
+                } else {
+                    Button { asking = true } label: {
+                        Label("Ask agent", systemImage: "questionmark.bubble").font(.system(size: 11.5))
+                    }
+                    .buttonStyle(.plain).foregroundStyle(AU.muted(scheme))
+                }
+            }
         }
+    }
+
+    private func send(_ ask: (String) -> Void) {
+        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return }
+        ask(q)
+        question = ""
+        asking = false
     }
 
     private func row(_ r: ReviewGuideExcerptRow) -> some View {

@@ -47,7 +47,9 @@ struct MobileChooseProjectScreen: View {
         }
         ScrollView {
             VStack(spacing: 16) {
-                if store.shell == nil {
+                // Un shell en cache (périmé) ou une connexion en cours ne prouve pas l'absence de projets :
+                // « No projects found » n'apparaît que sur une réponse fraîche du démon sans aucun projet.
+                if store.shell == nil || (listed.isEmpty && (store.shellIsStale || !store.isConnected)) {
                     VStack(spacing: 8) {
                         ProgressView().padding(.bottom, 4)
                         Text("Loading environments").font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg)
@@ -65,6 +67,7 @@ struct MobileChooseProjectScreen: View {
                         group {
                             projectRow(title: "No project", subtitle: "Start a task without a project", icon: AnyView(
                                 Image(systemName: "text.bubble").font(.system(size: 18)).foregroundStyle(T3M.muted))) { startScratch() }
+                                .mobileZoomSource(.project(MobileThreadB1Projects.noProjectId), background: T3M.groupedCard) // [motion]
                         }
                     }
                     if projects.isEmpty {
@@ -75,6 +78,7 @@ struct MobileChooseProjectScreen: View {
                                 projectRow(title: p.name, subtitle: p.rootPath, icon: AnyView(MobileScreensProjectIcon(projectId: p.id, name: p.name, size: 20))) {
                                     choose(p.id)
                                 }
+                                .mobileZoomSource(.project(p.id), background: T3M.groupedCard) // [motion] la ligne s'agrandit en nouveau fil
                                 .overlay(alignment: .top) { if i > 0 { Rectangle().fill(T3M.borderSubtle).frame(height: 1) } }
                             }
                         }
@@ -85,6 +89,9 @@ struct MobileChooseProjectScreen: View {
             .padding(.top, 8)
         }
         .background(T3M.screen.ignoresSafeArea())
+        // Liste à jour à chaque ouverture (projets importés depuis le Mac), et tirer pour rafraîchir.
+        .task { await store.refreshShell() }
+        .refreshable { await store.refreshShell() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
@@ -158,8 +165,22 @@ struct MobileChooseProjectScreen: View {
 
 struct MobilePullRequestsTab: View {
     @Bindable var store: FondationStoreViewModel
-    /// [ios-screens] Réglage de test FONDATION_PR_SECTION=issues : ouvre la section Issues directement.
-    @State private var showIssues = UserDefaults.standard.string(forKey: "FONDATION_PR_SECTION") == "issues"
+    /// Section ouverte : Issues par défaut, puis le dernier choix fait dans le menu du titre
+    /// (`reviewSectionKey`). Réglage de test FONDATION_PR_SECTION=issues|prs : force la section.
+    @State private var showIssues = MobilePullRequestsTab.initialShowsIssues()
+    static let reviewSectionKey = "FondationMobile.reviewSection"
+    static func initialShowsIssues() -> Bool {
+        let d = UserDefaults.standard
+        let v = d.string(forKey: "FONDATION_PR_SECTION") ?? d.string(forKey: reviewSectionKey)
+        return v != "prs"
+    }
+    /// Choix de l'utilisateur dans le menu : retenu pour la prochaine ouverture.
+    private var sectionChoice: Binding<Bool> {
+        Binding(get: { showIssues }, set: { v in
+            showIssues = v
+            UserDefaults.standard.set(v ? "issues" : "prs", forKey: Self.reviewSectionKey)
+        })
+    }
     @State private var stateFilter = "Open"
     @State private var query = ""
     @State private var searching = false
@@ -218,11 +239,11 @@ struct MobilePullRequestsTab: View {
             .onChange(of: router.pending) { consumePendingPR() }
             .background(T3M.screen.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(T3M.screen, for: .navigationBar)
+            .mobileTransparentHeader()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
-                        Picker("Section", selection: $showIssues) {
+                        Picker("Section", selection: sectionChoice) {
                             Text("Pull requests").tag(false)
                             Text("Issues").tag(true)
                         }
@@ -242,6 +263,7 @@ struct MobilePullRequestsTab: View {
                     // [ios-screens] WorkspaceToolbar.tsx:175 : la loupe devient « Close search » (xmark) pendant la recherche.
                     Button { if searching { searching = false; query = "" } else { searching = true } } label: {
                         Image(systemName: searching ? "xmark" : "magnifyingglass").foregroundStyle(T3M.fg)
+                            .contentTransition(.symbolEffect(.replace)) // [motion]
                     }
                     .accessibilityLabel(searching ? "Close search" : "Search")
                 }
@@ -367,12 +389,8 @@ struct MobileUsageTab: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Picker("Usage", selection: $mode) {
-                    Text("Cost").tag("Cost"); Text("Tokens").tag("Tokens"); Text("Limits").tag("Limits")
-                }
-                .pickerStyle(.segmented)
-                .controlSize(.large)
-                .padding(.horizontal, 18).padding(.top, 8)
+                MobileGlassSegments(options: ["Cost", "Tokens", "Limits"], selection: $mode)
+                    .padding(.horizontal, 18).padding(.top, 8)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) { content }
                         .padding(20)
@@ -440,6 +458,8 @@ struct MobileUsageTab: View {
 
 struct MobileSettingsTab: View {
     @Bindable var store: FondationStoreViewModel
+    /// Bouton fermer de l'en-tête : retour à l'onglet Chats.
+    var onClose: () -> Void = {}
     @State private var query = ""
     @State private var searching = false
     /// [ios-screens] iPad : pile du détail à côté de la liste (WorkspaceEmptyDetail "Select a setting").
@@ -501,23 +521,29 @@ struct MobileSettingsTab: View {
 
     private var listStack: some View {
         NavigationStack {
-            // Liste T3 sans List (MobileSettingsKit.swift) : lignes de hauteur fixe, pas d'auto-dimensionnement.
-            MSIndexList(store: store, query: query)
+            // Accueil façon ChatGPT (MobileSettingsHome.swift) : compte, Customize, groupe unique, Log out.
+            MobileSettingsHome(store: store, query: query)
+            .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(T3M.screen, for: .navigationBar)
+            .mobileTransparentHeader()
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Text("Settings").font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg).fixedSize()
+                ToolbarItem(placement: .principal) {
+                    Text("Settings").font(T3.heading(17, .semibold)).foregroundStyle(T3M.fg)
                         .accessibilityAddTraits(.isHeader)
                 }
-                .withoutGlass()
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    MSFilterMenu(store: store)
-                    Button { searching = true } label: { Image(systemName: "magnifyingglass").foregroundStyle(T3M.fg) }
-                        .accessibilityLabel("Search")
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(action: onClose) { Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg) }
+                        .accessibilityLabel("Close")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    MobileScreensDetailLink(value: "About") {
+                        Image(systemName: "info").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg)
+                    }
+                    .accessibilityLabel("About")
                 }
             }
-            .mobileSearch(text: $query, isPresented: $searching)
+            // Recherche native cachée sous l'en-tête (tirer vers le bas), comme les Réglages d'iOS.
+            .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search settings")
             .navigationDestination(for: String.self) { title in
                 MobileSettingsPage(store: store, title: title)
                     .modifier(MobileHidesDock())
@@ -603,6 +629,57 @@ extension View {
             self.glassEffect(.regular, in: Capsule())
         } else {
             self.background(.thickMaterial, in: Capsule())
+        }
+    }
+}
+
+
+/// Sélecteur à segments en Liquid Glass (iOS 26) : pastille de verre, segment choisi en verre interactif
+/// qui glisse d'un onglet à l'autre. Matériau épais avant iOS 26.
+struct MobileGlassSegments: View {
+    let options: [String]
+    @Binding var selection: String
+    @Namespace private var ns
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 0) { row(glass: true) }
+        } else {
+            row(glass: false)
+        }
+    }
+
+    @ViewBuilder
+    private func row(glass: Bool) -> some View {
+        HStack(spacing: 0) {
+            ForEach(options, id: \.self) { o in
+                let on = o == selection
+                Button {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { selection = o }
+                } label: {
+                    Text(o)
+                        .font(.system(size: 15, weight: on ? .semibold : .medium))
+                        .foregroundStyle(on ? T3M.fg : T3M.muted)
+                        .frame(maxWidth: .infinity).frame(height: 40)
+                        .contentShape(Capsule())
+                        .background {
+                            if on { selectedPill(glass: glass).matchedGeometryEffect(id: "seg", in: ns) }
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+            }
+        }
+        .padding(4)
+        .mobileGlassCapsule()
+    }
+
+    @ViewBuilder
+    private func selectedPill(glass: Bool) -> some View {
+        if #available(iOS 26.0, *), glass {
+            Capsule().fill(Color.white.opacity(0.06)).glassEffect(.regular.interactive(), in: Capsule())
+        } else {
+            Capsule().fill(Color.white.opacity(0.14))
         }
     }
 }

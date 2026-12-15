@@ -92,6 +92,9 @@ final class MSEnvUpdate {
             let (d, r) = try await URLSession.shared.data(for: req)
             if (r as? HTTPURLResponse)?.statusCode == 200, let c = try? JSONDecoder().decode(MSReleaseCheck.self, from: d) {
                 release = c
+            } else if (r as? HTTPURLResponse)?.statusCode == 403 {
+                // T3 updatesDenial : jeton de connexion sans la portée environment:maintain.
+                error = "This connection does not have permission to manage the environment."
             } else {
                 error = Self.apiError(d) ?? "Could not check for updates."
             }
@@ -205,7 +208,7 @@ struct MSEnvUpdateSection: View {
                     Text(e).font(MSType.footnote).foregroundStyle(T3M.danger).textSelection(.enabled).accessibilityAddTraits(.isStaticText)
                 }
             }
-            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, MSMetrics.hig.vPad).frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             MSActionRow(icon: "arrow.clockwise", label: updater.checking ? "Checking…" : "Check for updates", separated: true, disabled: updater.checking || updater.running, chevron: false) {
                 Task { await updater.check(store) }
@@ -255,7 +258,7 @@ struct MSEnvVersionSection: View {
                     }
                 }
             }
-            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, MSMetrics.hig.vPad).frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             MSManagedSupportRow(store: store)
             MSActionRow(icon: "arrow.clockwise", label: updater.checking ? "Checking…" : "Check for updates", separated: true, disabled: updater.checking || updater.running || !store.isConnected, chevron: false) {
@@ -268,6 +271,11 @@ struct MSEnvVersionSection: View {
         .alert("Update \(host)?", isPresented: $confirm) {
             Button("Cancel", role: .cancel) {}
             Button("Update") { if let t = checked?.targetVersion { Task { await updater.update(store, target: t) } } }
-        } message: { Text("Install Fondation \(checked?.targetVersion ?? ""). The server will restart and reconnect. Running threads may be interrupted.") }
+        } message: {
+            // T3 desktop-managed : fondationd lancé par l'app Mac (serverSelfUpdate "app").
+            Text(updater.status?.serverSelfUpdate == "app"
+                 ? "Install Fondation \(checked?.targetVersion ?? ""). The desktop app will close and relaunch. Running threads may be interrupted."
+                 : "Install Fondation \(checked?.targetVersion ?? ""). The server will restart and reconnect. Running threads may be interrupted.")
+        }
     }
 }

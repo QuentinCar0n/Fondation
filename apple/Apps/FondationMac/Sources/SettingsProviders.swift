@@ -70,11 +70,20 @@ struct ProvidersSettingsPage: View {
     @State private var customModels: [String] = []
     @State private var usageSources: [String] = []
     @State private var generators: [String] = []
+    @State private var configsLoaded = false
+    @State private var registryFetched = false
+    @State private var modelQuery = ""
+    /// Nom, options et visibilité par modèle (W4SettingsProviderModels.swift).
+    @State private var modelMeta: [String: ProviderModelMetaW4] = [:]
+    @State private var editingModel: String?
+    @State private var updates = ProviderUpdateTracker.shared
 
     struct EnvVar: Codable, Hashable, Identifiable {
         var id = UUID().uuidString
         var name: String
         var value: String
+        /// Valeur lue depuis un fournisseur de secrets (secret_providers.rs), sinon `value`.
+        var secret: SecretRefW3? = nil
     }
 
     private var envName: String { store.shell?.environment.name ?? "This Mac" }
@@ -90,10 +99,19 @@ struct ProvidersSettingsPage: View {
                         registry: registry,
                         existingIds: Set(store.providers.map(\.instanceId)),
                         onAdd: { c, hex in
-                            if let hex { UserDefaults.standard.set(hex, forKey: Pref.providerAccent(c.instanceId)) }
-                            Task { await store.upsertProvider(c); await refresh(); selectedId = c.instanceId }
+                            var c = c
+                            if let hex { c.accentColor = "#" + hex }
+                            Task {
+                                // T3 : un ACP mal configuré a son propre titre d'erreur.
+                                let ok = await ProviderSettingsWriter.upsert(store, c, environment: envName,
+                                                                             failureTitle: c.driverKind == "acp" ? "Could not configure ACP provider" : "Could not update provider instance")
+                                await refresh()
+                                if ok { selectedId = c.instanceId }
+                            }
                         },
-                        onCancel: { addingProvider = false })
+                        onCancel: { addingProvider = false },
+                        environmentName: envName,
+                        registryLoading: registry.isEmpty && !registryFetched)
                 }
             Spacer()
             SConfirmGhost(
@@ -110,9 +128,20 @@ struct ProvidersSettingsPage: View {
         .padding(.trailing, 8)
         .padding(.top, 1)
         .padding(.bottom, 10)
+        if let ph = ProviderSettingsPlaceholder.state(connected: store.isConnected, configsLoaded: configsLoaded, hasProviders: !store.providers.isEmpty, environment: envName) {
+            ProviderSettingsPlaceholder(title: ph.0, detail: ph.1)
+                .background(SettingsColors.card(scheme))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .sBorder(SettingsColors.cardBorder(scheme), radius: 12)
+                .padding(.bottom, 32)
+        } else {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 ForEach(store.providers) { p in providerRow(p) }
+                // T3 : une config dont le driver manque à ce build reste listée, intacte.
+                ForEach(configs.filter { c in !store.providers.contains { $0.instanceId == c.instanceId } && !["claude", "codex", "acp", "replay"].contains(c.driverKind) }, id: \.instanceId) { c in
+                    ProviderUnavailableDriverRow(config: c)
+                }
                 Button { addingProvider = true } label: {
                     HStack(spacing: 8) {
                         LucideIcon(name: "plus", size: 16)
@@ -140,29 +169,11 @@ struct ProvidersSettingsPage: View {
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .sBorder(SettingsColors.cardBorder(scheme), radius: 12)
         .padding(.bottom, 32)
-        if let p = selected {
-            SSection("Usage providers", accessory: {
-                HStack(spacing: 8) {
-                    SSmallButton("Add hub", icon: "plus") { usageSources.append("hub:") }
-                    SSmallButton("Add HTTP source", icon: "plus") { usageSources.append("https://") }
-                }
-            }) {
-                if usageSources.isEmpty {
-                    SText(text: "No usage sources configured.", size: 14, weight: .medium, lineHeight: 20).foregroundStyle(SettingsColors.strong(scheme))
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 12)
-                }
-                ForEach(usageSources.indices, id: \.self) { i in
-                    listField($usageSources, i, placeholder: "https://usage.example.com") { saveList("provider-usage.\(p.instanceId)", usageSources) }
-                }
-            }
-            SSection("Text generators", accessory: {
-                SSmallButton("Add generator", icon: "plus") { generators.append("") }
-            }) {
-                if generators.isEmpty { SRow("No text generators yet", "Add a model API to write thread titles, commit messages, and other short text without starting a coding agent.") }
-                ForEach(generators.indices, id: \.self) { i in
-                    listField($generators, i, placeholder: "\(p.instanceId)/model-id") { saveList("provider-generators.\(p.instanceId)", generators) }
-                }
-            }
+        }
+        if selected != nil {
+            // Environnement entier (T3) : sources de quotas et générateurs de texte, lus par le démon.
+            UsageLimitSourcesSection(store: store)
+            TextGeneratorsSection(store: store)
         }
         SSection("Advanced") {
             SRow("Health check interval", "Refresh provider status, versions, and models in the background. Set to 0 to disable.") {
@@ -170,7 +181,7 @@ struct ProvidersSettingsPage: View {
                     Button { policyInfo.toggle() } label: { Image(systemName: "info.circle") }
                         .buttonStyle(.plain).accessibilityLabel("Background policy details")
                         .popover(isPresented: $policyInfo) {
-                            Text("Checks pause while the Mac is locked, idle or in Low Power Mode (Maintenance > Background activity).")
+                            Text("This interval is configured here, then the shared Background activity policy decides whether provider probes may run when the timer fires. Custom intervals appear as Advanced in Maintenance settings.")
                                 .font(.system(size: 12.5)).padding(12).frame(width: 260)
                         }
                     SStepper(value: $healthInterval, range: 0...3600, step: 30, label: "provider health check interval", unit: "seconds")
@@ -179,12 +190,16 @@ struct ProvidersSettingsPage: View {
             SRow("Compact idle threads", "When to compact an idle Claude thread over 200,000 tokens: after you return, just before its prompt cache expires, or never. Each Claude provider can override this.") {
                 SPicker(value: $compactIdle, options: [("onReturn", "When you return"), ("afterHour", "After 1 hour idle"), ("never", "Never")], label: "Compact idle threads")
             }
+            .titleExtra { SResetIcon(compactIdle != "onReturn", label: "Reset compact idle threads to default") { compactIdle = "onReturn" } }
         }
         Color.clear.frame(height: 1).task { await refresh() }
+            .onReceive(NotificationCenter.default.publisher(for: ProviderUpdateTracker.finished)) { _ in Task { await refresh() } }
             .task(id: healthInterval) {
                 while !Task.isCancelled, healthInterval > 0 {
                     try? await Task.sleep(for: .seconds(max(30, healthInterval)))
                     if Task.isCancelled { break }
+                    // Politique « Background activity » (Maintenance) : sonde en pause si elle l'interdit.
+                    guard BackgroundActivity.shared.allowsProbes() else { continue }
                     await refresh()
                 }
             }
@@ -213,10 +228,13 @@ struct ProvidersSettingsPage: View {
             HStack(alignment: .top, spacing: 14) {
                 Button { selectedId = p.instanceId } label: {
                 HStack(alignment: .top, spacing: 14) {
-                AgentLogo(id: p.driverKind, label: p.label, size: 16).frame(width: 16, height: 16).padding(.top, 2)
+                ProviderAccountMark(name: p.label, appearance: p.appearance, badgeSize: 10) {
+                    AgentLogo(id: p.driverKind, label: p.label, size: 16)
+                }
+                .frame(width: 16, height: 16).padding(.top, 2)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(cfg.label.isEmpty ? p.label : cfg.label).font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1).layoutPriority(1)
+                        Text(cfg.label.isEmpty ? p.label : cfg.label).font(p.appearance.fontDesign == nil && !p.appearance.isBold ? SFont.ui(14, .medium) : p.appearance.nameFont(size: 14, base: .medium)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1).layoutPriority(1)
                         if let v = p.version?.split(separator: " ").first { Text("v\(v)").font(.system(size: 11, design: .monospaced)).foregroundStyle(SettingsColors.muted(scheme)) }
                     }
                     .frame(height: 20)
@@ -232,10 +250,19 @@ struct ProvidersSettingsPage: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Select \(p.label)")
+                if p.instanceId.hasSuffix("-default") && !cfg.enabled {
+                    // T3 : la bascule d'une instance par défaut changée se remet à sa valeur d'origine.
+                    SIconButton(icon: "undo", label: "Reset \(p.label) enablement to default") {
+                        var c = cfg
+                        c.enabled = true
+                        Task { await ProviderSettingsWriter.upsert(store, c, environment: envName); await refresh() }
+                    }
+                    .padding(.top, 19)
+                }
                 SSwitch(isOn: Binding(get: { cfg.enabled }, set: { on in
                     var c = cfg
                     c.enabled = on
-                    Task { await store.upsertProvider(c); await refresh() }
+                    Task { await ProviderSettingsWriter.upsert(store, c, environment: envName); await refresh() }
                 }), label: "Enable \(p.label)")
                 .padding(.top, 21)
             }
@@ -266,7 +293,7 @@ struct ProvidersSettingsPage: View {
                     axLabel: "Delete instance \(p.instanceId)"
                 ) {
                     Task {
-                        await store.deleteProvider(p.instanceId)
+                        guard await ProviderSettingsWriter.delete(store, p.instanceId, environment: envName) else { return }
                         await store.deleteKV("provider-env.\(p.instanceId)")
                         await store.deleteKV("provider-models.\(p.instanceId)")
                         await refresh()
@@ -281,7 +308,7 @@ struct ProvidersSettingsPage: View {
                 axLabel: "Reset \(p.label) provider settings to default"
             ) {
                 Task {
-                    await store.deleteProvider(p.instanceId)
+                    guard await ProviderSettingsWriter.delete(store, p.instanceId, environment: envName) else { return }
                     await store.deleteKV("provider-env.\(p.instanceId)")
                     await store.deleteKV("provider-models.\(p.instanceId)")
                     await refresh()
@@ -307,18 +334,19 @@ struct ProvidersSettingsPage: View {
             .padding(.horizontal, 16).padding(.vertical, 12)
             SRow("Display name") {
                 HStack(spacing: 8) {
-                    SProviderAccentButton(
-                        hasAccent: UserDefaults.standard.string(forKey: Pref.providerAccent(p.instanceId)) != nil,
-                        color: Binding(
-                            get: { accent(p.instanceId) },
-                            set: { c in UserDefaults.standard.set(hexString(c), forKey: Pref.providerAccent(p.instanceId)) }
-                        ),
-                        label: "Add accent color for \(p.label)"
-                    )
+                    SProviderAppearanceButton(
+                        name: cfg.label.isEmpty ? p.label : cfg.label,
+                        driverKind: p.driverKind,
+                        appearance: cfg.appearance
+                    ) { a in
+                        var c = cfg
+                        c.appearance = a
+                        Task { await ProviderSettingsWriter.upsert(store, c, environment: envName); await refresh() }
+                    }
                     SCommitField(placeholder: p.label, value: cfg.label, width: 222) { v in
                         var c = cfg
                         c.label = v.isEmpty ? p.label : v
-                        Task { await store.upsertProvider(c); await refresh() }
+                        Task { await ProviderSettingsWriter.upsert(store, c, environment: envName); await refresh() }
                     }
                 }
             }
@@ -331,16 +359,24 @@ struct ProvidersSettingsPage: View {
         }
         SSection("Setup", gap: 24) {
             SRow("Environment", "Device that runs this provider.") { Text(envName).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)) }
-            SRow("Runtime", p.available ? "Install and manage \(p.label). Installed." : "Install and manage \(p.label). Not installed.") {
-                if let cmd = p.available ? ProviderRecipes.update(p.driverKind, binary: binary) : ProviderRecipes.install(p.driverKind, binary: binary) {
+            SRow("Runtime", p.driverKind == "codex" && p.available
+                 ? (p.version.map { "Using your installed Codex · v\($0.split(separator: " ").last.map(String.init) ?? $0)." } ?? "Using your installed Codex.")
+                 : p.available ? "Install and manage \(p.label). Installed." : "Install and manage \(p.label). Not installed.") {
+                if updates.isUpdating(p.instanceId) {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text("Updating").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    }
+                    .accessibilityElement(children: .combine)
+                } else if let cmd = p.available ? ProviderRecipes.update(p.driverKind, binary: binary) : ProviderRecipes.install(p.driverKind, binary: binary) {
                     SConfirmButton(
-                        title: p.available ? "Update now" : "Install \(p.label)",
+                        title: p.available ? (p.driverKind == "codex" ? "Update Codex" : "Update now") : "Install \(p.label)",
                         systemImage: p.available ? "arrow.down.circle" : "square.and.arrow.down",
                         prominent: !p.available,
                         confirmTitle: p.available ? "Update \(p.label)?" : "Install \(p.label) on this Mac?",
                         message: "Opens Terminal and runs:\n\n\(cmd)\n\nThis changes software installed on this machine.",
                         confirmLabel: p.available ? "Update" : "Install"
-                    ) { SettingsShell.runInTerminal(cmd) }
+                    ) { if p.available { _ = ProviderSettingsWriter.runUpdate(cmd, instanceId: p.instanceId) } else { SettingsShell.runInTerminal(cmd) } }
                     if p.available, let re = ProviderRecipes.install(p.driverKind, binary: binary) {
                         SConfirmButton(
                             title: "Reinstall", systemImage: "arrow.clockwise", prominent: false,
@@ -351,6 +387,7 @@ struct ProvidersSettingsPage: View {
                     }
                     if p.available {
                         SSmallButton("Copy update command", icon: "copy") { SettingsShell.copy(cmd) }
+                            .help("Run it in a terminal when you are ready to update.")
                     }
                 } else {
                     SMuted("No installer known for this driver.")
@@ -385,24 +422,39 @@ struct ProvidersSettingsPage: View {
                 SCommitField(placeholder: p.driverKind, value: binary, width: 260, mono: true) { v in
                     var c = cfg
                     c.binaryPath = v.isEmpty ? nil : v
-                    Task { await store.upsertProvider(c); await refresh() }
+                    Task { await ProviderSettingsWriter.upsert(store, c, environment: envName); await refresh() }
+                }
+            }
+            if p.driverKind == "claude" {
+                SRow("Config folder", "Claude config directory (CLAUDE_CONFIG_DIR) already signed in on \(envName). One folder per Claude account.") {
+                    SCommitField(placeholder: "~/.claude", value: cfg.claudeConfigDir ?? "", width: 260, mono: true) { v in
+                        var c = cfg
+                        c.claudeConfigDir = v
+                        Task { await ProviderSettingsWriter.upsert(store, c, environment: envName); await refresh() }
+                    }
                 }
             }
             if p.driverKind == "codex" {
                 SRow("CODEX_HOME path", "Custom Codex home and config directory.") {
-                    envField("CODEX_HOME", placeholder: "~/.codex", p)
+                    envField("CODEX_HOME", placeholder: "~/.codex", p).accessibilityLabel("Codex home path")
                 }
                 SRow("Shadow home path", "Account-specific Codex home. Keeps auth.json separate while sharing state from CODEX_HOME.") {
-                    envField("CODEX_SHADOW_HOME", placeholder: "~/.codex-fondation/personal", p)
+                    envField("CODEX_SHADOW_HOME", placeholder: "~/.codex-fondation/personal", p).accessibilityLabel("Codex shadow home path")
                 }
             }
             SRow("Launch arguments", p.driverKind == "codex" ? "Additional CLI arguments passed to codex app-server on session start." : "Additional CLI arguments passed to the provider on session start.") {
-                SCommitField(placeholder: "--flag value", value: cfg.args.joined(separator: " "), width: 260, mono: true) { v in
+                // T3 ProviderSettingsForm : un argument littéral par ligne (les espaces restent dans l'argument).
+                // Les entrées CLAUDE_CONFIG_DIR= sont gérées par la ligne Config folder.
+                ProviderArgsEditor(args: cfg.args.filter { !$0.hasPrefix("CLAUDE_CONFIG_DIR=") }) { v in
                     var c = cfg
-                    c.args = v.split(separator: " ").map(String.init)
-                    Task { await store.upsertProvider(c); await refresh() }
+                    c.args = cfg.args.filter { $0.hasPrefix("CLAUDE_CONFIG_DIR=") } + v
+                    Task { await ProviderSettingsWriter.upsert(store, c, environment: envName); await refresh() }
                 }
             }
+        }
+        if p.driverKind == "acp" {
+            AcpNativeSessionsSection(store: store, instanceId: p.instanceId, label: cfg.label.isEmpty ? p.label : cfg.label,
+                                     binary: binary, args: cfg.args)
         }
         SSection("Environment", subtitle: "Variables: API keys, base URLs, and other per-instance CLI settings.", accessory: {
             SButton("Add variable", systemImage: "plus") {
@@ -411,40 +463,64 @@ struct ProvidersSettingsPage: View {
         }) {
             if envVars.isEmpty { SRow("No variables", "") }
             ForEach($envVars) { $v in
-                ProviderEnvVarRow(instanceId: p.instanceId, name: $v.name, value: $v.value, onSave: { saveEnv(p) }) {
+                ProviderEnvVarRow(instanceId: p.instanceId, name: $v.name, value: $v.value, secret: $v.secret, baseURL: store.baseURL, onSave: { saveEnv(p) }) {
                     envVars.removeAll { $0.id == v.id }; saveEnv(p)
                 }
             }
             if !envVars.isEmpty {
-                SMuted("Sensitive values are stored separately and never returned to the app.")
+                SMuted("Sensitive values are stored separately and never returned to the app. Enter a new value to rename a saved one or make it plain text.")
                     .padding(.horizontal, 16).padding(.bottom, 10)
             }
         }
         .task(id: p.instanceId) { await loadExtras(p) }
         SSection("Models", subtitle: "Model preferences and custom models are saved on the selected environment and shared across connected devices.", accessory: {
-            SButton("Add custom model", systemImage: "plus") { customModels.append("") }
+            EmptyView()
         }) {
-            SRow("\(p.models.count + customModels.filter { !$0.isEmpty }.count) models")
+            // Les modèles personnalisés arrivent aussi dans p.models (daemon, provider-models.<id>) : comptés une fois.
+            let builtIn = p.models.filter { !customModels.contains($0.id) }
+            let shown = builtIn.filter { ProviderModelFilterField.matches($0, modelQuery) }
+            SRow("\(builtIn.count + customModels.filter { !$0.isEmpty }.count) models")
             if p.models.isEmpty && customModels.isEmpty { SRow("No models reported for this provider yet.") }
-            ForEach(p.models) { m in
+            if builtIn.count > 6 { ProviderModelFilterField(query: $modelQuery) }
+            if shown.isEmpty && !modelQuery.isEmpty { SRow("No models match.") }
+            ForEach(shown) { m in
                 SRow(m.label, "\(m.id) · \(m.contextWindow / 1000)k context\(m.supportsReasoning ? " · reasoning" : "")") {
+                    ModelPickerVisibilityButton(model: m.label, hidden: modelMeta[m.id]?.hidden == true) { toggleHidden(m.id, p) }
                     if m.id == cfg.defaultModel { SMuted("Default") } else {
                         SButton("Make default") {
                             var c = cfg
                             c.defaultModel = m.id
-                            Task { await store.upsertProvider(c); await refresh() }
+                            Task { await ProviderSettingsWriter.upsert(store, c, environment: envName); await refresh() }
                         }
                     }
                 }
             }
             ForEach(customModels.indices, id: \.self) { i in
-                HStack {
-                    STextField(placeholder: "model-id", text: Binding(get: { customModels[safe: i] ?? "" }, set: { if i < customModels.count { customModels[i] = $0 } }), width: nil, mono: true) { saveModels(p) }
-                    Button { customModels.remove(at: i); saveModels(p) } label: { Image(systemName: "trash") }
-                        .buttonStyle(.plain).foregroundStyle(T3.removed)
+                let slug = customModels[safe: i] ?? ""
+                let meta = modelMeta[slug]
+                SRow(meta?.name ?? slug, meta?.name == nil ? "Custom model" : "Custom model · \(slug)") {
+                    ModelPickerVisibilityButton(model: meta?.name ?? slug, hidden: meta?.hidden == true) { toggleHidden(slug, p) }
+                    SSmallButton("Edit name and options", icon: "pencil") { editingModel = slug }
+                    SIconButton(icon: "trash-2", label: "Remove \(slug.isEmpty ? "model" : slug)") {
+                        customModels.remove(at: i)
+                        modelMeta[slug] = nil
+                        saveModels(p)
+                        ProviderModelMetaStore.save(store, p.instanceId, modelMeta)
+                    }
                 }
-                .padding(.horizontal, 16).padding(.vertical, 10)
             }
+            ProviderCustomModelAdder(builtIn: builtIn.map(\.id), existing: customModels) { slug in
+                customModels.append(slug)
+                saveModels(p)
+            }
+        }
+        .sheet(item: Binding(get: { editingModel.map { EditingModelW4(slug: $0) } }, set: { editingModel = $0?.slug })) { e in
+            CustomModelOptionsSheet(slug: e.slug, builtIn: p.models.filter { !customModels.contains($0.id) },
+                                    meta: modelMeta[e.slug] ?? ProviderModelMetaW4(), onSave: { m in
+                modelMeta[e.slug] = m
+                ProviderModelMetaStore.save(store, p.instanceId, modelMeta)
+                editingModel = nil
+            }, onClose: { editingModel = nil })
         }
     }
 
@@ -482,7 +558,13 @@ struct ProvidersSettingsPage: View {
                             var c = r
                             c.enabled = true
                             addingProvider = false
-                            Task { await store.upsertProvider(c); await refresh(); selectedId = c.instanceId }
+                            Task {
+                                // T3 : un ACP mal configuré a son propre titre d'erreur.
+                                let ok = await ProviderSettingsWriter.upsert(store, c, environment: envName,
+                                                                             failureTitle: c.driverKind == "acp" ? "Could not configure ACP provider" : "Could not update provider instance")
+                                await refresh()
+                                if ok { selectedId = c.instanceId }
+                            }
                         }
                     }
                 }
@@ -498,25 +580,46 @@ struct ProvidersSettingsPage: View {
     private func refresh() async {
         await store.refreshProviders()
         configs = await store.fetchProviderConfigs()
+        configsLoaded = true
+        // Couleurs d'accent d'avant (préférence locale du Mac) : passées une fois au démon, partagées avec iOS.
+        for c in configs where c.accentColor == nil {
+            guard let hex = UserDefaults.standard.string(forKey: Pref.providerAccent(c.instanceId)) else { continue }
+            var m = c
+            m.accentColor = "#" + hex
+            UserDefaults.standard.removeObject(forKey: Pref.providerAccent(c.instanceId))
+            await store.upsertProvider(m)
+            configs = await store.fetchProviderConfigs()
+        }
         if registry.isEmpty { registry = await store.fetchAcpRegistry() }
+        registryFetched = true
         lastChecked = Date()
     }
 
     private func loadExtras(_ p: ProviderInstanceStatus) async {
-        envVars = await decodeKV("provider-env.\(p.instanceId)", as: [EnvVar].self) ?? []
-        customModels = await decodeKV("provider-models.\(p.instanceId)", as: [String].self) ?? []
-        usageSources = await decodeKV("provider-usage.\(p.instanceId)", as: [String].self) ?? []
-        generators = await decodeKV("provider-generators.\(p.instanceId)", as: [String].self) ?? []
+        // MacSettingsSync.swift : cache tout de suite, 404 = vide, échec réseau = valeur affichée gardée.
+        let id = p.instanceId
+        envVars = MacKV.cached(store, "provider-env.\(id)", as: [EnvVar].self) ?? []
+        customModels = MacKV.cached(store, "provider-models.\(id)", as: [String].self) ?? []
+        usageSources = MacKV.cached(store, "provider-usage.\(id)", as: [String].self) ?? []
+        generators = MacKV.cached(store, "provider-generators.\(id)", as: [String].self) ?? []
+        modelMeta = ProviderModelMetaStore.cached(store, id)
+        if let r = await ProviderModelMetaStore.load(store, id) { modelMeta = r }
+        if let r = await MacKV.read(store, "provider-env.\(id)", as: [EnvVar].self) { envVars = r ?? [] }
+        if let r = await MacKV.read(store, "provider-models.\(id)", as: [String].self) { customModels = r ?? [] }
+        if let r = await MacKV.read(store, "provider-usage.\(id)", as: [String].self) { usageSources = r ?? [] }
+        if let r = await MacKV.read(store, "provider-generators.\(id)", as: [String].self) { generators = r ?? [] }
     }
 
-    private func decodeKV<T: Decodable>(_ key: String, as: T.Type) async -> T? {
-        guard let d = await store.fetchKV(key) else { return nil }
-        return try? JSONDecoder().decode(T.self, from: d)
+    private func toggleHidden(_ model: String, _ p: ProviderInstanceStatus) {
+        var m = modelMeta[model] ?? ProviderModelMetaW4()
+        m.hidden.toggle()
+        modelMeta[model] = m
+        ProviderModelMetaStore.save(store, p.instanceId, modelMeta)
     }
 
     private func saveEnv(_ p: ProviderInstanceStatus) {
         let list = envVars.filter { !$0.name.isEmpty }
-        Task { await store.putKV("provider-env.\(p.instanceId)", json: (try? JSONEncoder().encode(list)) ?? Data("[]".utf8)) }
+        MacKV.write(store, "provider-env.\(p.instanceId)", list)
     }
 
     private func saveModels(_ p: ProviderInstanceStatus) {
@@ -525,17 +628,7 @@ struct ProvidersSettingsPage: View {
 
     private func saveList(_ key: String, _ list: [String]) {
         let clean = list.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        Task { await store.putKV(key, json: (try? JSONEncoder().encode(clean)) ?? Data("[]".utf8)) }
-    }
-
-    private func accent(_ id: String) -> Color {
-        if let s = UserDefaults.standard.string(forKey: Pref.providerAccent(id)), let v = UInt32(s, radix: 16) { return T3.hex(v) }
-        return T3.badgeTint(for: id)
-    }
-
-    private func hexString(_ c: Color) -> String {
-        let ns = NSColor(c).usingColorSpace(.sRGB) ?? .systemIndigo
-        return String(format: "%02X%02X%02X", Int(ns.redComponent * 255), Int(ns.greenComponent * 255), Int(ns.blueComponent * 255))
+        MacKV.write(store, key, clean)
     }
 
     private func relative(_ d: Date) -> String {
@@ -573,3 +666,46 @@ struct SProviderAccentButton: View {
         }
     }
 }
+
+/// Pastille de couleur du compte (ou « + » sans couleur) : ouvre l'éditeur d'apparence partagé
+/// (palette, couleur libre, libellé du badge, typographie, aperçu). Enregistré à la fermeture.
+struct SProviderAppearanceButton: View {
+    @Environment(\.colorScheme) private var scheme
+    let name: String
+    let driverKind: String
+    let appearance: ProviderAppearance
+    let onCommit: (ProviderAppearance) -> Void
+    @State private var open = false
+    @State private var draft = ProviderAppearance()
+
+    var body: some View {
+        Button { draft = appearance; open = true } label: {
+            Group {
+                if appearance.showsBadge { ProviderAccountBadge(name: name, appearance: appearance, size: 16) }
+                else { LucideIcon(name: "plus", size: 14).foregroundStyle(SettingsColors.muted(scheme)) }
+            }
+            .frame(minWidth: 28, minHeight: 28)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(appearance.showsBadge ? "Change accent color for \(name)" : "Add accent color for \(name)")
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 12) {
+                ProviderAppearanceEditor(name: name, appearance: $draft) {
+                    AgentLogo(id: driverKind, label: name, size: 18)
+                }
+                HStack {
+                    Spacer()
+                    Button("Cancel") { draft = appearance; open = false }
+                    Button("Save") { open = false }.keyboardShortcut(.defaultAction)
+                }
+            }
+            .padding(16)
+            .frame(width: 340)
+            .onDisappear { if draft != appearance { onCommit(draft) } }
+        }
+    }
+}
+
+/// Modèle personnalisé ouvert dans « Edit name and options ».
+private struct EditingModelW4: Identifiable { let slug: String; var id: String { slug } }

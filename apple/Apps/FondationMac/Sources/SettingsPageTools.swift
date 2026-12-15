@@ -18,15 +18,31 @@ struct ToolsSettingsPage: View {
     @State private var signingIn: String?
     @State private var busy: Set<String> = []
     @State private var notice: String?
+    @State private var serversChecked = false
+
+    /// T3 : les serveurs MCP valent pour tout l'environnement ; un projet choisi les rend en lecture seule.
+    private var projectScoped: Bool { !scopeProject.isEmpty }
 
     var body: some View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: Host.current().localizedName ?? "This Mac", on: true)
         SSection("MCP servers", accessory: {
             SSmallButton("Add server", icon: "plus") { editor = McpEditorDraft() }
                 .accessibilityLabel("Add server")
+                .disabled(projectScoped || !store.isConnected)
         }) {
-            if store.mcpServers.isEmpty {
-                SRow("No MCP servers", "Add one here, or from the servers your agents use below.")
+            if projectScoped {
+                Text("MCP servers apply to the whole environment. Select All projects to change them.")
+                    .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+            }
+            if store.mcpServers.isEmpty && !serversChecked {
+                SRow("Checking your MCP servers…")
+                    .accessibilityAddTraits(.updatesFrequently)
+            } else if store.mcpServers.isEmpty {
+                SRow("No MCP servers", store.isConnected
+                     ? "Add one here, or from the servers your agents use below."
+                     : "No MCP servers configured on this environment.")
             }
             ForEach(McpRowGroup.allCases, id: \.self) { g in
                 let rows = store.mcpServers.filter { McpRowGroup.of($0, store.mcpSignIns[$0.name]) == g }
@@ -54,6 +70,7 @@ struct ToolsSettingsPage: View {
         Color.clear.frame(height: 1)
             .task {
                 if store.mcpServers.isEmpty { await store.refreshAdminData() }
+                serversChecked = true
                 await store.refreshMcpSignIns()
                 // FONDATION_MCP_SIGNIN_OPEN=<serveur> : ouvre la feuille de connexion (preuves, sans presser Sign in).
                 if let s = ProcessInfo.processInfo.environment["FONDATION_MCP_SIGNIN_OPEN"], store.mcpServers.contains(where: { $0.name == s }) { signingIn = s }
@@ -118,6 +135,7 @@ struct ToolsSettingsPage: View {
                     c.enabled = on
                     Task { await store.addMcpServer(c); await store.refreshMcpSignIns() }
                 }), label: "Enable \(m.name)")
+                .disabled(projectScoped)
                 Menu {
                     Button("Edit") { editor = McpEditorDraft(editing: m) }
                     Button("Remove", role: .destructive) { toRemove = m }
@@ -126,6 +144,7 @@ struct ToolsSettingsPage: View {
                         .frame(width: 28, height: 28).contentShape(Rectangle())
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .disabled(projectScoped)
                 .accessibilityLabel("More for \(m.name)")
             }
         }
@@ -263,6 +282,8 @@ struct AgentMcpServer: Identifiable, Hashable {
     var args: [String] = []
     var url: String?
     var agents: [String]
+    /// Clés de la config de l'agent que Fondation ne reprend pas (T3 « doesn't keep these settings »).
+    var dropped: [String] = []
     var address: String { url ?? ([command ?? ""] + args).joined(separator: " ") }
 }
 
@@ -281,8 +302,10 @@ enum AgentMcpScanner {
                let servers = obj["mcpServers"] as? [String: Any] {
                 for (name, v) in servers.sorted(by: { $0.key < $1.key }) {
                     guard let d = v as? [String: Any] else { continue }
+                    let kept: Set<String> = ["command", "args", "url", "serverUrl", "type"]
                     all.append(AgentMcpServer(name: name, command: d["command"] as? String, args: d["args"] as? [String] ?? [],
-                                              url: (d["url"] as? String) ?? (d["serverUrl"] as? String), agents: [agent]))
+                                              url: (d["url"] as? String) ?? (d["serverUrl"] as? String), agents: [agent],
+                                              dropped: d.keys.filter { !kept.contains($0) }.sorted()))
                 }
             }
         }
@@ -320,7 +343,7 @@ enum AgentMcpScanner {
             case "command": current?.command = unquote(value)
             case "url": current?.url = unquote(value)
             case "args": current?.args = array(value)
-            default: break
+            default: if !key.isEmpty, !key.hasPrefix("#"), current?.dropped.contains(key) == false { current?.dropped.append(key) }
             }
         }
         flush()
@@ -352,6 +375,8 @@ struct McpEditorDraft: Identifiable {
     var args = ""
     var url = ""
     var editingName: String?
+    /// Réglages de l'agent que la copie ne garde pas (import depuis « Found in your agents »).
+    var dropped: [String] = []
     /// T3 : une seule liste, affichée « Headers » pour une URL et « Environment variables » pour une commande.
     var variables: [McpVariable] = []
     /// T3 « Client registration » : "automatic" | "manual".
@@ -372,6 +397,7 @@ struct McpEditorDraft: Identifiable {
         command = f.command ?? ""
         args = f.args.joined(separator: "\n")
         url = f.url ?? ""
+        dropped = f.dropped
     }
 
     init(editing m: McpServerConfig) {
@@ -463,6 +489,11 @@ struct McpServerEditor: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(draft.title).font(SFont.ui(16, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
                 Text(draft.subtitle).font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
+                if !draft.dropped.isEmpty {
+                    let settings = draft.dropped.joined(separator: ", ")
+                    Text("Fondation doesn't keep these settings: \(settings).")
+                        .font(SFont.ui(12)).foregroundStyle(T3.hex(0xF59E0B))
+                }
             }
             field("Name", error: nameError) { STextField(placeholder: "github", text: $draft.name, width: nil, mono: true) }
             field("How Fondation reaches it") {
@@ -473,7 +504,7 @@ struct McpServerEditor: View {
                     STextField(placeholder: "https://example.com/mcp", text: $draft.url, width: nil, mono: true)
                 }
             } else {
-                field("Command") { STextField(placeholder: "npx", text: $draft.command, width: nil, mono: true) }
+                field("Command", error: showProblems && draft.command.trimmingCharacters(in: .whitespaces).isEmpty ? "Enter the command that starts the server." : nil) { STextField(placeholder: "npx", text: $draft.command, width: nil, mono: true) }
                 field("Arguments, one per line") {
                     TextEditor(text: $draft.args)
                         .font(.system(size: 12, design: .monospaced))
@@ -491,6 +522,7 @@ struct McpServerEditor: View {
                 SButton(draft.editingName == nil ? "Add server" : "Save", prominent: true) {
                     if draft.variables.contains(where: { problem($0) != nil }) { showProblems = true; return }
                     if clientIdError != nil { showProblems = true; return }
+                    if !valid { showProblems = true; return }
                     let isHTTP = draft.kind == "http"
                     var pairs: [String: String] = [:]
                     var secrets: [String] = []
@@ -512,7 +544,7 @@ struct McpServerEditor: View {
                     ))
                     dismiss()
                 }
-                .disabled(!valid)
+                .disabled(draft.name.isEmpty || nameError != nil)
             }
         }
         .padding(20)

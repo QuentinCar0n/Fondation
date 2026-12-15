@@ -74,6 +74,15 @@ struct DeviceSetupView: View {
         }
     }
 
+    /// Name of the machine running the daemon, as the setup names it.
+    static var hostName: String {
+        #if os(macOS)
+        Host.current().localizedName ?? "This machine"
+        #else
+        "This machine"
+        #endif
+    }
+
     private var canContinue: Bool {
         switch step {
         case 0: hubState == .ready
@@ -120,6 +129,9 @@ struct DeviceSetupView: View {
             }
             if hubState == .ready {
                 Text("Device hub is ready.").font(.system(size: 12)).foregroundStyle(T3.text(scheme))
+            } else if hubState == .failed {
+                Text("Check the host connection and network access, then retry. Your device settings are saved.")
+                    .font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
             }
         }
     }
@@ -143,8 +155,10 @@ struct DeviceSetupView: View {
                 status(simState, working: "Checking…")
             }
             if simState == .ready {
-                Text("\(store.devices.count) simulator\(store.devices.count == 1 ? "" : "s") found.")
+                Text("Xcode and iOS Simulator are available on \(Self.hostName).")
                     .font(.system(size: 12)).foregroundStyle(T3.text(scheme))
+                Text("\(store.devices.count) simulator\(store.devices.count == 1 ? "" : "s") found.")
+                    .font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
             }
         }
     }
@@ -155,8 +169,10 @@ struct DeviceSetupView: View {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Allow agents to control devices").font(.system(size: 12.5)).foregroundStyle(T3.text(scheme))
-                    Text(saving ? "Saving…" : "Agents can open apps, tap and take screenshots on running simulators.")
+                    Text(saving ? "Updating agent access…" : "Agents can open apps, tap and take screenshots on running simulators.")
                         .font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme))
+                    Text("Leave this off to keep manual device controls without giving agents access.")
+                        .font(.system(size: 11.5)).foregroundStyle(T3.textDim(scheme))
                 }
                 .accessibilityHidden(true)
                 Spacer(minLength: 8)
@@ -172,6 +188,11 @@ struct DeviceSetupView: View {
             .toggleStyle(.switch)
             .labelsHidden()
             .accessibilityLabel("Allow agents to control devices")
+            }
+            if agentControl && !saving {
+                // The daemon serves the device tools (fondation-device MCP) as soon as access is on.
+                Label("Agent tools are ready.", systemImage: "checkmark.circle.fill")
+                    .font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
             }
         }
     }

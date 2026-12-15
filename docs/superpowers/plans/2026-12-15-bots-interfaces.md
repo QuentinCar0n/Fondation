@@ -1,0 +1,147 @@
+# Bots : interfaces partagées entre les plans P1 à P4
+
+Ce fichier fixe les noms que les quatre plans (`2026-12-15-bots-p1.md` à `-p4.md`) utilisent en
+commun. Spec : `docs/bots/SPEC.md`. P1 crée tout ce qui suit ; P2, P3 et P4 le consomment et
+l'étendent sans le renommer. Un plan qui a besoin d'un nom absent d'ici le définit dans sa propre
+section Interfaces.
+
+## Crate `crates/fondation-bots`
+
+Ajoutée aux `members` du workspace. Dépend de `fondation-store`, `fondation-protocol`,
+`fondation-orchestrator`. Logs avec `tracing` (comme le reste du workspace), jamais de texte
+saisi, de valeur de champ ni de capture dans un log.
+
+| Fichier | Contenu public |
+|---|---|
+| `src/model.rs` | `Bot`, `BotEngine`, `NativeVendor`, `BotMode`, `BotWorkspace`, `BotPolicy`, `BotLimits`, `BotStatus` |
+| `src/store.rs` | `BotStore` : accès aux tables `bots`, `bot_inbox`, `bot_journal` |
+| `src/inbox.rs` | `InboxEntry`, `InboxSource`, `InboxState` |
+| `src/policy.rs` | `ComputerCall`, `ComputerState`, `Decision`, `fn decide(...)` |
+| `src/journal.rs` | `JournalEntry`, `JournalDecision`, `JournalOutcome` |
+| `src/supervisor.rs` | `BotSupervisor`, trait `TurnEngine`, `TurnContext`, `TurnOutcome` |
+| `src/engine_provider.rs` | `ProviderEngine: TurnEngine` (P1) |
+| `src/engine_native/` | `NativeEngine: TurnEngine` (P2) |
+| `src/computer/protocol.rs` | `HelperRequest`, `HelperResponse`, `HelperError` |
+| `src/computer/client.rs` | trait `HelperClient`, `SocketHelperClient`, `ProcessHelperClient` (`FONDATION_COMPUTER_HELPER`) |
+| `src/computer/tools.rs` | `fn computer_tool_specs() -> Vec<ToolSpec>` (schémas JSON des 12 outils, réutilisés par P2) |
+| `src/computer/mcp.rs` | serveur MCP `fondation-computer` |
+| `src/api.rs` | `pub fn bots_router(rt: BotsRuntime) -> axum::Router` |
+| `src/channels/` | trait `Channel`, `TelegramChannel`, `IMessageChannel` (P3) |
+| `src/team.rs` | outils `bot_list`, `bot_send`, garde des 10 échanges (P4) |
+
+## Types
+
+```rust
+pub enum BotMode { Supervised, Auto, FullAccess }            // serde: snake_case
+pub enum NativeVendor { Anthropic, Xai, Openai }
+pub enum BotEngine {
+    Provider { provider_instance_id: String, model: String },
+    Native { vendor: NativeVendor, model: String, secret_id: String },
+}                                                            // serde: tag = "kind", camelCase
+pub enum BotWorkspace { Session, Vm { vm_id: String } }      // serde: tag = "kind"
+pub struct BotPolicy {
+    pub allowed_apps: Vec<String>,          // bundle IDs
+    pub allowed_folders: Vec<String>,       // chemins absolus
+    pub approval_timeout_secs: u64,         // défaut 1800
+    pub auto_resume: bool,                  // défaut true, reprise après 120 s d'inactivité
+}
+pub struct BotLimits {
+    pub max_turn_secs: u64,                 // défaut 1800
+    pub max_actions_per_turn: u32,          // défaut 300
+    pub max_cost_usd_per_day: f64,          // défaut 5.0 (moteur natif)
+}
+pub enum BotStatus { Idle, Working, WaitingApproval, Paused, Blocked, Stopped }
+pub struct Bot {
+    pub id: String, pub name: String, pub avatar: String, pub persona: String,
+    pub engine: BotEngine, pub mode: BotMode, pub workspace: BotWorkspace,
+    pub policy: BotPolicy, pub limits: BotLimits, pub home_thread_id: String,
+    pub status: BotStatus, pub status_reason: Option<String>,
+    pub created_at: i64, pub updated_at: i64,
+}
+
+pub enum InboxSource { App, Schedule, Bot, Imessage, Telegram }
+pub enum InboxState { Pending, Running, Done, Failed, Interrupted }
+pub struct InboxEntry {
+    pub id: String, pub bot_id: String, pub source: InboxSource,
+    pub source_ref: Option<String>, pub coalesce_key: Option<String>,
+    pub body: String, pub state: InboxState,
+    pub created_at: i64, pub started_at: Option<i64>, pub finished_at: Option<i64>,
+}
+
+pub struct ComputerCall { pub tool: String, pub args: serde_json::Value, pub target_app: Option<String>,
+                          pub target_is_secure_field: bool }
+pub struct ComputerState { pub stopped: bool, pub screen_locked: bool, pub user_active: bool,
+                           pub session_grants: std::collections::HashSet<String> }
+pub enum Decision { Execute, AskCard, Refuse(RefuseReason) }
+pub enum RefuseReason { Stopped, ScreenLocked, UserTookControl, LimitReached(String) }
+pub fn decide(bot: &Bot, call: &ComputerCall, state: &ComputerState) -> Decision;
+
+pub enum JournalDecision { Auto, ApprovedOnce, ApprovedSession, Denied, Timeout, Blocked }
+pub enum JournalOutcome { Ok, Error, ScreenLocked, UserTookControl, Stopped }
+
+#[async_trait::async_trait]
+pub trait TurnEngine: Send + Sync {
+    async fn run_turn(&self, ctx: TurnContext) -> TurnOutcome;
+}
+pub struct TurnContext { pub bot: Bot, pub entry: InboxEntry, pub memory: String,
+                         pub journal_summary: Vec<JournalEntry>, pub screen_locked: bool,
+                         pub frontmost_app: Option<String>, pub cancel: tokio_util::sync::CancellationToken }
+pub enum TurnOutcome { Done { report: String }, Failed { error: String }, Interrupted, LimitReached(String) }
+
+#[async_trait::async_trait]
+pub trait HelperClient: Send + Sync {
+    async fn call(&self, req: HelperRequest) -> Result<HelperResponse, HelperError>;
+}
+```
+
+## Protocole du helper
+
+Socket Unix `~/Library/Application Support/Fondation/computer.sock`, JSON une ligne par message.
+Jeton dans `~/Library/Application Support/Fondation/computer.token` (`0600`, écrit par le démon).
+
+```json
+{"id":"r1","token":"...","tool":"ax_press","args":{"app":"com.apple.TextEdit","elementId":"..."},"workspace":{"kind":"session"}}
+{"id":"r1","ok":true,"result":{...},"screenshotJpegB64":"...","durationMs":42}
+{"id":"r1","ok":false,"error":{"code":"screen_locked","message":"..."}}
+```
+
+Codes d'erreur : `permission_missing`, `helper_unavailable`, `screen_locked`,
+`user_took_control`, `stopped`, `not_found`, `invalid_args`. Requêtes de contrôle hors outils :
+`status`, `set_banner`, `set_stopped`, `never_capture`. Le champ `workspace` existe dès P1
+(toujours `session`) ; P4 ajoute `vm`.
+
+## Points d'extension
+
+- Scheduler : `ScheduleOptions.destination` gagne `{"kind":"bot","botId":"..."}` (P1).
+- `BotsRuntime` porte `Arc<BotStore>`, `Arc<dyn HelperClient>`, `Arc<BotSupervisor>` et une
+  table `engines: HashMap<&'static str, Arc<dyn TurnEngine>>` (`"provider"` en P1, `"native"`
+  en P2).
+- Canaux (P3) : écrivent dans l'inbox par `BotStore::push_inbox(...)` et répondent via
+  `Channel::send(conversation_ref, text)` appelé par le superviseur à la fin du tour quand
+  `entry.source` est un canal.
+- Swift : `FondationKit` gagne `FondationAPI+Bots.swift` et les modèles `Bot`, `BotInboxEntry`,
+  `BotJournalEntry` (P1) ; l'app Mac `BotsSidebarSection.swift`, `BotPage.swift` ; iOS
+  `MobileBots*.swift`.
+- Helper : `apple/Tools/FondationComputerHelper` (paquet Swift, produit `FondationComputerHelper.app`).
+
+## Ajouts relevés après l'écriture des plans (15 décembre 2026)
+
+Chaque plan liste ses propres ajouts en fin de document. Points communs tranchés ici :
+
+- `ToolSpec` : struct propre à `fondation-bots` (`computer/tools.rs`), champs `name`, `description`,
+  `input_schema`, `is_action` (P1). `fondation_mcp::ToolSpec` n'a pas de schéma. P2 et P4 l'utilisent.
+- `BotsRuntime` : champs de P1 `host`, `paths`, `mcp_token`, `approvals`, `screens` ; P3 ajoute
+  `channels` ; P4 ajoute `team` et `vms`.
+- Vault : un seul trait `fondation_bots::secrets::SecretVault { get, put, delete }` dans
+  `crates/fondation-bots/src/secrets.rs`, créé par la première phase livrée entre P2 et P3 et repris
+  tel quel par l'autre (P2 : `VaultSecretSource`, P3 : `HubVault`, deux implémentations sur
+  `device_connectors`).
+- Marqueur d'un `SendTurn` émis par un moteur : clé d'idempotence préfixée `bot_turn_`. `intercept`
+  (P1 Task 13) ne met pas ces messages dans l'inbox.
+- Thread maison : projet caché `prj_bot_<id>` (racine `~/.fondation/bots/<id>/work`), `link_origin`
+  `bot:<id>`.
+- Textes d'interface en anglais, comme le reste des apps ; le spec garde ses libellés français
+  comme référence de sens.
+- Protocole du helper : P1 ajoute la requête `inspect` et le champ `thumbJpegB64` ; P3 ajoute
+  `imessage_poll`, `imessage_send` (jamais exposés au MCP) ; P4 ajoute les requêtes `vm_*` et le
+  protocole invité vsock (port 7100).

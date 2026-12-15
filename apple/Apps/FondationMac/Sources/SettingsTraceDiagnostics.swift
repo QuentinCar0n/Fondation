@@ -37,9 +37,9 @@ struct TraceDiagnosticsPanel: View {
                     }
                     table("Latest Failures", empty: "No failed spans found.", headers: ["Span", "Cause", "Duration", "Ended", "Trace"],
                           rows: d.latestFailures.map { f in (f.id, [f.name, f.cause, ms(f.durationMs ?? 0), time(f.endedAt)], f.traceId) })
-                    table("Most Common Failures", empty: "No repeated failures found.", headers: ["Span", "Cause", "Count", "Last Seen", "Trace"],
+                    table("Most Common Failures", empty: loading ? "Loading failure groups..." : "No repeated failures found.", headers: ["Span", "Cause", "Count", "Last Seen", "Trace"],
                           rows: d.commonFailures.map { f in (f.id, [f.name, f.cause, "\(f.count ?? 0)", time(f.lastSeenAt)], f.traceId) })
-                    table("Slowest Spans", empty: "No spans found.", headers: ["Span", "Duration", "Ended", "Trace"],
+                    table("Slowest Spans", empty: loading ? "Loading slow spans..." : "No spans found.", headers: ["Span", "Duration", "Ended", "Trace"],
                           rows: d.slowestSpans.map { s in (s.id, [s.name, ms(s.durationMs), time(s.endedAt)], s.traceId) })
                     logsTable(d)
                     table("Top Span Names", empty: "No spans found.", headers: ["Span", "Count", "Failures", "Avg", "Max"],
@@ -74,7 +74,7 @@ struct TraceDiagnosticsPanel: View {
         HStack(spacing: 24) {
             stat("Spans", "\(d.recordCount)", help: nil)
             stat("Failures", "\(d.failureCount)", help: nil)
-            stat("Slow Spans", "\(d.slowSpanCount)", help: "Spans with a duration of \(d.slowSpanThresholdMs) ms or more. Spans at or above the configured slow-span threshold.")
+            stat("Slow Spans", "\(d.slowSpanCount)", help: "Spans with a duration of \(ms(Double(d.slowSpanThresholdMs))) or longer.")
             if d.parseErrorCount > 0 { stat("Parse Errors", "\(d.parseErrorCount)", help: nil) }
             Spacer()
         }

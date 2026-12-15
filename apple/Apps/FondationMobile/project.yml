@@ -13,8 +13,14 @@ targets:
     sources:
       - path: Sources
       - path: Assets.xcassets
+      # Boutons de la Live Activity de dictée (App Intents), compilés aussi dans l'extension.
+      - path: Shared
     dependencies:
       - package: FondationKit
+      # [ios-parity2] Widgets : données partagées avec l'extension, extension intégrée à l'app.
+      - package: FondationKit
+        product: FondationWidgetCore
+      - target: FondationWidgets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ultra.fondation.mobile
@@ -33,6 +39,7 @@ targets:
         # Image dans l'image (AVKit) : mode arrière-plan audio, fusionné au plist généré.
         INFOPLIST_FILE: InfoExtra.plist
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "Enregistrer une image d'une réponse dans Photos."
+        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "Afficher vos photos récentes pour les joindre à un message."
         # Version: single source is the VERSION file at the repository root
         # (scripts/release/bump-version.sh rewrites these two lines).
         MARKETING_VERSION: "0.1.0"
@@ -40,4 +47,35 @@ targets:
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: M968YV4J8W
         CODE_SIGN_ENTITLEMENTS: Fondation.entitlements
+        CODE_SIGNING_ALLOWED: NO
+  # [ios-parity2] Extension WidgetKit « Agents » et « Usage limits » (T3 apps/mobile/src/widgets).
+  # L'app publie un instantané dans le groupe d'apps group.com.ultra.fondation (FondationWidgetCore).
+  # Build local signé sans profil : CODE_SIGN_ENTITLEMENTS=scripts/local/ios-min.entitlements retire le
+  # groupe ; le widget montre alors ses états vides (« Tap to connect in Fondation »).
+  FondationWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+      - path: Shared
+    dependencies:
+      - package: FondationKit
+        product: FondationWidgetCore
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Fondation
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ultra.fondation.mobile.widgets
+        SWIFT_VERSION: "6.0"
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "10099"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: M968YV4J8W
+        CODE_SIGN_ENTITLEMENTS: Widgets/FondationWidgets.entitlements
         CODE_SIGNING_ALLOWED: NO

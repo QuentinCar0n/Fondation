@@ -396,7 +396,11 @@ struct EnvServersBlock: View {
                     HStack(spacing: 0) {
                         EnvCardRow(title: s.name, detail: "localhost:\(s.port)", axLabel: "Open preview \(s.label)") {
                             Circle().fill(Color.green).frame(width: 6, height: 6)
-                        } trailing: { EmptyView() } action: { onPreview(s) }
+                        } trailing: { EmptyView() } action: {
+                            // T3 : clic = panneau navigateur, ⌘-clic = navigateur du Mac.
+                            if NSEvent.modifierFlags.contains(.command), let u = URL(string: s.url) { NSWorkspace.shared.open(u) } else { onPreview(s) }
+                        }
+                        .help("Open in the browser panel. ⌘-click for your browser.")
                         Button { if let u = URL(string: s.url) { NSWorkspace.shared.open(u) } } label: {
                             EnvGlyph(system: "arrow.up.right.square").frame(width: 28, height: 32).contentShape(Rectangle())
                         }
@@ -440,6 +444,7 @@ struct EnvAutomationsBlock: View {
                         EnvCardRow(title: t.title, detail: t.enabled ? nil : "Paused", axLabel: "Edit \(t.title)") {
                             EnvGlyph(system: "clock")
                         } trailing: { EmptyView() } action: { onManage() }
+                        .help("Edit automation")
                         Button { onToggle(t) } label: {
                             EnvGlyph(system: t.enabled ? "pause" : "play", size: 11).frame(width: 24, height: 32).contentShape(Rectangle())
                         }
@@ -485,7 +490,7 @@ struct EnvLineageBlock: View {
                     } trailing: { EmptyView() } action: { onOpen(p) }
                 }
                 if !subs.isEmpty {
-                    EnvCardRow(title: "Subagents", axLabel: expanded ? "Collapse subagents" : "Expand subagents") {
+                    EnvCardRow(title: "Subagents", axLabel: (expanded ? "Collapse subagents, " : "Expand subagents, ") + SubagentStatus.runningCount(subs)) {
                         T3Icon(name: .bot, size: 16, color: T3.fgMuted(scheme))
                     } trailing: {
                         HStack(spacing: 8) {
@@ -498,7 +503,13 @@ struct EnvLineageBlock: View {
                             HStack(spacing: 0) {
                                 EnvCardRow(title: c.title, axLabel: "Open subagent \(c.title)") {
                                     EnvGlyph(system: "arrow.turn.down.right", size: 11)
-                                } trailing: { ThreadStatusLabel(thread: c) } action: { onOpen(c) }
+                                } trailing: {
+                                    // T3 : statut du sous-agent ("Working 4m", "Idle · resumable"), lu "<model> subagent: <status>".
+                                    TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                                        Text(SubagentStatus.label(c, now: ctx.date)).font(.system(size: 11)).foregroundStyle(T3.fgMuted(scheme))
+                                            .accessibilityLabel(SubagentStatus.accessibility(c, now: ctx.date))
+                                    }
+                                } action: { onOpen(c) }
                                 if c.runState.isWorking {
                                     Button { onStop(c) } label: { EnvGlyph(system: "stop.circle", size: 12).frame(width: 24, height: 32).contentShape(Rectangle()) }
                                         .buttonStyle(T3RowButtonStyle())
@@ -508,6 +519,16 @@ struct EnvLineageBlock: View {
                             }
                         }
                     }
+                }
+                if !chats.isEmpty {
+                    // T3 ThreadRelationshipsControl : « Side chats », ou « Side chats · N running ».
+                    let running = chats.filter { $0.runState.isWorking }.count
+                    let title = running > 0 ? "Side chats · \(running) running" : "Side chats"
+                    EnvCardRow(title: title, axLabel: title) {
+                        T3Icon(name: .messages, size: 16, color: T3.fgMuted(scheme))
+                    } trailing: {
+                        Text("\(chats.count)").font(.system(size: 12, weight: .medium)).foregroundStyle(T3.fgMuted(scheme))
+                    } action: {}
                 }
                 ForEach(chats) { c in
                     EnvCardRow(title: c.title, axLabel: "Open side chat \(c.title)") {

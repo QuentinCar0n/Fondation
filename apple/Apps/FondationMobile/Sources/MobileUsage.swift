@@ -8,30 +8,39 @@ import SwiftUI
 
 struct MobileUsageScreen: View {
     @Bindable var store: FondationStoreViewModel
-    @AppStorage("mobile.usage.view") private var view = "cost"
+    /// Limits par défaut (parité Mac) ; nouvelle clé pour ne pas garder l'ancien choix « cost ».
+    @AppStorage("mobile.usage.tab") private var view = "limits"
     @AppStorage("mobile.usage.days") private var days = 30
     @State private var report: UsageReport?
     @State private var error: String?
     @State private var loading = false
+    /// Clé (environnement, période, agents) du rapport affiché : le cache client sert la première image.
+    @State private var reportKey: String?
+    /// Premier balayage des journaux en cours sur le daemon (aucun rapport encore).
+    @State private var scan: UsageScanProgress?
     @AppStorage("activity.usage.agentConsent") private var agentConsent = ""
     @State private var allowClaude = true
     /// [ios-screens] UsageRouteScreen environmentMenu : l'environnement peut être désélectionné
     /// (« Select an environment to see usage. »).
     @State private var envSelected = true
+    /// [w4] Fournisseurs masqués par le menu « Filters » (T3 hiddenProviders).
+    @State private var hiddenProviders: Set<String> = []
 
-    private static let periods: [(Int, String, String)] = [
-        (1, "24h", "Past 24 hours"), (7, "7d", "Past 7 days"), (30, "30d", "Past 30 days"), (90, "90d", "Past 90 days"),
+    private static let periods: [MobileUsageSegments<Int>.Option] = [
+        .init(value: 1, label: "24h", accessibility: "Past 24 hours"), .init(value: 7, label: "7d", accessibility: "Past 7 days"),
+        .init(value: 30, label: "30d", accessibility: "Past 30 days"), .init(value: 90, label: "90d", accessibility: "Past 90 days"),
+    ]
+    private static let views: [MobileUsageSegments<String>.Option] = [
+        .init(value: "cost", label: "Cost", accessibility: "Cost"), .init(value: "tokens", label: "Tokens", accessibility: "Tokens"),
+        .init(value: "limits", label: "Limits", accessibility: "Limits"),
     ]
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Picker("Usage", selection: $view) {
-                        Text("Cost").tag("cost"); Text("Tokens").tag("tokens"); Text("Limits").tag("limits")
-                    }
-                    .pickerStyle(.segmented)
-                    .controlSize(.large)
+                    MobileUsageSegments(options: Self.views, selection: $view, height: 36)
+                        .accessibilityLabel("Usage")
                     content
                 }
                 .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 36)
@@ -39,7 +48,7 @@ struct MobileUsageScreen: View {
             .refreshable { await load() }
             .background(T3M.screen.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(T3M.screen, for: .navigationBar)
+            .mobileTransparentHeader()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Text("Usage").font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg).fixedSize()
@@ -50,35 +59,94 @@ struct MobileUsageScreen: View {
                 // so "All environments" and that environment are both selected.
                 if let env = store.shell?.environment {
                     ToolbarItem(placement: .topBarTrailing) {
+                        // [w4] T3 filterMenu : « Filters » en coût / tokens (environnements puis fournisseurs),
+                        // « Filter usage environments » en Limits.
+                        let filterTitle = view == "limits" ? "Filter usage environments" : "Filters"
                         Menu {
-                            Button { envSelected = true } label: {
-                                if envSelected { Label("All environments", systemImage: "checkmark") } else { Text("All environments") }
+                            Section(filterTitle) {
+                                Button { envSelected = true } label: {
+                                    if envSelected { Label("All environments", systemImage: "checkmark") } else { Text("All environments") }
+                                }
+                                Button { envSelected.toggle() } label: {
+                                    if envSelected { Label(env.name, systemImage: "checkmark") } else { Text(env.name) }
+                                }
                             }
-                            Button { envSelected.toggle() } label: {
-                                if envSelected { Label(env.name, systemImage: "checkmark") } else { Text(env.name) }
+                            if view != "limits", let r = report {
+                                let ids = Self.providerRows(r).map(\.id).sorted()
+                                if !ids.isEmpty {
+                                    Section {
+                                        Button { hiddenProviders = [] } label: {
+                                            if hiddenProviders.isEmpty { Label("All providers", systemImage: "checkmark") } else { Text("All providers") }
+                                        }
+                                        ForEach(ids, id: \.self) { id in
+                                            Button {
+                                                if hiddenProviders.contains(id) { hiddenProviders.remove(id) } else { hiddenProviders.insert(id) }
+                                            } label: {
+                                                if hiddenProviders.contains(id) { Text(Self.providerLabel(id)) } else { Label(Self.providerLabel(id), systemImage: "checkmark") }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         } label: {
-                            Image(systemName: "line.3.horizontal.decrease").font(.system(size: 17, weight: .medium))
+                            let customized = !envSelected || (view != "limits" && !hiddenProviders.isEmpty)
+                            Image(systemName: customized ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease").font(.system(size: 17, weight: .medium))
                                 .foregroundStyle(T3M.fg)
                         }
-                        .accessibilityLabel("Filter usage environments")
+                        .accessibilityLabel(filterTitle)
                     }
                 }
             }
-            .task(id: "\(store.isConnected)-\(days)") { await load() }
+            // Reruns on reconnect too, so an error shown while offline clears once the daemon answers.
+            .task(id: "\(store.baseURL.absoluteString)-\(store.isConnected)-\(days)") { await load() }
         }
     }
 
     private var metric: String { view == "tokens" ? "tokens" : "cost" }
 
+    /// At least one environment is paired. `isConnected` is not the gate: it drops during a
+    /// reconnect (or after one failed shell refresh) while the daemon still serves usage, and
+    /// "Connect an environment" must only show when there is truly nothing to connect to.
+    static func hasEnvironment(saved: Int, hasShell: Bool, connected: Bool) -> Bool {
+        saved > 0 || hasShell || connected
+    }
+
+    private var hasEnvironment: Bool {
+        Self.hasEnvironment(saved: MobileEnvironmentStore.shared.saved.count, hasShell: store.shell != nil, connected: store.isConnected)
+    }
+
+    /// Première image depuis le cache de l'appareil, puis le rapport du daemon : servi tout de suite
+    /// depuis son propre cache et redemandé tant qu'il se met à jour (`refreshing`), ou, au tout
+    /// premier balayage (`pending`), avancement affiché jusqu'au rapport.
     private func load() async {
-        guard store.isConnected else { return }
+        guard hasEnvironment else { return }
+        let agents = UserDefaults.standard.string(forKey: "activity.usage.agentConsent") == "allowed"
+        let key = MobileUsageCache.key(base: store.baseURL, days: days, agents: agents)
+        if reportKey != key {
+            report = MobileUsageCache.read(key)
+            reportKey = key
+            scan = nil
+        }
         loading = true
         defer { loading = false }
-        let agents = UserDefaults.standard.string(forKey: "activity.usage.agentConsent") == "allowed"
         do {
-            report = try await store.fetchUsage(days: days, includeAgents: agents)
-            error = nil
+            for attempt in 0..<900 {
+                let r = try await store.fetchUsage(days: days, includeAgents: agents, progress: agents)
+                guard reportKey == key else { return }
+                if r.pending == true {
+                    withAnimation(.smooth(duration: 0.3)) { scan = r.progress }
+                } else {
+                    withAnimation(.smooth(duration: 0.35)) {
+                        report = r
+                        scan = nil
+                    }
+                    error = nil
+                    MobileUsageCache.write(r, key: key)
+                }
+                guard r.pending == true || r.refreshing == true, attempt < 899 else { break }
+                try await Task.sleep(for: .milliseconds(r.pending == true ? 400 : 1200))
+            }
+        } catch is CancellationError {
         } catch {
             self.error = error.localizedDescription
         }
@@ -86,7 +154,7 @@ struct MobileUsageScreen: View {
 
     @ViewBuilder
     private var content: some View {
-        if !store.isConnected {
+        if !hasEnvironment {
             note("Connect an environment to see usage.")
         } else if view == "limits" {
             MobileScreensUsageLimits(store: store) // [ios-screens] UsageLimitsPooled
@@ -97,15 +165,18 @@ struct MobileUsageScreen: View {
             if !envSelected {
                 note("Select an environment to see usage.")
             } else if let r = report {
+                // [ios-parity2] T3 environmentNotice : échec d'actualisation, derniers totaux gardés.
+                if let error { Text("\(error) Showing saved totals.").font(.system(size: 13)).foregroundStyle(T3M.muted) }
                 summary(r)
                 chartCard(r)
+                providers(r)
                 totals(r)
                 byType(r)
                 byModel(r)
             } else if let error {
-                note(error)
+                errorCard(error)
             } else {
-                note("Scanning provider transcripts…") // [ios-screens] UsageRouteScreen.tsx:360
+                scanningCard // [ios-screens] UsageRouteScreen.tsx:360
             }
         }
     }
@@ -135,6 +206,8 @@ struct MobileUsageScreen: View {
                 .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                 Text("Your choice is saved on this device.")
                     .font(.system(size: 13)).foregroundStyle(T3M.muted).padding(.horizontal, 16)
+                Text("You can change this for each agent in web or desktop Settings → Providers.") // [ios-parity2] UsageAccessCard footer
+                    .font(.system(size: 13)).foregroundStyle(T3M.muted).padding(.horizontal, 16)
             }
             VStack(spacing: 10) {
                 Button { answer(allowClaude) } label: {
@@ -158,31 +231,40 @@ struct MobileUsageScreen: View {
     }
 
     private var periodPicker: some View {
-        HStack(spacing: 4) {
-            ForEach(Self.periods, id: \.0) { p in
-                Button { days = p.0 } label: {
-                    Text(p.1).font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(days == p.0 ? T3M.fg : T3M.muted)
-                        .frame(maxWidth: .infinity).frame(height: 32)
-                        .background(days == p.0 ? Color.white.opacity(0.12) : .clear, in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(p.2)
-                .accessibilityAddTraits(days == p.0 ? .isSelected : [])
+        MobileUsageSegments(options: Self.periods, selection: $days, height: 32)
+            .accessibilityLabel("Period")
+    }
+
+    /// Premier balayage des journaux : avancement réel (octets lus) au lieu d'une page vide.
+    private var scanningCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small).tint(T3M.muted)
+                Text("Scanning provider transcripts…").font(.system(size: 15)).foregroundStyle(T3M.muted)
+            }
+            if let scan, scan.filesTotal > 0 {
+                ProgressView(value: scan.fraction).tint(T3M.primary)
+                    .animation(.smooth(duration: 0.3), value: scan.fraction)
+                Text("\(scan.filesDone.formatted()) of \(scan.filesTotal.formatted()) files · \(Int((scan.fraction * 100).rounded()))%")
+                    .font(.system(size: 13)).monospacedDigit().foregroundStyle(T3M.muted)
+                    .contentTransition(.numericText())
             }
         }
-        .padding(3)
-        .background(T3M.groupedCard, in: Capsule())
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 24)
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: Résumé
 
     private func summary(_ r: UsageReport) -> some View {
-        let sessions = Int(r.agentScan?.filesScanned ?? r.totals.threads)
+        // Journaux lus ou servis par l'index : toutes les sessions de la période.
+        let sessions = Int(r.agentScan.map { $0.filesScanned + $0.filesCached } ?? r.totals.threads)
         return VStack(alignment: .leading, spacing: 6) {
-            Text(metric == "cost" ? Self.usd(r.totals.costUsd) : Self.compact(Self.processed(r.totals)))
+            let total = metric == "cost" ? Self.usd(r.totals.costUsd) : Self.compact(Self.processed(r.totals))
+            Text(total)
                 .font(.system(size: 34, weight: .semibold)).monospacedDigit().foregroundStyle(T3M.fg)
+                .contentTransition(.numericText()).animation(MobileMotion.snappy, value: total) // [motion] chiffres qui roulent
             Text("\(sessions) \(sessions == 1 ? "session" : "sessions")\(metric == "cost" ? " · API estimate" : "")")
                 .font(.system(size: 13)).foregroundStyle(T3M.tertiary)
         }
@@ -266,15 +348,19 @@ struct MobileUsageScreen: View {
         }
         let processed = Self.processed(t)
         // T3 UsageRouteScreen totals: one detail line under each value.
-        let activeDays = r.byDay.filter { $0.inputTokens + $0.outputTokens + $0.cacheReadTokens + $0.cacheWriteTokens > 0 }.count
+        // [ios-parity2] T3 TotalsSection : moyenne par heure active sur 24h, par jour actif sinon.
+        let activeDays = days == 1
+            ? (r.byHour ?? []).filter { $0.inputTokens + $0.outputTokens + $0.cacheReadTokens + $0.cacheWriteTokens > 0 }.count
+            : r.byDay.filter { $0.inputTokens + $0.outputTokens + $0.cacheReadTokens + $0.cacheWriteTokens > 0 }.count
         let observed = t.cacheReadTokens + t.inputTokens
         let cachedShare: String? = observed == 0 ? nil : {
             let pct = Double(t.cacheReadTokens) / Double(observed) * 100
             return (pct > 99.9 && t.inputTokens > 0 ? ">99.9%" : String(format: "%.1f%%", pct)) + " of observed input"
         }()
         let items: [(String, String, String?)] = [
-            ("Processed tokens", Self.compact(processed), activeDays > 0 ? "\(Self.compact(processed / UInt64(activeDays))) per active day" : nil),
-            ("Cache savings", Self.usd(savings), t.costUsd > 0 && savings > 0 ? String(format: "%.1fx the raw cost", savings / t.costUsd) : nil),
+            ("Processed tokens", Self.compact(processed), activeDays > 0 ? (days == 1 ? "\(Self.compact(processed / UInt64(activeDays))) per active hour"
+                                                               : "\(Self.compact(processed / UInt64(activeDays))) per active day") : nil),
+            ("Cache savings", Self.usd(savings), t.costUsd > 0 ? String(format: "%.1fx the raw cost", savings / t.costUsd) : "vs full input rates"),
             ("Cached input", Self.compact(t.cacheReadTokens), cachedShare),
             ("Uncached input", Self.compact(t.inputTokens), t.cacheWriteTokens > 0 ? "\(Self.compact(t.cacheWriteTokens)) tokens written to cache" : nil),
             ("Output", Self.compact(t.outputTokens), "incl. \(Self.compact(t.reasoningTokens ?? 0)) reasoning"), // [ios-screens]
@@ -303,9 +389,9 @@ struct MobileUsageScreen: View {
     private func byType(_ r: UsageReport) -> some View {
         let t = r.totals
         let segments: [(String, Double, Double)] = metric == "cost"
-            ? Self.costByType(r).map { ($0.0, $0.1, $0.2) }
+            ? Self.costByType(r).map { ($0.0, $0.1, $0.2) }.filter { $0.0 != "Other" || $0.1 > 0 }
             : [("Input", Double(t.inputTokens), 0.6), ("Cache read", Double(t.cacheReadTokens), 0.3),
-               ("Cache write", Double(t.cacheWriteTokens), 0.72), ("Output", Double(t.outputTokens), 1.0)]
+               ("Cache write", Double(t.cacheWriteTokens), 0.72)] + Self.outputSegments(t)
         let total = max(segments.reduce(0) { $0 + $1.1 }, 0.000_001)
         return section(metric == "cost" ? "Cost" : "Tokens") {
             VStack(alignment: .leading, spacing: 12) {
@@ -342,11 +428,74 @@ struct MobileUsageScreen: View {
         }
     }
 
+    // MARK: Providers
+
+    /// [ios-parity2] T3 ProviderSection : une ligne par fournisseur, part du coût ou des tokens.
+    struct ProviderRow: Identifiable { let id: String; let cost: Double; let tokens: UInt64 }
+
+    static func providerRows(_ r: UsageReport) -> [ProviderRow] {
+        var acc: [String: (Double, UInt64)] = [:]
+        for m in r.byModel {
+            let key = m.provider.isEmpty ? m.source : m.provider
+            acc[key, default: (0, 0)].0 += m.costUsd
+            acc[key, default: (0, 0)].1 += m.totalTokens
+        }
+        return acc.map { ProviderRow(id: $0.key, cost: $0.value.0, tokens: $0.value.1) }.filter { $0.cost > 0 || $0.tokens > 0 }
+    }
+
+    static func providerLabel(_ p: String) -> String {
+        switch p.lowercased() {
+        case "claude", "claudeagent", "claude-code", "anthropic": "Claude Code"
+        case "codex", "openai": "Codex"
+        case "gemini", "google": "Gemini"
+        case "fondation": "Fondation"
+        default: p.prefix(1).uppercased() + p.dropFirst()
+        }
+    }
+
+    @ViewBuilder
+    private func providers(_ r: UsageReport) -> some View {
+        let cost = metric == "cost"
+        let rows = Self.providerRows(r).filter { !hiddenProviders.contains($0.id) }.sorted { cost ? $0.cost > $1.cost : $0.tokens > $1.tokens }
+        let totalCost = max(rows.reduce(0) { $0 + $1.cost }, 0.000_001)
+        let totalTokens = max(Double(rows.reduce(UInt64(0)) { $0 + $1.tokens }), 1)
+        if !rows.isEmpty {
+            section("Providers") {
+                VStack(spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { i, p in
+                        let share = cost ? p.cost / totalCost : Double(p.tokens) / totalTokens
+                        let pct = String(format: "%.1f%%", share * 100)
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                MobileProviderLogo(provider: p.id, size: 16)
+                                Text(Self.providerLabel(p.id)).font(.system(size: 16)).foregroundStyle(T3M.fg)
+                                Spacer()
+                                Text(cost ? Self.usd(p.cost) : Self.compact(p.tokens))
+                                    .font(.system(size: 16)).monospacedDigit().foregroundStyle(T3M.fg)
+                            }
+                            Text(cost ? "\(pct) of cost · \(Self.compact(p.tokens)) \(p.tokens == 1 ? "token" : "tokens")"
+                                      : "\(pct) of tokens · \(Self.usd(p.cost))")
+                                .font(.system(size: 13)).monospacedDigit().foregroundStyle(T3M.muted)
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 12)
+                        .overlay(alignment: .top) { if i > 0 { Divider().overlay(T3M.borderSubtle) } }
+                        .accessibilityElement(children: .ignore)
+                        // [w4] T3 ProviderSection : nom, montant, part (« of cost » / « of tokens »), puis l'autre mesure.
+                        .accessibilityLabel([Self.providerLabel(p.id), cost ? Self.usd(p.cost) : "\(Self.compact(p.tokens)) tokens",
+                                             cost ? "\(pct) of cost" : "\(pct) of tokens",
+                                             cost ? "\(Self.compact(p.tokens)) tokens" : Self.usd(p.cost)].joined(separator: ", "))
+                    }
+                }
+            }
+        }
+    }
+
     // MARK: By model
 
     private func byModel(_ r: UsageReport) -> some View {
         let models = r.byModel
             .filter { $0.costUsd > 0 || $0.inputTokens + $0.outputTokens > 0 }
+            .filter { !hiddenProviders.contains($0.provider.isEmpty ? $0.source : $0.provider) } // [w4] Filters
             .sorted { metric == "cost" ? $0.costUsd > $1.costUsd : Self.tokens($0) > Self.tokens($1) }
         let total = max(metric == "cost" ? models.reduce(0) { $0 + $1.costUsd } : Double(models.reduce(0) { $0 + Self.tokens($1) }), 0.000_001)
         return Group {
@@ -394,9 +543,36 @@ struct MobileUsageScreen: View {
         }
     }
 
+    /// Usage request failed with nothing cached: the real error and a way to try again.
+    private func errorCard(_ message: String) -> some View {
+        VStack(spacing: 12) {
+            Text("Could not load usage from \(store.environmentLabel).")
+                .font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.fg)
+            Text(message).font(.system(size: 13)).foregroundStyle(T3M.muted)
+            Button {
+                if !store.isConnected { store.retryConnectionNow() }
+                error = nil
+                Task { await load() }
+            } label: {
+                Text("Retry").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg)
+                    .padding(.horizontal, 20).frame(height: 36).background(Color.white.opacity(0.1), in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity).padding(.vertical, 48)
+    }
+
     private func note(_ text: String) -> some View {
         Text(text).font(.system(size: 15)).foregroundStyle(T3M.muted)
             .frame(maxWidth: .infinity).multilineTextAlignment(.center).padding(.vertical, 64)
+    }
+
+    /// [w4] T3 TokenBreakdown : les tokens de réflexion à part (« Thinking »), le reste en « Other output ».
+    static func outputSegments(_ t: UsageTotals) -> [(String, Double, Double)] {
+        let thinking = min(t.reasoningTokens ?? 0, t.outputTokens)
+        guard thinking > 0 else { return [("Output", Double(t.outputTokens), 1.0)] }
+        return [("Thinking", Double(thinking), 0.45), ("Other output", Double(t.outputTokens - thinking), 1.0)]
     }
 
     static func tokens(_ m: ModelUsage) -> UInt64 { m.inputTokens + m.outputTokens + m.cacheReadTokens + m.cacheWriteTokens }
@@ -411,7 +587,10 @@ struct MobileUsageScreen: View {
             parts[2] += Double(m.cacheWriteTokens) * rates[3] / 1_000_000
             parts[3] += Double(m.outputTokens) * rates[1] / 1_000_000
         }
-        return [("Input", parts[0], 0.6), ("Cache read", parts[1], 0.3), ("Cache write", parts[2], 0.72), ("Output", parts[3], 1.0)]
+        // [ios-parity2] T3 « Other » (cost category) : coût rapporté sans tarifs pour le ventiler, sous un cent c'est de l'arrondi.
+        let unsplit = r.totals.costUsd - parts.reduce(0, +)
+        return [("Input", parts[0], 0.6), ("Cache read", parts[1], 0.3), ("Cache write", parts[2], 0.72), ("Output", parts[3], 1.0),
+                ("Other", unsplit >= 0.005 ? unsplit : 0, 0.45)]
     }
 
     static func usd(_ v: Double) -> String {
@@ -434,5 +613,92 @@ struct MobileUsageScreen: View {
         if d >= 1e6 { return fmt(d / 1e6, "M") }
         if d >= 1e3 { return fmt(d / 1e3, "K") }
         return "\(n)"
+    }
+}
+
+/// Sélecteur à segments de l'écran Usage (iOS 26) : rail en Liquid Glass, segment choisi en pastille
+/// de verre qui glisse d'un choix à l'autre. Même composant pour la vue (Cost / Tokens / Limits) et la
+/// période (24h / 7d / 30d / 90d). Matériau fin avant iOS 26.
+struct MobileUsageSegments<Value: Hashable>: View {
+    struct Option {
+        let value: Value
+        let label: String
+        let accessibility: String
+    }
+
+    let options: [Option]
+    @Binding var selection: Value
+    var height: CGFloat = 36
+    @Namespace private var ns
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(options.indices, id: \.self) { i in
+                let o = options[i]
+                let on = o.value == selection
+                Button {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { selection = o.value }
+                } label: {
+                    Text(o.label)
+                        .font(.system(size: height > 34 ? 15 : 14, weight: on ? .semibold : .medium))
+                        .foregroundStyle(on ? T3M.fg : T3M.muted)
+                        .frame(maxWidth: .infinity).frame(height: height)
+                        .background {
+                            if on { thumb.matchedGeometryEffect(id: "thumb", in: ns) }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(o.accessibility)
+                .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+            }
+        }
+        .padding(3)
+        .background { track }
+        .sensoryFeedback(.selection, trigger: selection)
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private var thumb: some View {
+        if #available(iOS 26.0, *) {
+            Capsule().fill(T3M.fg.opacity(0.12)).glassEffect(.regular.interactive(), in: Capsule())
+        } else {
+            Capsule().fill(T3M.fg.opacity(0.14))
+        }
+    }
+
+    @ViewBuilder private var track: some View {
+        if #available(iOS 26.0, *) {
+            Color.clear.glassEffect(.regular, in: Capsule())
+        } else {
+            Capsule().fill(.thinMaterial)
+        }
+    }
+}
+
+/// Derniers rapports Usage reçus, par environnement, période et accord agents : la page s'affiche
+/// tout de suite à l'ouverture, avant la réponse du daemon (Caches/usage-reports).
+enum MobileUsageCache {
+    private static var dir: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("usage-reports", isDirectory: true)
+    }
+
+    static func key(base: URL, days: Int, agents: Bool) -> String {
+        "\(base.host() ?? "local")-\(base.port ?? 0)-\(days)-\(agents ? "a" : "n")"
+    }
+
+    static func read(_ key: String) -> UsageReport? {
+        guard let url = dir?.appendingPathComponent("\(key).json"), let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(UsageReport.self, from: data)
+    }
+
+    static func write(_ report: UsageReport, key: String) {
+        guard let dir else { return }
+        var r = report
+        r.refreshing = nil
+        r.progress = nil
+        guard let data = try? JSONEncoder().encode(r) else { return }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? data.write(to: dir.appendingPathComponent("\(key).json"), options: .atomic)
     }
 }

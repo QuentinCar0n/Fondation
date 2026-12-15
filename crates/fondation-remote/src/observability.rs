@@ -568,6 +568,7 @@ async fn writer_loop(
         .build()
         .unwrap_or_default();
     let mut spans: Vec<SpanRecord> = Vec::new();
+    #[allow(clippy::type_complexity)]
     let mut logs: Vec<(String, LogRecord, Option<(String, String)>)> = Vec::new();
     let mut counts: HashMap<String, (u64, u64)> = HashMap::new();
     let started = unix_nano(SystemTime::now());
@@ -622,11 +623,10 @@ fn append_line<T: Serialize>(path: &Path, rec: &T) {
         .create(true)
         .append(true)
         .open(path)
+        && let Ok(mut line) = serde_json::to_vec(rec)
     {
-        if let Ok(mut line) = serde_json::to_vec(rec) {
-            line.push(b'\n');
-            let _ = f.write_all(&line);
-        }
+        line.push(b'\n');
+        let _ = f.write_all(&line);
     }
 }
 
@@ -725,6 +725,7 @@ async fn export_spans(
     post_otlp(http, url, h, &body).await;
 }
 
+#[allow(clippy::type_complexity)]
 async fn export_logs(
     http: &reqwest::Client,
     r: &Running,
@@ -918,7 +919,7 @@ pub fn read_diagnostics(trace_path: &Path, slow_ms: u64) -> Value {
         }
     }
     let mut common: Vec<_> = groups.into_iter().filter(|(_, (c, _))| *c > 1).collect();
-    common.sort_by(|a, b| b.1.0.cmp(&a.1.0));
+    common.sort_by_key(|c| std::cmp::Reverse(c.1.0));
     let common: Vec<Value> = common
         .into_iter()
         .take(10)
@@ -926,7 +927,7 @@ pub fn read_diagnostics(trace_path: &Path, slow_ms: u64) -> Value {
         .collect();
 
     let mut latest: Vec<&&SpanRecord> = failures.iter().collect();
-    latest.sort_by(|a, b| b.end_unix_nano.cmp(&a.end_unix_nano));
+    latest.sort_by_key(|s| std::cmp::Reverse(s.end_unix_nano));
     let latest: Vec<Value> = latest
         .into_iter()
         .take(10)
@@ -945,7 +946,7 @@ pub fn read_diagnostics(trace_path: &Path, slow_ms: u64) -> Value {
         *level_counts.entry(l.log.level.clone()).or_default() += 1;
         logs.push((l.log.time_unix_nano, json!({ "span_name": l.span_name, "level": l.log.level, "message": l.log.message, "seen_at": iso(l.log.time_unix_nano), "trace_id": "", "span_id": "" })));
     }
-    logs.sort_by(|a, b| b.0.cmp(&a.0));
+    logs.sort_by_key(|l| std::cmp::Reverse(l.0));
     let logs: Vec<Value> = logs.into_iter().take(20).map(|(_, v)| v).collect();
 
     json!({

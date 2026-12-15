@@ -40,9 +40,10 @@ struct MSDatabaseStorageNotice: View {
                 Color.clear.frame(height: 0)
             } else {
                 MSSection("Reclaim database space",
-                          footer: "These databases still hold space freed by history cleanup. Run the command on each machine to reclaim it. It restarts the background service. Quit the desktop app first if it hosts the environment.") {
+                          footer: "Run the copied command on each machine.",
+                          info: "These databases still hold space freed by history cleanup. Run the command on each machine to reclaim it. It restarts the background service. Quit the desktop app first if it hosts the environment.") {
                     ForEach(Array(list.enumerated()), id: \.element.id) { i, row in
-                        MSActionRow(icon: "doc.on.doc", label: row.label, description: row.status.compactCommand,
+                        MSActionRow(icon: "doc.on.doc", label: row.label, hint: row.status.compactCommand,
                                     value: Self.gib(row.status.reclaimableBytes), separated: i > 0, chevron: false) {
                             UIPasteboard.general.string = row.status.compactCommand
                             UINotificationFeedbackGenerator().notificationOccurred(.success)

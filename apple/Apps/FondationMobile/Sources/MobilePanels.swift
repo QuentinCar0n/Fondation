@@ -122,7 +122,7 @@ struct MobileSidebar: View {
                         Button { onOpen(t) } label: {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(h.threadTitle).font(.system(size: 13, weight: .medium)).foregroundStyle(T3.textStrong(scheme)).lineLimit(1)
-                                Text(h.snippet).font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme)).lineLimit(2)
+                                SearchMatchExcerpt(hit: h, query: searchQuery, size: 12, lineLimit: 2)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 10).padding(.vertical, 7).contentShape(Rectangle())
@@ -285,17 +285,23 @@ struct MobileRightPanel: View {
                 .accessibilityAddTraits(.isSelected)
                 Menu {
                     ForEach(MobileSurface.allCases) { s in
-                        Button { surface = s } label: { Label(s.t3Label, systemImage: "square") }
+                        Button { withAnimation(MobileMotion.fade) { surface = s } } label: { Label(s.t3Label, systemImage: "square") } // [motion]
                     }
                 } label: {
                     T3Icon(name: .plus, size: 16, color: T3.fgMuted(scheme)).frame(width: 28, height: 28)
                 }
                 .accessibilityLabel("Add panel surface")
                 Spacer(minLength: 4)
-                MobileIconButton(icon: .maximize, label: maximized ? "Restore panel" : "Maximize panel", active: maximized) { maximized.toggle() }
-                MobileIconButton(icon: .panelList, label: "Toggle thread details panel", active: detailsActive, action: onToggleDetails)
-                MobileIconButton(icon: .panelBottom, label: "Toggle terminal drawer", active: terminalActive, action: onToggleTerminal)
-                MobileIconButton(icon: .panelRight, label: docked ? "Close inspector" : "Toggle right panel", active: true, action: onClose)
+                if UIDevice.current.userInterfaceIdiom == .pad {
+                    MobileIconButton(icon: .maximize, label: maximized ? "Restore panel" : "Maximize panel", active: maximized) { maximized.toggle() }
+                    MobileIconButton(icon: .panelList, label: "Toggle thread details panel", active: detailsActive, action: onToggleDetails)
+                    MobileIconButton(icon: .panelBottom, label: "Toggle terminal drawer", active: terminalActive, action: onToggleTerminal)
+                    MobileIconButton(icon: .panelRight, label: docked ? "Close inspector" : "Toggle right panel", active: true, action: onClose)
+                } else {
+                    // Téléphone : panneau plein écran, un seul bouton Fermer bien visible.
+                    // Liquid Glass (iOS 26) : bouton rond en verre, comme les boutons de barre système.
+                    FilesGlassIconButton(systemImage: "xmark", label: "Close panel", action: onClose)
+                }
             }
             .padding(.leading, 8)
             .padding(.trailing, 13)
@@ -316,10 +322,13 @@ struct MobileRightPanel: View {
                     PullRequestsSurfaceView(store: store) { _ in }
                 case .browser:
                     BrowserPreviewView()
+                case .devices:
+                    MobileDevicesSurface(store: store)
                 case .sideChat:
                     SideChatView(store: store, onClose: onClose, onAddToChat: onQuote)
                 }
             }
+            .id(surface).transition(.opacity) // [motion] fondu entre surfaces (Browser, Devices, ...)
             .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
             .clipped()
             }

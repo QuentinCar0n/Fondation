@@ -1,5 +1,11 @@
 import Foundation
+import Network
 import Observation
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Complete real-time client store for Fondation Ultra (macOS, iOS, iPadOS).
 /// Hydrates on frame 0 from local disk cache, then maintains a persistent `/ws-json` push stream
@@ -12,8 +18,15 @@ public final class FondationStoreViewModel {
     public var createThreadFailure: String?
     /// [threads-A] Reason of the last send_turn the daemon refused (managed policy maxRuntimeMode), nil after a success.
     public var sendTurnFailure: String?
-    public var shell: ShellSnapshot?
+    public var shell: ShellSnapshot? {
+        // Icônes de projet : le magasin partagé suit le démon et la liste des projets.
+        didSet { if let shell, shell.projects != oldValue?.projects { ProjectIconStore.shared.sync(base: baseURL, projects: shell.projects) } }
+    }
     public var settledThreads: [ThreadSummary] = []
+    /// Fils archivés (`archived_at_ms`, GET /api/threads/archived) : hors des listes, badge « Archived » en recherche.
+    public var archivedThreadIds: Set<String> = []
+    /// Liste complète des fils archivés, plus récents d'abord (page Archived, chargée à la demande).
+    public var archivedThreads: [ThreadSummary] = []
     public var selectedThreadId: String?
     /// Vrai quand l'utilisateur a ouvert un brouillon : aucune auto-sélection ne doit l'écraser.
     public var draftRequested = false
@@ -24,6 +37,9 @@ public final class FondationStoreViewModel {
     public var sideChatThreadId: String?
     public var sideChatPage: TimelinePage?
     public var currentDiffs: [DiffFile] = []
+    /// T3 DiffPanel : « Loading diff… » pendant la lecture, « Retry loading diff » si elle échoue.
+    public var diffLoading = false
+    public var diffLoadFailed = false
     public var viewedFiles: Set<String> = []
     public var searchResults: [SearchHit] = []
     /// Trous de la timeline chargée (id de l'item qui suit le trou), voir FondationAPI+TimelineGaps.
@@ -56,6 +72,9 @@ public final class FondationStoreViewModel {
     public var fileSearchHits: [ContentSearchMatch] = []
     public var gitStatus: GitStatusInfo?
     public var gitRefs: [GitBranchRef] = []
+    /// Projet auquel `gitStatus` et `gitRefs` se rapportent (nil tant que rien n'est chargé).
+    public var gitStatusProjectId: String?
+    public var gitRefsProjectId: String?
     public var gitCommits: [GitCommitInfo] = []
     public var worktrees: [WorktreeInfo] = []
     public var pullRequests: [PullRequestSummary] = []
@@ -86,10 +105,48 @@ public final class FondationStoreViewModel {
     /// Tentatives échouées consécutives (T3 : "Retrying · attempt N").
     public var failedAttempts = 0
 
+    /// Time from the last lost event stream to a confirmed reconnect, in ms (diagnostics).
+    public private(set) var lastReconnectMs: Int?
+    /// Event stream keepalive: a ping every `streamPingEvery` s that gets no pong within
+    /// `streamPingTimeout` s ends the stream, so a half-open socket (Mac asleep, Wi-Fi gone)
+    /// never leaves a "connected" UI that receives nothing.
+    nonisolated static let streamPingEvery: TimeInterval = 20
+    nonisolated static let streamPingTimeout: TimeInterval = 8
+
     let session: URLSession
     private var cacheURL: URL
     private var wsTask: URLSessionWebSocketTask?
     private var syncLoopTask: Task<Void, Never>?
+    /// First retry after a lost stream is immediate: over Fondation Connect the tunnel holds the
+    /// request until its link is back, so there is nothing to wait for.
+    @ObservationIgnored private var syncBackoff = ReconnectBackoff(base: 0.4, cap: 2, firstRetry: 0.02, hostOfflineCap: 2)
+    /// Pending "mark the shell stale" after the stream dropped (see `streamDropped`).
+    @ObservationIgnored private var staleGrace: Task<Void, Never>?
+    /// Latency probe: when the app launched or came back, and which milestones are still due.
+    @ObservationIgnored private var latencyMark: (at: Date, reason: String, shell: Bool, stream: Bool)?
+    /// Diagnostics sink (the iOS app writes it to the tunnel log). Never receives payloads.
+    nonisolated(unsafe) public static var diagnostic: (@Sendable (String) -> Void)?
+    /// A stream that drops is given this long to come back before the UI says "Reconnecting".
+    nonisolated static let staleGraceSeconds: TimeInterval = 1.5
+    @ObservationIgnored private var backoffSleep: Task<Void, Never>?
+    @ObservationIgnored private var attemptStartedAt: Date?
+    @ObservationIgnored private var streamLostAt: Date?
+    @ObservationIgnored private var lifecycleObservers: [NSObjectProtocol] = []
+    @ObservationIgnored private var pathMonitor: NWPathMonitor?
+    @ObservationIgnored private var lastPathSatisfied: Bool?
+    /// Refreshes asked by the event stream, run one at a time outside the receive loop (see `requestRefresh`).
+    @ObservationIgnored private var pendingRefresh = PendingRefresh()
+    @ObservationIgnored private var refreshRunner: Task<Void, Never>?
+    /// The Settled list was loaded once: from then on the event stream keeps it current.
+    @ObservationIgnored private var settledLoaded = false
+
+    struct PendingRefresh: Equatable {
+        var shell = false
+        var settled = false
+        var thread = false
+        var diff = false
+        var isEmpty: Bool { !shell && !settled && !thread }
+    }
 
     /// `FONDATION_DAEMON_URL` (env) points the app at another daemon, e.g. a perf daemon
     /// seeded with a long thread, without touching the demo daemon on :7433.
@@ -131,6 +188,9 @@ public final class FondationStoreViewModel {
         shell = cached.snapshot
         shellSourceURL = baseURL
         shellIsStale = true
+        // `draftRequested` (iOS: navigation by pushed routes, or an open draft): an environment
+        // switch must not replace the chat on screen with the cache's latest thread.
+        guard !draftRequested else { return }
         selectedThreadId = cached.snapshot.activeThreads.first(where: { $0.isSideChat != true })?.id
         cacheSelectedId = selectedThreadId
     }
@@ -169,21 +229,150 @@ public final class FondationStoreViewModel {
 
     public func startSync() {
         syncLoopTask?.cancel()
+        startLifecycleObservers()
+        markLatency("start")
         syncLoopTask = Task { [weak self] in
-            var backoffMs: UInt64 = 400
             while !Task.isCancelled {
                 guard let self else { return }
-                await self.refreshAllInitial()
+                self.attemptStartedAt = Date()
+                // Only the shell gates the live stream. Providers can take seconds on a daemon
+                // that just started (it probes every CLI): waiting for them kept a reconnected
+                // app without live events for up to the 15 s request timeout.
+                await self.refreshShell()
+                self.attemptStartedAt = nil
                 if self.isConnected {
-                    backoffMs = 400
+                    Task { [weak self] in await self?.refreshSecondary() }
+                    self.syncBackoff.reset()
+                    if let lost = self.streamLostAt {
+                        self.lastReconnectMs = Int(Date().timeIntervalSince(lost) * 1000)
+                        self.streamLostAt = nil
+                    }
                     await self.runWebSocketLoop()
+                    if !Task.isCancelled && self.streamLostAt == nil { self.streamLostAt = Date() }
                 }
                 self.isRealtimeStreaming = false
-                try? await Task.sleep(for: .milliseconds(backoffMs))
-                backoffMs = min(backoffMs * 2, 5000)
+                if Task.isCancelled { return }
+                await self.sleepUnlessKicked(self.syncBackoff.next())
             }
         }
     }
+
+    /// Waits out the backoff; `kickSync` ends the wait early.
+    private func sleepUnlessKicked(_ seconds: TimeInterval) async {
+        let t = Task<Void, Never> { _ = try? await Task.sleep(for: .milliseconds(Int(seconds * 1000))) }
+        backoffSleep = t
+        await t.value
+        backoffSleep = nil
+    }
+
+    /// Something suggests the daemon is reachable again (app active, network back, tunnel
+    /// online, Mac awake): retry now instead of waiting out the backoff, and make sure a
+    /// stream that looks alive really is.
+    public func kickSync(reason: String) {
+        guard syncLoopTask != nil else { return }
+        syncBackoff.reset()
+        let r = reason.lowercased()
+        if r.contains("becomeactive") || r.contains("didwake") || r.contains("scene active") { markLatency("active") }
+        if let sleeping = backoffSleep {
+            sleeping.cancel()
+        } else if let task = wsTask, isRealtimeStreaming {
+            // A suspended app (phone in the background, relay reconnecting) may have missed
+            // events: read the lists again now, without waiting for the ping below.
+            requestRefresh { $0.shell = true; $0.settled = true; $0.thread = true }
+            Task { [weak self] in
+                if await Self.ping(task, timeout: Self.streamPingTimeout / 2) {
+                    self?.noteLatency(stream: true)
+                    return
+                }
+                guard let self, self.wsTask === task else { return }
+                Self.diagnostic?("[store] stream did not answer a ping after \(reason): reopening")
+                task.cancel(with: .abnormalClosure, reason: nil)
+            }
+        } else if let started = attemptStartedAt, Date().timeIntervalSince(started) > 2 {
+            // An attempt began on the previous network and may wait for its 15 s timeout.
+            stopSync()
+            startSync()
+        }
+    }
+
+    /// Starts a latency measurement (launch, back to the foreground). The first one wins until
+    /// both milestones are reached.
+    private func markLatency(_ reason: String) {
+        if let m = latencyMark, Date().timeIntervalSince(m.at) < 5 { return }
+        latencyMark = (Date(), reason, false, false)
+    }
+
+    /// A milestone of the current measurement: fresh shell from the daemon, or live stream.
+    private func noteLatency(shell: Bool = false, stream: Bool = false) {
+        guard var m = latencyMark else { return }
+        let ms = Int(Date().timeIntervalSince(m.at) * 1000)
+        if shell && !m.shell { m.shell = true; Self.diagnostic?("[store] fresh shell \(ms) ms after \(m.reason)") }
+        if stream && !m.stream { m.stream = true; Self.diagnostic?("[store] live stream \(ms) ms after \(m.reason)") }
+        latencyMark = (m.shell && m.stream) || ms > 60_000 ? nil : m
+    }
+
+    /// The event stream ended. Over Fondation Connect it usually comes back within a few hundred
+    /// milliseconds (the loop retries at once): only a stream still missing after
+    /// `staleGraceSeconds` turns the shown state stale ("Reconnecting").
+    private func streamDropped() {
+        staleGrace?.cancel()
+        staleGrace = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(Int(Self.staleGraceSeconds * 1000)))
+            guard !Task.isCancelled, let self, !self.isRealtimeStreaming else { return }
+            self.shellIsStale = self.shell != nil
+        }
+    }
+
+    /// Sends a WebSocket ping; false when no pong comes back within `timeout`.
+    nonisolated static func ping(_ task: URLSessionWebSocketTask, timeout: TimeInterval) async -> Bool {
+        await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+            let once = PingOnce()
+            task.sendPing { err in if once.claim() { cont.resume(returning: err == nil) } }
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+                if once.claim() { cont.resume(returning: false) }
+            }
+        }
+    }
+
+    private func startLifecycleObservers() {
+        guard lifecycleObservers.isEmpty else { return }
+        let nc = NotificationCenter.default
+        var names: [(NotificationCenter, Notification.Name)] = [(nc, .fondationTransportOnline)]
+        #if canImport(UIKit) && !os(watchOS)
+        names.append((nc, UIApplication.didBecomeActiveNotification))
+        #elseif canImport(AppKit)
+        names.append((NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification))
+        #endif
+        for (center, name) in names {
+            lifecycleObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let port = note.userInfo?["port"] as? UInt16
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    // A tunnel to another machine coming online does not concern this store.
+                    if name == .fondationTransportOnline, let port, self.baseURL.port.map(UInt16.init) != port { return }
+                    self.kickSync(reason: name.rawValue)
+                }
+            })
+        }
+        let m = NWPathMonitor()
+        m.pathUpdateHandler = { [weak self] p in
+            let ok = p.status == .satisfied
+            Task { @MainActor in
+                guard let self else { return }
+                defer { self.lastPathSatisfied = ok }
+                // Network back, or moved to another interface: sockets on the old one are dead.
+                if ok, self.lastPathSatisfied != nil { self.kickSync(reason: "path") }
+            }
+        }
+        m.start(queue: DispatchQueue(label: "fondation.store.path"))
+        pathMonitor = m
+    }
+
+    /// The sync loop runs (it retries on its own; `kickSync` hurries it).
+    public var isSyncing: Bool { syncLoopTask != nil }
+
+    /// Tests: cuts the event stream as a lost tunnel session does.
+    func cutStreamForTesting() { wsTask?.cancel(with: .abnormalClosure, reason: nil) }
 
     public func stopSync() {
         syncLoopTask?.cancel()
@@ -205,24 +394,62 @@ public final class FondationStoreViewModel {
             failedAttempts = 0
             didAutoSelect = false
             currentPage = nil
+            settledThreads = []
+            settledLoaded = false
             cacheURL = Self.shellCacheURL(for: newURL)
             loadCachedShell()
         }
         startSync()
     }
 
-    private func refreshAllInitial() async {
-        await refreshShell()
-        guard isConnected else { return }
+    /// Everything shown besides the shell, refreshed after each (re)connect.
+    private func refreshSecondary() async {
         async let p: () = refreshProviders()
         async let s: () = refreshSettings()
-        _ = await (p, s)
+        // The open thread first: it is what the user is looking at.
         if let tid = selectedThreadId {
             await loadThread(tid)
         }
         if let pid = activeProject?.id {
             await refreshProjectContext(projectId: pid)
         }
+        // Lists that live beside the shell: changes made while this store was offline.
+        if settledLoaded { await refreshSettledThreads() }
+        await refreshArchivedThreadIds()
+        _ = await (p, s)
+    }
+
+    /// Runs the refreshes the event stream asks for, one at a time and outside the receive loop.
+    /// Before, each event awaited a shell fetch and a thread page in the loop: over Fondation
+    /// Connect a burst of events queued up and the phone fell seconds behind the Mac. Requests
+    /// that arrive while one runs are merged into the next run.
+    func requestRefresh(_ update: (inout PendingRefresh) -> Void) {
+        update(&pendingRefresh)
+        guard refreshRunner == nil else { return }
+        refreshRunner = Task { [weak self] in
+            while let me = self, !me.pendingRefresh.isEmpty, !Task.isCancelled {
+                let p = me.pendingRefresh
+                me.pendingRefresh = PendingRefresh()
+                if p.shell { await me.refreshShell() }
+                if p.settled && me.settledLoaded { await me.refreshSettledThreads() }
+                if p.thread {
+                    if let tid = me.selectedThreadId { await me.loadThread(tid, includeDiff: p.diff) }
+                    if let stid = me.sideChatThreadId { await me.loadSideChat(stid) }
+                }
+            }
+            self?.refreshRunner = nil
+        }
+    }
+
+    /// Whether a thread event can change the Settled list: the thread is settled now, was
+    /// listed there, or is gone.
+    func eventTouchesSettled(_ type: String, _ ev: [String: Any]) -> Bool {
+        guard settledLoaded else { return false }
+        if type == "thread_deleted" || type == "project_deleted" { return true }
+        guard type == "thread_upserted" else { return false }
+        if ev["settled_at_ms"] is NSNumber { return true }
+        let id = (ev["id"] as? String) ?? ""
+        return settledThreads.contains { $0.id == id }
     }
 
     private func runWebSocketLoop() async {
@@ -235,10 +462,25 @@ public final class FondationStoreViewModel {
         self.wsTask = task
         task.resume()
         self.isRealtimeStreaming = true
+        // Keepalive: a stream that stops answering is closed, which ends the receive loop below
+        // and starts a reconnect (with a fresh snapshot, so nothing is missed).
+        let pinger = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(Self.streamPingEvery))
+                if Task.isCancelled { return }
+                if await Self.ping(task, timeout: Self.streamPingTimeout) { continue }
+                guard let self, self.wsTask === task else { return }
+                task.cancel(with: .abnormalClosure, reason: nil)
+                return
+            }
+        }
+        defer { pinger.cancel() }
 
         while !Task.isCancelled {
             do {
                 let message = try await task.receive()
+                noteLatency(stream: true)
+                staleGrace?.cancel()
                 switch message {
                 case .string(let text):
                     await handleWireFrameJSON(text)
@@ -250,9 +492,10 @@ public final class FondationStoreViewModel {
                     break
                 }
             } catch {
-                // Flux coupé : le démon est peut-être mort. L'état reste affiché mais périmé
-                // jusqu'à ce que refreshShell le confirme.
-                if !Task.isCancelled { self.shellIsStale = self.shell != nil }
+                // Flux coupé : le démon est peut-être mort. L'état devient périmé s'il ne revient
+                // pas vite (`streamDropped`), sans faire clignoter « Reconnecting » pour une coupure
+                // que le tunnel répare en quelques centaines de millisecondes.
+                if !Task.isCancelled { streamDropped() }
                 break
             }
         }
@@ -277,6 +520,11 @@ public final class FondationStoreViewModel {
                 self.shellIsStale = false
                 self.isConnected = true
                 writeShellCache(snap)
+                // The daemon sends a shell when the stream (re)subscribes and when it had to
+                // skip events: reload the open thread and the Settled list so nothing that
+                // happened in between is missing (no gap between the initial fetch and the
+                // subscription).
+                requestRefresh { $0.thread = true; $0.settled = true }
             }
 
         case "event_delta":
@@ -284,20 +532,22 @@ public final class FondationStoreViewModel {
                   let evType = ev["type"] as? String else { return }
             switch evType {
             case "project_upserted", "project_deleted", "thread_upserted", "thread_deleted":
-                await refreshShell()
-                if let tid = selectedThreadId {
-                    await loadThread(tid, includeDiff: true)
+                let settled = eventTouchesSettled(evType, ev)
+                // Perf: another thread's run state change does not reload the open thread and its diff.
+                let shown = evType != "thread_upserted" || Self.eventShowsThread(ev, selectedThreadId, sideChatThreadId)
+                if evType == "thread_upserted" { applyStreamedThread(ev) }
+                requestRefresh {
+                    $0.shell = true
+                    if shown {
+                        $0.thread = true
+                        $0.diff = true
+                    }
+                    if settled { $0.settled = true }
                 }
-                if let stid = sideChatThreadId {
-                    await loadSideChat(stid)
-                }
+                await noteArchiveEvent(evType, ev)
             case "turn_item_upserted":
-                if let tid = selectedThreadId {
-                    await loadThread(tid, includeDiff: false)
-                }
-                if let stid = sideChatThreadId {
-                    await loadSideChat(stid)
-                }
+                // Perf: the event carries the item; refetch the page only when it cannot be placed.
+                if !applyStreamedItem(ev) { requestRefresh { $0.thread = true } }
             default:
                 break
             }
@@ -362,7 +612,7 @@ public final class FondationStoreViewModel {
             let (data, resp) = try await session.data(from: baseURL.appendingPathComponent("api/shell"))
             guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                 let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-                markUnreachable("The server answered with HTTP \(code).")
+                shellRefreshFailed("The server answered with HTTP \(code).")
                 return
             }
             let snap = try JSONDecoder().decode(ShellSnapshot.self, from: data)
@@ -373,6 +623,7 @@ public final class FondationStoreViewModel {
             self.lastError = nil
             self.hasAttemptedConnection = true
             self.failedAttempts = 0
+            noteLatency(shell: true)
             writeShellCache(snap)
             // Auto-sélection uniquement au premier chargement : ensuite nil = brouillon "nouveau thread".
             if !self.didAutoSelect, let c = self.cacheSelectedId, self.selectedThreadId == c,
@@ -384,14 +635,29 @@ public final class FondationStoreViewModel {
             }
             self.didAutoSelect = true
         } catch {
-            markUnreachable(error.localizedDescription)
+            shellRefreshFailed(error.localizedDescription)
         }
     }
+
+    /// A shell refresh failed. While the event stream is live (it answers pings, so the daemon
+    /// is reachable), one failed `api/shell` call, such as a timeout over a relay or a call made
+    /// after an action, must not mark the environment offline: nothing would set it back until
+    /// the stream drops, and every screen gated on `isConnected` (Usage, task editor) would show
+    /// "Connect an environment" while chats keep working. The sync loop calls this with the
+    /// stream down, where the failure does mean the daemon is unreachable.
+    private func shellRefreshFailed(_ message: String) {
+        guard Self.shellFailureMeansOffline(streamLive: isRealtimeStreaming && wsTask != nil) else { return }
+        markUnreachable(message)
+    }
+
+    /// Whether a failed `api/shell` call marks the environment offline (see `shellRefreshFailed`).
+    nonisolated static func shellFailureMeansOffline(streamLive: Bool) -> Bool { !streamLive }
 
     public func refreshSettledThreads() async {
         if let (data, _) = try? await session.data(from: baseURL.appendingPathComponent("api/shell/archived")),
            let list = try? JSONDecoder().decode([ThreadSummary].self, from: data) {
-            settledThreads = list
+            settledLoaded = true
+            if settledThreads != list { settledThreads = list }
         }
     }
 
@@ -428,7 +694,9 @@ public final class FondationStoreViewModel {
                 NotificationCenter.default.post(name: .fondationThreadNotFound, object: threadId)
                 return
             }
-            let page = try JSONDecoder().decode(TimelinePage.self, from: data)
+            let page = try await Self.decodePage(data)
+            // The user opened another thread while this page was on its way.
+            guard selectedThreadId == threadId else { return }
             if beforeOrdinal != nil, let existing = currentPage, existing.thread.id == threadId {
                 let merged = page.items + existing.items
                 self.currentPage = TimelinePage(
@@ -439,7 +707,7 @@ public final class FondationStoreViewModel {
                     totalItems: page.totalItems
                 )
             } else {
-                self.currentPage = keepingOlderWindows(page)
+                self.currentPage = keepingOlderWindows(Self.keepingNewerItems(page, over: currentPage))
             }
             if includeDiff {
                 await refreshDiff(threadId: threadId)
@@ -495,14 +763,18 @@ public final class FondationStoreViewModel {
                 URLQueryItem(name: "ignore_ws", value: diffIgnoreWhitespace ? "true" : "false"),
             ]
         }
+        if baseRef == nil { diffLoading = true }
+        var loaded = false
         if let url = comps?.url,
            let (diffData, resp) = try? await session.data(from: url),
            let diffs = try? JSONDecoder().decode([DiffFile].self, from: diffData) {
             self.currentDiffs = diffs
+            loaded = true
             if let http = resp as? HTTPURLResponse {
                 self.diffBaseLabel = http.value(forHTTPHeaderField: "x-fondation-diff-base")
             }
         }
+        if baseRef == nil { diffLoading = false; diffLoadFailed = !loaded }
         if let (vData, _) = try? await session.data(from: baseURL.appendingPathComponent("api/threads/\(threadId)/viewed")),
            let vList = try? JSONDecoder().decode([String].self, from: vData) {
             self.viewedFiles = Set(vList)
@@ -516,12 +788,21 @@ public final class FondationStoreViewModel {
         _ = await postJSON("api/threads/\(tid)/viewed", body: ["file_path": filePath, "viewed": next])
     }
 
+    /// Préfixe de `commandOutputErrors` quand le daemon n'a plus la sortie (suivi de `kept_since_ms`).
+    public static let commandOutputGonePrefix = "fondation.output-gone:"
+
     public func fetchCommandOutput(commandId: String) async {
         do {
             let (data, resp) = try await session.data(from: baseURL.appendingPathComponent("api/command-output/\(commandId)"))
             let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
             if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                 commandOutputErrors[commandId] = (obj?["error"] as? String) ?? "HTTP \(http.statusCode)"
+                return
+            }
+            // [ios-parity2] Sortie gardée en mémoire par le daemon : absente pour une commande d'avant son démarrage.
+            if obj?["available"] as? Bool == false, let since = (obj?["kept_since_ms"] as? NSNumber)?.int64Value {
+                commandOutputErrors[commandId] = Self.commandOutputGonePrefix + String(since)
+                commandOutputs[commandId] = ""
                 return
             }
             if let output = obj?["output"] as? String {
@@ -921,10 +1202,12 @@ public final class FondationStoreViewModel {
         if let (d, _) = try? await session.data(from: baseURL.appendingPathComponent("api/projects/\(projectId)/git/status")),
            let st = try? JSONDecoder().decode(GitStatusInfo.self, from: d) {
             gitStatus = st
+            gitStatusProjectId = projectId
         }
         if let (d, _) = try? await session.data(from: baseURL.appendingPathComponent("api/projects/\(projectId)/git/refs")),
            let refs = try? JSONDecoder().decode([GitBranchRef].self, from: d) {
             gitRefs = refs
+            gitRefsProjectId = projectId
         }
         if let (d, _) = try? await session.data(from: baseURL.appendingPathComponent("api/projects/\(projectId)/git/commits")),
            let commits = try? JSONDecoder().decode([GitCommitInfo].self, from: d) {
@@ -1310,12 +1593,29 @@ public final class FondationStoreViewModel {
     /// Like postDispatch, but keeps the daemon's refusal (HTTP 400 body) in `sendTurnFailure`.
     private func postDispatchReportingRefusal(_ command: [String: Any]) async {
         let envelope: [String: Any] = ["idempotency_key": "k_\(UUID().uuidString)", "command": command]
-        let (status, data) = await postJSONWithStatus("api/dispatch", body: envelope)
-        lastSendTurnStatus = status
-        if status == 400 {
-            let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            sendTurnFailure = text.isEmpty ? "An error occurred." : text
+        var (status, data) = await postJSONWithStatus("api/dispatch", body: envelope)
+        // Relais instable : même clé d'idempotence, le daemon ignore un doublon déjà reçu.
+        var tries = 0
+        while (status == 0 || status >= 500), tries < 2 {
+            tries += 1
+            try? await Task.sleep(for: .milliseconds(800 * tries))
+            (status, data) = await postJSONWithStatus("api/dispatch", body: envelope)
         }
+        lastSendTurnStatus = status
+        if let failure = Self.dispatchFailureMessage(status: status, body: data) {
+            sendTurnFailure = failure
+        }
+    }
+
+    /// What the composer shows when `api/dispatch` did not accept a message, or nil when it did.
+    /// Every non-2xx answer is a failure: a 401, 403, 404, 409 or 422 used to look sent.
+    nonisolated static func dispatchFailureMessage(status: Int, body: Data) -> String? {
+        if (200..<300).contains(status) { return nil }
+        if status == 0 || status >= 500 {
+            return "Message not sent. The connection to the host was lost."
+        }
+        let text = String(data: body, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return text.isEmpty ? "An error occurred." : text
     }
 
     private func postDispatch(_ command: [String: Any]) async {
@@ -1413,4 +1713,11 @@ final class UploadProgressDelegate: NSObject, URLSessionTaskDelegate, @unchecked
         guard totalBytesExpectedToSend > 0 else { return }
         onProgress(Double(totalBytesSent) / Double(totalBytesExpectedToSend))
     }
+}
+
+/// One-shot latch for the ping continuation (pong and timeout race).
+private final class PingOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var done = false
+    func claim() -> Bool { lock.lock(); defer { lock.unlock() }; if done { return false }; done = true; return true }
 }

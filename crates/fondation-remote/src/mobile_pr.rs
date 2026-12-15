@@ -330,10 +330,10 @@ pub fn stack_chains(prs: &[(u64, String, String, bool)]) -> HashMap<u64, (Vec<u6
         .collect();
     let mut child: HashMap<u64, u64> = HashMap::new();
     for p in &open {
-        if let Some(&parent) = by_head.get(p.2.as_str()) {
-            if parent != p.0 {
-                child.entry(parent).or_insert(p.0);
-            }
+        if let Some(&parent) = by_head.get(p.2.as_str())
+            && parent != p.0
+        {
+            child.entry(parent).or_insert(p.0);
         }
     }
     let mut out = HashMap::new();
@@ -571,79 +571,268 @@ fn projects(rt: &FondationRuntime) -> Result<Vec<(String, String, PathBuf)>, Api
 struct ListQuery {
     state: Option<String>,
     limit: Option<usize>,
+    /// `true` : ne pas rendre une liste plus vieille que quelques secondes (tirage pour
+    /// rafraîchir, deuxième passe après une réponse `stale`). Rejoint une lecture en cours.
+    fresh: Option<bool>,
+    /// `true` : le client sait lire `cache` et accepte une liste périmée tout de suite (il refait
+    /// un appel `fresh` ensuite). Sans ce drapeau, jamais de liste plus vieille que le TTL.
+    swr: Option<bool>,
 }
 
+/// Une liste plus jeune que ça est rendue sans `gh`.
+pub const LIST_TTL: Duration = Duration::from_secs(45);
+/// Avec `fresh=true` : une lecture de moins de 5 s suffit (deux tirages rapides = un seul `gh`).
+pub const LIST_FRESH_TTL: Duration = Duration::from_secs(5);
+/// Limite d'un projet : au-delà, il passe en erreur et les autres s'affichent.
+pub const PROJECT_TIMEOUT: Duration = Duration::from_secs(25);
+/// Projets lus en même temps (un `gh` chacun).
+pub const MAX_PARALLEL: usize = 6;
+
+pub(crate) fn list_policy(fresh: bool, swr: bool) -> crate::forge_cache::Policy {
+    crate::forge_cache::Policy {
+        ttl: if fresh { LIST_FRESH_TTL } else { LIST_TTL },
+        fresh: fresh || !swr,
+    }
+}
+
+/// Empreinte de l'ensemble des projets : un projet ajouté ou retiré change la clé du cache.
+pub(crate) fn projects_fingerprint<'a>(roots: impl Iterator<Item = (&'a str, &'a Path)>) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for (id, root) in roots {
+        id.hash(&mut h);
+        root.hash(&mut h);
+    }
+    format!("{:016x}", h.finish())
+}
+
+/// Lit les projets en parallèle (au plus `MAX_PARALLEL` `gh` à la fois, chacun limité à
+/// `PROJECT_TIMEOUT`). Un projet sans remote est ignoré en silence, comme dans T3.
+async fn fetch_list(
+    gh: PathBuf,
+    projects: Vec<(String, String, PathBuf)>,
+    state: String,
+    limit: usize,
+) -> MobilePrList {
+    let sem = Arc::new(tokio::sync::Semaphore::new(MAX_PARALLEL));
+    // Le login (mis en mémoire après la première lecture) part en même temps que les listes.
+    let viewer_task = {
+        let gh = gh.clone();
+        let root = projects.first().map(|p| p.2.clone());
+        tokio::task::spawn_blocking(move || root.and_then(|r| viewer(&gh, &r)))
+    };
+    let mut set = tokio::task::JoinSet::new();
+    for (i, (pid, name, root)) in projects.into_iter().enumerate() {
+        let (gh, state, sem) = (gh.clone(), state.clone(), Arc::clone(&sem));
+        set.spawn(async move {
+            let _permit = sem.acquire_owned().await;
+            let out = crate::forge_cache::blocking_with_timeout(PROJECT_TIMEOUT, move || {
+                if !crate::forge_cache::has_git_remote(&root) {
+                    return Ok(None);
+                }
+                gh_json(&gh, &root, &list_args(&state, limit)).map(Some)
+            })
+            .await;
+            (i, pid, name, out)
+        });
+    }
+    let mut rows = Vec::new();
+    while let Some(joined) = set.join_next().await {
+        if let Ok(row) = joined {
+            rows.push(row);
+        }
+    }
+    // Ordre stable (celui des projets), quel que soit l'ordre d'arrivée.
+    rows.sort_by_key(|r| r.0);
+    let viewer = viewer_task.await.ok().flatten();
+    let mut items = Vec::new();
+    let mut errors = Vec::new();
+    let mut has_more = false;
+    for (_, pid, name, out) in rows {
+        match out {
+            Ok(Some(v)) => {
+                let arr = v.as_array().cloned().unwrap_or_default();
+                has_more |= arr.len() >= limit;
+                items.extend(
+                    arr.iter()
+                        .map(|x| parse_entry(x, &pid, &name, viewer.as_deref())),
+                );
+            }
+            Ok(None) => {}
+            Err(message) if crate::forge_cache::is_no_remote_error(&message) => {}
+            Err(message) => errors.push(MobilePrListError {
+                project_id: pid,
+                project_title: name,
+                message,
+            }),
+        }
+    }
+    apply_stacks(&mut items);
+    items.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    MobilePrList {
+        items,
+        errors,
+        gh_available: true,
+        viewer,
+        has_more,
+    }
+}
+
+/// Liste servie par le cache : `cache` dit si elle vient de la forge, du cache frais ou
+/// d'une entrée périmée en cours de revalidation (le client refait alors un appel `fresh`).
 async fn api_list(
     State(rt): State<Arc<FondationRuntime>>,
     Query(q): Query<ListQuery>,
-) -> Result<Json<MobilePrList>, ApiError> {
-    let state = q.state.unwrap_or_else(|| "open".into());
+) -> Result<Json<Value>, ApiError> {
+    let state = match q.state.as_deref() {
+        Some(s @ ("closed" | "merged" | "all")) => s.to_string(),
+        _ => "open".to_string(),
+    };
     let limit = q.limit.unwrap_or(30).clamp(1, 200);
     let Some(gh) = crate::activity::find_binary("gh") else {
-        return Ok(Json(MobilePrList {
-            items: vec![],
-            errors: vec![],
-            gh_available: false,
-            viewer: None,
-            has_more: false,
-        }));
+        return Ok(Json(
+            serde_json::to_value(MobilePrList {
+                items: vec![],
+                errors: vec![],
+                gh_available: false,
+                viewer: None,
+                has_more: false,
+            })
+            .unwrap_or_default(),
+        ));
     };
     let projects = projects(&rt)?;
-    let result = blocking(move || {
-        let mut items = Vec::new();
-        let mut errors = Vec::new();
-        let mut has_more = false;
-        let viewer = projects.first().and_then(|p| viewer(&gh, &p.2));
-        for (pid, name, root) in &projects {
-            match gh_json(&gh, root, &list_args(&state, limit)) {
-                Ok(v) => {
-                    let arr = v.as_array().cloned().unwrap_or_default();
-                    has_more |= arr.len() >= limit;
-                    items.extend(
-                        arr.iter()
-                            .map(|x| parse_entry(x, pid, name, viewer.as_deref())),
-                    );
-                }
-                Err(message) => errors.push(MobilePrListError {
-                    project_id: pid.clone(),
-                    project_title: name.clone(),
-                    message,
-                }),
-            }
-        }
-        apply_stacks(&mut items);
-        items.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-        MobilePrList {
-            items,
-            errors,
-            gh_available: true,
-            viewer,
-            has_more,
-        }
-    })
-    .await?;
-    Ok(Json(result))
+    let key = format!(
+        "mobile-prs|{state}|{limit}|{}",
+        projects_fingerprint(projects.iter().map(|p| (p.0.as_str(), p.2.as_path())))
+    );
+    let cache = crate::forge_cache::lists_for(rt.store.data_dir());
+    let (mut value, meta) = cache
+        .get(
+            &key,
+            list_policy(q.fresh.unwrap_or(false), q.swr.unwrap_or(false)),
+            move || async move {
+                let list = fetch_list(gh, projects, state, limit).await;
+                // Tous les projets en échec (réseau coupé) : rien à garder.
+                let keep = list.errors.is_empty() || !list.items.is_empty();
+                serde_json::to_value(list)
+                    .map(|v| (v, keep))
+                    .map_err(|e| e.to_string())
+            },
+        )
+        .await
+        .map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
+    if let Some(obj) = value.as_object_mut() {
+        obj.insert(
+            "cache".into(),
+            serde_json::to_value(meta).unwrap_or_default(),
+        );
+    }
+    Ok(Json(value))
+}
+
+/// Après une écriture sur une PR (fusion, fermeture, libellés…) : la liste suivante relit `gh`.
+pub fn invalidate_lists(rt: &FondationRuntime) {
+    let cache = crate::forge_cache::lists_for(rt.store.data_dir());
+    cache.invalidate_prefix("mobile-prs|");
+    cache.invalidate_prefix("activity-");
+    let prefix = format!("{}|", rt.store.data_dir().display());
+    detail_cache().invalidate_prefix(&prefix);
+}
+
+/// Champs de la liste des PR ouvertes lue pour la pile du détail : sans checks ni revues,
+/// la requête coûte une fraction de `LIST_FIELDS`.
+pub const STACK_FIELDS: &str = "number,title,state,isDraft,headRefName,baseRefName";
+
+pub fn stack_list_args() -> Vec<String> {
+    vec![
+        "pr".into(),
+        "list".into(),
+        "--state".into(),
+        "open".into(),
+        "--limit".into(),
+        "100".into(),
+        "--json".into(),
+        STACK_FIELDS.into(),
+    ]
+}
+
+/// Un détail plus jeune que ça est rendu sans `gh` (retour sur une PR, deux vues montées).
+pub const DETAIL_TTL: Duration = Duration::from_secs(20);
+
+fn detail_cache() -> Arc<crate::forge_cache::SwrCache> {
+    static CACHE: std::sync::OnceLock<Arc<crate::forge_cache::SwrCache>> =
+        std::sync::OnceLock::new();
+    Arc::clone(CACHE.get_or_init(|| Arc::new(crate::forge_cache::SwrCache::in_memory())))
+}
+
+#[derive(Deserialize)]
+struct DetailQuery {
+    fresh: Option<bool>,
 }
 
 async fn api_detail(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath((pid, number)): AxumPath<(String, u64)>,
-) -> Result<Json<MobilePrDetail>, ApiError> {
+    Query(q): Query<DetailQuery>,
+) -> Result<Json<Value>, ApiError> {
     let root = root_of(&rt, &pid)?;
     let gh = gh()?;
-    let detail = blocking(move || -> Result<MobilePrDetail, String> {
-        let view = vec![
+    let key = format!("{}|{pid}|{number}", rt.store.data_dir().display());
+    let fresh = q.fresh.unwrap_or(false);
+    // Jamais de détail périmé (il porte la tête de PR que la fusion vérifie) : TTL court et
+    // coalescence seulement ; `fresh` raccourcit le TTL après une écriture.
+    let policy = crate::forge_cache::Policy {
+        ttl: if fresh { LIST_FRESH_TTL } else { DETAIL_TTL },
+        fresh: true,
+    };
+    let (mut value, meta) = detail_cache()
+        .get(&key, policy, move || async move {
+            let d = crate::forge_cache::blocking_with_timeout(PROJECT_TIMEOUT, move || {
+                fetch_detail(&gh, &root, &pid, number)
+            })
+            .await?;
+            serde_json::to_value(d)
+                .map(|v| (v, true))
+                .map_err(|e| e.to_string())
+        })
+        .await
+        .map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
+    if let Some(obj) = value.as_object_mut() {
+        obj.insert(
+            "cache".into(),
+            serde_json::to_value(meta).unwrap_or_default(),
+        );
+    }
+    Ok(Json(value))
+}
+
+/// `gh pr view`, la liste légère pour la pile et le login partent en même temps.
+fn fetch_detail(gh: &Path, root: &Path, pid: &str, number: u64) -> Result<MobilePrDetail, String> {
+    let pid = pid.to_string();
+    {
+        let view_args: Vec<String> = vec![
             "pr".into(),
             "view".into(),
             number.to_string(),
             "--json".into(),
             format!("{PR_VIEW_FIELDS},{DETAIL_EXTRA_FIELDS}"),
         ];
-        let v = gh_json(&gh, &root, &view)?;
+        let (v, open, viewer_login) = std::thread::scope(|sc| {
+            let open = sc.spawn(|| gh_json(gh, root, &stack_list_args()));
+            let viewer_login = sc.spawn(|| viewer(gh, root));
+            let v = gh_json(gh, root, &view_args);
+            (
+                v,
+                open.join()
+                    .unwrap_or_else(|_| Err("stack lookup crashed".into())),
+                viewer_login.join().ok().flatten(),
+            )
+        });
+        let v = v?;
         let detail = parse_pr_detail(&v);
         let (host, repository) = repo_from_url(&detail.url);
         // Pile : la liste des PR ouvertes du projet (même règle que la liste).
-        let open = gh_json(&gh, &root, &list_args("open", 100));
         let stack_error = open.as_ref().err().cloned();
         let stack = open.ok().and_then(|l| {
             let arr = l.as_array().cloned().unwrap_or_default();
@@ -691,7 +880,7 @@ async fn api_detail(
                 .count() as u32,
             t3_checks: checks,
             stack,
-            viewer: viewer(&gh, &root),
+            viewer: viewer_login,
             visibility: None,
             head_sha: v
                 .get("headRefOid")
@@ -716,10 +905,7 @@ async fn api_detail(
                 .collect(),
             detail,
         })
-    })
-    .await?
-    .map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
-    Ok(Json(detail))
+    }
 }
 
 #[derive(Deserialize)]
@@ -750,6 +936,7 @@ async fn api_reviewers(
     blocking(move || run_gh(&gh, &root, &args))
         .await?
         .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
+    invalidate_lists(&rt);
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
@@ -794,6 +981,7 @@ async fn api_dequeue(
     })
     .await?
     .map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
+    invalidate_lists(&rt);
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
@@ -923,6 +1111,41 @@ pub fn mobile_pr_router(rt: Arc<FondationRuntime>) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn list_policy_serves_stale_only_to_clients_that_ask() {
+        // Client sans `swr` (Mac, ancien iOS) : jamais de liste plus vieille que le TTL.
+        let p = list_policy(false, false);
+        assert!(p.fresh);
+        assert_eq!(p.ttl, LIST_TTL);
+        // iOS première passe : liste périmée rendue tout de suite, revalidée en fond.
+        let p = list_policy(false, true);
+        assert!(!p.fresh);
+        // Tirage pour rafraîchir : lecture de moins de 5 s.
+        let p = list_policy(true, true);
+        assert!(p.fresh);
+        assert_eq!(p.ttl, LIST_FRESH_TTL);
+    }
+
+    #[test]
+    fn projects_fingerprint_changes_with_projects() {
+        let a = projects_fingerprint([("p1", Path::new("/a"))].into_iter());
+        let b =
+            projects_fingerprint([("p1", Path::new("/a")), ("p2", Path::new("/b"))].into_iter());
+        assert_ne!(a, b);
+        assert_eq!(
+            a,
+            projects_fingerprint([("p1", Path::new("/a"))].into_iter())
+        );
+    }
+
+    #[test]
+    fn stack_lookup_reads_light_fields_only() {
+        let args = stack_list_args();
+        let fields = args.last().unwrap();
+        assert!(!fields.contains("statusCheckRollup"));
+        assert!(fields.contains("headRefName") && fields.contains("baseRefName"));
+    }
     use serde_json::json;
 
     #[test]

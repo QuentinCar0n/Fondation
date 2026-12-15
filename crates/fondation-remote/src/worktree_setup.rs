@@ -116,11 +116,11 @@ impl SetupTracker {
     }
 
     fn edit(&self, f: impl FnOnce(&mut SetupSnapshot)) {
-        if let Ok(mut t) = table().lock() {
-            if let Some(s) = t.get_mut(&self.thread_id) {
-                f(s);
-                s.updated_at_ms = now_ms();
-            }
+        if let Ok(mut t) = table().lock()
+            && let Some(s) = t.get_mut(&self.thread_id)
+        {
+            f(s);
+            s.updated_at_ms = now_ms();
         }
     }
 

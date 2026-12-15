@@ -129,6 +129,37 @@ pub fn take_replay_context(
     build_replay_context(&items, run_id)
 }
 
+/// Reason line of [`build_replay_context`], swapped by [`lost_session_context`].
+const REPLAY_REASON_REWOUND: &str = "(replayed because the session was rewound or forked)";
+
+/// Conversation of `thread_id` for a fresh session that replaces a lost native session (its
+/// transcript is gone, or it was made under another account), without the current run.
+pub fn lost_session_context(
+    store: &FondationStore,
+    thread_id: &str,
+    run_id: &str,
+) -> Option<String> {
+    let _ = store.delete_kv(&context_replay_key(thread_id));
+    lost_session_context_for(store, thread_id, run_id)
+}
+
+/// Same text as [`lost_session_context`], without consuming the replay mark: built while a turn
+/// runs, when the provider refuses to resume a session that looked resumable.
+pub fn lost_session_context_for(
+    store: &FondationStore,
+    thread_id: &str,
+    run_id: &str,
+) -> Option<String> {
+    let items = load_all_items(store, thread_id).ok()?;
+    build_replay_context(&items, run_id).map(|c| {
+        c.replacen(
+            REPLAY_REASON_REWOUND,
+            "(replayed because the previous agent session could not be resumed)",
+            1,
+        )
+    })
+}
+
 pub(crate) fn load_all_items(
     store: &FondationStore,
     thread_id: &str,
@@ -262,19 +293,19 @@ async fn api_edit_from_here(
 
     // 2. Restaure les fichiers au checkpoint qui précède le message si demandé.
     let mut reverted = false;
-    if req.revert_files {
-        if let Some(cp) = &checkpoint_id {
-            rt.dispatch(CommandEnvelope {
-                idempotency_key: format!("edit_here_{thread_id}_{}_{}", req.ordinal, now_ms()),
-                command: OrchestrationCommand::RollbackCheckpoint {
-                    thread_id: thread_id.clone(),
-                    checkpoint_id: cp.clone(),
-                    provider_can_rollback: true,
-                },
-            })
-            .map_err(dispatch_error)?;
-            reverted = true;
-        }
+    if req.revert_files
+        && let Some(cp) = &checkpoint_id
+    {
+        rt.dispatch(CommandEnvelope {
+            idempotency_key: format!("edit_here_{thread_id}_{}_{}", req.ordinal, now_ms()),
+            command: OrchestrationCommand::RollbackCheckpoint {
+                thread_id: thread_id.clone(),
+                checkpoint_id: cp.clone(),
+                provider_can_rollback: true,
+            },
+        })
+        .map_err(dispatch_error)?;
+        reverted = true;
     }
     Ok(Json(EditFromHereResponse {
         checkpoint_id,
@@ -577,6 +608,8 @@ mod tests {
         b.run_id = "r2".into();
         let ctx = build_replay_context(&[a.clone(), b.clone()], "r2").unwrap();
         assert!(ctx.contains("User: old") && !ctx.contains("current"));
+        // `lost_session_context` rewrites this reason line.
+        assert!(ctx.contains(REPLAY_REASON_REWOUND));
         assert_eq!(build_replay_context(&[b], "r2"), None);
         a.kind = TurnItemKind::AssistantMessage {
             text: "x".repeat(REPLAY_CONTEXT_MAX_CHARS * 2),
@@ -584,6 +617,21 @@ mod tests {
         };
         let long = build_replay_context(&[a], "r2").unwrap();
         assert!(long.chars().count() < REPLAY_CONTEXT_MAX_CHARS + 300);
+    }
+
+    #[test]
+    fn lost_session_context_for_keeps_the_replay_mark() {
+        // Built while a turn runs (CLI refused `--resume`): the rewind/fork mark stays for the
+        // path that owns it; only `lost_session_context` consumes it.
+        let dir = tempfile::tempdir().unwrap();
+        let store = FondationStore::open(&dir.path().join("db")).unwrap();
+        mark_context_replay(&store, "thr_x");
+        assert_eq!(lost_session_context_for(&store, "thr_x", "r1"), None);
+        let mark = store.get_kv(&context_replay_key("thr_x")).unwrap();
+        assert!(mark.is_some());
+        assert_eq!(lost_session_context(&store, "thr_x", "r1"), None);
+        let mark = store.get_kv(&context_replay_key("thr_x")).unwrap();
+        assert!(mark.is_none());
     }
 
     #[tokio::test]

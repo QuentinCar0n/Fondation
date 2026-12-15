@@ -62,26 +62,24 @@ struct MobileSettingsDiagnostics: View {
     var body: some View {
         MSPage(spacing: 21) {
             VStack(alignment: .leading, spacing: 12) {
-                MSSection("Crash reports") {
-                    MSSwitch(icon: "tray.and.arrow.up", label: "Send crash reports", isOn: Binding(get: { crashReports }, set: { v in
+                MSSection("Crash reports", footer: "Never includes your messages or files.") {
+                    MSSwitch(icon: "tray.and.arrow.up", label: "Send crash reports", hint: "Sends startup crash reports from this device to your connected environment. Reports contain the app version and the crash details, never your messages or files.", isOn: Binding(get: { crashReports }, set: { v in
                         crashReports = v
                         if v { Task { await sendCrashes() } }
                     }))
                 }
-                MSNote("Sends startup crash reports from this device to your connected environment. Reports contain the app version and the crash details, never your messages or files.")
             }
             VStack(alignment: .leading, spacing: 12) {
-                MSSection("Connection diagnostics") {
-                    MSSwitch(icon: "point.3.connected.trianglepath.dotted", label: "Send connection traces", isOn: Binding(get: { connectionTraces }, set: { v in
+                MSSection("Connection diagnostics", footer: "Never includes messages, files or credentials.") {
+                    MSSwitch(icon: "point.3.connected.trianglepath.dotted", label: "Send connection traces", hint: "When the app connects to an environment, it sends that environment how long each step took, any error type, an ID for this app session, and the app version.", isOn: Binding(get: { connectionTraces }, set: { v in
                         connectionTraces = v
                         if v { Task { await trace() } }
                     }))
                     if connectionTraces, let lastTrace {
-                        MSSeparator()
+                        MSSeparator(icon: true)
                         MSRowLayout(icon: "timer", label: "Last connection", detail: lastTrace)
                     }
                 }
-                MSNote("When the app connects to an environment, it sends that environment how long each step took, any error type, an ID for this app session, and the app version. Traces never include messages, files or credentials.")
             }
             MSSection("Startup crashes") {
                 switch state {
@@ -110,7 +108,8 @@ struct MobileSettingsDiagnostics: View {
                 }
             }
             VStack(alignment: .leading, spacing: 12) {
-                MSSection("Actions") {
+                MSSection("Actions", footer: "Read the report before sharing it.",
+                          info: "Paste the report into a GitHub issue. It contains the app version, the crash reason, and the stack frames. Crash details can quote values from the app, so read it over before sharing.") {
                     MSActionRow(icon: copied ? "checkmark" : "doc.on.doc", label: copied ? "Copied" : "Copy crash report",
                                 disabled: { if case .ready = state { return false } else { return true } }(), chevron: false) {
                         UIPasteboard.general.string = MSCrashLog.report(records)
@@ -118,7 +117,6 @@ struct MobileSettingsDiagnostics: View {
                         copied = true
                     }
                 }
-                MSNote("Paste the report into a GitHub issue. It contains the app version, the crash reason, and the stack frames. Crash details can quote values from the app, so read it over before sharing.")
             }
             if let t = tree {
                 MSSection("Server processes") {

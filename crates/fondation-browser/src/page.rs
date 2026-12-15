@@ -148,6 +148,8 @@ pub struct PageState {
     pub actions: VecDeque<ActionEvent>,
     pub width: u32,
     pub height: u32,
+    /// Device pixels per CSS pixel the page renders at (2 for a Retina viewer).
+    pub device_scale_factor: f64,
     pub color_scheme: String,
     pub intervention: Option<InterventionInfo>,
     requests: std::collections::HashMap<String, (String, String)>,
@@ -231,6 +233,7 @@ impl Page {
                 url: "about:blank".into(),
                 width,
                 height,
+                device_scale_factor: 1.0,
                 color_scheme: "system".into(),
                 ..Default::default()
             }),
@@ -286,7 +289,7 @@ impl Page {
                 json!({ "handleAuthRequests": true, "patterns": [{ "urlPattern": "*" }] }),
             )
             .await;
-        page.apply_viewport(width, height).await?;
+        page.apply_viewport(width, height, 1.0).await?;
         Ok(page)
     }
 
@@ -390,11 +393,16 @@ impl Page {
                 else {
                     return;
                 };
-                let meta = &params["metadata"];
+                // The browser runs with --force-device-scale-factor, so the frame metadata counts
+                // in its own DIPs: the CSS viewport is the emulated one kept in the page state.
+                let (css_width, css_height) = {
+                    let st = self.state.lock();
+                    (st.width, st.height)
+                };
                 let frame = Frame {
                     jpeg: Arc::new(jpeg),
-                    css_width: meta["deviceWidth"].as_f64().unwrap_or(0.0).round() as u32,
-                    css_height: meta["deviceHeight"].as_f64().unwrap_or(0.0).round() as u32,
+                    css_width,
+                    css_height,
                 };
                 if let Some(rec) = self.recording.lock().as_mut() {
                     let path = rec.dir.path().join(format!("f{:06}.jpg", rec.frames.len()));
@@ -1224,32 +1232,99 @@ impl Page {
 
     // ── Viewport and appearance ──
 
-    async fn apply_viewport(&self, width: u32, height: u32) -> Result<(), String> {
+    async fn apply_viewport(&self, width: u32, height: u32, scale: f64) -> Result<(), String> {
         self.cdp
             .call(
                 self.s(),
                 "Emulation.setDeviceMetricsOverride",
-                json!({ "width": width, "height": height, "deviceScaleFactor": 1, "mobile": false }),
+                json!({ "width": width, "height": height, "deviceScaleFactor": scale, "mobile": false }),
             )
             .await?;
         {
             let mut st = self.state.lock();
             st.width = width;
             st.height = height;
+            st.device_scale_factor = scale;
         }
         self.notify(Notice::Viewport { width, height });
         Ok(())
     }
 
     pub async fn resize(&self, width: u32, height: u32) -> Result<Value, String> {
+        let scale = self.state.lock().device_scale_factor;
+        self.resize_scaled(width, height, scale).await
+    }
+
+    /// Resizes the CSS viewport and sets how many device pixels a CSS pixel takes, so a Retina
+    /// viewer gets frames drawn at its backing scale instead of a 1x picture stretched up.
+    pub async fn resize_scaled(
+        &self,
+        width: u32,
+        height: u32,
+        scale: f64,
+    ) -> Result<Value, String> {
         let width = width.clamp(240, 3840);
         let height = height.clamp(240, 3840);
-        self.apply_viewport(width, height).await?;
+        let scale = if scale.is_finite() {
+            scale.clamp(1.0, 3.0)
+        } else {
+            1.0
+        };
+        {
+            let st = self.state.lock();
+            if st.width == width
+                && st.height == height
+                && (st.device_scale_factor - scale).abs() < 0.01
+            {
+                return Ok(json!({ "width": width, "height": height, "deviceScaleFactor": scale }));
+            }
+        }
+        self.apply_viewport(width, height, scale).await?;
         let restart = self.screencast.lock().running;
         if restart {
             self.restart_screencast().await;
         }
-        Ok(json!({ "width": width, "height": height }))
+        Ok(json!({ "width": width, "height": height, "deviceScaleFactor": scale }))
+    }
+
+    /// A viewer's pane: CSS viewport = pane size, device scale = its backing scale, and frames
+    /// capped at the pane's device pixels, with one screencast restart at most.
+    pub async fn fit_viewer(&self, width: u32, height: u32, scale: f64) -> Result<Value, String> {
+        let width = width.clamp(240, 3840);
+        let height = height.clamp(240, 3840);
+        let scale = if scale.is_finite() {
+            scale.clamp(1.0, 3.0)
+        } else {
+            1.0
+        };
+        let cap = (
+            ((width as f64) * scale).ceil() as u32,
+            ((height as f64) * scale).ceil() as u32,
+        );
+        let cap_changed = {
+            let mut sc = self.screencast.lock();
+            let changed = sc.max_width != cap.0 || sc.max_height != cap.1;
+            sc.max_width = cap.0;
+            sc.max_height = cap.1;
+            changed
+        };
+        let same_viewport = {
+            let st = self.state.lock();
+            st.width == width
+                && st.height == height
+                && (st.device_scale_factor - scale).abs() < 0.01
+        };
+        if !same_viewport {
+            self.apply_viewport(width, height, scale).await?;
+        }
+        if (cap_changed || !same_viewport) && self.screencast.lock().running {
+            self.restart_screencast().await;
+        }
+        Ok(json!({ "width": width, "height": height, "deviceScaleFactor": scale }))
+    }
+
+    pub fn device_scale_factor(&self) -> f64 {
+        self.state.lock().device_scale_factor
     }
 
     pub async fn set_color_scheme(&self, scheme: &str) -> Result<(), String> {
@@ -1321,7 +1396,8 @@ impl Page {
             .call(
                 self.s(),
                 "Page.startScreencast",
-                json!({ "format": "jpeg", "quality": 70, "maxWidth": max_width, "maxHeight": max_height, "everyNthFrame": 1 }),
+                // Quality 92: text stays sharp at Retina scale (70 smeared glyph edges).
+                json!({ "format": "jpeg", "quality": 92, "maxWidth": max_width, "maxHeight": max_height, "everyNthFrame": 1 }),
             )
             .await;
     }

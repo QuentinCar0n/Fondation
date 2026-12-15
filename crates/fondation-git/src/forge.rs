@@ -10,7 +10,7 @@ use fondation_protocol::{DiffFile, PrCheckRun};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{parse_unified_diff, GitError};
+use crate::{GitError, parse_unified_diff};
 
 // ── Modèles ──
 
@@ -26,6 +26,9 @@ pub struct PrReviewer {
     pub login: String,
     /// APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED ou PENDING (relecture demandée).
     pub state: String,
+    /// Relecture faite sur un commit antérieur à la tête (T3 « Approved before the latest commit »).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outdated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -91,6 +94,12 @@ pub struct PrFullDetail {
     /// Tête (`headRefOid`) affichée : renvoyée par le client pour une fusion gardée.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub head_oid: Option<String>,
+    /// Fusion automatique armée : méthode (`MERGE`, `SQUASH`, `REBASE`) de `autoMergeRequest`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_merge_method: Option<String>,
+    /// `viewerPermission` du dépôt (ADMIN, MAINTAIN, WRITE, TRIAGE, READ, NONE) ; absent si inconnu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub viewer_permission: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -106,6 +115,9 @@ pub struct IssueFullDetail {
     pub assignees: Vec<String>,
     pub created_at: String,
     pub updated_at: String,
+    /// T3 IssueRouteScreen « Closed … ago » ; `None` pour une issue ouverte.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed_at: Option<String>,
     pub comments: Vec<ForgeComment>,
     /// Droit de triage du compte sur ce tracker (labels, assignés) ; `None` si inconnu.
     #[serde(default)]
@@ -144,9 +156,8 @@ pub const ISSUE_COMMENT_PAGE: usize = 30;
 
 // ── Construction des commandes ──
 
-pub const PR_VIEW_FIELDS: &str = "number,title,state,body,author,headRefName,baseRefName,url,isDraft,reviewDecision,additions,deletions,changedFiles,createdAt,updatedAt,mergedAt,closedAt,mergeable,mergeStateStatus,labels,reviewRequests,latestReviews,reviews,statusCheckRollup,comments,files,commits,headRefOid";
-pub const ISSUE_VIEW_FIELDS: &str =
-    "number,title,state,stateReason,body,author,url,labels,assignees,createdAt,updatedAt,comments";
+pub const PR_VIEW_FIELDS: &str = "number,title,state,body,author,headRefName,baseRefName,url,isDraft,reviewDecision,additions,deletions,changedFiles,createdAt,updatedAt,mergedAt,closedAt,mergeable,mergeStateStatus,labels,reviewRequests,latestReviews,reviews,statusCheckRollup,comments,files,commits,headRefOid,autoMergeRequest";
+pub const ISSUE_VIEW_FIELDS: &str = "number,title,state,stateReason,body,author,url,labels,assignees,createdAt,updatedAt,closedAt,comments";
 
 pub fn pr_view_args(number: u64) -> Vec<String> {
     vec![
@@ -208,10 +219,19 @@ pub enum GhAction {
         #[serde(default)]
         comment: Option<String>,
     },
-    PrReopen { number: u64 },
-    PrReady { number: u64 },
-    PrConvertToDraft { number: u64 },
-    PrComment { number: u64, body: String },
+    PrReopen {
+        number: u64,
+    },
+    PrReady {
+        number: u64,
+    },
+    PrConvertToDraft {
+        number: u64,
+    },
+    PrComment {
+        number: u64,
+        body: String,
+    },
     /// `event` : `comment` | `approve` | `request_changes`.
     /// Avec `comments` (brouillons de commentaires de ligne), la revue part en un seul appel
     /// REST `POST repos/{owner}/{repo}/pulls/N/reviews` avec ses commentaires, comme T3
@@ -227,9 +247,15 @@ pub enum GhAction {
         #[serde(default)]
         expected_head_sha: Option<String>,
     },
-    PrEditTitle { number: u64, title: String },
+    PrEditTitle {
+        number: u64,
+        title: String,
+    },
     /// Edit description.
-    PrEditBody { number: u64, body: String },
+    PrEditBody {
+        number: u64,
+        body: String,
+    },
     /// Enable/Disable auto-merge (`gh pr merge --auto` / `--disable-auto`).
     PrAutoMerge {
         number: u64,
@@ -259,24 +285,42 @@ pub enum GhAction {
         remove_labels: Vec<String>,
         #[serde(default)]
         add_reviewers: Vec<String>,
+        /// T3 « take back the review request » (`--remove-reviewer`).
+        #[serde(default)]
+        remove_reviewers: Vec<String>,
     },
     /// Check out dans le dépôt du projet (pas de worktree).
-    PrCheckout { number: u64 },
+    PrCheckout {
+        number: u64,
+    },
     /// "Approve workflows to run" : approuve un run Actions en attente (`action_required`).
-    PrApproveWorkflow { number: u64, run_id: u64 },
+    PrApproveWorkflow {
+        number: u64,
+        run_id: u64,
+    },
     /// T3 "Allow edits from maintainers" (champ `maintainer_can_modify`).
-    PrMaintainerEdits { number: u64, allow: bool },
+    PrMaintainerEdits {
+        number: u64,
+        allow: bool,
+    },
     /// T3 "Revert changes" d'une PR fusionnée (`gh pr revert`, ouvre une PR de retour arrière).
-    PrRevert { number: u64 },
+    PrRevert {
+        number: u64,
+    },
     /// T3 "Delete branch" : supprime la branche de tête sur le dépôt distant.
-    PrDeleteBranch { number: u64, branch: String },
+    PrDeleteBranch {
+        number: u64,
+        branch: String,
+    },
     IssueClose {
         number: u64,
         /// `completed` | `not planned`.
         #[serde(default)]
         reason: Option<String>,
     },
-    IssueReopen { number: u64 },
+    IssueReopen {
+        number: u64,
+    },
     IssueComment {
         number: u64,
         body: String,
@@ -284,7 +328,10 @@ pub enum GhAction {
         #[serde(default)]
         internal: bool,
     },
-    IssueEditTitle { number: u64, title: String },
+    IssueEditTitle {
+        number: u64,
+        title: String,
+    },
     IssueEditLabels {
         number: u64,
         #[serde(default)]
@@ -292,7 +339,10 @@ pub enum GhAction {
         #[serde(default)]
         remove: Vec<String>,
     },
-    IssueEditBody { number: u64, body: String },
+    IssueEditBody {
+        number: u64,
+        body: String,
+    },
     IssueEditAssignees {
         number: u64,
         #[serde(default)]
@@ -404,9 +454,19 @@ impl GhAction {
                 non_empty("body", body)?;
                 vec![s("pr"), s("comment"), n, format!("--body={body}")]
             }
-            GhAction::PrReview { event, body, comments, expected_head_sha, number } if !comments.is_empty() => {
-                review_with_comments_args(*number, event, body, comments, expected_head_sha.as_deref())?
-            }
+            GhAction::PrReview {
+                event,
+                body,
+                comments,
+                expected_head_sha,
+                number,
+            } if !comments.is_empty() => review_with_comments_args(
+                *number,
+                event,
+                body,
+                comments,
+                expected_head_sha.as_deref(),
+            )?,
             GhAction::PrReview { event, body, .. } => {
                 let flag = match event.as_str() {
                     "approve" => "--approve",
@@ -427,17 +487,29 @@ impl GhAction {
                 non_empty("title", title)?;
                 vec![s("pr"), s("edit"), n, format!("--title={}", title.trim())]
             }
-            GhAction::PrEditBody { body, .. } => vec![s("pr"), s("edit"), n, format!("--body={body}")],
-            GhAction::PrAutoMerge { method, enable, expected_head_sha, .. } => {
+            GhAction::PrEditBody { body, .. } => {
+                vec![s("pr"), s("edit"), n, format!("--body={body}")]
+            }
+            GhAction::PrAutoMerge {
+                method,
+                enable,
+                expected_head_sha,
+                ..
+            } => {
                 if *enable {
                     let flag = match method.as_str() {
                         "merge" => "--merge",
                         "squash" | "" => "--squash",
                         "rebase" => "--rebase",
-                        other => return Err(GitError::Forge(format!("unknown merge method: {other}"))),
+                        other => {
+                            return Err(GitError::Forge(format!("unknown merge method: {other}")));
+                        }
                     };
                     let mut a = vec![s("pr"), s("merge"), n, s("--auto"), s(flag)];
-                    if expected_head_sha.as_deref().is_some_and(|h| !h.trim().is_empty()) {
+                    if expected_head_sha
+                        .as_deref()
+                        .is_some_and(|h| !h.trim().is_empty())
+                    {
                         a.push(s("--match-head-commit"));
                         a.push(merge_expected_head(expected_head_sha.as_deref())?);
                     }
@@ -446,13 +518,27 @@ impl GhAction {
                     vec![s("pr"), s("merge"), n, s("--disable-auto")]
                 }
             }
-            GhAction::PrUpdateBranch { rebase, expected_head_sha, .. } => {
+            GhAction::PrUpdateBranch {
+                rebase,
+                expected_head_sha,
+                ..
+            } => {
                 // Commande montrée en dry_run : l'id de nœud est lu au moment de l'appel réel.
                 let head = merge_expected_head(expected_head_sha.as_deref())?;
                 update_branch_args("<node id>", &head, *rebase)
             }
-            GhAction::PrEditMeta { add_labels, remove_labels, add_reviewers, .. } => {
-                if add_labels.is_empty() && remove_labels.is_empty() && add_reviewers.is_empty() {
+            GhAction::PrEditMeta {
+                add_labels,
+                remove_labels,
+                add_reviewers,
+                remove_reviewers,
+                ..
+            } => {
+                if add_labels.is_empty()
+                    && remove_labels.is_empty()
+                    && add_reviewers.is_empty()
+                    && remove_reviewers.is_empty()
+                {
                     return Err(GitError::Forge("no change".into()));
                 }
                 let mut a = vec![s("pr"), s("edit"), n];
@@ -465,9 +551,17 @@ impl GhAction {
                 if !add_reviewers.is_empty() {
                     a.push(format!("--add-reviewer={}", label_list(add_reviewers)?));
                 }
+                if !remove_reviewers.is_empty() {
+                    a.push(format!(
+                        "--remove-reviewer={}",
+                        label_list(remove_reviewers)?
+                    ));
+                }
                 a
             }
-            GhAction::IssueEditBody { body, .. } => vec![s("issue"), s("edit"), n, format!("--body={body}")],
+            GhAction::IssueEditBody { body, .. } => {
+                vec![s("issue"), s("edit"), n, format!("--body={body}")]
+            }
             GhAction::IssueEditAssignees { add, remove, .. } => {
                 if add.is_empty() && remove.is_empty() {
                     return Err(GitError::Forge("no assignee change".into()));
@@ -502,7 +596,8 @@ impl GhAction {
                 let ok = !b.is_empty()
                     && !b.starts_with('-')
                     && !b.contains("..")
-                    && b.chars().all(|c| c.is_ascii_alphanumeric() || "/._-".contains(c));
+                    && b.chars()
+                        .all(|c| c.is_ascii_alphanumeric() || "/._-".contains(c));
                 if !ok {
                     return Err(GitError::Forge(format!("invalid branch name: {branch:?}")));
                 }
@@ -519,7 +614,7 @@ impl GhAction {
                     None | Some("") => {}
                     Some(r @ ("completed" | "not planned")) => a.push(format!("--reason={r}")),
                     Some(other) => {
-                        return Err(GitError::Forge(format!("unknown close reason: {other}")))
+                        return Err(GitError::Forge(format!("unknown close reason: {other}")));
                     }
                 }
                 a
@@ -535,7 +630,12 @@ impl GhAction {
             }
             GhAction::IssueEditTitle { title, .. } => {
                 non_empty("title", title)?;
-                vec![s("issue"), s("edit"), n, format!("--title={}", title.trim())]
+                vec![
+                    s("issue"),
+                    s("edit"),
+                    n,
+                    format!("--title={}", title.trim()),
+                ]
             }
             GhAction::IssueEditLabels { add, remove, .. } => {
                 if add.is_empty() && remove.is_empty() {
@@ -595,7 +695,9 @@ pub fn review_with_comments_args(
         other => return Err(GitError::Forge(format!("unknown review event: {other}"))),
     };
     if comments.len() > MAX_REVIEW_COMMENTS {
-        return Err(GitError::Forge(format!("too many line comments (max {MAX_REVIEW_COMMENTS})")));
+        return Err(GitError::Forge(format!(
+            "too many line comments (max {MAX_REVIEW_COMMENTS})"
+        )));
     }
     let mut a: Vec<String> = vec![
         "api".into(),
@@ -619,7 +721,10 @@ pub fn review_with_comments_args(
     for c in comments {
         let path = c.path.trim();
         if path.is_empty() || path.chars().any(char::is_control) {
-            return Err(GitError::Forge(format!("invalid comment path: {:?}", c.path)));
+            return Err(GitError::Forge(format!(
+                "invalid comment path: {:?}",
+                c.path
+            )));
         }
         if c.line == 0 {
             return Err(GitError::Forge("invalid comment line".into()));
@@ -651,7 +756,8 @@ pub fn review_with_comments_args(
 /// Message T3 (PullRequestMergeControls) quand la PR a changé depuis l'affichage.
 pub const MERGE_HEAD_CHANGED: &str = "The pull request changed. Refresh before merging.";
 /// Même refus pour « Update branch ».
-pub const UPDATE_HEAD_CHANGED: &str = "The pull request changed. Refresh before updating the branch.";
+pub const UPDATE_HEAD_CHANGED: &str =
+    "The pull request changed. Refresh before updating the branch.";
 
 /// Valide la tête attendue d'une fusion : présente et en hexadécimal (7 à 64 caractères).
 pub fn merge_expected_head(expected: Option<&str>) -> Result<String, GitError> {
@@ -664,7 +770,13 @@ pub fn merge_expected_head(expected: Option<&str>) -> Result<String, GitError> {
 
 /// Tête actuelle (`headRefOid`) de la PR, lue par `gh pr view`.
 pub fn current_head_oid(program: &Path, root: &Path, number: u64) -> Result<String, GitError> {
-    let args = vec!["pr".to_string(), "view".into(), number.to_string(), "--json".into(), "headRefOid".into()];
+    let args = vec![
+        "pr".to_string(),
+        "view".into(),
+        number.to_string(),
+        "--json".into(),
+        "headRefOid".into(),
+    ];
     let raw = run_gh(program, root, &args)?;
     let v: Value = serde_json::from_str(raw.trim()).map_err(|e| GitError::Forge(e.to_string()))?;
     v.get("headRefOid")
@@ -676,7 +788,12 @@ pub fn current_head_oid(program: &Path, root: &Path, number: u64) -> Result<Stri
 
 /// Vérifie qu'une fusion vise encore la tête affichée. Refus (Conflict) si la tête manque,
 /// est invalide ou ne correspond plus : dans ce cas aucun `gh pr merge` n'est lancé.
-pub fn check_merge_head(program: &Path, root: &Path, number: u64, expected: Option<&str>) -> Result<(), GitError> {
+pub fn check_merge_head(
+    program: &Path,
+    root: &Path,
+    number: u64,
+    expected: Option<&str>,
+) -> Result<(), GitError> {
     let want = merge_expected_head(expected)?;
     let now = current_head_oid(program, root, number)?;
     if !now.eq_ignore_ascii_case(&want) {
@@ -711,7 +828,13 @@ pub fn guarded_update_branch(
     expected: Option<&str>,
 ) -> Result<String, GitError> {
     let want = merge_expected_head(expected)?;
-    let args = vec!["pr".to_string(), "view".into(), number.to_string(), "--json".into(), "id,headRefOid".into()];
+    let args = vec![
+        "pr".to_string(),
+        "view".into(),
+        number.to_string(),
+        "--json".into(),
+        "id,headRefOid".into(),
+    ];
     let raw = run_gh(program, root, &args)?;
     let v: Value = serde_json::from_str(raw.trim()).map_err(|e| GitError::Forge(e.to_string()))?;
     let now = v.get("headRefOid").and_then(Value::as_str).unwrap_or("");
@@ -721,7 +844,12 @@ pub fn guarded_update_branch(
     let id = v
         .get("id")
         .and_then(Value::as_str)
-        .filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || "-_=".contains(c)))
+        .filter(|id| {
+            !id.is_empty()
+                && id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-_=".contains(c))
+        })
         .ok_or_else(|| GitError::Forge("pull request id unavailable".into()))?;
     run_gh(program, root, &update_branch_args(id, &want, rebase)).map(|o| o.trim().to_string())
 }
@@ -749,9 +877,25 @@ pub fn guarded_merge(
 // ── Exécution ──
 
 /// Lance `program` (le binaire `gh`) dans `root` et renvoie stdout.
+/// Jeton GitHub que `gh` reçoit pour un dépôt (app GitHub de Fondation, posé par le démon).
+pub type GhTokenProvider = fn(&Path) -> Option<String>;
+
+static GH_TOKEN_PROVIDER: std::sync::OnceLock<GhTokenProvider> = std::sync::OnceLock::new();
+
+/// Enregistre le fournisseur de jeton de `gh` (une seule fois, au démarrage du démon).
+pub fn set_gh_token_provider(provider: GhTokenProvider) {
+    let _ = GH_TOKEN_PROVIDER.set(provider);
+}
+
 pub fn run_gh(program: &Path, root: &Path, args: &[String]) -> Result<String, GitError> {
     let mut cmd = Command::new(program);
-    cmd.current_dir(root).args(args).env("GH_PROMPT_DISABLED", "1");
+    cmd.current_dir(root)
+        .args(args)
+        .env("GH_PROMPT_DISABLED", "1");
+    // Dépôt couvert par une installation de l'app GitHub : quota de l'app (T3 credentialFor).
+    if let Some(token) = GH_TOKEN_PROVIDER.get().and_then(|f| f(root)) {
+        cmd.env("GH_TOKEN", token);
+    }
     // `gh pr checkout` appelle git : le dossier du binaire gh contient souvent git aussi.
     if let Some(dir) = program.parent().filter(|d| !d.as_os_str().is_empty()) {
         let path = std::env::var("PATH").unwrap_or_default();
@@ -772,7 +916,26 @@ pub fn run_gh(program: &Path, root: &Path, args: &[String]) -> Result<String, Gi
 pub fn fetch_pr_detail(program: &Path, root: &Path, number: u64) -> Result<PrFullDetail, GitError> {
     let raw = run_gh(program, root, &pr_view_args(number))?;
     let v: Value = serde_json::from_str(&raw).map_err(|e| GitError::Forge(e.to_string()))?;
-    Ok(parse_pr_detail(&v))
+    let mut d = parse_pr_detail(&v);
+    // Droit sur le dépôt (labels : TRIAGE, reviewers : WRITE) ; inconnu si la lecture échoue.
+    d.viewer_permission = run_gh(
+        program,
+        root,
+        &[
+            "repo".into(),
+            "view".into(),
+            "--json".into(),
+            "viewerPermission".into(),
+        ],
+    )
+    .ok()
+    .and_then(|r| serde_json::from_str::<Value>(&r).ok())
+    .and_then(|p| {
+        p.get("viewerPermission")
+            .and_then(Value::as_str)
+            .map(String::from)
+    });
+    Ok(d)
 }
 
 pub fn fetch_pr_diff(program: &Path, root: &Path, number: u64) -> Result<Vec<DiffFile>, GitError> {
@@ -797,7 +960,9 @@ pub const FULL_DIFF_MAX_BYTES: usize = 8 * 1024 * 1024;
 pub fn pr_files_page_args(number: u64, page: u32) -> Vec<String> {
     vec![
         "api".into(),
-        format!("repos/{{owner}}/{{repo}}/pulls/{number}/files?per_page={DIFF_PAGE_SIZE}&page={page}"),
+        format!(
+            "repos/{{owner}}/{{repo}}/pulls/{number}/files?per_page={DIFF_PAGE_SIZE}&page={page}"
+        ),
     ]
 }
 
@@ -806,11 +971,19 @@ pub fn parse_pr_files_page(v: &Value, page: u32) -> PrDiffPage {
     let items = v.as_array().cloned().unwrap_or_default();
     let mut files = Vec::with_capacity(items.len());
     for it in &items {
-        let path = it.get("filename").and_then(Value::as_str).unwrap_or_default().to_string();
+        let path = it
+            .get("filename")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
         if path.is_empty() {
             continue;
         }
-        let status = match it.get("status").and_then(Value::as_str).unwrap_or("modified") {
+        let status = match it
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or("modified")
+        {
             "added" => "added",
             "removed" => "deleted",
             "renamed" => "renamed",
@@ -820,21 +993,47 @@ pub fn parse_pr_files_page(v: &Value, page: u32) -> PrDiffPage {
         let mut f = if patch.is_empty() {
             None
         } else {
-            let raw = format!("diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n{patch}\n");
+            let raw =
+                format!("diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n{patch}\n");
             parse_unified_diff(&raw).into_iter().next()
         }
-        .unwrap_or(DiffFile { path: path.clone(), status: String::new(), added: 0, removed: 0, hunks: Vec::new() });
+        .unwrap_or(DiffFile {
+            path: path.clone(),
+            status: String::new(),
+            added: 0,
+            removed: 0,
+            hunks: Vec::new(),
+            previous_path: None,
+        });
         f.path = path;
         f.status = status.into();
-        f.added = it.get("additions").and_then(Value::as_u64).map(|n| n as u32).unwrap_or(f.added);
-        f.removed = it.get("deletions").and_then(Value::as_u64).map(|n| n as u32).unwrap_or(f.removed);
+        f.previous_path = it
+            .get("previous_filename")
+            .and_then(Value::as_str)
+            .filter(|p| !p.is_empty())
+            .map(str::to_string);
+        f.added = it
+            .get("additions")
+            .and_then(Value::as_u64)
+            .map(|n| n as u32)
+            .unwrap_or(f.added);
+        f.removed = it
+            .get("deletions")
+            .and_then(Value::as_u64)
+            .map(|n| n as u32)
+            .unwrap_or(f.removed);
         files.push(f);
     }
     let next_page = (items.len() as u32 >= DIFF_PAGE_SIZE).then_some(page + 1);
     PrDiffPage { files, next_page }
 }
 
-pub fn fetch_pr_files_page(program: &Path, root: &Path, number: u64, page: u32) -> Result<PrDiffPage, GitError> {
+pub fn fetch_pr_files_page(
+    program: &Path,
+    root: &Path,
+    number: u64,
+    page: u32,
+) -> Result<PrDiffPage, GitError> {
     let raw = run_gh(program, root, &pr_files_page_args(number, page.max(1)))?;
     let v: Value = serde_json::from_str(raw.trim()).map_err(|e| GitError::Forge(e.to_string()))?;
     Ok(parse_pr_files_page(&v, page.max(1)))
@@ -842,12 +1041,20 @@ pub fn fetch_pr_files_page(program: &Path, root: &Path, number: u64, page: u32) 
 
 /// Sans page : diff complet (`gh pr diff`) s'il réussit et tient en 8 Mio, sinon page 1.
 /// Avec page : cette page de la liste des fichiers.
-pub fn fetch_pr_diff_page(program: &Path, root: &Path, number: u64, page: Option<u32>) -> Result<PrDiffPage, GitError> {
+pub fn fetch_pr_diff_page(
+    program: &Path,
+    root: &Path,
+    number: u64,
+    page: Option<u32>,
+) -> Result<PrDiffPage, GitError> {
     if let Some(p) = page {
         return fetch_pr_files_page(program, root, number, p);
     }
     match run_gh(program, root, &pr_diff_args(number)) {
-        Ok(raw) if raw.len() <= FULL_DIFF_MAX_BYTES => Ok(PrDiffPage { files: parse_unified_diff(&raw), next_page: None }),
+        Ok(raw) if raw.len() <= FULL_DIFF_MAX_BYTES => Ok(PrDiffPage {
+            files: parse_unified_diff(&raw),
+            next_page: None,
+        }),
         // Diff trop gros (ou refusé par GitHub, HTTP 406) : liste paginée ; si elle échoue aussi,
         // c'est l'erreur du diff complet qui est rendue.
         Ok(_) => fetch_pr_files_page(program, root, number, 1),
@@ -870,11 +1077,20 @@ pub fn fetch_issue_detail(
     let perm = run_gh(
         program,
         root,
-        &["repo".into(), "view".into(), "--json".into(), "viewerPermission".into()],
+        &[
+            "repo".into(),
+            "view".into(),
+            "--json".into(),
+            "viewerPermission".into(),
+        ],
     )
     .ok()
     .and_then(|r| serde_json::from_str::<Value>(&r).ok())
-    .and_then(|p| p.get("viewerPermission").and_then(Value::as_str).map(String::from));
+    .and_then(|p| {
+        p.get("viewerPermission")
+            .and_then(Value::as_str)
+            .map(String::from)
+    });
     d.viewer_can_triage = perm.as_deref().and_then(can_triage);
     d.viewer_can_comment = perm.as_deref().and_then(can_comment);
     Ok(d)
@@ -889,25 +1105,45 @@ pub fn fetch_issue_comments(
     before: usize,
     limit: usize,
 ) -> Result<IssueCommentsPage, GitError> {
-    let args = vec!["issue".into(), "view".into(), number.to_string(), "--json".into(), "comments".into()];
+    let args = vec![
+        "issue".into(),
+        "view".into(),
+        number.to_string(),
+        "--json".into(),
+        "comments".into(),
+    ];
     let raw = run_gh(program, root, &args)?;
     let v: Value = serde_json::from_str(&raw).map_err(|e| GitError::Forge(e.to_string()))?;
     if !v.get("comments").map(Value::is_array).unwrap_or(false) {
-        return Err(GitError::Forge("comments missing from the tracker answer".into()));
+        return Err(GitError::Forge(
+            "comments missing from the tracker answer".into(),
+        ));
     }
-    Ok(page_comments(parse_comments(v.get("comments")), before, limit))
+    Ok(page_comments(
+        parse_comments(v.get("comments")),
+        before,
+        limit,
+    ))
 }
 
 /// Découpe pure : `all` chronologique, on saute les `before` derniers, on rend les `limit` d'avant.
 pub fn page_comments(all: Vec<ForgeComment>, before: usize, limit: usize) -> IssueCommentsPage {
     let end = all.len().saturating_sub(before);
     let start = end.saturating_sub(limit);
-    IssueCommentsPage { comments: all[start..end].to_vec(), older: start as u64 }
+    IssueCommentsPage {
+        comments: all[start..end].to_vec(),
+        older: start as u64,
+    }
 }
 
 /// Personnes assignables (`gh repo view --json assignableUsers`).
 pub fn fetch_assignable_users(program: &Path, root: &Path) -> Result<Vec<ForgePerson>, GitError> {
-    let args = vec!["repo".into(), "view".into(), "--json".into(), "assignableUsers".into()];
+    let args = vec![
+        "repo".into(),
+        "view".into(),
+        "--json".into(),
+        "assignableUsers".into(),
+    ];
     let raw = run_gh(program, root, &args)?;
     let v: Value = serde_json::from_str(&raw).map_err(|e| GitError::Forge(e.to_string()))?;
     Ok(parse_people(&v))
@@ -918,7 +1154,11 @@ pub fn parse_people(v: &Value) -> Vec<ForgePerson> {
         .iter()
         .filter_map(|p| {
             let login = p.get("login").and_then(Value::as_str)?.to_string();
-            let name = p.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()).map(String::from);
+            let name = p
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|n| !n.is_empty())
+                .map(String::from);
             Some(ForgePerson { login, name })
         })
         .collect()
@@ -938,7 +1178,10 @@ pub fn fetch_labels(program: &Path, root: &Path) -> Result<Vec<ForgeLabel>, GitE
 // ── Parsing (pur) ──
 
 fn st(v: &Value, key: &str) -> String {
-    v.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
+    v.get(key)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
 }
 
 fn opt(v: &Value, key: &str) -> Option<String> {
@@ -1002,12 +1245,18 @@ pub fn parse_pr_detail(v: &Value) -> PrFullDetail {
     let number = v.get("number").and_then(Value::as_u64).unwrap_or(0);
 
     let mut reviewers: Vec<PrReviewer> = Vec::new();
+    let head_oid = v.get("headRefOid").and_then(Value::as_str).unwrap_or("");
     for r in arr(v, "latestReviews") {
         let l = login(r);
         if !reviewers.iter().any(|x| x.login == l) {
+            let reviewed = r
+                .pointer("/commit/oid")
+                .and_then(Value::as_str)
+                .unwrap_or("");
             reviewers.push(PrReviewer {
                 login: l,
                 state: opt(r, "state").unwrap_or_else(|| "COMMENTED".into()),
+                outdated: !head_oid.is_empty() && !reviewed.is_empty() && reviewed != head_oid,
             });
         }
     }
@@ -1017,13 +1266,14 @@ pub fn parse_pr_detail(v: &Value) -> PrFullDetail {
             .or_else(|| r.get("name"))
             .or_else(|| r.get("slug"))
             .and_then(Value::as_str);
-        if let Some(l) = name {
-            if !reviewers.iter().any(|x| x.login == l) {
-                reviewers.push(PrReviewer {
-                    login: l.to_string(),
-                    state: "PENDING".into(),
-                });
-            }
+        if let Some(l) = name
+            && !reviewers.iter().any(|x| x.login == l)
+        {
+            reviewers.push(PrReviewer {
+                login: l.to_string(),
+                state: "PENDING".into(),
+                outdated: false,
+            });
         }
     }
 
@@ -1164,6 +1414,12 @@ pub fn parse_pr_detail(v: &Value) -> PrFullDetail {
         timeline,
         checkout_command: checkout_command(number),
         head_oid: opt(v, "headRefOid"),
+        auto_merge_method: v
+            .get("autoMergeRequest")
+            .and_then(|a| a.get("mergeMethod"))
+            .and_then(Value::as_str)
+            .map(String::from),
+        viewer_permission: None,
     }
 }
 
@@ -1183,6 +1439,7 @@ pub fn parse_issue_detail(v: &Value) -> IssueFullDetail {
             .collect(),
         created_at: st(v, "createdAt"),
         updated_at: st(v, "updatedAt"),
+        closed_at: opt(v, "closedAt").filter(|s| !s.is_empty()),
         comments: parse_comments(v.get("comments")),
         viewer_can_triage: None,
         comment_audiences: arr(v, "commentAudiences")
@@ -1190,9 +1447,9 @@ pub fn parse_issue_detail(v: &Value) -> IssueFullDetail {
             .filter_map(|a| a.as_str().map(String::from))
             .filter(|a| a == "internal" || a == "public")
             .collect(),
-            viewer_can_comment: None,
-            comments_unavailable: !v.get("comments").map(Value::is_array).unwrap_or(false),
-            older_comments: 0,
+        viewer_can_comment: None,
+        comments_unavailable: !v.get("comments").map(Value::is_array).unwrap_or(false),
+        older_comments: 0,
     }
 }
 
@@ -1221,17 +1478,44 @@ mod tests {
 
     #[test]
     fn issue_comments_page_people_and_comment_access() {
-        let c = |i: usize| ForgeComment { author: format!("u{i}"), body: String::new(), created_at: String::new(), url: None, internal: false };
+        let c = |i: usize| ForgeComment {
+            author: format!("u{i}"),
+            body: String::new(),
+            created_at: String::new(),
+            url: None,
+            internal: false,
+        };
         let all: Vec<ForgeComment> = (0..35).map(c).collect();
         let p = page_comments(all.clone(), 30, 30);
         assert_eq!(p.comments.len(), 5);
         assert_eq!(p.comments[0].author, "u0");
         assert_eq!(p.older, 0);
         let p = page_comments(all, 10, 20);
-        assert_eq!((p.comments.first().unwrap().author.as_str(), p.comments.len(), p.older), ("u5", 20, 5));
+        assert_eq!(
+            (
+                p.comments.first().unwrap().author.as_str(),
+                p.comments.len(),
+                p.older
+            ),
+            ("u5", 20, 5)
+        );
         assert!(page_comments(vec![], 3, 30).comments.is_empty());
-        let people = parse_people(&json!({"assignableUsers": [{"login": "ana", "name": "Ana"}, {"login": "bob", "name": ""}, {"name": "x"}]}));
-        assert_eq!(people, vec![ForgePerson { login: "ana".into(), name: Some("Ana".into()) }, ForgePerson { login: "bob".into(), name: None }]);
+        let people = parse_people(
+            &json!({"assignableUsers": [{"login": "ana", "name": "Ana"}, {"login": "bob", "name": ""}, {"name": "x"}]}),
+        );
+        assert_eq!(
+            people,
+            vec![
+                ForgePerson {
+                    login: "ana".into(),
+                    name: Some("Ana".into())
+                },
+                ForgePerson {
+                    login: "bob".into(),
+                    name: None
+                }
+            ]
+        );
         assert_eq!(can_comment("read"), Some(true));
         assert_eq!(can_comment("NONE"), Some(false));
         assert_eq!(can_comment(""), None);
@@ -1244,40 +1528,91 @@ mod tests {
         assert_eq!(can_triage("TRIAGE"), Some(true));
         assert_eq!(can_triage("read"), Some(false));
         assert_eq!(can_triage("??"), None);
-        let d = parse_issue_detail(&json!({"number": 5, "commentAudiences": ["internal", "public", "x"],
-            "comments": [{"author": null, "body": "n", "internal": true}, {"author": {"login": "a"}, "body": "p"}]}));
+        let d = parse_issue_detail(
+            &json!({"number": 5, "commentAudiences": ["internal", "public", "x"],
+            "comments": [{"author": null, "body": "n", "internal": true}, {"author": {"login": "a"}, "body": "p"}]}),
+        );
         assert_eq!(d.comment_audiences, ["internal", "public"]);
         assert!(d.comments[0].internal && d.comments[0].author == "unknown");
         assert!(!d.comments[1].internal);
-        let a = |j: Value| serde_json::from_value::<GhAction>(j).unwrap().args().unwrap();
-        assert_eq!(a(json!({"action":"issue_comment","number":5,"body":"hi"})), ["issue", "comment", "5", "--body=hi"]);
-        assert_eq!(a(json!({"action":"issue_comment","number":5,"body":"hi","internal":true})), ["issue", "comment", "5", "--body=hi", "--internal"]);
+        let a = |j: Value| {
+            serde_json::from_value::<GhAction>(j)
+                .unwrap()
+                .args()
+                .unwrap()
+        };
+        assert_eq!(
+            a(json!({"action":"issue_comment","number":5,"body":"hi"})),
+            ["issue", "comment", "5", "--body=hi"]
+        );
+        assert_eq!(
+            a(json!({"action":"issue_comment","number":5,"body":"hi","internal":true})),
+            ["issue", "comment", "5", "--body=hi", "--internal"]
+        );
     }
 
     #[test]
     fn action_args_are_built_without_running_gh() {
-        let a = |j: Value| serde_json::from_value::<GhAction>(j).unwrap().args().unwrap();
+        let a = |j: Value| {
+            serde_json::from_value::<GhAction>(j)
+                .unwrap()
+                .args()
+                .unwrap()
+        };
         assert_eq!(
-            a(json!({"action":"pr_merge","number":7,"method":"squash","expected_head_sha":"0f9e8d7c6b5a"})),
-            ["pr", "merge", "7", "--squash", "--match-head-commit", "0f9e8d7c6b5a"]
+            a(
+                json!({"action":"pr_merge","number":7,"method":"squash","expected_head_sha":"0f9e8d7c6b5a"})
+            ),
+            [
+                "pr",
+                "merge",
+                "7",
+                "--squash",
+                "--match-head-commit",
+                "0f9e8d7c6b5a"
+            ]
         );
         assert_eq!(
-            a(json!({"action":"pr_merge","number":7,"method":"rebase","delete_branch":true,"expected_head_sha":"0f9e8d7c6b5a"})),
-            ["pr", "merge", "7", "--rebase", "--delete-branch", "--match-head-commit", "0f9e8d7c6b5a"]
+            a(
+                json!({"action":"pr_merge","number":7,"method":"rebase","delete_branch":true,"expected_head_sha":"0f9e8d7c6b5a"})
+            ),
+            [
+                "pr",
+                "merge",
+                "7",
+                "--rebase",
+                "--delete-branch",
+                "--match-head-commit",
+                "0f9e8d7c6b5a"
+            ]
         );
         // Sans tête attendue (ou tête invalide), la fusion est refusée avant tout appel.
-        for bad in [json!({"action":"pr_merge","number":7,"method":"squash"}),
-                    json!({"action":"pr_merge","number":7,"method":"squash","expected_head_sha":""}),
-                    json!({"action":"pr_merge","number":7,"method":"squash","expected_head_sha":"--admin"})] {
-            let e = serde_json::from_value::<GhAction>(bad).unwrap().args().unwrap_err();
-            assert!(matches!(e, GitError::Conflict(ref m) if m == MERGE_HEAD_CHANGED), "{e}");
+        for bad in [
+            json!({"action":"pr_merge","number":7,"method":"squash"}),
+            json!({"action":"pr_merge","number":7,"method":"squash","expected_head_sha":""}),
+            json!({"action":"pr_merge","number":7,"method":"squash","expected_head_sha":"--admin"}),
+        ] {
+            let e = serde_json::from_value::<GhAction>(bad)
+                .unwrap()
+                .args()
+                .unwrap_err();
+            assert!(
+                matches!(e, GitError::Conflict(ref m) if m == MERGE_HEAD_CHANGED),
+                "{e}"
+            );
         }
-        assert_eq!(a(json!({"action":"pr_ready","number":3})), ["pr", "ready", "3"]);
+        assert_eq!(
+            a(json!({"action":"pr_ready","number":3})),
+            ["pr", "ready", "3"]
+        );
         assert_eq!(
             a(json!({"action":"pr_convert_to_draft","number":3})),
             ["pr", "ready", "3", "--undo"]
         );
-        assert_eq!(a(json!({"action":"pr_close","number":3})), ["pr", "close", "3"]);
+        assert_eq!(
+            a(json!({"action":"pr_close","number":3})),
+            ["pr", "close", "3"]
+        );
         assert_eq!(
             a(json!({"action":"pr_review","number":3,"event":"approve"})),
             ["pr", "review", "3", "--approve"]
@@ -1290,7 +1625,10 @@ mod tests {
             a(json!({"action":"pr_comment","number":3,"body":"hi"})),
             ["pr", "comment", "3", "--body=hi"]
         );
-        assert_eq!(a(json!({"action":"pr_checkout","number":9})), ["pr", "checkout", "9"]);
+        assert_eq!(
+            a(json!({"action":"pr_checkout","number":9})),
+            ["pr", "checkout", "9"]
+        );
         assert_eq!(
             a(json!({"action":"issue_close","number":2,"reason":"not planned"})),
             ["issue", "close", "2", "--reason=not planned"]
@@ -1301,51 +1639,142 @@ mod tests {
         );
         assert_eq!(
             a(json!({"action":"issue_edit_labels","number":2,"add":["bug","p1"],"remove":["wip"]})),
-            ["issue", "edit", "2", "--add-label=bug,p1", "--remove-label=wip"]
+            [
+                "issue",
+                "edit",
+                "2",
+                "--add-label=bug,p1",
+                "--remove-label=wip"
+            ]
         );
     }
 
     #[test]
     fn invalid_actions_are_rejected() {
-        let bad = |j: Value| serde_json::from_value::<GhAction>(j).unwrap().args().is_err();
-        assert!(bad(json!({"action":"pr_merge","number":1,"method":"octopus"})));
-        assert!(bad(json!({"action":"pr_review","number":1,"event":"comment","body":" "})));
+        let bad = |j: Value| {
+            serde_json::from_value::<GhAction>(j)
+                .unwrap()
+                .args()
+                .is_err()
+        };
+        assert!(bad(
+            json!({"action":"pr_merge","number":1,"method":"octopus"})
+        ));
+        assert!(bad(
+            json!({"action":"pr_review","number":1,"event":"comment","body":" "})
+        ));
         assert!(bad(json!({"action":"pr_review","number":1,"event":"lgtm"})));
         assert!(bad(json!({"action":"issue_comment","number":1,"body":""})));
-        assert!(bad(json!({"action":"issue_close","number":1,"reason":"dup"})));
+        assert!(bad(
+            json!({"action":"issue_close","number":1,"reason":"dup"})
+        ));
         assert!(bad(json!({"action":"issue_edit_labels","number":1})));
-        assert!(bad(json!({"action":"issue_edit_labels","number":1,"add":["a,b"]})));
-        assert!(serde_json::from_value::<GhAction>(json!({"action":"pr_delete","number":1})).is_err());
+        assert!(bad(
+            json!({"action":"issue_edit_labels","number":1,"add":["a,b"]})
+        ));
+        assert!(
+            serde_json::from_value::<GhAction>(json!({"action":"pr_delete","number":1})).is_err()
+        );
     }
 
     #[test]
     fn new_pr_and_issue_actions_build_args() {
-        let a = |j: Value| serde_json::from_value::<GhAction>(j).unwrap().args().unwrap();
-        assert_eq!(a(json!({"action": "pr_auto_merge", "number": 3, "method": "rebase", "enable": true})), ["pr", "merge", "3", "--auto", "--rebase"]);
-        assert_eq!(a(json!({"action": "pr_auto_merge", "number": 3, "enable": false})), ["pr", "merge", "3", "--disable-auto"]);
-        let ub = a(json!({"action": "pr_update_branch", "number": 3, "rebase": true, "expected_head_sha": "abc1234"}));
+        let a = |j: Value| {
+            serde_json::from_value::<GhAction>(j)
+                .unwrap()
+                .args()
+                .unwrap()
+        };
+        assert_eq!(
+            a(json!({"action": "pr_auto_merge", "number": 3, "method": "rebase", "enable": true})),
+            ["pr", "merge", "3", "--auto", "--rebase"]
+        );
+        assert_eq!(
+            a(json!({"action": "pr_auto_merge", "number": 3, "enable": false})),
+            ["pr", "merge", "3", "--disable-auto"]
+        );
+        let ub = a(
+            json!({"action": "pr_update_branch", "number": 3, "rebase": true, "expected_head_sha": "abc1234"}),
+        );
         assert_eq!(ub[..2], ["api", "graphql"]);
-        assert!(ub.contains(&"oid=abc1234".to_string()) && ub.contains(&"method=REBASE".to_string()));
+        assert!(
+            ub.contains(&"oid=abc1234".to_string()) && ub.contains(&"method=REBASE".to_string())
+        );
         assert!(ub.iter().any(|x| x.contains("expectedHeadOid: $oid")));
-        assert!(serde_json::from_value::<GhAction>(json!({"action": "pr_update_branch", "number": 3})).unwrap().args().is_err());
+        assert!(
+            serde_json::from_value::<GhAction>(json!({"action": "pr_update_branch", "number": 3}))
+                .unwrap()
+                .args()
+                .is_err()
+        );
         assert_eq!(
             a(json!({"action": "pr_maintainer_edits", "number": 3, "allow": true})),
-            ["api", "-X", "PATCH", "repos/{owner}/{repo}/pulls/3", "-F", "maintainer_can_modify=true"]
+            [
+                "api",
+                "-X",
+                "PATCH",
+                "repos/{owner}/{repo}/pulls/3",
+                "-F",
+                "maintainer_can_modify=true"
+            ]
         );
-        assert_eq!(a(json!({"action": "pr_revert", "number": 3})), ["pr", "revert", "3"]);
+        assert_eq!(
+            a(json!({"action": "pr_revert", "number": 3})),
+            ["pr", "revert", "3"]
+        );
         assert_eq!(
             a(json!({"action": "pr_delete_branch", "number": 3, "branch": "feat/passkeys"})),
-            ["api", "-X", "DELETE", "repos/{owner}/{repo}/git/refs/heads/feat/passkeys"]
+            [
+                "api",
+                "-X",
+                "DELETE",
+                "repos/{owner}/{repo}/git/refs/heads/feat/passkeys"
+            ]
         );
-        let bad: GhAction = serde_json::from_value(json!({"action": "pr_delete_branch", "number": 3, "branch": "--force"})).unwrap();
+        let bad: GhAction = serde_json::from_value(
+            json!({"action": "pr_delete_branch", "number": 3, "branch": "--force"}),
+        )
+        .unwrap();
         assert!(bad.args().is_err());
-        assert_eq!(a(json!({"action": "pr_edit_body", "number": 3, "body": "-x"})), ["pr", "edit", "3", "--body=-x"]);
-        assert_eq!(a(json!({"action": "pr_edit_meta", "number": 3, "add_labels": ["bug"], "add_reviewers": ["bob"]})), ["pr", "edit", "3", "--add-label=bug", "--add-reviewer=bob"]);
-        assert_eq!(a(json!({"action": "issue_edit_body", "number": 5, "body": "b"})), ["issue", "edit", "5", "--body=b"]);
-        assert_eq!(a(json!({"action": "issue_edit_assignees", "number": 5, "add": ["ana"], "remove": ["bob"]})), ["issue", "edit", "5", "--add-assignee=ana", "--remove-assignee=bob"]);
-        let bad = serde_json::from_value::<GhAction>(json!({"action": "issue_edit_assignees", "number": 5})).unwrap();
+        assert_eq!(
+            a(json!({"action": "pr_edit_body", "number": 3, "body": "-x"})),
+            ["pr", "edit", "3", "--body=-x"]
+        );
+        assert_eq!(
+            a(
+                json!({"action": "pr_edit_meta", "number": 3, "add_labels": ["bug"], "add_reviewers": ["bob"]})
+            ),
+            ["pr", "edit", "3", "--add-label=bug", "--add-reviewer=bob"]
+        );
+        assert_eq!(
+            a(json!({"action": "pr_edit_meta", "number": 3, "remove_reviewers": ["bob", "eve"]})),
+            ["pr", "edit", "3", "--remove-reviewer=bob,eve"]
+        );
+        assert_eq!(
+            a(json!({"action": "issue_edit_body", "number": 5, "body": "b"})),
+            ["issue", "edit", "5", "--body=b"]
+        );
+        assert_eq!(
+            a(
+                json!({"action": "issue_edit_assignees", "number": 5, "add": ["ana"], "remove": ["bob"]})
+            ),
+            [
+                "issue",
+                "edit",
+                "5",
+                "--add-assignee=ana",
+                "--remove-assignee=bob"
+            ]
+        );
+        let bad = serde_json::from_value::<GhAction>(
+            json!({"action": "issue_edit_assignees", "number": 5}),
+        )
+        .unwrap();
         assert!(bad.args().is_err());
-        let iss = serde_json::from_value::<GhAction>(json!({"action": "issue_edit_body", "number": 5, "body": "b"})).unwrap();
+        let iss = serde_json::from_value::<GhAction>(
+            json!({"action": "issue_edit_body", "number": 5, "body": "b"}),
+        )
+        .unwrap();
         assert!(!iss.is_pull_request());
     }
 
@@ -1382,8 +1811,16 @@ mod tests {
         assert_eq!(
             d.reviewers,
             vec![
-                PrReviewer { login: "bob".into(), state: "APPROVED".into() },
-                PrReviewer { login: "cy".into(), state: "PENDING".into() },
+                PrReviewer {
+                    login: "bob".into(),
+                    state: "APPROVED".into(),
+                    outdated: false
+                },
+                PrReviewer {
+                    login: "cy".into(),
+                    state: "PENDING".into(),
+                    outdated: false
+                },
             ]
         );
         assert_eq!(d.checks[0].conclusion.as_deref(), Some("SUCCESS"));
@@ -1400,10 +1837,11 @@ mod tests {
             "number": 5, "title": "Crash", "state": "CLOSED", "stateReason": "COMPLETED",
             "body": "b", "author": {"login": "ana"}, "url": "u",
             "labels": [{"name": "bug", "color": "ff0000"}], "assignees": [{"login": "bob"}],
-            "createdAt": "c", "updatedAt": "u2",
+            "createdAt": "c", "updatedAt": "u2", "closedAt": "2026-01-04T00:00:00Z",
             "comments": [{"author": {"login": "bob"}, "body": "fixed", "createdAt": "t"}]
         });
         let d = parse_issue_detail(&v);
+        assert_eq!(d.closed_at.as_deref(), Some("2026-01-04T00:00:00Z"));
         assert_eq!(d.state, "CLOSED");
         assert_eq!(d.state_reason.as_deref(), Some("COMPLETED"));
         assert_eq!(d.assignees, ["bob"]);
@@ -1428,18 +1866,52 @@ mod tests {
     }
 
     fn calls(log: &Path) -> Vec<String> {
-        std::fs::read_to_string(log).unwrap_or_default().lines().map(str::to_string).collect()
+        std::fs::read_to_string(log)
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// `gh` factice : la PR a une fusion automatique armée, le compte n'a que la lecture.
+    #[test]
+    fn pr_detail_reads_auto_merge_and_viewer_permission() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let gh = d.path().join("gh");
+        std::fs::write(
+            &gh,
+            "#!/bin/sh\ncase \"$1 $2\" in\n  'pr view') echo '{\"number\":9,\"title\":\"t\",\"state\":\"OPEN\",\"autoMergeRequest\":{\"mergeMethod\":\"SQUASH\"}}' ;;\n  'repo view') echo '{\"viewerPermission\":\"READ\"}' ;;\nesac\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let p = fetch_pr_detail(&gh, d.path(), 9).unwrap();
+        assert_eq!(p.auto_merge_method.as_deref(), Some("SQUASH"));
+        assert_eq!(p.viewer_permission.as_deref(), Some("READ"));
+        assert!(pr_view_args(9).join(" ").contains("autoMergeRequest"));
+        // Sans fusion armée : champ absent du JSON.
+        let none = parse_pr_detail(&json!({"number": 1, "autoMergeRequest": null}));
+        assert_eq!(none.auto_merge_method, None);
+        assert!(
+            !serde_json::to_string(&none)
+                .unwrap()
+                .contains("auto_merge_method")
+        );
     }
 
     #[test]
     fn guarded_merge_same_head_passes_match_head_commit() {
         let d = tempfile::tempdir().unwrap();
         let (gh, log) = fake_gh(d.path(), "0f9e8d7c6b5a4f3e");
-        let out = guarded_merge(&gh, d.path(), 7, "squash", false, Some("0f9e8d7c6b5a4f3e")).unwrap();
+        let out =
+            guarded_merge(&gh, d.path(), 7, "squash", false, Some("0f9e8d7c6b5a4f3e")).unwrap();
         assert_eq!(out, "merged");
         let c = calls(&log);
         assert_eq!(c[0], "pr view 7 --json headRefOid");
-        assert_eq!(c[1], "pr merge 7 --squash --match-head-commit 0f9e8d7c6b5a4f3e");
+        assert_eq!(
+            c[1],
+            "pr merge 7 --squash --match-head-commit 0f9e8d7c6b5a4f3e"
+        );
         assert_eq!(c.len(), 2);
     }
 
@@ -1447,9 +1919,14 @@ mod tests {
     fn guarded_merge_changed_head_never_calls_merge() {
         let d = tempfile::tempdir().unwrap();
         let (gh, log) = fake_gh(d.path(), "1111111aaaaaaa");
-        let e = guarded_merge(&gh, d.path(), 7, "squash", false, Some("0f9e8d7c6b5a4f3e")).unwrap_err();
+        let e =
+            guarded_merge(&gh, d.path(), 7, "squash", false, Some("0f9e8d7c6b5a4f3e")).unwrap_err();
         assert!(matches!(e, GitError::Conflict(ref m) if m == MERGE_HEAD_CHANGED));
-        assert!(calls(&log).iter().all(|l| !l.starts_with("pr merge")), "{:?}", calls(&log));
+        assert!(
+            calls(&log).iter().all(|l| !l.starts_with("pr merge")),
+            "{:?}",
+            calls(&log)
+        );
     }
 
     #[test]
@@ -1468,10 +1945,15 @@ mod tests {
         guarded_update_branch(&gh, d.path(), 7, true, Some("0f9e8d7c6b5a4f3e")).unwrap();
         let c = calls(&log);
         assert_eq!(c[0], "pr view 7 --json id,headRefOid");
-        assert!(c[1].starts_with("api graphql -f id=PR_kw7 -f oid=0f9e8d7c6b5a4f3e -f method=REBASE"), "{}", c[1]);
+        assert!(
+            c[1].starts_with("api graphql -f id=PR_kw7 -f oid=0f9e8d7c6b5a4f3e -f method=REBASE"),
+            "{}",
+            c[1]
+        );
         // Tête changée : aucune mutation.
         let (gh2, log2) = fake_gh(&d.path().join("x").tap_mkdir(), "2222222bbbbbbb");
-        let e = guarded_update_branch(&gh2, d.path(), 7, false, Some("0f9e8d7c6b5a4f3e")).unwrap_err();
+        let e =
+            guarded_update_branch(&gh2, d.path(), 7, false, Some("0f9e8d7c6b5a4f3e")).unwrap_err();
         assert!(matches!(e, GitError::Conflict(_)));
         assert!(calls(&log2).iter().all(|l| !l.starts_with("api graphql")));
     }
@@ -1507,7 +1989,10 @@ sys.exit(1)
     }
 
     fn json_calls(log: &Path) -> Vec<Vec<String>> {
-        calls(log).iter().map(|l| serde_json::from_str(l).unwrap()).collect()
+        calls(log)
+            .iter()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
     }
 
     #[test]
@@ -1529,17 +2014,30 @@ sys.exit(1)
         assert_eq!(
             c[0],
             [
-                "api", "-X", "POST", "repos/{owner}/{repo}/pulls/44/reviews",
-                "-f", "event=COMMENT",
-                "-f", "commit_id=0f9e8d7c6b5a4f3e2d1c",
-                "-f", "comments[][path]=Sources/Vault/Unlock.swift",
-                "-F", "comments[][line]=5",
-                "-f", "comments[][side]=RIGHT",
-                "-f", "comments[][body]=Why not keep Touch ID?",
-                "-f", "comments[][path]=Sources/Vault/Unlock.swift",
-                "-F", "comments[][line]=4",
-                "-f", "comments[][side]=LEFT",
-                "-f", "comments[][body]=--old line",
+                "api",
+                "-X",
+                "POST",
+                "repos/{owner}/{repo}/pulls/44/reviews",
+                "-f",
+                "event=COMMENT",
+                "-f",
+                "commit_id=0f9e8d7c6b5a4f3e2d1c",
+                "-f",
+                "comments[][path]=Sources/Vault/Unlock.swift",
+                "-F",
+                "comments[][line]=5",
+                "-f",
+                "comments[][side]=RIGHT",
+                "-f",
+                "comments[][body]=Why not keep Touch ID?",
+                "-f",
+                "comments[][path]=Sources/Vault/Unlock.swift",
+                "-F",
+                "comments[][line]=4",
+                "-f",
+                "comments[][side]=LEFT",
+                "-f",
+                "comments[][body]=--old line",
             ]
         );
     }
@@ -1549,12 +2047,21 @@ sys.exit(1)
         let a = |j: Value| serde_json::from_value::<GhAction>(j).unwrap().args();
         let c = json!([{"path": "a.rs", "line": 3, "body": "x"}]);
         let ok = a(json!({"action":"pr_review","number":1,"event":"request_changes","body":"Fix","comments":c})).unwrap();
-        assert!(ok.contains(&"event=REQUEST_CHANGES".to_string()) && ok.contains(&"body=Fix".to_string()));
-        let ok = a(json!({"action":"pr_review","number":1,"event":"approve","comments":c})).unwrap();
-        assert!(ok.contains(&"event=APPROVE".to_string()) && !ok.iter().any(|x| x.starts_with("body=")));
+        assert!(
+            ok.contains(&"event=REQUEST_CHANGES".to_string())
+                && ok.contains(&"body=Fix".to_string())
+        );
+        let ok =
+            a(json!({"action":"pr_review","number":1,"event":"approve","comments":c})).unwrap();
+        assert!(
+            ok.contains(&"event=APPROVE".to_string()) && !ok.iter().any(|x| x.starts_with("body="))
+        );
         // Plage multi-lignes.
         let r = a(json!({"action":"pr_review","number":1,"event":"comment","comments":[{"path":"a.rs","line":9,"start_line":7,"body":"x"}]})).unwrap();
-        assert!(r.windows(2).any(|w| w == ["-F", "comments[][start_line]=7"]));
+        assert!(
+            r.windows(2)
+                .any(|w| w == ["-F", "comments[][start_line]=7"])
+        );
         for bad in [
             json!([{"path": "", "line": 3, "body": "x"}]),
             json!([{"path": "a.rs", "line": 0, "body": "x"}]),
@@ -1562,11 +2069,17 @@ sys.exit(1)
             json!([{"path": "a.rs", "line": 3, "side": "UP", "body": "x"}]),
             json!([{"path": "a\nb", "line": 3, "body": "x"}]),
         ] {
-            assert!(a(json!({"action":"pr_review","number":1,"event":"comment","comments":bad})).is_err());
+            assert!(
+                a(json!({"action":"pr_review","number":1,"event":"comment","comments":bad}))
+                    .is_err()
+            );
         }
         assert!(a(json!({"action":"pr_review","number":1,"event":"comment","comments":c,"expected_head_sha":"--x"})).is_err());
         // Sans commentaire de ligne : inchangé (`gh pr review`).
-        assert_eq!(a(json!({"action":"pr_review","number":3,"event":"approve"})).unwrap(), ["pr", "review", "3", "--approve"]);
+        assert_eq!(
+            a(json!({"action":"pr_review","number":3,"event":"approve"})).unwrap(),
+            ["pr", "review", "3", "--approve"]
+        );
     }
 
     #[test]
@@ -1588,10 +2101,25 @@ sys.exit(1)
         assert_eq!((p3.files.len(), p3.next_page), (15, None));
         let c = json_calls(&log);
         assert_eq!(c[0], ["pr", "diff", "44", "--color=never"]);
-        assert_eq!(c[1], ["api", "repos/{owner}/{repo}/pulls/44/files?per_page=30&page=1"]);
-        assert_eq!(c[2][1], "repos/{owner}/{repo}/pulls/44/files?per_page=30&page=2");
-        assert_eq!(c[3][1], "repos/{owner}/{repo}/pulls/44/files?per_page=30&page=2");
-        assert_eq!(c[4][1], "repos/{owner}/{repo}/pulls/44/files?per_page=30&page=3");
+        assert_eq!(
+            c[1],
+            [
+                "api",
+                "repos/{owner}/{repo}/pulls/44/files?per_page=30&page=1"
+            ]
+        );
+        assert_eq!(
+            c[2][1],
+            "repos/{owner}/{repo}/pulls/44/files?per_page=30&page=2"
+        );
+        assert_eq!(
+            c[3][1],
+            "repos/{owner}/{repo}/pulls/44/files?per_page=30&page=2"
+        );
+        assert_eq!(
+            c[4][1],
+            "repos/{owner}/{repo}/pulls/44/files?per_page=30&page=3"
+        );
     }
 
     trait TapMkdir {
@@ -1603,7 +2131,6 @@ sys.exit(1)
             self
         }
     }
-
 }
 
 // ── Filtres de liste T3 (Involvement, Checks, Labels) : champs en plus de `gh pr/issue list` ──
@@ -1633,15 +2160,27 @@ pub const PR_LIST_EXTRA_FIELDS: &str = "number,labels,statusCheckRollup,reviewRe
 
 pub fn pr_list_extras_args(state: &str, limit: usize) -> Vec<String> {
     vec![
-        "pr".into(), "list".into(), "--state".into(), state.into(), "--limit".into(), limit.to_string(),
-        "--json".into(), PR_LIST_EXTRA_FIELDS.into(),
+        "pr".into(),
+        "list".into(),
+        "--state".into(),
+        state.into(),
+        "--limit".into(),
+        limit.to_string(),
+        "--json".into(),
+        PR_LIST_EXTRA_FIELDS.into(),
     ]
 }
 
 pub fn issue_list_extras_args(state: &str, limit: usize, mentions_only: bool) -> Vec<String> {
     let mut a: Vec<String> = vec![
-        "issue".into(), "list".into(), "--state".into(), state.into(), "--limit".into(), limit.to_string(),
-        "--json".into(), "number,assignees".into(),
+        "issue".into(),
+        "list".into(),
+        "--state".into(),
+        state.into(),
+        "--limit".into(),
+        limit.to_string(),
+        "--json".into(),
+        "number,assignees".into(),
     ];
     if mentions_only {
         a.push("--search".into());
@@ -1652,7 +2191,9 @@ pub fn issue_list_extras_args(state: &str, limit: usize, mentions_only: bool) ->
 
 /// Résumé des checks d'une PR comme le filtre T3 : un échec l'emporte, puis un check en cours, sinon "passing".
 pub fn summarize_checks(v: Option<&Value>) -> String {
-    let Some(arr) = v.and_then(Value::as_array) else { return String::new() };
+    let Some(arr) = v.and_then(Value::as_array) else {
+        return String::new();
+    };
     if arr.is_empty() {
         return String::new();
     }
@@ -1664,22 +2205,38 @@ pub fn summarize_checks(v: Option<&Value>) -> String {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_ascii_uppercase();
-        let status = c.get("status").and_then(Value::as_str).unwrap_or("COMPLETED").to_ascii_uppercase();
-        if matches!(concl.as_str(), "FAILURE" | "ERROR" | "TIMED_OUT" | "CANCELLED" | "ACTION_REQUIRED" | "STARTUP_FAILURE") {
+        let status = c
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or("COMPLETED")
+            .to_ascii_uppercase();
+        if matches!(
+            concl.as_str(),
+            "FAILURE" | "ERROR" | "TIMED_OUT" | "CANCELLED" | "ACTION_REQUIRED" | "STARTUP_FAILURE"
+        ) {
             return "failing".into();
         }
         if status != "COMPLETED" || concl == "PENDING" || concl == "EXPECTED" || concl.is_empty() {
             pending = true;
         }
     }
-    if pending { "pending".into() } else { "passing".into() }
+    if pending {
+        "pending".into()
+    } else {
+        "passing".into()
+    }
 }
 
 fn logins(v: Option<&Value>) -> Vec<String> {
     v.and_then(Value::as_array)
         .map(|a| {
             a.iter()
-                .filter_map(|x| x.get("login").or_else(|| x.get("name")).and_then(Value::as_str).map(str::to_string))
+                .filter_map(|x| {
+                    x.get("login")
+                        .or_else(|| x.get("name"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                })
                 .collect()
         })
         .unwrap_or_default()
@@ -1688,11 +2245,16 @@ fn logins(v: Option<&Value>) -> Vec<String> {
 pub fn parse_pr_list_extras(v: &Value) -> std::collections::HashMap<u64, PrListExtras> {
     let mut m = std::collections::HashMap::new();
     for p in v.as_array().into_iter().flatten() {
-        let Some(n) = p.get("number").and_then(Value::as_u64) else { continue };
+        let Some(n) = p.get("number").and_then(Value::as_u64) else {
+            continue;
+        };
         m.insert(
             n,
             PrListExtras {
-                labels: parse_labels(p.get("labels")).into_iter().map(|l| l.name).collect(),
+                labels: parse_labels(p.get("labels"))
+                    .into_iter()
+                    .map(|l| l.name)
+                    .collect(),
                 checks: summarize_checks(p.get("statusCheckRollup")),
                 review_requests: logins(p.get("reviewRequests")),
             },
@@ -1727,7 +2289,13 @@ pub fn fetch_issue_list_extras(
     {
         for i in v.as_array().into_iter().flatten() {
             if let Some(n) = i.get("number").and_then(Value::as_u64) {
-                m.insert(n, IssueListExtras { assignees: logins(i.get("assignees")), mentions_viewer: false });
+                m.insert(
+                    n,
+                    IssueListExtras {
+                        assignees: logins(i.get("assignees")),
+                        mentions_viewer: false,
+                    },
+                );
             }
         }
     }
@@ -1757,8 +2325,19 @@ mod list_extras_tests {
 
     #[test]
     fn approve_workflow_uses_gh_api_with_repo_placeholders() {
-        let a = GhAction::PrApproveWorkflow { number: 7, run_id: 99 };
-        assert_eq!(a.args().unwrap(), vec!["api", "-X", "POST", "repos/{owner}/{repo}/actions/runs/99/approve"]);
+        let a = GhAction::PrApproveWorkflow {
+            number: 7,
+            run_id: 99,
+        };
+        assert_eq!(
+            a.args().unwrap(),
+            vec![
+                "api",
+                "-X",
+                "POST",
+                "repos/{owner}/{repo}/actions/runs/99/approve"
+            ]
+        );
         assert!(a.is_pull_request());
     }
 
@@ -1784,5 +2363,35 @@ mod list_extras_tests {
         assert_eq!(e.labels, vec!["bug".to_string()]);
         assert_eq!(e.checks, "failing");
         assert_eq!(e.review_requests, vec!["bob".to_string()]);
+    }
+
+    #[test]
+    fn pr_files_page_and_git_diff_keep_the_renamed_path() {
+        use serde_json::json;
+        let page = parse_pr_files_page(
+            &json!([{"filename": "src/new.rs", "previous_filename": "src/old.rs", "status": "renamed", "additions": 1, "deletions": 0, "patch": "@@ -1 +1,2 @@\n a\n+b"}]),
+            1,
+        );
+        assert_eq!(page.files[0].status, "renamed");
+        assert_eq!(page.files[0].previous_path.as_deref(), Some("src/old.rs"));
+        let raw = "diff --git a/a.txt b/b.txt\nsimilarity index 90%\nrename from a.txt\nrename to b.txt\n--- a/a.txt\n+++ b/b.txt\n@@ -1 +1 @@\n-x\n+y\n";
+        let files = crate::parse_unified_diff(raw);
+        assert_eq!(files[0].path, "b.txt");
+        assert_eq!(files[0].status, "renamed");
+        assert_eq!(files[0].previous_path.as_deref(), Some("a.txt"));
+    }
+
+    #[test]
+    fn review_on_an_older_commit_is_outdated() {
+        use serde_json::json;
+        let d = parse_pr_detail(&json!({
+            "number": 3, "headRefOid": "bbb",
+            "latestReviews": [
+                {"author": {"login": "ann"}, "state": "APPROVED", "commit": {"oid": "aaa"}},
+                {"author": {"login": "bob"}, "state": "APPROVED", "commit": {"oid": "bbb"}}
+            ]
+        }));
+        assert!(d.reviewers[0].outdated);
+        assert!(!d.reviewers[1].outdated);
     }
 }

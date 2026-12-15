@@ -21,16 +21,24 @@ final class MobileEnvironmentStore {
     static let shared = MobileEnvironmentStore()
     private let key = "fondation.mobile.environments"
     private(set) var saved: [MobileSavedEnvironment] = []
+    /// Catalogue local illisible ou non enregistré (T3 catalog-store), affiché en tête d'Environments.
+    private(set) var catalogError: String?
 
     private init() {
-        if let data = UserDefaults.standard.data(forKey: key),
-           let list = try? JSONDecoder().decode([MobileSavedEnvironment].self, from: data) {
-            saved = list
+        if let data = UserDefaults.standard.data(forKey: key) {
+            do { saved = try JSONDecoder().decode([MobileSavedEnvironment].self, from: data) } catch {
+                catalogError = "Could not decode the local connection catalog: \(error.localizedDescription)"
+            }
         }
     }
 
     private func persist() {
-        if let data = try? JSONEncoder().encode(saved) { UserDefaults.standard.set(data, forKey: key) }
+        do {
+            UserDefaults.standard.set(try JSONEncoder().encode(saved), forKey: key)
+            catalogError = nil
+        } catch {
+            catalogError = "Could not encode the local connection catalog: \(error.localizedDescription)"
+        }
     }
 
     /// The connected daemon is always listed; its label follows the server's environment name.
@@ -96,6 +104,9 @@ struct MobileEnvironmentsScreen: View {
         let others = envs.saved.filter { !$0.pinned }
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                if let err = envs.catalogError {
+                    Text(err).font(.system(size: 13)).foregroundStyle(T3M.danger).padding(.horizontal, 7)
+                }
                 if !pinned.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         heading("Pinned")
@@ -112,16 +123,26 @@ struct MobileEnvironmentsScreen: View {
                 MobileScreensEnvironmentLinks(store: store) // [ios-screens] LinkedEnvironmentsSection + LinkSeveralEnvironmentsAction
                 MobilePRRoutingSettings(environments: envs.saved) // [ios-pr] PullRequestRoutingSettings
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
+            .padding(.horizontal, MSMetrics.hig.hPad)
+            .padding(.top, 12)
             .padding(.bottom, 36)
         }
         .background(T3M.screen.ignoresSafeArea())
         .navigationTitle("Environments")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if AccountStore.shared.isSignedIn {
+                // T3 SettingsEnvironmentsRouteScreen : machines Fondation Connect relues à la demande.
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { Task { await AccountStore.shared.reload() } } label: { Image(systemName: "arrow.clockwise") }
+                        .tint(T3M.fg)
+                        .disabled(AccountStore.shared.busy)
+                        .accessibilityLabel("Refresh cloud environments")
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { adding = true } label: { Image(systemName: "plus") }
+                    .tint(T3M.fg)
                     .accessibilityLabel("Add environment")
             }
         }
@@ -130,7 +151,7 @@ struct MobileEnvironmentsScreen: View {
         .sheet(isPresented: $adding) {
             MobileAddEnvironmentSheet(store: store)
         }
-        .confirmationDialog(removing.map { "Remove \($0.label)?" } ?? "",
+        .confirmationDialog(removing != nil ? "Remove from this device?" : "",
                             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                             titleVisibility: .visible, presenting: removing) { env in
             Button("Remove environment", role: .destructive) {
@@ -138,16 +159,16 @@ struct MobileEnvironmentsScreen: View {
                 if expandedId == env.id { expandedId = nil }
             }
             Button("Cancel", role: .cancel) { }
-        } message: { _ in
-            Text("The environment is removed from this device. Its threads stay on the machine.")
+        } message: { env in
+            Text("Forget \(env.label) and its cached threads on this device. Switch it off instead to keep it saved. This doesn't change your Fondation Connect account.")
         }
     }
 
     private func heading(_ title: String) -> some View {
-        Text(title.uppercased())
-            .font(.system(size: 14, weight: .bold))
+        Text(title)
+            .font(MSType.footnoteMedium)
             .foregroundStyle(T3M.muted)
-            .padding(.horizontal, 4)
+            .padding(.horizontal, MSMetrics.hig.textInset)
     }
 
     @ViewBuilder
@@ -163,10 +184,11 @@ struct MobileEnvironmentsScreen: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 32).padding(.horizontal, 24)
-            .background(T3M.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .background(T3M.card, in: RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
         } else {
             VStack(spacing: 0) {
                 ForEach(items) { env in
+                    if env.id != items.first?.id { MSSeparator(inset: MSMetrics.hig.hPad + 19) }
                     MobileEnvironmentRow(
                         env: env,
                         active: env.url == store.baseURL.absoluteString,
@@ -188,8 +210,8 @@ struct MobileEnvironmentsScreen: View {
                         onRemove: { removing = env })
                 }
             }
-            .background(T3M.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .background(T3M.groupedCard)
+            .clipShape(RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
         }
     }
 }
@@ -210,107 +232,100 @@ struct MobileEnvironmentRow: View {
     @State private var url = ""
     @State private var urlError: String?
 
+    /// Adresse locale d'un tunnel Fondation Connect (127.0.0.1) : gérée par le relais.
+    private var relayManaged: Bool { URL(string: env.url)?.host == "127.0.0.1" }
+
     /// connectionStatusLabel: "Off" when switched off, else the connection phase.
     private var status: String { !active ? "Off" : connected ? "Connected" : "Connecting…" }
 
+    /// Une seule ligne : l'état, et l'adresse seulement quand elle dit quelque chose
+    /// (le port local du tunnel 127.0.0.1 devient « Fondation Connect »).
+    private var subtitle: String {
+        let host = URL(string: env.url).flatMap { u in u.host.map { h in u.port.map { "\(h):\($0)" } ?? h } } ?? env.url
+        let via = host.hasPrefix("127.0.0.1") || host.hasPrefix("localhost") ? "Fondation Connect" : host
+        // T3 platform.ts : un environnement du relais sans session ne peut pas se connecter.
+        if relayManaged && !AccountStore.shared.isSignedIn { return "Sign in to Fondation Connect to connect this environment." }
+        return "\(status) · \(via)"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
-                Button(action: onToggle) {
+            Button(action: onToggle) {
+                HStack(spacing: 12) {
+                    Circle().fill(active && connected ? T3M.emerald : active ? T3M.warning : T3M.tertiary)
+                        .frame(width: 7, height: 7)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Circle().fill(active && connected ? T3M.emerald : active ? T3M.warning : T3M.tertiary)
-                                .frame(width: 8, height: 8)
-                            Image(systemName: "desktopcomputer").font(.system(size: 12)).foregroundStyle(T3M.muted)
-                            Text(env.label).font(.system(size: 16, weight: .bold)).foregroundStyle(T3M.fg).lineLimit(1)
+                            Text(env.label).font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
+                            if env.pinned { Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(T3M.muted) }
                         }
-                        Text(env.url).font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
-                        if !MobileScreensEnvironmentProbe.shared.hasDiagnosis(env.url, active: active, connected: connected) { // [ios-screens]
-                            Text(status).font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
-                        }
+                        Text(subtitle).font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(1)
                         MobileScreensEnvironmentStatus(env: env, active: active, connected: connected) // [ios-screens] diagnostic
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(expanded ? "Collapse details for \(env.label)" : "Expand details for \(env.label)")
-
-                Button(action: onPin) {
-                    Image(systemName: "pin").font(.system(size: 15))
-                        .foregroundStyle(env.pinned ? T3M.fg : T3M.muted)
-                        .opacity(env.pinned ? 1 : 0.45)
-                        .frame(minWidth: 40, minHeight: 40)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(env.pinned ? "Unpin \(env.label)" : "Pin \(env.label)")
-                .accessibilityAddTraits(env.pinned ? .isSelected : [])
-
-                Toggle("", isOn: Binding(get: { active }, set: { onEnable($0) }))
-                    .labelsHidden()
-                    .tint(T3M.primary)
-                    .disabled(active)
-                    .accessibilityLabel("Enable \(env.label)")
-
-                Button(action: onToggle) {
-                    Image(systemName: "chevron.down").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .medium)).foregroundStyle(T3M.tertiary)
                         .rotationEffect(.degrees(expanded ? 180 : 0))
-                        .frame(minWidth: 44, minHeight: 44)
                 }
-                .buttonStyle(.plain)
-                .accessibilityHidden(true)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
+            .buttonStyle(.plain)
+            .accessibilityLabel(expanded ? "Collapse details for \(env.label)" : "Expand details for \(env.label)")
+            .accessibilityValue(status)
+            .contextMenu {
+                if !active { Button { onEnable(true) } label: { Label("Use this environment", systemImage: "checkmark.circle") } }
+                Button(action: onPin) { Label(env.pinned ? "Unpin" : "Pin", systemImage: env.pinned ? "pin.slash" : "pin") }
+                if active { Button(action: onReconnect) { Label("Reconnect", systemImage: "arrow.clockwise") } }
+                Button(role: .destructive, action: onRemove) { Label("Remove", systemImage: "trash") }
+            }
+            .padding(.horizontal, MSMetrics.hig.hPad)
+            .padding(.vertical, MSMetrics.hig.vPad)
+            .frame(minHeight: MSMetrics.hig.minRowDescribed)
 
             if expanded {
                 VStack(alignment: .leading, spacing: 12) {
                     if active && !connected, let r = MobileScreensEnvironmentProbe.shared.results[env.url], !r.ok { // [ios-screens]
                         MobileScreensConnectionDiagnosisDetails(host: env.label, diagnosis: .make(host: env.label, result: r, offline: false))
                     }
+                    if relayManaged {
+                        // T3 ConnectionEnvironmentRow : l'adresse locale du tunnel n'est pas modifiable.
+                        Text("Managed by Fondation Connect.")
+                            .font(.system(size: 13)).foregroundStyle(T3M.muted)
+                    } else {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("URL").font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.muted)
                         TextField("192.168.1.100:7433", text: $url)
                             .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                             .font(.system(size: 15))
                             .padding(.horizontal, 12).frame(height: 42)
-                            .background(T3.hex(0x1A1A1A), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(T3M.border))
+                            .background(T3M.fg.opacity(0.05), in: RoundedRectangle(cornerRadius: MSMetrics.innerRadius, style: .continuous))
                             .accessibilityLabel("URL")
                     }
-                    HStack(spacing: 8) {
-                        Button {
+                    }
+                    HStack(spacing: 18) {
+                        if !relayManaged {
+                        Button("Save") {
                             // [ios-screens] ConnectionEnvironmentRow.tsx:111 : Dialog.alert "Could not update environment".
                             urlError = onSave(url) ? nil : "The environment could not be updated."
-                        } label: {
-                            Text("SAVE").font(.system(size: 12, weight: .bold)).tracking(0.8)
-                                .foregroundStyle(.white)
-                                .frame(maxWidth: .infinity, minHeight: 42)
-                                .background(T3M.primary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
-                        .accessibilityLabel("Save")
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg)
+                        .disabled(url == env.url)
+                        .opacity(url == env.url ? 0.4 : 1)
                         .alert("Could not update environment", isPresented: Binding(get: { urlError != nil }, set: { if !$0 { urlError = nil } })) {
                             Button("OK", role: .cancel) { }
                         } message: { Text(urlError ?? "") }
-                        Button(action: onReconnect) {
-                            Image(systemName: "arrow.clockwise").font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(T3M.fg)
-                                .frame(width: 42, height: 42)
-                                .background(T3.hex(0x1A1A1A), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(T3M.border))
                         }
-                        .disabled(!active)
-                        .opacity(active ? 1 : 0.4)
-                        .accessibilityLabel("Reconnect environment")
-                        Button(action: onRemove) {
-                            Image(systemName: "trash").font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(T3M.danger)
-                                .frame(width: 42, height: 42)
-                                .background(T3M.danger.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(T3M.danger.opacity(0.4)))
+                        if active {
+                            Button("Reconnect", action: onReconnect).font(.system(size: 15)).foregroundStyle(T3M.muted)
+                                .accessibilityLabel("Reconnect environment")
+                        } else {
+                            Button("Use") { onEnable(true) }.font(.system(size: 15)).foregroundStyle(T3M.muted)
+                                .accessibilityLabel("Enable \(env.label)")
                         }
-                        .accessibilityLabel("Remove environment")
+                        Button(env.pinned ? "Unpin" : "Pin", action: onPin).font(.system(size: 15)).foregroundStyle(T3M.muted)
+                        Spacer()
+                        Button("Remove", role: .destructive, action: onRemove).font(.system(size: 15)).foregroundStyle(T3M.danger)
+                            .accessibilityLabel("Remove environment")
                     }
+                    .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 16)
@@ -325,12 +340,18 @@ struct MobileEnvironmentRow: View {
 
 struct MobileAddEnvironmentSheet: View {
     @Bindable var store: FondationStoreViewModel
+    /// Machine liée depuis l'environnement courant (T3 « Connect to <env> ») : adresse préremplie.
+    var linkedLabel: String? = nil
+    var linkedAddress: String? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var address = ""
     @State private var code = ""
     @State private var scanning = false
     @State private var error: String?
     @State private var invalidQR = false // [ios-screens] ConnectionsNewRouteScreen.tsx:191 alerte Invalid QR code
+    /// T3 « Connecting » : le bouton attend la première connexion avant de fermer la feuille.
+    @State private var connecting = false
+    @State private var signingIn = false // [w4]
 
     var body: some View {
         NavigationStack {
@@ -344,7 +365,7 @@ struct MobileAddEnvironmentSheet: View {
                                 .font(.system(size: 13)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
                         }
                         .frame(maxWidth: .infinity, minHeight: 200)
-                        .background(T3M.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .background(T3M.card, in: RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Scan QR code")
@@ -359,21 +380,51 @@ struct MobileAddEnvironmentSheet: View {
                         Text("Code").font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.muted)
                         field("Pairing code", text: $code, label: "Pairing code")
                     }
-                    Text("For machines on your local network or tailnet. The machine keeps its own provider credentials.")
+                    Text(linkedLabel.map { "Create a pairing code on \($0), in its Settings → Sharing & access or with `fondationd pair`, and enter it here." }
+                         ?? "For machines on your local network or tailnet. The machine keeps its own provider credentials.")
                         .font(.system(size: 13)).foregroundStyle(T3M.muted)
                     if let error { Text(error).font(.system(size: 13)).foregroundStyle(T3M.danger) }
+                    // [w4] T3 ConnectionsNewRouteScreen : sans compte, « Sign in to Fondation Connect » et sa promesse.
+                    if !AccountStore.shared.isSignedIn {
+                        VStack(spacing: 8) {
+                            Button { signingIn = true } label: {
+                                Text("Sign in to \(W4Connect.product)").font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.onPrimary)
+                                    .frame(maxWidth: .infinity, minHeight: 48)
+                                    .background(T3M.primary, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            Text("Connect to all your computers automatically.")
+                                .font(.system(size: 13)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .padding(.top, 6)
+                        .sheet(isPresented: $signingIn) { NavigationStack { MobileAccountScreen(store: store) } }
+                    }
+                    // T3 ConnectionsNewRouteScreen : machines du compte, sans adresse ni code.
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Or use the managed relay").font(.system(size: 13, weight: .medium)).foregroundStyle(T3M.muted).padding(.horizontal, 4)
+                        MobileAccountEnvironmentsSection(store: store)
+                    }
+                    .padding(.top, 6)
                 }
                 .padding(20)
             }
             .background(T3M.screen.ignoresSafeArea())
-            .navigationTitle("Add environment")
+            .navigationTitle(linkedLabel.map { "Connect to \($0)" } ?? "Add environment")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear { if address.isEmpty, let a = linkedAddress { address = a } }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") { add() }
-                        .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
-                        .accessibilityLabel("Add environment")
+                    Group {
+                        if connecting {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Button("Add") { add() }
+                        }
+                    }
+                    .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty || connecting)
+                    .accessibilityLabel(connecting ? "Connecting" : "Add environment")
                 }
             }
             .mobileScreensCameraGate($scanning) // [ios-screens] Camera access needed
@@ -413,6 +464,12 @@ struct MobileAddEnvironmentSheet: View {
         if !trimmedCode.isEmpty, let host = u.host { KeychainVault.save(key: "pair_code_\(host)", value: trimmedCode) }
         MobileEnvironmentStore.shared.add(url: u.absoluteString, label: u.host ?? u.absoluteString)
         store.reconnect(to: u)
-        dismiss()
+        connecting = true
+        Task {
+            // Ferme dès la connexion, ou après 8 s : la ligne garde alors son diagnostic.
+            for _ in 0..<32 where !store.isConnected { try? await Task.sleep(for: .milliseconds(250)) }
+            connecting = false
+            dismiss()
+        }
     }
 }

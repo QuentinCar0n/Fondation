@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -43,6 +44,60 @@ type Config struct {
 	UpdatesBaseURL     string   // public Blob container holding the fondationd update manifest and artifacts (not wired yet)
 	MailTestDomain     string   // explicit test mode: addresses at this domain are kept in memory, never sent
 	MailTestKey        string   // bearer key for GET /v1/test/mailbox (Key Vault); test mode is off unless both are set
+
+	// Fondation Connect (T3 "host space", held webhooks, activity push).
+	MaxHostsPerAccount int           // machines linked at once per account; 0 means the default
+	WebhookTTL         time.Duration // how long a webhook request waits for an offline machine
+	WebhookMaxBody     int           // bytes per webhook request body
+	WebhookMaxQueued   int           // requests kept per machine
+	APNsKeyID          string        // APNs token auth (.p8): all four must be set, or push stays off
+	APNsTeamID         string
+	APNsTopic          string
+	APNsPrivateKey     string // PEM of the .p8 key (Key Vault)
+	APNsSandbox        bool
+}
+
+// Default Fondation Connect limits.
+const (
+	DefaultMaxHosts         = 10
+	DefaultWebhookTTL       = 24 * time.Hour
+	DefaultWebhookMaxBody   = 256 * 1024
+	DefaultWebhookMaxQueued = 500
+)
+
+// HostLimit is the number of machines an account may link at once.
+func (c Config) HostLimit() int {
+	if c.MaxHostsPerAccount > 0 {
+		return c.MaxHostsPerAccount
+	}
+	return DefaultMaxHosts
+}
+
+// WebhookLimits returns the hold time, body size and queue length, defaults filled in.
+func (c Config) WebhookLimits() (time.Duration, int, int) {
+	ttl, body, queued := c.WebhookTTL, c.WebhookMaxBody, c.WebhookMaxQueued
+	if ttl <= 0 {
+		ttl = DefaultWebhookTTL
+	}
+	if body <= 0 {
+		body = DefaultWebhookMaxBody
+	}
+	if queued <= 0 {
+		queued = DefaultWebhookMaxQueued
+	}
+	return ttl, body, queued
+}
+
+// PushEnabled reports whether APNs is fully configured.
+func (c Config) PushEnabled() bool {
+	return c.APNsKeyID != "" && c.APNsTeamID != "" && c.APNsTopic != "" && strings.Contains(c.APNsPrivateKey, "PRIVATE KEY")
+}
+
+func intEnv(key string, def int) int {
+	if n, err := strconv.Atoi(env(key, "")); err == nil && n > 0 {
+		return n
+	}
+	return def
 }
 
 // GitHubEnabled reports whether GitHub sign-in is fully configured. The Key Vault secret
@@ -102,6 +157,15 @@ func Load() (Config, error) {
 		UpdatesBaseURL:     strings.TrimRight(env("UPDATES_BASE_URL", ""), "/"),
 		MailTestDomain:     strings.ToLower(strings.TrimPrefix(env("MAIL_TEST_DOMAIN", ""), "@")),
 		MailTestKey:        env("MAIL_TEST_KEY", ""),
+		MaxHostsPerAccount: intEnv("MAX_HOSTS_PER_ACCOUNT", DefaultMaxHosts),
+		WebhookTTL:         time.Duration(intEnv("WEBHOOK_TTL_SECONDS", int(DefaultWebhookTTL/time.Second))) * time.Second,
+		WebhookMaxBody:     intEnv("WEBHOOK_MAX_BODY", DefaultWebhookMaxBody),
+		WebhookMaxQueued:   intEnv("WEBHOOK_MAX_QUEUED", DefaultWebhookMaxQueued),
+		APNsKeyID:          env("APNS_KEY_ID", ""),
+		APNsTeamID:         env("APNS_TEAM_ID", ""),
+		APNsTopic:          env("APNS_TOPIC", ""),
+		APNsPrivateKey:     env("APNS_PRIVATE_KEY", ""),
+		APNsSandbox:        env("APNS_SANDBOX", "false") == "true",
 	}
 	if c.DatabaseURL == "" {
 		return c, errors.New("DATABASE_URL is required")

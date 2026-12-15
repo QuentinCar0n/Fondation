@@ -14,6 +14,12 @@ public struct MarkdownImageBlock: View {
     @Environment(\.markdownMediaGallery) private var gallery
     @State private var zoomed = false
     @State private var loaded: Image?
+    /// Échelle de la vue agrandie (1 = ajustée), base du pincement, moniteur Ctrl+défilement (Mac).
+    @State private var zoomScale: CGFloat = 1
+    @State private var pinchBase: CGFloat = 1
+    #if os(macOS)
+    @State private var scrollMonitor: Any?
+    #endif
     #if canImport(UIKit)
     @State private var uiImage: UIImage?
     #endif
@@ -40,6 +46,14 @@ public struct MarkdownImageBlock: View {
     private var resolvedURL: URL? { MarkdownMediaURL.resolve(url) }
 
     private var label: String { alt.isEmpty ? "Markdown image" : alt }
+    /// Mac (T3 web ChatMarkdown) : "<name>, zoomable image" ; iPhone : le nom seul (T3 mobile).
+    private var zoomLabel: String {
+        #if os(macOS)
+        "\(label), zoomable image"
+        #else
+        label
+        #endif
+    }
 
     /// [threads-B2] Audio et documents : pas de légende sous la carte (T3 la remplace par la carte ou le lien).
     private var isB2Media: Bool {
@@ -97,11 +111,12 @@ public struct MarkdownImageBlock: View {
                     .buttonStyle(.plain)
                         .onAppear { remember(img, url: u) }
                         .accessibilityAddTraits(.isImage)
-                        .accessibilityLabel(label)
+                        .accessibilityLabel(zoomLabel)
+                        .help("Click to zoom in or return to fit. Pinch or Ctrl+scroll to zoom, scroll or drag to pan. Use Enter to toggle zoom, plus or minus to zoom, and 0 to fit.")
                         .accessibilityHint("Touch and hold for media actions")
                         .contextMenu { mediaActions(u) }
                 case .failure:
-                    placeholder { Text("Image unavailable").font(.system(size: 12)).foregroundStyle(.secondary) }
+                    placeholder { MarkdownImageUnavailableText(url: u) }
                 default:
                     placeholder { Text("Loading image…").font(.system(size: 12)).foregroundStyle(.secondary) }
                 }
@@ -109,6 +124,11 @@ public struct MarkdownImageBlock: View {
         } else {
             placeholder { Text("Image unavailable").font(.system(size: 12)).foregroundStyle(.secondary) }
         }
+    }
+
+    private func setZoom(_ z: CGFloat) {
+        zoomScale = max(1, min(z, 8))
+        pinchBase = zoomScale
     }
 
     private func placeholder<V: View>(@ViewBuilder _ inner: () -> V) -> some View {
@@ -182,10 +202,43 @@ public struct MarkdownImageBlock: View {
 
     private var zoomView: some View {
         NavigationStack {
-            ZStack {
-                Color.black.ignoresSafeArea()
-                if let loaded { loaded.resizable().scaledToFit() }
+            GeometryReader { geo in
+                ZStack {
+                    Color.black.ignoresSafeArea()
+                    if let loaded {
+                        ScrollView([.horizontal, .vertical], showsIndicators: zoomScale > 1) {
+                            loaded.resizable().scaledToFit()
+                                .frame(width: geo.size.width * zoomScale, height: geo.size.height * zoomScale)
+                                .onTapGesture { setZoom(zoomScale > 1 ? 1 : 2) }
+                        }
+                        .scrollDisabled(zoomScale <= 1)
+                        .gesture(MagnifyGesture()
+                            .onChanged { v in zoomScale = max(1, min(pinchBase * v.magnification, 8)) }
+                            .onEnded { _ in pinchBase = zoomScale })
+                    }
+                }
             }
+            .focusable()
+            .onKeyPress(.return) { setZoom(zoomScale > 1 ? 1 : 2); return .handled }
+            .onKeyPress(characters: CharacterSet(charactersIn: "+=-0"), phases: .down) { press in
+                switch press.characters {
+                case "+", "=": setZoom(zoomScale * 1.25)
+                case "-": setZoom(zoomScale / 1.25)
+                default: setZoom(1)
+                }
+                return .handled
+            }
+            #if os(macOS)
+            .onAppear {
+                // Ctrl+défilement zoome (T3) ; le défilement simple fait défiler l'image agrandie.
+                scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { e in
+                    guard e.modifierFlags.contains(.control) else { return e }
+                    setZoom(zoomScale * (e.scrollingDeltaY > 0 ? 1.1 : 1 / 1.1))
+                    return nil
+                }
+            }
+            .onDisappear { if let m = scrollMonitor { NSEvent.removeMonitor(m); scrollMonitor = nil }; setZoom(1) }
+            #endif
             .navigationTitle(alt.isEmpty ? "Image" : alt)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -207,5 +260,27 @@ public struct MarkdownImageBlock: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .fondationFileLinkCommand)) { _ in zoomed = false }
         }
+    }
+}
+
+
+/// « Image unavailable », avec la raison quand l'hôte refuse la lecture du fichier (T3 ThreadMarkdownImage
+/// unavailableDetail, raison missing-file-access : réponse 403 du démon).
+struct MarkdownImageUnavailableText: View {
+    let url: URL
+    @State private var detail: String?
+
+    var body: some View {
+        Text(detail.map { "Image unavailable. \($0)" } ?? "Image unavailable")
+            .font(.system(size: 12)).foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .task(id: url) {
+                guard url.scheme == "http" || url.scheme == "https" else { return }
+                var req = URLRequest(url: url, timeoutInterval: 10)
+                req.httpMethod = "HEAD"
+                if let (_, r) = try? await URLSession.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 403 {
+                    detail = "This connection cannot read host files. Pair again with a new link to view it."
+                }
+            }
     }
 }

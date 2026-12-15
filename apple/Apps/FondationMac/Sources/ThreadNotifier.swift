@@ -1,83 +1,164 @@
 import AppKit
+import CoreGraphics
+import FondationKit
 import Observation
 import UserNotifications
-import FondationKit
 
-/// Réglage T3 « Thread notifications » (Off / Notifications only / Sound only / Notifications with sound) :
-/// alerte système quand un thread finit, échoue ou attend une réponse, tant que l'app est ouverte.
-/// Observe `store.shell` (Observation, pas de sondage) et compare les états d'exécution.
+/// Routes the Mac's thread, pull request and app notices through `NoticeCenter` (FondationKit,
+/// design/notifications/inventory.md): one decision for the in-app banner above the composer,
+/// the system notification, the sound and the Dock badge. Replaces the old per-surface rules
+/// (a toast per state change, a system alert per change, no dedupe).
+///
+/// Réglage T3 « Thread notifications » (Off / Notifications only / Sound only / Notifications with
+/// sound) : il décide de l'alerte système et du son ; « In-app notifications » décide des bannières.
 @MainActor
-final class ThreadNotifier {
+final class ThreadNotifier: NSObject, UNUserNotificationCenterDelegate {
     static let shared = ThreadNotifier()
     private weak var store: FondationStoreViewModel?
-    private var lastKinds: [String: String] = [:]
+    private var watcher = NoticeThreadWatcher()
+    private var prWatcher = NoticePullRequestWatcher()
     private var started = false
+    private let deliverer = SystemNoticeDeliverer()
+    private var prTask: Task<Void, Never>?
+
+    /// User idle for longer than this: the Mac counts as away (the phone may alert instead).
+    private static let idleAway: TimeInterval = 120
 
     func start(_ store: FondationStoreViewModel) {
         guard !started else { return }
         started = true
         self.store = store
-        lastKinds = Self.kinds(store)
+        configureCenter(store)
+        _ = watcher.update(Self.states(store))
         track()
-    }
-
-    private static func kinds(_ store: FondationStoreViewModel) -> [String: String] {
-        var out: [String: String] = [:]
-        for t in store.shell?.activeThreads ?? [] { out[t.id] = t.runState.kind }
-        return out
-    }
-
-    private func track() {
-        guard let store else { return }
-        withObservationTracking {
-            _ = store.shell?.activeThreads.count
-            _ = store.shell?.activeThreads.map(\.runState.kind)
-        } onChange: { [weak self] in
-            Task { @MainActor in self?.diff(); self?.track() }
-        }
-    }
-
-    /// Statut T3 (`notifications`) : libellé et ton du toast, ou nil si l'évènement ne notifie pas.
-    static func event(before: String, after t: ThreadSummary) -> (title: String, kind: ToastCenter.Kind)? {
-        let wasWorking = ["starting", "running", "compacting", "awaiting_checkpoint"].contains(before)
-        if t.runState.isAwaitingInput { return t.pendingApprovals > 0 ? ("Approval needed", .warning) : ("Input needed", .warning) }
-        if t.runState.isPausedLimit { return ("Usage limit reached", .warning) }
-        if t.runState.kind == "failed" { return ("Thread failed", .error) }
-        if wasWorking && !t.runState.isWorking { return ("Thread completed", .success) }
-        return nil
-    }
-
-    private func diff() {
-        guard let store else { return }
-        let now = Self.kinds(store)
-        let mode = UserDefaults.standard.string(forKey: Pref.threadNotifications) ?? "off"
-        let inApp = UserDefaults.standard.object(forKey: Pref.inAppNotifications) as? Bool ?? true
-        defer { lastKinds = now }
-        guard mode != "off" || inApp else { return }
-        for t in store.shell?.activeThreads ?? [] {
-            guard let before = lastKinds[t.id], before != t.runState.kind,
-                  let ev = Self.event(before: before, after: t) else { continue }
-            // T3 : toast dans l'app (si elle a le focus et que le thread n'est pas celui affiché), sinon alerte système.
-            if NSApp.isActive {
-                guard inApp, store.selectedThreadId != t.id else { continue }
-                let id = t.id
-                ToastCenter.shared.show(ev.kind, ev.title, description: t.title,
-                                        action: .init(title: "Open thread") { [weak store] in store?.selectedThreadId = id })
-            } else if mode != "off" {
-                notify(title: ev.title, body: t.title, mode: mode)
+        trackSelection()
+        NoticePresenceSync.shared.start(platform: "macos") { [weak store] in store?.isConnected == true ? store?.baseURL : nil }
+        for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.appStateChanged() }
             }
         }
+        startPullRequests(store)
+    }
+
+    private func configureCenter(_ store: FondationStoreViewModel) {
+        let center = NoticeCenter.shared
+        UNUserNotificationCenter.current().delegate = self
+        deliverer.badgeEnabled = { UserDefaults.standard.object(forKey: Pref.notifyDockBadge) as? Bool ?? true }
+        center.deliverer = deliverer
+        center.appActive = { NSApp.isActive && Self.idleSeconds() < Self.idleAway }
+        center.viewingThreadId = { [weak store] in store?.selectedThreadId }
+        center.preferences = { Self.preferences() }
+        center.openThread = { [weak store] id in
+            NSApp.activate(ignoringOtherApps: true)
+            store?.selectedThreadId = id
+        }
+        deliverer.setBadge(center.unreadCount)
+    }
+
+    static func idleSeconds() -> TimeInterval {
+        guard let any = CGEventType(rawValue: UInt32.max) else { return 0 }
+        return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any)
+    }
+
+    /// Mac preferences: the T3 mode picks system alert and sound; categories from Settings > Notifications.
+    static func preferences() -> NoticePreferences {
+        let d = UserDefaults.standard
+        let mode = d.string(forKey: Pref.threadNotifications) ?? "off"
+        var enabled: [NoticeSetting: Bool] = [:]
+        for s in NoticeSetting.allCases { enabled[s] = d.object(forKey: Pref.notifyCategory(s)) as? Bool ?? s.defaultEnabled }
+        return NoticePreferences(enabled: enabled, system: showsBanner(mode), sound: playsSound(mode),
+                                 inApp: d.object(forKey: Pref.inAppNotifications) as? Bool ?? true)
     }
 
     static func showsBanner(_ mode: String) -> Bool { mode == "notifications" || mode == "notifications-and-sound" }
     static func playsSound(_ mode: String) -> Bool { mode == "sound" || mode == "notifications-and-sound" }
 
-    private func notify(title: String, body: String, mode: String) {
-        if Self.playsSound(mode) { NSSound(named: "Glass")?.play() }
-        guard Self.showsBanner(mode) else { return }
-        let c = UNMutableNotificationContent()
-        c.title = title
-        c.body = body
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
+    // MARK: Threads
+
+    private static func states(_ store: FondationStoreViewModel) -> [NoticeThreadState] {
+        (store.shell?.activeThreads ?? []).map(NoticeThreadState.init)
+    }
+
+    private func track() {
+        guard let store else { return }
+        withObservationTracking {
+            _ = store.shell?.activeThreads.map(\.runState)
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.diff(); self?.track() }
+        }
+    }
+
+    private func diff() {
+        guard let store else { return }
+        let change = watcher.update(Self.states(store))
+        for key in change.resolved { NoticeCenter.shared.resolve(key: key) }
+        guard !change.drafts.isEmpty else { return }
+        Task {
+            // Before alerting, learn whether the user is on another device right now.
+            if !NoticeCenter.shared.appActive() { await NoticePresenceSync.shared.refreshIfStale() }
+            for d in change.drafts { NoticeCenter.shared.submit(d) }
+        }
+    }
+
+    /// The thread on screen is read: clear its notices here and on the other devices.
+    private func trackSelection() {
+        guard let store else { return }
+        withObservationTracking {
+            _ = store.selectedThreadId
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.selectionChanged()
+                self?.trackSelection()
+            }
+        }
+    }
+
+    private func selectionChanged() {
+        if NSApp.isActive, let id = store?.selectedThreadId { NoticeCenter.shared.markThreadReadLocally(id) }
+        Task { await NoticePresenceSync.shared.report() }
+    }
+
+    private func appStateChanged() {
+        if NSApp.isActive, let id = store?.selectedThreadId { NoticeCenter.shared.markThreadReadLocally(id) }
+        Task { await NoticePresenceSync.shared.report() }
+    }
+
+    // MARK: Pull requests
+
+    /// CI and review changes on the user's pull requests, read from the daemon's cached list
+    /// every 5 minutes (no extra `gh` calls: `fresh: false`).
+    private func startPullRequests(_ store: FondationStoreViewModel) {
+        prTask?.cancel()
+        prTask = Task { [weak self, weak store] in
+            try? await Task.sleep(for: .seconds(20))
+            while !Task.isCancelled {
+                guard let store else { return }
+                if store.isConnected,
+                   let (list, _) = try? await store.fetchMobilePullRequestsCached(state: "open", limit: 30, fresh: false) {
+                    let states = list.items.map { NoticePullRequestState($0, viewer: list.viewer) }
+                    let drafts = self?.prWatcher.update(states) ?? []
+                    for d in drafts { NoticeCenter.shared.submit(d) }
+                }
+                try? await Task.sleep(for: .seconds(300))
+            }
+        }
+    }
+
+    // MARK: UNUserNotificationCenterDelegate
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        // NoticeCenter only posts system notifications while the app is in the background.
+        [.banner, .sound, .list]
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let info = response.notification.request.content.userInfo
+        let key = info["noticeKey"] as? String
+        let thread = info["threadId"] as? String
+        await MainActor.run {
+            if let key { NoticeCenter.shared.setRead(key, true) }
+            if let thread { NoticeCenter.shared.openThread(thread) }
+        }
     }
 }

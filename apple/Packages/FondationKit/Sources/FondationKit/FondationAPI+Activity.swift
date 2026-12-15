@@ -121,8 +121,10 @@ public struct DayUsage: Codable, Sendable, Equatable, Identifiable {
     public let cacheReadTokens: UInt64
     public let cacheWriteTokens: UInt64
     public let costUsd: Double
+    /// Part de chaque agent ("claude", "codex") : absent sans journaux d'agents.
+    public var sources: [String: SourceAmount]? = nil
     enum CodingKeys: String, CodingKey {
-        case day, messages, runs
+        case day, messages, runs, sources
         case inputTokens = "input_tokens", outputTokens = "output_tokens"
         case cacheReadTokens = "cache_read_tokens", cacheWriteTokens = "cache_write_tokens"
         case costUsd = "cost_usd"
@@ -132,7 +134,7 @@ public struct DayUsage: Codable, Sendable, Equatable, Identifiable {
 
 public struct ModelUsage: Codable, Sendable, Equatable, Identifiable {
     public var id: String { "\(source)/\(provider)/\(model)" }
-    /// "fondation" (threads de l'app) ou "claude" (journaux Claude Code)
+    /// "fondation" (threads de l'app), "claude" (journaux Claude Code) ou "codex" (sessions Codex)
     public let source: String
     public let provider: String
     public let model: String
@@ -166,13 +168,22 @@ public struct HourUsage: Codable, Sendable, Equatable, Identifiable {
     public let cacheReadTokens: UInt64
     public let cacheWriteTokens: UInt64
     public let costUsd: Double
+    public var sources: [String: SourceAmount]? = nil
     enum CodingKeys: String, CodingKey {
-        case hour, messages
+        case hour, messages, sources
         case inputTokens = "input_tokens", outputTokens = "output_tokens"
         case cacheReadTokens = "cache_read_tokens", cacheWriteTokens = "cache_write_tokens"
         case costUsd = "cost_usd"
     }
     public var totalTokens: UInt64 { inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens }
+}
+
+/// Coût et tokens d'un agent sur une période (`sources` de `DayUsage` et `HourUsage`).
+public struct SourceAmount: Codable, Sendable, Equatable {
+    public let costUsd: Double
+    public let totalTokens: UInt64
+    public init(costUsd: Double, totalTokens: UInt64) { self.costUsd = costUsd; self.totalTokens = totalTokens }
+    enum CodingKeys: String, CodingKey { case costUsd = "cost_usd", totalTokens = "total_tokens" }
 }
 
 /// Ligne "Model prices" de T3 : prix personnalisés (USD par million de tokens) ou renvoi "Map to".
@@ -220,9 +231,33 @@ public struct UsageReport: Codable, Sendable, Equatable {
     public let byModel: [ModelUsage]
     public let byProject: [ProjectUsage]
     public let agentScan: AgentScanInfo?
+    /// Rapport servi depuis le cache du daemon : heure de calcul (ms epoch).
+    public var generatedAtMs: Int64? = nil
+    /// Le daemon recalcule ce rapport en arrière-plan : redemander dans un instant.
+    public var refreshing: Bool? = nil
+    /// Pas encore de rapport : premier balayage des journaux en cours (voir `progress`).
+    public var pending: Bool? = nil
+    public var progress: UsageScanProgress? = nil
     enum CodingKeys: String, CodingKey {
         case sinceMs = "since_ms", sinceDay = "since_day", totals
         case byDay = "by_day", byHour = "by_hour", byModel = "by_model", byProject = "by_project", agentScan = "agent_scan"
+        case generatedAtMs = "generated_at_ms", refreshing, pending, progress
+    }
+}
+
+/// Avancement du balayage des journaux d'agents (fichiers et octets).
+public struct UsageScanProgress: Codable, Sendable, Equatable {
+    public let filesTotal: UInt64
+    public let filesDone: UInt64
+    public let bytesTotal: UInt64
+    public let bytesDone: UInt64
+    enum CodingKeys: String, CodingKey {
+        case filesTotal = "files_total", filesDone = "files_done", bytesTotal = "bytes_total", bytesDone = "bytes_done"
+    }
+    /// Part lue, de 0 à 1 (octets, sinon fichiers).
+    public var fraction: Double {
+        if bytesTotal > 0 { return min(1, Double(bytesDone) / Double(bytesTotal)) }
+        return filesTotal > 0 ? min(1, Double(filesDone) / Double(filesTotal)) : 0
     }
 }
 
@@ -324,6 +359,8 @@ public struct PrReviewer: Codable, Sendable, Equatable, Identifiable {
     public let login: String
     /// APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED ou PENDING.
     public let state: String
+    /// Relecture faite avant le dernier commit de la branche.
+    public var outdated: Bool? = nil
 }
 
 public struct PrFileStat: Codable, Sendable, Equatable, Identifiable {
@@ -383,8 +420,21 @@ public struct PullRequestFullDetail: Codable, Sendable, Equatable {
     public let checkoutCommand: String
     /// Tête affichée (headRefOid), renvoyée pour une fusion ou une mise à jour gardée.
     public let headOid: String?
+    /// Fusion automatique armée (`MERGE`, `SQUASH`, `REBASE`) ; nil sinon.
+    public var autoMergeMethod: String? = nil
+    /// `viewerPermission` du dépôt ; nil si inconnu (l'app laisse essayer).
+    public var viewerPermission: String? = nil
+    /// Labels : TRIAGE et plus. Nil si inconnu.
+    public var viewerCanTriage: Bool? {
+        viewerPermission.map { ["ADMIN", "MAINTAIN", "WRITE", "TRIAGE"].contains($0.uppercased()) }
+    }
+    /// Demander une revue : WRITE et plus. Nil si inconnu.
+    public var viewerCanWrite: Bool? {
+        viewerPermission.map { ["ADMIN", "MAINTAIN", "WRITE"].contains($0.uppercased()) }
+    }
     enum CodingKeys: String, CodingKey {
         case headOid = "head_oid"
+        case autoMergeMethod = "auto_merge_method", viewerPermission = "viewer_permission"
         case number, title, state, body, author, url, additions, deletions, mergeable
         case labels, reviewers, checks, comments, files, timeline
         case headRef = "head_ref", baseRef = "base_ref", isDraft = "is_draft"
@@ -419,8 +469,11 @@ public struct IssueFullDetail: Codable, Sendable, Equatable {
     public var commentsUnavailable: Bool? = nil
     /// Commentaires plus anciens à lire par page (`fetchOlderIssueComments`).
     public var olderComments: UInt64? = nil
+    /// Date de fermeture (T3 IssueRouteScreen « Closed … ago ») ; nil si ouverte.
+    public var closedAt: String? = nil
     enum CodingKeys: String, CodingKey {
         case number, title, state, body, author, url, labels, assignees, comments
+        case closedAt = "closed_at"
         case stateReason = "state_reason", createdAt = "created_at", updatedAt = "updated_at"
         case viewerCanTriage = "viewer_can_triage", commentAudiences = "comment_audiences"
         case viewerCanComment = "viewer_can_comment", commentsUnavailable = "comments_unavailable"
@@ -497,6 +550,8 @@ public enum ForgeAction: Sendable, Equatable {
     /// Même garde que la fusion (mutation `updatePullRequestBranch` avec `expectedHeadOid`).
     case prUpdateBranch(rebase: Bool, expectedHeadSha: String?)
     case prEditMeta(addLabels: [String], removeLabels: [String], addReviewers: [String])
+    /// T3 « take back the review request » (`--remove-reviewer`).
+    case prRemoveReviewers([String])
     case issueEditBody(String)
     case issueEditAssignees(add: [String], remove: [String])
     /// T3 "Allow edits from maintainers".
@@ -537,6 +592,7 @@ public enum ForgeAction: Sendable, Equatable {
         case let .prAutoMerge(method, enable): ["action": "pr_auto_merge", "method": method, "enable": enable]
         case let .prUpdateBranch(rebase, head): ["action": "pr_update_branch", "rebase": rebase, "expected_head_sha": head ?? ""]
         case let .prEditMeta(al, rl, ar): ["action": "pr_edit_meta", "add_labels": al, "remove_labels": rl, "add_reviewers": ar]
+        case let .prRemoveReviewers(r): ["action": "pr_edit_meta", "remove_reviewers": r]
         case let .issueEditBody(b): ["action": "issue_edit_body", "body": b]
         case let .issueEditAssignees(add, remove): ["action": "issue_edit_assignees", "add": add, "remove": remove]
         case let .prMaintainerEdits(allow): ["action": "pr_maintainer_edits", "allow": allow]
@@ -586,26 +642,105 @@ extension FondationStoreViewModel {
         return try JSONDecoder().decode(T.self, from: data)
     }
 
-    /// PR de tous les projets (via `gh` côté daemon). `state` : open, closed, merged, all.
-    public func fetchAllPullRequests(state: String = "open", limit: Int = 30) async throws -> AggregatedList<AggregatedPullRequest> {
-        try await activityRequest("api/activity/pull-requests", query: [
-            .init(name: "state", value: state), .init(name: "limit", value: String(limit)),
-        ])
+    /// Issues de tous les projets, servies par le cache du daemon ; gardées sur l'appareil.
+    public func fetchAllIssuesCached(state: String, limit: Int, fresh: Bool) async throws -> (AggregatedList<AggregatedIssue>, ForgeListCacheMeta?) {
+        try await forgeListRequest("api/activity/issues",
+                                   query: [.init(name: "state", value: state), .init(name: "limit", value: String(limit))],
+                                   fresh: fresh, cacheKey: forgeListCacheKey("activity-issues", state: state, limit: limit))
     }
 
-    /// Issues de tous les projets. `state` : open, closed, all.
+    /// Dernières issues reçues pour cet environnement, cet état et cette limite.
+    public func cachedMobileIssues(state: String, limit: Int) -> AggregatedList<AggregatedIssue>? {
+        ForgeListDiskCache.load(forgeListCacheKey("activity-issues", state: state, limit: limit))
+    }
+
+    /// PR de tous les projets (via `gh` côté daemon). `state` : open, closed, merged, all.
+    /// La réponse est aussi gardée sur disque (`cachedAllPullRequests`).
+    public func fetchAllPullRequests(state: String = "open", limit: Int = 30) async throws -> AggregatedList<AggregatedPullRequest> {
+        try await activityListRequest("pull-requests", state: state, limit: limit)
+    }
+
+    /// Issues de tous les projets. `state` : open, closed, all. Gardées sur disque (`cachedAllIssues`).
     public func fetchAllIssues(state: String = "open", limit: Int = 30) async throws -> AggregatedList<AggregatedIssue> {
-        try await activityRequest("api/activity/issues", query: [
+        try await activityListRequest("issues", state: state, limit: limit)
+    }
+
+    /// Dernière liste de PR lue pour ce démon, cet état et cette limite (premier rendu sans réseau).
+    public func cachedAllPullRequests(state: String = "open", limit: Int = 30) -> CachedActivityList<AggregatedPullRequest>? {
+        ActivityListCache.load(AggregatedPullRequest.self, base: baseURL, kind: "pull-requests", state: state, limit: limit)
+    }
+
+    /// Dernière liste d'issues lue pour ce démon, cet état et cette limite.
+    public func cachedAllIssues(state: String = "open", limit: Int = 30) -> CachedActivityList<AggregatedIssue>? {
+        ActivityListCache.load(AggregatedIssue.self, base: baseURL, kind: "issues", state: state, limit: limit)
+    }
+
+    /// Lecture d'une liste d'activité ; la réponse brute est enregistrée pour le prochain premier rendu.
+    /// Une liste où tous les projets ont échoué (réseau coupé) n'écrase pas la précédente.
+    private func activityListRequest<Item: Decodable & Sendable>(
+        _ kind: String, state: String, limit: Int
+    ) async throws -> AggregatedList<Item> {
+        var req = URLRequest(url: activityURL("api/activity/\(kind)", [
             .init(name: "state", value: state), .init(name: "limit", value: String(limit)),
-        ])
+        ]))
+        req.timeoutInterval = 60
+        let (data, resp) = try await activitySession.data(for: req)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let msg = String(data: data, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 } ?? "HTTP \(status)"
+            throw ActivityAPIError(status: status, message: msg)
+        }
+        let list = try JSONDecoder().decode(AggregatedList<Item>.self, from: data)
+        if !list.items.isEmpty || list.errors.isEmpty {
+            ActivityListCache.save(data, base: baseURL, kind: kind, state: state, limit: limit)
+        }
+        return list
+    }
+
+    /// Lit le détail d'une issue en fond (survol d'une ligne) ; `fetchIssueDetail` le reprendra.
+    public func prefetchIssueDetail(projectId: String, number: UInt64) {
+        let req = detailRequest("api/activity/projects/\(projectId)/issues/\(number)")
+        ActivityDetailPrefetch.shared.prefetchIssue(projectId, number) { try await Self.decodedDetail(req) }
+    }
+
+    /// Lit le détail d'une PR en fond (survol d'une ligne) ; `fetchPullRequestDetail` le reprendra.
+    public func prefetchPullRequestDetail(projectId: String, number: UInt64) {
+        let req = detailRequest("api/activity/projects/\(projectId)/prs/\(number)")
+        ActivityDetailPrefetch.shared.prefetchPull(projectId, number) { try await Self.decodedDetail(req) }
+    }
+
+    /// Oublie les détails préchargés (après une écriture sur une PR ou une issue).
+    public func clearPrefetchedDetails() { ActivityDetailPrefetch.shared.clear() }
+
+    private func detailRequest(_ path: String) -> URLRequest {
+        var req = URLRequest(url: activityURL(path))
+        req.timeoutInterval = 90
+        return req
+    }
+
+    nonisolated private static func decodedDetail<T: Decodable>(_ req: URLRequest) async throws -> T {
+        let (data, resp) = try await activitySession.data(for: req)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let msg = String(data: data, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 } ?? "HTTP \(status)"
+            throw ActivityAPIError(status: status, message: msg)
+        }
+        return try JSONDecoder().decode(T.self, from: data)
     }
 
     /// Statistiques d'utilisation sur `days` jours ; `includeAgents` ajoute les tokens Claude Code.
-    public func fetchUsage(days: Int = 30, includeAgents: Bool = false) async throws -> UsageReport {
-        try await activityRequest("api/usage", query: [
+    /// `progress` : sans rapport en cache, le daemon répond tout de suite `pending` avec l'avancement
+    /// du balayage au lieu d'attendre la fin ; redemander jusqu'à recevoir le rapport.
+    public func fetchUsage(days: Int = 30, includeAgents: Bool = false, progress: Bool = false) async throws -> UsageReport {
+        var query: [URLQueryItem] = [
             .init(name: "days", value: String(days)),
             .init(name: "agents", value: includeAgents ? "true" : "false"),
-        ], timeout: 120)
+        ]
+        if progress { query.append(.init(name: "progress", value: "true")) }
+        // Jours locaux : le daemon range chaque heure dans le jour du fuseau de l'appareil
+        // (un démon plus ancien ignore le paramètre et garde des jours UTC).
+        query.append(.init(name: "tz", value: String(TimeZone.current.secondsFromGMT() / 60)))
+        return try await activityRequest("api/usage", query: query, timeout: 120)
     }
 
     /// "Model prices" de la page Usage.
@@ -698,7 +833,9 @@ extension FondationStoreViewModel {
     // ── Détail PR / issue ──
 
     public func fetchPullRequestDetail(projectId: String, number: UInt64) async throws -> PullRequestFullDetail {
-        try await activityRequest("api/activity/projects/\(projectId)/prs/\(number)", timeout: 90)
+        // Préchargé au survol de la ligne il y a moins de 45 s : servi une seule fois.
+        if let pre = ActivityDetailPrefetch.shared.takePull(projectId, number), let d = try? await pre.value { return d }
+        return try await activityRequest("api/activity/projects/\(projectId)/prs/\(number)", timeout: 90)
     }
 
     public func fetchPullRequestDiff(projectId: String, number: UInt64) async throws -> [DiffFile] {
@@ -712,7 +849,8 @@ extension FondationStoreViewModel {
     }
 
     public func fetchIssueDetail(projectId: String, number: UInt64) async throws -> IssueFullDetail {
-        try await activityRequest("api/activity/projects/\(projectId)/issues/\(number)", timeout: 90)
+        if let pre = ActivityDetailPrefetch.shared.takeIssue(projectId, number), let d = try? await pre.value { return d }
+        return try await activityRequest("api/activity/projects/\(projectId)/issues/\(number)", timeout: 90)
     }
 
     /// Étiquettes du dépôt (sélecteur "Change labels").
@@ -741,6 +879,8 @@ extension FondationStoreViewModel {
         body["confirm"] = confirmed
         body["dry_run"] = dryRun
         let kind = action.isPullRequest ? "prs" : "issues"
+        // Un détail préchargé avant l'écriture ne doit plus servir.
+        ActivityDetailPrefetch.shared.clear()
         return try await activityRequest(
             "api/activity/projects/\(projectId)/\(kind)/\(number)/action", method: "POST", body: body, timeout: 240
         )

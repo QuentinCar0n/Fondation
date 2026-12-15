@@ -50,6 +50,9 @@ final class MSEnvSpeech {
 
     func load(_ store: FondationStoreViewModel) async {
         if models.isEmpty { loading = true }
+        // T3 voice.canManage : la connexion doit avoir la portée providers:manage.
+        await MobileThreadB2Scopes.shared.load(store.baseURL)
+        canManage = !MSTest.on("speech-unmanaged") && MobileThreadB2Scopes.shared.has("providers:manage")
         defer { loading = false }
         if simulated {
             try? await Task.sleep(for: .milliseconds(400))
@@ -72,7 +75,7 @@ final class MSEnvSpeech {
         models = rows.compactMap { r in
             guard let id = (r["id"] as? String) ?? (r["name"] as? String) else { return nil }
             return MSSpeechModel(id: id, name: r["name"] as? String ?? id, size: (r["size"] as? NSNumber)?.int64Value ?? 0,
-                                 description: r["description"] as? String, language: r["language"] as? String,
+                                 description: Self.describe(r), language: r["language"] as? String,
                                  state: r["state"] as? String ?? "available", downloaded: (r["downloaded"] as? NSNumber)?.int64Value,
                                  active: r["active"] as? Bool ?? false)
         }
@@ -112,6 +115,32 @@ final class MSEnvSpeech {
                 self.models[k].active = true
                 self.models[k].downloaded = nil
             }
+        }
+    }
+
+    /// Description avec vitesse et qualité FR / EN quand l'environnement les donne.
+    static func describe(_ r: [String: Any]) -> String? {
+        let base = r["description"] as? String
+        var parts: [String] = []
+        if let s = r["speed"] as? String, !s.isEmpty { parts.append(s) }
+        if let fr = r["qualityFr"] as? String, !fr.isEmpty, fr != "None" { parts.append("FR \(fr.lowercased())") }
+        if let en = r["qualityEn"] as? String, !en.isEmpty { parts.append("EN \(en.lowercased())") }
+        guard !parts.isEmpty else { return base }
+        return [base, parts.joined(separator: " \u{00B7} ")].compactMap { $0 }.joined(separator: "\n")
+    }
+
+    /// Supprime un modèle installé sur l'environnement (DELETE /api/speech/models/<id>).
+    func remove(_ m: MSSpeechModel, store: FondationStoreViewModel) {
+        guard !busy, !simulated else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            var req = URLRequest(url: store.baseURL.appendingPathComponent("api/speech/models/\(m.id)"))
+            req.httpMethod = "DELETE"
+            req.timeoutInterval = 15
+            let ok = ((try? await URLSession.shared.data(for: req))?.1 as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
+            if !ok { error = "Could not delete the model" }
+            await load(store)
         }
     }
 
@@ -199,6 +228,10 @@ struct MSVoiceModelRow: View {
                 .buttonStyle(.plain)
                 .disabled(!voice.canManage || voice.busy || voice.downloading)
                 .accessibilityAddTraits(model.active ? [.isButton, .isSelected] : .isButton)
+                .contextMenu {
+                    Button("Delete \(model.name)", systemImage: "trash", role: .destructive) { voice.remove(model, store: store) }
+                }
+                .accessibilityAction(named: "Delete \(model.name)") { voice.remove(model, store: store) }
             } else if model.isDownloading || voice.requested == model.id {
                 Button { voice.cancel(model, store: store) } label: {
                     HStack(spacing: 12) {
@@ -250,7 +283,6 @@ struct MSEnvironmentVoiceStatus: View {
     @State private var confirm: MSSpeechModel?
 
     var body: some View {
-        let host = msHostLabel(store)
         Group {
             switch voice.status {
             case .checking: MSRowLayout(label: "Local model", description: "Checking…").accessibilityElement(children: .combine)
@@ -259,16 +291,16 @@ struct MSEnvironmentVoiceStatus: View {
                 if let p = voice.pending {
                     MSVoiceModelRow(store: store, model: p, voice: voice, separated: false) { confirm = $0 }
                 } else if let a = voice.active {
-                    MSLinkRow(label: a.name, description: "Ready on \(host)") { MobileSettingsVoiceModels(store: store) }
+                    MSLinkRow(label: a.name, value: "Ready") { MobileSettingsVoiceModels(store: store) }
                 } else if !voice.canManage {
-                    MSRowLayout(label: "Local model", description: "No model installed · Add one using Fondation on \(host)").accessibilityElement(children: .combine)
+                    MSRowLayout(label: "Local model", detail: "No model installed").accessibilityElement(children: .combine)
                 } else if let r = voice.recommended(language: Locale.current.language.languageCode?.identifier ?? "en") {
                     let size = MSBytes.format(r.size)
                     MSActionRow(icon: "tray.and.arrow.down", label: "Download \(r.name)",
                                 description: r.language.map { "Recommended for \(Locale.current.localizedString(forLanguageCode: $0) ?? $0) · \(size)" } ?? size,
                                 disabled: voice.busy || voice.downloading, chevron: false) { confirm = r }
                 } else {
-                    MSLinkRow(label: "Local model", description: "No model installed · Choose one to download") { MobileSettingsVoiceModels(store: store) }
+                    MSLinkRow(label: "Local model", value: "No model installed") { MobileSettingsVoiceModels(store: store) }
                 }
             }
         }
@@ -286,7 +318,6 @@ struct MSLocalModelChoice: View {
     @State private var open = false
 
     var body: some View {
-        let host = msHostLabel(store)
         Group {
             switch voice.status {
             case .checking: MSChoice(label: "Local model", description: "Checking…", selected: selected, disabled: true) {}
@@ -297,7 +328,7 @@ struct MSLocalModelChoice: View {
                         return p.state == "verifying" ? "Verifying \(p.name)…" : "Downloading \(p.name) · \(p.percent)%"
                     }
                     if let a = voice.active { return "Local model · \(MSBytes.format(a.size))" }
-                    return voice.canManage ? "No model installed · Choose one to download" : "No model installed · Add one using Fondation on \(host)"
+                    return "No model installed"
                 }()
                 MSChoice(label: voice.active?.name ?? "Local model", description: description, selected: selected) {
                     if !selected { onSelect() }

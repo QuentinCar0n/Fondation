@@ -100,75 +100,225 @@ public struct InlineHTMLView: UIViewRepresentable {
 }
 #endif
 
-/// Signature T3 vertical minimap ticks along the right edge of the conversation timeline.
-/// Chaque message utilisateur porte "Jump to message: <texte>" ; "Previous turn" / "Next turn"
-/// parcourent les messages utilisateur.
-public struct TimelineMinimapView: View {
-    public let items: [TurnItem]
-    public let onSelectItem: (String) -> Void
-    @State private var current: Int?
+/// Une ligne de la timeline telle que la minimap la représente : un repère par ligne affichée
+/// (message, réponse, pli "Worked for", carte), pour que la bande "à l'écran" couvre exactement
+/// les repères des lignes visibles.
+public struct TimelineMinimapEntry: Identifiable, Equatable, Sendable {
+    public enum Kind: Sendable, Equatable { case user, assistant, work, attention, error, other }
+    public let id: String
+    public let kind: Kind
+    /// Texte affiché au survol : le message utilisateur entier sur une ligne, la première ligne
+    /// d'une réponse.
+    public let preview: String
+    /// Provider de la réponse (`driverKind`), pour sa marque dans l'aperçu.
+    public let driverKind: String?
 
-    public init(items: [TurnItem], onSelectItem: @escaping (String) -> Void) {
-        self.items = items
-        self.onSelectItem = onSelectItem
+    public init(id: String, kind: Kind, preview: String, driverKind: String? = nil) {
+        self.id = id
+        self.kind = kind
+        self.preview = preview
+        self.driverKind = driverKind
     }
 
-    private var userTurns: [TurnItem] { items.filter { $0.kind.type == "user_message" } }
+    /// Première ligne non vide d'un texte, sans marqueurs Markdown de tête.
+    public static func firstLine(_ text: String?) -> String {
+        let line = (text ?? "").split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty } ?? ""
+        let stripped = line.drop { "#>*-` ".contains($0) }.filter { $0 != "`" && $0 != "*" }
+        return String(stripped.prefix(120))
+    }
+}
 
-    private func step(_ delta: Int) {
-        let turns = userTurns
-        guard !turns.isEmpty else { return }
-        let base = current ?? (delta < 0 ? turns.count : -1)
-        let next = min(max(base + delta, 0), turns.count - 1)
-        current = next
-        onSelectItem(turns[next].id)
+/// Comment la minimap demande un défilement.
+public enum TimelineMinimapJump: Sendable { case click, scrub, step }
+
+/// Signature T3 vertical minimap ticks along the left edge of the conversation timeline.
+/// Un repère par ligne de la timeline ; la bande grise est le seul indicateur de position et couvre
+/// les repères des lignes à l'écran. Clic : saut ; glisser : défilement continu ; survol : aperçu ;
+/// chevrons : message utilisateur précédent ou suivant.
+/// Quand les repères ne tiennent pas, un échantillon garde d'abord les messages utilisateur et les
+/// cartes à traiter, et la bande se cale sur les repères échantillonnés à l'écran.
+public struct TimelineMinimapView: View {
+    public let entries: [TimelineMinimapEntry]
+    public let visibleIds: Set<String>
+    public let maxHeight: CGFloat
+    public let onSelect: (String, TimelineMinimapJump) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hover: Int?
+    @State private var scrub: Int?
+    /// Dernier saut des chevrons, quand rien n'est à l'écran.
+    @State private var current: Int?
+
+    public init(entries: [TimelineMinimapEntry], visibleIds: Set<String> = [], maxHeight: CGFloat = .infinity,
+                onSelect: @escaping (String, TimelineMinimapJump) -> Void) {
+        self.entries = entries
+        self.visibleIds = visibleIds
+        self.maxHeight = maxHeight
+        self.onSelect = onSelect
+    }
+
+    private static let chevron: CGFloat = 12
+    private static let chrome: CGFloat = 2 * (chevron + 6) + 16
+    private static let railWidth: CGFloat = 20
+
+    private static func isKey(_ k: TimelineMinimapEntry.Kind) -> Bool { k == .user || k == .attention || k == .error }
+
+    /// Indices (dans `entries`, croissants) des repères dessinés : tous s'ils tiennent, sinon un
+    /// échantillon régulier qui garde en priorité les messages utilisateur et les cartes à traiter.
+    static func sample(_ entries: [TimelineMinimapEntry], room: Int) -> [Int] {
+        let n = entries.count
+        guard n > room, room > 0 else { return Array(0..<n) }
+        let key = entries.indices.filter { isKey(entries[$0].kind) }
+        if key.count >= room {
+            let step = Double(key.count) / Double(room)
+            return Array(Set((0..<room).map { key[min(key.count - 1, Int(Double($0) * step))] })).sorted()
+        }
+        var keep = Set(key)
+        let others = entries.indices.filter { !isKey(entries[$0].kind) }
+        let free = room - key.count
+        if free > 0, !others.isEmpty {
+            let step = Double(others.count) / Double(free)
+            for k in 0..<free { keep.insert(others[min(others.count - 1, Int(Double(k) * step))]) }
+        }
+        return keep.sorted()
+    }
+
+    private var userIndices: [Int] { entries.indices.filter { entries[$0].kind == .user } }
+
+    private func step(_ delta: Int, visible: ClosedRange<Int>?) {
+        let users = userIndices
+        guard !users.isEmpty else { return }
+        let target: Int?
+        if let v = visible {
+            target = delta < 0 ? users.last { $0 < v.lowerBound } : users.first { $0 > v.lowerBound }
+        } else if let c = current {
+            target = delta < 0 ? users.last { $0 < c } : users.first { $0 > c }
+        } else {
+            target = delta < 0 ? users.last : users.first
+        }
+        guard let t = target else { return }
+        current = t
+        onSelect(entries[t].id, .step)
     }
 
     public var body: some View {
-        let turns = userTurns
-        VStack(spacing: 4) {
-            Button { step(-1) } label: {
-                Image(systemName: "chevron.up").font(.system(size: 8, weight: .semibold)).frame(width: 14, height: 12)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.tertiary)
-            .disabled(turns.isEmpty || current == 0)
-            .help("Previous turn")
-            .accessibilityLabel("Previous turn")
-            ForEach(items) { item in
-                let isUser = item.kind.type == "user_message"
-                let isApproval = item.kind.type == "approval_request" || item.kind.type == "user_input_request"
-                let isError = item.kind.type == "error"
-                let label = isUser
-                    ? "Jump to message: \((item.kind.text ?? "").isEmpty ? "User message" : String((item.kind.text ?? "").prefix(80)))"
-                    : "\(item.kind.type) #\(item.ordinal)"
-                Button {
-                    if isUser { current = turns.firstIndex { $0.id == item.id } }
-                    onSelectItem(item.id)
-                } label: {
-                    Capsule()
-                        .fill(
-                            isApproval ? FondationPalette.terracotta
-                            : (isError ? FondationPalette.diffRed
-                               : (isUser ? Color.primary.opacity(0.45) : Color.primary.opacity(0.16)))
-                        )
-                        .frame(width: isUser || isApproval ? 14 : 8, height: 2.5)
+        let fit = (maxHeight - Self.chrome) / CGFloat(max(entries.count, 1))
+        let pitch = min(7, max(3, fit.isFinite ? fit : 7))
+        let room = max(1, Int(((maxHeight - Self.chrome) / pitch).rounded(.down)))
+        let shown = Self.sample(entries, room: maxHeight.isFinite ? room : entries.count)
+        let onScreen = entries.indices.filter { visibleIds.contains(entries[$0].id) }
+        let visible: ClosedRange<Int>? = onScreen.first.map { $0...(onScreen.last ?? $0) }
+        // Repères dessinés dont la ligne est dans la plage à l'écran.
+        let bandTicks = visible.map { v in shown.indices.filter { v.contains(shown[$0]) } } ?? []
+        VStack(spacing: 6) {
+            chevronButton("chevron.up", "Previous message") { step(-1, visible: visible) }
+            ZStack(alignment: .topLeading) {
+                band(shown: shown, bandTicks: bandTicks, visible: visible, pitch: pitch)
+                VStack(spacing: 0) {
+                    ForEach(Array(shown.enumerated()), id: \.element) { k, i in
+                        tick(entries[i], inBand: bandTicks.contains(k), hovered: hover == k || scrub == k, pitch: pitch)
+                    }
                 }
-                .buttonStyle(.plain)
-                .help(label)
-                .accessibilityLabel(label)
+                .contentShape(Rectangle())
+                .onContinuousHover { phase in
+                    switch phase {
+                    case .active(let p): hover = Self.index(at: p.y, pitch: pitch, count: shown.count)
+                    case .ended: hover = nil
+                    }
+                }
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { g in
+                        let k = Self.index(at: g.location.y, pitch: pitch, count: shown.count)
+                        hover = k
+                        guard scrub != nil || abs(g.translation.height) > 3 else { return }
+                        if scrub != k, let k { scrub = k; onSelect(entries[shown[k]].id, .scrub) }
+                    }
+                    .onEnded { g in
+                        if scrub == nil, let k = Self.index(at: g.location.y, pitch: pitch, count: shown.count) {
+                            onSelect(entries[shown[k]].id, .click)
+                        }
+                        scrub = nil
+                    })
+                .overlay(alignment: .topLeading) {
+                    // Aperçu au survol : carte à droite du repère, qui suit le pointeur le long du rail.
+                    TimelineMinimapPreviewLayer(entries: entries, hovered: hover.flatMap { shown.indices.contains($0) ? $0 : nil },
+                                                shown: shown, pitch: pitch, railWidth: Self.railWidth)
+                }
             }
-            Button { step(1) } label: {
-                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).frame(width: 14, height: 12)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.tertiary)
-            .disabled(turns.isEmpty || current == turns.count - 1)
-            .help("Next turn")
-            .accessibilityLabel("Next turn")
+            .frame(width: Self.railWidth, height: CGFloat(shown.count) * pitch, alignment: .top)
+            chevronButton("chevron.down", "Next message") { step(1, visible: visible) }
         }
-        .padding(.vertical, 16)
-        .padding(.horizontal, 6)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Thread minimap")
+    }
+
+    private static func index(at y: CGFloat, pitch: CGFloat, count: Int) -> Int? {
+        guard count > 0 else { return nil }
+        return min(max(Int((y / pitch).rounded(.down)), 0), count - 1)
+    }
+
+    /// Bande "à l'écran" : de la première à la dernière ligne visible. Sans repère dessiné dans la
+    /// plage (échantillon), une fine bande à la position interpolée.
+    @ViewBuilder
+    private func band(shown: [Int], bandTicks: [Int], visible: ClosedRange<Int>?, pitch: CGFloat) -> some View {
+        if let v = visible {
+            let span: (top: CGFloat, height: CGFloat) = {
+                if let a = bandTicks.first, let b = bandTicks.last {
+                    return (CGFloat(a) * pitch, CGFloat(b - a + 1) * pitch)
+                }
+                // Position interpolée entre les deux repères qui encadrent la plage.
+                let after = shown.firstIndex { $0 > v.upperBound } ?? shown.count
+                return (max(0, CGFloat(after) * pitch - pitch / 2), pitch)
+            }()
+            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                .fill(Color.primary.opacity(0.09))
+                .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Color.primary.opacity(0.22), lineWidth: 1))
+                .frame(width: Self.railWidth, height: span.height + 4)
+                .offset(y: span.top - 2)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func tick(_ e: TimelineMinimapEntry, inBand: Bool, hovered: Bool, pitch: CGFloat) -> some View {
+        let color: Color = switch e.kind {
+        case .attention: FondationPalette.terracotta
+        case .error: FondationPalette.diffRed
+        case .user: Color.primary.opacity(hovered ? 1 : (inBand ? 0.85 : 0.4))
+        default: Color.primary.opacity(hovered ? 0.8 : (inBand ? 0.45 : 0.18))
+        }
+        let width: CGFloat = switch e.kind {
+        case .user, .attention, .error: 12
+        case .work: 5
+        default: 8
+        }
+        let height = min(2.5, pitch * 0.6)
+        // Survolé : plus long et plus vif, sans changer la hauteur de la ligne (pas de décalage).
+        return Capsule()
+            .fill(color)
+            .frame(width: hovered ? min(Self.railWidth, width + 8) : width, height: hovered ? min(3, pitch * 0.7) : height)
+            .shadow(color: hovered ? color.opacity(0.5) : .clear, radius: hovered ? 3 : 0)
+            .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.78), value: hovered)
+            .frame(width: Self.railWidth, height: pitch)
+            .accessibilityElement()
+            .accessibilityLabel(e.accessibilityText)
+            .accessibilityHint("Scrolls the conversation to this message")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { onSelect(e.id, .click) }
+    }
+
+    private func chevronButton(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 8, weight: .semibold)).frame(width: 14, height: Self.chevron)
+                .frame(width: Self.railWidth).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.tertiary)
+        .disabled(!entries.contains { $0.kind == .user })
+        .help(label)
+        .accessibilityLabel(label)
     }
 }
 
@@ -411,11 +561,22 @@ public struct TurnItemRow: View {
                 Image(systemName: item.kind.type == "web_search" ? "globe" : (item.kind.type == "file_search" ? "magnifyingglass" : "wrench.and.screwdriver"))
                     .font(.system(size: 11))
                     .foregroundStyle(.tertiary)
+                // Daemon tools read as a sentence (T3 work log: "Getting preview browser status").
+                if item.kind.type == "dynamic_tool", let name = item.kind.name,
+                   let activity = ToolActivity.label(name: name, summary: item.kind.summary, status: item.kind.status) {
+                    Text(activity)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .help(name)
+                } else {
                 Text(item.kind.name ?? item.kind.query ?? item.kind.type)
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                if let sum = item.kind.summary, !sum.isEmpty {
+                }
+                if item.kind.type != "dynamic_tool" || ToolActivity.label(name: item.kind.name ?? "", status: nil) == nil,
+                   let sum = item.kind.summary, !sum.isEmpty {
                     Text(sum)
                         .font(.system(size: 11.5))
                         .foregroundStyle(.tertiary)
@@ -457,6 +618,17 @@ public struct TurnItemRow: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10))
             }
             .buttonStyle(.plain)
+            // [ios-parity2] T3 thread-work-log : ligne d'agent, appui long pour copier.
+            .accessibilityHint(item.kind.childThreadId != nil ? "Opens this agent's thread. Long press to copy." : "Long press to copy.")
+            .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
+                let text = "Subagent · \(item.kind.role ?? "Delegate")"
+                #if os(iOS)
+                UIPasteboard.general.string = text
+                #else
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+                #endif
+            })
 
         case "approval_request":
             // T3 : rangée de la timeline avec ses actions (ReadOnlyThreadTimeline `kf`).
@@ -523,15 +695,8 @@ public struct TurnItemRow: View {
             LinkRequestCard(item: item, callbacks: callbacks)
 
         case "handoff":
-            HStack(spacing: 8) {
-                Image(systemName: "arrow.triangle.swap")
-                    .font(.system(size: 11))
-                    .foregroundStyle(FondationPalette.workingBlue)
-                Text("Handoff \(item.kind.fromProvider ?? "") → \(item.kind.toProvider ?? "")")
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.vertical, 4)
+            // T3 HandoffRow "Context handoff" / modelSwitch note (TimelineHandoffRow.swift).
+            TimelineHandoffItemRow(item: item)
 
         case "created_thread":
             TimelineCreatedThreadRow(item: item, callbacks: callbacks)
@@ -584,32 +749,14 @@ public struct TurnItemRow: View {
             TimelineRunInterruptedRow(message: item.kind.message)
 
         case "error":
-            #if os(iOS)
-            MobileWorkLogErrorRow(item: item) // [ios-threads] T3 iOS thread-work-log
-            #else
-            macErrorRow
-            #endif
+            // Compact failure row, same on Mac and iOS (TimelineFailureRow.swift).
+            TimelineFailureItemRow(item: item)
 
         default:
             EmptyView()
         }
     }
 
-    #if os(macOS)
-    private var macErrorRow: some View {
-            HStack(spacing: 8) {
-                Image(systemName: "exclamationmark.triangle")
-                    .foregroundStyle(FondationPalette.diffRed)
-                Text(item.kind.message ?? "Erreur")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(FondationPalette.diffRed)
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(FondationPalette.diffRed.opacity(0.1))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-    }
-    #endif
 }
 
 // ── Actions de la timeline façon T3 (TimelineUserMessageRow, TimelineAssistantRows, ProposedPlanCard) ──
@@ -655,18 +802,45 @@ extension EnvironmentValues {
     }
 }
 
+private struct TimelineLatestAssistantKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
+extension EnvironmentValues {
+    /// [chat-ui] Id de la dernière réponse assistant terminée du fil : sur iPhone, seule celle-ci montre sa
+    /// barre d'actions (Copy, Share, Fork, Read aloud, heure). Les autres gardent les mêmes actions à l'appui
+    /// long (menu contextuel), comme les apps ChatGPT et Claude. `nil` = toutes les barres (comportement T3).
+    public var timelineLatestAssistantId: String? {
+        get { self[TimelineLatestAssistantKey.self] }
+        set { self[TimelineLatestAssistantKey.self] = newValue }
+    }
+}
+
+private struct TimelineMobileActionSizeKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    fileprivate var timelineMobileActionSize: Bool {
+        get { self[TimelineMobileActionSizeKey.self] }
+        set { self[TimelineMobileActionSizeKey.self] = newValue }
+    }
+}
+extension View {
+    /// [chat-ui] Bouton d'action iPhone : icône 13 pt dans une cible de 32 pt.
+    fileprivate func timelineMobileActionSize() -> some View { environment(\.timelineMobileActionSize, true) }
+}
+
 /// Bouton icône discret des barres d'actions (Copy, Read aloud, Fork, Reply…).
 private struct TimelineActionButton: View {
     let systemImage: String
     let label: String
     var tint: Color = .secondary
     let action: () -> Void
+    @Environment(\.timelineMobileActionSize) private var large
 
     var body: some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 11.5))
-                .frame(width: 22, height: 20)
+                .font(.system(size: large ? 13 : 11.5))
+                .frame(width: large ? 32 : 22, height: large ? 32 : 20)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -682,12 +856,13 @@ private struct TimelineCopyButton: View {
     let label: String
     var systemImage = "doc.on.doc"
     @State private var copied = false
+    @Environment(\.timelineMobileActionSize) private var large
 
     var body: some View {
         TimelineActionButton(
             systemImage: copied ? "checkmark" : systemImage,
             label: copied ? "Copied" : label,
-            tint: copied ? FondationPalette.doneGreen : .secondary
+            tint: copied ? FondationPalette.doneGreen : (large ? Color.primary.opacity(0.35) : .secondary)
         ) {
             fondationCopyToPasteboard(text)
             copied = true
@@ -770,9 +945,11 @@ struct TimelineUserMessageRow: View {
         text.count > 900 || text.components(separatedBy: "\n").count > Self.collapsedLines + 2
     }
 
+    @Environment(\.timelineMobileActions) private var mobile
+
     var body: some View {
         HStack {
-            Spacer(minLength: 48)
+            Spacer(minLength: mobile ? 56 : 48)
             VStack(alignment: .trailing, spacing: 6) {
                 if let fold = senderFold {
                     // T3 : en-tête et message dans la même bulle.
@@ -788,12 +965,13 @@ struct TimelineUserMessageRow: View {
                 if senderFold == nil || foldOpen {
                 if senderFold == nil && !text.isEmpty {
                     messageText
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, mobile ? 14 : 12)
                     .padding(.vertical, 10)
-                    .background(scheme == .dark ? Color(white: 0.118) : Color(white: 0.94))
+                    .background(scheme == .dark ? Color(white: mobile ? 0.15 : 0.118) : Color(white: mobile ? 0.93 : 0.94))
                     // [threads-A] T3 GuestBubbleTint: 14% fuchsia over a sent guest bubble.
                     .overlay { if item.kind.sender?.attribution == "guest" { Color(red: 0.85, green: 0.27, blue: 0.94).opacity(0.14).allowsHitTesting(false) } }
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    // [chat-ui] iPhone : bulle douce, plus ronde (apps ChatGPT / Claude).
+                    .clipShape(RoundedRectangle(cornerRadius: mobile ? 20 : 14, style: .continuous))
                 }
                 if let atts = item.kind.attachments, !atts.isEmpty {
                     TimelineMessageAttachments(attachments: atts)
@@ -854,13 +1032,9 @@ private struct UserMessageActions: View {
 
     var body: some View {
         if mobile {
-            HStack(spacing: 8) {
-                if createdAtMs > 0 {
-                    Text(Date(timeIntervalSince1970: TimeInterval(createdAtMs) / 1000).formatted(date: .omitted, time: .shortened))
-                        .font(.system(size: 12)).foregroundStyle(.tertiary)
-                }
-                TimelineCopyButton(text: text, label: "Copy message")
-            }
+            // [chat-ui] iPhone : rien sous la bulle (Copy, Copy prompt link et Edit from here sont à l'appui long,
+            // l'heure est dans le séparateur de date et sous la dernière réponse).
+            EmptyView()
         } else {
             desktop
         }
@@ -886,20 +1060,49 @@ struct TimelineAssistantMessageRow: View {
     let item: TurnItem
     let callbacks: TurnItemCallbacks
 
-    private var text: String { item.kind.text ?? "" }
+    /// Perf: a streaming reply reads its newest chunk from `TimelineLiveStream` (only this row updates).
+    private var text: String { streaming ? TimelineLiveStream.shared.text(for: item) : (item.kind.text ?? "") }
     private var streaming: Bool { item.kind.streaming == true }
+    @Environment(\.timelineMobileActions) private var mobile
+    @Environment(\.timelineLatestAssistantId) private var latestId
+    #if os(iOS)
+    /// [chat-ui] iPhone : corps de réponse en 16 pt qui suit Dynamic Type (14 pt fixe était petit sur téléphone).
+    @ScaledMetric(relativeTo: .body) private var mobileFontSize: CGFloat = 16
+    #endif
+
+    /// [chat-ui] Barre d'actions visible : partout sur Mac, seulement sous la dernière réponse sur iPhone.
+    private var showsActions: Bool { !mobile || latestId == nil || latestId == item.id }
+
+    private var fontSize: CGFloat {
+        #if os(iOS)
+        return mobile ? mobileFontSize : 14
+        #else
+        return 14
+        #endif
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            MarkdownView(text, onOpenFile: callbacks.onOpenFile)
+        VStack(alignment: .leading, spacing: mobile ? 10 : 6) {
+            MarkdownView(text, fontSize: fontSize, onOpenFile: callbacks.onOpenFile)
             if streaming {
-                ProgressView().controlSize(.mini)
-            } else if !text.isEmpty {
-                AssistantMessageActions(item: item, text: text, callbacks: callbacks)
+                if !mobile { ProgressView().controlSize(.mini) }
+            } else if !text.isEmpty && showsActions {
+                AssistantMessageActions(item: item, text: text, callbacks: callbacks,
+                                        pinned: !mobile && latestId == item.id)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(TimelineHoverActions())
+        #if os(iOS)
+        // [chat-ui] Réponses plus anciennes : mêmes actions à l'appui long, sans barre sous chaque message.
+        .contextMenu(mobile && !streaming && !showsActions && !text.isEmpty ? ContextMenu {
+            Button { fondationCopyToPasteboard(text) } label: { Label("Copy message", systemImage: "doc.on.doc") }
+            ShareLink(item: text) { Label("Share response", systemImage: "square.and.arrow.up") }
+            Button { callbacks.onFork(item.id) } label: { Label("Fork from this response", systemImage: "arrow.triangle.branch") }
+            Button { callbacks.onSpeakText(text) } label: { Label("Read aloud", systemImage: "speaker.wave.2") }
+            Button { callbacks.onReply(text) } label: { Label("Reply to this response", systemImage: "arrowshape.turn.up.left") }
+        } : nil)
+        #endif
         #if os(macOS)
         .contextMenu {
             if !streaming {
@@ -920,6 +1123,8 @@ private struct AssistantMessageActions: View {
     let item: TurnItem
     let text: String
     let callbacks: TurnItemCallbacks
+    /// Mac : barre toujours visible sous la dernière réponse terminée du fil (Claude, Codex) ; au survol ailleurs.
+    var pinned = false
 
     private var date: Date { Date(timeIntervalSince1970: TimeInterval(item.createdAtMs) / 1000) }
 
@@ -927,17 +1132,19 @@ private struct AssistantMessageActions: View {
 
     var body: some View {
         if mobile {
-            HStack(spacing: 2) {
-                TimelineCopyButton(text: text, label: "Copy message")
+            // [chat-ui] Barre discrète : icônes fines en gris tertiaire, cibles de 32 pt, heure à la fin.
+            HStack(spacing: 4) {
+                TimelineCopyButton(text: text, label: "Copy message").timelineMobileActionSize()
                 ShareLink(item: text) {
-                    Image(systemName: "square.and.arrow.up").font(.system(size: 12)).foregroundStyle(.secondary)
-                        .frame(width: 28, height: 28).contentShape(Rectangle())
+                    Image(systemName: "square.and.arrow.up").font(.system(size: 13, weight: .regular)).foregroundStyle(.tertiary)
+                        .frame(width: 32, height: 32).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Share response")
-                TimelineActionButton(systemImage: "arrow.triangle.branch", label: "Fork from this response") {
+                TimelineActionButton(systemImage: "arrow.triangle.branch", label: "Fork from this response", tint: Color.primary.opacity(0.35)) {
                     callbacks.onFork(item.id)
                 }
+                .timelineMobileActionSize()
                 // T3 iOS ThreadFeed.tsx : ReadAloudButton après Fork.
                 ReadAloudMessageButton(text: text, mobile: true) { callbacks.onSpeakText(text) }
                 if item.createdAtMs > 0 {
@@ -945,6 +1152,7 @@ private struct AssistantMessageActions: View {
                         .font(.system(size: 12)).foregroundStyle(.tertiary).padding(.leading, 6)
                 }
             }
+            .padding(.leading, -8)
         } else {
             desktop
         }
@@ -969,8 +1177,8 @@ private struct AssistantMessageActions: View {
             }
         }
         // Comme T3 (boutons gardés dans le DOM) : invisibles hors survol mais lisibles par l'accessibilité.
-        .opacity(visible ? 1 : 0.001)
-        .allowsHitTesting(visible)
+        .opacity(visible || pinned ? 1 : 0.001)
+        .allowsHitTesting(visible || pinned)
     }
 }
 

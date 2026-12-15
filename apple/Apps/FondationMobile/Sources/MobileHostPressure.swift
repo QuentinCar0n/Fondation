@@ -2,9 +2,10 @@ import SwiftUI
 import FondationKit
 
 // Area ios-lists: T3 iOS host pressure.
-// - HostPressurePill.tsx: one warning toast above the dock of the Chats list, "<machine> is low on memory",
-//   expands in place (explanation, heaviest agents with "Force stop", "Dismiss notice" Until it clears /
-//   1 hour / Tomorrow), a swipe hides it until it clears.
+// - HostPressurePill.tsx: "<machine> is low on memory" notice. [notices] Mobile-native form in
+//   MobileNoticeCenter.swift: compact glass pill at the top of the Chats list, a tap opens a sheet
+//   (explanation, heaviest agents with "Force stop", "Dismiss notice" Until it clears / 1 hour / Tomorrow
+//   in a confirmation dialog), a swipe up hides it until it clears.
 // - ThreadHostPressureIcon.tsx: amber triangle on the row of a heavy agent's thread, tap explains.
 // Data: `GET /api/host-pressure` of the daemon (crates/fondation-remote/src/host_pressure.rs).
 
@@ -12,13 +13,23 @@ struct MobileHostPressureAgent: Decodable, Equatable, Identifiable {
     let thread_id: String?
     let agent: String
     let memory_bytes: UInt64
+    /// Cœurs CPU utilisés (démon récent).
+    var cpu_cores: Double? = nil
     var id: String { thread_id ?? agent }
+
+    /// T3 hostPressureAgentUsage : mémoire, ou cœurs quand le démon classe par CPU.
+    func usage(rankedBy: String?) -> String {
+        guard rankedBy == "cpu", let c = cpu_cores else { return MobileHostPressure.bytes(memory_bytes) }
+        let n = c.formatted(.number.precision(.fractionLength(0...1)))
+        return c == 1 ? "\(n) core" : "\(n) cores"
+    }
 }
 
 struct MobileHostPressureSample: Decodable, Equatable {
     let kinds: [String]
     let disk_free_bytes: UInt64?
     let heaviest_agents: [MobileHostPressureAgent]
+    var ranked_by: String? = nil
 }
 
 @MainActor
@@ -85,7 +96,7 @@ final class MobileHostPressure {
         return s.heaviest_agents.first { $0.thread_id == threadId }
     }
 
-    static func bytes(_ b: UInt64) -> String {
+    nonisolated static func bytes(_ b: UInt64) -> String {
         let f = ByteCountFormatter()
         f.countStyle = .decimal
         f.allowedUnits = [.useKB, .useMB, .useGB, .useTB]
@@ -115,91 +126,6 @@ final class MobileHostPressure {
     }
 }
 
-/// HostPressurePill (one machine: Fondation's iOS app reads one daemon).
-struct MobileHostPressurePill: View {
-    let store: FondationStoreViewModel
-    let onOpenThread: (String) -> Void
-    @State private var pressure = MobileHostPressure.shared
-    @State private var expanded = false
-    @State private var drag: CGFloat = 0
-
-    var body: some View {
-        let kinds = store.isConnected ? pressure.shownKinds() : []
-        VStack(spacing: 0) {
-            if let first = kinds.first {
-                let name = store.shell?.environment.name
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: 12) {
-                        Image(systemName: "exclamationmark.triangle").font(.system(size: 18)).foregroundStyle(T3M.warning)
-                        Text(MobileHostPressure.kindTitle(first, name: name))
-                            .font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.fg).lineLimit(1)
-                        Spacer(minLength: 4)
-                        Button { withAnimation(.snappy(duration: 0.25)) { expanded.toggle() } } label: {
-                            Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.muted)
-                                .rotationEffect(.degrees(expanded ? 180 : 0)).frame(width: 32, height: 32)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Details")
-                        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-                    }
-                    .padding(.leading, 12)
-                    if expanded { details(kinds: kinds, name: name).transition(.opacity) }
-                }
-                .padding(8)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .shadow(color: .black.opacity(0.22), radius: 8)
-                .padding(.horizontal, 20)
-                .offset(y: max(0, drag))
-                .gesture(DragGesture().onChanged { drag = $0.translation.height }.onEnded { v in
-                    if v.translation.height > 60 { withAnimation { pressure.hide(.untilClear) } }
-                    withAnimation(.snappy) { drag = 0 }
-                })
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .task(id: store.baseURL) {
-            while !Task.isCancelled {
-                await pressure.refresh(baseURL: store.baseURL)
-                try? await Task.sleep(for: .seconds(20))
-            }
-        }
-    }
-
-    private func details(kinds: [String], name: String?) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(Array(kinds.enumerated()), id: \.element) { i, kind in
-                VStack(alignment: .leading, spacing: 4) {
-                    if kinds.count > 1 && (i == 0 || group(kinds[i]) != group(kinds[i - 1])) {
-                        Text(MobileHostPressure.kindTitle(kind, name: name)).font(.system(size: 13, weight: .medium)).foregroundStyle(T3M.fg)
-                    }
-                    Text(MobileHostPressure.explanation(kind, diskFree: pressure.sample?.disk_free_bytes))
-                        .font(.system(size: 13)).foregroundStyle(T3M.muted).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            ForEach(pressure.sample?.heaviest_agents ?? []) { a in
-                MobileHostPressureAgentRow(store: store, agent: a, onOpenThread: { id in expanded = false; onOpenThread(id) })
-            }
-            Text("Dismiss notice").font(.system(size: 13)).foregroundStyle(T3M.muted)
-            HStack(spacing: 20) {
-                option("Until it clears") { pressure.hide(.untilClear) }
-                option("1 hour") { pressure.hide(.hour) }
-                option("Tomorrow") { pressure.hide(.tomorrow) }
-            }
-            .padding(.top, -4)
-        }
-        .padding(.horizontal, 12).padding(.bottom, 6)
-    }
-
-    private func group(_ k: String) -> String { k == "io" ? "cpu" : k }
-
-    private func option(_ label: String, _ action: @escaping () -> Void) -> some View {
-        Button { withAnimation { expanded = false; action() } } label: {
-            Text(label).font(.system(size: 13, weight: .medium)).foregroundStyle(T3M.sky)
-        }
-        .buttonStyle(.plain)
-    }
-}
-
 /// HostPressureAgentRow: thread title (link), memory, "Force stop" with confirmation.
 struct MobileHostPressureAgentRow: View {
     let store: FondationStoreViewModel
@@ -221,7 +147,7 @@ struct MobileHostPressureAgentRow: View {
             }
             .buttonStyle(.plain)
             .disabled(agent.thread_id == nil)
-            Text(MobileHostPressure.bytes(agent.memory_bytes)).font(.system(size: 13)).monospacedDigit().foregroundStyle(T3M.muted)
+            Text(agent.usage(rankedBy: MobileHostPressure.shared.sample?.ranked_by)).font(.system(size: 13)).monospacedDigit().foregroundStyle(T3M.muted)
             if agent.thread_id != nil {
                 Button { confirm = true } label: {
                     Text(stopping ? "Stopping..." : "Force stop").font(.system(size: 13, weight: .medium)).foregroundStyle(T3M.danger)

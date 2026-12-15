@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
@@ -34,14 +34,23 @@ use tokio_tungstenite::tungstenite::Message;
 use tracing::{info, warn};
 
 use crate::cloud_certs as certs;
+use crate::cloud_mux::{
+    FRAME_CLOSE, FRAME_CONTROL, FRAME_DATA, FRAME_OPEN, Link, MUX_VERSION, MuxSession,
+};
 use crate::{FondationRuntime, device_approval, now_ms};
 
 pub const NOISE_PARAMS: &str = "Noise_IK_25519_ChaChaPoly_SHA256";
-const FRAME_OPEN: u8 = 1;
-const FRAME_DATA: u8 = 2;
-const FRAME_CLOSE: u8 = 3;
-const FRAME_CONTROL: u8 = 4;
 const CHUNK: usize = 16 * 1024;
+/// Relay socket: connect and login deadlines, keepalive and dead-socket detection. The relay
+/// pings every 30 s, so 50 s without any inbound message means the socket is gone (a Mac that
+/// slept, a network change, a NAT that forgot the flow).
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const LOGIN_TIMEOUT: Duration = Duration::from_secs(10);
+const PING_EVERY: Duration = Duration::from_secs(15);
+const READ_IDLE: Duration = Duration::from_secs(50);
+/// A session online this long resets the reconnect backoff.
+const STABLE_SESSION: Duration = Duration::from_secs(30);
+const MAX_BACKOFF_MS: u64 = 15_000;
 
 /// Persisted link state (`<data-dir>/cloud.json`, mode 0600). Holds the host credential.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -72,10 +81,19 @@ pub struct CloudConfig {
     /// Devices approved on this machine (Require approval for new devices).
     #[serde(default)]
     pub allowed_devices: Vec<String>,
+    /// "Allow LAN connections" (T3 `serverExposureMode: network-accessible`): approved
+    /// devices on the same network or tailnet reach this daemon directly, through the same
+    /// Noise channel as the relay. On by default, like T3.
+    #[serde(default = "yes")]
+    pub direct: bool,
 }
 
 fn unlinked() -> String {
     "unlinked".into()
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -110,6 +128,19 @@ pub struct CloudState {
     tunnel_addr: Mutex<Option<SocketAddr>>,
     wake: Notify,
     http: reqwest::Client,
+    /// Resumable mux sessions (relay and LAN direct), by session id.
+    pub(crate) sessions: Mutex<HashMap<[u8; 16], Arc<MuxSession>>>,
+    pub(crate) link_stats: Mutex<LinkStats>,
+}
+
+/// Relay link diagnostics shown in `/api/cloud/status`.
+#[derive(Debug, Default, Clone, Serialize)]
+pub struct LinkStats {
+    pub sessions_opened: u64,
+    pub online_since_ms: Option<i64>,
+    pub last_drop_ms: Option<i64>,
+    pub last_drop_reason: Option<String>,
+    pub last_reconnect_ms: Option<u64>,
 }
 
 fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -144,6 +175,7 @@ impl CloudState {
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_else(|| CloudConfig {
                 status: unlinked(),
+                direct: true,
                 ..Default::default()
             });
         Arc::new(Self {
@@ -159,9 +191,12 @@ impl CloudState {
             tunnel_addr: Mutex::new(None),
             wake: Notify::new(),
             http: reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(8))
                 .timeout(Duration::from_secs(15))
                 .build()
                 .expect("http client"),
+            sessions: Mutex::new(HashMap::new()),
+            link_stats: Mutex::new(LinkStats::default()),
         })
     }
 
@@ -169,22 +204,93 @@ impl CloudState {
         self.cfg.lock().clone()
     }
 
-    fn save(&self, cfg: CloudConfig) {
-        if let Ok(bytes) = serde_json::to_vec_pretty(&cfg) {
-            if let Err(e) = write_private(&self.data_dir.join("cloud.json"), &bytes) {
-                warn!("cloud.json not saved: {e}");
-            }
+    pub(crate) fn save(&self, cfg: CloudConfig) {
+        if let Ok(bytes) = serde_json::to_vec_pretty(&cfg)
+            && let Err(e) = write_private(&self.data_dir.join("cloud.json"), &bytes)
+        {
+            warn!("cloud.json not saved: {e}");
         }
         *self.cfg.lock() = cfg;
         self.wake.notify_waiters();
     }
 
-    fn set_relay(&self, s: &str) {
+    pub(crate) fn set_relay(&self, s: &str) {
         *self.relay.lock() = s.into();
     }
 
     fn set_error(&self, e: Option<String>) {
         *self.last_error.lock() = e;
+    }
+
+    /// Relay link state: disabled | connecting | online | offline.
+    pub(crate) fn relay_state(&self) -> String {
+        self.relay.lock().clone()
+    }
+
+    /// Loopback listener that serves the daemon router to remote devices.
+    pub(crate) fn tunnel_addr(&self) -> Option<SocketAddr> {
+        *self.tunnel_addr.lock()
+    }
+
+    pub(crate) fn noise_private(&self) -> &[u8] {
+        &self.noise_private
+    }
+
+    pub(crate) fn http(&self) -> &reqwest::Client {
+        &self.http
+    }
+
+    /// Forgets the link on this machine and ends every remote session (`connect unlink`).
+    pub(crate) fn forget_local(&self) {
+        self.save(CloudConfig {
+            status: unlinked(),
+            direct: self.config().direct,
+            ..Default::default()
+        });
+        self.devices.lock().clear();
+        self.connected.lock().clear();
+        self.close_sessions_except(&|_| false);
+        self.set_relay("disabled");
+    }
+
+    pub(crate) fn devices_snapshot(&self) -> HashMap<String, AccountDevice> {
+        self.devices.lock().clone()
+    }
+
+    /// Resumable session `id` of `device`, if it is still alive.
+    pub(crate) fn find_session(&self, id: &[u8], device: &str) -> Option<Arc<MuxSession>> {
+        let mut sessions = self.sessions.lock();
+        sessions.retain(|_, s| !s.is_closed());
+        let key: [u8; 16] = id.try_into().ok()?;
+        sessions
+            .get(&key)
+            .filter(|s| s.device_id == device)
+            .cloned()
+    }
+
+    /// Registers a fresh session. Older detached sessions of the same device can never be
+    /// resumed any more (the device only remembers its latest one): they end now.
+    pub(crate) fn add_session(&self, s: &Arc<MuxSession>) {
+        let mut sessions = self.sessions.lock();
+        sessions.retain(|_, o| {
+            let stale = o.device_id == s.device_id && !o.is_attached();
+            if stale {
+                o.close();
+            }
+            !stale && !o.is_closed()
+        });
+        sessions.insert(s.id, Arc::clone(s));
+    }
+
+    /// Ends every session of a device that is no longer allowed.
+    pub(crate) fn close_sessions_except(&self, allowed: &dyn Fn(&str) -> bool) {
+        self.sessions.lock().retain(|_, s| {
+            let keep = allowed(&s.device_id) && !s.is_closed();
+            if !keep {
+                s.close();
+            }
+            keep
+        });
     }
 }
 
@@ -195,19 +301,19 @@ pub fn state(rt: &FondationRuntime) -> Arc<CloudState> {
     Arc::clone(STATE.get_or_init(|| CloudState::load(rt.store.data_dir())))
 }
 
-fn host_sign_pub(rt: &FondationRuntime) -> Vec<u8> {
+pub(crate) fn host_sign_pub(rt: &FondationRuntime) -> Vec<u8> {
     certs::unb64(&rt.identity.public_key_b64()).unwrap_or_default()
 }
 
-fn host_id_of(rt: &FondationRuntime) -> String {
+pub(crate) fn host_id_of(rt: &FondationRuntime) -> String {
     certs::host_id(&host_sign_pub(rt))
 }
 
-fn sign(rt: &FondationRuntime, msg: &[u8]) -> String {
+pub(crate) fn sign(rt: &FondationRuntime, msg: &[u8]) -> String {
     rt.identity.sign(msg)
 }
 
-fn machine_name() -> String {
+pub(crate) fn machine_name() -> String {
     std::env::var("HOSTNAME")
         .or_else(|_| std::env::var("HOST"))
         .ok()
@@ -234,6 +340,7 @@ struct Ctx {
 
 pub fn cloud_relay_router(rt: Arc<FondationRuntime>) -> Router {
     let st = state(&rt);
+    let connect_cli = crate::cloud_webhooks::cli_router(Arc::clone(&rt));
     Router::new()
         .route("/api/cloud/status", get(api_status))
         .route("/api/cloud/identity", get(api_identity))
@@ -241,7 +348,9 @@ pub fn cloud_relay_router(rt: Arc<FondationRuntime>) -> Router {
         .route("/api/cloud/request", post(api_request))
         .route("/api/cloud/enabled", post(api_enabled))
         .route("/api/cloud/forget", post(api_forget))
+        .route("/api/cloud/direct", post(api_direct))
         .with_state(Ctx { rt, st })
+        .merge(connect_cli)
 }
 
 async fn api_status(State(c): State<Ctx>) -> Json<Value> {
@@ -276,6 +385,18 @@ async fn api_status(State(c): State<Ctx>) -> Json<Value> {
         "devices": devices,
         "connected": connected,
         "allowed_devices": cfg.allowed_devices,
+        "direct_enabled": cfg.direct,
+        "link": c.st.link_stats.lock().clone(),
+        "sessions": c.st.sessions.lock().values().filter(|s| !s.is_closed()).map(|s| json!({
+            "device_id": s.device_id,
+            "resumable": s.resumable,
+            "attached": s.is_attached(),
+            "unacked_bytes": s.unacked_bytes(),
+            "stats": s.stats(),
+        })).collect::<Vec<_>>(),
+        "direct": crate::cloud_direct::status(),
+        "webhooks": crate::cloud_webhooks::status_json(&c.rt, &c.st),
+        "account": crate::cloud_webhooks::account_info(),
     }))
 }
 
@@ -420,10 +541,19 @@ async fn api_enabled(State(c): State<Ctx>, Json(b): Json<EnabledBody>) -> Json<V
     Json(json!({ "enabled": b.enabled }))
 }
 
+/// "Allow LAN connections". Turning it off closes the direct links at once.
+async fn api_direct(State(c): State<Ctx>, Json(b): Json<EnabledBody>) -> Json<Value> {
+    let mut cfg = c.st.config();
+    cfg.direct = b.enabled;
+    c.st.save(cfg);
+    Json(json!({ "direct_enabled": b.enabled }))
+}
+
 /// Forgets the link on this machine only (the account keeps the host until Deregister).
 async fn api_forget(State(c): State<Ctx>) -> Json<Value> {
     c.st.save(CloudConfig {
         status: unlinked(),
+        direct: c.st.config().direct,
         ..Default::default()
     });
     c.st.devices.lock().clear();
@@ -449,11 +579,18 @@ pub async fn refresh(rt: &FondationRuntime, st: &CloudState) -> Result<(), Strin
     let status = v["status"].as_str().unwrap_or("pending").to_string();
     if status != "approved" {
         let mut cfg = st.config();
+        // Another path already changed the link meanwhile (`connect unlink`): keep its state.
+        if cfg.host_token.as_deref() != Some(token.as_str()) {
+            return Err(format!("Machine status: {status}"));
+        }
         if status == "revoked" || status == "rejected" {
             cfg.status = status.clone();
             cfg.enabled = false;
             cfg.host_token = None;
             st.save(cfg);
+            // Removed from the account: every remote session ends now, relay and LAN alike.
+            st.devices.lock().clear();
+            st.close_sessions_except(&|_| false);
         }
         return Err(format!("Machine status: {status}"));
     }
@@ -565,6 +702,7 @@ pub async fn refresh(rt: &FondationRuntime, st: &CloudState) -> Result<(), Strin
         cfg.root_device_id = Some(root_id);
     }
     cfg.account_id = v["account_id"].as_str().map(str::to_string);
+    crate::cloud_webhooks::after_refresh(st, &cfg);
     if cfg.status != "linked" {
         cfg.status = "linked".into();
         cfg.linked_ms = Some(now_ms());
@@ -585,13 +723,25 @@ pub fn spawn(rt: Arc<FondationRuntime>) {
             Ok(listener) => {
                 let addr = listener.local_addr().ok();
                 *st2.tunnel_addr.lock() = addr;
-                let app =
-                    crate::build_router(rt2).layer(axum::middleware::from_fn(block_cloud_routes));
+                // Remote devices only: large JSON (shell, timeline pages) is gzipped when the
+                // client asks for it. The default predicate never compresses SSE, images or
+                // tiny bodies, and WebSocket upgrades have no body, so streams stay live.
+                let app = crate::build_router(rt2)
+                    .layer(tower_http::compression::CompressionLayer::new().gzip(true))
+                    .layer(axum::middleware::from_fn(block_cloud_routes))
+                    // Managed policy: tunnel requests are remote (clients, connect, previewTunnel).
+                    .layer(axum::middleware::from_fn(
+                        crate::managed_policy::mark_remote,
+                    ))
+                    // Noise_IK and device certificates already authenticate the peer: the
+                    // local guard skips the API token (Host and Origin rules still apply).
+                    .layer(axum::middleware::from_fn(crate::local_guard::mark_tunnel));
                 let _ = axum::serve(listener, app).await;
             }
             Err(e) => warn!("cloud tunnel listener: {e}"),
         }
     });
+    crate::cloud_direct::spawn(Arc::clone(&rt), Arc::clone(&st));
     tokio::spawn(async move { supervise(rt, st).await });
 }
 
@@ -609,8 +759,17 @@ async fn block_cloud_routes(
     next.run(req).await
 }
 
+/// Next reconnect delay: immediate-ish after a session that was stable, exponential (with
+/// jitter) while the relay keeps failing, capped at 15 s.
+fn next_backoff_ms(prev_ms: u64, online_for: Option<Duration>) -> u64 {
+    match online_for {
+        Some(d) if d >= STABLE_SESSION => 250,
+        _ => (prev_ms.max(250) * 2).min(MAX_BACKOFF_MS),
+    }
+}
+
 async fn supervise(rt: Arc<FondationRuntime>, st: Arc<CloudState>) {
-    let mut backoff = 1u64;
+    let mut backoff_ms = 250u64;
     loop {
         let cfg = st.config();
         if cfg.status == "pending" && cfg.host_token.is_some() {
@@ -632,59 +791,197 @@ async fn supervise(rt: Arc<FondationRuntime>, st: Arc<CloudState>) {
             let _ = tokio::time::timeout(Duration::from_secs(30), st.wake.notified()).await;
             continue;
         }
-        if let Err(e) = refresh(&rt, &st).await {
-            st.set_error(Some(e));
+        // The device list is needed for handshakes. Once known, refreshing it must not delay
+        // the reconnect (an offline network makes this request wait for its timeout).
+        if st.devices.lock().is_empty() {
+            if let Err(e) = refresh(&rt, &st).await {
+                st.set_error(Some(e));
+            }
+        } else {
+            let (rt3, st3) = (Arc::clone(&rt), Arc::clone(&st));
+            tokio::spawn(async move {
+                let _ = refresh(&rt3, &st3).await;
+            });
         }
         st.set_relay("connecting");
-        match run_session(&rt, &st).await {
-            Ok(()) => backoff = 1,
+        let started = Instant::now();
+        let mut online_at: Option<Instant> = None;
+        let result = run_session(&rt, &st, &mut online_at).await;
+        let reason = match &result {
+            Ok(()) => "closed".to_string(),
             Err(e) => {
                 st.set_error(Some(e.clone()));
                 warn!("fondation connect relay: {e}");
+                if e.starts_with("Relay refused this machine") {
+                    // Removed or rejected meanwhile: read the account now (it flips the link
+                    // to revoked and ends every remote session) instead of retrying blindly.
+                    let _ = refresh(&rt, &st).await;
+                }
+                e.clone()
             }
-        }
+        };
         st.set_relay("offline");
         st.connected.lock().clear();
-        let jitter = rand::random::<u64>() % 500;
+        let online_for = online_at.map(|t| t.elapsed());
+        backoff_ms = next_backoff_ms(backoff_ms, online_for);
+        {
+            let mut ls = st.link_stats.lock();
+            ls.online_since_ms = None;
+            ls.last_drop_ms = Some(now_ms());
+            ls.last_drop_reason = Some(reason);
+        }
+        info!(
+            duration_ms = started.elapsed().as_millis() as u64,
+            retry_in_ms = backoff_ms,
+            "relay_session_ended"
+        );
+        let jitter = rand::random::<u64>() % (backoff_ms / 4 + 1);
         let _ = tokio::time::timeout(
-            Duration::from_millis(backoff * 1000 + jitter),
+            Duration::from_millis(backoff_ms + jitter),
             st.wake.notified(),
         )
         .await;
-        backoff = (backoff * 2).min(60);
     }
 }
 
-type Out = mpsc::Sender<Message>;
+/// One relay connection: login, then route frames until it drops. `online_at` is set once
+/// the relay accepted the login.
+async fn run_session(
+    rt: &Arc<FondationRuntime>,
+    st: &Arc<CloudState>,
+    online_at: &mut Option<Instant>,
+) -> Result<(), String> {
+    let cfg = st.config();
+    let token = cfg.host_token.clone().ok_or("Not linked.")?;
+    let ws_url = format!(
+        "{}/v1/relay/host",
+        cfg.account_url.replacen("http", "ws", 1)
+    );
+    let t0 = Instant::now();
+    let (ws, _) = tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(&ws_url))
+        .await
+        .map_err(|_| "Relay offline: connect timed out.".to_string())?
+        .map_err(|e| format!("Relay offline: {e}"))?;
+    let (mut sink, mut stream) = ws.split();
+    let login = async {
+        let challenge = match stream.next().await {
+            Some(Ok(Message::Text(t))) => {
+                serde_json::from_str::<Value>(&t).map_err(|e| e.to_string())?
+            }
+            _ => return Err("Relay closed during login.".to_string()),
+        };
+        let nonce = challenge["nonce"]
+            .as_str()
+            .and_then(certs::unb64)
+            .ok_or("Bad relay challenge.")?;
+        let sig = sign(
+            rt,
+            &certs::proof_of_possession("relay-host", &host_id_of(rt), &nonce),
+        );
+        sink.send(Message::Text(
+            json!({ "type": "auth", "token": token, "sig": sig })
+                .to_string()
+                .into(),
+        ))
+        .await
+        .map_err(|e| e.to_string())?;
+        match stream.next().await {
+            Some(Ok(Message::Text(t))) if t.contains("\"ready\"") => Ok(()),
+            Some(Ok(Message::Text(t))) => Err(format!("Relay refused this machine: {t}")),
+            _ => Err("Relay closed during login.".to_string()),
+        }
+    };
+    tokio::time::timeout(LOGIN_TIMEOUT, login)
+        .await
+        .map_err(|_| "Relay login timed out.".to_string())??;
+    st.set_relay("online");
+    st.set_error(None);
+    *online_at = Some(Instant::now());
+    {
+        let mut ls = st.link_stats.lock();
+        ls.sessions_opened += 1;
+        ls.online_since_ms = Some(now_ms());
+        ls.last_reconnect_ms = Some(t0.elapsed().as_millis() as u64);
+    }
+    info!(
+        connect_ms = t0.elapsed().as_millis() as u64,
+        "fondation connect relay online"
+    );
 
+    // Unbounded: every reliable frame is also counted in its session's unacked budget, which
+    // makes stream readers wait, so this queue stays bounded by the sessions' window.
+    let (tx, mut rx) = mpsc::unbounded_channel::<Message>();
+    let writer = tokio::spawn(async move {
+        while let Some(m) = rx.recv().await {
+            if sink.send(m).await.is_err() {
+                break;
+            }
+        }
+    });
+    let router = Arc::new(FrameRouter::new(Arc::clone(rt), Arc::clone(st), tx.clone()));
+    let mut poll = tokio::time::interval(Duration::from_secs(60));
+    poll.tick().await;
+    let mut ping = tokio::time::interval(PING_EVERY);
+    ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    ping.tick().await;
+    let mut last_rx = Instant::now();
+    let mut last_tick = Instant::now();
+    let result = loop {
+        tokio::select! {
+            msg = stream.next() => {
+                last_rx = Instant::now();
+                match msg {
+                    Some(Ok(Message::Binary(b))) => router.on_binary(&b).await,
+                    Some(Ok(Message::Text(t))) => router.on_text(&t).await,
+                    Some(Ok(Message::Ping(_))) | Some(Ok(Message::Pong(_))) => {}
+                    Some(Ok(Message::Close(_))) | None => break Ok(()),
+                    Some(Ok(_)) => {}
+                    Some(Err(e)) => break Err(e.to_string()),
+                }
+            }
+            _ = ping.tick() => {
+                // A tick far later than scheduled means the Mac slept: the socket is almost
+                // certainly dead, reconnect now instead of waiting for the idle timeout.
+                let gap = last_tick.elapsed();
+                last_tick = Instant::now();
+                if gap > PING_EVERY * 2 + Duration::from_secs(5) {
+                    break Err(format!("Woke up after {} s: reconnecting.", gap.as_secs()));
+                }
+                if last_rx.elapsed() > READ_IDLE {
+                    break Err("Relay socket went silent.".into());
+                }
+                if tx.send(Message::Ping(Vec::new().into())).is_err() || writer.is_finished() {
+                    break Err("Relay socket closed.".into());
+                }
+            }
+            _ = poll.tick() => {
+                let (rt3, st3, r3) = (Arc::clone(rt), Arc::clone(st), Arc::clone(&router));
+                tokio::spawn(async move {
+                    let _ = refresh(&rt3, &st3).await;
+                    r3.drop_unknown();
+                });
+                if !st.config().enabled { break Ok(()); }
+            }
+        }
+    };
+    router.detach_all();
+    writer.abort();
+    result
+}
+
+/// One relay channel (one device socket on the relay) and the session it carries.
 struct Channel {
     id: [u8; 16],
     device_id: String,
     handshake: Mutex<Option<snow::HandshakeState>>,
-    transport: tokio::sync::Mutex<Option<snow::TransportState>>,
-    streams: Mutex<HashMap<u32, mpsc::Sender<Vec<u8>>>>,
-    out: Out,
+    session: Mutex<Option<(Arc<MuxSession>, u64)>>,
 }
 
 impl Channel {
-    async fn send_frame(&self, kind: u8, stream: u32, payload: &[u8]) -> bool {
-        let mut plain = Vec::with_capacity(5 + payload.len());
-        plain.push(kind);
-        plain.extend_from_slice(&stream.to_be_bytes());
-        plain.extend_from_slice(payload);
-        let mut guard = self.transport.lock().await;
-        let Some(t) = guard.as_mut() else {
-            return false;
-        };
-        let mut buf = vec![0u8; plain.len() + 64];
-        let Ok(n) = t.write_message(&plain, &mut buf) else {
-            return false;
-        };
-        let mut frame = Vec::with_capacity(16 + n);
-        frame.extend_from_slice(&self.id);
-        frame.extend_from_slice(&buf[..n]);
-        // Sent under the lock so ciphertexts leave in nonce order.
-        self.out.send(Message::Binary(frame.into())).await.is_ok()
+    fn detach(&self) {
+        if let Some((s, epoch)) = self.session.lock().take() {
+            s.detach(epoch);
+        }
     }
 }
 
@@ -711,83 +1008,19 @@ fn parse_ch(s: &str) -> Option<[u8; 16]> {
     Some(out)
 }
 
-/// One relay connection: login, then route frames until it drops.
-async fn run_session(rt: &Arc<FondationRuntime>, st: &Arc<CloudState>) -> Result<(), String> {
-    let cfg = st.config();
-    let token = cfg.host_token.clone().ok_or("Not linked.")?;
-    let ws_url = format!(
-        "{}/v1/relay/host",
-        cfg.account_url.replacen("http", "ws", 1)
-    );
-    let (ws, _) = tokio_tungstenite::connect_async(&ws_url)
-        .await
-        .map_err(|e| format!("Relay offline: {e}"))?;
-    let (mut sink, mut stream) = ws.split();
-    let challenge = match stream.next().await {
-        Some(Ok(Message::Text(t))) => {
-            serde_json::from_str::<Value>(&t).map_err(|e| e.to_string())?
-        }
-        _ => return Err("Relay closed during login.".into()),
-    };
-    let nonce = challenge["nonce"]
-        .as_str()
-        .and_then(certs::unb64)
-        .ok_or("Bad relay challenge.")?;
-    let sig = sign(
-        rt,
-        &certs::proof_of_possession("relay-host", &host_id_of(rt), &nonce),
-    );
-    sink.send(Message::Text(
-        json!({ "type": "auth", "token": token, "sig": sig })
-            .to_string()
-            .into(),
-    ))
-    .await
-    .map_err(|e| e.to_string())?;
-    match stream.next().await {
-        Some(Ok(Message::Text(t))) if t.contains("\"ready\"") => {}
-        Some(Ok(Message::Text(t))) => return Err(format!("Relay refused this machine: {t}")),
-        _ => return Err("Relay closed during login.".into()),
+fn unhex(s: &str) -> Option<Vec<u8>> {
+    if !s.len().is_multiple_of(2) {
+        return None;
     }
-    st.set_relay("online");
-    st.set_error(None);
-    info!("fondation connect relay online");
-
-    let (tx, mut rx) = mpsc::channel::<Message>(256);
-    let writer = tokio::spawn(async move {
-        while let Some(m) = rx.recv().await {
-            if sink.send(m).await.is_err() {
-                break;
-            }
-        }
-    });
-    let router = FrameRouter::new(Arc::clone(rt), Arc::clone(st), tx);
-    let mut poll = tokio::time::interval(Duration::from_secs(60));
-    poll.tick().await;
-    let result = loop {
-        tokio::select! {
-            msg = stream.next() => {
-                match msg {
-                    Some(Ok(Message::Binary(b))) => router.on_binary(&b).await,
-                    Some(Ok(Message::Text(t))) => router.on_text(&t).await,
-                    Some(Ok(Message::Ping(_))) | Some(Ok(Message::Pong(_))) => {}
-                    Some(Ok(Message::Close(_))) | None => break Ok(()),
-                    Some(Ok(_)) => {}
-                    Some(Err(e)) => break Err(e.to_string()),
-                }
-            }
-            _ = poll.tick() => {
-                let _ = refresh(rt, st).await;
-                router.drop_unknown();
-                if !st.config().enabled { break Ok(()); }
-            }
-        }
-    };
-    writer.abort();
-    result
+    (0..s.len() / 2)
+        .map(|i| u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).ok())
+        .collect()
 }
 
-/// Routes relay frames to Noise channels. Public for the in-process tests.
+pub(crate) type Out = crate::cloud_mux::Out;
+
+/// Routes relay frames to Noise channels. Public for the in-process tests. The LAN direct
+/// path reuses it with one synthetic channel per TCP connection.
 pub struct FrameRouter {
     rt: Arc<FondationRuntime>,
     st: Arc<CloudState>,
@@ -817,27 +1050,26 @@ impl FrameRouter {
                 ) else {
                     return;
                 };
-                let prologue = format!("fondation-relay/1\n{}\n{dev}", host_id_of(&self.rt));
-                let hs = snow::Builder::new(NOISE_PARAMS.parse().expect("noise params"))
-                    .local_private_key(&self.st.noise_private)
-                    .prologue(prologue.as_bytes())
-                    .build_responder();
-                let Ok(hs) = hs else { return };
-                let channel = Arc::new(Channel {
-                    id: ch,
-                    device_id: dev.to_string(),
-                    handshake: Mutex::new(Some(hs)),
-                    transport: tokio::sync::Mutex::new(None),
-                    streams: Mutex::new(HashMap::new()),
-                    out: self.out.clone(),
-                });
-                self.channels.lock().insert(ch, channel);
+                self.open_channel(ch, dev);
             }
             Some("close") => {
                 if let Some(ch) = v["channel"].as_str().and_then(parse_ch) {
-                    self.channels.lock().remove(&ch);
+                    if let Some(c) = self.channels.lock().remove(&ch) {
+                        c.detach();
+                    }
                     self.st.connected.lock().remove(&hex16(&ch));
                 }
+            }
+            // A guest link call forwarded by the relay (guest_share.rs answers it).
+            Some("guest_req") => {
+                crate::guest_share::on_relay_request(Arc::clone(&self.rt), self.out.clone(), v);
+            }
+            Some("webhook") => {
+                crate::cloud_webhooks::on_webhook(&self.rt, &self.st, &v, self.out.clone());
+            }
+            Some("host_removed") => {
+                // Removed from the account (Remove on a device, or `connect unlink`).
+                let _ = refresh(&self.rt, &self.st).await;
             }
             Some("revoked") | Some("devices_changed") => {
                 let _ = refresh(&self.rt, &self.st).await;
@@ -847,24 +1079,67 @@ impl FrameRouter {
         }
     }
 
-    /// Closes channels of devices that are no longer approved on the account.
+    /// A device opened channel `ch`: its Noise handshake comes next.
+    pub(crate) fn open_channel(&self, ch: [u8; 16], dev: &str) {
+        let prologue = format!("fondation-relay/1\n{}\n{dev}", host_id_of(&self.rt));
+        let hs = snow::Builder::new(NOISE_PARAMS.parse().expect("noise params"))
+            .local_private_key(&self.st.noise_private)
+            .prologue(prologue.as_bytes())
+            .build_responder();
+        let Ok(hs) = hs else { return };
+        let channel = Arc::new(Channel {
+            id: ch,
+            device_id: dev.to_string(),
+            handshake: Mutex::new(Some(hs)),
+            session: Mutex::new(None),
+        });
+        if let Some(old) = self.channels.lock().insert(ch, channel) {
+            old.detach();
+        }
+    }
+
+    /// The relay socket is gone: every channel detaches, resumable sessions wait.
+    pub fn detach_all(&self) {
+        let chans: Vec<Arc<Channel>> = self.channels.lock().drain().map(|(_, c)| c).collect();
+        for c in chans {
+            c.detach();
+            self.st.connected.lock().remove(&hex16(&c.id));
+        }
+    }
+
+    fn device_ok(&self, devices: &HashMap<String, AccountDevice>, id: &str) -> bool {
+        devices
+            .get(id)
+            .map(|d| d.verified && d.status == "approved")
+            .unwrap_or(false)
+    }
+
+    /// Closes channels and sessions of devices that are no longer approved on the account.
     pub fn drop_unknown(&self) {
         let devices = self.st.devices.lock().clone();
         let mut gone = vec![];
         self.channels.lock().retain(|ch, c| {
-            let ok = devices
-                .get(&c.device_id)
-                .map(|d| d.verified && d.status == "approved")
-                .unwrap_or(false);
+            let ok = self.device_ok(&devices, &c.device_id);
             if !ok {
-                gone.push(*ch);
+                gone.push((*ch, Arc::clone(c)));
             }
             ok
         });
-        for ch in gone {
+        for (ch, c) in gone {
+            c.detach();
             self.st.connected.lock().remove(&hex16(&ch));
-            let _ = self.out.try_send(close_msg(&ch));
+            let _ = self.out.send(close_msg(&ch));
         }
+        self.st
+            .close_sessions_except(&|d| self.device_ok(&devices, d));
+    }
+
+    fn kill_channel(&self, ch: &[u8; 16]) {
+        if let Some(c) = self.channels.lock().remove(ch) {
+            c.detach();
+        }
+        self.st.connected.lock().remove(&hex16(ch));
+        let _ = self.out.send(close_msg(ch));
     }
 
     pub async fn on_binary(&self, b: &[u8]) {
@@ -882,40 +1157,28 @@ impl FrameRouter {
             self.answer_handshake(&channel, hs, msg).await;
             return;
         }
-        let plain = {
-            let mut guard = channel.transport.lock().await;
-            let Some(t) = guard.as_mut() else { return };
-            let mut buf = vec![0u8; msg.len()];
-            match t.read_message(msg, &mut buf) {
-                Ok(n) => {
-                    buf.truncate(n);
-                    buf
-                }
-                Err(_) => {
-                    // Replayed or corrupted frame: the channel is dead.
-                    drop(guard);
-                    self.channels.lock().remove(&ch);
-                    let _ = self.out.send(close_msg(&ch)).await;
-                    return;
-                }
+        let Some((session, epoch)) = channel.session.lock().clone() else {
+            return;
+        };
+        let (kind, sid, payload) = match session.on_cipher(epoch, msg) {
+            Ok(Some(f)) => f,
+            Ok(None) => return,
+            Err(()) => {
+                // Replayed or corrupted frame: this link is dead (a resumable session waits).
+                self.kill_channel(&ch);
+                return;
             }
         };
-        if plain.len() < 5 {
-            return;
-        }
-        let kind = plain[0];
-        let sid = u32::from_be_bytes([plain[1], plain[2], plain[3], plain[4]]);
-        let payload = plain[5..].to_vec();
         match kind {
-            FRAME_OPEN => self.open_stream(&channel, sid).await,
+            FRAME_OPEN => self.open_stream(&session, sid).await,
             FRAME_DATA => {
-                let tx = channel.streams.lock().get(&sid).cloned();
+                let tx = session.streams.lock().get(&sid).cloned();
                 if let Some(tx) = tx {
-                    let _ = tx.send(payload).await;
+                    let _ = tx.send(payload);
                 }
             }
             FRAME_CLOSE => {
-                channel.streams.lock().remove(&sid);
+                session.streams.lock().remove(&sid);
             }
             _ => {}
         }
@@ -928,10 +1191,11 @@ impl FrameRouter {
         msg: &[u8],
     ) {
         let mut payload = vec![0u8; msg.len()];
-        if hs.read_message(msg, &mut payload).is_err() {
+        let Ok(plen) = hs.read_message(msg, &mut payload) else {
             self.reject(channel).await;
             return;
-        }
+        };
+        let hello: Value = serde_json::from_slice(&payload[..plen]).unwrap_or(Value::Null);
         let remote = hs
             .get_remote_static()
             .map(|s| s.to_vec())
@@ -956,7 +1220,33 @@ impl FrameRouter {
         } else {
             ("approval_required", device.approval_code.clone())
         };
-        let reply = json!({ "status": status, "code": code, "host": machine_name() }).to_string();
+        // Mux v2: resume the device's session when it still exists here.
+        let resumable = status == "ok" && hello["mux"].as_u64().unwrap_or(1) >= 2;
+        let (session, resumed) = if status != "ok" {
+            (None, false)
+        } else if resumable {
+            match hello["resume"]
+                .as_str()
+                .and_then(unhex)
+                .and_then(|id| self.st.find_session(&id, &device.id))
+            {
+                Some(s) => (Some(s), true),
+                None => (Some(MuxSession::new(&device.id, true)), false),
+            }
+        } else {
+            (Some(MuxSession::new(&device.id, false)), false)
+        };
+        let mut reply = json!({ "status": status, "code": code, "host": machine_name() });
+        if let Some(s) = session.as_ref().filter(|s| s.resumable) {
+            reply["mux"] = json!(MUX_VERSION);
+            reply["session"] = json!(hex16(&s.id));
+            reply["resumed"] = json!(resumed);
+            reply["rx"] = json!(if resumed { s.rx_count() } else { 0 });
+            if let Some(addrs) = crate::cloud_direct::advertised(&self.st) {
+                reply["direct"] = addrs;
+            }
+        }
+        let reply = reply.to_string();
         let mut out = vec![0u8; reply.len() + 128];
         let Ok(n) = hs.write_message(reply.as_bytes(), &mut out) else {
             self.reject(channel).await;
@@ -965,21 +1255,43 @@ impl FrameRouter {
         let mut frame = Vec::with_capacity(16 + n);
         frame.extend_from_slice(&channel.id);
         frame.extend_from_slice(&out[..n]);
-        let _ = self.out.send(Message::Binary(frame.into())).await;
+        let _ = self.out.send(Message::Binary(frame.into()));
         let Ok(t) = hs.into_transport_mode() else {
             self.reject(channel).await;
             return;
         };
-        if status == "ok" {
-            *channel.transport.lock().await = Some(t);
-            self.st
-                .connected
-                .lock()
-                .insert(hex16(&channel.id), (device.id.clone(), now_ms()));
-        } else {
+        let Some(session) = session else {
             self.channels.lock().remove(&channel.id);
-            let _ = self.out.send(close_msg(&channel.id)).await;
+            let _ = self.out.send(close_msg(&channel.id));
+            return;
+        };
+        let peer_rx = if resumed {
+            hello["rx"].as_u64().unwrap_or(0)
+        } else {
+            0
+        };
+        let epoch = session.attach(
+            Link {
+                prefix: channel.id.to_vec(),
+                transport: t,
+                out: self.out.clone(),
+            },
+            peer_rx,
+        );
+        if session.resumable && !resumed {
+            self.st.add_session(&session);
         }
+        if resumed {
+            info!(
+                retransmitted = session.stats().retransmitted_frames,
+                "relay_session_resumed"
+            );
+        }
+        *channel.session.lock() = Some((session, epoch));
+        self.st
+            .connected
+            .lock()
+            .insert(hex16(&channel.id), (device.id.clone(), now_ms()));
     }
 
     /// Host-level approval: files (or re-reads) a request shown by the Mac toast. Returns
@@ -1010,22 +1322,23 @@ impl FrameRouter {
 
     async fn reject(&self, channel: &Arc<Channel>) {
         self.channels.lock().remove(&channel.id);
-        let _ = self.out.send(close_msg(&channel.id)).await;
+        let _ = self.out.send(close_msg(&channel.id));
     }
 
-    async fn open_stream(&self, channel: &Arc<Channel>, sid: u32) {
-        let Some(addr) = *self.st.tunnel_addr.lock() else {
-            channel.send_frame(FRAME_CLOSE, sid, &[]).await;
-            return;
+    async fn open_stream(&self, session: &Arc<MuxSession>, sid: u32) {
+        let addr = *self.st.tunnel_addr.lock();
+        let tcp = match addr {
+            Some(addr) => tokio::net::TcpStream::connect(addr).await.ok(),
+            None => None,
         };
-        let Ok(tcp) = tokio::net::TcpStream::connect(addr).await else {
-            channel.send_frame(FRAME_CLOSE, sid, &[]).await;
+        let Some(tcp) = tcp else {
+            session.send_now(FRAME_CLOSE, sid, &[]);
             return;
         };
         let _ = tcp.set_nodelay(true);
         let (mut rd, mut wr) = tcp.into_split();
-        let (tx, mut rx) = mpsc::channel::<Vec<u8>>(64);
-        channel.streams.lock().insert(sid, tx);
+        let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
+        session.streams.lock().insert(sid, tx);
         tokio::spawn(async move {
             while let Some(chunk) = rx.recv().await {
                 if wr.write_all(&chunk).await.is_err() {
@@ -1034,33 +1347,40 @@ impl FrameRouter {
             }
             let _ = wr.shutdown().await;
         });
-        let ch = Arc::clone(channel);
+        let s = Arc::clone(session);
         tokio::spawn(async move {
             let mut buf = vec![0u8; CHUNK];
             loop {
                 match rd.read(&mut buf).await {
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
-                        if !ch.send_frame(FRAME_DATA, sid, &buf[..n]).await {
+                        if !s.send(FRAME_DATA, sid, &buf[..n]).await {
                             break;
                         }
                     }
                 }
             }
-            ch.streams.lock().remove(&sid);
-            ch.send_frame(FRAME_CLOSE, sid, &[]).await;
+            s.streams.lock().remove(&sid);
+            s.send_now(FRAME_CLOSE, sid, &[]);
         });
     }
 
     /// Sends a control message to every open channel (e.g. revocation notice).
     pub async fn broadcast_control(&self, v: &Value) {
-        let chans: Vec<Arc<Channel>> = self.channels.lock().values().cloned().collect();
-        for c in chans {
-            c.send_frame(FRAME_CONTROL, 0, v.to_string().as_bytes())
-                .await;
+        let sessions: Vec<Arc<MuxSession>> = self
+            .channels
+            .lock()
+            .values()
+            .filter_map(|c| c.session.lock().as_ref().map(|(s, _)| Arc::clone(s)))
+            .collect();
+        for s in sessions {
+            s.send_now(FRAME_CONTROL, 0, v.to_string().as_bytes());
         }
     }
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod resume_tests;

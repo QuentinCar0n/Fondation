@@ -114,7 +114,7 @@ struct PrReviewThreadCard: View {
                     TextField("Reply", text: $reply, axis: .vertical)
                         .textFieldStyle(.plain).font(.system(size: 12.5)).lineLimit(1...6)
                         .padding(6).background(T3.pill(scheme), in: RoundedRectangle(cornerRadius: 6))
-                        .accessibilityLabel("Reply body")
+                        .accessibilityLabel("Reply to this conversation")
                     HStack(spacing: 6) {
                         Spacer()
                         Button("Cancel") { replying = false; reply = "" }

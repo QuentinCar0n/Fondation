@@ -661,7 +661,12 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
             // ── Environment, Settings, Theme, MCP, Peers, Schedules, Secrets ──
             "t3_environment_read" => Ok(serde_json::to_value(rt.descriptor()).unwrap_or_default()),
             "t3_environment_preferences_update" | "t3_theme_set" => {
-                let mut s = rt.store.get_settings().unwrap_or_default();
+                // Read failure is an error: defaulting here would save defaults over every
+                // other setting of the user.
+                let mut s = rt
+                    .store
+                    .get_settings()
+                    .map_err(|e| format!("settings_read_failed: {e}"))?;
                 if let Some(theme) = args.get("theme").and_then(Value::as_str) {
                     s.theme = theme.to_string();
                 }
@@ -830,15 +835,15 @@ impl RuntimeMcpBridge {
             .store
             .load_orchestrator_state()
             .map_err(|e| e.to_string())?;
-        if let Some(pid) = args.get("project_id").and_then(Value::as_str) {
-            if let Some(proj) = st.projects.get(pid) {
-                return Ok(PathBuf::from(&proj.root_path));
-            }
+        if let Some(pid) = args.get("project_id").and_then(Value::as_str)
+            && let Some(proj) = st.projects.get(pid)
+        {
+            return Ok(PathBuf::from(&proj.root_path));
         }
-        if let Some(tid) = args.get("thread_id").and_then(Value::as_str) {
-            if let Some(cwd) = self.rt.resolve_thread_cwd(tid) {
-                return Ok(cwd);
-            }
+        if let Some(tid) = args.get("thread_id").and_then(Value::as_str)
+            && let Some(cwd) = self.rt.resolve_thread_cwd(tid)
+        {
+            return Ok(cwd);
         }
         st.projects
             .values()
@@ -860,6 +865,20 @@ fn devices_agent_access(rt: &FondationRuntime) -> Result<(), String> {
                 .to_string(),
         ),
         _ => Ok(()),
+    }
+}
+
+/// T3 agent attribution: the sending thread's title and id ("Open thread").
+fn agent_sender(rt: &FondationRuntime, sender_thread_id: &str) -> fondation_protocol::QueuedSender {
+    fondation_protocol::QueuedSender {
+        attribution: "agent".into(),
+        label: rt
+            .store
+            .load_orchestrator_state()
+            .ok()
+            .and_then(|s| s.threads.get(sender_thread_id).map(|t| t.title.clone())),
+        thread_id: Some(sender_thread_id.to_string()),
+        task_id: None,
     }
 }
 
@@ -909,18 +928,44 @@ mod device_access_tests {
             .unwrap_err();
         assert_eq!(err, "missing deviceId");
     }
-}
 
-/// T3 agent attribution: the sending thread's title and id ("Open thread").
-fn agent_sender(rt: &FondationRuntime, sender_thread_id: &str) -> fondation_protocol::QueuedSender {
-    fondation_protocol::QueuedSender {
-        attribution: "agent".into(),
-        label: rt
-            .store
-            .load_orchestrator_state()
-            .ok()
-            .and_then(|s| s.threads.get(sender_thread_id).map(|t| t.title.clone())),
-        thread_id: Some(sender_thread_id.to_string()),
-        task_id: None,
+    #[tokio::test]
+    async fn theme_set_never_saves_defaults_over_unreadable_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = HostIdentity::load_or_create(&dir.path().join("id.json")).unwrap();
+        let store = Arc::new(FondationStore::open(dir.path()).unwrap());
+        let assets = Arc::new(AssetStore::new(dir.path().join("assets")).unwrap());
+        let rt = FondationRuntime::new(
+            id,
+            Arc::clone(&store),
+            assets,
+            Arc::new(ProviderRegistry::default()),
+            0,
+        );
+        let bridge = RuntimeMcpBridge { rt };
+        // Settings saved by a build this one cannot parse.
+        let raw = "{\"theme\": 42}";
+        rusqlite::Connection::open(dir.path().join("state.sqlite"))
+            .unwrap()
+            .execute(
+                "INSERT OR REPLACE INTO kv_settings (key, json, updated_at) VALUES ('server', ?1, 0)",
+                [raw],
+            )
+            .unwrap();
+
+        let err = bridge
+            .call_tool("t3_theme_set", json!({ "theme": "dark" }))
+            .await
+            .unwrap_err();
+        assert!(err.starts_with("settings_read_failed"), "{err}");
+        let kept: String = rusqlite::Connection::open(dir.path().join("state.sqlite"))
+            .unwrap()
+            .query_row(
+                "SELECT json FROM kv_settings WHERE key = 'server'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(kept, raw, "the stored settings are left untouched");
     }
 }

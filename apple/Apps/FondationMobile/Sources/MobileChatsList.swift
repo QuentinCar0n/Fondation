@@ -92,12 +92,25 @@ struct MobileListStatus: Equatable {
     /// Working / Setting up: start of the run for the live timer ("Working 3m").
     var timerStartMs: Int64? = nil
 
-    static func of(_ t: ThreadSummary, unread: Bool) -> MobileListStatus? {
+    static func of(_ t: ThreadSummary, unread: Bool, connection: MobileConnectionPhase = .connected,
+                   goalActive: Bool = false) -> MobileListStatus? {
         let k = t.runState.kind
-        if t.pendingApprovals > 0 { return .init(label: "Approval", symbol: "exclamationmark.shield", color: T3M.warning) }
-        if t.runState.isAwaitingInput { return .init(label: "Input", symbol: "questionmark.bubble", color: T3M.indigo) }
+        // [ios-parity2] T3 resolveThreadConnectionStatus : un fil au travail suit la connexion de son environnement.
+        if t.runState.isWorking || k == "starting" {
+            switch connection {
+            case .connecting: return .init(label: "Connecting", symbol: "wifi.slash", color: T3M.muted)
+            case .reconnecting: return .init(label: "Reconnecting", symbol: "wifi.slash", color: T3M.muted)
+            case .unavailable: return .init(label: "Offline", symbol: "wifi.slash", color: T3M.muted)
+            case .connected: break
+            }
+        }
+        if t.waitsOnApproval { return .init(label: "Approval", symbol: "exclamationmark.shield", color: T3M.warning) }
+        if t.runState.isAwaitingInput || t.pendingRequestKind == "user_input" { return .init(label: "Input", symbol: "questionmark.bubble", color: T3M.indigo) }
         if k == "starting" { return .init(label: "Setting up", symbol: "circle.dashed", color: T3M.sky, timerStartMs: t.runState.startedAtMs) }
-        if t.runState.isWorking { return .init(label: "Working", symbol: "circle.dashed", color: T3M.sky, timerStartMs: t.runState.startedAtMs) }
+        if t.runState.isWorking {
+            // T3 threadRowStatusLabel : « Goal » quand le fil travaille vers un objectif actif.
+            return .init(label: goalActive ? "Goal" : "Working", symbol: "circle.dashed", color: T3M.sky, timerStartMs: t.runState.startedAtMs)
+        }
         if t.runState.isPausedLimit { return .init(label: "Limited", symbol: "exclamationmark.circle", color: T3M.warning) }
         if k == "failed" || k == "error" { return .init(label: "Failed", symbol: "exclamationmark.circle", color: T3M.danger) }
         if unread && k == "completed" { return .init(label: "Done", symbol: "checkmark.circle", color: T3M.emerald) }
@@ -169,7 +182,9 @@ enum MobileRowMetrics {
         }
         if t.pinned == true { available -= 8 + 12 }
         if t.runState.isWorking { available -= 8 + 16 }
-        let lines = width(t.title, titleFont) <= available ? 1 : 2
+        // Réglages > Thread rows > Title : "One line" garde le titre sur une ligne (T3 form truncate).
+        let oneLine = (UserDefaults.standard.string(forKey: "fondation.mobile.titleForm") ?? "truncate") == "truncate"
+        let lines = oneLine || width(t.title, titleFont) <= available ? 1 : 2
         data.titleLines = lines
         let compact = data.shelf == .settled || data.shelf == .snoozed
         let title: CGFloat = lines == 1 ? 24 : ceil(titleFont.lineHeight * 2)
@@ -188,7 +203,8 @@ struct MobileChatsListModel {
 
     @MainActor
     init(shell: ShellSnapshot?, settled settledThreads: [ThreadSummary], pullRequests: [PullRequestSummary],
-         linkedPullRequests: [String: UInt64] = [:], scope: String, query: String, messageHits: Set<String> = []) {
+         linkedPullRequests: [String: UInt64] = [:], scope: String, query: String, messageHits: Set<String> = [],
+         connection: MobileConnectionPhase = .connected, goals: Set<String> = [], archived: Set<String> = []) {
         var prByNumber: [UInt64: PullRequestSummary] = [:]
         for pr in pullRequests { prByNumber[pr.number] = pr }
         guard let shell else { return }
@@ -217,9 +233,11 @@ struct MobileChatsListModel {
             }
             var data = MobileListRowData(
                 thread: t, projectName: names[t.projectId],
-                status: shelf == .settled || shelf == .snoozed ? nil : MobileListStatus.of(t, unread: visits.isUnread(t)),
+                status: shelf == .settled || shelf == .snoozed ? nil
+                    : MobileListStatus.of(t, unread: visits.isUnread(t), connection: connection, goalActive: goals.contains(t.id)),
                 shelf: shelf,
-                error: failed ? (t.runState.message?.isEmpty == false ? t.runState.message : nil) : nil,
+                // Un corps JSON de fournisseur se résume à son message (même règle que la bannière du fil).
+                error: failed ? (t.runState.message?.isEmpty == false ? t.runState.message.map(ThreadErrorMessage.collapsed) : nil) : nil,
                 pullRequest: pr?.number ?? linked, pullRequestState: pr?.state, timeLabel: time)
             MobileRowMetrics.apply(&data)
             data.issues = MobileThreadIssueLinks.shared.byThread[t.id] ?? []
@@ -227,7 +245,9 @@ struct MobileChatsListModel {
         }
         let visible = shell.activeThreads.filter(keep)
         // [threads-A] Pinned dans l'ordre manuel (Arrange threads, T3 pinOrderKey).
-        for t in MobileThreadArrange.pinnedOrdered(visible.filter({ $0.pinned == true })) + visible.filter({ $0.pinned != true }) {
+        // Same order as the Mac sidebar: manual ranks from the daemon (ThreadListOrder).
+        for t in MobileThreadArrange.pinnedOrdered(visible.filter({ $0.pinned == true }))
+            + MobileThreadArrange.activeOrdered(visible.filter({ $0.pinned != true })) {
             if (t.snoozedUntilMs ?? 0) > now {
                 snoozed.append(row(t, .snoozed))
             } else if t.runState.isWorking && t.pendingApprovals == 0 {
@@ -237,7 +257,8 @@ struct MobileChatsListModel {
             }
         }
         snoozed.sort { ($0.thread.snoozedUntilMs ?? 0) < ($1.thread.snoozedUntilMs ?? 0) }
-        settled = settledThreads.filter(keep).map { row($0, .settled) }
+        // [ios-parity2] Les fils archivés restent dans « Archived threads », hors de l'étagère Settled.
+        settled = settledThreads.filter { keep($0) && !archived.contains($0.id) }.map { row($0, .settled) }
         settledCount = q.isEmpty && scope == "all" ? max(Int(shell.settledCount), settled.count) : settled.count
         allIds = (active + working + snoozed).map(\.id)
     }
@@ -283,6 +304,7 @@ struct MobileChatsListScreen: View {
     @State private var searchHistory = MobileThreadSearchHistory.shared
     @State private var addEnvironment = false
     @State private var showEnvironments = false
+    @State private var showArchived = false
     /// [threads-A] Feuille « Arrange threads », dossiers de projet (Boring sidebar), issue ouverte.
     @State private var arranging = false
     @State private var issueTarget: MobileThreadAIssueTarget?
@@ -291,21 +313,29 @@ struct MobileChatsListScreen: View {
     @State private var pending = MobilePendingTasks.shared
     @State private var discarding: MobilePendingTask?
     @State private var issueLinks = MobileThreadIssueLinks.shared
-    @AppStorage("fondation.mobile.boringSidebar") private var boringSidebar = false
+    /// Group by project (design/chat-list): Pinned, Chats without a project, then folded projects. On by default.
+    @AppStorage("fondation.mobile.boringSidebar") private var boringSidebar = true
     @AppStorage("fondation.mobile.shelf.working") private var workingExpanded = false
     @AppStorage("fondation.mobile.shelf.snoozed") private var snoozedExpanded = false
     @AppStorage("fondation.mobile.shelf.settled.v2") private var settledExpanded = true
+    @State private var settledShown = W4SettledShowMore.initial // [w4]
+    @State private var settingsOpen = false // [motion] Settings en zoom depuis la bulle du compte
+    @State private var searchTaps = 0 // [motion] rebond de la loupe
 
     var body: some View {
         let model = MobileChatsListModel(shell: store.shell, settled: store.settledThreads, pullRequests: store.pullRequests,
                                          linkedPullRequests: links.pullRequestByThread, scope: projectScope, query: query,
-                                         messageHits: query.isEmpty ? [] : messageSearch.threadIds)
+                                         messageHits: query.isEmpty ? [] : messageSearch.threadIds,
+                                         connection: MobileConnectionPhase.of(store), goals: MobileThreadGoalIndex.shared.active,
+                                         archived: store.archivedThreadIds)
         // Chaîne découpée en étapes : chaque fonction est vérifiée séparément (temps de type-check Xcode 26).
         return threadDialogs(groupAlerts(bottomOverlay(chrome(list(model)), model: model)))
     }
 
     private func list(_ model: MobileChatsListModel) -> some View {
         List { listContent(model) }
+            // [motion] Insertions et retraits de fils animés (ressort court).
+            .animation(MobileMotion.snappy, value: model.active.map(\.id))
     }
 
     @ViewBuilder private func listContent(_ model: MobileChatsListModel) -> some View {
@@ -320,27 +350,68 @@ struct MobileChatsListScreen: View {
             filterChips
             pendingRows
             if boringSidebar {
-                activeEntries(model.active.filter { $0.thread.pinned == true })
-                projectFolders(model.active.filter { $0.thread.pinned != true })
+                organizedEntries(MobileChatsSections(model, shell: store.shell, settled: store.settledThreads,
+                                                     scope: projectScope, query: query))
             } else {
                 activeEntries(model.active)
             }
-            if !model.working.isEmpty {
+            // Grouped by project, working threads stay in their chat or project (spinner glyph).
+            if !boringSidebar && !model.working.isEmpty {
                 shelf("Working", count: model.working.count, expanded: $workingExpanded)
                 if workingExpanded { rows(model.working) }
             }
             if !model.snoozed.isEmpty {
                 shelf("Snoozed", count: model.snoozed.count, expanded: $snoozedExpanded)
-                if snoozedExpanded { rows(model.snoozed) }
+                if snoozedExpanded { shelfRows(model.snoozed) }
             }
             if model.settledCount > 0 {
                 shelf("Settled", count: model.settledCount, expanded: $settledExpanded)
-                if settledExpanded { rows(model.settled) }
+                if settledExpanded {
+                    // [w4] T3 ThreadListShowMore : 10 fils réglés d'abord, puis par pages de 25.
+                    shelfRows(Array(model.settled.prefix(settledShown)))
+                    let hidden = model.settled.count - settledShown
+                    if hidden > 0 { W4SettledShowMore(hidden: hidden) { settledShown += W4SettledShowMore.page } }
+                }
             }
-            if model.active.isEmpty && model.working.isEmpty && model.snoozed.isEmpty && model.settledCount == 0 {
+            // T3 : la recherche retrouve aussi les fils archivés, avec le badge « Archived ».
+            let archivedHits = archivedMatches
+            if !archivedHits.isEmpty {
+                Text("Archived").font(.system(size: 13, weight: .medium)).foregroundStyle(T3M.muted)
+                    .padding(.horizontal, 20).padding(.top, 8)
+                    .listRowInsets(EdgeInsets()).listRowBackground(T3M.screen).listRowSeparator(.hidden)
+                ForEach(archivedHits) { t in archivedHitRow(t) }
+            }
+            if model.active.isEmpty && model.working.isEmpty && model.snoozed.isEmpty && model.settledCount == 0 && archivedHits.isEmpty {
                 emptyState
             }
         }
+    }
+
+    private var archivedMatches: [ThreadSummary] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return [] }
+        return store.archivedThreads.filter { $0.title.localizedCaseInsensitiveContains(q) || messageSearch.threadIds.contains($0.id) }
+    }
+
+    private func archivedHitRow(_ t: ThreadSummary) -> some View {
+        Button { onOpen(t.id) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "archivebox").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                Text(t.title).font(.system(size: 16)).foregroundStyle(T3M.fg).lineLimit(1)
+                Spacer(minLength: 6)
+                Text("Archived").font(.system(size: 12, weight: .medium)).foregroundStyle(T3M.muted)
+                    .padding(.horizontal, 7).frame(height: 20)
+                    .background(T3.hex(0x1F1F1F), in: Capsule())
+            }
+            .padding(.horizontal, 20).frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .listRowInsets(EdgeInsets()).listRowBackground(T3M.screen).listRowSeparator(.hidden)
+        .swipeActions(edge: .trailing) {
+            Button { Task { _ = await store.archiveThreads([t.id], archived: false) } } label: { Label("Unarchive", systemImage: "arrow.uturn.backward") }
+                .tint(.blue)
+        }
+        .accessibilityLabel("\(t.title), Archived")
     }
 
     /// [ios-screens] T3 deriveHomeEmptyState : environnement injoignable sans instantané,
@@ -375,7 +446,6 @@ struct MobileChatsListScreen: View {
     private func chrome<V: View>(_ content: V) -> some View {
         content
             .listStyle(.plain)
-            .mobileTopEdgeEffectHidden()
             .scrollContentBackground(.hidden)
             .background(T3M.screen.ignoresSafeArea())
             .environment(\.defaultMinListRowHeight, 1)
@@ -407,6 +477,11 @@ struct MobileChatsListScreen: View {
                 }
             }
             .fullScreenCover(isPresented: $arranging) { MobileThreadArrangementSheet(store: store) { arranging = false } }
+            // [motion] La bulle du compte s'agrandit en page Settings (balayer vers le bas pour fermer).
+            .fullScreenCover(isPresented: $settingsOpen) {
+                MobileSettingsTab(store: store, onClose: { settingsOpen = false }).mobileZoomDestination(.settings)
+            }
+            .sensoryFeedback(.impact(weight: .light), trigger: settingsOpen) { _, open in open }
             .sheet(item: $issueTarget) { target in issueSheet(target) }
             .alert("Could not turn thread into project", isPresented: Binding(get: { turnFailure != nil }, set: { if !$0 { turnFailure = nil } })) {
                 Button("OK", role: .cancel) {}
@@ -417,7 +492,7 @@ struct MobileChatsListScreen: View {
                 #endif
             }
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(T3M.screen, for: .navigationBar)
+            .mobileTransparentHeader()
             .toolbar { listToolbar }
     }
 
@@ -473,33 +548,76 @@ struct MobileChatsListScreen: View {
 
     // MARK: [threads-A] Dossiers de projet, issue liée
 
+    /// Organised list (MobileChatsOrganized.swift): Pinned, Chats, then Projects with 3 latest chats inline.
     @ViewBuilder
-    private func projectFolders(_ items: [MobileListRowData]) -> some View {
-        ForEach(MobileThreadAFolders.folders(items, shell: store.shell, settled: store.settledThreads)) { folder in
-            let collapsed = folderState.collapsed.contains(folder.id)
-            let showAll = folderState.showAll.contains(folder.id)
-            let preview = collapsed ? 0 : MobileThreadAFolders.previewCount
-            let shown = collapsed ? [] : (showAll ? folder.rows : Array(folder.rows.prefix(preview)))
-            let hidden = Array(folder.rows.dropFirst(shown.count))
-            MobileThreadAFolderHeader(
-                project: folder.project, collapsed: collapsed, hiddenCount: hidden.count,
-                dot: collapsed ? MobileThreadAFolders.dot(hidden) : (hidden.isEmpty ? nil : MobileThreadAFolders.dot(hidden)),
-                onToggle: { withAnimation(.snappy(duration: 0.2)) { folderState.toggle(folder.id) } },
-                onNewThread: {
-                    // T3 onNewThreadInProject : brouillon dans ce projet (même route que « projet ajouté »).
-                    NotificationCenter.default.post(name: .mobileScreensProjectAdded, object: folder.project.id)
-                })
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(T3M.screen)
-            .listRowSeparator(.hidden)
-            rows(shown)
-            if !collapsed && (hidden.count > 0 || (showAll && folder.rows.count > preview)) {
-                MobileThreadAFolderMoreRow(hiddenCount: hidden.count) { folderState.toggleShowAll(folder.id) }
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(T3M.screen)
-                    .listRowSeparator(.hidden)
+    private func organizedEntries(_ sections: MobileChatsSections) -> some View {
+        if let flat = sections.flat {
+            rows(flat, style: .flat)
+        } else if let scoped = sections.scoped {
+            // Project filter = the project's screen: its row (not foldable), then every chat.
+            MobileProjectGroupRow(section: scoped, collapsed: false, onNewChat: { newChat(in: scoped.project.id) })
+                .modifier(MobileChatsListChrome())
+            rows(scoped.rows, style: .project)
+        } else {
+            if !sections.pinned.isEmpty {
+                MobileChatsSectionHeader(title: "Pinned").modifier(MobileChatsListChrome())
+                rows(sections.pinned, style: .flat)
+            }
+            if !sections.chats.isEmpty {
+                let key = MobileChatsSections.chatsKey
+                let collapsed = folderState.collapsed.contains(key)
+                let showAll = folderState.showAll.contains(key)
+                let preview = MobileChatsSections.chatsPreview
+                MobileChatsSectionHeader(title: "Chats", collapsed: collapsed,
+                                         onToggle: { withAnimation(MobileMotion.snappy) { folderState.toggle(key) } },
+                                         onNew: { newChat(in: Project.noProjectId) })
+                    .modifier(MobileChatsListChrome())
+                if !collapsed {
+                    rows(showAll ? sections.chats : Array(sections.chats.prefix(preview)), style: .chats)
+                    if sections.chats.count > preview {
+                        MobileChatsShowAllRow(label: showAll ? "Show less" : "Show all \(sections.chats.count)", indent: 42) {
+                            withAnimation(MobileMotion.snappy) { folderState.toggleShowAll(key) }
+                        }
+                        .modifier(MobileChatsListChrome())
+                    }
+                }
+            }
+            if !sections.projects.isEmpty {
+                MobileChatsSectionHeader(title: "Projects", count: sections.projects.count).modifier(MobileChatsListChrome())
+                ForEach(sections.projects) { section in
+                    let collapsed = folderState.collapsed.contains(section.id)
+                    let preview = MobileChatsSections.projectPreview
+                    MobileProjectGroupRow(section: section, collapsed: collapsed,
+                                          onToggle: { withAnimation(MobileMotion.snappy) { folderState.toggle(section.id) } },
+                                          onNewChat: { newChat(in: section.project.id) },
+                                          onOpen: { openProject(section.project.id) })
+                        .modifier(MobileChatsListChrome())
+                    if !collapsed {
+                        rows(Array(section.rows.prefix(preview)), style: .project)
+                        if section.rows.count > preview {
+                            MobileChatsShowAllRow(label: "Show all \(section.rows.count)", indent: 56) { openProject(section.project.id) }
+                                .modifier(MobileChatsListChrome())
+                        }
+                    }
+                }
             }
         }
+    }
+
+    /// Snoozed and Settled shelves: compact rows when grouped by project.
+    @ViewBuilder
+    private func shelfRows(_ items: [MobileListRowData]) -> some View {
+        if boringSidebar { rows(items.map { MobileChatRowMetrics.sized($0, .flat) }, style: .flat) } else { rows(items) }
+    }
+
+    /// T3 onNewThreadInProject: a draft in this project (same route as "project added").
+    private func newChat(in projectId: String) {
+        NotificationCenter.default.post(name: .mobileScreensProjectAdded, object: projectId)
+    }
+
+    /// "Show all" opens the project's list through the project filter chip (reset with its x).
+    private func openProject(_ id: String) {
+        withAnimation(MobileMotion.snappy) { projectScope = id }
     }
 
     private func openIssues(_ row: MobileListRowData) {
@@ -525,11 +643,14 @@ struct MobileChatsListScreen: View {
 
     /// T3 swipeAccessibilityHint : sans balayage possible, « Opens the thread » ; sinon l'indice de l'action.
     private func rowHint(_ row: MobileListRowData) -> String {
-        guard !selecting && store.isConnected else { return "Opens the thread" }
+        // T3 selectionHint en mode sélection.
+        if selecting { return selection.contains(row.id) ? "Deselects this thread." : "Selects this thread." }
+        guard store.isConnected else { return "Opens the thread" }
+        let snooze = MobileBulkPlan.canSnooze(row.thread)
         switch row.shelf {
-        case .settled: return "Opens the thread. Swipe left to un-settle."
-        case .snoozed: return "Opens the thread. Swipe left to wake."
-        default: return "Opens the thread. Swipe left for settle and snooze actions."
+        case .settled: return snooze ? "Opens the thread. Swipe left for un-settle and snooze actions." : "Opens the thread. Swipe left to un-settle."
+        case .snoozed: return snooze ? "Opens the thread. Swipe left for wake and snooze actions." : "Opens the thread. Swipe left to wake."
+        default: return snooze ? "Opens the thread. Swipe left for settle and snooze actions." : "Opens the thread. Swipe left to settle."
         }
     }
 
@@ -544,16 +665,35 @@ struct MobileChatsListScreen: View {
                                      onClear: { query = "" })
         }
         ToolbarItem(placement: .topBarTrailing) {
-            Button { searching = true } label: { Image(systemName: "magnifyingglass").foregroundStyle(T3M.fg) }
+            Button { searchTaps += 1; searching = true } label: {
+                Image(systemName: "magnifyingglass").foregroundStyle(T3M.fg).symbolEffect(.bounce, value: searchTaps) // [motion]
+            }
                 .accessibilityLabel(sidebar ? "Search threads" : "Search")
+        }
+        if !sidebar {
+            // Bulle du compte à droite de la loupe : ouvre Settings (l'onglet Settings a quitté le dock).
+            MobileToolbarGap()
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { settingsOpen = true } label: { MobileAccountBubble().mobileZoomSource(.settings, cornerRadius: 14) } // [motion]
+                    .accessibilityLabel("Settings")
+                    .accessibilityHint("Opens settings and your Fondation account.")
+            }
         }
     }
 
     private func bottomOverlay<V: View>(_ content: V, model: MobileChatsListModel) -> some View {
         content
             .overlay(alignment: .bottom) { bottomBar(model) }
+            // [notices] Compact glass notice pill at the top (host pressure, errors), tap opens details.
+            .overlay(alignment: .top) {
+                if !selecting { MobileNoticePill(store: store, onOpenThread: onOpen).padding(.top, 6) }
+            }
             .task(id: settledExpanded) {
                 if settledExpanded && store.settledThreads.isEmpty { await store.refreshSettledThreads() }
+                await store.refreshArchivedThreads()
+            }
+            .task(id: store.shell?.activeThreads.filter { $0.runState.isWorking }.map(\.id)) {
+                await MobileThreadGoalIndex.shared.refresh(store.baseURL)
             }
     }
 
@@ -562,9 +702,6 @@ struct MobileChatsListScreen: View {
             selectionBar(model)
         } else if let undo {
             undoBar(undo)
-        } else {
-            MobileHostPressurePill(store: store, onOpenThread: onOpen)
-                .padding(.bottom, 104)
         }
     }
 
@@ -748,13 +885,29 @@ struct MobileChatsListScreen: View {
                 } label: { chip("Select", icon: "checkmark.circle", selected: selecting) }
                 .buttonStyle(.plain)
                 .accessibilityLabel(selecting ? "Cancel selection" : "Select threads")
+                // T3 ArchivedThreadsScreen, ouvert depuis la liste des fils.
+                Button { showArchived = true } label: {
+                    chip(store.archivedThreadIds.isEmpty ? "Archived" : "Archived \(store.archivedThreadIds.count)", icon: "archivebox")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Archived threads")
+                .sheet(isPresented: $showArchived) {
+                    NavigationStack {
+                        MobileArchivedThreadsScreen(store: store)
+                            .navigationTitle("Archived threads")
+                            .navigationBarTitleDisplayMode(.inline)
+                            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showArchived = false } } }
+                    }
+                }
             }
             .padding(.horizontal, 20)
         }
-        .padding(.top, 2)
-        .padding(.bottom, 10)
+        .scrollClipDisabled()
+        // Première ligne de la liste, juste sous l'en-tête transparent : la liste suit sans vide.
+        .padding(.top, 4)
+        .padding(.bottom, 8)
         .listRowInsets(EdgeInsets())
-        .listRowBackground(T3M.screen)
+        .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
     }
 
@@ -806,8 +959,11 @@ struct MobileChatsListScreen: View {
                 MobileThreadSearchEmptyState(phase: messageSearch.phase, query: query.trimmingCharacters(in: .whitespaces))
                     .padding(.top, -80)
             } else {
-                Text("No threads in this project").font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg)
-                Button("Reset thread filters") { projectScope = "all" }.font(.system(size: 14))
+                // T3 HomeScreen v2ScopedProjectGroup : titre au nom du projet, puis la consigne.
+                let name = store.shell?.projects.first { $0.id == projectScope }?.name
+                Text(name.map { "No threads in \($0)" } ?? "No threads in this project").font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg)
+                Text("Choose another project or create a new task.").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                Button("Reset thread filters") { projectScope = "all" }.font(.system(size: 14)).padding(.top, 4)
             }
         }
         .multilineTextAlignment(.center)
@@ -826,7 +982,9 @@ struct MobileChatsListScreen: View {
             case .group(let name, let members):
                 let collapsed = groupFolds.collapsed.contains(name)
                 MobileThreadGroupHeader(
-                    name: name, count: members.count, collapsed: collapsed,
+                    name: name, count: members.count,
+                    pullRequestCount: Set(members.compactMap(\.pullRequest)).count, // [w4] T3 « Pull requests: N »
+                    collapsed: collapsed,
                     active: members.contains { $0.thread.runState.isWorking || $0.status != nil },
                     onToggle: { withAnimation(.snappy(duration: 0.2)) { groupFolds.toggle(name) } },
                     onRename: { groupRenameText = name; groupRename = name },
@@ -839,7 +997,7 @@ struct MobileChatsListScreen: View {
         }
     }
 
-    private func rows(_ items: [MobileListRowData], rail: Bool = false) -> some View {
+    private func rows(_ items: [MobileListRowData], rail: Bool = false, style: MobileChatRowContext? = nil) -> some View {
         ForEach(items) { row in
             Button {
                 if selecting {
@@ -850,17 +1008,26 @@ struct MobileChatsListScreen: View {
                     onOpen(row.thread.id)
                 }
             } label: {
-                MobileListRow(data: row, selecting: selecting, selected: selection.contains(row.id),
-                              onOpenIssues: { openIssues(row) })
-                    .equatable()
+                Group {
+                    if let style {
+                        MobileChatRow(data: row, context: style, selecting: selecting, selected: selection.contains(row.id),
+                                      onOpenIssues: { openIssues(row) })
+                            .equatable()
+                    } else {
+                        MobileListRow(data: row, selecting: selecting, selected: selection.contains(row.id),
+                                      onOpenIssues: { openIssues(row) })
+                            .equatable()
+                    }
+                }
                     .padding(.leading, rail ? 14 : 0)
                     .overlay(alignment: .leading) { if rail { MobileThreadGroupRail(last: row.id == items.last?.id) } }
+                    .mobileZoomSource(.thread(row.thread.id), background: T3M.screen) // [motion] la ligne s'agrandit en fil
             }
             .buttonStyle(MobileRowPressStyle())
             .listRowInsets(EdgeInsets())
             .listRowBackground(T3M.screen)
             // Native UIKit separator (no SwiftUI overlay per row): 1 pt, inset 20 like T3's hairline.
-            .listRowSeparator(row.shelf == .active ? .visible : .hidden, edges: .bottom)
+            .listRowSeparator(row.shelf == .active && style == nil ? .visible : .hidden, edges: .bottom)
             .listRowSeparator(.hidden, edges: .top)
             .listRowSeparatorTint(T3M.border)
             .alignmentGuide(.listRowSeparatorLeading) { _ in 20 }
@@ -888,18 +1055,87 @@ struct MobileChatsListScreen: View {
             Button { act(.unsettle, ids: [t.id]) } label: { Label("Un-settle", systemImage: "arrow.uturn.backward") }
                 .tint(T3M.muted)
                 .accessibilityLabel("Un-settle \(t.title)")
+            if MobileBulkPlan.canSnooze(t) { snoozeSwipe(t) } else { deleteSwipe(t) }
+            // [ios-parity2] Archive : hors de l'étagère Settled, gardé dans « Archived threads ».
+            Button { archive([t.id]) } label: { Label("Archive", systemImage: "archivebox") }
+                .tint(T3M.sky.opacity(0.8))
+                .accessibilityLabel("Archive \(t.title)")
         case .snoozed:
             Button { act(.wake, ids: [t.id]) } label: { Label("Wake", systemImage: "alarm") }
                 .tint(T3M.primary)
                 .accessibilityLabel("Wake \(t.title) now")
+            if MobileBulkPlan.canSnooze(t) { snoozeSwipe(t) } else { deleteSwipe(t) }
         default:
+            // [w4] Réglages > Thread rows > Swipe actions (T3 threadSwipes) : Full swipe, puis Second button.
+            configuredSwipe(W4ThreadSwipe.full, t)
+            configuredSwipe(W4ThreadSwipe.secondary, t)
+            // T3 thread.archive : un fil au travail est refusé par le démon, on ne le propose pas.
+            if !t.runState.isWorking && !t.runState.isAwaitingInput {
+                Button { archive([t.id]) } label: { Label("Archive", systemImage: "archivebox") }
+                    .tint(T3M.sky.opacity(0.8))
+                    .accessibilityLabel("Archive \(t.title)")
+            }
+        }
+    }
+
+    /// Bouton d'une action choisie dans Swipe actions (T3 thread-list-items swipeButton).
+    @ViewBuilder
+    private func configuredSwipe(_ action: W4ThreadSwipe, _ t: ThreadSummary) -> some View {
+        switch action {
+        case .settle:
             Button { act(.settle, ids: [t.id]) } label: { Label("Settle", systemImage: "checkmark.circle") }
                 .tint(T3M.emerald.opacity(0.8))
                 .accessibilityLabel("Settle \(t.title)")
-            Button { snoozeChooser = t } label: { Label("Snooze", systemImage: "clock") }
-                .tint(T3M.warning.opacity(0.85))
-                .accessibilityLabel("Choose when to snooze \(t.title)")
+        case .snooze:
+            if MobileBulkPlan.canSnooze(t) { snoozeSwipe(t) } else { deleteSwipe(t) }
+        case .pin:
+            if t.pinned == true {
+                Button { act(.unpin, ids: [t.id]) } label: { Label("Unpin", systemImage: "pin.slash") }
+                    .tint(T3M.warning.opacity(0.7))
+                    .accessibilityLabel("Unpin \(t.title)")
+            } else {
+                Button { act(.pin, ids: [t.id]) } label: { Label("Pin", systemImage: "pin") }
+                    .tint(T3M.warning.opacity(0.7))
+                    .accessibilityLabel("Pin \(t.title)")
+            }
+        case .copyThread:
+            Button {
+                MobileCopy.copy(t.title, failureTitle: "Failed to copy thread", retry: "Try copying this thread again.")
+            } label: { Label("Copy", systemImage: "text.bubble") }
+                .tint(T3M.sky.opacity(0.8))
+                .accessibilityLabel("Copy thread \(t.title)")
+        case .markUnread:
+            Button { MobileThreadVisits.shared.markUnread(t.id) } label: { Label("Unread", systemImage: "envelope.badge") }
+                .tint(T3M.primary)
+                .accessibilityLabel("Mark unread \(t.title)")
         }
+    }
+
+    /// T3 thread-swipe-actions : sans Snooze, l'action secondaire est Delete (confirmation « Delete <titre>? »).
+    private func deleteSwipe(_ t: ThreadSummary) -> some View {
+        Button(role: .destructive) { deleting = t } label: { Label("Delete", systemImage: "trash") }
+            .accessibilityLabel("Delete \(t.title)")
+    }
+
+    private func snoozeSwipe(_ t: ThreadSummary) -> some View {
+        Button { snoozeChooser = t } label: { Label("Snooze", systemImage: "clock") }
+            .tint(T3M.warning.opacity(0.85))
+            .accessibilityLabel("Choose when to snooze \(t.title)")
+    }
+
+    /// [ios-parity2] T3 archiveThreads : un fil au travail est refusé, le reste part dans les archives.
+    private func archive(_ ids: [String]) {
+        selecting = false; selection = []
+        Task {
+            let r = await store.archiveThreads(ids)
+            Self.reportFailures(r, single: "Could not archive thread") { n in "Could not archive \(n) threads" }
+        }
+    }
+
+    /// T3 : un seul échec garde le titre de l'action, plusieurs sont comptés ; le premier message suit.
+    static func reportFailures(_ r: ThreadBulkResult, single: String, plural: (Int) -> String) {
+        guard let first = r.failures.values.sorted().first else { return }
+        MobileThreadPRLinks.alert(r.failures.count == 1 ? single : plural(r.failures.count), first)
     }
 
     /// Long-press menu, order of the T3 build: Settle, Snooze, Pin, Select, Rename, More, Delete.
@@ -932,14 +1168,22 @@ struct MobileChatsListScreen: View {
         }
         Button { selecting = true; selection = [t.id] } label: { Label("Select", systemImage: "checkmark.circle") }
         Button { renameText = t.title; renaming = t } label: { Label("Rename", systemImage: "square.and.pencil") }
-        if row.shelf != .settled {
-            MobileThreadGroupMenuItems(
-                thread: t, groups: MobileThreadGroups.names(store.shell),
-                onJoin: { g in Task { await MobileThreadGroups.setGroup(store, ids: [t.id], name: g) } },
-                onNew: { newGroupText = ""; newGroupFor = t },
-                onRemove: { Task { await MobileThreadGroups.setGroup(store, ids: [t.id], name: "") } })
-        }
+        // Titre écrit par le modèle de génération de texte (thread_titles.rs), repli sur le premier message.
+        Button {
+            Task {
+                let r = await store.regenerateThreadTitles([t.id])
+                Self.reportFailures(r, single: "Could not regenerate title") { n in "Could not regenerate \(n) titles" }
+            }
+        } label: { Label("Regenerate title", systemImage: "arrow.clockwise") }
         Menu {
+            // [w4] T3 iOS : More → Add to group, ou More → Group pour un fil déjà groupé (réglage Labs).
+            if row.shelf != .settled {
+                MobileThreadGroupMenuItems(
+                    thread: t, groups: MobileThreadGroups.names(store.shell),
+                    onJoin: { g in Task { await MobileThreadGroups.setGroup(store, ids: [t.id], name: g) } },
+                    onNew: { newGroupText = ""; newGroupFor = t },
+                    onRemove: { Task { await MobileThreadGroups.setGroup(store, ids: [t.id], name: "") } })
+            }
             Button { MobileThreadVisits.shared.markUnread(t.id) } label: { Label("Mark unread", systemImage: "envelope.badge") }
             // [threads-A] T3 organize-menu : Move to project…, Turn into project, Arrange threads…, Move up / down.
             let pinnedOrder: [String]? = row.shelf == .active && t.pinned == true
@@ -960,9 +1204,20 @@ struct MobileChatsListScreen: View {
             }
             // T3 "continue-elsewhere" : feuille ThreadHandoff (MobileThreadHandoff.swift).
             Button { handoff = t } label: { Label("Continue on another machine", systemImage: "arrow.up.forward.app") }
-            Button { UIPasteboard.general.string = t.title } label: { Label("Copy thread", systemImage: "text.bubble") }
+            Button {
+                // [ios-parity2] T3 copyThreadReference : le presse-papiers est relu, échec signalé.
+                MobileCopy.copy(t.title, failureTitle: "Failed to copy thread", retry: "Try copying this thread again.")
+            } label: { Label("Copy thread", systemImage: "text.bubble") }
             Button { UIPasteboard.general.string = t.id } label: { Label("Copy thread ID", systemImage: "doc.on.doc") }
             MobileThreadAAutoSettleMenu(thread: t) { never in Task { await store.setThreadAutoSettle(t.id, disabled: never) } }
+            // Fondation : sauvegarde des conversations (Réglages > Customize > Memory).
+            let excluded = ConversationMemoryModel.shared.isThreadExcluded(t.id)
+            Button {
+                Task {
+                    if ConversationMemoryModel.shared.status == nil { await ConversationMemoryModel.shared.load(store.baseURL) }
+                    await ConversationMemoryModel.shared.setThreadExcluded(t.id, !excluded)
+                }
+            } label: { Label(excluded ? "Include in backup" : "Exclude from backup", systemImage: excluded ? "externaldrive.badge.plus" : "externaldrive.badge.xmark") }
         } label: { Label("More", systemImage: "ellipsis.circle") }
         Button(role: .destructive) { deleting = t } label: { Label("Delete", systemImage: "trash") }
     }
@@ -997,9 +1252,12 @@ struct MobileChatsListScreen: View {
         guard !ids.isEmpty else { return }
         let threads = ids.compactMap { id in store.shell?.activeThreads.first { $0.id == id } ?? store.settledThreads.first { $0.id == id } }
         Task {
+            var settleFailures: [String: String] = [:]
             for id in ids {
                 switch action {
-                case .settle: await store.settleThread(id)
+                case .settle:
+                    // [ios-parity2] T3 settleThreads : « Could not settle N threads » si le démon refuse.
+                    if let e = await store.settleThreadReporting(id) { settleFailures[id] = e }
                 case .unsettle: await store.settleThread(id, settled: false)
                 case .snooze(let d): await store.snoozeThread(id, until: d)
                 case .wake: await store.snoozeThread(id, until: nil)
@@ -1007,7 +1265,13 @@ struct MobileChatsListScreen: View {
                 case .unpin: await store.updateThread(threadId: id, pinned: false)
                 }
             }
-            if case .settle = action { await store.refreshSettledThreads() }
+            if case .settle = action {
+                await store.refreshShell()
+                await store.refreshSettledThreads()
+                Self.reportFailures(ThreadBulkResult(failures: settleFailures), single: "Could not settle thread") { n in
+                    "Could not settle \(n) threads"
+                }
+            }
         }
         selecting = false
         selection = []
@@ -1045,6 +1309,15 @@ struct MobileChatsListScreen: View {
             let ids = plan.delete
             selecting = false; selection = []
             Task { for id in ids { await store.deleteThread(id) } }
+        case .archive:
+            archive(plan.archive)
+        case .regenerateTitles:
+            let ids = plan.regenerateTitle
+            selecting = false; selection = []
+            Task {
+                let r = await store.regenerateThreadTitles(ids)
+                Self.reportFailures(r, single: "Could not regenerate title") { n in "Could not regenerate \(n) titles" }
+            }
         }
     }
 
@@ -1096,6 +1369,7 @@ struct MobileListRow: View, Equatable {
                         .font(.system(size: 17))
                         .foregroundStyle(T3M.fg)
                         .lineLimit(selecting ? 2 : data.titleLines)
+                        .threadTitleFade(t.title)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if t.pinned == true {
                         Image(systemName: "pin").font(.system(size: 11)).foregroundStyle(T3M.tertiary)
@@ -1127,7 +1401,7 @@ struct MobileListRow: View, Equatable {
                             .padding(.vertical, -6).padding(.horizontal, -4)
                             .accessibilityLabel("Pull request \(pr)")
                         }
-                        MobileProviderLogo(provider: t.providerInstanceId, size: 15).opacity(0.75)
+                        MobileInstanceLogo(instanceId: t.providerInstanceId, size: 15).opacity(0.75)
                     }
                     .padding(.leading, 28)
                     .frame(minHeight: 17)
@@ -1226,8 +1500,17 @@ struct MobileBulkPlan: Equatable {
     var unpin: [String] = []
     var markUnread: [String] = []
     var delete: [String] = []
+    /// [ios-parity2] Fils qu'on peut archiver (pas au travail) et dont on peut recalculer le titre.
+    var archive: [String] = []
+    var regenerateTitle: [String] = []
 
     init() {}
+
+    /// T3 canSnooze : pas d'approbation ni de demande autre qu'une question en attente, pas de tour en file.
+    static func canSnooze(_ t: ThreadSummary) -> Bool {
+        t.pendingApprovals == 0 && (t.pendingRequestKind == nil || t.pendingRequestKind == "user_input")
+            && (t.queuedTurns ?? 0) == 0
+    }
 
     init(_ threads: [ThreadSummary], now: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) {
         count = threads.count
@@ -1239,6 +1522,8 @@ struct MobileBulkPlan: Equatable {
             if t.pinned == true { unpin.append(t.id) } else { pin.append(t.id) }
             if t.runState.kind == "completed" { markUnread.append(t.id) }
             delete.append(t.id)
+            if !t.runState.isWorking && !t.runState.isAwaitingInput { archive.append(t.id) }
+            regenerateTitle.append(t.id)
         }
     }
 
@@ -1287,7 +1572,7 @@ struct MobileThreadSelectionBar: View {
                     Label(plan.primaryIsUnsettle ? plan.label("Un-settle", plan.unsettle.count) : plan.label("Settle", plan.settle.count),
                           systemImage: plan.primaryIsUnsettle ? "arrow.uturn.backward" : "checkmark")
                         .font(.system(size: 13, weight: .medium)).frame(maxWidth: .infinity, minHeight: 44)
-                        .foregroundStyle(primaryIds.isEmpty ? T3M.muted : Color.white)
+                        .foregroundStyle(primaryIds.isEmpty ? T3M.muted : T3M.onPrimary)
                         .background(primaryIds.isEmpty ? T3M.border : T3M.primary, in: Capsule())
                 }
                 .disabled(primaryIds.isEmpty)
@@ -1351,8 +1636,20 @@ struct MobileThreadSelectionBar: View {
         if !plan.unpin.isEmpty {
             Button { onAction(.unpin) } label: { Label(plan.label("Unpin", plan.unpin.count), systemImage: "pin.slash") }
         }
+        if !plan.regenerateTitle.isEmpty {
+            Button { onAction(.regenerateTitles) } label: {
+                Label(plan.regenerateTitle.count > 0 && plan.regenerateTitle.count < plan.count
+                      ? "Regenerate titles (\(plan.regenerateTitle.count))" : "Regenerate titles", systemImage: "arrow.clockwise")
+            }
+        }
         if !plan.markUnread.isEmpty {
             Button { onAction(.markUnread) } label: { Label(plan.label("Mark unread", plan.markUnread.count), systemImage: "envelope.badge") }
+        }
+        if !plan.archive.isEmpty {
+            Button { onAction(.archive) } label: {
+                Label(plan.archive.count > 0 && plan.archive.count < plan.count ? "Archive (\(plan.archive.count))" : "Archive",
+                      systemImage: "archivebox")
+            }
         }
         if !plan.delete.isEmpty {
             Button(role: .destructive) { onAction(.delete) } label: { Label(plan.label("Delete", plan.delete.count), systemImage: "trash") }
@@ -1360,7 +1657,34 @@ struct MobileThreadSelectionBar: View {
     }
 }
 
-enum MobileBulkAction { case settle, unsettle, wake, pin, unpin, markUnread, delete }
+enum MobileBulkAction { case settle, unsettle, wake, pin, unpin, markUnread, delete, archive, regenerateTitles }
+
+/// [ios-parity2] Copie vérifiée : relit le presse-papiers et signale un échec (T3 Dialog.alert après copy).
+enum MobileCopy {
+    @MainActor @discardableResult
+    static func copy(_ value: String, failureTitle: String, retry: String) -> Bool {
+        if !MobileThreadB2Test.on("copy-fail") { UIPasteboard.general.string = value }
+        let ok = !MobileThreadB2Test.on("copy-fail") && UIPasteboard.general.string == value
+        if ok { UINotificationFeedbackGenerator().notificationOccurred(.success) } else { MobileThreadPRLinks.alert(failureTitle, retry) }
+        return ok
+    }
+}
+
+/// [ios-parity2] Fils dont l'objectif est actif (GET /api/threads/goals/active) : statut « Goal » au lieu de « Working ».
+@MainActor @Observable
+final class MobileThreadGoalIndex {
+    static let shared = MobileThreadGoalIndex()
+    private(set) var active: Set<String> = []
+
+    func refresh(_ base: URL) async {
+        guard let (d, r) = try? await URLSession.shared.data(from: base.appendingPathComponent("api/threads/goals/active")),
+              (r as? HTTPURLResponse)?.statusCode == 200,
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let ids = o["thread_ids"] as? [String] else { return }
+        let set = Set(ids)
+        if set != active { active = set }
+    }
+}
 
 // MARK: - Custom snooze (CustomSnoozeSheet.tsx)
 

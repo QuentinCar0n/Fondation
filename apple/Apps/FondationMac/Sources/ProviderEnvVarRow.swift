@@ -6,14 +6,21 @@ struct ProviderEnvVarRow: View {
     let instanceId: String
     @Binding var name: String
     @Binding var value: String
+    /// Secret lu depuis un fournisseur de secrets (Réglages > Secrets) au lieu d'une valeur.
+    var secret: Binding<SecretRefW3?> = .constant(nil)
+    var baseURL: URL? = nil
     let onSave: () -> Void
     let onRemove: () -> Void
     @AppStorage private var plainCSV: String
 
-    init(instanceId: String, name: Binding<String>, value: Binding<String>, onSave: @escaping () -> Void, onRemove: @escaping () -> Void) {
+    @State private var draft = ""
+
+    init(instanceId: String, name: Binding<String>, value: Binding<String>, secret: Binding<SecretRefW3?> = .constant(nil), baseURL: URL? = nil, onSave: @escaping () -> Void, onRemove: @escaping () -> Void) {
         self.instanceId = instanceId
         _name = name
         _value = value
+        self.secret = secret
+        self.baseURL = baseURL
         self.onSave = onSave
         self.onRemove = onRemove
         _plainCSV = AppStorage(wrappedValue: "", "pref.provider.plainVars.\(instanceId)")
@@ -21,20 +28,34 @@ struct ProviderEnvVarRow: View {
 
     private var plainNames: Set<String> { Set(plainCSV.split(separator: ",").map(String.init)) }
     private var isPlain: Bool { plainNames.contains(name) }
+    private var displayName: String { name.isEmpty ? "value" : name }
 
     var body: some View {
         HStack(spacing: 8) {
             STextField(placeholder: "NAME", text: $name, width: 180, mono: true) { onSave() }
-            SPicker(value: Binding(get: { isPlain ? "plain" : "sensitive" }, set: { v in
+            // Case T3 dédiée : cochée, la valeur est un secret rangé à part ; décochée, du texte en clair.
+            Toggle("Sensitive", isOn: Binding(get: { !isPlain }, set: { sensitive in
                 var s = plainNames
-                if v == "plain" { s.insert(name) } else { s.remove(name) }
+                if sensitive { s.remove(name) } else { s.insert(name) }
                 plainCSV = s.filter { !$0.isEmpty }.sorted().joined(separator: ",")
-            }), options: [("sensitive", "Sensitive, stored separately"), ("plain", "Plain text")], width: 200, label: "\(name.isEmpty ? "Variable" : name) storage")
-            if isPlain {
+            }))
+            .toggleStyle(.checkbox).font(SFont.ui(12))
+            .accessibilityLabel("Mark environment variable \(displayName) as sensitive")
+            .help(isPlain ? "Plain text" : "Sensitive, stored separately")
+            ProviderSecretSource(secret: secret, label: name.isEmpty ? "Secret" : name, baseURL: baseURL) {
+                value = ""
+                onSave()
+            }
+            if secret.wrappedValue != nil {
+                EmptyView()
+            } else if isPlain {
                 TextField("value", text: $value).textFieldStyle(.roundedBorder).onSubmit { onSave() }
                     .accessibilityLabel("\(name) value")
             } else {
-                SecureField("value", text: $value).textFieldStyle(.roundedBorder).onSubmit { onSave() }
+                // T3 SecretInput : la valeur enregistrée n'est pas réaffichée, une saisie la remplace.
+                SecureField(value.isEmpty ? "Not set" : "Stored secret, enter a new value to replace", text: $draft)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { guard !draft.isEmpty else { return }; value = draft; draft = ""; onSave() }
                     .accessibilityLabel("\(name) value")
             }
             Button(action: onRemove) { Image(systemName: "trash") }

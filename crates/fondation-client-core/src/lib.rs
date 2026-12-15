@@ -3,12 +3,12 @@ use std::sync::Arc;
 
 use fondation_auth::PairingPayload;
 use fondation_protocol::{
-    CommandEnvelope, FramePayload, SearchHit, ShellSnapshot, TimelinePage, WireFrame,
-    PROTOCOL_VERSION,
+    CommandEnvelope, FramePayload, PROTOCOL_VERSION, SearchHit, ShellSnapshot, TimelinePage,
+    WireFrame,
 };
 use futures_util::{SinkExt, StreamExt};
 use parking_lot::Mutex;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use thiserror::Error;
 use tokio_tungstenite::tungstenite::Message;
 
@@ -45,13 +45,11 @@ impl FondationClientCore {
     pub fn open(cache_db_path: String) -> Result<Arc<Self>, ClientCoreError> {
         let p = Path::new(&cache_db_path);
         if let Some(parent) = p.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| ClientCoreError::Cache {
-                msg: e.to_string(),
-            })?;
+            std::fs::create_dir_all(parent)
+                .map_err(|e| ClientCoreError::Cache { msg: e.to_string() })?;
         }
-        let conn = Connection::open(p).map_err(|e| ClientCoreError::Cache {
-            msg: e.to_string(),
-        })?;
+        let conn =
+            Connection::open(p).map_err(|e| ClientCoreError::Cache { msg: e.to_string() })?;
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
              CREATE TABLE IF NOT EXISTS cached_shell (
@@ -66,9 +64,7 @@ impl FondationClientCore {
                  secret TEXT NOT NULL
              );",
         )
-        .map_err(|e| ClientCoreError::Cache {
-            msg: e.to_string(),
-        })?;
+        .map_err(|e| ClientCoreError::Cache { msg: e.to_string() })?;
         Ok(Arc::new(Self {
             cache: Mutex::new(conn),
         }))
@@ -79,9 +75,8 @@ impl FondationClientCore {
     }
 
     pub fn parse_pairing_uri(&self, uri: String) -> Result<FfiPairingInfo, ClientCoreError> {
-        let p = PairingPayload::parse_uri(&uri).map_err(|e| ClientCoreError::Pairing {
-            msg: e.to_string(),
-        })?;
+        let p = PairingPayload::parse_uri(&uri)
+            .map_err(|e| ClientCoreError::Pairing { msg: e.to_string() })?;
         Ok(FfiPairingInfo {
             environment_id: p.environment_id,
             endpoint: p.endpoint,
@@ -124,7 +119,10 @@ impl FondationClientCore {
     }
 
     /// Instant synchronous cached shell read (< 1 ms) so macOS & iOS draw rows on the very first frame.
-    pub fn load_cached_shell_json(&self, env_id: String) -> Result<Option<String>, ClientCoreError> {
+    pub fn load_cached_shell_json(
+        &self,
+        env_id: String,
+    ) -> Result<Option<String>, ClientCoreError> {
         let conn = self.cache.lock();
         conn.query_row(
             "SELECT json FROM cached_shell WHERE env_id = ?1",
@@ -155,17 +153,16 @@ impl FondationClientCore {
         let snap: ShellSnapshot = match self.ws_rpc(ws_url, FramePayload::GetShell)? {
             FramePayload::Shell { snapshot } => snapshot,
             FramePayload::Error { message, .. } => {
-                return Err(ClientCoreError::Network { msg: message })
+                return Err(ClientCoreError::Network { msg: message });
             }
             _ => {
                 return Err(ClientCoreError::Codec {
                     msg: "unexpected frame for GetShell".into(),
-                })
+                });
             }
         };
-        let json = serde_json::to_string(&snap).map_err(|e| ClientCoreError::Codec {
-            msg: e.to_string(),
-        })?;
+        let json = serde_json::to_string(&snap)
+            .map_err(|e| ClientCoreError::Codec { msg: e.to_string() })?;
         self.save_cached_shell_json(snap.environment.environment_id, json.clone())?;
         Ok(json)
     }
@@ -186,12 +183,12 @@ impl FondationClientCore {
         )? {
             FramePayload::ThreadPage { page } => page,
             FramePayload::Error { message, .. } => {
-                return Err(ClientCoreError::Network { msg: message })
+                return Err(ClientCoreError::Network { msg: message });
             }
             _ => {
                 return Err(ClientCoreError::Codec {
                     msg: "unexpected frame for GetThreadPage".into(),
-                })
+                });
             }
         };
         serde_json::to_string(&page).map_err(|e| ClientCoreError::Codec { msg: e.to_string() })
@@ -202,10 +199,8 @@ impl FondationClientCore {
         ws_url: String,
         envelope_json: String,
     ) -> Result<String, ClientCoreError> {
-        let envelope: CommandEnvelope =
-            serde_json::from_str(&envelope_json).map_err(|e| ClientCoreError::Codec {
-                msg: e.to_string(),
-            })?;
+        let envelope: CommandEnvelope = serde_json::from_str(&envelope_json)
+            .map_err(|e| ClientCoreError::Codec { msg: e.to_string() })?;
         match self.ws_rpc(ws_url, FramePayload::Dispatch { envelope })? {
             FramePayload::Receipt { receipt } => serde_json::to_string(&receipt)
                 .map_err(|e| ClientCoreError::Codec { msg: e.to_string() }),
@@ -222,24 +217,28 @@ impl FondationClientCore {
         query: String,
         limit: u32,
     ) -> Result<String, ClientCoreError> {
-        let hits: Vec<SearchHit> = match self.ws_rpc(ws_url, FramePayload::Search { query, limit })?
-        {
-            FramePayload::SearchResults { hits } => hits,
-            FramePayload::Error { message, .. } => {
-                return Err(ClientCoreError::Network { msg: message })
-            }
-            _ => {
-                return Err(ClientCoreError::Codec {
-                    msg: "unexpected frame for Search".into(),
-                })
-            }
-        };
+        let hits: Vec<SearchHit> =
+            match self.ws_rpc(ws_url, FramePayload::Search { query, limit })? {
+                FramePayload::SearchResults { hits } => hits,
+                FramePayload::Error { message, .. } => {
+                    return Err(ClientCoreError::Network { msg: message });
+                }
+                _ => {
+                    return Err(ClientCoreError::Codec {
+                        msg: "unexpected frame for Search".into(),
+                    });
+                }
+            };
         serde_json::to_string(&hits).map_err(|e| ClientCoreError::Codec { msg: e.to_string() })
     }
 }
 
 impl FondationClientCore {
-    fn ws_rpc(&self, ws_url: String, payload: FramePayload) -> Result<FramePayload, ClientCoreError> {
+    fn ws_rpc(
+        &self,
+        ws_url: String,
+        payload: FramePayload,
+    ) -> Result<FramePayload, ClientCoreError> {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()

@@ -180,22 +180,18 @@ struct MobileSettingsTaskEditor: View {
     private var page: some View {
         MSPage(spacing: 21) {
             if taskMissing {
-                Text("This task no longer exists.").font(MSType.body).foregroundStyle(T3M.danger).padding(.horizontal, 4)
+                Text("This task no longer exists.").font(MSType.body).foregroundStyle(T3M.danger).padding(.horizontal, MSMetrics.hig.textInset)
             }
             if environmentUnavailable {
-                Text("This environment is disconnected. Reconnect before saving.").font(MSType.body).foregroundStyle(T3M.danger).padding(.horizontal, 4)
+                Text("This environment is disconnected. Reconnect before saving.").font(MSType.body).foregroundStyle(T3M.danger).padding(.horizontal, MSMetrics.hig.textInset)
             }
             MSSection { MSRowLayout(icon: "laptopcomputer", label: "Runs on", detail: msHostLabel(store)) }
             taskSection
             contextSection
             destinationSection
             workspaceSection
-            VStack(alignment: .leading, spacing: 12) {
-                MSSection("Schedule") { scheduleRows }
-                if o.mode == "fixed_time" {
-                    MSNote("Time uses the environment's time zone, which may differ from your phone's.")
-                }
-            }
+            MSSection("Schedule", footer: o.mode == "fixed_time" ? "Uses the environment's time zone." : nil,
+                      info: o.mode == "webhook" ? Self.webhookInfo : Self.scheduleInfo) { scheduleRows }
             saveButton
         }
     }
@@ -411,8 +407,6 @@ struct MobileSettingsTaskEditor: View {
         if o.mode != "webhook" {
             MSSeparator()
             msField("Gate script (optional)", text: $o.gateScript, placeholder: "test -n \"$(git status --porcelain)\"", mono: true)
-            Text("Runs before each scheduled run. The agent starts only if it exits 0.")
-                .font(MSType.footnote).foregroundStyle(T3M.muted).padding(.horizontal, 16).padding(.bottom, 12)
         }
         MSSeparator()
         HStack {
@@ -420,16 +414,27 @@ struct MobileSettingsTaskEditor: View {
             Spacer()
             Toggle("Task enabled", isOn: $enabled).labelsHidden().tint(T3M.primary).accessibilityLabel("Task enabled")
         }
-        .padding(.horizontal, 16).frame(minHeight: 56)
+        .padding(.horizontal, MSMetrics.hig.hPad).frame(minHeight: MSMetrics.hig.minRow)
     }
+
+    /// Explications des champs de l'horaire, derrière le bouton (i) de la section.
+    static let scheduleInfo = "Gate script: runs before each scheduled run. The agent starts only if it exits 0."
+    static let webhookInfo = """
+        The prompt can use {{body.a.b}}, {{headers.name}}, {{query.name}}, {{body}} and {{request}}. The filled-in prompt is all the agent sees.
+
+        Filters: runs only when every filter matches. Other requests are logged as filtered. Separate “is one of” values with commas; a value can't contain a comma.
+
+        Requests with the same duplicate key run only once within 7 days. Coalescing runs the latest payload when the window from the first delivery closes. Empty keys run normally.
+        """
 
     @ViewBuilder private var webhookRows: some View {
         MSSeparator()
         VStack(alignment: .leading, spacing: 8) {
-            Text("The prompt can use {{body.a.b}}, {{headers.name}}, {{query.name}}, {{body}} and {{request}}. The filled-in prompt is all the agent sees.")
-                .font(MSType.footnote).foregroundStyle(T3M.muted)
             if let t = liveTask {
-                let url = store.baseURL.appendingPathComponent("api/hooks/\(t.webhookToken)").absoluteString
+                // T3 webhookAddress : par le tunnel Fondation Connect (127.0.0.1), l'adresse locale ne sert pas
+                // à un appelant externe ; seul le chemin est montré, sans copie.
+                let copyable = store.baseURL.host != "127.0.0.1"
+                let url = copyable ? store.baseURL.appendingPathComponent("api/hooks/\(t.webhookToken)").absoluteString : "/api/hooks/\(t.webhookToken)"
                 Button {
                     UIPasteboard.general.string = url
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -437,12 +442,13 @@ struct MobileSettingsTaskEditor: View {
                     Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(copied ? "Copied" : "Webhook URL").font(MSType.body).foregroundStyle(T3M.fg)
+                        Text(copied ? "Copied" : copyable ? "Webhook URL" : "Webhook path").font(MSType.body).foregroundStyle(T3M.fg)
                         Text(url).font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(2).textSelection(.enabled)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.plain)
+                .disabled(!copyable)
                 .accessibilityLabel("Copy webhook URL")
                 .accessibilityHint("Copies the URL to the clipboard")
                 Button(rotating ? "Rotating…" : "Rotate URL", role: .destructive) { confirmRotate = true }
@@ -477,24 +483,17 @@ struct MobileSettingsTaskEditor: View {
             MSSeparator()
             Button { o.filters.append(.init()) } label: {
                 HStack { Text("Add filter").font(MSType.body).foregroundStyle(T3M.fg); Spacer(); Image(systemName: "plus").foregroundStyle(T3M.fg) }
-                    .padding(.horizontal, 16).frame(minHeight: 56).contentShape(Rectangle())
+                    .padding(.horizontal, MSMetrics.hig.hPad).frame(minHeight: MSMetrics.hig.minRow).contentShape(Rectangle())
             }
             .buttonStyle(MSPressStyle())
         }
-        if !o.filters.isEmpty {
-            Text("Runs only when every filter matches. Other requests are logged as filtered. Separate “is one of” values with commas; a value can't contain a comma.")
-                .font(MSType.footnote).foregroundStyle(T3M.muted).padding(.horizontal, 16).padding(.bottom, 12)
-        }
         MSSeparator()
         msField("Duplicate request key", text: $o.replayKey, placeholder: "{{headers.delivery-id}}", mono: true)
-        Text("Requests with the same key run only once within 7 days.").font(MSType.footnote).foregroundStyle(T3M.muted).padding(.horizontal, 16).padding(.bottom, 12)
         MSSeparator()
         msField("Coalesce key template", text: $o.coalesceKey, placeholder: "{{body.id}}", mono: true)
         MSSeparator()
         msField("Coalesce window (seconds, 10–3600)", text: Binding(get: { o.coalesceWindowSecs.map(String.init) ?? "" }, set: { o.coalesceWindowSecs = Int($0) }),
                 placeholder: "120", keyboard: .numberPad)
-        Text("Coalescing runs the latest payload when the window from the first delivery closes. Empty keys run normally.")
-            .font(MSType.footnote).foregroundStyle(T3M.muted).padding(.horizontal, 16).padding(.bottom, 12)
         if o.signature != nil {
             MSSeparator()
             Text("Signature check configured on desktop/web.")
@@ -542,7 +541,7 @@ struct MobileSettingsTaskEditor: View {
             Text(value).font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(1)
             Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.chevron)
         }
-        .padding(.horizontal, 16).frame(minHeight: 56).contentShape(Rectangle())
+        .padding(.horizontal, MSMetrics.hig.hPad).frame(minHeight: MSMetrics.hig.minRow).contentShape(Rectangle())
     }
 
     @ViewBuilder private func checkLabel(_ title: String, _ on: Bool) -> some View {
@@ -557,7 +556,7 @@ struct MobileSettingsTaskEditor: View {
                 Text(value).font(MSType.footnote).foregroundStyle(T3M.muted)
                 Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.chevron)
             }
-            .padding(.horizontal, 16).frame(minHeight: 56).contentShape(Rectangle())
+            .padding(.horizontal, MSMetrics.hig.hPad).frame(minHeight: MSMetrics.hig.minRow).contentShape(Rectangle())
         }
         .buttonStyle(MSPressStyle())
         .accessibilityLabel(a11y)

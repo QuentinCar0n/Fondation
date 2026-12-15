@@ -4,7 +4,7 @@ import SQLite3
 // Modèles des aperçus Office, EPUB et SQLite (T3 filePreview), construits depuis les octets du fichier.
 
 public enum DocumentPreviewKind: String, Sendable {
-    case spreadsheet, word, slides, epub, archive, tar, sqlite
+    case spreadsheet, word, slides, epub, archive, tar, sqlite, notebook, font
 
     public static func of(_ path: String) -> DocumentPreviewKind? {
         let lower = path.lowercased()
@@ -16,6 +16,8 @@ public enum DocumentPreviewKind: String, Sendable {
         case "epub": return .epub
         case "zip", "jar", "whl", "apk", "ipa", "xpi", "nupkg", "aar": return .archive
         case "sqlite", "sqlite3", "db", "db3": return .sqlite
+        case "ipynb": return .notebook
+        case "ttf", "otf", "ttc": return .font
         default: return nil
         }
     }
@@ -150,6 +152,8 @@ public func parseWord(_ zip: ZipArchive) -> [[WordParagraph]]? {
 public struct Slide: Hashable, Sendable {
     public let title: String
     public let lines: [String]
+    /// `<p:sld show="0">`: hidden in the slide show (T3 "Hidden slide").
+    public var hidden = false
 }
 
 public func parseSlides(_ zip: ZipArchive) -> [Slide] {
@@ -168,10 +172,11 @@ public func parseSlides(_ zip: ZipArchive) -> [Slide] {
     }
     return order.compactMap { part in
         guard let d = zip.read(part) else { return nil }
-        var paras: [String] = [], cur = "", inT = false, isTitle = false, title = ""
+        var paras: [String] = [], cur = "", inT = false, isTitle = false, title = "", hidden = false
         let w = XMLWalk()
         w.onStart = { n, a in
             switch localName(n) {
+            case "sld": hidden = a["show"] == "0" || a["show"] == "false"
             case "ph": if ["title", "ctrTitle"].contains(a["type"] ?? "") { isTitle = true }
             case "sp": isTitle = false
             case "p": cur = ""
@@ -191,7 +196,7 @@ public func parseSlides(_ zip: ZipArchive) -> [Slide] {
             }
         }
         w.run(d)
-        return Slide(title: title, lines: paras)
+        return Slide(title: title, lines: paras, hidden: hidden)
     }
 }
 

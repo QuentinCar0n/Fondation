@@ -1,5 +1,7 @@
+import AppKit
 import FondationKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Settings > Connections > Fondation Connect: the account, this machine on the relay, the
 /// devices of the account and the machines waiting to join (T3 Connect equivalent).
@@ -13,6 +15,21 @@ struct AccountConnectSettingsPage: View {
     @State private var daemon: [String: Any] = [:]
     @State private var relayBusy = false
     @State private var confirmDeregister: AccountHostRecord?
+    // [connect] LAN-off confirm, repair in progress.
+    @State private var confirmLanOff = false
+    @State private var keepReachable = KeepReachableAgent.isInstalled
+    @State private var agentBusy = false
+    @State private var agentError: String?
+    @State private var linking = false
+
+    private var keepReachableDetail: String {
+        if let agentError { return agentError }
+        if agentBusy { return "Handing the daemon over to the background agent…" }
+        if !KeepReachableAgent.isAvailable { return "Available in the installed Fondation app." }
+        return keepReachable
+            ? "The daemon runs in the background and starts at login: your other devices reach this Mac, and can open Fondation, even when the app is closed. Changing this restarts the daemon."
+            : "Your other devices reach this Mac only while Fondation is open. Turning this on restarts the daemon."
+    }
 
     private var daemonStatus: String { daemon["status"] as? String ?? "unlinked" }
     private var daemonEnabled: Bool { daemon["enabled"] as? Bool ?? false }
@@ -24,11 +41,22 @@ struct AccountConnectSettingsPage: View {
             accountSection
             if account.isSignedIn && account.isApproved {
                 environmentSection
-                devicesSection
                 hostRequestsSection
-                serversSection
+                machinesSection
+            }
+            if account.isSignedIn && account.profile != nil {
+                HStack {
+                    Spacer()
+                    Button("Sign out") { Task { await account.signOut() } }
+                        .buttonStyle(.plain)
+                        .font(SFont.ui(12, .medium))
+                        .foregroundStyle(SettingsColors.muted(scheme))
+                        .accessibilityIdentifier("account.signOut")
+                    Spacer()
+                }
             }
         }
+        .sheet(isPresented: $linking) { MacAccountLinkSheet(account: account) }
         .task {
             await account.reload()
             await refreshDaemon()
@@ -47,7 +75,15 @@ struct AccountConnectSettingsPage: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("\(confirmDeregister?.name ?? "This server") will no longer be reachable through Fondation Connect. It keeps working on its own network.")
+            Text("\(confirmDeregister?.name ?? "This server") will no longer be reachable through Fondation Connect. Its access will be revoked, any managed tunnel will be removed, and a host space will become available. It keeps working on its own network.")
+        }
+        .confirmationDialog("Turn off LAN connections?", isPresented: $confirmLanOff, titleVisibility: .visible) {
+            Button("Turn off", role: .destructive) {
+                Task { await AccountStore.setDaemonDirect(daemon: store.baseURL, enabled: false); await refreshDaemon() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Devices connected over your local network will disconnect. Existing tunnels, such as Fondation Connect or Tailscale HTTPS, keep working.")
         }
     }
 
@@ -58,7 +94,7 @@ struct AccountConnectSettingsPage: View {
     // MARK: Account
 
     @ViewBuilder private var accountSection: some View {
-        SSection("Fondation Connect", subtitle: "Reach this Mac and your other machines from anywhere. Threads stay end-to-end encrypted: the relay only sees sealed traffic.") {
+        SSection("Fondation Connect", subtitle: account.isSignedIn ? "" : "Reach this Mac and your other machines from anywhere. Threads stay end-to-end encrypted: the relay only sees sealed traffic.") {
             if let error = account.errorMessage {
                 SRow("Something went wrong", error) {
                     SSmallButton("Dismiss") { account.errorMessage = nil }
@@ -75,16 +111,16 @@ struct AccountConnectSettingsPage: View {
                     }
                 }
             } else if let p = account.profile {
-                SRow(p.displayName.isEmpty ? (p.email.isEmpty ? "Signed in" : p.email) : p.displayName,
-                     [p.email, "Root key \(p.rootFingerprint)"].filter { !$0.isEmpty }.joined(separator: " · ")) {
-                    SSmallButton("Sign out") { Task { await account.signOut() } }
-                }
-                SStackRow("Sign-in methods", "Any of these opens the same account.") {
+                MacAccountHeaderRow(account: account, profile: p)
+                SStackRow("Sign-in methods") {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(p.identities) { id in
                             HStack {
                                 Text(providerName(id.provider)).font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
-                                SMuted(id.label)
+                                // The address is already in the header: not repeated here.
+                                if id.label.caseInsensitiveCompare(p.email) != .orderedSame {
+                                    SMuted(id.label)
+                                }
                                 Spacer()
                                 if p.identities.count > 1 {
                                     SSmallButton("Remove", destructive: true) { Task { await account.unlink(id) } }
@@ -169,14 +205,69 @@ struct AccountConnectSettingsPage: View {
 
     // MARK: This environment
 
-    private var relayDetail: String {
-        if daemonStatus != "linked" { return "Sign in to make this environment available to your other devices through Fondation Connect." }
-        guard daemonEnabled else { return "Fondation Connect is off for this environment." }
-        switch relayState {
-        case "online": return "This environment is available to your other devices through Fondation Connect. Relay online"
-        case "connecting": return "Checking relay status…"
-        default: return "Relay offline" + ((daemon["last_error"] as? String).map { ". \($0)" } ?? "")
+    // [connect] T3 connection states, with the step that fixes each one.
+    private enum ConnectState { case unreadable, unlinked, pending, revoked, outOfSync, off, online, preparing, unreachable }
+
+    private var connectState: ConnectState {
+        if daemon.isEmpty { return .unreadable }
+        let onAccount = account.hosts.contains { $0.id == thisHostID }
+        let accountKnown = account.hostsLoadError == nil && account.hostLimit != nil
+        switch daemonStatus {
+        case "revoked": return .revoked
+        case "pending": return .pending
+        case "linked":
+            if accountKnown && !onAccount { return .outOfSync }
+            guard daemonEnabled else { return .off }
+            switch relayState {
+            case "online": return .online
+            case "connecting": return .preparing
+            default: return .unreachable
+            }
+        default: return accountKnown && onAccount ? .outOfSync : .unlinked
         }
+    }
+
+    private var relayDetail: String {
+        let host = store.shell?.environment.name ?? "this Mac"
+        switch connectState {
+        case .unreadable: return "Could not read Fondation Connect link state. On \(host), check Settings > Fondation Connect or run `fondationd connect status`."
+        case .unlinked: return "Sign in to make this environment available to your other devices through Fondation Connect."
+        case .pending: return "Waiting for approval on one of your devices. It shows code \(daemon["code"] as? String ?? "")."
+        case .revoked: return "It's no longer on your Fondation Connect account. Turn Fondation Connect on to add it again."
+        case .outOfSync: return "Fondation Connect is out of sync: this environment and your account disagree, so other devices cannot reach it. Turn Fondation Connect on to repair it."
+        case .off: return "Fondation Connect is off for this environment. It stays on your Fondation Connect account and keeps its host space. Deregister it in Registered servers to free it."
+        case .online: return "This environment is available to your other devices through Fondation Connect. Relay online"
+        case .preparing: return "Preparing Fondation Connect…"
+        case .unreachable:
+            return "Fondation Connect is on, but other devices cannot reach this environment"
+                + ((daemon["last_error"] as? String).map { ": \($0)." } ?? ".")
+                + " On \(host), check Settings > Fondation Connect or run `fondationd connect status`."
+        }
+    }
+
+    /// One-click repair: enroll again when the account and the daemon disagree, else restart the relay.
+    private func repairConnect() async {
+        relayBusy = true
+        if connectState == .outOfSync || connectState == .revoked || daemonStatus != "linked" {
+            await account.enrollLocalDaemon(daemon: store.baseURL)
+        } else {
+            await AccountStore.setDaemonRelay(daemon: store.baseURL, enabled: false)
+            await AccountStore.setDaemonRelay(daemon: store.baseURL, enabled: true)
+        }
+        await refreshDaemon()
+        relayBusy = false
+    }
+
+    private var webhooks: [String: Any] { daemon["webhooks"] as? [String: Any] ?? [:] }
+
+    private var webhooksDetail: String {
+        guard let base = webhooks["relay_base"] as? String else {
+            return "Hosted webhooks get a public URL once Fondation Connect reaches the relay."
+        }
+        var out = "Webhook tasks are reachable at \(base)/<token>. While this Mac is offline the relay keeps them sealed for 24 hours and replays them in order once it is back."
+        if let held = webhooks["held_on_relay"] as? Int, held > 0 { out += " \(held) held on the relay now." }
+        if let n = webhooks["delivered"] as? Int, n > 0 { out += " \(n) delivered through the relay." }
+        return out
     }
 
     @ViewBuilder private var environmentSection: some View {
@@ -196,43 +287,48 @@ struct AccountConnectSettingsPage: View {
                 }), label: "Enable Fondation Connect")
                 .disabled(relayBusy)
             }
-            SRow("Require approval for new Fondation Connect devices", "Devices that sign in to your Fondation account wait until someone already connected here approves them.") {
+            if [.outOfSync, .unreachable, .revoked, .unreadable].contains(connectState) && daemon["host_id"] != nil {
+                SRow(connectState == .unreachable ? "Retry Fondation Connect" : "Repair Fondation Connect",
+                     connectState == .unreachable ? "Reconnects this environment to the relay." : "Links this environment to your account again with a new certificate.") {
+                    SSmallButton(connectState == .unreachable ? "Retry" : "Repair", prominent: true) { Task { await repairConnect() } }
+                        .disabled(relayBusy)
+                }
+            }
+            SRow("Allow LAN connections", "Your approved devices on this network (or your tailnet) connect straight to this Mac, faster than the relay, and fall back to the relay elsewhere. Same end-to-end encryption and device certificates as the relay.") {
+                SSwitch(isOn: Binding(get: { daemon["direct_enabled"] as? Bool ?? true }, set: { on in
+                    if !on { confirmLanOff = true; return }
+                    Task {
+                        await AccountStore.setDaemonDirect(daemon: store.baseURL, enabled: on)
+                        await refreshDaemon()
+                    }
+                }), label: "Allow LAN connections")
+                .disabled(daemonStatus != "linked")
+            }
+            SRow("Keep reachable when Fondation is closed", keepReachableDetail) {
+                SSwitch(isOn: Binding(get: { keepReachable }, set: { on in
+                    Task {
+                        agentBusy = true
+                        agentError = nil
+                        if on {
+                            agentError = await KeepReachableAgent.install(port: store.baseURL.port ?? DaemonSupervisor.preferredPort)
+                        } else {
+                            await KeepReachableAgent.uninstall()
+                        }
+                        keepReachable = KeepReachableAgent.isInstalled
+                        agentBusy = false
+                        await refreshDaemon()
+                    }
+                }), label: "Keep reachable when Fondation is closed")
+                .disabled(agentBusy || !KeepReachableAgent.isAvailable)
+            }
+            if daemonStatus == "linked" {
+                SRow("Webhooks while offline", webhooksDetail)
+            }
+            SRow("Require approval for new Fondation Connect devices", "Devices that sign in to your Fondation account wait until someone already connected here approves them."
+                 + (store.serverBinding(\.requireDeviceApproval, fallback: false).wrappedValue ? "" : " Approval for new devices is off, so a revoked device can connect again by signing in.")) {
                 SSwitch(isOn: store.serverBinding(\.requireDeviceApproval, fallback: false), label: "Require approval for new Fondation Connect devices")
             }
         }
-    }
-
-    // MARK: Devices
-
-    @ViewBuilder private var devicesSection: some View {
-        SSection("Fondation Connect devices") {
-            let rows = account.devices.filter { $0.status == "pending" || $0.status == "approved" }
-            if rows.isEmpty {
-                SRow("No device has connected through Fondation Connect yet.")
-            }
-            ForEach(rows) { d in
-                SRow(d.name + (d.isCurrent ? " (This device)" : ""), deviceDetail(d)) {
-                    HStack(spacing: 8) {
-                        if d.status == "pending" {
-                            SMuted(d.approvalCode, mono: true)
-                            SSmallButton("Deny", destructive: true) { Task { await account.deny(d) } }
-                            SSmallButton("Approve", prominent: true) { Task { await account.approve(d) } }
-                        } else if !d.isCurrent && d.id != account.profile?.rootDeviceID {
-                            SConfirmSmall(title: "Revoke", confirmTitle: "Revoke \(d.name)?",
-                                          message: "The device has to be approved here before it can connect again.",
-                                          confirmLabel: "Revoke") { Task { await account.revoke(d) } }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func deviceDetail(_ d: AccountDeviceRecord) -> String {
-        let platform = d.platform == "ios" ? "iPhone or iPad" : d.platform == "macos" ? "Mac" : d.platform
-        if d.status == "pending" { return "Waiting for approval · \(platform). Approve it only if it shows code \(d.approvalCode)." }
-        let seen = d.lastSeenAt.map { "Last seen \($0.formatted(.relative(presentation: .named)))" } ?? "Approved"
-        return "\(platform) · \(seen)" + (d.id == account.profile?.rootDeviceID ? " · Root device" : "")
     }
 
     // MARK: Machines waiting to join
@@ -255,24 +351,266 @@ struct AccountConnectSettingsPage: View {
         }
     }
 
-    // MARK: Registered servers
+    // MARK: Machines (registered servers and app installs, merged)
 
-    @ViewBuilder private var serversSection: some View {
-        SSection("Registered servers") {
-            if account.hosts.isEmpty {
-                SRow("No servers registered", "Link a server from its local Settings to reach it through Fondation Connect.")
+    @ViewBuilder private var machinesSection: some View {
+        SSection("Machines", accessory: { hostCounter }) {
+            if let notice = account.connectNotice {
+                SRow(notice) { SSmallButton("Dismiss") { account.connectNotice = nil } }
             }
-            ForEach(account.hosts) { h in
-                SRow(h.name + (h.id == thisHostID ? " (This Mac)" : ""), serverDetail(h)) {
-                    SSmallButton("Deregister", destructive: true) { confirmDeregister = h }
+            if let err = account.hostsLoadError {
+                SRow("Could not load machines", err) {
+                    SSmallButton("Retry") { Task { await account.reload() } }
                 }
+            }
+            ForEach(AccountMachines.merge(hosts: account.hosts, devices: account.devices)) { m in
+                SRow(m.name, m.detail(phase: m.host.flatMap { account.tunnelPhases[$0.id] })) {
+                    machineActions(m)
+                }
+                .titleExtra {
+                    if m.isCurrent || m.host?.id == thisHostID {
+                        Text(m.isCurrent ? "This device" : "This Mac")
+                            .font(SFont.ui(10.5, .medium))
+                            .foregroundStyle(SettingsColors.muted(scheme))
+                            .padding(.horizontal, 6).padding(.vertical, 1.5)
+                            .background(SettingsColors.strong(scheme).opacity(0.07), in: Capsule())
+                    }
+                }
+                .titleIcon(Self.lucide(m.symbol))
+            }
+            SRow("Link a machine…") {
+                SSmallButton("Link…") { linking = true }
+                    .disabled(account.hostSpacesLeft == 0)
+            }
+            .titleIcon("plus")
+        }
+    }
+
+    /// Lucide name of a machine symbol (SRow icons are Lucide).
+    static func lucide(_ symbol: String) -> String {
+        switch symbol {
+        case "iphone": "smartphone"
+        case "ipad": "tablet"
+        case "laptopcomputer": "laptop"
+        case "server.rack": "server"
+        default: "monitor"
+        }
+    }
+
+    /// "1 of 10", quiet, next to the section title.
+    @ViewBuilder private var hostCounter: some View {
+        if let limit = account.hostLimit {
+            let used = account.hostsUsed ?? account.hosts.count
+            Text("\(used) of \(limit)")
+                .font(SFont.ui(11.5).monospacedDigit())
+                .foregroundStyle(used >= limit ? Color.orange : SettingsColors.muted(scheme))
+                .help(used >= limit ? "All host spaces are in use. Deregister a server to link another machine." : "Host spaces used")
+                .accessibilityLabel("\(used) of \(limit) host spaces used")
+        }
+    }
+
+    @ViewBuilder private func machineActions(_ m: AccountMachine) -> some View {
+        if let d = m.device, m.isPending {
+            HStack(spacing: 8) {
+                SMuted(d.approvalCode, mono: true)
+                SSmallButton("Deny", destructive: true) { Task { await account.deny(d) } }
+                SSmallButton("Approve", prominent: true) { Task { await account.approve(d) } }
+            }
+        } else {
+            let canRevoke = m.device.map { !$0.isCurrent && $0.id != account.profile?.rootDeviceID } ?? false
+            if m.host != nil || canRevoke {
+                Menu {
+                    if let h = m.host {
+                        Text(account.verify(host: h) ? "Certificate verified" : "Certificate does not verify")
+                        Button("Deregister server…", role: .destructive) { confirmDeregister = h }
+                    }
+                    if canRevoke, let d = m.device {
+                        Button("Revoke app access", role: .destructive) { Task { await account.revoke(d) } }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis").font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(SettingsColors.muted(scheme))
+                        .frame(width: 24, height: 24).contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel("Actions for \(m.name)")
+            }
+        }
+    }
+}
+
+// MARK: - Account header (photo, name, root key)
+
+/// Top of the Fondation Connect card: the photo (drop an image on it, or "Change Photo…"),
+/// one line of name or e-mail, and the root key, copied on click.
+struct MacAccountHeaderRow: View {
+    @Environment(\.colorScheme) private var scheme
+    let account: AccountStore
+    let profile: AccountProfile
+    @State private var cropping: MacCropImage?
+    @State private var dropTargeted = false
+    @State private var copied = false
+
+    private var title: String {
+        if !profile.displayName.isEmpty { return profile.displayName }
+        return profile.email.isEmpty ? "Signed in" : profile.email
+    }
+
+    var body: some View {
+        HStack(spacing: 14) {
+            AccountAvatarView(store: account, size: 56)
+                .overlay {
+                    if account.avatarBusy {
+                        Circle().fill(.black.opacity(0.35))
+                        ProgressView().controlSize(.small)
+                    } else if dropTargeted {
+                        Circle().strokeBorder(Color.accentColor, lineWidth: 2.5)
+                    }
+                }
+                .onDrop(of: [.image, .fileURL], isTargeted: $dropTargeted) { providers in
+                    loadDropped(providers)
+                    return true
+                }
+                .onTapGesture { choosePhoto() }
+                .help("Drop an image here or click to choose a photo")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel(account.avatarImage == nil ? "Add profile photo" : "Change profile photo")
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(SFont.ui(15, .semibold))
+                    .foregroundStyle(SettingsColors.strong(scheme))
+                    .lineLimit(1).truncationMode(.middle)
+                if !profile.displayName.isEmpty && !profile.email.isEmpty {
+                    Text(profile.email).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                        .lineLimit(1).truncationMode(.middle)
+                }
+                if !profile.rootFingerprint.isEmpty {
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(profile.rootFingerprint, forType: .string)
+                        copied = true
+                        Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: copied ? "checkmark" : "key.horizontal").font(.system(size: 9, weight: .semibold))
+                            Text(copied ? "Copied" : profile.rootFingerprint).font(.system(size: 11, design: .monospaced))
+                        }
+                        .foregroundStyle(copied ? Color.green : SettingsColors.muted(scheme))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Root key. Click to copy.")
+                    .accessibilityLabel("Root key \(profile.rootFingerprint), copy")
+                }
+                if let err = account.avatarError {
+                    Text(err).font(SFont.ui(11.5)).foregroundStyle(.red)
+                }
+            }
+            Spacer(minLength: 12)
+            HStack(spacing: 8) {
+                if account.avatarImage != nil {
+                    SSmallButton("Remove", destructive: true) { Task { await account.removeAvatar() } }
+                }
+                SSmallButton("Change Photo…") { choosePhoto() }
+            }
+            .disabled(account.avatarBusy)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .sheet(item: $cropping) { item in
+            AvatarCropView(image: item.image, viewport: 300, onCancel: { cropping = nil }) { jpeg in
+                cropping = nil
+                Task { await account.setAvatar(jpeg: jpeg) }
             }
         }
     }
 
-    private func serverDetail(_ h: AccountHostRecord) -> String {
-        let linked = h.approvedAt.map { "Linked \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "Linked"
-        let trust = account.verify(host: h) ? "Certificate verified" : "Certificate does not verify"
-        return "\(linked) · \(h.online ? "Relay online" : "Relay offline") · \(trust)"
+    private func choosePhoto() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.png, .jpeg, .heic, .webP, .image]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.message = "Choose a photo for your Fondation account"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        open(try? Data(contentsOf: url))
     }
+
+    private func loadDropped(_ providers: [NSItemProvider]) {
+        guard let p = providers.first else { return }
+        if p.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            _ = p.loadDataRepresentation(for: .fileURL) { data, _ in
+                let url = data.flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
+                let bytes = url.flatMap { try? Data(contentsOf: $0) }
+                Task { @MainActor in open(bytes) }
+            }
+        } else {
+            _ = p.loadDataRepresentation(for: .image) { data, _ in
+                Task { @MainActor in open(data) }
+            }
+        }
+    }
+
+    private func open(_ data: Data?) {
+        guard let data, let img = AvatarImageIO.load(data) else {
+            account.avatarError = "This file is not an image Fondation can open."
+            return
+        }
+        account.avatarError = nil
+        cropping = MacCropImage(image: img)
+    }
+}
+
+struct MacCropImage: Identifiable {
+    let id = UUID()
+    let image: CGImage
+}
+
+// MARK: - Link a machine (sheet)
+
+/// `fondationd connect link` shows a code on the machine; it is typed here.
+struct MacAccountLinkSheet: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dismiss) private var dismiss
+    let account: AccountStore
+    @State private var code = ""
+    @State private var candidate: AccountHostRecord?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Link a machine").font(SFont.ui(15, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+            Text("On the machine, run `fondationd connect link`, then type the code it shows. Link it only if the code matches.")
+                .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                .fixedSize(horizontal: false, vertical: true)
+            if let h = candidate {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(h.name).font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                    Text("\(h.os) \(h.arch) · Fondation \(h.version)" + (h.requestedIP.map { " · \($0)" } ?? "") + " · Code \(h.code)")
+                        .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                }
+            } else {
+                STextField(placeholder: "XXXX-XXXX", text: $code, width: nil, mono: true) { find() }
+            }
+            if let err = account.failureAlert?.message ?? account.errorMessage {
+                Text(err).font(SFont.ui(12)).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Spacer()
+                SSmallButton("Cancel") { dismiss() }
+                if let h = candidate {
+                    SSmallButton("Link machine", prominent: true) {
+                        Task { if await account.approveLinkCode(h) { dismiss() } }
+                    }
+                    .disabled(account.busy || account.hostSpacesLeft == 0)
+                } else {
+                    SSmallButton("Find", prominent: true) { find() }
+                        .disabled(code.filter { $0.isLetter || $0.isNumber }.count < 8)
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 380)
+    }
+
+    private func find() { Task { candidate = await account.lookupLinkCode(code) } }
 }

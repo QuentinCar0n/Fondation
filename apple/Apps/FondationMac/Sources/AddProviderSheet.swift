@@ -12,6 +12,8 @@ struct AddProviderSheet: View {
     let existingIds: Set<String>
     let onAdd: (ProviderInstanceConfig, _ accentHex: String?) -> Void
     let onCancel: () -> Void
+    var environmentName: String = "this Mac"
+    var registryLoading: Bool = false
 
     @State private var step = ProcessInfo.processInfo.environment["FONDATION_SETTINGS_SHEET"] == "addprovider-signin" ? 3 : 1
     @State private var added: ProviderInstanceConfig?
@@ -38,6 +40,7 @@ struct AddProviderSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Add provider").font(.system(size: 16, weight: .semibold))
+            stepIndicator
             switch step {
             case 1: chooseStep
             case 2: detailsStep
@@ -46,6 +49,21 @@ struct AddProviderSheet: View {
         }
         .padding(20)
         .frame(width: 480)
+    }
+
+    /// Étapes T3 de l'assistant : Provider, Identity, puis Sign in quand l'agent en demande un.
+    private var stepNames: [String] { needsSignIn ? ["Provider", "Identity", "Sign in"] : ["Provider", "Identity"] }
+
+    private var stepIndicator: some View {
+        HStack(spacing: 6) {
+            ForEach(Array(stepNames.enumerated()), id: \.offset) { i, n in
+                if i > 0 { LucideIcon(name: "chevron-right", size: 11).foregroundStyle(SettingsColors.muted(scheme)) }
+                Text(n).font(SFont.ui(12, i + 1 == step ? .semibold : .regular))
+                    .foregroundStyle(i + 1 == step ? SettingsColors.strong(scheme) : SettingsColors.muted(scheme))
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Step \(step) of \(stepNames.count): \(stepNames[min(step, stepNames.count) - 1])")
     }
 
     private var chooseStep: some View {
@@ -59,7 +77,9 @@ struct AddProviderSheet: View {
                     .accessibilityLabel("Search ACP Registry")
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
-                        if filteredRegistry.isEmpty {
+                        if registryLoading {
+                            Text("Searching the ACP Registry.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                        } else if filteredRegistry.isEmpty {
                             Text("No compatible agents found").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
                         }
                         ForEach(filteredRegistry) { r in driverRadio(r) }
@@ -68,8 +88,14 @@ struct AddProviderSheet: View {
                 .frame(maxHeight: 160)
                 Toggle("Enter manually", isOn: $manual).toggleStyle(.checkbox).font(SFont.ui(13))
                 if manual {
+                    // T3 AddProviderInstanceDialog : option « Local ACP ».
+                    Text("Local ACP").font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                    Text("Run an installed ACP executable on \(environmentName).").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
                     STextField(placeholder: "Local ACP command", text: $command, width: nil, mono: true)
                         .accessibilityLabel("Local ACP command")
+                    if command.trimmingCharacters(in: .whitespaces).isEmpty {
+                        Text("Executable is required.").font(SFont.ui(12)).foregroundStyle(T3.removed)
+                    }
                 }
             }
             HStack {
@@ -92,11 +118,17 @@ struct AddProviderSheet: View {
 
     private func driverRadio(_ r: ProviderInstanceConfig) -> some View {
         let sel = picked?.instanceId == r.instanceId && !manual
-        return Button { picked = r; manual = false } label: {
+        return Button {
+            picked = r
+            manual = false
+            AcpSupportCache.shared.probe(r)
+        } label: {
             HStack(spacing: 8) {
                 Image(systemName: sel ? "largecircle.fill.circle" : "circle").foregroundStyle(sel ? SettingsColors.switchOn : SettingsColors.muted(scheme))
                 AgentLogo(id: r.driverKind, label: r.label, size: 16)
                 Text(r.label).font(SFont.ui(13)).foregroundStyle(SettingsColors.strong(scheme))
+                // Registre ACP : niveau de support d'après la réponse de l'agent à `initialize`.
+                if r.driverKind == "acp" { AcpSupportBadge(instanceId: r.instanceId) }
                 Spacer()
             }
             .contentShape(Rectangle())
@@ -114,10 +146,11 @@ struct AddProviderSheet: View {
             field("Instance ID", "Letters, digits, '-', or '_'.") {
                 STextField(placeholder: "codex_work", text: $instanceId, width: 280, mono: true).accessibilityLabel("Instance ID")
             }
-            field("Accent color", "") {
+            field("Accent color", "Optional marker shown in the picker.") {
                 HStack {
                     Toggle("Accent color", isOn: $useAccent).toggleStyle(.checkbox).labelsHidden()
                     ColorPicker("Accent color", selection: $accent, supportsOpacity: false).labelsHidden().disabled(!useAccent)
+                        .accessibilityLabel("Accent color hue")
                 }
             }
             if !needsSignIn {

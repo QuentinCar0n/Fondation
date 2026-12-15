@@ -30,6 +30,9 @@ final class ToastCenter {
         var expandLabels: (String, String) = ("Show requests", "Hide requests")
         /// nil = reste affiché jusqu'à fermeture (timeout 0 de T3).
         var duration: TimeInterval? = 5
+        /// [notices] Same toast shown again while visible: counted here instead of stacking a copy.
+        var repeats = 1
+        var shownAt = Date()
     }
 
     private(set) var toasts: [Toast] = []
@@ -37,15 +40,35 @@ final class ToastCenter {
     @discardableResult
     func show(_ kind: Kind, _ title: String, description: String? = nil, action: Action? = nil, secondary: Action? = nil,
               expandable: [String] = [], duration: TimeInterval? = 5) -> UUID {
+        // T3 `thrownErrorMessage(error) ?? "An unexpected error occurred."` : une erreur sans message
+        // (localizedDescription vide) garde une explication au lieu d'un toast muet.
+        let description = kind == .error && description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true
+            ? "An unexpected error occurred." : description
+        // [notices] Dedupe: the same toast already on screen gets a count and a fresh timer.
+        if kind != .loading,
+           let i = toasts.firstIndex(where: { $0.kind == kind && $0.title == title && $0.description == description }) {
+            toasts[i].repeats += 1
+            toasts[i].shownAt = Date()
+            scheduleDismiss(toasts[i])
+            return toasts[i].id
+        }
         let t = Toast(kind: kind, title: title, description: description, action: action, secondary: secondary,
                       expandable: expandable, duration: duration)
         toasts.append(t)
         if toasts.count > 4 { toasts.removeFirst(toasts.count - 4) }
-        if let d = duration {
-            let id = t.id
-            DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in self?.dismiss(id) }
-        }
+        scheduleDismiss(t)
         return t.id
+    }
+
+    private func scheduleDismiss(_ t: Toast) {
+        guard let d = t.duration else { return }
+        let id = t.id
+        DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in
+            // A repeat restarted the timer: only the latest one closes the toast.
+            guard let self, let cur = self.toasts.first(where: { $0.id == id }),
+                  Date().timeIntervalSince(cur.shownAt) >= d - 0.05 else { return }
+            self.dismiss(id)
+        }
     }
 
     func update(_ id: UUID, _ change: (inout Toast) -> Void) {
@@ -77,6 +100,9 @@ struct ToastHost: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 8) {
+            // [notices] NoticeCenter banners when no composer is on screen (no thread open).
+            NoticeBannerHost(placement: .fallback)
+                .frame(width: 356)
             ForEach(center.toasts) { t in
                 ToastCard(toast: t) { center.dismiss(t.id) }
                     .transition(.move(edge: .trailing).combined(with: .opacity))
@@ -118,7 +144,8 @@ private struct ToastCard: View {
                 }
                 .font(.system(size: 13)).foregroundStyle(tint).frame(width: 16, height: 18)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(toast.title).font(.system(size: 13, weight: .medium)).foregroundStyle(T3.textStrong(scheme))
+                    Text(toast.repeats > 1 ? "\(toast.title) (\(toast.repeats))" : toast.title)
+                        .font(.system(size: 13, weight: .medium)).foregroundStyle(T3.textStrong(scheme))
                     if let d = toast.description {
                         Text(d).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme)).fixedSize(horizontal: false, vertical: true)
                     }
@@ -227,6 +254,14 @@ final class SlowRequestWatch {
     private var timer: Timer?
     private var toastId: UUID?
     private let threshold = Double(ProcessInfo.processInfo.environment["FONDATION_SLOW_MS"] ?? "") ?? 2000
+    private var busyToastId: UUID?
+    /// Au-delà, la requête est abandonnée et le serveur jugé trop occupé (`FONDATION_BUSY_TIMEOUT_S` pour la preuve).
+    private static let busyTimeout = Double(ProcessInfo.processInfo.environment["FONDATION_BUSY_TIMEOUT_S"] ?? "") ?? 10
+
+    private static func hostLabel(_ base: URL) -> String {
+        guard let h = base.host, !["127.0.0.1", "localhost", "::1"].contains(h) else { return Host.current().localizedName ?? "this Mac" }
+        return h
+    }
 
     func start(base: @escaping () -> URL) {
         guard timer == nil else { return }
@@ -240,14 +275,26 @@ final class SlowRequestWatch {
 
     private func check(_ base: URL) async {
         var slow: [String] = []
+        var timedOut = false
         for path in ["api/health", "api/shell"] {
             let t0 = Date()
-            _ = try? await URLSession.shared.data(from: base.appendingPathComponent(path))
+            var req = URLRequest(url: base.appendingPathComponent(path))
+            req.timeoutInterval = Self.busyTimeout
+            do { _ = try await URLSession.shared.data(for: req) } catch let e as URLError where e.code == .timedOut { timedOut = true } catch {}
             let ms = Date().timeIntervalSince(t0) * 1000
             if ms >= threshold { slow.append(String(format: "GET /%@  %.0f ms", path, ms)) }
         }
         let center = ToastCenter.shared
-        if slow.isEmpty {
+        // T3 : le serveur a reçu la requête mais n'a pas répondu à temps (pas une coupure : la connexion tient).
+        if timedOut {
+            if !center.contains(busyToastId) {
+                busyToastId = center.show(.warning, "Fondation on \(Self.hostLabel(base)) was too busy to answer.",
+                                          description: "Its requests are taking longer than \(Int(Self.busyTimeout)) seconds.", expandable: slow)
+            }
+        } else if let id = busyToastId {
+            center.dismiss(id); busyToastId = nil
+        }
+        if slow.isEmpty || timedOut {
             if let id = toastId { center.dismiss(id); toastId = nil }
         } else if center.contains(toastId), let id = toastId {
             center.update(id) { $0.expandable = slow }

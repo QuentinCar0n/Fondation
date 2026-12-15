@@ -30,6 +30,8 @@ struct MobileDraftContextRow: View {
     @Bindable var store: FondationStoreViewModel
     let project: Project?
     let onPickProject: (String?) -> Void
+    /// Écran téléphone : projet et machine sont déjà dans le titre (T3 NewTaskDraftScreen).
+    var showProjectAndEnvironment = true
     @State private var ctx = MobileDraftContext.shared
     @State private var showBranches = false
     @State private var loadingBranches = false // [threads-B1] T3 showBranchLoading : « Loading branches… »
@@ -40,6 +42,7 @@ struct MobileDraftContextRow: View {
 
     var body: some View {
         HStack(spacing: 4) {
+            if showProjectAndEnvironment {
             Menu {
                 Button("No project") { onPickProject(nil) }
                 ForEach(store.shell?.projects ?? []) { p in Button(p.name) { onPickProject(p.id) } }
@@ -47,17 +50,27 @@ struct MobileDraftContextRow: View {
             .accessibilityLabel("Project: \(project?.name ?? "No project")")
             .accessibilityHint("Opens the project picker")
             MobileScreensEnvironmentChip(store: store) // [ios-screens] NewTaskEnvironment
+            }
             if project != nil {
                 Button { ctx.worktree.toggle() } label: {
-                    chip(ctx.worktree ? "plus.square.on.square" : "laptopcomputer", ctx.worktree ? "New worktree" : "Current checkout")
+                    chip(ctx.worktree ? "plus.square.on.square" : (showProjectAndEnvironment ? "laptopcomputer" : "folder"), ctx.worktree ? "New worktree" : "Current checkout")
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(ctx.worktree ? "New worktree" : "Current checkout")
                 .accessibilityHint(ctx.worktree ? "Switches to the current checkout" : "Switches to a new worktree")
-                let shownBranch = loadingBranches && ctx.branch == nil ? "Loading branches…" : branchLabel // T3 showBranchLoading: this project's branches are still loading
+                // T3 showBranchLoading ; en worktree, T3 newTaskBranchLabel « From <b> » / « From <b> (remote) ».
+                let shownBranch = loadingBranches && ctx.branch == nil ? "Loading branches…"
+                    : ctx.worktree ? (ctx.startFromRemote ? "From \(branchLabel) (remote)" : "From \(branchLabel)") : branchLabel
+                if ctx.worktree && store.gitStatus?.isRepo == false {
+                    // [w4] T3 NewTaskDraftScreen : dossier à plusieurs dépôts, chaque worktree part de sa branche par défaut.
+                    Text("Each repository starts from its own default branch")
+                        .font(.system(size: 14)).foregroundStyle(T3M.muted).lineLimit(1)
+                        .padding(.horizontal, 8).frame(minHeight: 32)
+                } else {
                 Button { showBranches = true } label: { chip("arrow.triangle.branch", shownBranch, chevron: true) }
                     .buttonStyle(.plain)
                     .accessibilityLabel(ctx.worktree ? "Base branch: \(shownBranch)" : "Branch: \(shownBranch)")
+                }
                 // [ios-screens] T3 NewTaskRepositories : dépôts du worktree (projet à plusieurs dépôts).
                 if ctx.worktree, let pid = project?.id { MobileScreensRepositoriesChip(store: store, projectId: pid) }
             }
@@ -101,7 +114,13 @@ struct MobileDraftBranchSheet: View {
     @State private var loadingRefs = false
 
     private var branches: [GitBranchRef] {
-        let local = store.gitRefs.filter { !$0.isRemote }
+        let localOnly = store.gitRefs.filter { !$0.isRemote }
+        // [ios-parity2] En worktree, les branches distantes sans copie locale sont proposées (badge remote).
+        let localNames = Set(localOnly.map(\.name))
+        let remote = ctx.worktree ? store.gitRefs.filter { r in
+            r.isRemote && !localNames.contains(String(r.name.split(separator: "/", maxSplits: 1).last ?? Substring(r.name)))
+        } : []
+        let local = localOnly + remote
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         return q.isEmpty ? local : local.filter { $0.name.lowercased().contains(q) }
     }
@@ -127,7 +146,7 @@ struct MobileDraftBranchSheet: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(b.name).foregroundStyle(T3M.fg)
                                     if let badge = badge(b) {
-                                        Text(badge).font(.system(size: 11, weight: .medium)).foregroundStyle(T3M.muted)
+                                        Text(badge).font(.system(size: 11, weight: .medium)).textCase(.uppercase).foregroundStyle(T3M.muted)
                                     }
                                 }
                                 Spacer()
@@ -168,15 +187,24 @@ struct MobileDraftBranchSheet: View {
     }
 
     /// T3 branchBadgeLabel : branche courante ou par défaut du projet.
+    /// [ios-parity2] T3 branchBadgeLabel : current, worktree (extraite ailleurs), remote, default.
     private func badge(_ b: GitBranchRef) -> String? {
-        if b.isCurrent { return "CURRENT" }
-        if b.name == (project.defaultBranch ?? "main") { return "DEFAULT" }
+        if b.isCurrent { return "current" }
+        if let wt = b.worktreePath, wt != project.rootPath { return "worktree" }
+        if b.isRemote { return "remote" }
+        if b.name == (project.defaultBranch ?? "main") { return "default" }
         return nil
     }
 
     private func pick(_ name: String) {
         if ctx.worktree {
-            ctx.branch = name
+            // Une branche distante « origin/x » part de x côté distant.
+            if let r = store.gitRefs.first(where: { $0.name == name && $0.isRemote }), let slash = r.name.firstIndex(of: "/") {
+                ctx.branch = String(r.name[r.name.index(after: slash)...])
+                ctx.startFromRemote = true
+            } else {
+                ctx.branch = name
+            }
             dismiss()
             return
         }

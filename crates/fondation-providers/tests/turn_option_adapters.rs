@@ -48,7 +48,11 @@ struct TempDir(PathBuf);
 
 impl TempDir {
     fn new() -> Self {
-        let p = std::env::temp_dir().join(format!("fu-turnopts-{}-{}", std::process::id(), uuid::Uuid::now_v7().simple()));
+        let p = std::env::temp_dir().join(format!(
+            "fu-turnopts-{}-{}",
+            std::process::id(),
+            uuid::Uuid::now_v7().simple()
+        ));
         std::fs::create_dir_all(&p).unwrap();
         Self(p)
     }
@@ -80,13 +84,16 @@ fn request(cwd: &Path, opts: TurnModelOptions) -> TurnRequest {
         run_id: "r".into(),
         cwd: cwd.to_path_buf(),
         text: "hello".into(),
-        model_id: Some("claude-opus-4-6".into()),
+        model_id: Some("claude-opus-5-5".into()),
         provider_session_id: None,
         runtime_mode: RuntimeMode::Auto,
         interaction_mode: InteractionMode::Default,
         mcp_endpoint_url: None,
+        session_mcp: Default::default(),
         handoff_context: None,
         model_options: Some(opts),
+        env: vec![],
+        lost_session_replay: None,
     }
 }
 
@@ -96,7 +103,11 @@ async fn run(adapter: &dyn ProviderAdapter, req: TurnRequest) {
 }
 
 fn log_lines(dir: &Path) -> Vec<String> {
-    std::fs::read_to_string(dir.join("log")).unwrap_or_default().lines().map(String::from).collect()
+    std::fs::read_to_string(dir.join("log"))
+        .unwrap_or_default()
+        .lines()
+        .map(String::from)
+        .collect()
 }
 
 /// The fake agent writes `log` next to itself; the steps run one after the other.
@@ -107,9 +118,16 @@ async fn fast_mode_and_agent_reach_the_provider_processes() {
 
     // Claude: one `--settings` JSON carrying fastMode (T3 claudeLiveSelectionFlagSettings).
     let claude = ClaudeCliAdapter::new("claude-test", Some(bin.clone()));
-    let fast = TurnModelOptions { fast_mode: Some(true), thinking: Some(true), ..Default::default() };
+    let fast = TurnModelOptions {
+        fast_mode: Some(true),
+        thinking: Some(true),
+        ..Default::default()
+    };
     run(&claude, request(dir.path(), fast.clone())).await;
-    let argv = log_lines(dir.path()).into_iter().find(|l| l.starts_with("ARGV")).expect("claude ran");
+    let argv = log_lines(dir.path())
+        .into_iter()
+        .find(|l| l.starts_with("ARGV"))
+        .expect("claude ran");
     assert!(
         argv.contains(r#""--settings", "{\"alwaysThinkingEnabled\":true,\"fastMode\":true}""#),
         "{argv}"
@@ -119,26 +137,57 @@ async fn fast_mode_and_agent_reach_the_provider_processes() {
     // Codex app-server: turn/start carries serviceTier "fast" (T3 getCodexServiceTierOptionValue).
     let codex = CodexAppServerAdapter::new("codex-test", Some(bin.clone()));
     run(&codex, request(dir.path(), fast)).await;
-    let turn = log_lines(dir.path()).into_iter().find(|l| l.contains("\"turn/start\"")).expect("turn/start sent");
+    let turn = log_lines(dir.path())
+        .into_iter()
+        .find(|l| l.contains("\"turn/start\""))
+        .expect("turn/start sent");
     let v: serde_json::Value = serde_json::from_str(turn.trim_start_matches("IN ")).unwrap();
     assert_eq!(v["params"]["serviceTier"], "fast", "{turn}");
     std::fs::remove_file(dir.path().join("log")).unwrap();
 
     // Codex, Standard speed: no serviceTier at all (Codex keeps its default tier).
-    run(&codex, request(dir.path(), TurnModelOptions { fast_mode: Some(false), ..Default::default() })).await;
-    let turn = log_lines(dir.path()).into_iter().find(|l| l.contains("\"turn/start\"")).expect("turn/start sent");
+    run(
+        &codex,
+        request(
+            dir.path(),
+            TurnModelOptions {
+                fast_mode: Some(false),
+                ..Default::default()
+            },
+        ),
+    )
+    .await;
+    let turn = log_lines(dir.path())
+        .into_iter()
+        .find(|l| l.contains("\"turn/start\""))
+        .expect("turn/start sent");
     assert!(!turn.contains("serviceTier"), "{turn}");
     std::fs::remove_file(dir.path().join("log")).unwrap();
 
     // OpenCode over ACP: session/set_mode "plan" on the new session, before session/prompt.
-    let acp = AcpStdioAdapter::new("opencode-test", "OpenCode", bin.display().to_string(), vec![]);
-    let plan = TurnModelOptions { agent: Some("plan".into()), ..Default::default() };
+    let acp = AcpStdioAdapter::new(
+        "opencode-test",
+        "OpenCode",
+        bin.display().to_string(),
+        vec![],
+    );
+    let plan = TurnModelOptions {
+        agent: Some("plan".into()),
+        ..Default::default()
+    };
     run(&acp, request(dir.path(), plan)).await;
     let lines = log_lines(dir.path());
-    let set_mode = lines.iter().position(|l| l.contains("\"session/set_mode\"")).expect("set_mode sent");
-    let prompt = lines.iter().position(|l| l.contains("\"session/prompt\"")).expect("prompt sent");
+    let set_mode = lines
+        .iter()
+        .position(|l| l.contains("\"session/set_mode\""))
+        .expect("set_mode sent");
+    let prompt = lines
+        .iter()
+        .position(|l| l.contains("\"session/prompt\""))
+        .expect("prompt sent");
     assert!(set_mode < prompt, "{lines:?}");
-    let v: serde_json::Value = serde_json::from_str(lines[set_mode].trim_start_matches("IN ")).unwrap();
+    let v: serde_json::Value =
+        serde_json::from_str(lines[set_mode].trim_start_matches("IN ")).unwrap();
     assert_eq!(v["params"]["sessionId"], "s9");
     assert_eq!(v["params"]["modeId"], "plan");
     std::fs::remove_file(dir.path().join("log")).unwrap();
@@ -146,24 +195,41 @@ async fn fast_mode_and_agent_reach_the_provider_processes() {
     // No agent chosen: no set_mode, the prompt goes out directly.
     run(&acp, request(dir.path(), TurnModelOptions::default())).await;
     let lines = log_lines(dir.path());
-    assert!(lines.iter().any(|l| l.contains("\"session/prompt\"")), "{lines:?}");
-    assert!(!lines.iter().any(|l| l.contains("session/set_mode")), "{lines:?}");
+    assert!(
+        lines.iter().any(|l| l.contains("\"session/prompt\"")),
+        "{lines:?}"
+    );
+    assert!(
+        !lines.iter().any(|l| l.contains("session/set_mode")),
+        "{lines:?}"
+    );
 }
 
 #[test]
 fn model_descriptors_say_where_fast_and_agent_exist() {
-    // T3 catalog: Fast on Opus and Fable 5.2, not on Sonnet or Haiku.
+    // T3 manifest: Fast on Opus 5.5 and Fable 5.2, not on Sonnet or Haiku.
     let claude = ClaudeCliAdapter::new("c", None).models();
-    let fast: Vec<_> = claude.iter().filter(|m| m.supports_fast_mode).map(|m| m.id.as_str()).collect();
-    assert_eq!(fast, vec!["claude-opus-4-6"]);
+    let fast: Vec<_> = claude
+        .iter()
+        .filter(|m| m.supports_fast_mode)
+        .map(|m| m.id.as_str())
+        .collect();
+    assert_eq!(fast, vec!["claude-opus-5-5", "claude-fable-5-2"]);
     assert!(claude.iter().all(|m| m.agents.is_empty()));
     // Codex: serviceTier select (Standard / Fast) on every model.
-    assert!(CodexAppServerAdapter::new("x", None).models().iter().all(|m| m.supports_fast_mode));
+    assert!(
+        CodexAppServerAdapter::new("x", None)
+            .models()
+            .iter()
+            .all(|m| m.supports_fast_mode)
+    );
     // ACP: no fast mode; agents only for OpenCode.
-    let oc = AcpStdioAdapter::new("o", "OpenCode", "/opt/bin/opencode", vec!["acp".into()]).models();
+    let oc =
+        AcpStdioAdapter::new("o", "OpenCode", "/opt/bin/opencode", vec!["acp".into()]).models();
     assert!(!oc[0].supports_fast_mode);
     assert_eq!(oc[0].agents, vec!["build", "plan"]);
-    let gem = AcpStdioAdapter::new("g", "Gemini", "gemini", vec!["--experimental-acp".into()]).models();
+    let gem =
+        AcpStdioAdapter::new("g", "Gemini", "gemini", vec!["--experimental-acp".into()]).models();
     assert!(!gem[0].supports_fast_mode && gem[0].agents.is_empty());
     // JSON stays compatible: empty agents are omitted, old clients ignore the new fields.
     let j = serde_json::to_value(&gem[0]).unwrap();

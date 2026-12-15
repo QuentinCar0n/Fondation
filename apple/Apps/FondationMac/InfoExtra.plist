@@ -2,6 +2,18 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- Connecteurs d'appareil (MacConnectors.swift) : demandés seulement quand l'utilisateur
+	     active un connecteur. -->
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Let the agents you run read the calendars you choose, when you turn on the Calendar connector.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Let the agents you run read your reminders, when you turn on the Reminders connector.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Let the agents you run search your contacts after you approve each search, when you turn on the Contacts connector.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>Let the agents you run know this Mac's location when they ask, approximately or precisely as you choose.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Let the agents you run know this Mac's location when they ask, approximately or precisely as you choose.</string>
 	<!-- Sparkle 2: appcast published as an asset of the latest GitHub Release. -->
 	<key>SUFeedURL</key>
 	<string>https://github.com/QuentinCar0n/fondation/releases/latest/download/appcast.xml</string>

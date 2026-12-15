@@ -231,7 +231,8 @@ struct MobileWorkflowsScreen: View {
                             HStack(spacing: 8) {
                                 chip("All kinds", selected: kind == nil) { tab = "needs-you"; kind = nil }
                                 ForEach(kinds, id: \.0) { k in
-                                    chip("\(k.0) \(k.1)", selected: kind == k.0) { tab = "needs-you"; kind = k.0 }
+                                    // T3 : question sans type, « Other ».
+                                    chip("\(k.0.isEmpty ? "Other" : k.0) \(k.1)", selected: kind == k.0) { tab = "needs-you"; kind = k.0 }
                                 }
                             }
                             .padding(.horizontal, 20).padding(.bottom, 8)
@@ -566,6 +567,9 @@ struct MobileWorkflowRunScreen: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         header(run)
+                        if !MobileThreadB2Scopes.shared.canOperateThread {
+                            Text("This connection can read runs but not answer them.").font(.system(size: 13)).foregroundStyle(T3M.muted)
+                        }
                         if run.steps.isEmpty, let q = run.openQuestion { questionCard(run, q) }
                         if (run.status == "stopped" || (run.status == "failed" && !run.steps.contains { $0.status == "failed" })) {
                             pauseCard(run)
@@ -577,6 +581,15 @@ struct MobileWorkflowRunScreen: View {
                             pause: run.status == "failed" ? AnyView(pauseCard(run)) : nil,
                             onOpen: open
                         )
+                        // T3 WorkflowTimeline : un run fini autrement qu'en « completed » dit comment.
+                        if let end = endWord(run) {
+                            HStack(spacing: 8) {
+                                Circle().fill(T3M.muted).frame(width: 8, height: 8)
+                                Text(end).font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.muted)
+                                if let d = run.detail { Text(d).font(.system(size: 13)).foregroundStyle(T3M.tertiary).lineLimit(2) }
+                            }
+                            .padding(.horizontal, 4)
+                        }
                     }
                     .padding(16).padding(.bottom, 80)
                 }
@@ -662,6 +675,7 @@ struct MobileWorkflowRunScreen: View {
                 Spacer()
                 Text(st.word).font(.system(size: 13, weight: .medium)).foregroundStyle(st.color)
             }
+            Text("\(run.workflow) · started \(T3.relative(run.started_ms))").font(.system(size: 12)).foregroundStyle(T3M.muted)
             if let s = run.subject {
                 Text(s.kind == "issue" ? "Issue #\(s.number)\(s.title.map { " · \($0)" } ?? "")" : "Pull request #\(s.number)")
                     .font(.system(size: 13)).foregroundStyle(T3M.muted)
@@ -696,7 +710,7 @@ struct MobileWorkflowRunScreen: View {
                             Text(c.value).font(.system(size: 15, weight: .medium))
                         }
                         .frame(maxWidth: .infinity).padding(.vertical, 11)
-                        .foregroundStyle(i == 0 ? Color.white : T3M.fg)
+                        .foregroundStyle(i == 0 ? T3M.onPrimary : T3M.fg)
                         .background(i == 0 ? T3M.primary : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
                     }
                     .buttonStyle(.plain)
@@ -724,7 +738,18 @@ struct MobileWorkflowRunScreen: View {
         }
     }
 
+    private func endWord(_ run: MobileWfRun) -> String? {
+        if run.isSkipped { return "Skipped" }
+        switch run.status {
+        case "stopped": return "Stopped"
+        case "cancelled": return "Cancelled"
+        case "skipped": return "Skipped"
+        default: return nil
+        }
+    }
+
     private func choose(_ run: MobileWfRun, _ q: MobileWfQuestion, _ c: MobileWfChoice) {
+        guard MobileThreadB2Scopes.shared.canOperateThread else { return }
         let key = q.beat ?? q.title
         let text = reasons[key]?.text ?? ""
         // T3 : un choix qui exige une raison ouvre d'abord le champ.
@@ -750,7 +775,7 @@ struct MobileWorkflowRunScreen: View {
                  : run.resumes_at_ms == nil ? "It waits for you to resume it." : "It tries again by itself, or resume it now.")
                 .font(.system(size: 12)).foregroundStyle(T3M.muted)
             Button { act("resume", failTitle: "Could not resume the run") } label: {
-                Text("Resume now").font(.system(size: 15, weight: .medium)).foregroundStyle(.white)
+                Text("Resume now").font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.onPrimary)
                     .frame(maxWidth: .infinity).padding(.vertical, 11)
                     .background(T3M.primary.opacity(run.unregistered == true ? 0.4 : 1), in: RoundedRectangle(cornerRadius: 10))
             }

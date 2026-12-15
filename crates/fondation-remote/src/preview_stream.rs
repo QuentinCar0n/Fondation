@@ -130,16 +130,14 @@ async fn serve(mut socket: WebSocket, q: HashMap<String, String>) {
     let mut offered_menu: Option<String> = None;
 
     // First picture right away.
-    if !paused {
-        if let Some(f) = pending.take() {
-            if socket
-                .send(Message::Binary(f.jpeg.as_ref().clone().into()))
-                .await
-                .is_ok()
-            {
-                awaiting_ack = true;
-            }
-        }
+    if !paused
+        && let Some(f) = pending.take()
+        && socket
+            .send(Message::Binary(f.jpeg.as_ref().clone().into()))
+            .await
+            .is_ok()
+    {
+        awaiting_ack = true;
     }
 
     loop {
@@ -156,12 +154,11 @@ async fn serve(mut socket: WebSocket, q: HashMap<String, String>) {
                 match kind {
                     "ack" => {
                         awaiting_ack = false;
-                        if !paused {
-                            if let Some(f) = pending.take() {
+                        if !paused
+                            && let Some(f) = pending.take() {
                                 if socket.send(Message::Binary(f.jpeg.as_ref().clone().into())).await.is_err() { break }
                                 awaiting_ack = true;
                             }
-                        }
                         continue;
                     }
                     "pause" => { paused = true; continue; }
@@ -178,6 +175,18 @@ async fn serve(mut socket: WebSocket, q: HashMap<String, String>) {
                         let w = v["maxWidth"].as_u64().unwrap_or(max_w as u64) as u32;
                         let h = v["maxHeight"].as_u64().unwrap_or(max_h as u64) as u32;
                         s.page.set_frame_cap(w.clamp(64, 3840), h.clamp(64, 3840)).await;
+                        continue;
+                    }
+                    // EXTRA Fondation: the panel's size in CSS points and its backing scale. The tab
+                    // fills the panel like a real browser pane (no fixed 1280 viewport scaled down,
+                    // no scrollbars from a page wider than the panel) and frames come at device pixels.
+                    "viewerSize" if interactive => {
+                        let w = v["width"].as_f64().unwrap_or(0.0).round() as u32;
+                        let h = v["height"].as_f64().unwrap_or(0.0).round() as u32;
+                        let scale = v["deviceScaleFactor"].as_f64().unwrap_or(1.0);
+                        if w >= 64 && h >= 64 {
+                            let _ = s.page.fit_viewer(w, h, scale).await;
+                        }
                         continue;
                     }
                     _ => {}
@@ -197,9 +206,8 @@ async fn serve(mut socket: WebSocket, q: HashMap<String, String>) {
                     continue;
                 }
                 let reply = handle_input(&s, kind, &v, &mut offered_menu).await;
-                if let Some(r) = reply {
-                    if socket.send(Message::Text(r.into())).await.is_err() { break }
-                }
+                if let Some(r) = reply
+                    && socket.send(Message::Text(r.into())).await.is_err() { break }
             }
             n = notices.recv() => {
                 let n = match n {
@@ -217,7 +225,7 @@ async fn serve(mut socket: WebSocket, q: HashMap<String, String>) {
                             Some(Message::Binary(f.jpeg.as_ref().clone().into()))
                         }
                     }
-                    Notice::Viewport { width, height } => Some(Message::Text(json!({ "type": "viewport", "width": width, "height": height }).to_string().into())),
+                    Notice::Viewport { width, height } => Some(Message::Text(json!({ "type": "viewport", "width": width, "height": height, "deviceScaleFactor": s.page.device_scale_factor() }).to_string().into())),
                     Notice::Dialog(_) => Some(Message::Text(control_message(&s, &me, interactive).into())),
                     Notice::FileChooser(Some(fc)) => Some(Message::Text(json!({ "type": "fileChooser", "id": fc.id, "multiple": fc.multiple, "accept": fc.accept }).to_string().into())),
                     Notice::FileChooser(None) => Some(Message::Text(json!({ "type": "fileChooserClosed", "id": "*" }).to_string().into())),
@@ -230,7 +238,7 @@ async fn serve(mut socket: WebSocket, q: HashMap<String, String>) {
                         } else { None }
                     }
                     Notice::SelectMenu(None) => offered_menu.take().map(|id| Message::Text(json!({ "type": "selectMenuClosed", "id": id }).to_string().into())),
-                    Notice::Download(d) => Some(Message::Text(json!({ "type": "download", "id": d.id, "fileName": d.file_name, "sizeBytes": d.size_bytes }).to_string().into())),
+                    Notice::Download(d) => Some(Message::Text(download_message(&d).to_string().into())),
                     Notice::Popup { target_id, .. } => Some(Message::Text(json!({ "type": "popup", "tabId": target_id }).to_string().into())),
                     Notice::Closed => {
                         let _ = socket.send(Message::Close(Some(CloseFrame { code: CLOSE_GONE, reason: "tab closed".into() }))).await;
@@ -238,9 +246,8 @@ async fn serve(mut socket: WebSocket, q: HashMap<String, String>) {
                     }
                     Notice::Navigated { .. } | Notice::Intervention(_) => None,
                 };
-                if let Some(m) = out {
-                    if socket.send(m).await.is_err() { break }
-                }
+                if let Some(m) = out
+                    && socket.send(m).await.is_err() { break }
             }
             c = controls.recv() => {
                 match c {
@@ -456,6 +463,12 @@ async fn upload_route(Query(q): Query<HashMap<String, String>>, mut form: Multip
     }
 }
 
+/// `download` notice for viewers. `url` lets a viewer say where the file came from
+/// (T3 "<name> from <host> was downloaded instead.").
+fn download_message(d: &fondation_browser::page::DownloadInfo) -> Value {
+    json!({ "type": "download", "id": d.id, "fileName": d.file_name, "sizeBytes": d.size_bytes, "url": d.url })
+}
+
 async fn download_route(Query(q): Query<HashMap<String, String>>) -> Response {
     let tab_id = q.get("tabId").cloned().unwrap_or_default();
     let id = q.get("id").cloned().unwrap_or_default();
@@ -495,4 +508,27 @@ pub fn preview_stream_router<S: Clone + Send + Sync + 'static>() -> Router<S> {
             "/api/preview-stream/interventions",
             get(|| async { axum::Json(preview_browser::pending_interventions()) }),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn download_notice_names_its_source() {
+        let d = fondation_browser::page::DownloadInfo {
+            id: "dl1".into(),
+            file_name: "report.pdf".into(),
+            path: "/tmp/x/report.pdf".into(),
+            size_bytes: 42,
+            url: "https://example.com/files/report.pdf".into(),
+            completed_at: "2026-12-14T10:00:00Z".into(),
+        };
+        let m = download_message(&d);
+        assert_eq!(m["type"], "download");
+        assert_eq!(m["fileName"], "report.pdf");
+        assert_eq!(m["url"], "https://example.com/files/report.pdf");
+        // The local path stays on the server.
+        assert!(m.get("path").is_none());
+    }
 }

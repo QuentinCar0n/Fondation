@@ -1,0 +1,301 @@
+# id	statut	preuve	note
+t3:aa7a3de97e94ec43	prouvé	code:apple/Apps/FondationMac/Sources/ComposerControls.swift:1154	politique locale (managed_policy.rs:429, GET /api/policy) ; modes au-dessus du plafond inactifs ; test:fondation-remote/tests/managed_policy_e2e.rs
+t3:ce3cd163937e0408	prouvé	code:apple/Apps/FondationMac/Sources/SettingsScheduledEditor.swift:383	refus 403 du démon (POST /api/hooks, options webhook) ; test:fondation-remote/tests/managed_policy_e2e.rs
+t3:dd51c3de69b95eeb	prouvé	code:apple/Apps/FondationMac/Sources/SettingsPagesSystem.swift:196	script de setup de worktree sauté par le démon ; test:fondation-remote/tests/managed_policy_e2e.rs
+t3:dd55ffa14363ed2b	prouvé	code:apple/Apps/FondationMac/Sources/SettingsPagesAgents.swift:342	routes d'import de cookies refusées par le démon ; test:fondation-remote/tests/managed_policy_e2e.rs
+t3:dd955cc248d3f3c2	prouvé	code:apple/Apps/FondationMac/Sources/SettingsPagesSystem.swift:690	appareils distants refusés sur /api/preview* ; test:fondation-remote/tests/managed_policy_e2e.rs
+t3:a34cfac991ecd766	diff-voulue	code:apple/Apps/FondationMac/Sources/AccountConnectSettingsPage.swift:421	équivalent Fondation Connect : `fondationd connect link` affiche un code tapé dans Settings > Fondation Connect > Link a machine, sans redémarrage ; capture:proof-connect-2026-12-14/03-link-A.txt
+t3:a66adbf37d8ff53b	diff-voulue	code:apple/Apps/FondationMobile/Sources/MobileAccountScreens.swift:24	équivalent Fondation Connect : le Mac se relie à son seul démon ; l'échec du tunnel s'affiche sur iOS (hostStatus)
+t3:a6a6f858f8f062a2	diff-voulue	code:apple/Apps/FondationMobile/Sources/MobileAccountScreens.swift:22	équivalent Fondation Connect : connexion par le relais affichée sur iOS (« Checking relay status »)
+t3:a781423e2493c002	prouvé	code:apple/Apps/FondationMac/Sources/AccountConnectSettingsPage.swift:387	
+t3:ab9e1df2e5b6ad0b	prouvé	code:apple/Apps/FondationMac/Sources/AccountConnectSettingsPage.swift:230	test:fondationd connect_cmd::tests::diagnosis_names_the_next_step
+t3:aba7671e39196e96	prouvé	code:apple/Apps/FondationMac/Sources/AccountConnectSettingsPage.swift:383	AccountStore.hostsLoadError ; aussi iOS MobileAccountScreens
+t3:c54e82dfb776c756	prouvé	code:apple/Apps/FondationMac/Sources/AccountConnectSettingsPage.swift:74	sans redémarrage : le démon ferme l'écoute directe à chaud
+t3:c9916e8ceda11dc2	diff-voulue	code:crates/fondation-remote/src/cloud_relay.rs	équivalent Fondation Connect : client relais intégré au démon, rien à installer
+t3:ca17332d83eb1bd3	diff-voulue	code:apple/Apps/FondationMobile/Sources/MobileSettingsNotifications.swift:88	équivalent Fondation Connect : notifications locales et Live Activity sur l'iPhone (MobileTurnActivity.swift) dès que l'activité arrive par le tunnel ou le chemin direct ; APNs prêt côté relais, éteint sans clé (TestPushStaysOffWithoutAPNsKey)
+t3:cf6558acffa20924	prouvé	code:apple/Apps/FondationMac/Sources/AccountConnectSettingsPage.swift:228	
+t3:e3349eb2353ee27c	prouvé	code:apple/Apps/FondationMac/Sources/AccountConnectSettingsPage.swift:316	
+t3:eb464eca3db75e1b	prouvé	code:apple/Apps/FondationMac/Sources/AccountConnectSettingsPage.swift:226	aussi code:crates/fondationd/src/connect_cmd.rs:102
+t3:eda6494582f84615	prouvé	code:apple/Apps/FondationMac/Sources/SettingsScheduledEditor.swift:466	URL publique /v1/hooks/<host>/<token> du relais
+t3:f871334ad1caf132	prouvé	code:apple/Apps/FondationMac/Sources/AccountConnectSettingsPage.swift:255	test:services/account TestWebhooksHeldWhileOfflineThenReplayed ; capture:proof-connect-2026-12-14/07-webhooks-while-offline.txt, 08-replayed-on-reconnect.txt
+t3:fba00de8e861f8c1	prouvé	code:apple/Apps/FondationMac/Sources/AccountConnectSettingsPage.swift:85	section Fondation Connect des réglages
+t3:fc5549cab6822df0	prouvé	code:apple/Packages/FondationKit/Sources/FondationKit/AccountStore.swift:342	réponse 403 not_authorized du service
+t3:fe1dd442722d35a9	prouvé	code:apple/Apps/FondationMac/Sources/AccountConnectSettingsPage.swift:221	
+t3:fecead165d17a845	diff-voulue	code:apple/Apps/FondationMac/Sources/AccountConnectSettingsPage.swift:225	équivalent Fondation Connect : désaccord entre le compte et le démon (pas de mode « publier seulement »), réparation en un clic
+t3:c93c25f45e6809ae	ouvert		plus impossible (Fondation Connect existe) : menu d'environnements du Mac à faire
+t3:e1c4765720caf75a	ouvert		plus impossible (Fondation Connect existe) : entrée de menu à faire
+t3:f035d15b725e7af5	ouvert		plus impossible (Fondation Connect existe) : autorisation de session par page web à faire
+t3:a8a2b3f10923f3d5	ouvert		plus impossible (Fondation Connect existe) : étape d'onboarding à faire
+t3:b625d6ba3be34a56	ouvert		plus impossible (Fondation Connect existe) : étape d'onboarding à faire
+t3:d555ef79e7e50037	ouvert		plus impossible (Fondation Connect existe) : étape d'onboarding à faire
+t3:d932b7ebd3eaf0d5	ouvert		plus impossible (Fondation Connect existe) : étape d'onboarding à faire
+t3:f5dfd8cd69fc27fd	prouvé	code:apple/Apps/FondationMac/Sources/AccountConnectSettingsPage.swift:66	test:services/account TestHostLinkCodeQuotaAndRemoval ; capture:proof-connect-2026-12-14/10-remove-and-revoke.txt
+t3:bb54c41bcdcd711b	prouvé	code:apple/Apps/FondationMac/Sources/AccountConnectSettingsPage.swift:221	`fondationd connect status` (connect_cmd.rs) ; capture:proof-connect-2026-12-14/05-status-linked.txt
+t3:afae21a9147c094f	diff-voulue	code:services/account/internal/app/connect.go	équivalent Fondation Connect : pas de route DNS gérée : le relais sert l'environnement par son id
+t3:b0ad338a0a19ec63	diff-voulue	code:apple/Apps/FondationMac/Sources/AccountConnectSettingsPage.swift:227	équivalent Fondation Connect : état affiché dans la ligne Enable Fondation Connect, pas de toast
+t3:b46b0a7d4c171cdd	diff-voulue	code:crates/fondationd/src/connect_cmd.rs:98	équivalent Fondation Connect : le CLI se lie par un code approuvé depuis un appareil connecté, pas par connexion web
+t3:cf09d31e268af127	prouvé	code:apple/Apps/FondationMac/Sources/AccountConnectSettingsPage.swift:279	
+t3:e9942aa9c39c7e16	prouvé	code:crates/fondationd/src/connect_cmd.rs:289	aussi AccountStore.swift:331 ; capture:proof-connect-2026-12-14/11-unlink-B.txt
+t3:adbd941b0bcc0657	prouvé	code:services/account/internal/relay/guestpage/guest.js:63	capture:Fondation-backups/proof-guest-2026-12-14/02-thread-live.png ; page invité /g/<token> servie par le relais Fondation Connect ; e2e relais local + daemon jetable replay (17/17) ; test:services/account/internal/relay/guest_test.go ; test:fondation-remote guest_share (7)
+t3:ef237bd6b17dbad7	prouvé	code:services/account/internal/relay/guestpage/guest.js:63	capture:Fondation-backups/proof-guest-2026-12-14/02-thread-live.png ; page invité /g/<token> ; durée restante calculée sur expires_at_ms ; e2e relais local + daemon jetable replay (17/17) ; test:services/account/internal/relay/guest_test.go ; test:fondation-remote guest_share (7)
+t3:b9c414af6d2a3ed0	prouvé	code:services/account/internal/relay/guestpage/guest.js:45	capture:Fondation-backups/proof-guest-2026-12-14/06-link-ended.png ; révocation immédiate (DELETE /api/threads/{id}/guest-share, 410) ; e2e relais local + daemon jetable replay (17/17) ; test:services/account/internal/relay/guest_test.go ; test:fondation-remote guest_share (7)
+t3:df5572b5037fcc00	prouvé	code:services/account/internal/relay/guestpage/guest.js:45	capture:Fondation-backups/proof-guest-2026-12-14/06-link-ended.png ; révocation immédiate, fichiers en 410 ; e2e relais local + daemon jetable replay (17/17) ; test:services/account/internal/relay/guest_test.go ; test:fondation-remote guest_share (7)
+t3:bbdf85f06b8cc315	prouvé	code:services/account/internal/relay/guestpage/guest.js:301	capture:Fondation-backups/proof-guest-2026-12-14/01-join.png ; formulaire de nom, une session par lien (cookie fg HttpOnly Strict) ; e2e relais local + daemon jetable replay (17/17) ; test:services/account/internal/relay/guest_test.go ; test:fondation-remote guest_share (7)
+t3:cca4308fd3271348	prouvé	code:services/account/internal/relay/guestpage/guest.js:298	capture:Fondation-backups/proof-guest-2026-12-14/01-join.png ; e2e relais local + daemon jetable replay (17/17) ; test:services/account/internal/relay/guest_test.go ; test:fondation-remote guest_share (7)
+t3:f6edcb17e2af24fe	prouvé	code:services/account/internal/relay/guestpage/guest.js:299	capture:Fondation-backups/proof-guest-2026-12-14/01-join.png ; e2e relais local + daemon jetable replay (17/17) ; test:services/account/internal/relay/guest_test.go ; test:fondation-remote guest_share (7)
+t3:d850daf1b6b2ef12	prouvé	code:services/account/internal/relay/guestpage/guest.js:86	capture:Fondation-backups/proof-guest-2026-12-14/02-thread-live.png ; pièces jointes servies à la demande par jeton (GET /g/<token>/api/file/{id}) ; e2e relais local + daemon jetable replay (17/17) ; test:services/account/internal/relay/guest_test.go ; test:fondation-remote guest_share (7)
+t3:dc1543f009a27f50	prouvé	code:services/account/internal/relay/guestpage/guest.js:207	capture:Fondation-backups/proof-guest-2026-12-14/03-waiting-for-approval.png ; file d'approbation : aucun tour sans Send du propriétaire ; e2e relais local + daemon jetable replay (17/17) ; test:services/account/internal/relay/guest_test.go ; test:fondation-remote guest_share (7)
+t3:e2b5f170e6809236	prouvé	code:apple/Packages/FondationKit/Sources/FondationKit/FondationAPI+GuestShare.swift:56	capture:Fondation-backups/proof-guest-2026-12-14/05-approved-replay-turn.png ; bannière GuestShareBanner (GuestShareViews.swift:91), Mac et iOS ; test:FondationKitTests/GuestShareTests
+t3:ee6c5844f9bfa854	prouvé	code:apple/Apps/FondationMac/Sources/FondationMacApp.swift:3123	menu du fil, si Labs > Guest links ; feuille GuestShareCreateView (GuestShareViews.swift:183)
+t3:f6c27c57a1184b52	prouvé	code:apple/Packages/FondationKit/Sources/FondationKit/GuestShareViews.swift:198	champ du lien dans la feuille Share with guest
+t3:ec7623deed751c05	prouvé	code:apple/Apps/FondationMac/Sources/SettingsPagesSystem.swift:953	texte adapté : Fondation Connect au lieu de T3 Connect ; couper vide tous les liens (POST /api/guest-shares/settings) ; test:fondation-remote guest_share::labs_off_ends_every_link_and_links_survive_a_restart
+t3:e0b62c22a23eb272	ouvert		reclassé : description de la visibilité Private du dialogue de publication de dépôt (GitActionsControl, avec Anyone on the web), sans lien avec T3 Connect ni les invités
+t3:f7fe3cc2801edda5	prouvé	code:apple/Apps/FondationMac/Sources/T3Chrome.swift:906	annonce VoiceOver « Unpinned N threads, ⌘Z to undo » (pluriel composé)
+t3:d71cced3cd224ea9	prouvé	code:apple/Apps/FondationMac/Sources/T3Chrome.swift:911	annoncé après ⌘Z (SidebarUndo.announceUndone)
+t3:ead08e66b5cca9e2	prouvé	code:apple/Apps/FondationMac/Sources/T3Chrome.swift:912	annoncé après ⌘Z (SidebarUndo.announceUndone)
+t3:dcd6d2153897f9d9	prouvé	code:apple/Packages/FondationKit/Sources/FondationKit/SharedViews.swift:143	repli de « Jump to message: … » de la minimap
+t3:b155a9a21242207e	prouvé	code:apple/Packages/FondationKit/Sources/FondationKit/SurfaceViews.swift:4716	« Context from <thread parent> » du side chat
+t3:d71d9f0421ae5254	prouvé	code:apple/Packages/FondationKit/Sources/FondationKit/TimelineMcpCards.swift:454	
+t3:fded5ecafb4a8e2c	prouvé	code:apple/Apps/FondationMac/Sources/PanelExtras.swift:544	libellé composé (Collapse/Expand)
+t3:e570baebc968676c	prouvé	code:apple/Apps/FondationMac/Sources/PanelExtras.swift:515	compte des side chats en cours
+t3:c4828c33d09ed09c	prouvé	code:apple/Apps/FondationMac/Sources/FondationMacApp.swift:640	infobulle avec raccourci
+t3:c49793ad30124210	prouvé	code:apple/Apps/FondationMac/Sources/FondationMacApp.swift:2251	infobulle avec raccourci
+t3:d818fe0e2e529c56	prouvé	code:apple/Apps/FondationMac/Sources/ActivityPages.swift:2052	suffixe « · API estimate » du coût
+t3:e52d745db2bfc09c	prouvé	code:apple/Packages/FondationKit/Sources/FondationKit/T3Style.swift:108	T3.duration = formatDuration T3 (test:ThreadCopyRulesTests)
+t3:a9fc75232c0c5868	prouvé	code:apple/Packages/FondationKit/Sources/FondationKit/T3Style.swift:100	T3.duration = formatDuration T3 (test:ThreadCopyRulesTests)
+t3:dc86c8aff6df73a3	prouvé	code:apple/Apps/FondationMac/Sources/FondationMacApp.swift:802	Maj-clic = nouveau thread dans le projet courant; variante sans raccourci (aucun raccourci lié par défaut)
+t3:b581e95321046024	diff-voulue	code:apple/Apps/FondationMac/Sources/PullRequestDetailPage.swift:1471	confirmation par dialogue natif (ForgeConfirmation) au lieu du bouton armé en deux clics
+t3:b820d1850204d197	diff-voulue	code:apple/Apps/FondationMac/Sources/PullRequestDetailPage.swift:1527	confirmation par dialogue natif (ForgeConfirmation) au lieu du bouton armé en deux clics
+t3:d795226536612d09	diff-voulue	code:apple/Apps/FondationMac/Sources/PullRequestDetailPage.swift:1270	confirmation par dialogue natif (ForgeConfirmation) au lieu du bouton armé en deux clics
+t3:c94b268c64af397b	prouvé	code:apple/Apps/FondationMac/Sources/SettingsGeneralParity.swift:192	SStepper(label: "active host power interval", unit: "seconds") nomme le champ « Active host power interval in seconds » (SettingsComponents.swift:943)
+t3:d6b9cc301cbf178b	prouvé	code:apple/Apps/FondationMac/Sources/SettingsGeneralParity.swift:192	SStepper « Decrease \(label) » (SettingsComponents.swift:936) avec label "active host power interval"
+t3:def7dcb6fea2cf69	prouvé	code:apple/Apps/FondationMac/Sources/SettingsGeneralParity.swift:192	SStepper « Increase \(label) » avec label "active host power interval"
+t3:d8c0f52208a305b3	prouvé	code:apple/Apps/FondationMac/Sources/SettingsGeneralParity.swift:195	SStepper « Increase \(label) » avec label "idle host power interval"
+t3:ff4ad0fdb7121f7d	prouvé	code:apple/Apps/FondationMac/Sources/SettingsGeneralParity.swift:189	SStepper « Decrease \(label) » avec label "provider health interval" (dialogue Background Activity)
+t3:f8b3f2e302dc515d	prouvé	code:apple/Apps/FondationMac/Sources/SettingsComponents.swift:1206	menu environnement de la barre de portée, a11y « Environment scope: <nom> »
+t3:c67257a88f8de917	prouvé	code:apple/Apps/FondationMac/Sources/SettingsComponents.swift:1188	SScopeBar : « Applying settings for » <projet> « across » <environnement>
+t3:f657b90c8abb7649	prouvé	code:apple/Apps/FondationMac/Sources/SettingsComponents.swift:1188	SScopeBar : « Applying settings for » <projet> « on » / « across » <environnement>
+t3:cb332e8a6e430232	prouvé	code:apple/Apps/FondationMac/Sources/SidebarRowLayoutSheet.swift:188	puce déplaçable « Move <item> » de la feuille Sidebar thread rows
+t3:e829707b333ba513	prouvé	code:apple/Apps/FondationMac/Sources/SidebarRowLayoutSheet.swift:159	section de menu « Show <item> as » (formes d'un élément)
+t3:c723e7e9b895c396	prouvé	code:apple/Apps/FondationMac/Sources/SettingsPagesGeneral.swift:608	Duplicate theme crée « <nom> copy » (puis « copy 2 »...)
+t3:d4e97aac7756bb9e	prouvé	code:apple/Apps/FondationMac/Sources/ThemeEditorSheet.swift:146	valeur hex de chaque couleur, a11y « <couleur> picker hex value »
+t3:d14f980a339f2441	diff-voulue		galerie de thèmes en ligne (Open VSX / communauté) non reprise : Fondation garde ses 3 thèmes et des palettes locales, import JSON Fondation ou VS Code par fichier (ThemeImportSheet)
+t3:aefee9de33b20e49	diff-voulue		galerie Open VSX non reprise (pas d'appel réseau vers un catalogue de thèmes) ; recherche locale « Search themes... » à la place
+t3:b2fa8f0ed78a0d2f	diff-voulue		galerie communautaire non reprise ; recherche locale « Search themes... » à la place
+t3:ac8133513996336f	diff-voulue		tri de la galerie en ligne (Popular, etc.) sans objet sans galerie
+t3:f02a82691ebf5309	diff-voulue		lien source d'un thème de la galerie en ligne, sans objet
+t3:ea5bf68561e439e3	diff-voulue		mise à jour d'un thème installé depuis la galerie en ligne, sans objet
+t3:e49961fa6e1aa29c	diff-voulue		pas de collections de thèmes (extensions VS Code multi-thèmes) ; suppression par sélection « Remove themes » / « Remove selected »
+t3:c631ab6e86f950ef	diff-voulue		pas de collections de thèmes ; dialogue « Remove themes » sans nom de collection
+t3:ce4436e92abbcc3a	diff-voulue		une palette Fondation = un accent (+ couleurs avancées) valable en clair et sombre ; le mélange clair/sombre passe par « Use for light/dark mode only » (ThemeMix)
+t3:c9d63f1e7c7749c0	diff-voulue		pas de variantes multiples par collection, voir ThemeMix
+t3:d2bf02a65704a71e	diff-voulue		pas de variantes multiples par collection, voir ThemeMix
+t3:f1e050b52ceeca5b	diff-voulue		pas de variantes multiples par collection, voir ThemeMix
+t3:f6e3eafcc1c0eaa8	diff-voulue		pas de variantes multiples par collection, voir ThemeMix
+t3:b1aab7dd48680521	diff-voulue		pas de fusion de palettes clair/sombre sous un même nom : une palette Fondation couvre les deux modes
+t3:adde00a9aed5e0c0	diff-voulue		idem : pas de demi-palettes nommées à fusionner
+t3:e34c0cf9c4be0faf	diff-voulue		idem : pas de demi-palettes nommées à fusionner
+t3:db1aad04e33f0b2c	diff-voulue		idem : le nom en double est déjà refusé par l'éditeur de thème (existingNames)
+t3:e2963dc9e5aa5b5d	diff-voulue		idem : pas de demi-palettes nommées
+t3:f9dacebb4b0c056b	diff-voulue		idem : pas de demi-palettes nommées
+t3:c2c169478b2c7b13	diff-voulue		l'éditeur JSON natif (TextEditor macOS) suit le comportement système de Tab ; pas de piège de focus à expliquer
+t3:bb3c0629dd10fa7b	diff-voulue		About : l'app se met à jour par Sparkle (AppUpdater.swift, Automatic updates + Check for Updates…) ; démon livré dans l'app, pas de commande de mise à jour npm à copier
+t3:fcd997c4fbc229c5	diff-voulue		idem : pas de commande de mise à jour à copier
+t3:b2ca78e944d7f42b	diff-voulue		idem : pas d'automatisation de mise à jour de serveur distant
+t3:c45575c537bfaa12	diff-voulue		progression du téléchargement affichée par la fenêtre Sparkle
+t3:ebe3d7c09c1fc470	diff-voulue		« update downloaded / ready » affiché par Sparkle
+t3:e7c6cc381ebae7f4	diff-voulue		« ready to update » affiché par Sparkle
+t3:b7a347c64e32125e	diff-voulue		état de mise à jour Electron (bridge desktop) sans objet en app native
+t3:fb8b1585e3724cda	diff-voulue		pas de serveurs installés à part (démon livré dans l'app)
+t3:d34613bf880c6c24	diff-voulue		panneau de mises à jour groupées app + serveurs + CLI de T3 non repris ; Sparkle gère l'app
+t3:a3bb3a0a88263cca	diff-voulue		reconnexion à un serveur t3@version après mise à jour npm, sans objet
+t3:cd28639518a583e3	diff-voulue		changement de piste de mise à jour multi-machines (UpdateTrackSwitch) non repris : une seule piste Sparkle
+t3:e830dd7964291ac8	diff-voulue		pas de serveur à mettre à jour séparément (démon et app livrés ensemble)
+t3:b522a0f7e58274df	diff-voulue		mise à jour groupée app + CLI fournisseurs non reprise ; les CLI se gèrent dans Providers
+t3:a9349aae14b4e3be	diff-voulue		pas de serveurs multiples
+t3:bde5b19a84d2c099	diff-voulue		mise à jour groupée app + CLI fournisseurs non reprise
+t3:f1eaa39a17043034	diff-voulue		mise à jour groupée des CLI fournisseurs depuis About non reprise
+t3:b3ed76a98fa8e927	diff-voulue		idem
+t3:dfd683e458979c89	diff-voulue		idem
+t3:d401d208d8c246e9	diff-voulue		idem
+t3:d46fa2743ebbb495	diff-voulue		idem
+t3:f5e82c05eb031bff	diff-voulue		idem
+t3:e2d530b6975f1016	diff-voulue		idem : pas de bandeau de mise à jour des fournisseurs dans About
+t3:b9a9dfcbe4b1749e	diff-voulue		pas de serveurs multiples
+t3:f185179de4cad4e1	diff-voulue		pas de registre npm : démon livré dans l'app, mises à jour par Sparkle
+t3:d37284be709c98cf	diff-voulue		installation gérée par Sparkle (ses propres erreurs)
+t3:a771da0f0109a587	diff-voulue		changement de piste multi-machines non repris (une seule piste Sparkle)
+t3:b5e89aa812a44aa8	diff-voulue		relance Electron après mise à jour ; Sparkle relance l'app native
+t3:e8008eac68e87309	diff-voulue		changement de piste multi-machines non repris
+t3:f6e315143348a1ff	diff-voulue		changement de piste multi-machines non repris
+t3:c92ee2b4eb62994b	diff-voulue		confirmation de piste Electron non reprise (Sparkle)
+t3:f33eefd0ed491c5f	diff-voulue		confirmation de piste Electron non reprise (Sparkle)
+t3:a03f1edc7c67a30c	diff-voulue		confirmation de piste Electron non reprise (Sparkle)
+t3:e65136ce506339f5	diff-voulue		sélection de plusieurs environnements connectés non reprise : un seul environnement par fenêtre de réglages
+t3:cd3bbca43f9ed096	diff-voulue		valeurs mélangées entre plusieurs cibles sans objet (un seul environnement)
+t3:fbda18083a6279a9	diff-voulue		valeurs mélangées entre plusieurs cibles sans objet (un seul environnement)
+t3:bb45f1f3e73b1a88	diff-voulue		« Mixed » entre plusieurs cibles sans objet (un seul environnement)
+t3:c883c4e2a030429c	diff-voulue		modes de retour d'agent mélangés entre machines sans objet (un seul environnement)
+t3:d797fbfe831c7e34	diff-voulue		avis de portée multi-environnements sans objet
+t3:ee3a7b625ec7399d	diff-voulue		connexions à droits restreints (client distant) non reprises dans les réglages Mac : l'app parle à son propre démon
+t3:ef17f1556922239b	diff-voulue		message propre au navigateur web ; l'app native utilise UserNotifications
+t3:a70037f5ab490816	diff-voulue		pas de fiche App Store / Play Store : l'app iOS s'appaire par QR (« Scan with your phone camera. »)
+t3:bff0033ea41eb38e	diff-voulue		même texte mais renvoie à la page Environments (nommée Connections chez T3)
+t3:a0b6b4d806b5ec1a	diff-voulue		flux de raccourci géré Linux (Hyprland, Niri, portail GNOME, extension) de CaptureShortcutConfig; sur macOS le raccourci est enregistré en natif (SettingsSnapShots.swift)
+t3:b472a7b2482b54bf	diff-voulue		flux de raccourci géré Linux (Hyprland, Niri, portail GNOME, extension) de CaptureShortcutConfig; sur macOS le raccourci est enregistré en natif (SettingsSnapShots.swift)
+t3:b62fb1454a000d47	diff-voulue		flux de raccourci géré Linux (Hyprland, Niri, portail GNOME, extension) de CaptureShortcutConfig; sur macOS le raccourci est enregistré en natif (SettingsSnapShots.swift)
+t3:c2ab637b0bf64772	diff-voulue		flux de raccourci géré Linux (Hyprland, Niri, portail GNOME, extension) de CaptureShortcutConfig; sur macOS le raccourci est enregistré en natif (SettingsSnapShots.swift)
+t3:c5c5c5ea46bb3f8d	diff-voulue		flux de raccourci géré Linux (Hyprland, Niri, portail GNOME, extension) de CaptureShortcutConfig; sur macOS le raccourci est enregistré en natif (SettingsSnapShots.swift)
+t3:d13378ea75992f68	diff-voulue		flux de raccourci géré Linux (Hyprland, Niri, portail GNOME, extension) de CaptureShortcutConfig; sur macOS le raccourci est enregistré en natif (SettingsSnapShots.swift)
+t3:d963b815412a7698	diff-voulue		flux de raccourci géré Linux (Hyprland, Niri, portail GNOME, extension) de CaptureShortcutConfig; sur macOS le raccourci est enregistré en natif (SettingsSnapShots.swift)
+t3:e5303c69b96c06dc	diff-voulue		flux de raccourci géré Linux (Hyprland, Niri, portail GNOME, extension) de CaptureShortcutConfig; sur macOS le raccourci est enregistré en natif (SettingsSnapShots.swift)
+t3:efa55bbb1d3aa45e	diff-voulue		flux de raccourci géré Linux (Hyprland, Niri, portail GNOME, extension) de CaptureShortcutConfig; sur macOS le raccourci est enregistré en natif (SettingsSnapShots.swift)
+t3:ed54c0ae91cde3e2	diff-voulue		flux de raccourci géré Linux (Hyprland, Niri, portail GNOME, extension) de CaptureShortcutConfig; sur macOS le raccourci est enregistré en natif (SettingsSnapShots.swift)
+t3:ee6bc2d35d8ee040	diff-voulue		flux de raccourci géré Linux (Hyprland, Niri, portail GNOME, extension) de CaptureShortcutConfig; sur macOS le raccourci est enregistré en natif (SettingsSnapShots.swift)
+t3:e119ad846ff0bd30	diff-voulue		flux de raccourci géré Linux (Hyprland, Niri, portail GNOME, extension) de CaptureShortcutConfig; sur macOS le raccourci est enregistré en natif (SettingsSnapShots.swift)
+t3:f23678ed61f02362	diff-voulue		flux de raccourci géré Linux (Hyprland, Niri, portail GNOME, extension) de CaptureShortcutConfig; sur macOS le raccourci est enregistré en natif (SettingsSnapShots.swift)
+t3:ce52da61e7bb0e7f	diff-voulue		flux de raccourci géré Linux (Hyprland, Niri, portail GNOME, extension) de CaptureShortcutConfig; sur macOS le raccourci est enregistré en natif (SettingsSnapShots.swift)
+t3:e67452f247cc5272	diff-voulue		flux de raccourci géré Linux (Hyprland, Niri, portail GNOME, extension) de CaptureShortcutConfig; sur macOS le raccourci est enregistré en natif (SettingsSnapShots.swift)
+t3:acd359d081f9b33f	diff-voulue		helper de capture T3 inutile: Fondation capture en natif via ScreenCaptureKit dans l'app (SettingsSnapShots.swift)
+t3:be40edef8eae1849	diff-voulue		helper de capture T3 inutile: Fondation capture en natif via ScreenCaptureKit dans l'app (SettingsSnapShots.swift)
+t3:cb2d986e3d65b30a	diff-voulue		helper de capture T3 inutile: Fondation capture en natif via ScreenCaptureKit dans l'app (SettingsSnapShots.swift)
+t3:a36126c542953a4f	prouvé	code:apple/Apps/FondationMac/Sources/SettingsProviders.swift:200	SStepper(label: "provider health check interval", unit: "seconds") nomme le champ « Provider health check interval in seconds » (SettingsComponents.swift:926)
+t3:a11d2816a2b3106c	diff-voulue		la connexion lance le CLI du fournisseur dans Terminal (codex login, claude login) : code d'appareil, navigateur et page localhost sont gérés par le CLI, pas de terminal de connexion ni de comptes ChatGPT gérés dans l'app
+t3:a875ca0320fde4a2	diff-voulue		la connexion lance le CLI du fournisseur dans Terminal (codex login, claude login) : code d'appareil, navigateur et page localhost sont gérés par le CLI, pas de terminal de connexion ni de comptes ChatGPT gérés dans l'app
+t3:ad6392ce4488c5dc	diff-voulue		la connexion lance le CLI du fournisseur dans Terminal (codex login, claude login) : code d'appareil, navigateur et page localhost sont gérés par le CLI, pas de terminal de connexion ni de comptes ChatGPT gérés dans l'app
+t3:ad7e13b5449c0e58	diff-voulue		la connexion lance le CLI du fournisseur dans Terminal (codex login, claude login) : code d'appareil, navigateur et page localhost sont gérés par le CLI, pas de terminal de connexion ni de comptes ChatGPT gérés dans l'app
+t3:b0f535667fb1e651	diff-voulue		la connexion lance le CLI du fournisseur dans Terminal (codex login, claude login) : code d'appareil, navigateur et page localhost sont gérés par le CLI, pas de terminal de connexion ni de comptes ChatGPT gérés dans l'app
+t3:b249c84b9e937927	diff-voulue		la connexion lance le CLI du fournisseur dans Terminal (codex login, claude login) : code d'appareil, navigateur et page localhost sont gérés par le CLI, pas de terminal de connexion ni de comptes ChatGPT gérés dans l'app
+t3:b2f7638eb3def111	diff-voulue		la connexion lance le CLI du fournisseur dans Terminal (codex login, claude login) : code d'appareil, navigateur et page localhost sont gérés par le CLI, pas de terminal de connexion ni de comptes ChatGPT gérés dans l'app
+t3:ba40572040ee5f0f	diff-voulue		la connexion lance le CLI du fournisseur dans Terminal (codex login, claude login) : code d'appareil, navigateur et page localhost sont gérés par le CLI, pas de terminal de connexion ni de comptes ChatGPT gérés dans l'app
+t3:bcc224427dcbd12b	diff-voulue		la connexion lance le CLI du fournisseur dans Terminal (codex login, claude login) : code d'appareil, navigateur et page localhost sont gérés par le CLI, pas de terminal de connexion ni de comptes ChatGPT gérés dans l'app
+t3:cf752b8679a723c4	diff-voulue		la connexion lance le CLI du fournisseur dans Terminal (codex login, claude login) : code d'appareil, navigateur et page localhost sont gérés par le CLI, pas de terminal de connexion ni de comptes ChatGPT gérés dans l'app
+t3:cfbbe439fd61d6dd	diff-voulue		la connexion lance le CLI du fournisseur dans Terminal (codex login, claude login) : code d'appareil, navigateur et page localhost sont gérés par le CLI, pas de terminal de connexion ni de comptes ChatGPT gérés dans l'app
+t3:d1ed830af3585884	diff-voulue		la connexion lance le CLI du fournisseur dans Terminal (codex login, claude login) : code d'appareil, navigateur et page localhost sont gérés par le CLI, pas de terminal de connexion ni de comptes ChatGPT gérés dans l'app
+t3:e063e74c0a8849b2	diff-voulue		la connexion lance le CLI du fournisseur dans Terminal (codex login, claude login) : code d'appareil, navigateur et page localhost sont gérés par le CLI, pas de terminal de connexion ni de comptes ChatGPT gérés dans l'app
+t3:dc729eb6c1af3d9b	diff-voulue		la connexion lance le CLI du fournisseur dans Terminal (codex login, claude login) : code d'appareil, navigateur et page localhost sont gérés par le CLI, pas de terminal de connexion ni de comptes ChatGPT gérés dans l'app
+t3:ec1861cb511607a6	diff-voulue		la connexion lance le CLI du fournisseur dans Terminal (codex login, claude login) : code d'appareil, navigateur et page localhost sont gérés par le CLI, pas de terminal de connexion ni de comptes ChatGPT gérés dans l'app
+t3:effd613ec02d2f4c	diff-voulue		la connexion lance le CLI du fournisseur dans Terminal (codex login, claude login) : code d'appareil, navigateur et page localhost sont gérés par le CLI, pas de terminal de connexion ni de comptes ChatGPT gérés dans l'app
+t3:f2400365e53495c3	diff-voulue		la connexion lance le CLI du fournisseur dans Terminal (codex login, claude login) : code d'appareil, navigateur et page localhost sont gérés par le CLI, pas de terminal de connexion ni de comptes ChatGPT gérés dans l'app
+t3:fad27a16da82f2b0	diff-voulue		la connexion lance le CLI du fournisseur dans Terminal (codex login, claude login) : code d'appareil, navigateur et page localhost sont gérés par le CLI, pas de terminal de connexion ni de comptes ChatGPT gérés dans l'app
+t3:d1b107ee81a58916	diff-voulue		la connexion lance le CLI du fournisseur dans Terminal (codex login, claude login) : code d'appareil, navigateur et page localhost sont gérés par le CLI, pas de terminal de connexion ni de comptes ChatGPT gérés dans l'app
+t3:d5f214a66343da58	diff-voulue		la connexion lance le CLI du fournisseur dans Terminal (codex login, claude login) : code d'appareil, navigateur et page localhost sont gérés par le CLI, pas de terminal de connexion ni de comptes ChatGPT gérés dans l'app
+t3:b66d68c080ce9070	diff-voulue		Fondation utilise le CLI déjà installé (Install, Update, Reinstall via Terminal, SettingsProviders.swift Setup) ; pas de runtime téléchargé, extrait ni supprimé par l'app
+t3:c43633124300955f	diff-voulue		Fondation utilise le CLI déjà installé (Install, Update, Reinstall via Terminal, SettingsProviders.swift Setup) ; pas de runtime téléchargé, extrait ni supprimé par l'app
+t3:d0fc32ed0bc10add	diff-voulue		Fondation utilise le CLI déjà installé (Install, Update, Reinstall via Terminal, SettingsProviders.swift Setup) ; pas de runtime téléchargé, extrait ni supprimé par l'app
+t3:db6a463e0ab588d4	diff-voulue		Fondation utilise le CLI déjà installé (Install, Update, Reinstall via Terminal, SettingsProviders.swift Setup) ; pas de runtime téléchargé, extrait ni supprimé par l'app
+t3:d7e47f109b65f645	diff-voulue		Fondation utilise le CLI déjà installé (Install, Update, Reinstall via Terminal, SettingsProviders.swift Setup) ; pas de runtime téléchargé, extrait ni supprimé par l'app
+t3:de77a717df4b04a4	diff-voulue		Fondation utilise le CLI déjà installé (Install, Update, Reinstall via Terminal, SettingsProviders.swift Setup) ; pas de runtime téléchargé, extrait ni supprimé par l'app
+t3:f4bdaf05eef27e2a	diff-voulue		Fondation utilise le CLI déjà installé (Install, Update, Reinstall via Terminal, SettingsProviders.swift Setup) ; pas de runtime téléchargé, extrait ni supprimé par l'app
+t3:e2b388715f77b641	diff-voulue		Fondation utilise le CLI déjà installé (Install, Update, Reinstall via Terminal, SettingsProviders.swift Setup) ; pas de runtime téléchargé, extrait ni supprimé par l'app
+t3:c5dc359ae97ce1e9	diff-voulue		pas d'assistant de configuration géré côté démon (ProviderSetupSection T3) ; l'installation passe par Terminal
+t3:a7480b33edca5a5a	diff-voulue		pas d'assistant de configuration géré côté démon (ProviderSetupSection T3) ; l'installation passe par Terminal
+t3:b539d9ac22f1d10e	diff-voulue		pas d'assistant de configuration géré côté démon (ProviderSetupSection T3) ; l'installation passe par Terminal
+t3:cd5668bfc4cbc581	diff-voulue		pas d'assistant de configuration géré côté démon (ProviderSetupSection T3) ; l'installation passe par Terminal
+t3:e9f0097131f9f67a	diff-voulue		pas d'assistant de configuration géré côté démon (ProviderSetupSection T3) ; l'installation passe par Terminal
+t3:c28218a21b0c1bc4	diff-voulue		driver Grok Build absent de Fondation (pilotes : claude, codex, acp)
+t3:dafdcff7a36c60ef	diff-voulue		driver Grok Build absent de Fondation (pilotes : claude, codex, acp)
+t3:c194e14b8355cfd1	diff-voulue		spécifique au shim CLI t3 de T3 Code ; Fondation n'installe pas de commande t3 dans le PATH
+t3:a8c47158ab868bc5	diff-voulue		la remise à zéro d'une instance par défaut la réactive (bouton undo, SettingsProviders.swift providerRow) ; aucune instance n'est désactivée par effet de bord
+t3:e3548407052e9e12	ouvert		sources de quotas (hub CLIProxyAPI, endpoint HTTP) : aucun lecteur de quotas côté démon
+t3:bc6f486ec0d07be1	ouvert		sources de quotas (hub CLIProxyAPI, endpoint HTTP) : aucun lecteur de quotas côté démon
+t3:e4e5b75bba51396c	ouvert		sources de quotas (hub CLIProxyAPI, endpoint HTTP) : aucun lecteur de quotas côté démon
+t3:e62cedcbcdbafc75	ouvert		sources de quotas (hub CLIProxyAPI, endpoint HTTP) : aucun lecteur de quotas côté démon
+t3:f1b3d0634ec035cb	ouvert		sources de quotas (hub CLIProxyAPI, endpoint HTTP) : aucun lecteur de quotas côté démon
+t3:cedbce06121a1d2f	ouvert		sources de quotas (hub CLIProxyAPI, endpoint HTTP) : aucun lecteur de quotas côté démon
+t3:f371e2fcc7fad6bc	ouvert		sources de quotas (hub CLIProxyAPI, endpoint HTTP) : aucun lecteur de quotas côté démon
+t3:d0c48c036ea14b08	ouvert		sources de quotas (hub CLIProxyAPI, endpoint HTTP) : aucun lecteur de quotas côté démon
+t3:c732b08a5fa8c3d7	ouvert		sources de quotas (hub CLIProxyAPI, endpoint HTTP) : aucun lecteur de quotas côté démon
+t3:cb36fd455e309749	ouvert		sources de quotas (hub CLIProxyAPI, endpoint HTTP) : aucun lecteur de quotas côté démon
+t3:ffbf921b3789f430	ouvert		sources de quotas (hub CLIProxyAPI, endpoint HTTP) : aucun lecteur de quotas côté démon
+t3:f52bb55b43d2db0c	ouvert		sources de quotas (hub CLIProxyAPI, endpoint HTTP) : aucun lecteur de quotas côté démon
+t3:cb48e98d00817f82	ouvert		générateurs de texte (titres, messages de commit sans agent) : pas d'API de génération côté démon
+t3:c38a2b82dbc18e94	ouvert		générateurs de texte (titres, messages de commit sans agent) : pas d'API de génération côté démon
+t3:b396d0685d40620a	ouvert		générateurs de texte (titres, messages de commit sans agent) : pas d'API de génération côté démon
+t3:a7b6785a711810c2	ouvert		générateurs de texte (titres, messages de commit sans agent) : pas d'API de génération côté démon
+t3:bae6d4da2ef6cb25	ouvert		générateurs de texte (titres, messages de commit sans agent) : pas d'API de génération côté démon
+t3:a4524bd7e8edfab4	ouvert		options de modèle personnalisé et masquage dans le sélecteur : nécessitent le support du composer (hors périmètre de ce lot)
+t3:a520461deea14bce	ouvert		options de modèle personnalisé et masquage dans le sélecteur : nécessitent le support du composer (hors périmètre de ce lot)
+t3:b1137657751dd7f0	ouvert		options de modèle personnalisé et masquage dans le sélecteur : nécessitent le support du composer (hors périmètre de ce lot)
+t3:b584f8e39d1179c7	ouvert		options de modèle personnalisé et masquage dans le sélecteur : nécessitent le support du composer (hors périmètre de ce lot)
+t3:c64f9defbc09b0ce	ouvert		options de modèle personnalisé et masquage dans le sélecteur : nécessitent le support du composer (hors périmètre de ce lot)
+t3:ed9c8f4da4edf8e3	ouvert		options de modèle personnalisé et masquage dans le sélecteur : nécessitent le support du composer (hors périmètre de ce lot)
+t3:be47f6895a3c32ec	ouvert		options de modèle personnalisé et masquage dans le sélecteur : nécessitent le support du composer (hors périmètre de ce lot)
+t3:d2093947a3362732	ouvert		options de modèle personnalisé et masquage dans le sélecteur : nécessitent le support du composer (hors périmètre de ce lot)
+t3:b6ad307ba765d6f4	ouvert		options de modèle personnalisé et masquage dans le sélecteur : nécessitent le support du composer (hors périmètre de ce lot)
+t3:aabe73827bb155fc	ouvert		options de modèle personnalisé et masquage dans le sélecteur : nécessitent le support du composer (hors périmètre de ce lot)
+t3:b6fe0eff47b6e3ff	ouvert		options de modèle personnalisé et masquage dans le sélecteur : nécessitent le support du composer (hors périmètre de ce lot)
+t3:d625821545e3ae43	ouvert		sessions natives ACP (liste, import, en-têtes) : pas d'endpoint démon
+t3:d39f4427827563b3	ouvert		sessions natives ACP (liste, import, en-têtes) : pas d'endpoint démon
+t3:cf976c825778a4fd	ouvert		sessions natives ACP (liste, import, en-têtes) : pas d'endpoint démon
+t3:b2d8f33a1225dbf3	ouvert		sessions natives ACP (liste, import, en-têtes) : pas d'endpoint démon
+t3:c1c3677a80fb5eba	ouvert		sessions natives ACP (liste, import, en-têtes) : pas d'endpoint démon
+t3:c4f2e7b1283ce298	ouvert		sessions natives ACP (liste, import, en-têtes) : pas d'endpoint démon
+t3:e516960215bf709e	ouvert		sessions natives ACP (liste, import, en-têtes) : pas d'endpoint démon
+t3:d92270ccb20ba9fd	ouvert		sessions natives ACP (liste, import, en-têtes) : pas d'endpoint démon
+t3:d4928279c839faef	ouvert		réglages par projet des fournisseurs : pas de surcharge par projet dans le démon
+t3:e141c49816ed7a1f	ouvert		réglages par projet des fournisseurs : pas de surcharge par projet dans le démon
+t3:bd07ccc79ad985fc	ouvert		compatibilité ACP du registre : le démon ne renvoie pas de niveau de support
+t3:d756b352c0ab8b98	ouvert		compatibilité ACP du registre : le démon ne renvoie pas de niveau de support
+t3:cf7fe486f775ae12	ouvert		le choix Sensitive/Plain text existe (ProviderEnvVarRow, libellé « <name> storage ») mais pas la case T3 dédiée
+t3:fb5a760be0ab6e2c	ouvert		suppression des fichiers du runtime géré : sans objet tant qu'il n'y a pas de runtime géré
+t3:cc3ba9e67fbfaf2b	diff-voulue		la connexion lance le CLI du fournisseur dans Terminal (codex login, claude login) : code d'appareil, navigateur et page localhost sont gérés par le CLI, pas de terminal de connexion ni de comptes ChatGPT gérés dans l'app
+t3:c47139011d99f0e2	ouvert		la mise à jour s'exécute dans Terminal ; l'app ne suit pas son avancement (toast « Starting update » seulement)
+t3:d3262164682ff1f5	prouvé	code:apple/Apps/FondationMac/Sources/SettingsPageTools.swift:404	titre du dialogue « Edit \(m.name) » ouvert par le menu Edit de chaque serveur MCP
+t3:a6b2496af352c6c2	diff-voulue		avertissement propre au client web (le navigateur capte certains raccourcis); l'app Mac native les reçoit tous
+t3:bfbd9339bbb8bc6f	diff-voulue		le moniteur de ressources ne s'affiche que dans l'app desktop T3; sur Mac il est toujours disponible (onglet Resource monitor, GET api/diagnostics/telemetry)
+t3:e3f32bcf2e8f7f4e	diff-voulue		T3 instrumente les octets logiques par opération dans son serveur Node; le daemon Rust expose les octets lus/écrits par processus (proc_pid_rusage), pas par opération
+t3:a075d846d0c9faef	diff-voulue		exemple Windows (D:\worktrees); le texte Mac garde ~/worktrees et le dossier .fondation-worktrees du projet (SettingsPagesSystem.swift, Worktree location)
+t3:b1212aaa86cd9e37	diff-voulue		T3 compacte la base en redémarrant le serveur; le daemon Fondation fait VACUUM à chaud (POST api/diagnostics/reclaim, Delete now et Reclaim space) sans coupure
+t3:c56b618d212bf018	diff-voulue		T3 compacte la base en redémarrant le serveur; le daemon Fondation fait VACUUM à chaud (POST api/diagnostics/reclaim, Delete now et Reclaim space) sans coupure
+t3:ef19ce3a31623053	diff-voulue		T3 compacte la base en redémarrant le serveur; le daemon Fondation fait VACUUM à chaud (POST api/diagnostics/reclaim, Delete now et Reclaim space) sans coupure
+t3:b3f7379ca5d1a11e	diff-voulue		sur macOS Ctrl-clic ouvre le menu contextuel; seul ⌘ force le navigateur par défaut, d'où « Hold ⌘ while clicking » (BrowserSettingsPage)
+t3:a3de7be51efc0bf0	diff-voulue		Fondation n'a pas d'onglets navigateur côté serveur; la confirmation Mac garde la partie cookies/onglets ouverts (Remove profile)
+t3:e913ae62f3907911	diff-voulue		Fondation n'a pas d'onglets navigateur côté serveur; la confirmation Mac garde la partie cookies/onglets ouverts (Remove profile)
+t3:ad7f012e7aa29f5f	diff-voulue		écriture groupée sur plusieurs environnements sélectionnés; les réglages Mac visent l'environnement connecté
+t3:a99a4d9b381db58c	diff-voulue		écriture groupée sur plusieurs environnements sélectionnés; les réglages Mac visent l'environnement connecté
+t3:d5e5bfb6d22434ec	diff-voulue		écriture groupée sur plusieurs environnements sélectionnés; les réglages Mac visent l'environnement connecté
+t3:bbc8c49a486ca959	diff-voulue		écriture groupée sur plusieurs environnements sélectionnés; les réglages Mac visent l'environnement connecté
+t3:fb08b2687233b3f1	diff-voulue		écriture groupée sur plusieurs environnements sélectionnés; les réglages Mac visent l'environnement connecté
+t3:fb297f2e39e7f83f	diff-voulue		écriture groupée sur plusieurs environnements sélectionnés; les réglages Mac visent l'environnement connecté
+t3:a126620439bdc9f2	diff-voulue		édition « pour tous » quand les environnements sélectionnés ont des instructions différentes; les réglages Mac visent un seul environnement
+t3:ce81a3fa832af18f	diff-voulue		édition « pour tous » quand les environnements sélectionnés ont des instructions différentes; les réglages Mac visent un seul environnement
+t3:f366112fbffd0d14	diff-voulue		édition « pour tous » quand les environnements sélectionnés ont des instructions différentes; les réglages Mac visent un seul environnement
+t3:fccf8a01b9edab46	diff-voulue		valeurs par défaut divergentes entre environnements sélectionnés; un seul environnement côté Mac
+t3:ad1f1aefc728e522	diff-voulue		groupe de projet à plusieurs checkouts (plusieurs machines); un projet Fondation = un checkout sur l'environnement connecté
+t3:c10045b02d70533f	diff-voulue		groupe de projet à plusieurs checkouts (plusieurs machines); un projet Fondation = un checkout sur l'environnement connecté
+t3:d99a4e78be52f928	diff-voulue		groupe de projet à plusieurs checkouts (plusieurs machines); un projet Fondation = un checkout sur l'environnement connecté
+t3:e74d12d1f5e705c4	diff-voulue		groupe de projet à plusieurs checkouts (plusieurs machines); un projet Fondation = un checkout sur l'environnement connecté
+t3:fc1af5f5b59bca35	diff-voulue		groupe de projet à plusieurs checkouts (plusieurs machines); un projet Fondation = un checkout sur l'environnement connecté
+t3:a2aa9ead8070e476	diff-voulue		dossiers suivis, archive et icône de projet sont stockés localement sur le Mac (UserDefaults, SettingsProjectsExtras.swift); aucune écriture serveur qui puisse échouer
+t3:d147f1131d17866e	diff-voulue		dossiers suivis, archive et icône de projet sont stockés localement sur le Mac (UserDefaults, SettingsProjectsExtras.swift); aucune écriture serveur qui puisse échouer
+t3:fcd608ad734737d9	diff-voulue		dossiers suivis, archive et icône de projet sont stockés localement sur le Mac (UserDefaults, SettingsProjectsExtras.swift); aucune écriture serveur qui puisse échouer
+t3:afdd4f7405c2b82b	prouvé	code:apple/Apps/FondationMac/Sources/SettingsVoiceParity.swift:372	taille du modèle recommandé affichée à côté de Download model (libellé trop court pour le matcher)
+t3:f6dd82054d2c8b75	prouvé	code:apple/Apps/FondationMac/Sources/SettingsVoiceParity.swift:491	note de confidentialité OpenRouter; « T3 » remplacé par la marque Fondation; le démon envoie provider.zdr=true et data_collection=deny (voice_openrouter.rs)
+t3:a9d4380a5bd24f74	diff-voulue	code:crates/fondation-remote/src/speech_models.rs:377	garde de version serveur T3 pour le benchmark; sans objet: le démon est livré avec l'app
+t3:ac17621b48da9bb1	diff-voulue	code:crates/fondation-remote/src/voice.rs:216	garde de version serveur T3 pour OpenRouter; sans objet: le démon livré avec l'app gère openrouter
+t3:b15c2cfb42680659	diff-voulue	code:apple/Apps/FondationMac/Sources/SettingsVoiceParity.swift:393	Fondation montre vitesse et qualité FR/EN mesurées par modèle et des badges Recommended/Faster/More accurate au lieu du benchmark WER de T3
+t3:fcafd534bdeb8f94	diff-voulue	code:apple/Apps/FondationMac/Sources/SettingsVoiceParity.swift:393	pas de taux d'erreur WER par langue: qualité FR/EN qualitative mesurée, voir badges par langue
+t3:efd1be7cc04dd85d	diff-voulue	code:apple/Apps/FondationMac/Sources/SettingsVoiceParity.swift:393	aucun détecteur de silence (VAD) séparé n'est livré: le filtrage du silence est fait dans le pipeline de dictée; recommandation par langue via badge Recommended
+t3:e45372c7581bd054	prouvé	code:apple/Packages/FondationKit/Sources/FondationKit/SurfaceViews.swift:1679	libellé accessible de l'image prévisualisée (fragment « Zoom » trop court pour le générateur)
+t3:e61305ccf2bbfec5	prouvé	code:apple/Packages/FondationKit/Sources/FondationKit/SurfaceViews.swift:1583	compteur de lignes du lecteur de source à partir de 1000 lignes
+t3:b8ba96d6ea8437bd	prouvé	code:apple/Apps/FondationMac/Sources/ComposerTimelineExtras.swift:1169	MultiModelLabel : deux modèles puis « N more »
+t3:b8b564f4038a8c82	prouvé	code:apple/Apps/FondationMac/Sources/UsageLimitsSetup.swift:86	délai de remise à zéro « Xd Yh » (préfixe Resets in)
+t3:edbb6302eec8dfd6	prouvé	code:apple/Apps/FondationMac/Sources/UsageExtras.swift:382	guillemets imbriqués dans l'interpolation, illisibles pour le générateur
+t3:cae5c3205c01d062	prouvé	code:apple/Apps/FondationMac/Sources/ActivityPages.swift:2594	bannière en deux Text concaténés, partie en gras comme le span T3
+t3:b5971dabf86941ef	diff-voulue		Fondation insère @chemin du dossier déposé directement, pas de message de repli
+t3:ff5f1c260e87ecde	diff-voulue		propre au client web hébergé (CORS, HTTPS) ; l'app native parle au démon sans navigateur
+t3:cee91d3bcc035e5b	diff-voulue		Fondation cite le texte du terminal dans le composer ; pas de contexte qui expire
+t3:ebd68575d384a0ee	diff-voulue		Fondation cite le texte du terminal dans le composer ; pas de contexte qui expire
+t3:e3fdf96d0915cc82	impossible		appareils de notification du compte T3 Connect
+t3:e8205a3b0f0edb04	impossible		environnements enregistrés au compte T3 Connect
+t3:a4461ecfdea68985	impossible		environnements publiés au compte T3 Connect
+t3:b06850d51cab5711	impossible		approbation d'appareil par T3 Connect
+t3:b11af3f3da3d494e	diff-voulue		l'usage Fondation lit un seul environnement à la fois, pas de sélection multiple en cours de scan
+t3:e3b21669ee91d865	diff-voulue		tarifs par environnement non fusionnés : l'éditeur de prix porte sur un seul environnement
+t3:f07ed192005ff2e7	diff-voulue	code:apple/Packages/FondationKit/Sources/FondationKit/ToolActivityLabels.swift	Fondation dit « Creating threads », sans la marque T3
+t3:a1c67239ce1621a9	diff-voulue		pas de migration depuis le stockage d'une version précédente de T3
+t3:d288c7daac339ced	prouvé	code:apple/Apps/FondationMac/Sources/PullRequestGuideTab.swift:207	libellé interpolé (Stop n of m), invisible pour le script
+t3:ca67d4891e3a5259	diff-voulue	code:apple/Apps/FondationMac/Sources/PullRequestCodeExtras.swift:155	coches gardées sur ce Mac, aucune lecture distante qui puisse échouer
+t3:d27b1db7f856ec3a	diff-voulue	code:apple/Apps/FondationMac/Sources/PullRequestCodeExtras.swift:155	texte reformulé : "N/M viewed in Fondation" et aide qui dit que les coches restent sur ce Mac
+t3:c90f05b0ffda7189	ouvert		faux positif du script (memory_backup/mod.rs) : pas de libellé synced dans le panneau PR

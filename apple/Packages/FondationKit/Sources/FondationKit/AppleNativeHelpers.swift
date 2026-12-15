@@ -18,6 +18,8 @@ import UIKit
 public final class VoiceController {
     /// Dernier contrôleur créé (lu par les boutons "Read aloud" / "Stop reading" de la timeline).
     public static weak var active: VoiceController?
+    /// Affichage d'une erreur de lecture hébergée (toast de l'app).
+    public static var onError: ((String) -> Void)?
     private let synthesizer = AVSpeechSynthesizer()
     @ObservationIgnored private var finishObserver: SpeechFinishObserver?
     /// Lecture retardée par le réglage de test FONDATION_READALOUD_DELAY (captures de « Cancel speech generation »).
@@ -34,6 +36,12 @@ public final class VoiceController {
     public var preparing = false
     /// T3 : vrai quand le message lu est hors de l'écran ("Jump to current" remplace l'état).
     public var awayFromCurrent = false
+    /// Échec de la lecture hébergée (clé absente, refus du fournisseur), pour un toast.
+    public var lastError: String?
+    /// Lecture hébergée (HostedSpeech) : audio MP3 joué ici.
+    @ObservationIgnored private var player: AVAudioPlayer?
+    @ObservationIgnored private var playerObserver: HostedPlayerObserver?
+    @ObservationIgnored private var hostedTask: Task<Void, Never>?
 
     public init() {
         let obs = SpeechFinishObserver()
@@ -56,6 +64,7 @@ public final class VoiceController {
             return
         }
         synthesizer.stopSpeaking(at: .immediate)
+        if HostedSpeech.isSelected { speakHosted(text); return }
         // Settings > Voice > Read aloud : Skip code blocks, voix choisie.
         let d = UserDefaults.standard
         let skip = d.object(forKey: "pref.readAloud.skipCode") as? Bool ?? true
@@ -84,7 +93,60 @@ public final class VoiceController {
         }
     }
 
+    /// Fournisseur hébergé (Settings > Voice > Read aloud > OpenAI) : synthèse puis lecture du MP3.
+    private func speakHosted(_ text: String) {
+        stopHosted()
+        let skip = UserDefaults.standard.object(forKey: "pref.readAloud.skipCode") as? Bool ?? true
+        let input = skip ? Self.withoutCodeBlocks(text) : text
+        currentText = text
+        isPaused = false
+        isSpeaking = true
+        preparing = true
+        lastError = nil
+        let rate = speed
+        hostedTask = Task { [weak self] in
+            do {
+                let audio = try await HostedSpeech.synthesize(input, speed: rate)
+                guard let self, !Task.isCancelled, self.currentText == text else { return }
+                let p = try AVAudioPlayer(data: audio)
+                let obs = HostedPlayerObserver { [weak self] in Task { @MainActor in self?.finishedHosted() } }
+                p.delegate = obs
+                self.playerObserver = obs
+                self.player = p
+                self.preparing = false
+                p.enableRate = true
+                p.play()
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                self.lastError = error.localizedDescription
+                VoiceController.onError?(error.localizedDescription)
+                self.stop()
+            }
+        }
+    }
+
+    private func stopHosted() {
+        hostedTask?.cancel()
+        hostedTask = nil
+        player?.stop()
+        player = nil
+        playerObserver = nil
+    }
+
+    private func finishedHosted() {
+        player = nil
+        isSpeaking = false
+        isPaused = false
+        currentText = nil
+    }
+
     public func pause() {
+        if let p = player {
+            guard p.isPlaying else { return }
+            p.pause()
+            isPaused = true
+            return
+        }
         guard synthesizer.isSpeaking, !isPaused else { return }
         synthesizer.pauseSpeaking(at: .word)
         isPaused = true
@@ -92,6 +154,7 @@ public final class VoiceController {
 
     public func resume() {
         guard isPaused else { return }
+        if let p = player { p.play(); isPaused = false; return }
         synthesizer.continueSpeaking()
         isPaused = false
     }
@@ -99,6 +162,8 @@ public final class VoiceController {
     /// Nouvelle vitesse : reprend la lecture du même texte au nouveau débit.
     public func setSpeed(_ value: Double) {
         speed = value
+        // MP3 hébergé déjà synthétisé : la vitesse change à la lecture, sans nouvelle requête.
+        if let p = player { p.rate = Float(value); return }
         if let t = currentText {
             synthesizer.stopSpeaking(at: .immediate)
             currentText = nil
@@ -120,6 +185,7 @@ public final class VoiceController {
     }
 
     public func stop() {
+        stopHosted()
         synthesizer.stopSpeaking(at: .immediate)
         pendingSpeech = nil
         preparing = false
@@ -134,6 +200,13 @@ public final class VoiceController {
         isPaused = false
         currentText = nil
     }
+}
+
+/// Fin de lecture d'un MP3 hébergé.
+private final class HostedPlayerObserver: NSObject, AVAudioPlayerDelegate, @unchecked Sendable {
+    let onFinish: () -> Void
+    init(_ onFinish: @escaping () -> Void) { self.onFinish = onFinish }
+    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { onFinish() }
 }
 
 private final class SpeechFinishObserver: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {

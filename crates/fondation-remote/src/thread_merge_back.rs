@@ -268,11 +268,15 @@ pub fn take_context(
     context: Option<String>,
 ) -> Option<String> {
     let key = context_key(thread_id);
-    let pending: Vec<String> = store
+    // Nothing merged back: the caller's context (replay, provider handoff) goes through as is.
+    let Some(pending) = store
         .get_kv(&key)
         .ok()
         .flatten()
-        .and_then(|v| serde_json::from_value(v).ok())?;
+        .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok())
+    else {
+        return context;
+    };
     let _ = store.delete_kv(&key);
     if pending.is_empty() {
         return context;
@@ -482,17 +486,21 @@ mod tests {
         );
         assert!(!ctx.contains("Plan the API"), "only the fork's own turn");
         assert_eq!(
-            take_context(&rt.store, "thr_src", Some("replay".into())),
-            None,
-            "delivered once"
+            take_context(&rt.store, "thr_src", Some("replay".into())).as_deref(),
+            Some("replay"),
+            "delivered once, the caller's context still goes through"
         );
+        assert_eq!(take_context(&rt.store, "thr_src", None), None);
     }
 
     #[test]
     fn take_context_keeps_existing_replay_after_merged_turns() {
         let dir = tempfile::tempdir().unwrap();
         let store = FondationStore::open(&dir.path().join("db")).unwrap();
-        assert_eq!(take_context(&store, "t", Some("ctx".into())), None);
+        assert_eq!(
+            take_context(&store, "t", Some("ctx".into())).as_deref(),
+            Some("ctx")
+        );
         store
             .put_kv(&context_key("t"), &serde_json::json!(["A", "B"]), 1)
             .unwrap();

@@ -13,8 +13,12 @@ struct MSManagedPolicyDoc: Decodable, Equatable {
     var supportUrl: String? = nil
     /// T3 ManagedPolicySummary.limits : capacités coupées (valeur false), ex. « webhookTasks ».
     var deniedCapabilities: Set<String> = []
+    /// Phrases exactes de T3 calculées par le démon (managed_policy.rs), par clé de capacité.
+    var messages: [String: String] = [:]
+    /// limits.providers.allowedDrivers : pilotes autorisés (nil = tous).
+    var allowedDrivers: [String]? = nil
 
-    enum CodingKeys: String, CodingKey { case organization, lockedSettings, supportUrl, limits }
+    enum CodingKeys: String, CodingKey { case organization, lockedSettings, supportUrl, limits, messages }
 
     private struct AnyKey: CodingKey {
         var stringValue: String
@@ -35,8 +39,13 @@ struct MSManagedPolicyDoc: Decodable, Equatable {
         organization = try c.decode(String.self, forKey: .organization)
         lockedSettings = try c.decodeIfPresent([String].self, forKey: .lockedSettings) ?? []
         supportUrl = try c.decodeIfPresent(String.self, forKey: .supportUrl)
+        messages = try c.decodeIfPresent([String: String].self, forKey: .messages) ?? [:]
         if let limits = try? c.nestedContainer(keyedBy: AnyKey.self, forKey: .limits) {
             deniedCapabilities = Set(limits.allKeys.filter { (try? limits.decode(Bool.self, forKey: $0)) == false }.map(\.stringValue))
+            if let key = AnyKey(stringValue: "providers"), let providers = try? limits.nestedContainer(keyedBy: AnyKey.self, forKey: key),
+               let allowedKey = AnyKey(stringValue: "allowedDrivers") {
+                allowedDrivers = try? providers.decode([String].self, forKey: allowedKey)
+            }
         }
     }
 }
@@ -55,11 +64,21 @@ final class MSManagedPolicy {
 
     /// T3 managedCapabilityDenial : « <org>'s policy does not allow webhook tasks. » quand la limite vaut false.
     func denial(_ capability: String) -> String? {
-        guard let p = policy, p.deniedCapabilities.contains(capability) else { return nil }
+        guard let p = policy else { return nil }
+        if let m = p.messages[capability] { return m }
+        guard p.deniedCapabilities.contains(capability) else { return nil }
         switch capability {
         case "webhookTasks": return "\(p.organization)'s policy does not allow webhook tasks."
         default: return "\(p.organization)'s policy does not allow \(capability)."
         }
+    }
+
+    /// T3 disallowedProviderText : pilote hors de limits.providers.allowedDrivers.
+    func providerDenial(driver: String, label: String) -> String? {
+        guard let p = policy, let allowed = p.allowedDrivers, !allowed.contains(driver) else { return nil }
+        return p.organization.isEmpty
+            ? "Your organization policy does not allow the \(label) provider."
+            : "\(p.organization)'s policy does not allow the \(label) provider."
     }
 
     func locked(_ key: String) -> Bool { policy?.lockedSettings.contains(key) ?? false }
@@ -67,10 +86,9 @@ final class MSManagedPolicy {
     /// T3 managedSettingReason : « Managed by <org>. »
     func reason(_ key: String) -> String? { locked(key) ? policy.map { "Managed by \($0.organization)." } : nil }
 
-    /// T3 managedSubtitle : le sous-titre garde son explication et dit qui gère le réglage.
-    func subtitle(_ key: String, _ subtitle: String) -> String {
-        reason(key).map { "\(subtitle) \($0)" } ?? subtitle
-    }
+    /// Sous-titre d'un réglage : seulement « Managed by <org>. » quand une politique le verrouille.
+    /// L'explication du réglage passe en indice VoiceOver (`hint:`), pas sous le libellé.
+    func subtitle(_ key: String) -> String? { reason(key) }
 }
 
 /// « Some settings are managed by <org> and cannot be changed here. »

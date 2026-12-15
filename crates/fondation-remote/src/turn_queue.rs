@@ -703,6 +703,9 @@ mod tests {
             answer: None,
             answer_attachments: vec![],
             multi_select: true,
+            questions: vec![],
+            answers: Default::default(),
+            dismissible: false,
         };
         let json = serde_json::to_value(&multi).unwrap();
         assert_eq!(json["multi_select"], true);

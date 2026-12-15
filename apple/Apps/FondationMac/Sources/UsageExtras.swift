@@ -49,7 +49,10 @@ enum UsageFormat {
     }
     static func date(_ p: String) -> Date? {
         let f = DateFormatter()
-        f.timeZone = TimeZone(identifier: "UTC")
+        f.locale = Locale(identifier: "en_US_POSIX")
+        // Heures : clés UTC du daemon. Jours : jours locaux (paramètre `tz`), donc minuit local ;
+        // lus en UTC, "2026-12-15" s'affichait "Dec 14" en Californie.
+        f.timeZone = p.count > 10 ? TimeZone(identifier: "UTC") : TimeZone.current
         f.dateFormat = p.count > 10 ? "yyyy-MM-dd'T'HH" : "yyyy-MM-dd"
         return f.date(from: p)
     }
@@ -60,20 +63,41 @@ enum UsageFormat {
 }
 
 /// Graphique en aires et lignes par provider (UsageProviderChart de T3).
+/// Axe X en dates (quelques graduations espacées, comme T3), animé à l'entrée et à chaque
+/// changement de période ou de mesure.
 struct UsageProviderChart: View {
     @Environment(\.colorScheme) private var scheme
     let points: [UsagePoint]
     let providers: [String]
     let metric: String
     let hourly: Bool
+    /// 0 au premier affichage puis 1 : les courbes montent depuis l'axe.
+    @State private var grow: Double = 0
+
+    private struct Dated: Identifiable {
+        var id: String { "\(provider)|\(date.timeIntervalSince1970)" }
+        let date: Date
+        let provider: String
+        let value: Double
+    }
+
+    private var dated: [Dated] {
+        points.compactMap { p in UsageFormat.date(p.period).map { Dated(date: $0, provider: p.provider, value: p.value * grow) } }
+    }
+
+    /// Signature des données : relance l'animation quand la série change.
+    private var signature: String {
+        "\(metric)|\(hourly)|\(points.count)|\(points.first?.period ?? "")|\(points.reduce(0) { $0 + $1.value })"
+    }
 
     var body: some View {
-        Chart(points) { p in
-            AreaMark(x: .value("Period", p.period), y: .value("Value", p.value), stacking: .unstacked)
+        let unit: Calendar.Component = hourly ? .hour : .day
+        Chart(dated) { p in
+            AreaMark(x: .value("Period", p.date, unit: unit), y: .value("Value", p.value), stacking: .unstacked)
                 .foregroundStyle(by: .value("Provider", UsageProviders.label(p.provider)))
                 .opacity(0.12)
                 .interpolationMethod(.monotone)
-            LineMark(x: .value("Period", p.period), y: .value("Value", p.value))
+            LineMark(x: .value("Period", p.date, unit: unit), y: .value("Value", p.value))
                 .foregroundStyle(by: .value("Provider", UsageProviders.label(p.provider)))
                 .lineStyle(StrokeStyle(lineWidth: 2))
                 .interpolationMethod(.monotone)
@@ -81,8 +105,10 @@ struct UsageProviderChart: View {
         .chartForegroundStyleScale(domain: providers.map(UsageProviders.label), range: providers.map { UsageProviders.color($0, scheme) })
         .chartLegend(.hidden)
         .chartXAxis {
-            AxisMarks(values: axisValues) { v in
-                AxisValueLabel { if let s = v.as(String.self) { Text(UsageFormat.period(s, hourly: hourly)) } }
+            AxisMarks(values: .automatic(desiredCount: hourly ? 6 : 5)) { v in
+                AxisValueLabel(collisionResolution: .greedy) {
+                    if let d = v.as(Date.self) { Text(Self.label(d, hourly: hourly)) }
+                }
             }
         }
         .chartYAxis {
@@ -94,15 +120,18 @@ struct UsageProviderChart: View {
             }
         }
         .frame(height: 220)
+        .animation(.spring(duration: 0.25), value: signature)
+        .animation(.easeOut(duration: 0.35), value: grow)
+        .onAppear { grow = 1 }
         .accessibilityLabel(hourly ? (metric == "tokens" ? "Hourly processed tokens by provider" : "Hourly cost by provider")
                                    : (metric == "tokens" ? "Daily processed tokens by provider" : "Daily cost by provider"))
     }
 
-    /// Premier, milieu et dernier libellé, comme T3.
-    private var axisValues: [String] {
-        let ps = Array(Set(points.map(\.period))).sorted()
-        guard let first = ps.first, let last = ps.last else { return [] }
-        return Array(Set([first, ps[ps.count / 2], last])).sorted()
+    /// "Dec 9" ou "3 PM" (heure locale), comme les graduations de T3.
+    static func label(_ d: Date, hourly: Bool) -> String {
+        let f = DateFormatter()
+        f.dateFormat = hourly ? "h a" : "MMM d"
+        return f.string(from: d)
     }
 }
 
@@ -115,6 +144,8 @@ struct UsageStat: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label).font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
             Text(value).font(.system(size: 16, weight: .medium).monospacedDigit()).foregroundStyle(AU.fg(scheme))
+                .contentTransition(.numericText())
+                .animation(.spring(duration: 0.25), value: value)
         }
         .accessibilityElement(children: .combine)
     }
@@ -147,7 +178,9 @@ struct UsageTypeBar: View {
                         Text(s.0).font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
                         Text(format(s.1)).font(.system(size: 12).monospacedDigit()).foregroundStyle(AU.fg(scheme))
                     }
-                    .accessibilityElement(children: .combine)
+                    // T3 : préfixe lecteur d'écran "Segment" devant chaque pastille de la légende.
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Segment \(s.0) \(format(s.1))")
                 }
             }
         }
@@ -275,6 +308,8 @@ struct UsagePricesDialog: View {
     @State private var newCounter = 0
 
     static let rateLabels = ["Input", "Output", "Cache read", "Cache write"]
+    /// Noms accessibles des cellules de prix (T3 "Input rate"...).
+    static let rateFieldLabels = ["Input rate", "Output rate", "Cache read rate", "Cache write rate"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -311,7 +346,10 @@ struct UsagePricesDialog: View {
             HStack(spacing: 8) {
                 if let status { Text(status).font(.system(size: 12)).foregroundStyle(AU.muted(scheme)) }
                 Spacer()
-                if dirty { dialogButton("Discard changes", primary: false, disabled: saving) { reset() } }
+                if dirty {
+                    dialogButton("Discard changes", primary: false, disabled: saving) { reset() }
+                        .accessibilityLabel("Discard pending changes")
+                }
                 dialogButton(saving ? "Saving…" : "Save changes", primary: true, disabled: !dirty || saving) { Task { await save() } }
             }
         }
@@ -362,29 +400,41 @@ struct UsagePricesDialog: View {
                     TextField("Model ID", text: binding(d.id, \.model))
                         .accessibilityLabel("New model ID")
                 } else {
-                    Text(d.model).strikethrough(d.removed).foregroundStyle(d.removed ? AU.muted(scheme) : AU.fg(scheme))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(d.model).strikethrough(d.removed).foregroundStyle(d.removed ? AU.muted(scheme) : AU.fg(scheme))
+                        if d.removed {
+                            Text("Automatic pricing after saving").font(.system(size: 11)).foregroundStyle(AU.muted(scheme))
+                        }
+                    }
                 }
             }
             .font(.system(size: 13, design: .monospaced))
             .frame(width: 190, alignment: .leading)
             TextField("Optional", text: binding(d.id, \.mapTo))
                 .font(.system(size: 13, design: .monospaced))
-                .accessibilityLabel("Map \(d.model.isEmpty ? "new model" : d.model) to")
+                .accessibilityLabel("Map \(d.model.isEmpty ? "new model" : d.model) to model")
                 .frame(width: 150)
             ForEach(0..<4, id: \.self) { i in
                 TextField(auto.map { String(format: "%.2f", $0[i]) } ?? "0.00", text: rateBinding(d.id, i))
                     .font(.system(size: 13, design: .monospaced))
-                    .accessibilityLabel("\(Self.rateLabels[i]) rate for \(d.model.isEmpty ? "new model" : d.model)")
+                    .accessibilityLabel(Self.rateFieldLabels[i])
+                    .help("\(Self.rateLabels[i]) rate for \(d.model.isEmpty ? "new model" : d.model)")
                     .frame(maxWidth: .infinity)
             }
             Button {
+                // Un modèle vers lequel une autre ligne pointe garde son prix (T3 "{target} maps this model").
+                if !d.removed, let mapper = drafts.first(where: { !$0.removed && $0.id != d.id && !d.model.isEmpty && $0.mapTo == d.model }) {
+                    error = "\(mapper.model) maps this model. Remove it from \"Apply to\" or clear its mapping first."
+                    return
+                }
+                error = nil
                 if d.isNew { drafts.removeAll { $0.id == d.id } } else if let i = drafts.firstIndex(where: { $0.id == d.id }) { drafts[i].removed.toggle() }
             } label: {
                 AUIcon(glyph: d.isNew ? .x : .trash, size: 14, color: AU.muted(scheme)).frame(width: 24, height: 24).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(d.isNew ? "Remove new model" : (d.removed ? "Undo reset for \(d.model)" : "Reset price for \(d.model)"))
-            .help(d.isNew ? "Remove new model" : (d.removed ? "Undo reset" : "Reset to automatic"))
+            .accessibilityLabel(d.isNew ? "Remove row" : (d.removed ? "Undo reset for \(d.model)" : "Reset price for \(d.model)"))
+            .help(d.isNew ? "Remove row" : (d.removed ? "Undo reset" : "Reset to automatic"))
             .frame(width: 28)
         }
         .textFieldStyle(.roundedBorder)

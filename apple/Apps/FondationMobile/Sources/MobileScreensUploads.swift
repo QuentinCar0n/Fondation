@@ -57,6 +57,9 @@ final class MobileScreensUploadQueue {
                 Task { @MainActor in self.set(id, progress: max(p, slow ? 0.64 : 0)) }
             }
             if let ref {
+                // Retirée pendant l'envoi : la pièce n'entre pas dans le brouillon.
+                guard items.contains(where: { $0.id == id }) else { return }
+                MobileAttachmentMedia.shared.promote(upload: id, ref: ref, data: item.data)
                 items.removeAll { $0.id == id }
                 onDone(ref)
             } else {

@@ -251,19 +251,22 @@ mod tests {
             runtime_mode: RuntimeMode::Auto,
             interaction_mode: InteractionMode::Default,
             mcp_endpoint_url: None,
+            session_mcp: Default::default(),
             handoff_context: None,
             model_options: Some(o),
+            env: vec![],
+            lost_session_replay: None,
         };
         let replay = ReplayAdapter::new("replay");
         let run = tokio::spawn(async move { replay.run_turn(req, tx).await });
         let mut found = false;
         while let Some(ev) = rx.recv().await {
-            if let ProviderEvent::ItemUpserted(item) = ev {
-                if let TurnItemKind::Reasoning { text, .. } = item.kind {
-                    assert!(text.contains("Effort: xhigh. Thinking: off."), "{text}");
-                    found = true;
-                    break;
-                }
+            if let ProviderEvent::ItemUpserted(item) = ev
+                && let TurnItemKind::Reasoning { text, .. } = item.kind
+            {
+                assert!(text.contains("Effort: xhigh. Thinking: off."), "{text}");
+                found = true;
+                break;
             }
         }
         run.abort();

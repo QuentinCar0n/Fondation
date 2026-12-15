@@ -1,0 +1,686 @@
+//! Front door of the daemon's HTTP and WebSocket surface (report F-2, and the `--share` part
+//! of F-1).
+//!
+//! Three checks run before any route:
+//!
+//! 1. **Host allowlist (DNS rebinding).** A browser that resolves `evil.example` to 127.0.0.1
+//!    still sends `Host: evil.example`. Only loopback names (`127.0.0.1`, `localhost`, `[::1]`),
+//!    IP literals (no DNS, so nothing to rebind), Tailscale names (`*.ts.net`) and the names
+//!    listed in `FONDATION_ALLOWED_HOSTS` are accepted. The port is not checked: the iOS relay
+//!    tunnel and SSH forwards present their own local port, and a rebinding page cannot choose
+//!    the host part.
+//! 2. **Origin check (CSRF, cross-site WebSocket).** Native clients (URLSession, the CLI, agent
+//!    MCP clients, the relay tunnel) send no `Origin`. A state-changing request (any method but
+//!    GET, HEAD and OPTIONS) or a WebSocket upgrade that carries an `Origin` must be same-origin
+//!    with the daemon (`Origin` authority equal to `Host`). `Origin: null` is refused. There is
+//!    no CORS layer: a foreign page cannot read any answer either.
+//! 3. **Bearer token for non-local peers (`--share`, `tailscale serve`, LAN).** A request is
+//!    local when its TCP peer is loopback, its `Host` is a loopback name and no proxy header is
+//!    present. Anything else must send `Authorization: Bearer <token>`, where the token lives in
+//!    `<data>/api-token` (mode 0600, created at first start, never served over HTTP). Requests
+//!    that arrive through the Fondation Connect tunnel (relay or LAN direct path) are already
+//!    authenticated by Noise_IK and device certificates, so they are exempt.
+//!
+//! `GET /api/health` stays open to every allowed host, so a remote probe can still tell the
+//! daemon is up.
+
+use std::io::{Read, Write};
+use std::net::{IpAddr, SocketAddr};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use axum::extract::{ConnectInfo, Request, State};
+use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use serde_json::json;
+
+/// File, in the daemon data directory, that holds the per-install API token.
+pub const TOKEN_FILE: &str = "api-token";
+
+/// Marks requests that reach the daemon through the Noise-authenticated Fondation Connect
+/// tunnel (relay or LAN direct path). Only `cloud_relay`'s private tunnel listener sets it.
+#[derive(Debug, Clone, Copy)]
+pub struct TunnelPeer;
+
+pub async fn mark_tunnel(mut req: Request, next: Next) -> Response {
+    req.extensions_mut().insert(TunnelPeer);
+    next.run(req).await
+}
+
+/// Configuration of the guard: the API token and the extra host names allowed.
+#[derive(Debug, Clone, Default)]
+pub struct Guard {
+    /// `None` when the token file could not be read or created: non-local requests then fail
+    /// closed.
+    token: Option<String>,
+    extra_hosts: Vec<String>,
+}
+
+/// Why a request was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rejection {
+    Host,
+    Origin,
+    Token,
+}
+
+impl Rejection {
+    fn response(self) -> Response {
+        let (status, msg) = match self {
+            Rejection::Host => (
+                StatusCode::FORBIDDEN,
+                "Host not allowed. Connect to 127.0.0.1 or localhost.",
+            ),
+            Rejection::Origin => (
+                StatusCode::FORBIDDEN,
+                "Cross-origin requests to the Fondation daemon are not allowed.",
+            ),
+            Rejection::Token => (
+                StatusCode::UNAUTHORIZED,
+                "This Fondation daemon needs its API token (Authorization: Bearer) for connections that are not local.",
+            ),
+        };
+        let mut resp = (status, axum::Json(json!({ "error": msg }))).into_response();
+        if self == Rejection::Token {
+            resp.headers_mut().insert(
+                header::WWW_AUTHENTICATE,
+                header::HeaderValue::from_static("Bearer"),
+            );
+        }
+        resp
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Rejection::Host => "host",
+            Rejection::Origin => "origin",
+            Rejection::Token => "token",
+        }
+    }
+}
+
+/// What the guard needs to know about one request.
+pub struct RequestFacts<'a> {
+    pub method: &'a Method,
+    pub path: &'a str,
+    pub headers: &'a HeaderMap,
+    /// TCP peer, when the listener records it (`serve_http` does).
+    pub peer: Option<SocketAddr>,
+    /// Arrived through the Noise-authenticated tunnel.
+    pub tunnel: bool,
+}
+
+impl Guard {
+    /// Reads (or creates) `<data_dir>/api-token` and `FONDATION_ALLOWED_HOSTS`.
+    pub fn for_data_dir(data_dir: &Path) -> Self {
+        let token = match ensure_token(data_dir) {
+            Ok(t) => Some(t),
+            Err(e) => {
+                tracing::warn!(error = %e, "api_token_unavailable");
+                None
+            }
+        };
+        let extra_hosts = std::env::var("FONDATION_ALLOWED_HOSTS")
+            .map(|v| parse_host_list(&v))
+            .unwrap_or_default();
+        Self { token, extra_hosts }
+    }
+
+    pub fn new(token: Option<String>, extra_hosts: Vec<String>) -> Self {
+        Self {
+            token,
+            extra_hosts: extra_hosts
+                .into_iter()
+                .map(|h| normalize_name(&h))
+                .collect(),
+        }
+    }
+
+    /// Decides one request. `Ok(())` lets it through.
+    pub fn check(&self, r: &RequestFacts<'_>) -> Result<(), Rejection> {
+        let host = header_str(r.headers, header::HOST);
+        // HTTP/1.1 clients and every browser send Host. A request without it is in-process or
+        // HTTP/1.0 tooling, never a browser.
+        let host_name = match host {
+            Some(h) => {
+                let name = host_name(h).ok_or(Rejection::Host)?;
+                if !self.host_allowed(&name) {
+                    return Err(Rejection::Host);
+                }
+                Some(name)
+            }
+            None => None,
+        };
+
+        let upgrade = is_websocket_upgrade(r.headers);
+        let unsafe_method = !matches!(*r.method, Method::GET | Method::HEAD | Method::OPTIONS);
+        if (unsafe_method || upgrade)
+            && let Some(origin) = header_str(r.headers, header::ORIGIN)
+            && !same_origin(origin, host)
+        {
+            return Err(Rejection::Origin);
+        }
+
+        if r.tunnel || self.is_local(r, host_name.as_deref()) {
+            return Ok(());
+        }
+        if matches!(*r.method, Method::GET | Method::HEAD) && r.path == "/api/health" {
+            return Ok(());
+        }
+        let sent = header_str(r.headers, header::AUTHORIZATION)
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .map(str::trim);
+        match (&self.token, sent) {
+            (Some(want), Some(got)) if constant_eq(want.as_bytes(), got.as_bytes()) => Ok(()),
+            _ => Err(Rejection::Token),
+        }
+    }
+
+    fn host_allowed(&self, name: &str) -> bool {
+        is_loopback_name(name)
+            || name.parse::<IpAddr>().is_ok()
+            || name.ends_with(".ts.net")
+            || self.extra_hosts.iter().any(|h| h == name)
+    }
+
+    /// Loopback peer (or none recorded), loopback Host (or none) and no proxy header.
+    fn is_local(&self, r: &RequestFacts<'_>, host_name: Option<&str>) -> bool {
+        let peer_local = r.peer.is_none_or(|p| ip_is_loopback(p.ip()));
+        let host_local = host_name.is_none_or(is_loopback_name);
+        let proxied = ["forwarded", "x-forwarded-for", "tailscale-user-login"]
+            .iter()
+            .any(|h| r.headers.contains_key(*h));
+        peer_local && host_local && !proxied
+    }
+}
+
+/// Axum middleware: `from_fn_with_state(Arc<Guard>, local_guard::enforce)`.
+pub async fn enforce(State(guard): State<Arc<Guard>>, req: Request, next: Next) -> Response {
+    let peer = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|ci| ci.0);
+    let facts = RequestFacts {
+        method: req.method(),
+        path: req.uri().path(),
+        headers: req.headers(),
+        peer,
+        tunnel: req.extensions().get::<TunnelPeer>().is_some(),
+    };
+    match guard.check(&facts) {
+        Ok(()) => next.run(req).await,
+        Err(why) => {
+            tracing::warn!(
+                reason = why.as_str(),
+                method = %req.method(),
+                path = req.uri().path(),
+                remote = peer.is_some_and(|p| !ip_is_loopback(p.ip())),
+                "http_request_refused"
+            );
+            why.response()
+        }
+    }
+}
+
+/// Reads the token file, or creates it (32 random bytes, hex, mode 0600) on first start.
+pub fn ensure_token(data_dir: &Path) -> std::io::Result<String> {
+    let path = data_dir.join(TOKEN_FILE);
+    if let Some(t) = read_token(&path)? {
+        tighten(&path);
+        return Ok(t);
+    }
+    let bytes: [u8; 32] = rand::random();
+    let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    match opts.open(&path) {
+        Ok(mut f) => {
+            f.write_all(token.as_bytes())?;
+            f.sync_all()?;
+            Ok(token)
+        }
+        // Another router (the tunnel listener) created it first.
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            read_token(&path)?.ok_or_else(|| std::io::Error::other("api token file is empty"))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Path of the token file, for messages.
+pub fn token_path(data_dir: &Path) -> PathBuf {
+    data_dir.join(TOKEN_FILE)
+}
+
+fn read_token(path: &Path) -> std::io::Result<Option<String>> {
+    let mut s = String::new();
+    match std::fs::File::open(path) {
+        Ok(mut f) => {
+            f.read_to_string(&mut s)?;
+            let t = s.trim();
+            // A damaged file is refused (fail closed), never silently replaced.
+            if t.len() >= 16 {
+                Ok(Some(t.to_string()))
+            } else if t.is_empty() {
+                Err(std::io::Error::other("api token file is empty"))
+            } else {
+                Err(std::io::Error::other(
+                    "api token is shorter than 16 characters",
+                ))
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+fn tighten(_path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(m) = std::fs::metadata(_path)
+            && m.permissions().mode() & 0o077 != 0
+        {
+            let _ = std::fs::set_permissions(_path, std::fs::Permissions::from_mode(0o600));
+        }
+    }
+}
+
+fn header_str(h: &HeaderMap, name: header::HeaderName) -> Option<&str> {
+    h.get(name).and_then(|v| v.to_str().ok()).map(str::trim)
+}
+
+fn is_websocket_upgrade(h: &HeaderMap) -> bool {
+    header_str(h, header::UPGRADE).is_some_and(|v| v.eq_ignore_ascii_case("websocket"))
+}
+
+/// Host name of a `Host` header value, lowercased, without port, brackets or trailing dot.
+fn host_name(host: &str) -> Option<String> {
+    let host = host.trim();
+    if host.is_empty() {
+        return None;
+    }
+    let name = if let Some(rest) = host.strip_prefix('[') {
+        let (inside, after) = rest.split_once(']')?;
+        if !(after.is_empty() || after.strip_prefix(':').is_some_and(is_port)) {
+            return None;
+        }
+        inside
+    } else {
+        match host.rsplit_once(':') {
+            Some((name, port)) if is_port(port) && !name.contains(':') => name,
+            Some(_) => return None,
+            None => host,
+        }
+    };
+    if name.is_empty() || name.contains(['/', '@', ' ']) {
+        return None;
+    }
+    Some(normalize_name(name))
+}
+
+fn is_port(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 5 && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn normalize_name(name: &str) -> String {
+    name.trim().trim_end_matches('.').to_ascii_lowercase()
+}
+
+fn is_loopback_name(name: &str) -> bool {
+    matches!(name, "localhost" | "127.0.0.1" | "::1")
+}
+
+fn ip_is_loopback(ip: IpAddr) -> bool {
+    ip.to_canonical().is_loopback()
+}
+
+/// `Origin` is same-origin with the daemon when its authority equals the request's `Host`.
+fn same_origin(origin: &str, host: Option<&str>) -> bool {
+    let Some(host) = host else { return false };
+    let Some(authority) = origin
+        .strip_prefix("http://")
+        .or_else(|| origin.strip_prefix("https://"))
+    else {
+        return false;
+    };
+    let authority = authority.trim_end_matches('/');
+    !authority.is_empty() && authority.eq_ignore_ascii_case(host)
+}
+
+fn parse_host_list(v: &str) -> Vec<String> {
+    v.split(',')
+        .map(normalize_name)
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+fn constant_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::HeaderValue;
+
+    const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+    fn guard() -> Guard {
+        Guard::new(Some(TOKEN.into()), vec!["mac.example.lan".into()])
+    }
+
+    fn headers(pairs: &[(&str, &str)]) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        for (k, v) in pairs {
+            h.insert(
+                header::HeaderName::from_bytes(k.as_bytes()).unwrap(),
+                HeaderValue::from_str(v).unwrap(),
+            );
+        }
+        h
+    }
+
+    fn check(
+        method: Method,
+        path: &str,
+        h: &[(&str, &str)],
+        peer: &str,
+        tunnel: bool,
+    ) -> Result<(), Rejection> {
+        let headers = headers(h);
+        guard().check(&RequestFacts {
+            method: &method,
+            path,
+            headers: &headers,
+            peer: Some(peer.parse().unwrap()),
+            tunnel,
+        })
+    }
+
+    const LO: &str = "127.0.0.1:50000";
+    const LAN: &str = "192.168.1.20:50000";
+
+    #[test]
+    fn loopback_hosts_pass_without_token() {
+        for host in [
+            "127.0.0.1:7433",
+            "localhost:7433",
+            "LOCALHOST",
+            "[::1]:7433",
+            "localhost.:7433",
+            "127.0.0.1:61234",
+        ] {
+            assert_eq!(
+                check(Method::POST, "/api/dispatch", &[("host", host)], LO, false),
+                Ok(()),
+                "{host}"
+            );
+        }
+    }
+
+    #[test]
+    fn rebinding_hosts_are_refused() {
+        for host in [
+            "evil.example:7433",
+            "evil.example",
+            "127.0.0.1.evil.example",
+            "localhost.evil.example",
+            "user@127.0.0.1",
+            "127.0.0.1:abc",
+            "",
+        ] {
+            assert_eq!(
+                check(Method::GET, "/api/shell", &[("host", host)], LO, false),
+                Err(Rejection::Host),
+                "{host}"
+            );
+        }
+    }
+
+    #[test]
+    fn foreign_origin_is_refused_on_state_change_and_websocket() {
+        let host = ("host", "127.0.0.1:7433");
+        for origin in [
+            "https://evil.example",
+            "http://localhost:3000",
+            "null",
+            "file://",
+        ] {
+            assert_eq!(
+                check(
+                    Method::POST,
+                    "/api/dispatch",
+                    &[host, ("origin", origin)],
+                    LO,
+                    false
+                ),
+                Err(Rejection::Origin),
+                "{origin}"
+            );
+            assert_eq!(
+                check(
+                    Method::GET,
+                    "/ws",
+                    &[host, ("origin", origin), ("upgrade", "websocket")],
+                    LO,
+                    false
+                ),
+                Err(Rejection::Origin),
+                "ws {origin}"
+            );
+            // Tunnel requests get the same Origin rule.
+            assert_eq!(
+                check(
+                    Method::PUT,
+                    "/api/settings",
+                    &[host, ("origin", origin)],
+                    LO,
+                    true
+                ),
+                Err(Rejection::Origin),
+            );
+        }
+    }
+
+    #[test]
+    fn same_origin_and_no_origin_pass() {
+        let host = ("host", "127.0.0.1:7433");
+        assert_eq!(
+            check(Method::POST, "/api/dispatch", &[host], LO, false),
+            Ok(())
+        );
+        assert_eq!(
+            check(
+                Method::POST,
+                "/api/dispatch",
+                &[host, ("origin", "http://127.0.0.1:7433")],
+                LO,
+                false
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            check(
+                Method::GET,
+                "/ws",
+                &[host, ("upgrade", "websocket")],
+                LO,
+                false
+            ),
+            Ok(())
+        );
+        // A plain GET with a foreign Origin is answered without CORS headers, so the page
+        // cannot read it; it is not refused (images and links from other pages keep working).
+        assert_eq!(
+            check(
+                Method::GET,
+                "/legal",
+                &[host, ("origin", "https://evil.example")],
+                LO,
+                false
+            ),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn non_local_peers_need_the_token() {
+        let h = ("host", "192.168.1.5:7433");
+        assert_eq!(
+            check(Method::GET, "/api/shell", &[h], LAN, false),
+            Err(Rejection::Token)
+        );
+        assert_eq!(
+            check(
+                Method::GET,
+                "/api/shell",
+                &[h, ("authorization", "Bearer nope")],
+                LAN,
+                false
+            ),
+            Err(Rejection::Token)
+        );
+        let auth = format!("Bearer {TOKEN}");
+        assert_eq!(
+            check(
+                Method::POST,
+                "/api/dispatch",
+                &[h, ("authorization", &auth)],
+                LAN,
+                false
+            ),
+            Ok(())
+        );
+        // Health stays readable.
+        assert_eq!(check(Method::GET, "/api/health", &[h], LAN, false), Ok(()));
+        // Explicit share names and Tailscale names are allowed hosts, still behind the token.
+        for host in ["mac.example.lan:7433", "mac.tail1234.ts.net"] {
+            assert_eq!(
+                check(Method::GET, "/api/shell", &[("host", host)], LAN, false),
+                Err(Rejection::Token),
+                "{host}"
+            );
+        }
+    }
+
+    #[test]
+    fn proxied_loopback_requests_need_the_token() {
+        // `tailscale serve` connects from loopback with the tailnet name as Host.
+        assert_eq!(
+            check(
+                Method::GET,
+                "/api/shell",
+                &[("host", "mac.tail1234.ts.net")],
+                LO,
+                false
+            ),
+            Err(Rejection::Token)
+        );
+        assert_eq!(
+            check(
+                Method::GET,
+                "/api/shell",
+                &[
+                    ("host", "127.0.0.1:7433"),
+                    ("x-forwarded-for", "100.64.0.9")
+                ],
+                LO,
+                false
+            ),
+            Err(Rejection::Token)
+        );
+    }
+
+    #[test]
+    fn tunnel_requests_skip_the_token() {
+        // The iOS relay tunnel sends its own local port in Host.
+        assert_eq!(
+            check(
+                Method::POST,
+                "/api/dispatch",
+                &[("host", "127.0.0.1:61000")],
+                LO,
+                true
+            ),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn missing_token_fails_closed() {
+        let g = Guard::new(None, vec![]);
+        let h = headers(&[("host", "192.168.1.5:7433"), ("authorization", "Bearer x")]);
+        assert_eq!(
+            g.check(&RequestFacts {
+                method: &Method::GET,
+                path: "/api/shell",
+                headers: &h,
+                peer: Some(LAN.parse().unwrap()),
+                tunnel: false,
+            }),
+            Err(Rejection::Token)
+        );
+    }
+
+    #[test]
+    fn mapped_ipv6_loopback_is_local() {
+        let headers = headers(&[("host", "localhost:7433")]);
+        assert_eq!(
+            guard().check(&RequestFacts {
+                method: &Method::POST,
+                path: "/api/dispatch",
+                headers: &headers,
+                peer: Some("[::ffff:127.0.0.1]:5000".parse().unwrap()),
+                tunnel: false,
+            }),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn token_file_is_created_once_with_0600() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = ensure_token(dir.path()).unwrap();
+        let b = ensure_token(dir.path()).unwrap();
+        assert_eq!(a, b);
+        assert_eq!(a.len(), 64);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(token_path(dir.path()))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
+
+    #[test]
+    fn loose_token_file_is_tightened() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = token_path(dir.path());
+        std::fs::write(&p, "fedcba9876543210fedcba9876543210\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        assert_eq!(
+            ensure_token(dir.path()).unwrap(),
+            "fedcba9876543210fedcba9876543210"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&p).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
+}

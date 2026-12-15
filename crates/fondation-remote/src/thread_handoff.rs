@@ -321,13 +321,13 @@ async fn api_start(
         StatusCode::NOT_FOUND,
         format!("Thread not found: {thread_id}"),
     ))?;
-    if let Some(h) = load(&rt, &thread_id) {
-        if h.state != "failed" {
-            return Err((
-                StatusCode::CONFLICT,
-                format!("This thread is already moving to {}.", h.label),
-            ));
-        }
+    if let Some(h) = load(&rt, &thread_id)
+        && h.state != "failed"
+    {
+        return Err((
+            StatusCode::CONFLICT,
+            format!("This thread is already moving to {}.", h.label),
+        ));
     }
     let p = peer(&rt, &body.environment_id).ok_or((
         StatusCode::NOT_FOUND,
@@ -491,11 +491,12 @@ async fn api_state(
         format!("Thread not found: {thread_id}"),
     ))?;
     let mut h = load(&rt, &thread_id);
-    if let Some(cur) = h.clone() {
-        if cur.state == "pending" && !running {
-            depart(Arc::clone(&rt), thread_id.clone(), cur).await;
-            h = load(&rt, &thread_id);
-        }
+    if let Some(cur) = h.clone()
+        && cur.state == "pending"
+        && !running
+    {
+        depart(Arc::clone(&rt), thread_id.clone(), cur).await;
+        h = load(&rt, &thread_id);
     }
     let arrival = load_arrival(&rt, &thread_id);
     let awaits = arrival.as_ref().is_some_and(|a| a.limited);
@@ -525,13 +526,13 @@ async fn api_cancel(
         StatusCode::CONFLICT,
         "There is no move to cancel.".to_string(),
     ))?;
-    if let Some(id) = &body.handoff_id {
-        if id != &h.handoff_id {
-            return Err((
-                StatusCode::CONFLICT,
-                "That move is already over.".to_string(),
-            ));
-        }
+    if let Some(id) = &body.handoff_id
+        && id != &h.handoff_id
+    {
+        return Err((
+            StatusCode::CONFLICT,
+            "That move is already over.".to_string(),
+        ));
     }
     match h.state.as_str() {
         "pending" | "failed" => {
@@ -633,15 +634,15 @@ fn clone_project(rt: &Arc<FondationRuntime>, url: &str, name: &str) -> Result<()
 }
 
 pub fn receive(rt: &Arc<FondationRuntime>, body: ReceiveBody) -> Result<String, String> {
-    if body.project_id.is_none() {
-        if let Some(url) = &body.clone_remote_url {
-            let st = rt
-                .store
-                .load_orchestrator_state()
-                .map_err(|e| e.to_string())?;
-            if !st.projects.values().any(|p| p.name == body.project_name) {
-                clone_project(rt, url, &body.project_name)?;
-            }
+    if body.project_id.is_none()
+        && let Some(url) = &body.clone_remote_url
+    {
+        let st = rt
+            .store
+            .load_orchestrator_state()
+            .map_err(|e| e.to_string())?;
+        if !st.projects.values().any(|p| p.name == body.project_name) {
+            clone_project(rt, url, &body.project_name)?;
         }
     }
     let st = rt
@@ -667,7 +668,7 @@ pub fn receive(rt: &Arc<FondationRuntime>, body: ReceiveBody) -> Result<String, 
             title: body.title.clone(),
             provider_instance_id: provider,
             model_id: body.model_id.clone(),
-            runtime_mode: project.default_runtime_mode.clone(),
+            runtime_mode: project.default_runtime_mode,
             interaction_mode: Default::default(),
             use_worktree: false,
             base_branch: None,

@@ -2,7 +2,9 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-// [ios-screens] T3 iOS components/ProjectFavicon.tsx : le favicon du projet remplace le monogramme quand le
+// [ios-screens] T3 iOS components/ProjectFavicon.tsx. MobileScreensProjectIcon passe maintenant par
+// FondationKit ProjectIconView (GET /api/projects/<id>/icon, icône générée sinon) ; le magasin ci-dessous
+// reste pour les appelants qui posent encore `base`. Ancien fonctionnement : le favicon du projet remplace le monogramme quand le
 // projet en a un (libellé d'accessibilité "<projet> favicon"). Source : GET /api/projects/<id>/favicon
 // (crates/fondation-remote/src/screens_extras.rs). Sans favicon, ou s'il est en SVG (UIImage ne le lit
 // pas), le monogramme reste.
@@ -42,17 +44,10 @@ struct MobileScreensProjectIcon: View {
     let projectId: String?
     let name: String
     var size: CGFloat = 14
-    @State private var favicons = MobileScreensFavicons.shared
 
+    /// Icône partagée (FondationKit ProjectIconView) : icône d'app, favicon ou logo trouvés par le démon
+    /// (GET /api/projects/<id>/icon), sinon l'icône générée depuis le nom.
     var body: some View {
-        if let projectId, let img = favicons.image(for: projectId) {
-            Image(uiImage: img)
-                .resizable().interpolation(.high).scaledToFit()
-                .frame(width: size, height: size)
-                .clipShape(RoundedRectangle(cornerRadius: size * 0.16, style: .continuous))
-                .accessibilityLabel("\(name) favicon")
-        } else {
-            MobileProjectBadge(name: name, size: size)
-        }
+        ProjectIconView(projectId: projectId, name: name, size: size)
     }
 }

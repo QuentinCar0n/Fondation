@@ -123,7 +123,12 @@ fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
 }
 
 /// True when the request carries the expected digest of `body` for `secret`.
-pub fn signature_valid(sig: &WebhookSignature, secret: &[u8], header_value: &str, body: &[u8]) -> bool {
+pub fn signature_valid(
+    sig: &WebhookSignature,
+    secret: &[u8],
+    header_value: &str,
+    body: &[u8],
+) -> bool {
     use base64::Engine;
     let digest = hmac_sha256(secret, body);
     let expected = match sig.encoding.as_str() {
@@ -134,7 +139,11 @@ pub fn signature_valid(sig: &WebhookSignature, secret: &[u8], header_value: &str
         return false;
     };
     let (a, b) = (got.as_bytes(), expected.as_bytes());
-    let same_case = if sig.encoding == "base64" { a == b } else { a.eq_ignore_ascii_case(b) };
+    let same_case = if sig.encoding == "base64" {
+        a == b
+    } else {
+        a.eq_ignore_ascii_case(b)
+    };
     a.len() == b.len() && same_case
 }
 
@@ -155,21 +164,34 @@ async fn api_put_signature(
     Json(b): Json<SignatureBody>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let header = b.header.trim().to_ascii_lowercase();
-    if header.is_empty() || b.secret.trim().is_empty() || !["hex", "base64"].contains(&b.encoding.as_str()) {
-        return Err((StatusCode::BAD_REQUEST, "header, encoding (hex or base64) and secret are required".into()));
+    if header.is_empty()
+        || b.secret.trim().is_empty()
+        || !["hex", "base64"].contains(&b.encoding.as_str())
+    {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "header, encoding (hex or base64) and secret are required".into(),
+        ));
     }
-    let path = secret_path(&rt.store, &id).ok_or((StatusCode::BAD_REQUEST, "invalid task id".into()))?;
+    let path =
+        secret_path(&rt.store, &id).ok_or((StatusCode::BAD_REQUEST, "invalid task id".into()))?;
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        std::fs::create_dir_all(dir)
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     }
-    std::fs::write(&path, b.secret.trim()).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    std::fs::write(&path, b.secret.trim())
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
     }
     let mut opts = load(&rt.store, &id);
-    opts.signature = Some(WebhookSignature { header, encoding: b.encoding, prefix: b.prefix });
+    opts.signature = Some(WebhookSignature {
+        header,
+        encoding: b.encoding,
+        prefix: b.prefix,
+    });
     save(&rt.store, &id, &opts);
     Ok(Json(json!({ "id": id, "signature": opts.signature })))
 }
@@ -342,6 +364,24 @@ pub fn gate_passes(script: &str, root: &str) -> bool {
     }
 }
 
+/// Kv key holding the last run's error, absent after a successful run.
+pub fn last_error_key(task_id: &str) -> String {
+    format!("schedule.{task_id}.last_error")
+}
+
+/// Keeps the outcome of a run for the task list (T3 « Last run failed: <error> »).
+pub fn record_run_result(store: &FondationStore, task_id: &str, error: Option<&str>) {
+    let key = last_error_key(task_id);
+    match error {
+        Some(e) => {
+            let _ = store.put_kv(&key, &serde_json::Value::String(e.to_string()), now_ms());
+        }
+        None => {
+            let _ = store.delete_kv(&key);
+        }
+    }
+}
+
 /// Background loop for fixed-time and one-time tasks (interval tasks keep the main loop).
 pub fn spawn_time_scheduler(rt: Arc<FondationRuntime>) {
     tokio::spawn(async move {
@@ -369,11 +409,11 @@ pub fn spawn_time_scheduler(rt: Arc<FondationRuntime>) {
                         let _ = rt2.trigger_scheduled_task_with(&id, None);
                     } else {
                         // Mark the slot as handled so a failing gate does not retry every tick.
-                        if let Ok(tasks) = rt2.store.list_scheduled_tasks() {
-                            if let Some(mut t) = tasks.into_iter().find(|t| t.id == id) {
-                                t.last_run_at_ms = Some(now_ms());
-                                let _ = rt2.store.upsert_scheduled_task(&t, now_ms());
-                            }
+                        if let Ok(tasks) = rt2.store.list_scheduled_tasks()
+                            && let Some(mut t) = tasks.into_iter().find(|t| t.id == id)
+                        {
+                            t.last_run_at_ms = Some(now_ms());
+                            let _ = rt2.store.upsert_scheduled_task(&t, now_ms());
                         }
                     }
                 });
@@ -445,9 +485,11 @@ async fn api_hook(
     State(rt): State<Arc<FondationRuntime>>,
     Path(token): Path<String>,
     Query(query): Query<HashMap<String, String>>,
+    axum::extract::RawQuery(raw_query): axum::extract::RawQuery,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Value>, (StatusCode, String)> {
+    use crate::webhook_deliveries::{self as log, WebhookDelivery};
     let tasks = rt
         .store
         .list_scheduled_tasks()
@@ -457,6 +499,25 @@ async fn api_hook(
         .find(|t| !t.webhook_token.is_empty() && t.webhook_token == token)
         .ok_or((StatusCode::NOT_FOUND, "unknown webhook".into()))?;
     let opts = load(&rt.store, &task.id);
+    // T3 records every request to the URL, whatever its outcome (Deliveries dialog).
+    let mut delivery = WebhookDelivery::from_request(
+        &task.id,
+        &headers,
+        raw_query.as_deref().unwrap_or(""),
+        &body,
+        opts.signature.as_ref().map(|s| s.header.as_str()),
+    );
+    let finish = |mut d: WebhookDelivery, outcome: &str, error: Option<&str>| {
+        d.outcome = outcome.to_string();
+        d.error = error.map(str::to_string);
+        log::record(&rt.store, &d);
+    };
+    if !task.enabled && opts.mode == "webhook" {
+        finish(delivery, "disabled", Some("The task is turned off."));
+        return Ok(Json(
+            json!({ "status": "ignored", "reason": "task is off or not a webhook task" }),
+        ));
+    }
     if !task.enabled || opts.mode != "webhook" {
         return Ok(Json(
             json!({ "status": "ignored", "reason": "task is off or not a webhook task" }),
@@ -471,8 +532,14 @@ async fn api_hook(
         let ok = secret.is_some_and(|s| signature_valid(sig, &s, header_value, &body));
         if !ok {
             tracing::warn!(task_id = %task.id, "webhook_rejected_signature");
+            finish(
+                delivery,
+                "rejected_signature",
+                Some("The signature header is missing or does not match."),
+            );
             return Err((StatusCode::UNAUTHORIZED, "rejected_signature".into()));
         }
+        delivery.signature_verified = true;
     }
     let body_value: Value = serde_json::from_slice(&body)
         .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&body).into_owned()));
@@ -484,15 +551,26 @@ async fn api_hook(
         );
     }
     let request = json!({ "body": body_value, "headers": header_map, "query": query });
+    delivery.missing_fields = log::missing_placeholders(&task.prompt, &request);
 
-    if let (Some(max), Some(at)) = (opts.max_delivery_age_minutes, delivery_ms(&headers)) {
-        if now_ms() - at > (max as i64) * 60_000 {
-            return Ok(Json(
-                json!({ "status": "skipped", "reason": "older than the age limit" }),
-            ));
-        }
+    if let (Some(max), Some(at)) = (opts.max_delivery_age_minutes, delivery_ms(&headers))
+        && now_ms() - at > (max as i64) * 60_000
+    {
+        finish(
+            delivery,
+            "expired",
+            Some(&format!("Older than {max} minutes.")),
+        );
+        return Ok(Json(
+            json!({ "status": "skipped", "reason": "older than the age limit" }),
+        ));
     }
     if !filters_match(&opts.filters, &request) {
+        finish(
+            delivery,
+            "filtered",
+            Some("The request did not match every filter."),
+        );
         return Ok(Json(json!({ "status": "filtered" })));
     }
     if !opts.replay_key.trim().is_empty() {
@@ -505,6 +583,12 @@ async fn api_hook(
         let now = now_ms();
         mem.seen.retain(|_, at| now - *at < REPLAY_WINDOW_MS);
         if mem.seen.contains_key(&key) {
+            drop(mem);
+            finish(
+                delivery,
+                "duplicate",
+                Some("A request with the same key already ran."),
+            );
             return Ok(Json(json!({ "status": "duplicate" })));
         }
         mem.seen.insert(key, now);
@@ -520,6 +604,9 @@ async fn api_hook(
             first
         };
         if first {
+            delivery.pending_window = true;
+            let opener = delivery.id.clone();
+            finish(delivery, "accepted", None);
             let rt2 = Arc::clone(&rt);
             let id = task.id.clone();
             let prompt = task.prompt.clone();
@@ -528,25 +615,57 @@ async fn api_hook(
                 let latest = memory().lock().pending.remove(&key);
                 if let Some(req) = latest {
                     let text = render_template(&prompt, &req);
-                    let _ = tokio::task::spawn_blocking(move || {
-                        rt2.trigger_scheduled_task_with(&id, Some(text))
+                    let shown = text.clone();
+                    let rt3 = Arc::clone(&rt2);
+                    let id2 = id.clone();
+                    let res = tokio::task::spawn_blocking(move || {
+                        rt3.trigger_scheduled_task_with(&id2, Some(text))
                     })
                     .await;
+                    let err = match res {
+                        Ok(Ok(_)) => None,
+                        Ok(Err(e)) => Some(e),
+                        Err(e) => Some(e.to_string()),
+                    };
+                    log::update(&rt2.store, &id, &opener, |d| {
+                        d.pending_window = false;
+                        d.rendered_prompt = Some(shown);
+                        if let Some(e) = err {
+                            d.outcome = "dispatch_failed".into();
+                            d.error = Some(e);
+                        }
+                    });
                 }
             });
+        } else {
+            finish(
+                delivery,
+                "coalesced",
+                Some("Folded into the open window; the latest payload runs when it closes."),
+            );
         }
         return Ok(Json(
             json!({ "status": "coalesced", "window_secs": window }),
         ));
     }
     let text = render_template(&task.prompt, &request);
+    delivery.rendered_prompt = Some(text.clone());
     let id = task.id.clone();
     let rt2 = Arc::clone(&rt);
-    let tid = tokio::task::spawn_blocking(move || rt2.trigger_scheduled_task_with(&id, Some(text)))
+    let res = tokio::task::spawn_blocking(move || rt2.trigger_scheduled_task_with(&id, Some(text)))
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
-    Ok(Json(json!({ "status": "triggered", "thread_id": tid })))
+        .map_err(|e| e.to_string())
+        .and_then(|r| r);
+    match res {
+        Ok(tid) => {
+            finish(delivery, "accepted", None);
+            Ok(Json(json!({ "status": "triggered", "thread_id": tid })))
+        }
+        Err(e) => {
+            finish(delivery, "dispatch_failed", Some(&e));
+            Err((StatusCode::BAD_REQUEST, e))
+        }
+    }
 }
 
 /// `POST /api/schedules/{id}/rotate-webhook`: the old URL stops working immediately.
@@ -604,6 +723,7 @@ pub fn schedule_options_router(rt: Arc<FondationRuntime>) -> Router {
             axum::routing::get(api_database_storage),
         )
         .with_state(Arc::clone(&rt))
+        .merge(crate::webhook_deliveries::router(Arc::clone(&rt)))
         .merge(crate::self_update::self_update_router(rt))
 }
 
@@ -698,15 +818,46 @@ mod tests {
         // RFC 4231 test case 2.
         let d = hmac_sha256(b"Jefe", b"what do ya want for nothing?");
         let hex: String = d.iter().map(|b| format!("{b:02x}")).collect();
-        assert_eq!(hex, "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
-        let gh = WebhookSignature { header: "x-hub-signature-256".into(), encoding: "hex".into(), prefix: "sha256=".into() };
-        assert!(signature_valid(&gh, b"Jefe", &format!("sha256={hex}"), b"what do ya want for nothing?"));
-        assert!(!signature_valid(&gh, b"Jefe", &hex, b"what do ya want for nothing?"));
-        assert!(!signature_valid(&gh, b"other", &format!("sha256={hex}"), b"what do ya want for nothing?"));
-        let b64 = WebhookSignature { header: "x-sig".into(), encoding: "base64".into(), prefix: String::new() };
+        assert_eq!(
+            hex,
+            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+        );
+        let gh = WebhookSignature {
+            header: "x-hub-signature-256".into(),
+            encoding: "hex".into(),
+            prefix: "sha256=".into(),
+        };
+        assert!(signature_valid(
+            &gh,
+            b"Jefe",
+            &format!("sha256={hex}"),
+            b"what do ya want for nothing?"
+        ));
+        assert!(!signature_valid(
+            &gh,
+            b"Jefe",
+            &hex,
+            b"what do ya want for nothing?"
+        ));
+        assert!(!signature_valid(
+            &gh,
+            b"other",
+            &format!("sha256={hex}"),
+            b"what do ya want for nothing?"
+        ));
+        let b64 = WebhookSignature {
+            header: "x-sig".into(),
+            encoding: "base64".into(),
+            prefix: String::new(),
+        };
         use base64::Engine;
         let enc = base64::engine::general_purpose::STANDARD.encode(d);
-        assert!(signature_valid(&b64, b"Jefe", &enc, b"what do ya want for nothing?"));
+        assert!(signature_valid(
+            &b64,
+            b"Jefe",
+            &enc,
+            b"what do ya want for nothing?"
+        ));
     }
 
     fn req() -> Value {
@@ -919,6 +1070,59 @@ mod tests {
                 .clone()
         }
 
+        /// Every request to the webhook URL lands in the delivery log with its outcome.
+        #[tokio::test]
+        async fn webhook_requests_are_logged_with_their_outcome() {
+            use tower::ServiceExt;
+            let dir = tempfile::tempdir().unwrap();
+            let rt = runtime(dir.path());
+            seed(&rt, "new_thread");
+            let mut task = rt.store.list_scheduled_tasks().unwrap().remove(0);
+            task.webhook_token = "whk_test".into();
+            task.cron_expr = Some("webhook".into());
+            task.enabled = false;
+            rt.store.upsert_scheduled_task(&task, 200).unwrap();
+            let mut opts = load(&rt.store, "s1");
+            opts.mode = "webhook".into();
+            opts.filters = vec![WebhookFilter {
+                path: "body.action".into(),
+                op: "equals".into(),
+                value: "opened".into(),
+            }];
+            save(&rt.store, "s1", &opts);
+            let post = |body: &'static str| {
+                axum::http::Request::post("/api/hooks/whk_test")
+                    .header("content-type", "application/json")
+                    .header("authorization", "Bearer x")
+                    .body(axum::body::Body::from(body))
+                    .unwrap()
+            };
+            let app = schedule_options_router(Arc::clone(&rt));
+            app.clone()
+                .oneshot(post(r#"{"action":"opened"}"#))
+                .await
+                .unwrap();
+            task.enabled = true;
+            rt.store.upsert_scheduled_task(&task, 300).unwrap();
+            app.clone()
+                .oneshot(post(r#"{"action":"closed"}"#))
+                .await
+                .unwrap();
+            let log = crate::webhook_deliveries::list(&rt.store, "s1");
+            let outcomes: Vec<&str> = log.iter().map(|d| d.outcome.as_str()).collect();
+            assert_eq!(outcomes, vec!["filtered", "disabled"]);
+            assert_eq!(log[0].headers["authorization"], "[redacted]");
+            let resp = app
+                .oneshot(
+                    axum::http::Request::get("/api/schedules/s1/deliveries")
+                        .body(axum::body::Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+        }
+
         #[test]
         fn start_fresh_session_drops_native_session_once() {
             let dir = tempfile::tempdir().unwrap();
@@ -958,6 +1162,25 @@ mod tests {
                 .unwrap();
             assert_eq!(task.run_count, 1);
             assert_eq!(task.last_thread_id.as_deref(), Some("t1"));
+        }
+
+        #[tokio::test]
+        async fn run_outcome_is_kept_for_the_task_list() {
+            let dir = tempfile::tempdir().unwrap();
+            let rt = runtime(dir.path());
+            assert!(rt.trigger_scheduled_task_with("missing", None).is_err());
+            let err = rt.store.get_kv(&last_error_key("missing")).unwrap();
+            assert!(
+                err.and_then(|v| v.as_str().map(str::to_string))
+                    .unwrap()
+                    .contains("not found")
+            );
+            seed(&rt, "continue");
+            rt.store
+                .put_kv(&last_error_key("s1"), &serde_json::json!("boom"), 0)
+                .unwrap();
+            rt.trigger_scheduled_task_with("s1", None).unwrap();
+            assert_eq!(rt.store.get_kv(&last_error_key("s1")).unwrap(), None);
         }
 
         #[tokio::test]

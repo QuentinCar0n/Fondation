@@ -86,8 +86,17 @@ public final class PreviewStreamClient {
     public private(set) var fileChooser: PreviewStreamFileChooser?
     public var selectMenu: PreviewStreamSelectMenu?
     public private(set) var lastDownload: (name: String, url: URL)?
+    /// Host of the page that sent the download (T3 "<name> from <host> was downloaded instead.").
+    public private(set) var lastDownloadHost: String?
+    /// The tab answers (control arrived) but no frame came: T3 "is not drawing it" notice.
+    public private(set) var notDrawing = false
+    private var drawWatch: Task<Void, Never>?
     public private(set) var editableProbe = false
+    /// [chat-ui] Incrémenté à chaque réponse "probe" : la vue ouvre le clavier seulement sur un champ éditable.
+    public private(set) var probeTick = 0
     public private(set) var gone = false
+    /// [chat-ui] Actions de navigation demandées sans la main : envoyées dès que la main est prise.
+    private var pendingAfterControl: [[String: Any]] = []
 
     private let base: URL
     private let threadId: String
@@ -96,6 +105,9 @@ public final class PreviewStreamClient {
     private var task: URLSessionWebSocketTask?
     private var stopped = false
     private var failures = 0
+    /// [browser] Pane size (CSS points) and backing scale the tab fills, resent on every reconnect.
+    private var pane: (size: CGSize, scale: CGFloat)?
+    private var paneDebounce: Task<Void, Never>?
 
     public init(base: URL, threadId: String, tabId: String) {
         self.base = base
@@ -128,7 +140,31 @@ public final class PreviewStreamClient {
         t.maximumMessageSize = 16 << 20
         task = t
         t.resume()
+        if pane != nil { sendPane() }
         receive(t, maxWidth: maxWidth, maxHeight: maxHeight)
+    }
+
+    /// [browser] The tab fills the pane like a real browser: CSS viewport = pane size, device scale =
+    /// the screen's backing scale (2 on Retina), frames at device pixels. Debounced during a resize.
+    public func fitPane(_ size: CGSize, scale: CGFloat) {
+        guard size.width >= 64, size.height >= 64 else { return }
+        let rounded = CGSize(width: size.width.rounded(.down), height: size.height.rounded(.down))
+        if let p = pane, p.size == rounded, p.scale == scale { return }
+        pane = (rounded, scale)
+        paneDebounce?.cancel()
+        paneDebounce = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+            self?.sendPane()
+        }
+    }
+
+    private func sendPane() {
+        guard let task, let p = pane else { return }
+        let o: [String: Any] = ["type": "viewerSize", "width": Int(p.size.width), "height": Int(p.size.height),
+                                "deviceScaleFactor": Double(p.scale)]
+        guard let data = try? JSONSerialization.data(withJSONObject: o), let s = String(data: data, encoding: .utf8) else { return }
+        task.send(.string(s)) { _ in }
     }
 
     private func receive(_ t: URLSessionWebSocketTask, maxWidth: Int, maxHeight: Int) {
@@ -175,6 +211,7 @@ public final class PreviewStreamClient {
             guard !d.isEmpty, let src = CGImageSourceCreateWithData(d as CFData, nil),
                   let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return }
             frame = img
+            notDrawing = false
             status = .streaming
         case .string(let s):
             guard let data = s.data(using: .utf8),
@@ -190,10 +227,22 @@ public final class PreviewStreamClient {
                                                  defaultValue: d["defaultValue"] as? String ?? "",
                                                  authChallengeId: d["authChallengeId"] as? String)
                 }
+                if drawWatch == nil, frame == nil {
+                    drawWatch = Task { @MainActor [weak self] in
+                        try? await Task.sleep(for: .seconds(8))
+                        guard let self, !Task.isCancelled else { return }
+                        self.notDrawing = self.frame == nil && self.control != nil
+                    }
+                }
                 control = PreviewStreamControlState(canOperate: o["canOperate"] as? Bool ?? false,
                                                     controller: o["controller"] as? String ?? "unclaimed",
                                                     generation: o["generation"] as? Int ?? 0, dialog: dialog)
                 if control?.controller != "you" { selectMenu = nil }
+                if control?.controller == "you", !pendingAfterControl.isEmpty {
+                    let queued = pendingAfterControl
+                    pendingAfterControl = []
+                    for q in queued { send(q) }
+                }
             case "unavailable":
                 let m = o["message"] as? String ?? "The server's browser cannot start."
                 if let r = m.range(of: "then try again: ") { hostSetupCommand = String(m[r.upperBound...]) }
@@ -219,9 +268,11 @@ public final class PreviewStreamClient {
                     var c = URLComponents(url: base.appendingPathComponent("api/preview-stream/download"), resolvingAgainstBaseURL: false)!
                     c.queryItems = [.init(name: "threadId", value: threadId), .init(name: "tabId", value: tabId), .init(name: "id", value: id)]
                     if let u = c.url { lastDownload = (name, u) }
+                    lastDownloadHost = (o["url"] as? String).flatMap { URL(string: $0)?.host }
                 }
             case "probe":
                 editableProbe = o["editable"] as? Bool ?? false
+                probeTick &+= 1
             default: break
             }
         @unknown default: break
@@ -239,6 +290,26 @@ public final class PreviewStreamClient {
     }
 
     public func takeControl() { send(["type": "takeControl"]) }
+
+    /// [chat-ui] Action qui demande la main : envoyée tout de suite si on l'a, sinon la main est prise
+    /// ("Take control") et l'action part au message `control` suivant.
+    @discardableResult
+    public func operate(_ input: [String: Any]) -> Bool {
+        guard let c = control, c.canOperate else { return false }
+        if c.controller == "you" { return send(input) }
+        guard c.controller != "another-viewer" else { return false }
+        pendingAfterControl.append(input)
+        takeControl()
+        return true
+    }
+
+    /// [chat-ui] Barre d'adresse, précédent / suivant et recharger de l'onglet distant.
+    public func navigate(_ url: String) { operate(["type": "navigate", "url": url]) }
+    public func goBack() { operate(["type": "history", "delta": -1]) }
+    public func goForward() { operate(["type": "history", "delta": 1]) }
+    public func reload() { operate(["type": "reload", "ignoreCache": false]) }
+    public var isAgentControlling: Bool { control?.controller == "agent" }
+    public var hasControl: Bool { control?.controller == "you" }
     public func releaseControl() { send(["type": "releaseControl"]) }
 
     /// Page point (CSS px) for a point in a view of `size` showing the frame aspect-fit.
@@ -315,6 +386,14 @@ public final class PreviewStreamClient {
     }
 }
 
+/// [chat-ui] Poignée vers le flux affiché, pour une barre d'adresse posée hors de la vue (écran Browser iPhone).
+@MainActor
+@Observable
+public final class PreviewStreamRemote {
+    public var client: PreviewStreamClient?
+    public init() {}
+}
+
 /// The stream with T3's control row, dialog panel, and connecting/error states.
 public struct PreviewStreamView: View {
     @State private var client: PreviewStreamClient
@@ -326,24 +405,57 @@ public struct PreviewStreamView: View {
     @State private var uploadError: String?
     private let compact: Bool
 
-    public init(base: URL, threadId: String, tabId: String, compact: Bool = false) {
+    private let remote: PreviewStreamRemote?
+    @State private var lastDrag: CGSize = .zero
+    /// [browser] Mac panel: the remote tab takes the pane's size and Retina scale.
+    private let fillsPane: Bool
+    @Environment(\.displayScale) private var displayScale
+
+    /// Page address, for the frame's accessibility name (T3 "PDF document" for a PDF tab).
+    private let pageURL: String?
+
+    /// [browser] iPhone chrome (PreviewStreamMobile.swift): floating driving bar, zoomable page that
+    /// fills the pane, watching hint. The top control row is not shown then.
+    private let mobileChrome: Bool
+    @State private var nudge = 0
+    @State private var hintVisible = false
+    @State private var hintTask: Task<Void, Never>?
+
+    public init(base: URL, threadId: String, tabId: String, compact: Bool = false, remote: PreviewStreamRemote? = nil, pageURL: String? = nil, fillsPane: Bool = false, mobileChrome: Bool = false) {
         _client = State(initialValue: PreviewStreamClient(base: base, threadId: threadId, tabId: tabId))
+        self.fillsPane = fillsPane
+        self.mobileChrome = mobileChrome
+        self.pageURL = pageURL
         self.compact = compact
+        self.remote = remote
     }
 
     public var body: some View {
         VStack(spacing: 0) {
             // With control, "Release control" stays reachable (T3 keeps it in the bar's menu).
-            if !compact { controlRow }
+            if !compact && !mobileChrome { controlRow }
             GeometryReader { geo in
                 ZStack {
                     Color.black.opacity(0.04)
-                    if let img = client.frame {
-                        Image(decorative: img, scale: 1).resizable().interpolation(.medium).aspectRatio(contentMode: .fit)
-                            .accessibilityLabel("Browser page")
+                    #if os(iOS)
+                    if mobileChrome {
+                        mobileCanvas(size: geo.size)
+                    } else {
+                        framePicture
+                        inputLayer(size: geo.size)
                     }
+                    #else
+                    framePicture
                     inputLayer(size: geo.size)
+                    #endif
+                    keyboardField
                     if client.status != .streaming { statusOverlay }
+                    if client.notDrawing && client.frame == nil && !compact {
+                        Text("The server's browser loaded this page but is not drawing it. Try reloading, or open the page in a browser on this computer.")
+                            .font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            .frame(maxWidth: 360).padding(24)
+                    }
+                    if mobileChrome { mobileOverlay }
                 }
                 .onAppear {
                     #if canImport(UIKit)
@@ -352,16 +464,29 @@ public struct PreviewStreamView: View {
                     let scale = NSScreen.main?.backingScaleFactor ?? 2
                     #endif
                     client.start(maxWidth: Int(geo.size.width * scale), maxHeight: Int(geo.size.height * scale))
+                    if fillsPane { client.fitPane(geo.size, scale: displayScale) }
                 }
+                .onChange(of: geo.size) { _, size in if fillsPane { client.fitPane(size, scale: displayScale) } }
+                .onChange(of: displayScale) { _, scale in if fillsPane { client.fitPane(geo.size, scale: scale) } }
             }
             if let d = client.control?.dialog, !compact { dialogPanel(d) }
             if client.fileChooser != nil, !compact { fileChooserPanel }
             if let dl = client.lastDownload, !compact {
-                Link(destination: dl.url) { Label("Download \(dl.name)", systemImage: "arrow.down.circle") }
-                    .font(.system(size: 12)).padding(8)
+                HStack(spacing: 8) {
+                    if let host = client.lastDownloadHost {
+                        Text("\(Text(dl.name).bold()) from \(host) was downloaded instead.")
+                            .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                    Spacer(minLength: 0)
+                    Link(destination: dl.url) { Label("Download \(dl.name)", systemImage: "arrow.down.circle") }
+                        .font(.system(size: 12))
+                }
+                .padding(8)
             }
         }
-        .onDisappear { client.stop() }
+        .onAppear { remote?.client = client }
+        .onDisappear { client.stop(); if remote?.client === client { remote?.client = nil } }
+        .onChange(of: client.probeTick) { keyboard = client.editableProbe && client.hasControl }
         .sheet(item: $client.selectMenu) { menu in selectSheet(menu) }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.item], allowsMultipleSelection: client.fileChooser?.multiple ?? false) { r in
             let urls = (try? r.get()) ?? []
@@ -369,12 +494,94 @@ public struct PreviewStreamView: View {
         }
     }
 
+    /// Frame pixels per CSS point: 2 on a Retina pane, so the picture maps 1:1 to device pixels
+    /// instead of a 1x image stretched up.
+    private var framePixelScale: CGFloat {
+        guard let img = client.frame, client.viewport.width > 0 else { return 1 }
+        return max(1, CGFloat(img.width) / client.viewport.width)
+    }
+
+    @ViewBuilder private var framePicture: some View {
+        if let img = client.frame {
+            Image(decorative: img, scale: framePixelScale).resizable().interpolation(.high).antialiased(true)
+                .aspectRatio(contentMode: .fit)
+                .accessibilityLabel(isPDF ? "PDF document" : "Browser page")
+        }
+    }
+
+
+    private var driveMode: PreviewDriveMode { PreviewDriveMode(client.control) }
+
+    #if os(iOS)
+    private func mobileCanvas(size: CGSize) -> some View {
+        PreviewStreamZoomCanvas(
+            image: client.frame, pixelScale: framePixelScale, driving: client.hasControl,
+            accessibilityName: isPDF ? "PDF document" : "Browser page",
+            onTap: { pt, pane in if let p = client.pagePoint(pt, in: pane) { client.click(p) } },
+            onScroll: { pt, pane, dx, dy in
+                guard let p = client.pagePoint(pt, in: pane) else { return }
+                let vw = client.viewport.width, vh = client.viewport.height
+                guard vw > 0, vh > 0 else { return }
+                // Pane points to page CSS pixels: the page follows the finger.
+                let k = 1 / min(pane.width / vw, pane.height / vh)
+                client.scroll(at: p, dx: dx * k, dy: dy * k)
+            },
+            onBlockedTap: showWatchHint)
+    }
+    #endif
+
+    private func showWatchHint() {
+        guard client.status == .streaming else { return }
+        nudge &+= 1
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { hintVisible = true }
+        hintTask?.cancel()
+        hintTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.6))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.25)) { hintVisible = false }
+        }
+    }
+
+    /// Floating driving bar, the watching hint, and an accent edge while the user drives.
+    private var mobileOverlay: some View {
+        ZStack {
+            if driveMode == .you {
+                RoundedRectangle(cornerRadius: 0)
+                    .strokeBorder(PreviewDriveMode.driveTint.opacity(0.85), lineWidth: 2)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+            if hintVisible && driveMode != .you {
+                PreviewWatchHint(mode: driveMode).allowsHitTesting(false)
+            }
+            VStack {
+                Spacer()
+                PreviewDriveBar(mode: driveMode, nudge: nudge,
+                                onTake: { client.takeControl() },
+                                onGiveBack: { client.releaseControl() })
+                    .padding(.horizontal, 12).padding(.bottom, 10)
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: driveMode)
+        .onChange(of: driveMode) { _, m in if m == .you { hintVisible = false } }
+    }
+
+    private var isPDF: Bool {
+        guard let p = pageURL.flatMap(URL.init(string:))?.path.lowercased() else { return false }
+        return p.hasSuffix(".pdf")
+    }
+
     private var controlRow: some View {
         HStack(spacing: 8) {
             if client.control?.controller == "agent" {
-                Image(systemName: "sparkles").font(.system(size: 11)).foregroundStyle(.secondary)
+                // [chat-ui] "Agent has control" : pastille animée, le spectateur voit que l'agent pilote la page.
+                Image(systemName: "sparkles").font(.system(size: 11, weight: .semibold)).foregroundStyle(FondationPalette.workingBlue)
+                    .symbolEffect(.pulse, options: .repeating)
+            } else if client.control?.controller == "you" {
+                Image(systemName: "hand.tap").font(.system(size: 11)).foregroundStyle(FondationPalette.doneGreen)
             }
-            Text(client.control?.label ?? "Connecting...").font(.system(size: 12)).foregroundStyle(.secondary)
+            Text(client.control?.label ?? "Connecting...").font(.system(size: 12, weight: client.control?.controller == "agent" ? .medium : .regular))
+                .foregroundStyle(client.control?.controller == "agent" ? Color.primary : Color.secondary)
                 .accessibilityIdentifier("previewStreamControlLabel")
             Spacer()
             if let c = client.control, c.canOperate {
@@ -384,7 +591,7 @@ public struct PreviewStreamView: View {
                         .accessibilityIdentifier("previewStreamRelease")
                 } else {
                     Button("Take control") { client.takeControl() }
-                        .buttonStyle(.bordered).controlSize(.small)
+                        .buttonStyle(.borderedProminent).controlSize(.small)
                         .disabled(c.controller == "another-viewer")
                         .accessibilityIdentifier("previewStreamTake")
                 }
@@ -399,22 +606,37 @@ public struct PreviewStreamView: View {
         Color.clear.contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
+                    .onChanged { v in
+                        // [chat-ui] Défilement continu : la page suit le doigt pendant le geste.
+                        guard mine, hypot(v.translation.width, v.translation.height) >= 6,
+                              let p = client.pagePoint(v.startLocation, in: size) else { return }
+                        let dx = v.translation.width - lastDrag.width, dy = v.translation.height - lastDrag.height
+                        guard abs(dx) + abs(dy) > 4 else { return }
+                        lastDrag = v.translation
+                        client.scroll(at: p, dx: -dx * 2, dy: -dy * 2)
+                    }
                     .onEnded { v in
+                        defer { lastDrag = .zero }
                         guard mine else { return }
                         let moved = hypot(v.translation.width, v.translation.height)
                         if moved < 6, let p = client.pagePoint(v.location, in: size) {
+                            // Le clavier s'ouvre si la page dit que le point est éditable (réponse "probe").
                             client.click(p)
-                            keyboard = true
                         } else if let p = client.pagePoint(v.startLocation, in: size) {
-                            client.scroll(at: p, dx: -v.translation.width * 2, dy: -v.translation.height * 2)
+                            let dx = v.translation.width - lastDrag.width, dy = v.translation.height - lastDrag.height
+                            if abs(dx) + abs(dy) > 0.5 { client.scroll(at: p, dx: -dx * 2, dy: -dy * 2) }
                         }
                     }
             )
             #if os(macOS)
             .onContinuousHover { _ in }
             #endif
-        // Hidden field that turns the device keyboard into page text and keys.
-        TextField("", text: $typing)
+    }
+
+    /// Hidden field that turns the device keyboard into page text and keys.
+    private var keyboardField: some View {
+        let mine = client.control?.controller == "you"
+        return TextField("", text: $typing)
             .focused($keyboard)
             .opacity(0.01).frame(width: 1, height: 1)
             .autocorrectionDisabled()
@@ -510,6 +732,7 @@ public struct PreviewStreamView: View {
                 Spacer()
                 Button("Cancel") { Task { uploadError = await client.upload([]) } }.buttonStyle(.plain)
                 Button(client.fileChooser?.multiple == true ? "Choose files" : "Choose file") { picking = true }.buttonStyle(.bordered)
+                    .accessibilityHint("Choose files for the page")
             }
         }
         .padding(12)
@@ -527,6 +750,7 @@ public struct PreviewStreamView: View {
                 .disabled(o.disabled)
             }
             .navigationTitle("Choose an option")
+            .accessibilityLabel("Page select options")
         }
         .presentationDetents([.medium, .large])
     }

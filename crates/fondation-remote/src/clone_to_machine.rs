@@ -104,20 +104,20 @@ fn git_out(root: &Path, args: &[&str]) -> Option<String> {
 /// Forme SSH et HTTPS d'une URL de remote GitHub/GitLab (`git@host:o/r.git` ou `https://host/o/r`).
 pub fn remote_forms(url: &str) -> (Option<String>, Option<String>) {
     let u = url.trim();
-    if let Some(rest) = u.strip_prefix("git@") {
-        if let Some((host, path)) = rest.split_once(':') {
-            return (Some(u.to_string()), Some(format!("https://{host}/{path}")));
-        }
+    if let Some(rest) = u.strip_prefix("git@")
+        && let Some((host, path)) = rest.split_once(':')
+    {
+        return (Some(u.to_string()), Some(format!("https://{host}/{path}")));
     }
-    if let Some(rest) = u.strip_prefix("https://") {
-        if let Some((host, path)) = rest.split_once('/') {
-            let path = if path.ends_with(".git") {
-                path.to_string()
-            } else {
-                format!("{path}.git")
-            };
-            return (Some(format!("git@{host}:{path}")), Some(u.to_string()));
-        }
+    if let Some(rest) = u.strip_prefix("https://")
+        && let Some((host, path)) = rest.split_once('/')
+    {
+        let path = if path.ends_with(".git") {
+            path.to_string()
+        } else {
+            format!("{path}.git")
+        };
+        return (Some(format!("git@{host}:{path}")), Some(u.to_string()));
     }
     (None, None)
 }

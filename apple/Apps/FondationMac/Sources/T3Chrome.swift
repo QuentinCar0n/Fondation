@@ -4,14 +4,22 @@ import SwiftUI
 
 struct ProjectBadge: View {
     let name: String
+    /// Icône choisie dans « Choose project icon » (rangée par nom, voir ProjectIconChoice).
+    @AppStorage private var icon: String
+    init(name: String) {
+        self.name = name
+        _icon = AppStorage(wrappedValue: "", ProjectIconChoice.byNameKey(name))
+    }
     var body: some View {
-        let tint = T3.badgeTint(for: name)
-        Text(T3.monogram(name))
-            .font(.system(size: 8, weight: .bold, design: .monospaced))
-            .foregroundStyle(tint)
-            .frame(width: 18, height: 18)
-            .background(tint.opacity(0.18))
-            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+        if let c = ProjectIconChoice(icon) {
+            ProjectIconGlyph(name: name, size: 18, choice: c)
+        } else {
+            monogram
+        }
+    }
+    /// Icône du projet (détectée par le démon) ou icône générée depuis le nom.
+    private var monogram: some View {
+        ProjectIconView(name: name, size: 18)
     }
 }
 
@@ -224,6 +232,8 @@ enum TimelineBlock: Identifiable {
     }
 
     static func build(_ items: [TurnItem], workingRunId: String?) -> [TimelineBlock] {
+        // Identical failures in a row show once, with a count (TimelineFailureStreaks, FondationKit).
+        let items = TimelineFailureStreaks.visible(items)
         var out: [TimelineBlock] = []
         var i = 0
         let standalone: Set<String> = [
@@ -235,6 +245,8 @@ enum TimelineBlock: Identifiable {
             "feedback_request", "handoff_request", "link_request", "compaction", "fork", "run_interrupt_result",
             // T3 `thread_created` (lifecycle row) and `workflowOpening` (opening block).
             "created_thread", "workflow_opening",
+            // T3 HandoffRow "Context handoff" and modelSwitch note, their own rows.
+            "handoff",
         ]
         while i < items.count {
             let it = items[i]
@@ -282,29 +294,56 @@ struct WorkedForRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                expanded.toggle()
+                withAnimation(.snappy(duration: 0.28)) { expanded.toggle() }
             } label: {
-                HStack(spacing: 5) {
-                    Text(running ? "Working for \(T3.duration(durationMs))" : "Worked for \(T3.duration(durationMs))")
-                        .font(T3.body)
+                HStack(spacing: 6) {
+                    Text(TimelineWorkLabels.worked(running: running, duration: T3.duration(durationMs)))
+                        .font(T3.theme == .codex ? TimelineWorkLabels.statusFont(13) : T3.body)
                         .foregroundStyle(T3.textMuted(scheme))
-                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                        .layoutPriority(1)
+                    // Résumé compact du pli en icônes (Claude Code, Codex), comme sur iPhone.
+                    TimelineWorkSummary(stats: .init(items))
+                    Image(systemName: "chevron.right")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(T3.textDim(scheme))
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
                 }
+                .lineLimit(1)
                 .padding(.vertical, 6)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
 
-            Rectangle().fill(T3.divider(scheme)).frame(height: 1)
-
-            if expanded || running {
+            if !expanded, running, let last = items.last {
+                // Replié par défaut pendant le run : seule la dernière commande en cours, qui glisse à chaque nouvelle.
+                ZStack(alignment: .leading) {
+                    render(last)
+                        .id(last.id)
+                        .transition(.asymmetric(
+                            insertion: .move(edge: .bottom).combined(with: .opacity),
+                            removal: .move(edge: .top).combined(with: .opacity)))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .clipped()
+                .padding(.leading, 12)
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(T3.divider(scheme)).frame(width: 1)
+                }
+                .padding(.vertical, 4)
+                .animation(.spring(response: 0.38, dampingFraction: 0.86), value: last.id)
+            }
+            if expanded {
                 // T3 : la liste dépliée du groupe porte l'aria-label "Tool calls".
+                // Contenu sous un filet vertical discret plutôt qu'un trait plein sous chaque pli (même idiome qu'iOS).
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(items) { render($0) }
                 }
-                .padding(.top, 12)
+                .padding(.leading, 12)
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(T3.divider(scheme)).frame(width: 1)
+                }
+                .padding(.vertical, 4)
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Tool calls")
             }
@@ -742,7 +781,7 @@ struct T3IconButton: View {
         Button(action: action) {
             T3Icon(name: icon, size: iconSize, color: active || hover ? T3.fg(scheme) : (restColor ?? T3.fgMuted(scheme)))
                 .frame(width: size, height: size)
-                .background(active ? Color.white.opacity(0.04) : (hover ? Color.white.opacity(0.06) : .clear))
+                .background(active ? T3.fg(scheme).opacity(scheme == .dark ? 0.04 : 0.06) : (hover ? T3.fg(scheme).opacity(scheme == .dark ? 0.06 : 0.07) : .clear))
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .contentShape(Rectangle())
                 .onHover { hover = $0 }
@@ -757,15 +796,22 @@ struct T3IconButton: View {
 struct T3ProjectBadge: View {
     let name: String
     var size: CGFloat = 14
+    @AppStorage private var icon: String
+    init(name: String, size: CGFloat = 14) {
+        self.name = name
+        self.size = size
+        _icon = AppStorage(wrappedValue: "", ProjectIconChoice.byNameKey(name))
+    }
     var body: some View {
-        let tint = T3.badgeTint(for: name)
-        Text(T3.monogram(name))
-            .font(.system(size: size * 8.25 / 16, weight: .bold))
-            .tracking(-0.3)
-            .foregroundStyle(tint)
-            .frame(width: size, height: size)
-            .background(tint.opacity(0.14))
-            .clipShape(RoundedRectangle(cornerRadius: size * 0.25, style: .continuous))
+        if let c = ProjectIconChoice(icon) {
+            ProjectIconGlyph(name: name, size: size, choice: c)
+        } else {
+            monogram
+        }
+    }
+    /// Icône du projet (détectée par le démon) ou icône générée depuis le nom.
+    private var monogram: some View {
+        ProjectIconView(name: name, size: size)
     }
 }
 
@@ -773,7 +819,7 @@ struct T3ProjectBadge: View {
 
 /// État local de la sidebar (T3 garde aussi ces préférences côté client) :
 /// portée projet, projets épinglés, ordre des threads épinglés, recherches récentes,
-/// threads archivés (pas de route serveur), notifications "Woke" ignorées, multi-sélection, annulation.
+/// notifications "Woke" ignorées, multi-sélection, annulation. Les archives vivent sur le démon.
 @MainActor
 @Observable
 final class SidebarState {
@@ -781,11 +827,7 @@ final class SidebarState {
     /// "all", "none" (sans projet) ou un identifiant de projet.
     var scope: String { didSet { d.set(scope, forKey: "fondation.sidebar.scope") } }
     private(set) var pinnedProjects: [String]
-    private(set) var pinOrder: [String]
-    /// Ordre glissé-déposé de la section Active (T3 : réordonnancement manuel).
-    private(set) var activeOrder: [String]
     private(set) var recentSearches: [String]
-    private(set) var archived: Set<String>
     var selection: Set<String> = []
     var anchorId: String?
     var regenerating: Set<String> = []
@@ -794,10 +836,20 @@ final class SidebarState {
     init() {
         scope = d.string(forKey: "fondation.sidebar.scope") ?? "all"
         pinnedProjects = d.stringArray(forKey: "fondation.sidebar.pinnedProjects") ?? []
-        pinOrder = d.stringArray(forKey: "fondation.sidebar.pinOrder") ?? []
-        activeOrder = d.stringArray(forKey: "fondation.sidebar.activeOrder") ?? []
         recentSearches = d.stringArray(forKey: "fondation.sidebar.recentSearches") ?? []
-        archived = Set(d.stringArray(forKey: "fondation.sidebar.archived") ?? [])
+    }
+
+    /// Les anciennes versions archivaient dans UserDefaults (`fondation.sidebar.archived`) : envoie
+    /// chaque fil listé au démon une fois (`POST /api/threads/archive`), puis efface la liste.
+    func migrateLegacyArchived(_ store: FondationStoreViewModel) async {
+        let key = "fondation.sidebar.archived"
+        guard let ids = d.stringArray(forKey: key), store.shell != nil else { return }
+        if !ids.isEmpty {
+            let r = await store.archiveThreads(ids)
+            // Serveur trop ancien : garder la liste pour une prochaine tentative.
+            if r.done.isEmpty && r.failures.values.contains(where: { $0.contains("does not support") }) { return }
+        }
+        d.removeObject(forKey: key)
     }
 
     /// "Auto-settle behavior › Never" lives on the daemon (`set_thread_auto_settle`, T3
@@ -818,44 +870,20 @@ final class SidebarState {
         d.set(pinnedProjects, forKey: "fondation.sidebar.pinnedProjects")
     }
 
-    /// Range les threads épinglés selon l'ordre glissé-déposé, les nouveaux en tête.
-    func orderPinned(_ threads: [ThreadSummary]) -> [ThreadSummary] {
-        let rank = Dictionary(uniqueKeysWithValues: pinOrder.enumerated().map { ($1, $0) })
-        return threads.sorted {
-            switch (rank[$0.id], rank[$1.id]) {
-            case let (a?, b?): return a < b
-            case (nil, _?): return true
-            case (_?, nil): return false
-            default: return $0.updatedAtMs > $1.updatedAtMs
-            }
-        }
-    }
-    /// Déplace `id` juste avant `before` (nil = à la fin) dans l'ordre des épinglés.
-    func movePinned(_ id: String, before: String?, current: [String]) {
-        var order = current.filter { $0 != id }
-        if let before, let i = order.firstIndex(of: before) { order.insert(id, at: i) } else { order.append(id) }
-        pinOrder = order
-        d.set(pinOrder, forKey: "fondation.sidebar.pinOrder")
-    }
+    // Ordre manuel des sections Pinned et Active : tenu par le démon (`reorder_threads`, champs
+    // `pin_order` / `active_order`), comme sur iOS, pour que les deux appareils montrent le même ordre.
+    // Les anciennes listes locales (`fondation.sidebar.pinOrder` / `.activeOrder`) ne servent plus.
+    func orderPinned(_ threads: [ThreadSummary]) -> [ThreadSummary] { ThreadListOrder.pinned(threads) }
+    func orderActive(_ threads: [ThreadSummary]) -> [ThreadSummary] { ThreadListOrder.active(threads) }
 
-    /// Actifs : ordre manuel d'abord, les threads jamais déplacés gardent l'ordre par activité récente.
-    func orderActive(_ threads: [ThreadSummary]) -> [ThreadSummary] {
-        let byRecent = threads.sorted { $0.updatedAtMs > $1.updatedAtMs }
-        guard !activeOrder.isEmpty else { return byRecent }
-        let rank = Dictionary(activeOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
-        var placed = byRecent.filter { rank[$0.id] != nil }.sorted { rank[$0.id]! < rank[$1.id]! }
-        for t in byRecent where rank[t.id] == nil {
-            // Un thread non classé se place avant le premier thread classé moins récent que lui.
-            let i = placed.firstIndex { $0.updatedAtMs < t.updatedAtMs } ?? placed.count
-            placed.insert(t, at: i)
-        }
-        return placed
+    /// Déplace `id` juste avant `before` (nil = à la fin) dans les épinglés.
+    func movePinned(_ id: String, before: String?, current: [String], store: FondationStoreViewModel) {
+        let order = ThreadListOrder.moving(id, before: before, in: current)
+        Task { await store.reorderThreads(section: "pinned", threadIds: order) }
     }
-    func moveActive(_ id: String, before: String?, current: [String]) {
-        var order = current.filter { $0 != id }
-        if let before, let i = order.firstIndex(of: before) { order.insert(id, at: i) } else { order.append(id) }
-        activeOrder = order
-        d.set(activeOrder, forKey: "fondation.sidebar.activeOrder")
+    func moveActive(_ id: String, before: String?, current: [String], store: FondationStoreViewModel) {
+        let order = ThreadListOrder.moving(id, before: before, in: current)
+        Task { await store.reorderThreads(section: "active", threadIds: order) }
     }
 
     func rememberSearch(_ q: String) {
@@ -868,14 +896,11 @@ final class SidebarState {
     }
     func clearSearchHistory() { recentSearches = []; d.set(recentSearches, forKey: "fondation.sidebar.recentSearches") }
 
-    func setArchived(_ ids: [String], _ on: Bool) {
-        if on { archived.formUnion(ids) } else { archived.subtract(ids) }
-        d.set(Array(archived), forKey: "fondation.sidebar.archived")
-    }
-
     func notify(_ action: String, count: Int, undo: @escaping @MainActor () async -> Void) {
-        let n = SidebarUndo(summary: count == 1 ? "\(action)," : "\(action) \(count),", run: undo)
+        let n = SidebarUndo(summary: count == 1 ? "\(action)," : "\(action) \(count),", run: undo, action: action, count: count)
         self.undo = n
+        // T3 showThreadUndoNotice : la notice est annoncée à part (« Unpinned 2 threads, ⌘Z to undo »).
+        SidebarUndo.announce("\(n.spoken), ⌘Z to undo")
         let id = n.id
         DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
             if self?.undo?.id == id { self?.undo = nil }
@@ -887,22 +912,60 @@ struct SidebarUndo: Identifiable {
     let id = UUID()
     let summary: String
     let run: @MainActor () async -> Void
+    var action = ""
+    var count = 1
+
+    private var noun: String { count == 1 ? "1 thread" : "\(count) threads" }
+    /// T3 SUMMARY : « Archived 2 threads », « Unpinned 1 thread ».
+    var spoken: String { "\(action) \(noun)" }
+    /// T3 UNDONE : « Undid snooze of 2 threads », « Undid unpin of 1 thread ».
+    var undone: String? {
+        switch action {
+        case "Settled": return "Undid settle of \(noun)"
+        case "Snoozed": return "Undid snooze of \(noun)"
+        case "Unpinned": return "Undid unpin of \(noun)"
+        case "Archived": return "Undid archive of \(noun)"
+        default: return nil
+        }
+    }
+
+    @MainActor func announceUndone() { if let undone { Self.announce(undone) } }
+
+    @MainActor static func announce(_ text: String) {
+        guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { return }
+        NSAccessibility.post(element: window, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
 }
 
 /// Commandes serveur que FondationKit n'expose pas encore (SnoozeThread, group_name, lecture d'un thread sans le sélectionner).
 enum SidebarAPI {
     /// "Indefinitely" : réveil repoussé à l'an 9999 (le serveur traite `null` comme "pas de snooze").
     static let indefinitely = Date(timeIntervalSince1970: 253_402_300_000)
-    static func dispatch(_ base: URL, _ command: [String: Any]) async {
+    /// Renvoie false si le daemon refuse la commande ou ne répond pas (toasts d'échec T3).
+    @discardableResult
+    static func dispatch(_ base: URL, _ command: [String: Any]) async -> Bool {
         var req = URLRequest(url: base.appendingPathComponent("api/dispatch"))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["idempotency_key": "k_\(UUID().uuidString)", "command": command])
-        _ = try? await URLSession.shared.data(for: req)
+        guard let (_, resp) = try? await URLSession.shared.data(for: req), let http = resp as? HTTPURLResponse else { return false }
+        return (200..<300).contains(http.statusCode)
     }
-    static func snooze(_ base: URL, _ threadId: String, until: Date?) async {
+    @discardableResult
+    static func snooze(_ base: URL, _ threadId: String, until: Date?) async -> Bool {
         await dispatch(base, ["type": "snooze_thread", "thread_id": threadId,
                               "snoozed_until_ms": until.map { Int64($0.timeIntervalSince1970 * 1000) } as Any])
+    }
+    @discardableResult
+    static func pin(_ base: URL, _ threadId: String, _ pinned: Bool) async -> Bool {
+        await dispatch(base, ["type": "update_thread", "thread_id": threadId, "title": NSNull(), "provider_instance_id": NSNull(),
+                              "model_id": NSNull(), "runtime_mode": NSNull(), "interaction_mode": NSNull(), "pinned": pinned,
+                              "group_name": NSNull()])
+    }
+    @discardableResult
+    static func settle(_ base: URL, _ threadId: String, _ settled: Bool) async -> Bool {
+        await dispatch(base, ["type": "settle_thread", "thread_id": threadId, "settled": settled])
     }
     /// `name` vide = retirer du groupe.
     static func setGroup(_ base: URL, _ threadId: String, _ name: String) async {
@@ -1375,4 +1438,192 @@ struct SidebarUndoPill: View {
         .keyboardShortcut("z", modifiers: .command)
         .help("Undo")
     }
+}
+
+// ── Minimap fixe de la timeline (position actuelle) ──
+
+/// Lignes du fil à l'écran, tenues hors de la vue principale : seul le rail se redessine pendant
+/// le défilement.
+/// Chaque ligne publie son cadre dans le contenu du fil (`contentSpace`) : il ne change qu'au
+/// layout. Le contenu publie sa position dans le ScrollView (`viewportSpace`) : toujours à jour,
+/// car il n'est jamais déchargé. La partie visible en découle, composer flottant exclu.
+/// La LazyVStack garde en cache des lignes hors écran sans les remesurer ni appeler
+/// `onDisappear` : quand le contenu au-dessus change (fenêtre de la page qui glisse pendant un
+/// tour), leur cadre reste figé à une place désormais occupée par d'autres lignes. Deux lignes ne
+/// se chevauchent jamais : en cas de chevauchement, la mesure la plus récente l'emporte.
+@MainActor @Observable
+final class TimelineMinimapState {
+    nonisolated static let contentSpace = "timelineContent"
+    nonisolated static let viewportSpace = "timelineViewport"
+    /// Cadre vertical de chaque ligne chargée, dans le contenu, et numéro de la mesure.
+    var frames: [String: (range: ClosedRange<CGFloat>, seq: Int, owner: UUID)] = [:]
+    private var seq = 0
+    /// Haut du contenu dans le ScrollView (négatif une fois défilé).
+    var contentTop: CGFloat = 0
+    /// Hauteur du contenu.
+    var contentHeight: CGFloat = 0
+    /// Hauteur du ScrollView du fil.
+    var viewportHeight: CGFloat = 0
+    /// Hauteur cachée par le composer flottant, en bas du ScrollView.
+    var bottomInset: CGFloat = 0
+
+    /// `owner` : la vue qui mesure. Quand un tour se termine, sa ligne est recréée sous le même id et
+    /// l'ancienne vue disparaît après l'apparition de la nouvelle : elle ne doit pas effacer sa mesure.
+    func setFrame(_ id: String, _ r: ClosedRange<CGFloat>?, owner: UUID) {
+        guard let r else {
+            if frames[id]?.owner == owner { frames[id] = nil }
+            return
+        }
+        if frames[id]?.range != r || frames[id]?.owner != owner { seq += 1; frames[id] = (r, seq, owner) }
+    }
+
+    func reset() { frames = [:] }
+
+    /// Lignes qui montrent au moins 6 pt (ou toute leur hauteur) entre le haut du fil et le composer.
+    var visibleIds: Set<String> {
+        // Le retour élastique d'un bord (AppKit) n'est pas toujours renvoyé à SwiftUI : la dernière
+        // position connue peut rester hors limites alors que le fil est revenu au bord. Le contenu ne
+        // pouvant pas reposer au-delà de ses bords, la position est ramenée dans ses limites.
+        let lowest = min(0, viewportHeight - contentHeight)
+        let top = -min(0, max(lowest, contentTop)), bottom = top + viewportHeight - bottomInset
+        guard bottom > top else { return [] }
+        let hits = frames.filter { _, f in
+            let overlap = min(f.range.upperBound, bottom) - max(f.range.lowerBound, top)
+            return overlap >= min(6, max(1, f.range.upperBound - f.range.lowerBound))
+        }
+        // Mesures périmées : recouvertes par une mesure plus récente.
+        var out = Set<String>()
+        for (id, f) in hits {
+            let stale = hits.contains { other in
+                other.key != id && other.value.seq > f.seq
+                    && min(other.value.range.upperBound, f.range.upperBound) - max(other.value.range.lowerBound, f.range.lowerBound) > 1
+            }
+            if !stale { out.insert(id) }
+        }
+        return out
+    }
+}
+
+/// Publie le cadre de la ligne dans le contenu du fil ; le retire quand la LazyVStack la décharge.
+private struct MinimapFrame: ViewModifier {
+    let state: TimelineMinimapState
+    let id: String
+    @State private var owner = UUID()
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: ClosedRange<CGFloat>.self) { proxy in
+                let f = proxy.frame(in: .named(TimelineMinimapState.contentSpace))
+                return f.minY...max(f.minY, f.maxY)
+            } action: { state.setFrame(id, $0, owner: owner) }
+            .onDisappear { state.setFrame(id, nil, owner: owner) }
+    }
+}
+
+extension View {
+    func minimapVisibility(_ state: TimelineMinimapState, id: String) -> some View {
+        modifier(MinimapFrame(state: state, id: id))
+    }
+}
+
+/// Rail de la minimap posé par-dessus le fil, centré verticalement. Un repère par ligne de la
+/// timeline (mêmes blocs que le fil), pour que la bande couvre exactement les lignes à l'écran.
+struct TimelineMinimapOverlay: View {
+    let state: TimelineMinimapState
+    let items: [TurnItem]
+    let workingRunId: String?
+    let maxHeight: CGFloat
+    /// Compte (provider instance) du fil, et son `driverKind`, pour la marque des réponses dans l'aperçu.
+    var threadProvider: String? = nil
+    var driverKind: (String) -> String = { $0 }
+    let onSelect: (String, TimelineMinimapJump) -> Void
+
+    static func entries(_ items: [TurnItem], workingRunId: String?, threadProvider: String? = nil,
+                        driverKind: (String) -> String = { $0 }) -> [TimelineMinimapEntry] {
+        // Compte de chaque réponse : celui d'avant le premier relais, puis celui de chaque relais.
+        var provider = items.first { $0.kind.type == "handoff" }?.kind.fromProvider ?? threadProvider
+        return TimelineBlock.build(items, workingRunId: workingRunId).map { block in
+            switch block {
+            case .item(let it):
+                if it.kind.type == "handoff", let to = it.kind.toProvider { provider = to }
+                let t = it.kind.type
+                let kind: TimelineMinimapEntry.Kind = switch t {
+                case "user_message": .user
+                case "assistant_message": .assistant
+                case "approval_request", "user_input_request", "secret_request", "browser_intervention",
+                     "feedback_request", "handoff_request", "link_request": .attention
+                case "error": .error
+                default: .other
+                }
+                let text = it.kind.text ?? it.kind.title ?? it.kind.message ?? it.kind.summary ?? it.kind.markdown
+                // Message utilisateur : son texte entier sur une ligne ; le reste : la première ligne.
+                var preview = kind == .user ? TimelineMinimapEntry.collapsed(text) : TimelineMinimapEntry.firstLine(text)
+                if preview.isEmpty { preview = t.replacingOccurrences(of: "_", with: " ").capitalized }
+                return TimelineMinimapEntry(id: block.id, kind: kind, preview: preview,
+                                            driverKind: kind == .assistant ? provider.map(driverKind) : nil)
+            case .work(_, let its, _, let running):
+                let label = its.compactMap { $0.kind.command ?? $0.kind.path }.first.map { " · \($0)" } ?? ""
+                let n = its.count
+                return TimelineMinimapEntry(id: block.id, kind: .work,
+                                            preview: (running ? "Working" : "Worked") + " · \(n) step\(n == 1 ? "" : "s")\(label)")
+            }
+        }
+    }
+
+    var body: some View {
+        TimelineMinimapView(entries: Self.entries(items, workingRunId: workingRunId, threadProvider: threadProvider,
+                                                  driverKind: driverKind),
+                            visibleIds: state.visibleIds, maxHeight: maxHeight, onSelect: onSelect)
+            // Marque du provider des réponses dans l'aperçu au survol.
+            .environment(\.timelineProviderLogo, TimelineProviderLogo { _, driver, size in
+                AnyView(ProviderLogo(provider: driver, size: size))
+            })
+    }
+}
+
+// ── Composer givré ──
+
+/// Flou réel du contenu de la fenêtre situé derrière la vue (le fil qui défile sous le composer).
+struct WithinWindowBlur: NSViewRepresentable {
+    var material: NSVisualEffectView.Material = .hudWindow
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = material
+        v.blendingMode = .withinWindow
+        v.state = .active
+        return v
+    }
+    func updateNSView(_ v: NSVisualEffectView, context: Context) { v.material = material }
+}
+
+/// Surface du composer flottant : verre dépoli translucide (le texte derrière reste deviné, flouté),
+/// voile léger aux couleurs du thème, reflet intérieur en haut, bordure fine et ombre douce.
+struct FrostedComposerSurface: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    var radius: CGFloat = 16
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        content
+            .background {
+                ZStack {
+                    WithinWindowBlur(material: scheme == .dark ? .hudWindow : .popover)
+                    // Voile du thème : assez léger pour laisser deviner le fil, assez dense pour lire la saisie.
+                    T3.newComposerBg(scheme).opacity(scheme == .dark ? 0.52 : 0.62)
+                }
+                .clipShape(shape)
+                .shadow(color: .black.opacity(scheme == .dark ? 0.38 : 0.10), radius: 18, y: 8)
+                .shadow(color: .black.opacity(scheme == .dark ? 0.20 : 0.05), radius: 2, y: 1)
+            }
+            .clipShape(shape)
+            // Reflet intérieur (haut) puis bordure fine.
+            .overlay(shape.strokeBorder(LinearGradient(
+                colors: scheme == .dark ? [Color.white.opacity(0.16), Color.white.opacity(0.03)]
+                                        : [Color.white.opacity(0.95), Color.white.opacity(0.35)],
+                startPoint: .top, endPoint: .bottom), lineWidth: 1).padding(1))
+            .overlay(shape.strokeBorder(scheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.10), lineWidth: 1))
+    }
+}
+
+extension View {
+    func frostedComposerSurface(radius: CGFloat = 16) -> some View { modifier(FrostedComposerSurface(radius: radius)) }
 }

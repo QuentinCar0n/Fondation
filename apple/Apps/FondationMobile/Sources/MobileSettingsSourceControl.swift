@@ -107,16 +107,15 @@ struct MSManagedProviderRow<Destination: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if separated { MSSeparator() }
+            if separated { MSSeparator(icon: true) }
             HStack(spacing: 12) {
                 NavigationLink { destination.modifier(MobileHidesDock()) } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 8) {
-                            Image(systemName: icon).font(.system(size: 15)).frame(width: 20, height: 20)
-                            Text(label).font(.system(size: 16, weight: .bold)).lineLimit(1).fixedSize()
-                            if let detail { Text(detail).font(.system(size: 13, design: .monospaced)).foregroundStyle(T3M.muted).lineLimit(1) }
-                        }
-                        Text(description).font(MSType.label).foregroundStyle(T3M.muted).lineLimit(2)
+                    HStack(spacing: MSMetrics.rowIconGap) {
+                        Image(systemName: icon).font(.system(size: 17)).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
+                        Text(label).font(MSType.body).lineLimit(1)
+                        Spacer(minLength: 8)
+                        Text(ready ? (detail ?? "") : "Not installed").font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(1)
+                        MSChevron()
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
@@ -128,7 +127,8 @@ struct MSManagedProviderRow<Destination: View>: View {
                 .accessibilityAddTraits(.isButton)
                 Toggle(toggleLabel, isOn: $isOn).labelsHidden().tint(T3M.primary).accessibilityLabel(toggleLabel)
             }
-            .padding(.horizontal, 16).padding(.vertical, 14)
+            .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, 6)
+            .frame(minHeight: MSMetrics.hig.minRow)
             .foregroundStyle(ready ? T3M.fg : T3M.muted)
         }
     }
@@ -147,7 +147,8 @@ struct MobileSourceControlProviderPage: View {
                 MSNote(msUnavailableText)
             } else if let c = MSHostCredentials.of(kind) {
                 MSSourceControlSignInSection(store: store, kind: kind)
-                MSSection("Token") {
+                // T3 : sous un Sign in d'app (GitHub), la section du jeton devient « Or use your own credentials ».
+                MSSection(kind == "github" ? "Or use your own credentials" : "Token") {
                     MSSourceControlTokenForm(kind: kind, label: label, credentials: c)
                 }
             } else {
@@ -175,26 +176,25 @@ struct MSSourceControlTokenForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("A token saved here is used before \(credentials.tokenEnvVar) and the \(credentials.cliName) login, so \(label) works without the \(credentials.cliLabel). Give it \(credentials.tokenAccess).")
-                .font(MSType.footnote).foregroundStyle(T3M.muted).fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 6) {
                 Text("Host").font(MSType.footnoteMedium).foregroundStyle(T3M.muted)
                 TextField(credentials.publicHost, text: $host)
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     .padding(.horizontal, 12).frame(minHeight: 44)
-                    .background(T3M.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .msInnerField()
                     .accessibilityLabel("Host")
             }
             SecureField(saved ? "Saved. Enter a new token to replace it" : "Token", text: $draft)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .padding(.horizontal, 12).frame(minHeight: 44)
-                .background(T3M.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .msInnerField()
                 .accessibilityLabel("\(label) token")
+                .accessibilityHint("Needs \(credentials.tokenAccess).")
                 .onSubmit { if !draft.trimmingCharacters(in: .whitespaces).isEmpty { save(draft) } }
-            Text(savedHosts.isEmpty
-                 ? "No token saved; the server uses \(credentials.tokenEnvVar) or the \(credentials.cliName) login."
-                 : "Saved for \(savedHosts.joined(separator: ", ")).")
-                .font(MSType.footnote).foregroundStyle(T3M.muted)
+            if !savedHosts.isEmpty {
+                Text("Saved for \(savedHosts.joined(separator: ", ")).")
+                    .font(MSType.footnote).foregroundStyle(T3M.muted)
+            }
             if let failure { Text(failure).font(MSType.footnote).foregroundStyle(T3M.danger).textSelection(.enabled) }
             HStack(spacing: 8) {
                 Spacer()
@@ -211,7 +211,7 @@ struct MSSourceControlTokenForm: View {
                     .disabled(saving || target.isEmpty || draft.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
-        .padding(16)
+        .padding(MSMetrics.innerPad)
         .onAppear {
             if host.isEmpty { host = credentials.publicHost }
             reload()
@@ -276,14 +276,14 @@ struct MobileIssueTrackerPage: View {
           if !store.isConnected {
             MSNote(msUnavailableText)
           } else {
-            MSSection(MSTrackerCredential.label(kind), footer: "Link \(label) issues to threads by pasting an issue URL in a thread. The key stays in this device's keychain.") {
+            MSSection(MSTrackerCredential.label(kind), footer: "Stays in this device's keychain.") {
                 MSIssueTrackerCredentialForm(kind: kind, index: 0, addAccount: false) { count = MSTrackerCredential.savedCount(kind); refresh += 1 }
             }
             if count > 0 {
                 MSIssueTrackerProjectsSection(store: store, kind: kind, label: label, refreshKey: refresh)
             }
             if count > 0 {
-                MSSection("Another account", footer: "Connect a second \(label) workspace or user.") {
+                MSSection("Another account") {
                     MSIssueTrackerCredentialForm(kind: kind, index: count, addAccount: true) { count = MSTrackerCredential.savedCount(kind) }
                 }
             }
@@ -313,7 +313,7 @@ struct MSIssueTrackerCredentialForm: View {
             SecureField(replacing ? "Saved. Enter a new value to replace it" : credential, text: $draft)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .padding(.horizontal, 12).frame(minHeight: 44)
-                .background(T3M.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .msInnerField()
                 .accessibilityLabel(credential)
                 .onSubmit { if !draft.trimmingCharacters(in: .whitespaces).isEmpty { submit(draft) } }
                 .disabled(busy)
@@ -332,7 +332,7 @@ struct MSIssueTrackerCredentialForm: View {
                     .disabled(busy || draft.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
-        .padding(16)
+        .padding(MSMetrics.innerPad)
         .onAppear { connected = MSKeychain.has(MSTrackerCredential.account(kind, index)) }
     }
 

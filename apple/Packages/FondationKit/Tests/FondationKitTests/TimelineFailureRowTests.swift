@@ -1,0 +1,103 @@
+import Foundation
+import Testing
+@testable import FondationKit
+
+/// Failure rows of the feed: repeated failures collapse into one row with a count, and the row
+/// names the account that failed even after the thread switched account.
+struct TimelineFailureRowTests {
+    private func item(_ id: String, _ ordinal: UInt64, _ kind: [String: Any]) -> TurnItem {
+        let json: [String: Any] = [
+            "id": id, "thread_id": "thr_1", "run_id": "run_\(id)", "ordinal": ordinal,
+            "created_at_ms": 1_797_290_000_000 + Int64(ordinal) * 1000,
+            "updated_at_ms": 1_797_290_000_000 + Int64(ordinal) * 1000, "kind": kind,
+        ]
+        let data = try! JSONSerialization.data(withJSONObject: json)
+        return try! JSONDecoder().decode(TurnItem.self, from: data)
+    }
+
+    private func user(_ id: String, _ o: UInt64, _ text: String = "hi") -> TurnItem {
+        item(id, o, ["type": "user_message", "text": text, "attachments": [Any](), "is_steer": false])
+    }
+
+    private func failure(_ id: String, _ o: UInt64, message: String = "Claude Code rejected the option `--x`.",
+                         provider: String? = nil) -> TurnItem {
+        var k: [String: Any] = ["type": "error", "code": "cli_option", "message": message]
+        if let provider { k["provider_instance_id"] = provider }
+        return item(id, o, k)
+    }
+
+    @Test func identicalFailuresInARowCollapseIntoTheLastOne() {
+        let items = [user("u1", 1), failure("e1", 2), user("u2", 3), failure("e2", 4), user("u3", 5), failure("e3", 6)]
+        let streaks = TimelineFailureStreaks(items)
+        #expect(streaks.hidden == ["e1", "e2"])
+        #expect(streaks.counts == ["e3": 3])
+        #expect(TimelineFailureStreaks.visible(items).map(\.id) == ["u1", "u2", "u3", "e3"])
+    }
+
+    @Test func stepsOfTheFailedRunsKeepTheStreakAndLeaveWithIt() {
+        // A failed run often logs a step before failing ("Worked for" block): same streak, and the
+        // earlier attempts' steps leave the feed with their failure.
+        func step(_ id: String, _ o: UInt64, run: String) -> TurnItem {
+            let json: [String: Any] = ["id": id, "thread_id": "thr_1", "run_id": run, "ordinal": o,
+                                       "created_at_ms": 1, "updated_at_ms": 1,
+                                       "kind": ["type": "reasoning", "text": "thinking", "collapsed": true]]
+            return try! JSONDecoder().decode(TurnItem.self, from: JSONSerialization.data(withJSONObject: json))
+        }
+        let items = [user("u1", 1), step("s1", 2, run: "run_e1"), failure("e1", 3),
+                     user("u2", 4), step("s2", 5, run: "run_e2"), failure("e2", 6)]
+        let streaks = TimelineFailureStreaks(items)
+        #expect(streaks.counts == ["e2": 2])
+        #expect(TimelineFailureStreaks.visible(items).map(\.id) == ["u1", "u2", "s2", "e2"])
+    }
+
+    @Test func aReplyOrAnotherCauseBreaksTheStreak() {
+        let reply = item("a1", 4, ["type": "assistant_message", "text": "ok", "streaming": false])
+        let items = [user("u1", 1), failure("e1", 2), user("u2", 3), reply, user("u3", 5), failure("e3", 6),
+                     user("u4", 7), failure("e4", 8, message: "Not signed in.")]
+        let streaks = TimelineFailureStreaks(items)
+        #expect(streaks.hidden.isEmpty)
+        #expect(streaks.counts.isEmpty)
+        #expect(TimelineFailureStreaks.visible(items).count == items.count)
+    }
+
+    @Test func differentAccountsAreDifferentFailures() {
+        let items = [user("u1", 1), failure("e1", 2, provider: "claude-default"),
+                     user("u2", 3), failure("e2", 4, provider: "claude-augura")]
+        #expect(TimelineFailureStreaks(items).hidden.isEmpty)
+    }
+
+    @Test func olderFailuresTakeTheAccountTheThreadLeftAtTheNextHandoff() {
+        let handoff = item("h1", 5, ["type": "handoff", "from_provider": "claude-default", "to_provider": "claude-augura",
+                                     "summary": "x"])
+        let items = [user("u1", 1), failure("e1", 2), user("u2", 3), handoff, user("u3", 6)]
+        #expect(TimelineFailureStreaks.failedProvider(items[1], in: items, current: "claude-augura") == "claude-default")
+        // Without a handoff after it, the thread's current account; the item's own field wins.
+        #expect(TimelineFailureStreaks.failedProvider(items[1], in: Array(items.prefix(3)), current: "claude-augura")
+            == "claude-augura")
+        let tagged = failure("e9", 9, provider: "claude-ska")
+        #expect(TimelineFailureStreaks.failedProvider(tagged, in: items, current: "claude-augura") == "claude-ska")
+    }
+
+    @MainActor @Test func rowReadsAsOneSentenceWithDetails() {
+        var k: [String: Any] = ["type": "error", "code": "auth",
+                                "message": "Not signed in for the account in ~/.claude-augura.",
+                                "detail": "Exit code: 1\nstderr (last lines):\nNot logged in"]
+        k["provider_instance_id"] = "claude-augura"
+        let row = TimelineFailureRow(item: item("e1", 2, k), providerName: "Claude Augura", modelId: "claude-opus-5-5",
+                                     repeatCount: 3)
+        #expect(row.title == "Claude Augura couldn't respond")
+        #expect(row.reason == "Not signed in for the account in ~/.claude-augura.")
+        #expect(row.details.contains("Exit code: 1"))
+        #expect(row.details.contains("Happened 3 times in a row."))
+        #expect(row.details.contains("Provider: claude-augura"))
+        #expect(TimelineFailureRow.suggestsSwitch(code: "auth"))
+        #expect(!TimelineFailureRow.suggestsSwitch(code: "cli_option"))
+    }
+
+    @Test func relativeTimeIsShort() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(TimelineFailureRow.relative(now.addingTimeInterval(-20), now: now) == "now")
+        #expect(TimelineFailureRow.relative(now.addingTimeInterval(-300), now: now) == "5 min ago")
+        #expect(TimelineFailureRow.relative(now.addingTimeInterval(-7200), now: now) == "2 hr ago")
+    }
+}

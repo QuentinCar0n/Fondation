@@ -321,7 +321,7 @@ async fn api_start(
             title: body.title.clone(),
             provider_instance_id: provider,
             model_id: body.model_id.clone(),
-            runtime_mode: project.default_runtime_mode.clone(),
+            runtime_mode: project.default_runtime_mode,
             interaction_mode: Default::default(),
             use_worktree: false,
             base_branch: None,

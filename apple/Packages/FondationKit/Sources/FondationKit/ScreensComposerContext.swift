@@ -44,6 +44,8 @@ public struct ComposerContextRecord: Codable, Equatable, Identifiable, Sendable 
     public var prNumber: Int?
     public var prTitle: String?
     public var prState: String?
+    /// PR en brouillon (T3 pullRequest.isDraft) : l'état s'affiche « draft ».
+    public var prIsDraft: Bool?
     public var prHead: String?
     public var prBase: String?
     public var prUrl: String?
@@ -189,6 +191,8 @@ public extension Notification.Name {
 public struct ComposerContextChip: View {
     let reference: ComposerContextRecord.Reference
     var onTap: (() -> Void)?
+    /// [ios-parity2] T3 ThreadFeed : « Could not copy context » si le presse-papiers refuse l'écriture.
+    @State private var copyFailed = false
 
     public init(reference: ComposerContextRecord.Reference, onTap: (() -> Void)? = nil) {
         self.reference = reference
@@ -237,17 +241,23 @@ public struct ComposerContextChip: View {
                 } label: { Label("Open context", systemImage: "arrow.up.right.square") }
                 Button {
                     guard let r else { return }
+                    let simulateFailure = ProcessInfo.processInfo.environment["FONDATION_B2_TEST"]?.contains("copy-fail") == true
                     #if os(iOS)
-                    UIPasteboard.general.string = r.serialized
-                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    if !simulateFailure { UIPasteboard.general.string = r.serialized }
+                    if !simulateFailure && UIPasteboard.general.string == r.serialized {
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    } else { copyFailed = true }
                     #else
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(r.serialized, forType: .string)
+                    if simulateFailure || !NSPasteboard.general.setString(r.serialized, forType: .string) { copyFailed = true }
                     #endif
                 } label: { Label("Copy context", systemImage: "doc.on.doc") }
                 .disabled(r == nil)
             }
         }
+        .alert("Could not copy context", isPresented: $copyFailed) {
+            Button("OK", role: .cancel) {}
+        } message: { Text("Try copying this context again.") }
     }
 }
 

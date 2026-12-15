@@ -41,6 +41,8 @@ struct MobileThreadB2RepositoryRows: View {
     @State private var pickerOpen = false
     @State private var addingName: String?
     @State private var failure: (title: String, message: String)?
+    /// État Git local de chaque ligne (T3 repositoryRowDescription), par dossier.
+    @State private var statuses: [String: RepositoryStatusLoad] = [:]
 
     static let visibleCount = 4
 
@@ -49,6 +51,8 @@ struct MobileThreadB2RepositoryRows: View {
         let name: String
         let detail: String
         let pinned: MobileThreadARepository?
+        /// Dossier dont on lit l'état : le worktree du dossier de tâche, sinon le dépôt épinglé.
+        let path: String
     }
 
     private var tracked: [MobileThreadARepository] {
@@ -57,9 +61,9 @@ struct MobileThreadB2RepositoryRows: View {
 
     private var rows: [Row] {
         if let tf = taskFolder {
-            return tf.repositories.map { Row(id: $0.repositoryPath, name: $0.name, detail: $0.relativePath, pinned: nil) }
+            return tf.repositories.map { Row(id: $0.repositoryPath, name: $0.name, detail: $0.relativePath, pinned: nil, path: $0.worktreePath) }
         }
-        return pins.pinned(threadId).map { Row(id: $0.repositoryPath, name: $0.name, detail: $0.relativePath, pinned: $0) }
+        return pins.pinned(threadId).map { Row(id: $0.repositoryPath, name: $0.name, detail: $0.relativePath, pinned: $0, path: $0.repositoryPath) }
     }
 
     private var others: [MobileThreadARepository] {
@@ -142,9 +146,13 @@ struct MobileThreadB2RepositoryRows: View {
     }
 
     private func rowLabel(_ row: Row) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        let description = statuses[row.path]?.description ?? RepositoryRowStatus.description(nil)
+        return VStack(alignment: .leading, spacing: 2) {
             Text(row.name).font(.system(size: 15)).foregroundStyle(T3M.fg)
-            Text(row.detail).font(.system(size: 12)).foregroundStyle(T3M.muted)
+            Text(description).font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
+        }
+        .task(id: row.path) {
+            if statuses[row.path] == nil { statuses[row.path] = await store.repositoryStatus(threadId: threadId, path: row.path) }
         }
     }
 
@@ -155,6 +163,7 @@ struct MobileThreadB2RepositoryRows: View {
             taskFolder = (try? JSONDecoder().decode(MobileThreadB2TaskFolder?.self, from: d)) ?? nil
         }
         taskLoaded = true
+        statuses = [:]
     }
 
     private func pick(_ repo: MobileThreadARepository) {

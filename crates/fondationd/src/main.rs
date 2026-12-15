@@ -1,22 +1,23 @@
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
 use clap::{Parser, Subcommand};
 use fondation_auth::{AssetStore, HostIdentity};
 use fondation_protocol::{
-    CommandEnvelope, FramePayload, InteractionMode, OrchestrationCommand, RuntimeMode, WireFrame,
-    PROTOCOL_VERSION,
+    CommandEnvelope, FramePayload, InteractionMode, OrchestrationCommand, PROTOCOL_VERSION,
+    RuntimeMode, WireFrame,
 };
 use fondation_providers::{
-    default_acp_registry, ClaudeCliAdapter, CodexAppServerAdapter, ProviderRegistry, ReplayAdapter,
+    ClaudeCliAdapter, CodexAppServerAdapter, ProviderRegistry, ReplayAdapter, default_acp_registry,
 };
-use fondation_remote::{
-    current_rss_kb, detect_tailscale_ip_passive, serve_http, FondationRuntime,
-};
+use fondation_remote::{FondationRuntime, current_rss_kb, detect_tailscale_ip_passive, serve_http};
 use fondation_store::FondationStore;
 
+mod connect_cmd;
+mod import_t3;
+mod login_path;
 mod update_cmd;
 
 /// `fondationd --version`: semver and the commit the binary was built from.
@@ -97,6 +98,61 @@ enum Commands {
         #[arg(long)]
         manifest_url: Option<String>,
     },
+    /// Fondation Connect: link this machine to your account, show its state, or unlink it
+    Connect {
+        /// Port of the running daemon (default: 7433, then the app's 50338)
+        #[arg(long, global = true)]
+        port: Option<u16>,
+        #[command(subcommand)]
+        action: ConnectAction,
+    },
+    /// Import the T3 Code settings (~/.t3/userdata) into this data directory, with a backup
+    #[command(name = "import-t3-settings")]
+    ImportT3Settings {
+        /// Print the plan without writing anything
+        #[arg(long)]
+        dry_run: bool,
+        /// Restore the values kept before the first import
+        #[arg(long, conflicts_with = "dry_run")]
+        undo: bool,
+        /// T3 user data folder (default ~/.t3/userdata)
+        #[arg(long)]
+        t3_dir: Option<PathBuf>,
+        /// Also write the Mac app preferences (`defaults`, domain exported first); quit the app before
+        #[arg(long)]
+        mac_defaults: bool,
+        /// Print the plan as JSON
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum ConnectAction {
+    /// Relay, LAN direct path, devices and last contact with Fondation Connect
+    Status {
+        /// Print the raw state as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print a code to approve in Fondation on your Mac or iPhone, then wait for it
+    Link {
+        /// Fondation Connect service address
+        #[arg(long, env = "FONDATION_CONNECT_URL", default_value = connect_cmd::DEFAULT_ACCOUNT_URL)]
+        account_url: String,
+        /// Expected account root fingerprint (Settings > Fondation Connect on your Mac)
+        #[arg(long)]
+        root: Option<String>,
+        /// Print the code and return without waiting
+        #[arg(long)]
+        no_wait: bool,
+    },
+    /// Remove this machine from your account (frees its host space) and forget the link
+    Unlink {
+        /// Forget the link on this machine only, when the service cannot be reached
+        #[arg(long)]
+        local: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -131,6 +187,45 @@ fn default_data_dir() -> PathBuf {
         .join(".fondation/userdata")
 }
 
+/// T3 `ModelManifest.refresh`: fetch the manifest once an hour (10 s timeout) and keep it only when
+/// its `updatedAt` is newer. `FONDATION_MODEL_MANIFEST_REFRESH=0` turns it off (offline tests).
+async fn refresh_model_manifest() {
+    if std::env::var("FONDATION_MODEL_MANIFEST_REFRESH").is_ok_and(|v| v == "0") {
+        return;
+    }
+    let Ok(client) = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .user_agent("fondation")
+        .build()
+    else {
+        return;
+    };
+    loop {
+        let fetched = async {
+            let resp = client
+                .get(fondation_providers::model_catalog::MANIFEST_URL)
+                .send()
+                .await
+                .ok()?;
+            resp.error_for_status()
+                .ok()?
+                .json::<serde_json::Value>()
+                .await
+                .ok()
+        }
+        .await;
+        match fetched {
+            Some(m) if fondation_providers::model_catalog::install(m.clone()) => tracing::info!(
+                updated_at = %fondation_providers::model_catalog::current_updated_at(),
+                "model_manifest_updated"
+            ),
+            Some(_) => tracing::debug!("model_manifest_unchanged"),
+            None => tracing::debug!("model_manifest_fetch_failed"),
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+    }
+}
+
 fn launchd_plist_path() -> PathBuf {
     dirs::home_dir()
         .unwrap_or_else(|| PathBuf::from("."))
@@ -144,11 +239,24 @@ fn replay_enabled() -> bool {
     cfg!(debug_assertions) || flag("FONDATION_ENABLE_REPLAY") || !flag("FONDATION_EMBEDDED")
 }
 
-fn init_runtime(data_dir: &PathBuf, port: u16) -> Arc<FondationRuntime> {
-    let identity = HostIdentity::load_or_create(&data_dir.join("identity.json"))
-        .expect("load host identity");
+fn init_runtime(data_dir: &Path, port: u16) -> Arc<FondationRuntime> {
+    let identity =
+        HostIdentity::load_or_create(&data_dir.join("identity.json")).expect("load host identity");
     let store = Arc::new(FondationStore::open(data_dir).expect("open sqlite store"));
     let assets = Arc::new(AssetStore::new(data_dir.join("assets")).expect("open asset store"));
+    // Claude accounts T3 already knows ("Claude", "Claude Augura"), created once.
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        let created = fondation_remote::provider_accounts::seed_claude_accounts(&store, &home, now);
+        if !created.is_empty() {
+            tracing::info!(count = created.len(), "claude_accounts_seeded");
+        }
+    }
+    // T3 model manifest: our cached copy wins over the bundled one and T3's when newer.
+    fondation_providers::model_catalog::set_cache_path(data_dir.join("model-manifest.json"));
     let reg = Arc::new(ProviderRegistry::default());
     if replay_enabled() {
         reg.register(Arc::new(ReplayAdapter::new("replay")));
@@ -168,8 +276,17 @@ fn init_runtime(data_dir: &PathBuf, port: u16) -> Arc<FondationRuntime> {
     FondationRuntime::new(identity, store, assets, reg, port)
 }
 
-#[tokio::main]
-async fn main() {
+fn main() {
+    // Before any thread exists: give a GUI-launched daemon the user's real PATH.
+    login_path::enrich_process_path();
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("tokio runtime")
+        .block_on(async_main());
+}
+
+async fn async_main() {
     let t0 = Instant::now();
     let cli = Cli::parse();
     let data_dir = cli.data_dir.unwrap_or_else(default_data_dir);
@@ -189,13 +306,63 @@ async fn main() {
     }
 
     match cli.command {
-        Commands::Update { check, channel, rollback, manifest_url } => {
-            let code = update_cmd::run(update_cmd::UpdateArgs { check, channel, rollback, manifest_url }).await;
+        Commands::Connect { port, action } => {
+            let action = match action {
+                ConnectAction::Status { json } => connect_cmd::Action::Status { json },
+                ConnectAction::Link {
+                    account_url,
+                    root,
+                    no_wait,
+                } => connect_cmd::Action::Link {
+                    account_url,
+                    root,
+                    no_wait,
+                },
+                ConnectAction::Unlink { local } => connect_cmd::Action::Unlink { local },
+            };
+            std::process::exit(connect_cmd::run(connect_cmd::Args { port, action }).await);
+        }
+        Commands::Update {
+            check,
+            channel,
+            rollback,
+            manifest_url,
+        } => {
+            let code = update_cmd::run(update_cmd::UpdateArgs {
+                check,
+                channel,
+                rollback,
+                manifest_url,
+            })
+            .await;
+            std::process::exit(code);
+        }
+        Commands::ImportT3Settings {
+            dry_run,
+            undo,
+            t3_dir,
+            mac_defaults,
+            json,
+        } => {
+            let code = import_t3::run(
+                &data_dir,
+                import_t3::Args {
+                    dry_run,
+                    undo,
+                    t3_dir,
+                    mac_defaults,
+                    json,
+                },
+            );
             std::process::exit(code);
         }
         Commands::Up { host, port, share } => {
             let bind_host = if share { "0.0.0.0".to_string() } else { host };
             let rt = init_runtime(&data_dir, port);
+            // Turns a previous daemon left running (crash, update, quit) end before clients
+            // connect, so no thread stays "working" forever. Only the daemon does this: CLI
+            // subcommands share `init_runtime` with a daemon that may still be running.
+            fondation_remote::boot_recovery::reconcile_interrupted_runs(&rt);
             let boot_ms = t0.elapsed().as_secs_f64() * 1000.0;
             println!(
                 "Fondation daemon ready in {:.1} ms (RSS: {:.1} MiB, env: {})",
@@ -207,9 +374,26 @@ async fn main() {
                 println!("Tailscale IP (passive): {ts}");
             }
             if share {
+                // Peers that are not on this machine must send `Authorization: Bearer <token>`.
+                // The token is never printed or served over HTTP: read it from the file.
+                match fondation_remote::local_guard::ensure_token(&data_dir) {
+                    Ok(_) => println!(
+                        "Remote clients need the API token in {}",
+                        fondation_remote::local_guard::token_path(&data_dir).display()
+                    ),
+                    Err(e) => eprintln!("API token unavailable ({e}): remote clients are refused"),
+                }
                 let pair_host = detect_tailscale_ip_passive().unwrap_or_else(|| "127.0.0.1".into());
                 let payload = rt.pairing_payload(&pair_host);
                 println!("Pairing URI: {}", payload.to_uri());
+            }
+            tokio::spawn(refresh_model_manifest());
+            // Page Usage : index des journaux d'agents gardé sur disque, préchauffé au démarrage.
+            fondation_store::usage::set_scan_cache_path(
+                data_dir.join(fondation_remote::usage_summary::SCAN_FILE),
+            );
+            if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+                fondation_remote::usage_summary::spawn_prewarm(Arc::clone(&rt.store), home);
             }
             let addr: SocketAddr = format!("{bind_host}:{port}").parse().expect("valid addr");
             serve_http(rt, addr).await.expect("serve_http");
@@ -229,7 +413,10 @@ async fn main() {
             println!("Fondation Doctor");
             println!("  Environment ID : {}", rt.identity.environment_id);
             println!("  Data directory : {}", data_dir.display());
-            println!("  RSS (current)  : {:.2} MiB", current_rss_kb() as f64 / 1024.0);
+            println!(
+                "  RSS (current)  : {:.2} MiB",
+                current_rss_kb() as f64 / 1024.0
+            );
             println!(
                 "  Tailscale IP   : {}",
                 detect_tailscale_ip_passive().unwrap_or_else(|| "none".into())
@@ -296,11 +483,7 @@ async fn main() {
                     println!("Uninstalled launchd service {}", plist.display());
                 }
                 ServiceAction::Status => {
-                    println!(
-                        "Plist installed: {} ({})",
-                        plist.exists(),
-                        plist.display()
-                    );
+                    println!("Plist installed: {} ({})", plist.exists(), plist.display());
                 }
             }
         }
@@ -323,7 +506,10 @@ async fn main() {
                 ThreadAction::Search { query } => {
                     let hits = rt.store.search(&query, 20).unwrap();
                     for h in hits {
-                        println!("{}#{} ({}): {}", h.thread_id, h.ordinal, h.thread_title, h.snippet);
+                        println!(
+                            "{}#{} ({}): {}",
+                            h.thread_id, h.ordinal, h.thread_title, h.snippet
+                        );
                     }
                 }
                 ThreadAction::Settle { thread_id } => {
@@ -387,7 +573,7 @@ async fn main() {
         Commands::Bench { threads } => {
             let tmp = tempfile::tempdir().expect("tempdir");
             let b0 = Instant::now();
-            let rt = init_runtime(&tmp.path().to_path_buf(), 0);
+            let rt = init_runtime(tmp.path(), 0);
             let boot_ms = b0.elapsed().as_secs_f64() * 1000.0;
             let idle_mb = current_rss_kb() as f64 / 1024.0;
 
@@ -424,7 +610,8 @@ async fn main() {
                 .expect("create thread");
                 rt.dispatch(CommandEnvelope {
                     idempotency_key: format!("st_{i}"),
-                    command: OrchestrationCommand::SendTurn { sender: None,
+                    command: OrchestrationCommand::SendTurn {
+                        sender: None,
                         model_options: None,
                         thread_id: tid,
                         run_id: format!("r_{i}"),
@@ -454,8 +641,14 @@ async fn main() {
             .len();
 
             println!("=== Fondation Benchmark ===");
-            println!("  Cold start (daemon)   : {:.2} ms  (budget < 50 ms)", boot_ms);
-            println!("  RSS idle (0 thread)   : {:.2} MiB (budget < 15 MiB)", idle_mb);
+            println!(
+                "  Cold start (daemon)   : {:.2} ms  (budget < 50 ms)",
+                boot_ms
+            );
+            println!(
+                "  RSS idle (0 thread)   : {:.2} MiB (budget < 15 MiB)",
+                idle_mb
+            );
             println!(
                 "  {} active threads run : {:.2} ms | RSS: {:.2} MiB (budget < 60 MiB)",
                 threads, scale_ms, active_mb

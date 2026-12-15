@@ -22,6 +22,7 @@
 //!   `resume_after[n-1]` (par défaut 5, 20 puis 80 minutes), au-delà le run attend une personne.
 //!   Une étape finie remet `pauses` à zéro. Stop (sur un run en pause) et Cancel run coupent la
 //!   reprise automatique ; Resume reprend tout de suite. `resumes_at_ms` dit quand, sinon `null`.
+//!
 //! Aucune étape ne lance de commande : seule l'étape `agent` passe par le runtime (un tour normal,
 //! avec le fournisseur nommé, soumis aux mêmes réglages que les autres tours).
 
@@ -529,7 +530,7 @@ async fn list_runs(State(s): State<LabsState>, Query(q): Query<RunsQuery>) -> Js
                 .is_some_and(|x| format!("{}:{}", x.kind, x.number) == sub)
         });
     }
-    v.sort_by(|a, b| b.started_ms.cmp(&a.started_ms));
+    v.sort_by_key(|a| std::cmp::Reverse(a.started_ms));
     Json(v)
 }
 
@@ -659,11 +660,11 @@ fn spawn_driver(s: LabsState, id: String) {
                 {
                     let mut g = s.runs.lock().unwrap();
                     g.push(child);
-                    if let Some(r) = g.iter_mut().find(|r| r.id == id) {
-                        if let Some(b) = r.beats.iter_mut().rev().find(|b| b.name == beat) {
-                            b.child_run = Some(cid.clone());
-                            b.child_title = Some(title);
-                        }
+                    if let Some(r) = g.iter_mut().find(|r| r.id == id)
+                        && let Some(b) = r.beats.iter_mut().rev().find(|b| b.name == beat)
+                    {
+                        b.child_run = Some(cid.clone());
+                        b.child_title = Some(title);
                     }
                 }
                 spawn_driver(s.clone(), cid);
@@ -1076,27 +1077,27 @@ pub fn tick(
                     }
                 }
             }
-            if step.first_wins {
-                if let Some(winner) = first_done {
-                    let open: Vec<String> = r
-                        .questions
-                        .iter()
-                        .filter(|q| q.step == r.step && q.is_open() && q.beat != winner)
-                        .map(|q| q.beat.clone())
-                        .collect();
-                    for beat in open {
-                        withdraw(
-                            r,
-                            Some(&beat),
-                            &winner,
-                            Some(format!("{winner} finished first")),
-                            now,
-                        );
-                    }
-                    all = here
-                        .iter()
-                        .all(|&bi| matches!(r.beats[bi].status.as_str(), "done" | "failed"));
+            if step.first_wins
+                && let Some(winner) = first_done
+            {
+                let open: Vec<String> = r
+                    .questions
+                    .iter()
+                    .filter(|q| q.step == r.step && q.is_open() && q.beat != winner)
+                    .map(|q| q.beat.clone())
+                    .collect();
+                for beat in open {
+                    withdraw(
+                        r,
+                        Some(&beat),
+                        &winner,
+                        Some(format!("{winner} finished first")),
+                        now,
+                    );
                 }
+                all = here
+                    .iter()
+                    .all(|&bi| matches!(r.beats[bi].status.as_str(), "done" | "failed"));
             }
             all
         } else {
@@ -1112,12 +1113,12 @@ pub fn tick(
         let here: Vec<usize> = (0..r.beats.len())
             .filter(|&i| r.beats[i].step == r.step)
             .collect();
-        if let Some(&bi) = here.iter().find(|&&bi| r.beats[bi].status == "failed") {
-            if finished {
-                r.detail = r.beats[bi].detail.clone();
-                pause_failed(r, now);
-                return out;
-            }
+        if let Some(&bi) = here.iter().find(|&&bi| r.beats[bi].status == "failed")
+            && finished
+        {
+            r.detail = r.beats[bi].detail.clone();
+            pause_failed(r, now);
+            return out;
         }
         if !finished {
             let waits = r.questions.iter().any(|q| q.step == r.step && q.is_open());

@@ -84,6 +84,7 @@ struct MobileQueuedAttachmentChip: View {
     let onRemove: () -> Void
 
     private var isImage: Bool { file.mime.hasPrefix("image/") }
+    private var name: String { W4RawAudio.displayName(filename: file.filename, mime: file.mime) }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -97,13 +98,13 @@ struct MobileQueuedAttachmentChip: View {
             }
             .frame(width: 24, height: 24)
             .clipShape(RoundedRectangle(cornerRadius: 6))
-            Text(file.filename).font(.system(size: 12)).foregroundStyle(T3M.fg).lineLimit(1)
+            Text(name).font(.system(size: 12)).foregroundStyle(T3M.fg).lineLimit(1) // [w4] « Audio » (T3 ComposerQueuedEdit)
             Button(action: onRemove) {
                 Image(systemName: "xmark.circle.fill").font(.system(size: 14)).foregroundStyle(T3M.muted)
             }
             .buttonStyle(.plain)
             .disabled(disabled)
-            .accessibilityLabel("Remove \(file.filename)")
+            .accessibilityLabel("Remove \(name)")
         }
         .padding(.vertical, 4).padding(.leading, 4).padding(.trailing, 8)
         .frame(maxWidth: 180, alignment: .leading)

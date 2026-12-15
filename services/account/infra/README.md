@@ -10,7 +10,7 @@ URL publique : `https://fondation-account.bluesky-d9367e29.westus3.azurecontaine
 |---|---|---|
 | Identité managée | `fondacct-id` | Lecture Key Vault, pull ACR |
 | Key Vault | `fondacct-kv-6sjx2f` | `database-url`, `token-signing-key`, `acs-connection-string`, `github-client-secret` (vaut `not-configured`), `mail-test-key` |
-| Container Registry Basic | `fondacctacr6sjx2fyb` | Image `fondation-account:<version>` (en ligne : `0.1.1`) |
+| Container Registry Basic | `fondacctacr6sjx2fyb` | Image `fondation-account:<version>` (en ligne : `0.1.4`) |
 | Stockage | `fondacctst6sjx2fyb`, conteneur `updates` | Manifeste signé de mise à jour de fondationd et artefacts (lecture publique, clé partagée désactivée) |
 | Communication Services Email | `fondacct-email`, `fondacct-acs-6sjx2f` | Liens magiques (`DoNotReply@<id>.azurecomm.net`) |
 | Log Analytics | `fondacct-logs` | Logs JSON, plafond 0,1 Gio par jour |
@@ -36,6 +36,8 @@ unset P
 Chaque déploiement fait tourner le mot de passe Postgres et réécrit `database-url` en même temps. La nouvelle révision lit le nouveau secret ; si seule la base a changé, redémarrer la révision : `az containerapp revision restart -g $RG -n fondation-account --revision <nom>`.
 
 Valeurs par défaut du Bicep : `pgLocation=centralus`, `pgZone=2`, `appleAppIds=M968YV4J8W.com.ultra.fondation.mobile,M968YV4J8W.com.ultra.fondation.mac`, `mailAllowlist=pending@invalid.invalid`, `mailTestDomain=fondation-test.invalid`.
+
+Photo de profil (0.1.4) : table `account_avatars` dans la même base (migration `0003_avatar.sql`), trois rendus JPEG 512, 128 et 64 px réencodés par le service, sans ressource Azure en plus.
 
 Les migrations s'appliquent au démarrage de l'app (`migrations_applied` dans le log `service_starting`). Sonde de vie et de disponibilité : `GET /healthz` (ping de la base).
 

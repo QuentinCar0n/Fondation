@@ -435,16 +435,14 @@ struct MobilePRRoutingSettings: View {
     var body: some View {
         if !environments.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
-                Text("PULL REQUEST ROUTING").font(.system(size: 14, weight: .bold)).foregroundStyle(T3M.muted).padding(.horizontal, 4)
+                Text("Pull request routing").font(MSType.footnoteMedium).foregroundStyle(T3M.muted).padding(.horizontal, 7)
                 VStack(spacing: 0) {
                     ForEach(environments) { env in
                         let selected = permissions[env.id] ?? "off"
                         Button { withAnimation(.snappy) { expanded = expanded == env.id ? nil : env.id } } label: {
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(env.label).font(.system(size: 17, weight: .bold)).foregroundStyle(T3M.fg)
-                                    Text(env.url.replacingOccurrences(of: "http://", with: "").replacingOccurrences(of: "https://", with: ""))
-                                        .font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
+                                    Text(env.label).font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.fg)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 Text(MobilePRRouting.options.first { $0.value == selected }?.label ?? "").font(.system(size: 15)).foregroundStyle(T3M.muted)
@@ -475,10 +473,10 @@ struct MobilePRRoutingSettings: View {
                         }
                     }
                 }
-                .background(T3M.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .background(T3M.groupedCard).clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                Text("Choose environments you trust to share PR data and use each other's source control access. Enable both environments. This applies only to this client.")
-                    .font(.system(size: 14)).foregroundStyle(T3M.muted).padding(.horizontal, 8)
+                Text("Trusted environments share PR data and source control access. This device only.")
+                    .font(.system(size: 13)).foregroundStyle(T3M.tertiary).padding(.horizontal, 7)
             }
             .mobilePRAlert($alert)
         }
@@ -492,4 +490,82 @@ struct MobilePRRoutingSettings: View {
         else { alert = MobilePRAlert(title: "Could not save pull request routing permission", message: "Try again before leaving this screen.") }
         saving = false
     }
+}
+
+// MARK: - Chargement des listes forge (PR, issues)
+
+/// Lignes grises à la place d'un spinner plein écran, le temps de la première réponse.
+struct MobileListSkeletonRows: View {
+    var count = 6
+    var a11y = "Loading"
+    var body: some View {
+        ForEach(0..<count, id: \.self) { i in
+            HStack(alignment: .top, spacing: 12) {
+                Circle().fill(MobilePR.subtleStrong).frame(width: 16, height: 16).padding(.top, 2)
+                VStack(alignment: .leading, spacing: 8) {
+                    MobilePRSkeleton(width: 120, height: 10)
+                    MobilePRSkeleton(width: i % 2 == 0 ? nil : 220, height: 14)
+                    MobilePRSkeleton(width: 90, height: 10)
+                }
+            }
+            .padding(.vertical, 12)
+            .redacted(reason: .placeholder)
+            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 12))
+            .listRowBackground(T3M.screen)
+            .listRowSeparatorTint(T3M.borderSubtle)
+            .accessibilityHidden(i > 0)
+            .accessibilityLabel(a11y)
+        }
+    }
+}
+
+/// Erreurs par projet d'une liste : une seule ligne repliée (« 2 projects couldn't load »),
+/// le détail par projet à l'ouverture. Un projet sans remote n'en produit pas (T3 l'ignore).
+struct MobileListErrorsSummary: View {
+    let errors: [(project: String, message: String)]
+    @State private var expanded = false
+
+    static func visible(_ raw: [(project: String, message: String)]) -> [(project: String, message: String)] {
+        raw.filter { !mobileIsNoRemoteError($0.message) }
+    }
+
+    var body: some View {
+        if !errors.isEmpty {
+            Button { withAnimation(.snappy) { expanded.toggle() } } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "exclamationmark.triangle").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                        Text(errors.count == 1 ? "\(errors[0].project) couldn't load" : "\(errors.count) projects couldn't load")
+                            .font(.system(size: 13)).foregroundStyle(T3M.muted).frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.system(size: 11)).foregroundStyle(T3M.muted)
+                    }
+                    if expanded {
+                        ForEach(Array(errors.enumerated()), id: \.offset) { _, e in
+                            Text("\(e.project): \(e.message)").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                                .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                        }
+                    }
+                }
+                .frame(minHeight: 36)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(errors.count == 1 ? "\(errors[0].project) couldn't load" : "\(errors.count) projects couldn't load")
+            .accessibilityHint(expanded ? "Hide details" : "Show details")
+            .listRowBackground(T3M.screen)
+            .listRowSeparator(.hidden)
+        }
+    }
+}
+
+/// `gh` sans remote : le projet n'a pas de dépôt distant, ce n'est pas une panne.
+func mobileIsNoRemoteError(_ message: String) -> Bool {
+    let m = message.lowercased()
+    return m.contains("no git remotes found") || m.contains("none of the git remotes configured")
+}
+
+/// Requête annulée (changement de filtre, écran quitté) : rien à afficher.
+func mobileIsCancellation(_ error: Error) -> Bool {
+    if error is CancellationError { return true }
+    if let u = error as? URLError, u.code == .cancelled { return true }
+    return Task.isCancelled
 }

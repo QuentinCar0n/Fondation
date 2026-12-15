@@ -35,7 +35,7 @@ extension NSAttributedString.Key {
 
 enum MarkdownInlineAttributedIOS {
     static let textColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.886, alpha: 1) : UIColor(white: 0.1, alpha: 1) }
-    static let codeBg = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.098, alpha: 1) : UIColor(white: 0.94, alpha: 1) }
+    static let codeBg = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.16, alpha: 1) : UIColor(white: 0.925, alpha: 1) } // [chat-ui] code inline lisible sur fond noir
     static let codeFg = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.86, alpha: 1) : UIColor(white: 0.15, alpha: 1) }
 
     @MainActor static let cache: NSCache<NSString, NSAttributedString> = {
@@ -198,14 +198,34 @@ struct SelectableMarkdownTextIOS: UIViewRepresentable {
     }()
 
     @MainActor static func height(of text: NSAttributedString, width: CGFloat) -> CGFloat {
-        let key = "\(Int(width * 2))|\(text.hash)|\(text.length)" as NSString
+        // [chat-ui] La taille de police fait partie de la clé : `hash` ignore les attributs, le même texte rendu
+        // à une autre taille (Dynamic Type, autre contexte) reprenait une hauteur trop petite (lignes tronquées).
+        let pt = text.length > 0 ? ((text.attribute(.font, at: 0, effectiveRange: nil) as? UIFont)?.pointSize ?? 0) : 0
+        let key = "\(Int(width * 2))|\(pt)|\(text.hash)|\(text.length)" as NSString
         if let h = heights.object(forKey: key) { return CGFloat(h.doubleValue) }
-        let r = text.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
-                                  options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
-        let h = ceil(r.height)
+        // [chat-ui] Même pile TextKit 1 que l'UITextView affichée : `boundingRect` coupait autrement les longs
+        // jetons sans espace (chemin en code inline) et sous-estimait la hauteur, les dernières lignes étaient
+        // tronquées.
+        measureContainer.size = CGSize(width: width, height: .greatestFiniteMagnitude)
+        measureStorage.setAttributedString(text)
+        measureLayout.ensureLayout(for: measureContainer)
+        let h = ceil(measureLayout.usedRect(for: measureContainer).height)
         heights.setObject(NSNumber(value: Double(h)), forKey: key)
         return h
     }
+
+    @MainActor private static let measureStorage = NSTextStorage()
+    @MainActor private static let measureLayout: NSLayoutManager = {
+        let lm = NSLayoutManager()
+        measureStorage.addLayoutManager(lm)
+        lm.addTextContainer(measureContainer)
+        return lm
+    }()
+    @MainActor private static let measureContainer: NSTextContainer = {
+        let c = NSTextContainer(size: .zero)
+        c.lineFragmentPadding = 0
+        return c
+    }()
 
     @MainActor final class Coordinator: NSObject, UITextViewDelegate, @preconcurrency UIEditMenuInteractionDelegate {
         static let maxCitationLength = 8_000

@@ -107,6 +107,24 @@ async fn process_client_respawns_after_exit() {
     assert!(c.call(req("ax_tree", json!({}))).await.unwrap().ok);
 }
 
+#[tokio::test]
+async fn process_client_recovers_after_a_dropped_call() {
+    let dir = tempfile::tempdir().unwrap();
+    let c = process_client(&dir, json!({"delayMs": {"type": 1000}}));
+    // The caller gives up mid-call (its MCP request went away): the call future is dropped.
+    let cut = tokio::time::timeout(
+        std::time::Duration::from_millis(200),
+        c.call(req("type", json!({"text": "abc"}))),
+    )
+    .await;
+    assert!(cut.is_err());
+    // The next calls get their own replies, never the late one of the dropped call.
+    let st = status(&c).await.unwrap();
+    assert!(st.running);
+    let resp = c.call(req("click", json!({}))).await.unwrap();
+    assert_eq!(resp.id, "r-click");
+}
+
 #[test]
 fn socket_client_writes_owner_only_token() {
     let dir = tempfile::tempdir().unwrap();

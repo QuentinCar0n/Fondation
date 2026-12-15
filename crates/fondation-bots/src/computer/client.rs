@@ -186,22 +186,21 @@ impl HelperClient for ProcessHelperClient {
         {
             *guard = None;
         }
-        if guard.is_none() {
-            *guard = Some(self.start()?);
-        }
-        let run = guard.as_mut().expect("child just started");
-        let out = tokio::time::timeout(timeout_for(&req.tool), round_trip(run, &line)).await;
+        // Out of the slot during the round trip: a call dropped mid-way (its request went
+        // away) drops the child with it (killed on drop), so no later call reads its reply.
+        let mut run = match guard.take() {
+            Some(run) => run,
+            None => self.start()?,
+        };
+        let out = tokio::time::timeout(timeout_for(&req.tool), round_trip(&mut run, &line)).await;
         match out {
-            Ok(Ok(reply)) => parse_reply(&reply, &req.id),
-            Ok(Err(e)) => {
-                *guard = None;
-                Err(e)
+            Ok(Ok(reply)) => {
+                *guard = Some(run);
+                parse_reply(&reply, &req.id)
             }
-            Err(_) => {
-                // Out of sync after a timeout: drop the child (killed on drop).
-                *guard = None;
-                Err(unavailable("timed out"))
-            }
+            Ok(Err(e)) => Err(e),
+            // Out of sync after a timeout: the child is dropped.
+            Err(_) => Err(unavailable("timed out")),
         }
     }
 }

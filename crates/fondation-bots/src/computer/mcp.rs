@@ -191,7 +191,7 @@ fn computer_state(rt: &BotsRuntime, turn: &ActiveTurn) -> ComputerState {
     ComputerState {
         stopped: rt.supervisor.is_stopped(),
         screen_locked: rt.supervisor.screen_locked(),
-        user_active: turn.paused.load(Ordering::SeqCst),
+        user_active: rt.supervisor.user_active(turn),
         session_grants: turn.grants.lock().clone(),
     }
 }
@@ -504,48 +504,51 @@ fn protection(rt: &BotsRuntime, turn: &ActiveTurn) -> Option<RefuseReason> {
         Some(RefuseReason::Stopped)
     } else if rt.supervisor.screen_locked() {
         Some(RefuseReason::ScreenLocked)
-    } else if turn.paused.load(Ordering::SeqCst) {
+    } else if rt.supervisor.user_active(turn) {
         Some(RefuseReason::UserTookControl)
     } else {
         None
     }
 }
 
-/// Pauses the turn clock for a card wait. On drop the clock runs again, and a card still
-/// waiting (the request was dropped mid-wait) is closed as `Stopped`.
-/// While it lives, the turn counts one card wait (the user's own input is not a takeover).
-/// On drop: the preview file is deleted, the clock runs again, the wait is no longer counted,
-/// and a card still waiting (the request was dropped mid-wait) is closed as `Stopped`.
+/// While it lives, the turn clock is paused and the turn counts one card wait (the user's
+/// own input is not a takeover for this call). On drop: the clock runs again, the wait is no
+/// longer counted, and a card still waiting (the request was dropped mid-wait) is closed as
+/// `Stopped`.
 struct CardWait<'a> {
     rt: &'a BotsRuntime,
     turn: &'a ActiveTurn,
     request_id: &'a str,
-    preview: Option<String>,
     answered: bool,
 }
 
 impl<'a> CardWait<'a> {
-    fn start(
-        rt: &'a BotsRuntime,
-        turn: &'a ActiveTurn,
-        request_id: &'a str,
-        preview: Option<String>,
-    ) -> Self {
+    fn start(rt: &'a BotsRuntime, turn: &'a ActiveTurn, request_id: &'a str) -> Self {
         turn.clock.pause();
         turn.card_waits.fetch_add(1, Ordering::SeqCst);
         Self {
             rt,
             turn,
             request_id,
-            preview,
             answered: false,
+        }
+    }
+}
+
+/// The card preview file, deleted on drop: it lives only while its card is open, whatever
+/// ends the card (answer, timeout, stop, failed open, request dropped, even mid-write).
+struct PreviewFile(Option<std::path::PathBuf>);
+
+impl Drop for PreviewFile {
+    fn drop(&mut self) {
+        if let Some(p) = &self.0 {
+            remove_preview(p.to_str());
         }
     }
 }
 
 impl Drop for CardWait<'_> {
     fn drop(&mut self) {
-        remove_preview(self.preview.as_deref());
         self.turn.clock.resume();
         self.turn.card_waits.fetch_sub(1, Ordering::SeqCst);
         if !self.answered {
@@ -579,8 +582,14 @@ async fn ask_card(
     let request_id = rt.approvals.new_request_id();
     let pending = rt.approvals.register(&bot.id, &request_id);
     let capture = rt.screens.latest(&bot.id);
+    let preview_name = format!("card_{request_id}.jpg");
+    // Armed before the write: a request dropped during it still removes the file.
+    let _preview_file = PreviewFile(
+        (capture.is_some() && valid_bot_id(&bot.id))
+            .then(|| rt.paths.journal_dir(&bot.id).join(&preview_name)),
+    );
     let preview_path = match &capture {
-        Some(jpeg) => write_journal_file(rt, bot, &format!("card_{request_id}.jpg"), jpeg).await,
+        Some(jpeg) => write_journal_file(rt, bot, &preview_name, jpeg).await,
         None => None,
     };
     let preview_target = capture
@@ -600,11 +609,10 @@ async fn ask_card(
                 .map_or("an unknown app".into(), clip)
         ),
         detail: describe_target(call, target),
-        preview_path: preview_path.clone(),
+        preview_path,
         preview_target,
     };
     if let Err(e) = rt.host.open_card(&card) {
-        remove_preview(preview_path.as_deref());
         tracing::warn!(bot_id = %bot.id, error = %e, "bot_card_open_failed");
         return Err(NotRun::new(
             JournalDecision::Blocked,
@@ -623,7 +631,7 @@ async fn ask_card(
     }
     let timeout_secs = bot.policy.approval_timeout_secs;
     let answer = {
-        let mut wait = CardWait::start(rt, turn, &request_id, preview_path);
+        let mut wait = CardWait::start(rt, turn, &request_id);
         let answer = pending
             .wait(Duration::from_secs(timeout_secs), &turn.cancel)
             .await;
@@ -2515,5 +2523,67 @@ mod tests {
         assert!(text_of(&out).starts_with("screen_locked"), "{out}");
         assert!(t.helper.calls_for("inspect").is_empty());
         assert_eq!(journal(&t)[0].outcome, JournalOutcome::ScreenLocked);
+    }
+
+    // ---- fix round 2 ----
+
+    #[tokio::test]
+    async fn takeover_during_a_card_refuses_the_turns_other_calls() {
+        let (_d, t) = rig();
+        set_bot(&t, |b| {
+            b.mode = BotMode::Auto;
+            b.policy.allowed_apps = vec![NOTES.into()];
+        });
+        let (turn, _gate) = running_turn(&t).await;
+        // Call A waits on a card (System Settings always needs one).
+        inspect_reply(&t, json!({"frontmostApp": "com.apple.systempreferences"}));
+        let a = spawn_call(&t, &turn, "click", json!({"x": 1, "y": 2}));
+        let card = wait_card(&t, 1).await;
+        // The user has the mouse.
+        let now = chrono::Utc::now().timestamp_millis();
+        t.helper
+            .set_status(json!({"takeover": true, "lastUserEventMs": now}));
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while !t.rt.supervisor.user_active(&turn) {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "takeover never seen"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(!turn.paused.load(Ordering::SeqCst));
+        // Call B, auto-allowed in Notes, is refused and never reaches the helper.
+        let b = call_tool(&t.rt, &bot(&t), &turn, "click", &json!({"x": 3, "y": 4})).await;
+        assert_eq!(b["isError"], true);
+        assert!(text_of(&b).starts_with("user_took_control"), "{b}");
+        assert!(t.helper.calls_for("click").is_empty());
+        let rows = journal(&t);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].decision, JournalDecision::Blocked);
+        assert_eq!(rows[0].outcome, JournalOutcome::UserTookControl);
+        // A is approved and executes.
+        assert!(t.host.answer_card(&card.request_id, true, None));
+        let out = a.await.unwrap();
+        assert_eq!(out["isError"], false, "{out}");
+        let sent = t.helper.calls_for("click");
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].args, json!({"x": 1, "y": 2}));
+        // Those events are acknowledged: the turn's calls run again.
+        assert!(!t.rt.supervisor.user_active(&turn));
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        let c = call_tool(&t.rt, &bot(&t), &turn, "click", &json!({"x": 5, "y": 6})).await;
+        assert_eq!(c["isError"], false, "{c}");
+    }
+
+    #[test]
+    fn preview_file_guard_removes_on_drop() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("card_x.jpg");
+        std::fs::write(&path, b"jpeg").unwrap();
+        drop(PreviewFile(Some(path.clone())));
+        assert!(!path.exists());
+        // Nothing written yet (dropped before or during the write): no error.
+        drop(PreviewFile(Some(dir.path().join("card_y.jpg"))));
+        drop(PreviewFile(None));
     }
 }

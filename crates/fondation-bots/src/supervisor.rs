@@ -2,7 +2,7 @@
 //! user takeover and recovery after a daemon restart.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -127,6 +127,9 @@ pub struct ActiveTurn {
     /// Approval cards this turn is waiting on: the user's own mouse and keyboard use to answer
     /// them is not a takeover.
     pub(crate) card_waits: AtomicU32,
+    /// Newest real user event seen while a card was waiting (`i64::MIN`: none). Until a card
+    /// answer acknowledges it, every call of the turn answers `user_took_control`.
+    pub(crate) card_takeover_ms: AtomicI64,
 }
 
 impl ActiveTurn {
@@ -142,6 +145,7 @@ impl ActiveTurn {
             paused: AtomicBool::new(false),
             forced_outcome: Mutex::new(None),
             card_waits: AtomicU32::new(0),
+            card_takeover_ms: AtomicI64::new(i64::MIN),
         }
     }
 
@@ -499,6 +503,7 @@ impl BotSupervisor {
             let turn = self.turns.lock().get(bot_id).cloned();
             if let Some(t) = &turn {
                 release(t);
+                t.card_takeover_ms.store(i64::MIN, Ordering::SeqCst);
             }
             turn
         };
@@ -569,6 +574,21 @@ impl BotSupervisor {
         let mut acks = self.card_acks.lock();
         let ack = acks.entry(bot_id.to_string()).or_insert(at_ms);
         *ack = (*ack).max(at_ms);
+    }
+
+    /// The user has the Mac for this turn: paused, or a real event seen during a card wait
+    /// that no card answer has acknowledged yet. GUI calls answer `user_took_control`.
+    pub fn user_active(&self, turn: &ActiveTurn) -> bool {
+        if turn.paused.load(Ordering::SeqCst) {
+            return true;
+        }
+        let seen = turn.card_takeover_ms.load(Ordering::SeqCst);
+        seen != i64::MIN
+            && self
+                .card_acks
+                .lock()
+                .get(&turn.bot_id)
+                .is_none_or(|ack| seen > *ack)
     }
 
     pub fn helper_ok(&self, bot_id: &str) {
@@ -1036,13 +1056,20 @@ impl BotSupervisor {
                     .map(|(id, t)| (id.clone(), t.clone()))
                     .collect();
                 for (id, turn) in turns {
-                    // Answering a card with the Mac's mouse or keyboard is not a takeover.
-                    let on_card = turn.card_waits.load(Ordering::SeqCst) > 0;
                     let acked = match (self.card_acks.lock().get(&id), st.last_user_event_ms) {
                         (Some(a), Some(ev)) => ev <= *a,
                         _ => false,
                     };
-                    if !on_card && !acked && !self.paused.lock().contains_key(&id) {
+                    if acked || self.paused.lock().contains_key(&id) {
+                        continue;
+                    }
+                    if turn.card_waits.load(Ordering::SeqCst) > 0 {
+                        // The user may be answering the card with the Mac's mouse: no pause,
+                        // but every other call of the turn is refused until an answer
+                        // acknowledges these events.
+                        let ev = st.last_user_event_ms.unwrap_or_else(|| self.now_ms());
+                        turn.card_takeover_ms.fetch_max(ev, Ordering::SeqCst);
+                    } else {
                         self.pause(&id, PauseReason::Takeover).await;
                     }
                 }
@@ -1603,11 +1630,15 @@ mod tests {
         tokio::time::sleep(Duration::from_secs(2)).await;
         assert!(!turn.paused.load(Ordering::SeqCst));
         assert_eq!(r.bot().status, BotStatus::Working);
+        // Not paused, but the other calls of the turn see the user at the controls.
+        assert!(r.sup.user_active(&turn));
         // Answered: events up to now are acknowledged, then the wait ends.
         r.sup.ack_user_events(BOT, r.sup.now_ms());
+        assert!(!r.sup.user_active(&turn));
         turn.card_waits.fetch_sub(1, Ordering::SeqCst);
         tokio::time::sleep(Duration::from_secs(2)).await;
         assert!(!turn.paused.load(Ordering::SeqCst));
+        assert!(!r.sup.user_active(&turn));
         // A later real event is a takeover again.
         let later = r.sup.now_ms() + 1;
         r.helper
@@ -1615,6 +1646,30 @@ mod tests {
         tokio::time::sleep(Duration::from_secs(2)).await;
         assert!(turn.paused.load(Ordering::SeqCst));
         assert_eq!(r.bot().status, BotStatus::Paused);
+        assert!(r.sup.user_active(&turn));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unanswered_card_takeover_pauses_after_the_wait_and_resume_clears_it() {
+        let r = rig_with(|b| b.policy.auto_resume = false, |_| {});
+        r.engine.script(vec![FakeStep::Gate(gate())]);
+        r.push("x");
+        r.sup.start();
+        wait_until("working", || r.bot().status == BotStatus::Working).await;
+        let turn = r.sup.active_turn(BOT).unwrap();
+        turn.card_waits.fetch_add(1, Ordering::SeqCst);
+        let t = r.sup.now_ms();
+        r.helper
+            .set_status(json!({"takeover": true, "lastUserEventMs": t}));
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert!(r.sup.user_active(&turn));
+        // The card times out (no answer, no ack): the takeover becomes a pause.
+        turn.card_waits.fetch_sub(1, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert!(turn.paused.load(Ordering::SeqCst));
+        r.helper.set_status(json!({}));
+        r.sup.resume(BOT).await;
+        assert!(!r.sup.user_active(&turn));
     }
 
     #[tokio::test(start_paused = true)]

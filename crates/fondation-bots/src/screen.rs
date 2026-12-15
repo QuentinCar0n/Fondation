@@ -36,6 +36,13 @@ impl ScreenSlots {
         slot.changed.notify_waiters();
     }
 
+    /// Drops the bot's slot (the bot is deleted); waiting viewers time out.
+    pub fn remove(&self, bot_id: &str) {
+        if let Some(slot) = self.slots.lock().remove(bot_id) {
+            slot.changed.notify_waiters();
+        }
+    }
+
     pub fn latest(&self, bot_id: &str) -> Option<Arc<Vec<u8>>> {
         self.current(bot_id).map(|(jpeg, _)| jpeg)
     }
@@ -130,6 +137,14 @@ mod tests {
                 .await
                 .is_none()
         );
+    }
+
+    #[test]
+    fn remove_drops_the_capture() {
+        let slots = ScreenSlots::new();
+        slots.set("bot_a", vec![1]);
+        slots.remove("bot_a");
+        assert!(slots.latest("bot_a").is_none());
     }
 
     #[tokio::test]

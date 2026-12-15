@@ -1,0 +1,1345 @@
+//! `/api/bots` HTTP routes (SPEC section 7) and the `fondation-computer` MCP route.
+
+use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
+
+use axum::Json;
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, Path as AxPath, Query, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use fondation_store::StoreError;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::BotsRuntime;
+use crate::computer::mcp::mcp_routes;
+use crate::computer::{CONTROL_STATUS, HelperRequest, HelperStatus};
+use crate::error::BotsError;
+use crate::inbox::{InboxSource, NewInboxEntry, PushOutcome};
+use crate::model::{Bot, BotEngine, BotPatch, BotPolicy, BotStatus, BotWorkspace, NewBot};
+use crate::paths::valid_bot_id;
+use crate::supervisor::PauseReason;
+use crate::templates::template_defaults;
+
+const MAX_NAME_CHARS: usize = 64;
+const MEMORY_MAX_BYTES: usize = 1024 * 1024;
+const DEFAULT_JOURNAL_LIMIT: u32 = 50;
+const DEFAULT_SCREEN_WAIT_MS: u64 = 1500;
+const MAX_SCREEN_WAIT_MS: u64 = 5000;
+const ENGINE_UNAVAILABLE: &str = "Engine not available yet";
+
+type ApiErr = (StatusCode, Json<Value>);
+type ApiResult<T> = Result<T, ApiErr>;
+
+fn api_err(code: StatusCode, msg: impl Into<String>) -> ApiErr {
+    (code, Json(json!({ "error": msg.into() })))
+}
+
+fn bad(msg: impl Into<String>) -> ApiErr {
+    api_err(StatusCode::BAD_REQUEST, msg)
+}
+
+fn not_found() -> ApiErr {
+    api_err(StatusCode::NOT_FOUND, "Not found")
+}
+
+/// Maps a store failure to a status: unknown row 404, invalid input 400, duplicate key 409.
+pub(crate) fn store_err(e: BotsError) -> ApiErr {
+    let sqlite = match &e {
+        BotsError::Sqlite(s) | BotsError::Store(StoreError::Sqlite(s)) => Some(s),
+        _ => None,
+    };
+    if let Some(rusqlite::Error::SqliteFailure(f, _)) = sqlite
+        && f.code == rusqlite::ErrorCode::ConstraintViolation
+    {
+        return api_err(StatusCode::CONFLICT, "Bot already exists");
+    }
+    match e {
+        BotsError::NotFound(_) => not_found(),
+        BotsError::Invalid(m) => bad(m),
+        other => {
+            tracing::warn!(error = %other, "bot_api_store_failed");
+            api_err(StatusCode::INTERNAL_SERVER_ERROR, "Internal error")
+        }
+    }
+}
+
+fn internal(msg: &'static str, e: impl std::fmt::Display) -> ApiErr {
+    tracing::warn!(error = %e, "{}", msg);
+    api_err(StatusCode::INTERNAL_SERVER_ERROR, "Internal error")
+}
+
+fn check_id(id: &str) -> ApiResult<()> {
+    if valid_bot_id(id) {
+        Ok(())
+    } else {
+        Err(bad("Invalid bot id"))
+    }
+}
+
+fn load_bot(rt: &BotsRuntime, id: &str) -> ApiResult<Bot> {
+    check_id(id)?;
+    rt.store
+        .get_bot(id)
+        .map_err(store_err)?
+        .ok_or_else(not_found)
+}
+
+fn engine_kind(e: &BotEngine) -> &'static str {
+    match e {
+        BotEngine::Provider { .. } => "provider",
+        BotEngine::Native { .. } => "native",
+    }
+}
+
+fn check_engine(rt: &BotsRuntime, e: &BotEngine) -> ApiResult<()> {
+    if rt.engines.contains_key(engine_kind(e)) {
+        Ok(())
+    } else {
+        Err(bad(ENGINE_UNAVAILABLE))
+    }
+}
+
+fn check_name(name: &str) -> ApiResult<String> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > MAX_NAME_CHARS {
+        return Err(bad("Name must be 1 to 64 characters"));
+    }
+    Ok(name.to_string())
+}
+
+/// `~` and `~/x` become absolute under the home folder; anything else must be absolute.
+fn normalize_folders(policy: &mut BotPolicy) -> ApiResult<()> {
+    let home = dirs::home_dir();
+    for f in &mut policy.allowed_folders {
+        let raw = f.trim();
+        let expanded: PathBuf = if raw == "~" || raw.starts_with("~/") {
+            let home = home
+                .as_ref()
+                .ok_or_else(|| bad("Home folder is not available"))?;
+            match raw.trim_start_matches('~').trim_start_matches('/') {
+                "" => home.clone(),
+                rest => home.join(rest),
+            }
+        } else {
+            PathBuf::from(raw)
+        };
+        if !expanded.is_absolute() || expanded.components().any(|c| c == Component::ParentDir) {
+            return Err(bad("Allowed folders must be absolute paths"));
+        }
+        *f = expanded.to_string_lossy().into_owned();
+    }
+    Ok(())
+}
+
+fn now_ms(rt: &BotsRuntime) -> i64 {
+    rt.supervisor.now_ms()
+}
+
+fn publish_updated(rt: &BotsRuntime, bot: &Bot) {
+    rt.host.publish(crate::host::BotEvent::Updated {
+        bot_id: bot.id.clone(),
+        status: bot.status,
+        status_reason: bot.status_reason.clone(),
+    });
+}
+
+fn bot_json(rt: &BotsRuntime, bot: &Bot) -> ApiResult<Value> {
+    let pending = rt.store.pending(&bot.id).map_err(store_err)?.len();
+    let mut v = serde_json::to_value(bot).map_err(|e| internal("bot_api_encode_failed", e))?;
+    v["pending"] = json!(pending);
+    Ok(v)
+}
+
+async fn list_bots(State(rt): State<BotsRuntime>) -> ApiResult<Json<Value>> {
+    let bots = rt.store.list_bots().map_err(store_err)?;
+    let out = bots
+        .iter()
+        .map(|b| bot_json(&rt, b))
+        .collect::<ApiResult<Vec<_>>>()?;
+    Ok(Json(Value::Array(out)))
+}
+
+async fn create_bot(
+    State(rt): State<BotsRuntime>,
+    Json(new): Json<NewBot>,
+) -> ApiResult<(StatusCode, Json<Bot>)> {
+    let name = check_name(&new.name)?;
+    check_engine(&rt, &new.engine)?;
+    let defaults = template_defaults(new.template);
+    let mut policy = new.policy.unwrap_or_else(|| BotPolicy {
+        allowed_apps: defaults.allowed_apps,
+        ..BotPolicy::default()
+    });
+    normalize_folders(&mut policy)?;
+    let id = format!("bot_{}", uuid::Uuid::now_v7().simple());
+    let now = now_ms(&rt);
+    let mut bot = Bot {
+        id: id.clone(),
+        name,
+        avatar: new.avatar,
+        persona: new.persona.unwrap_or(defaults.persona),
+        engine: new.engine,
+        mode: new.mode.unwrap_or(defaults.mode),
+        workspace: BotWorkspace::Session,
+        policy,
+        limits: new.limits.unwrap_or_default(),
+        home_thread_id: String::new(),
+        status: BotStatus::Idle,
+        status_reason: None,
+        created_at: now,
+        updated_at: now,
+    };
+    rt.paths
+        .ensure(&id)
+        .map_err(|e| internal("bot_folder_create_failed", e))?;
+    let memory = rt.paths.memory(&id);
+    if !memory.exists() {
+        std::fs::write(&memory, b"").map_err(|e| internal("bot_memory_create_failed", e))?;
+    }
+    bot.home_thread_id = rt
+        .host
+        .create_home_thread(&bot, &rt.paths.work(&id))
+        .map_err(|e| internal("bot_home_thread_failed", e))?;
+    if let Err(e) = rt.store.create_bot(&bot) {
+        let _ = rt.host.archive_thread(&bot.home_thread_id);
+        return Err(store_err(e));
+    }
+    rt.supervisor.notify(&id);
+    publish_updated(&rt, &bot);
+    tracing::info!(bot_id = %id, "bot_created");
+    Ok((StatusCode::CREATED, Json(bot)))
+}
+
+async fn get_bot(
+    State(rt): State<BotsRuntime>,
+    AxPath(id): AxPath<String>,
+) -> ApiResult<Json<Value>> {
+    let bot = load_bot(&rt, &id)?;
+    let pending = rt.store.pending(&id).map_err(store_err)?;
+    let active = rt.supervisor.active_turn(&id).map(|t| {
+        json!({
+            "inboxId": t.inbox_id,
+            "actions": t.actions.load(std::sync::atomic::Ordering::SeqCst),
+        })
+    });
+    Ok(Json(
+        json!({ "bot": bot, "pending": pending, "active": active }),
+    ))
+}
+
+async fn patch_bot(
+    State(rt): State<BotsRuntime>,
+    AxPath(id): AxPath<String>,
+    Json(patch): Json<BotPatch>,
+) -> ApiResult<Json<Bot>> {
+    let mut bot = load_bot(&rt, &id)?;
+    let mut thread_changed = false;
+    if let Some(n) = &patch.name {
+        bot.name = check_name(n)?;
+    }
+    if let Some(a) = patch.avatar {
+        bot.avatar = a;
+    }
+    if let Some(p) = patch.persona {
+        bot.persona = p;
+    }
+    if let Some(e) = patch.engine {
+        check_engine(&rt, &e)?;
+        thread_changed |= e != bot.engine;
+        bot.engine = e;
+    }
+    if let Some(m) = patch.mode {
+        thread_changed |= m != bot.mode;
+        bot.mode = m;
+    }
+    if let Some(w) = patch.workspace {
+        bot.workspace = w;
+    }
+    if let Some(mut p) = patch.policy {
+        normalize_folders(&mut p)?;
+        bot.policy = p;
+    }
+    if let Some(l) = patch.limits {
+        bot.limits = l;
+    }
+    bot.updated_at = now_ms(&rt);
+    rt.store.update_bot(&bot).map_err(store_err)?;
+    if thread_changed
+        && let Err(e) = rt
+            .host
+            .set_thread_engine(&bot.home_thread_id, bot.mode, &bot.engine)
+    {
+        return Err(internal("bot_thread_engine_failed", e));
+    }
+    publish_updated(&rt, &bot);
+    Ok(Json(bot))
+}
+
+async fn delete_bot(
+    State(rt): State<BotsRuntime>,
+    AxPath(id): AxPath<String>,
+) -> ApiResult<StatusCode> {
+    let bot = load_bot(&rt, &id)?;
+    rt.supervisor.remove_bot(&id);
+    let now = now_ms(&rt);
+    rt.store.fail_pending(&id, now).map_err(store_err)?;
+    if let Err(e) = rt.host.archive_thread(&bot.home_thread_id) {
+        tracing::warn!(bot_id = %id, error = %e, "bot_thread_archive_failed");
+    }
+    rt.store.delete_bot(&id).map_err(store_err)?;
+    rt.screens.remove(&id);
+    tracing::info!(bot_id = %id, "bot_deleted");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct InboxPost {
+    body: String,
+    source: Option<InboxSource>,
+    source_ref: Option<String>,
+    coalesce_key: Option<String>,
+}
+
+async fn post_inbox(
+    State(rt): State<BotsRuntime>,
+    AxPath(id): AxPath<String>,
+    Json(p): Json<InboxPost>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    load_bot(&rt, &id)?;
+    if p.body.trim().is_empty() {
+        return Err(bad("Body is empty"));
+    }
+    let out = rt
+        .store
+        .push_inbox(
+            NewInboxEntry {
+                bot_id: id.clone(),
+                source: p.source.unwrap_or(InboxSource::App),
+                source_ref: p.source_ref,
+                coalesce_key: p.coalesce_key,
+                body: p.body,
+            },
+            now_ms(&rt),
+        )
+        .map_err(store_err)?;
+    rt.supervisor.notify(&id);
+    let kind = match &out {
+        PushOutcome::Created(_) => "created",
+        PushOutcome::Coalesced(_) => "coalesced",
+        PushOutcome::Duplicate(_) => "duplicate",
+    };
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(json!({ "entry": out.entry(), "outcome": kind })),
+    ))
+}
+
+async fn pause_bot(
+    State(rt): State<BotsRuntime>,
+    AxPath(id): AxPath<String>,
+) -> ApiResult<StatusCode> {
+    load_bot(&rt, &id)?;
+    rt.supervisor.pause(&id, PauseReason::User).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn resume_bot(
+    State(rt): State<BotsRuntime>,
+    AxPath(id): AxPath<String>,
+) -> ApiResult<StatusCode> {
+    load_bot(&rt, &id)?;
+    rt.supervisor.resume(&id).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn stop_all(State(rt): State<BotsRuntime>) -> ApiResult<StatusCode> {
+    rt.supervisor
+        .stop_all()
+        .await
+        .map_err(|e| internal("bot_stop_all_failed", e))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn resume_all(State(rt): State<BotsRuntime>) -> ApiResult<StatusCode> {
+    rt.supervisor
+        .resume_all()
+        .await
+        .map_err(|e| internal("bot_resume_all_failed", e))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct JournalQuery {
+    before: Option<i64>,
+    limit: Option<u32>,
+    inbox: Option<String>,
+}
+
+async fn get_journal(
+    State(rt): State<BotsRuntime>,
+    AxPath(id): AxPath<String>,
+    Query(q): Query<JournalQuery>,
+) -> ApiResult<Json<Value>> {
+    load_bot(&rt, &id)?;
+    let page = rt
+        .store
+        .journal_page(
+            &id,
+            q.before,
+            q.limit.unwrap_or(DEFAULT_JOURNAL_LIMIT),
+            q.inbox.as_deref(),
+        )
+        .map_err(store_err)?;
+    Ok(Json(json!(page)))
+}
+
+fn jpeg_response(bytes: Vec<u8>) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "image/jpeg"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
+/// True when `path` is inside `dir` with no `..` component.
+fn inside(dir: &Path, path: &Path) -> bool {
+    path.starts_with(dir) && !path.components().any(|c| c == Component::ParentDir)
+}
+
+async fn get_thumb(
+    State(rt): State<BotsRuntime>,
+    AxPath(entry): AxPath<String>,
+) -> ApiResult<Response> {
+    let e = rt
+        .store
+        .journal_entry(&entry)
+        .map_err(store_err)?
+        .ok_or_else(not_found)?;
+    let path = PathBuf::from(e.thumb_path.ok_or_else(not_found)?);
+    if !valid_bot_id(&e.bot_id) || !inside(&rt.paths.journal_dir(&e.bot_id), &path) {
+        return Err(not_found());
+    }
+    let bytes = tokio::fs::read(&path).await.map_err(|_| not_found())?;
+    Ok(jpeg_response(bytes))
+}
+
+async fn get_card_preview(
+    State(rt): State<BotsRuntime>,
+    AxPath((id, request_id)): AxPath<(String, String)>,
+) -> ApiResult<Response> {
+    check_id(&id)?;
+    let safe = !request_id.is_empty()
+        && request_id.len() <= 128
+        && request_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    if !safe {
+        return Err(bad("Invalid request id"));
+    }
+    let path = rt
+        .paths
+        .journal_dir(&id)
+        .join(format!("card_{request_id}.jpg"));
+    let bytes = tokio::fs::read(&path).await.map_err(|_| not_found())?;
+    Ok(jpeg_response(bytes))
+}
+
+#[derive(Deserialize)]
+struct ScreenQuery {
+    since: Option<String>,
+    #[serde(rename = "waitMs")]
+    wait_ms: Option<u64>,
+}
+
+async fn get_screen(
+    State(rt): State<BotsRuntime>,
+    AxPath(id): AxPath<String>,
+    Query(q): Query<ScreenQuery>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    load_bot(&rt, &id)?;
+    let since = q.since.or_else(|| {
+        headers
+            .get(header::IF_NONE_MATCH)
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.trim_matches('"').to_string())
+    });
+    let wait = Duration::from_millis(
+        q.wait_ms
+            .unwrap_or(DEFAULT_SCREEN_WAIT_MS)
+            .min(MAX_SCREEN_WAIT_MS),
+    );
+    Ok(match rt.screens.next(&id, since.as_deref(), wait).await {
+        Some((jpeg, tag)) => (
+            [
+                (header::CONTENT_TYPE, "image/jpeg".to_string()),
+                (header::ETAG, format!("\"{tag}\"")),
+                (header::CACHE_CONTROL, "no-store".to_string()),
+            ],
+            jpeg.as_ref().clone(),
+        )
+            .into_response(),
+        None => StatusCode::NOT_MODIFIED.into_response(),
+    })
+}
+
+async fn get_memory(
+    State(rt): State<BotsRuntime>,
+    AxPath(id): AxPath<String>,
+) -> ApiResult<Response> {
+    load_bot(&rt, &id)?;
+    let text = match tokio::fs::read_to_string(rt.paths.memory(&id)).await {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(internal("bot_memory_read_failed", e)),
+    };
+    Ok((
+        [(header::CONTENT_TYPE, "text/markdown; charset=utf-8")],
+        text,
+    )
+        .into_response())
+}
+
+async fn put_memory(
+    State(rt): State<BotsRuntime>,
+    AxPath(id): AxPath<String>,
+    body: Bytes,
+) -> ApiResult<StatusCode> {
+    load_bot(&rt, &id)?;
+    if body.len() > MEMORY_MAX_BYTES {
+        return Err(api_err(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "Memory is too large",
+        ));
+    }
+    if std::str::from_utf8(&body).is_err() {
+        return Err(bad("Memory must be UTF-8 text"));
+    }
+    rt.paths
+        .ensure(&id)
+        .map_err(|e| internal("bot_folder_create_failed", e))?;
+    let path = rt.paths.memory(&id);
+    let tmp = path.with_extension("md.tmp");
+    let write = async {
+        tokio::fs::write(&tmp, &body).await?;
+        tokio::fs::rename(&tmp, &path).await
+    };
+    write
+        .await
+        .map_err(|e| internal("bot_memory_write_failed", e))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn control_request(tool: &str, args: Value) -> HelperRequest {
+    HelperRequest {
+        id: uuid::Uuid::new_v4().to_string(),
+        token: String::new(),
+        tool: tool.to_string(),
+        args,
+        workspace: BotWorkspace::Session,
+    }
+}
+
+async fn helper_status(State(rt): State<BotsRuntime>) -> Json<Value> {
+    let status = rt
+        .helper
+        .call(control_request(CONTROL_STATUS, json!({})))
+        .await
+        .ok()
+        .and_then(|r| r.result)
+        .and_then(|v| serde_json::from_value::<HelperStatus>(v).ok());
+    Json(match status {
+        Some(s) => json!({
+            "running": s.running,
+            "accessibility": s.accessibility,
+            "screenRecording": s.screen_recording,
+            "version": s.version,
+        }),
+        None => json!({ "running": false }),
+    })
+}
+
+/// Permissions screen self test: Finder accessibility tree, then one capture.
+async fn helper_test(State(rt): State<BotsRuntime>) -> Json<Value> {
+    let ax = rt
+        .helper
+        .call(control_request(
+            "ax_tree",
+            json!({ "app": "com.apple.finder" }),
+        ))
+        .await;
+    let (ax_ok, nodes) = match &ax {
+        Ok(r) => (true, count_nodes(r.result.as_ref())),
+        Err(_) => (false, 0),
+    };
+    let shot = rt
+        .helper
+        .call(control_request("screenshot", json!({})))
+        .await;
+    let (shot_ok, width) = match &shot {
+        Ok(r) => (
+            r.screenshot_jpeg_b64.is_some(),
+            r.result
+                .as_ref()
+                .and_then(|v| v["width"].as_u64())
+                .unwrap_or(0),
+        ),
+        Err(_) => (false, 0),
+    };
+    Json(json!({
+        "axOk": ax_ok,
+        "nodes": nodes,
+        "screenshotOk": shot_ok,
+        "width": width,
+    }))
+}
+
+fn count_nodes(result: Option<&Value>) -> u64 {
+    match result.map(|v| &v["nodes"]) {
+        Some(Value::Array(a)) => a.len() as u64,
+        Some(Value::Number(n)) => n.as_u64().unwrap_or(0),
+        _ => 0,
+    }
+}
+
+/// All `/api/bots` routes plus `POST /mcp/computer/{thread_id}`.
+pub fn bots_router(rt: BotsRuntime) -> Router {
+    Router::new()
+        .route("/api/bots", get(list_bots).post(create_bot))
+        .route("/api/bots/stop-all", post(stop_all))
+        .route("/api/bots/resume-all", post(resume_all))
+        .route("/api/bots/helper", get(helper_status))
+        .route("/api/bots/helper/test", post(helper_test))
+        .route("/api/bots/journal/{entry}/thumb", get(get_thumb))
+        .route(
+            "/api/bots/{id}",
+            get(get_bot).patch(patch_bot).delete(delete_bot),
+        )
+        .route("/api/bots/{id}/inbox", post(post_inbox))
+        .route("/api/bots/{id}/pause", post(pause_bot))
+        .route("/api/bots/{id}/resume", post(resume_bot))
+        .route("/api/bots/{id}/journal", get(get_journal))
+        .route("/api/bots/{id}/screen", get(get_screen))
+        .route(
+            "/api/bots/{id}/memory",
+            get(get_memory)
+                .put(put_memory)
+                .layer(DefaultBodyLimit::max(MEMORY_MAX_BYTES)),
+        )
+        .route(
+            "/api/bots/{id}/cards/{request_id}/preview",
+            get(get_card_preview),
+        )
+        .merge(mcp_routes())
+        .with_state(rt)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::computer::{HelperError, HelperResponse};
+    use crate::inbox::{InboxSource, NewInboxEntry};
+    use crate::journal::{JournalDecision, JournalEntry, JournalOutcome};
+    use crate::model::BotMode;
+    use crate::test_support::{FakeHelper, TestRuntime, runtime, test_bot};
+    use axum::body::Body;
+    use axum::http::Request;
+    use serde_json::json;
+    use tower::ServiceExt;
+
+    const BOT: &str = "bot_a";
+    const THREAD: &str = "thread_a";
+
+    fn rig() -> (tempfile::TempDir, TestRuntime) {
+        let dir = tempfile::tempdir().unwrap();
+        let t = runtime(dir.path());
+        t.rt.store.create_bot(&test_bot(BOT, THREAD)).unwrap();
+        t.rt.paths.ensure(BOT).unwrap();
+        (dir, t)
+    }
+
+    async fn send(t: &TestRuntime, req: Request<Body>) -> (StatusCode, HeaderMap, Vec<u8>) {
+        let resp = bots_router(t.rt.clone()).oneshot(req).await.unwrap();
+        let (status, headers) = (resp.status(), resp.headers().clone());
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (status, headers, bytes.to_vec())
+    }
+
+    fn as_json(bytes: &[u8]) -> Value {
+        serde_json::from_slice(bytes).unwrap_or(Value::Null)
+    }
+
+    async fn call(
+        t: &TestRuntime,
+        method: &str,
+        uri: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let mut req = Request::builder().method(method).uri(uri);
+        let body = match body {
+            Some(b) => {
+                req = req.header(header::CONTENT_TYPE, "application/json");
+                Body::from(b.to_string())
+            }
+            None => Body::empty(),
+        };
+        let (s, _, b) = send(t, req.body(body).unwrap()).await;
+        (s, as_json(&b))
+    }
+
+    fn new_bot_body(template: &str) -> Value {
+        json!({
+            "name": "Scout",
+            "avatar": "S",
+            "engine": {"kind": "provider", "providerInstanceId": "claude", "model": "m"},
+            "template": template,
+        })
+    }
+
+    #[tokio::test]
+    async fn create_from_template_creates_home_thread_and_folder() {
+        let (_d, t) = rig();
+        let (s, v) = call(&t, "POST", "/api/bots", Some(new_bot_body("assistant"))).await;
+        assert_eq!(s, StatusCode::CREATED);
+        let id = v["id"].as_str().unwrap().to_string();
+        assert!(valid_bot_id(&id));
+        assert_eq!(v["mode"], "auto");
+        assert_eq!(v["status"], "idle");
+        assert_eq!(v["policy"]["allowedApps"][0], "com.apple.Safari");
+        assert!(v["persona"].as_str().unwrap().contains("assistant"));
+        let created = t.host.created.lock().clone();
+        assert_eq!(created.len(), 1);
+        assert_eq!(created[0].0, id);
+        assert_eq!(created[0].1, t.rt.paths.work(&id));
+        assert!(t.rt.paths.work(&id).is_dir());
+        assert_eq!(std::fs::read_to_string(t.rt.paths.memory(&id)).unwrap(), "");
+        let stored = t.rt.store.get_bot(&id).unwrap().unwrap();
+        assert_eq!(stored.home_thread_id, v["homeThreadId"].as_str().unwrap());
+        assert_eq!(stored.mode, BotMode::Auto);
+    }
+
+    #[tokio::test]
+    async fn create_keeps_body_values_over_template() {
+        let (_d, t) = rig();
+        let mut body = new_bot_body("assistant");
+        body["mode"] = json!("full_access");
+        body["persona"] = json!("mine");
+        body["policy"] = json!({"allowedApps": ["x.y"]});
+        let (s, v) = call(&t, "POST", "/api/bots", Some(body)).await;
+        assert_eq!(s, StatusCode::CREATED);
+        assert_eq!(v["mode"], "full_access");
+        assert_eq!(v["persona"], "mine");
+        assert_eq!(v["policy"]["allowedApps"], json!(["x.y"]));
+    }
+
+    #[tokio::test]
+    async fn create_rejects_empty_name() {
+        let (_d, t) = rig();
+        for name in ["", "   ", &"x".repeat(65)] {
+            let mut body = new_bot_body("empty");
+            body["name"] = json!(name);
+            let (s, _) = call(&t, "POST", "/api/bots", Some(body)).await;
+            assert_eq!(s, StatusCode::BAD_REQUEST, "name {name:?}");
+        }
+        let mut ok = new_bot_body("empty");
+        ok["name"] = json!("x".repeat(64));
+        assert_eq!(
+            call(&t, "POST", "/api/bots", Some(ok)).await.0,
+            StatusCode::CREATED
+        );
+        assert!(t.host.created.lock().len() == 1);
+    }
+
+    #[tokio::test]
+    async fn create_rejects_native_engine_in_p1() {
+        let (_d, t) = rig();
+        let mut body = new_bot_body("empty");
+        body["engine"] =
+            json!({"kind": "native", "vendor": "anthropic", "model": "m", "secretId": "s"});
+        let (s, v) = call(&t, "POST", "/api/bots", Some(body)).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        assert_eq!(v["error"], "Engine not available yet");
+        assert!(t.host.created.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn create_normalizes_and_validates_allowed_folders() {
+        let (_d, t) = rig();
+        let mut body = new_bot_body("empty");
+        body["policy"] = json!({"allowedFolders": ["~/Docs", "/tmp/x", "~"]});
+        let (s, v) = call(&t, "POST", "/api/bots", Some(body)).await;
+        assert_eq!(s, StatusCode::CREATED);
+        let home = dirs::home_dir().unwrap();
+        assert_eq!(
+            v["policy"]["allowedFolders"],
+            json!([
+                home.join("Docs").to_string_lossy(),
+                "/tmp/x",
+                home.to_string_lossy()
+            ])
+        );
+        let mut bad = new_bot_body("empty");
+        bad["policy"] = json!({"allowedFolders": ["relative/dir"]});
+        assert_eq!(
+            call(&t, "POST", "/api/bots", Some(bad)).await.0,
+            StatusCode::BAD_REQUEST
+        );
+        let (s, _) = call(
+            &t,
+            "PATCH",
+            &format!("/api/bots/{BOT}"),
+            Some(json!({"policy": {"allowedFolders": ["../up"]}})),
+        )
+        .await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        let (s, v) = call(
+            &t,
+            "PATCH",
+            &format!("/api/bots/{BOT}"),
+            Some(json!({"policy": {"allowedFolders": ["~/Work"]}})),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(
+            v["policy"]["allowedFolders"][0],
+            home.join("Work").to_string_lossy().as_ref()
+        );
+    }
+
+    #[test]
+    fn duplicate_bot_id_maps_to_409() {
+        let dir = tempfile::tempdir().unwrap();
+        let t = runtime(dir.path());
+        t.rt.store.create_bot(&test_bot(BOT, THREAD)).unwrap();
+        let err =
+            t.rt.store
+                .create_bot(&test_bot(BOT, "thread_b"))
+                .unwrap_err();
+        assert_eq!(store_err(err).0, StatusCode::CONFLICT);
+        assert_eq!(
+            store_err(BotsError::NotFound("x".into())).0,
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    #[tokio::test]
+    async fn list_and_detail_report_pending_and_active() {
+        let (_d, t) = rig();
+        t.rt.store
+            .push_inbox(
+                NewInboxEntry {
+                    bot_id: BOT.into(),
+                    source: InboxSource::App,
+                    source_ref: None,
+                    coalesce_key: None,
+                    body: "hello".into(),
+                },
+                5,
+            )
+            .unwrap();
+        let (s, v) = call(&t, "GET", "/api/bots", None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(v[0]["id"], BOT);
+        assert_eq!(v[0]["pending"], 1);
+        let (s, v) = call(&t, "GET", &format!("/api/bots/{BOT}"), None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(v["bot"]["id"], BOT);
+        assert_eq!(v["pending"][0]["body"], "hello");
+        assert!(v["active"].is_null());
+        assert_eq!(
+            call(&t, "GET", "/api/bots/bot_missing", None).await.0,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            call(&t, "GET", "/api/bots/not-a-bot", None).await.0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+
+    #[tokio::test]
+    async fn patch_mode_updates_thread_runtime_mode() {
+        let (_d, t) = rig();
+        let (s, v) = call(
+            &t,
+            "PATCH",
+            &format!("/api/bots/{BOT}"),
+            Some(json!({"mode": "auto", "name": "Renamed"})),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(v["mode"], "auto");
+        assert_eq!(v["name"], "Renamed");
+        let updates = t.host.engine_updates.lock().clone();
+        assert_eq!(updates.len(), 1);
+        assert_eq!(
+            (updates[0].0.as_str(), updates[0].1),
+            (THREAD, BotMode::Auto)
+        );
+        // A name-only patch leaves the thread alone.
+        call(
+            &t,
+            "PATCH",
+            &format!("/api/bots/{BOT}"),
+            Some(json!({"name": "Again"})),
+        )
+        .await;
+        assert_eq!(t.host.engine_updates.lock().len(), 1);
+        // A native engine is refused.
+        let (s, _) = call(
+            &t,
+            "PATCH",
+            &format!("/api/bots/{BOT}"),
+            Some(json!({"engine": {"kind":"native","vendor":"xai","model":"m","secretId":"s"}})),
+        )
+        .await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        let (s, _) = call(
+            &t,
+            "PATCH",
+            "/api/bots/bot_missing",
+            Some(json!({"name": "x"})),
+        )
+        .await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn inbox_post_queues_and_wakes_supervisor() {
+        let (_d, t) = rig();
+        let uri = format!("/api/bots/{BOT}/inbox");
+        let (s, v) = call(
+            &t,
+            "POST",
+            &uri,
+            Some(json!({"body": "do it", "coalesceKey": "k"})),
+        )
+        .await;
+        assert_eq!(s, StatusCode::ACCEPTED);
+        assert_eq!(v["outcome"], "created");
+        assert_eq!(v["entry"]["source"], "app");
+        assert_eq!(v["entry"]["state"], "pending");
+        let (_, v2) = call(
+            &t,
+            "POST",
+            &uri,
+            Some(json!({"body": "newer", "coalesceKey": "k"})),
+        )
+        .await;
+        assert_eq!(v2["outcome"], "coalesced");
+        assert_eq!(v2["entry"]["id"], v["entry"]["id"]);
+        let (_, v3) = call(
+            &t,
+            "POST",
+            &uri,
+            Some(json!({"body": "r", "sourceRef": "ref1"})),
+        )
+        .await;
+        assert_eq!(v3["outcome"], "created");
+        let (_, v4) = call(
+            &t,
+            "POST",
+            &uri,
+            Some(json!({"body": "r", "sourceRef": "ref1"})),
+        )
+        .await;
+        assert_eq!(v4["outcome"], "duplicate");
+        assert_eq!(t.rt.store.pending(BOT).unwrap().len(), 2);
+        assert_eq!(
+            call(&t, "POST", &uri, Some(json!({"body": "  "}))).await.0,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            call(
+                &t,
+                "POST",
+                "/api/bots/bot_none/inbox",
+                Some(json!({"body": "x"}))
+            )
+            .await
+            .0,
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    #[tokio::test]
+    async fn inbox_post_starts_a_turn() {
+        let (_d, t) = rig();
+        t.rt.supervisor.start();
+        let uri = format!("/api/bots/{BOT}/inbox");
+        call(&t, "POST", &uri, Some(json!({"body": "go"}))).await;
+        for _ in 0..100 {
+            if !t.engine.bodies().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(t.engine.bodies(), ["go".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn delete_archives_thread_cancels_turn_and_fails_pending() {
+        let (_d, t) = rig();
+        t.rt.screens.set(BOT, vec![1]);
+        t.rt.store
+            .push_inbox(
+                NewInboxEntry {
+                    bot_id: BOT.into(),
+                    source: InboxSource::App,
+                    source_ref: None,
+                    coalesce_key: None,
+                    body: "x".into(),
+                },
+                5,
+            )
+            .unwrap();
+        let (s, _) = call(&t, "DELETE", &format!("/api/bots/{BOT}"), None).await;
+        assert_eq!(s, StatusCode::NO_CONTENT);
+        assert!(t.rt.store.get_bot(BOT).unwrap().is_none());
+        assert_eq!(t.host.archived.lock().as_slice(), [THREAD.to_string()]);
+        assert!(t.rt.screens.latest(BOT).is_none());
+        assert!(t.rt.paths.bot_dir(BOT).is_dir(), "the folder stays");
+        assert_eq!(
+            call(&t, "DELETE", &format!("/api/bots/{BOT}"), None)
+                .await
+                .0,
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    #[tokio::test]
+    async fn pause_resume_and_global_stop_routes() {
+        let (_d, t) = rig();
+        for p in ["pause", "resume"] {
+            let (s, _) = call(&t, "POST", &format!("/api/bots/{BOT}/{p}"), None).await;
+            assert_eq!(s, StatusCode::NO_CONTENT, "{p}");
+        }
+        assert_eq!(
+            call(&t, "POST", "/api/bots/bot_none/pause", None).await.0,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            call(&t, "POST", "/api/bots/bad/resume", None).await.0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+
+    #[tokio::test]
+    async fn stop_all_and_resume_all_routes() {
+        let (_d, t) = rig();
+        let (s, _) = call(&t, "POST", "/api/bots/stop-all", None).await;
+        assert_eq!(s, StatusCode::NO_CONTENT);
+        assert!(t.rt.store.stopped());
+        assert!(t.rt.supervisor.is_stopped());
+        let (s, _) = call(&t, "POST", "/api/bots/resume-all", None).await;
+        assert_eq!(s, StatusCode::NO_CONTENT);
+        assert!(!t.rt.store.stopped());
+    }
+
+    fn entry(id: &str, at: i64, inbox: &str, thumb: Option<String>) -> JournalEntry {
+        JournalEntry {
+            id: id.into(),
+            bot_id: BOT.into(),
+            inbox_id: inbox.into(),
+            tool: "click".into(),
+            target: json!({}),
+            decision: JournalDecision::Auto,
+            outcome: JournalOutcome::Ok,
+            duration_ms: 3,
+            thumb_path: thumb,
+            created_at: at,
+        }
+    }
+
+    #[tokio::test]
+    async fn journal_pages_with_before_and_limit() {
+        let (_d, t) = rig();
+        for (i, inbox) in [(1, "inb_1"), (2, "inb_1"), (3, "inb_2"), (4, "inb_2")] {
+            t.rt.store
+                .append_journal(&entry(&format!("j{i}"), i * 10, inbox, None))
+                .unwrap();
+        }
+        let base = format!("/api/bots/{BOT}/journal");
+        let (s, v) = call(&t, "GET", &format!("{base}?limit=2"), None).await;
+        assert_eq!(s, StatusCode::OK);
+        let ids: Vec<_> = v
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["id"].clone())
+            .collect();
+        assert_eq!(ids, [json!("j4"), json!("j3")]);
+        let (_, v) = call(&t, "GET", &format!("{base}?limit=2&before=30"), None).await;
+        let ids: Vec<_> = v
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["id"].clone())
+            .collect();
+        assert_eq!(ids, [json!("j2"), json!("j1")]);
+        let (_, v) = call(&t, "GET", &format!("{base}?inbox=inb_2"), None).await;
+        assert_eq!(v.as_array().unwrap().len(), 2);
+        let (_, v) = call(&t, "GET", &base, None).await;
+        assert_eq!(v.as_array().unwrap().len(), 4);
+        assert_eq!(
+            call(&t, "GET", "/api/bots/bot_none/journal", None).await.0,
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    #[tokio::test]
+    async fn thumb_serves_jpeg_and_404_after_purge() {
+        let (_d, t) = rig();
+        let path = t.rt.paths.journal_dir(BOT).join("t1.jpg");
+        std::fs::write(&path, b"jpegbytes").unwrap();
+        t.rt.store
+            .append_journal(&entry(
+                "j1",
+                10,
+                "inb_1",
+                Some(path.to_string_lossy().into()),
+            ))
+            .unwrap();
+        let req = Request::get("/api/bots/journal/j1/thumb")
+            .body(Body::empty())
+            .unwrap();
+        let (s, h, b) = send(&t, req).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(h[header::CONTENT_TYPE], "image/jpeg");
+        assert_eq!(h[header::CACHE_CONTROL], "no-store");
+        assert_eq!(b, b"jpegbytes");
+        // Purged: file gone.
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(
+            call(&t, "GET", "/api/bots/journal/j1/thumb", None).await.0,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            call(&t, "GET", "/api/bots/journal/nope/thumb", None)
+                .await
+                .0,
+            StatusCode::NOT_FOUND
+        );
+        // A row pointing outside the bot folder is never served.
+        let outside = _d.path().join("secret.txt");
+        std::fs::write(&outside, b"s").unwrap();
+        t.rt.store
+            .append_journal(&entry(
+                "j2",
+                11,
+                "inb_1",
+                Some(outside.to_string_lossy().into()),
+            ))
+            .unwrap();
+        assert_eq!(
+            call(&t, "GET", "/api/bots/journal/j2/thumb", None).await.0,
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    #[tokio::test]
+    async fn card_preview_serves_saved_capture() {
+        let (_d, t) = rig();
+        let uri = format!("/api/bots/{BOT}/cards/req_1/preview");
+        assert_eq!(call(&t, "GET", &uri, None).await.0, StatusCode::NOT_FOUND);
+        let path = t.rt.paths.journal_dir(BOT).join("card_req_1.jpg");
+        std::fs::write(&path, b"card").unwrap();
+        let (s, h, b) = send(&t, Request::get(&uri).body(Body::empty()).unwrap()).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(h[header::CONTENT_TYPE], "image/jpeg");
+        assert_eq!(h[header::CACHE_CONTROL], "no-store");
+        assert_eq!(b, b"card");
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(call(&t, "GET", &uri, None).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(
+            call(
+                &t,
+                "GET",
+                &format!("/api/bots/{BOT}/cards/a.b/preview"),
+                None
+            )
+            .await
+            .0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+
+    #[tokio::test]
+    async fn screen_long_poll_returns_304_without_change_and_200_with_etag() {
+        let (_d, t) = rig();
+        t.rt.screens.set(BOT, vec![0xff, 0xd8]);
+        let uri = format!("/api/bots/{BOT}/screen");
+        let (s, h, b) = send(&t, Request::get(&uri).body(Body::empty()).unwrap()).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(h[header::CONTENT_TYPE], "image/jpeg");
+        assert_eq!(h[header::CACHE_CONTROL], "no-store");
+        assert_eq!(b, vec![0xff, 0xd8]);
+        let etag = h[header::ETAG].to_str().unwrap().to_string();
+        let tag = etag.trim_matches('"').to_string();
+        let (s, _, _) = send(
+            &t,
+            Request::get(format!("{uri}?since={tag}&waitMs=30"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(s, StatusCode::NOT_MODIFIED);
+        let (s, _, _) = send(
+            &t,
+            Request::get(&uri)
+                .header(header::IF_NONE_MATCH, &etag)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(s, StatusCode::NOT_MODIFIED);
+        let slots = t.rt.screens.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            slots.set(BOT, vec![9]);
+        });
+        let (s, h, b) = send(
+            &t,
+            Request::get(format!("{uri}?since={tag}&waitMs=3000"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(b, vec![9]);
+        assert_ne!(h[header::ETAG].to_str().unwrap(), etag);
+        assert_eq!(
+            call(&t, "GET", "/api/bots/bot_none/screen?waitMs=10", None)
+                .await
+                .0,
+            StatusCode::NOT_FOUND
+        );
+        assert!(t.rt.screens.latest("bot_none").is_none());
+        assert_eq!(
+            call(&t, "GET", "/api/bots/x/screen", None).await.0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+
+    #[tokio::test]
+    async fn memory_round_trip() {
+        let (_d, t) = rig();
+        let uri = format!("/api/bots/{BOT}/memory");
+        let (s, h, b) = send(&t, Request::get(&uri).body(Body::empty()).unwrap()).await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(
+            h[header::CONTENT_TYPE]
+                .to_str()
+                .unwrap()
+                .starts_with("text/markdown")
+        );
+        assert!(b.is_empty());
+        let put = Request::put(&uri)
+            .body(Body::from("# Notes\nhello"))
+            .unwrap();
+        assert_eq!(send(&t, put).await.0, StatusCode::NO_CONTENT);
+        let (_, _, b) = send(&t, Request::get(&uri).body(Body::empty()).unwrap()).await;
+        assert_eq!(b, b"# Notes\nhello");
+        assert_eq!(
+            std::fs::read_to_string(t.rt.paths.memory(BOT)).unwrap(),
+            "# Notes\nhello"
+        );
+        let bad = Request::put(&uri)
+            .body(Body::from(vec![0xff, 0xfe]))
+            .unwrap();
+        assert_eq!(send(&t, bad).await.0, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn memory_put_over_1mib_is_413() {
+        let (_d, t) = rig();
+        let uri = format!("/api/bots/{BOT}/memory");
+        let big = Request::put(&uri)
+            .body(Body::from(vec![b'a'; 1024 * 1024 + 1]))
+            .unwrap();
+        assert_eq!(send(&t, big).await.0, StatusCode::PAYLOAD_TOO_LARGE);
+        let exact = Request::put(&uri)
+            .body(Body::from(vec![b'a'; 1024 * 1024]))
+            .unwrap();
+        assert_eq!(send(&t, exact).await.0, StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn helper_status_reports_permissions() {
+        let (_d, t) = rig();
+        t.helper.set_status(json!({
+            "running": true, "accessibility": true, "screenRecording": false, "version": "1.2"
+        }));
+        let (s, v) = call(&t, "GET", "/api/bots/helper", None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(
+            v,
+            json!({"running": true, "accessibility": true, "screenRecording": false, "version": "1.2"})
+        );
+        t.helper
+            .push_reply("status", Err(HelperError::HelperUnavailable("down".into())));
+        let (s, v) = call(&t, "GET", "/api/bots/helper", None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(v, json!({"running": false}));
+    }
+
+    #[tokio::test]
+    async fn helper_self_test_reads_finder_tree_and_captures() {
+        let (_d, t) = rig();
+        t.helper.push_reply(
+            "ax_tree",
+            Ok(FakeHelper::ok_response(
+                "",
+                json!({"nodes": [{"id": "1"}, {"id": "2"}]}),
+            )),
+        );
+        t.helper.push_reply(
+            "screenshot",
+            Ok(HelperResponse {
+                screenshot_jpeg_b64: Some("AAAA".into()),
+                ..FakeHelper::ok_response("", json!({"width": 1280, "height": 800}))
+            }),
+        );
+        let (s, v) = call(&t, "POST", "/api/bots/helper/test", None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(
+            v,
+            json!({"axOk": true, "nodes": 2, "screenshotOk": true, "width": 1280})
+        );
+        assert_eq!(
+            t.helper.calls_for("ax_tree")[0].args,
+            json!({"app": "com.apple.finder"})
+        );
+        assert_eq!(t.helper.calls_for("screenshot").len(), 1);
+        // Missing permissions show as failures, not as an HTTP error.
+        t.helper.push_reply(
+            "ax_tree",
+            Err(HelperError::PermissionMissing("accessibility".into())),
+        );
+        t.helper.push_reply(
+            "screenshot",
+            Err(HelperError::PermissionMissing("screen".into())),
+        );
+        let (s, v) = call(&t, "POST", "/api/bots/helper/test", None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(v["axOk"], false);
+        assert_eq!(v["screenshotOk"], false);
+        assert_eq!(v["nodes"], 0);
+    }
+
+    #[tokio::test]
+    async fn mcp_route_is_mounted() {
+        let (_d, t) = rig();
+        let (s, _) = call(&t, "POST", "/mcp/computer/thread_a", Some(json!({}))).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED);
+    }
+}

@@ -32,6 +32,10 @@ pub struct FakeHost {
     pub events: Mutex<Vec<BotEvent>>,
     pub cancelled: Mutex<Vec<String>>,
     pub archived: Mutex<Vec<String>>,
+    /// `(bot id, work dir)` of every home thread created.
+    pub created: Mutex<Vec<(String, std::path::PathBuf)>>,
+    /// `(thread id, mode, engine)` of every `set_thread_engine`.
+    pub engine_updates: Mutex<Vec<(String, BotMode, BotEngine)>>,
     polls: Mutex<HashMap<String, TurnPoll>>,
     next_thread: AtomicUsize,
 }
@@ -55,13 +59,24 @@ impl FakeHost {
 }
 
 impl BotHost for FakeHost {
-    fn create_home_thread(&self, _bot: &Bot, _work_dir: &Path) -> Result<String, String> {
+    fn create_home_thread(&self, bot: &Bot, work_dir: &Path) -> Result<String, String> {
+        self.created
+            .lock()
+            .push((bot.id.clone(), work_dir.to_path_buf()));
         Ok(format!(
             "thread_{}",
             self.next_thread.fetch_add(1, Ordering::SeqCst)
         ))
     }
-    fn set_thread_engine(&self, _: &str, _: BotMode, _: &BotEngine) -> Result<(), String> {
+    fn set_thread_engine(
+        &self,
+        thread_id: &str,
+        mode: BotMode,
+        engine: &BotEngine,
+    ) -> Result<(), String> {
+        self.engine_updates
+            .lock()
+            .push((thread_id.to_string(), mode, engine.clone()));
         Ok(())
     }
     fn archive_thread(&self, thread_id: &str) -> Result<(), String> {

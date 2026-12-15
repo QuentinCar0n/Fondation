@@ -1,5 +1,6 @@
 //! Bots: persistent agents with a home thread, a memory file and a journal.
 
+pub mod api;
 pub mod approvals;
 pub mod computer;
 pub mod engine_provider;
@@ -19,6 +20,7 @@ pub mod templates;
 #[cfg(test)]
 pub(crate) mod test_support;
 
+pub use api::bots_router;
 pub use approvals::{Approvals, BOT_REQUEST_PREFIX, CardAnswer};
 pub use engine_provider::{ProviderEngine, SECURITY_NOTE, system_notes};
 pub use error::{BotsError, BotsResult};

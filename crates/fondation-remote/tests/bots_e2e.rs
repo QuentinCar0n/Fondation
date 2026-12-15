@@ -24,7 +24,7 @@ use fondation_protocol::{
     TurnItemKind,
 };
 use fondation_providers::{ClaudeCliAdapter, ProviderRegistry};
-use fondation_remote::{FondationRuntime, bots_glue, build_router};
+use fondation_remote::{FondationRuntime, bots_glue, build_router, schedule_options};
 use fondation_store::FondationStore;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -612,4 +612,450 @@ async fn auto_bot_runs_allowed_app_without_card() {
     let calls = d.calls_logged();
     assert_eq!(calls[0]["result"]["isError"], false, "{}", calls[0]);
     assert!(d.helper_log().iter().any(|r| r["tool"] == "click"));
+}
+
+// ---- Global stop, locked screen, takeover, restart, schedule, home threads only ----
+
+fn wall_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64
+}
+
+/// Inbox id of the turn the bot is running now (`GET /api/bots/{id}`, `active`).
+async fn active_inbox(d: &Daemon, bot: &Value) -> String {
+    wait_until("running turn", || async {
+        let v = d.get(&format!("/api/bots/{}", id(bot))).await;
+        v["active"]["inboxId"].as_str().map(str::to_string)
+    })
+    .await
+}
+
+/// Every inbox entry of the bot, oldest first.
+fn all_entries(d: &Daemon, bot: &Value) -> Vec<InboxEntry> {
+    let ids: Vec<String> = d
+        .rt
+        .store
+        .with_bot_tables(|tx| {
+            let mut st =
+                tx.prepare("SELECT id FROM bot_inbox WHERE bot_id = ?1 ORDER BY created_at, id")?;
+            st.query_map([id(bot)], |r| r.get(0))?
+                .collect::<Result<Vec<String>, _>>()
+        })
+        .unwrap();
+    ids.iter().map(|i| d.inbox(i)).collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn global_stop_during_action() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = spawn_daemon(
+        dir.path(),
+        json!({ "frontmostApp": "com.apple.TextEdit", "delayMs": { "type": 2000 } }),
+    )
+    .await;
+    d.set_calls(json!([
+        { "name": "type", "arguments": { "text": "abc" } },
+        { "name": "click", "arguments": { "x": 10, "y": 10 } },
+    ]));
+    let bot = d.create_bot("full_access", None).await;
+    d.send_home(&bot, "run_stop", "Type abc").await;
+    let inbox_id = active_inbox(&d, &bot).await;
+    // The helper got the typing request and is in the middle of it (2 s).
+    wait_until("typing in progress", || async {
+        d.helper_log()
+            .iter()
+            .any(|r| r["tool"] == "type")
+            .then_some(())
+    })
+    .await;
+
+    let stop_ms = wall_ms();
+    let (status, body) = d.post("/api/bots/stop-all", json!({})).await;
+    assert_eq!(status, 204, "{body}");
+    assert_eq!(
+        d.rt.store.get_kv("bots.stopped").unwrap(),
+        Some(json!(true))
+    );
+    wait_turn_end(&d, &bot, &inbox_id, InboxState::Interrupted).await;
+    wait_until("bot stopped", || async {
+        (d.status(&bot).await == "stopped").then_some(())
+    })
+    .await;
+    let listed = d.get("/api/bots").await;
+    assert_eq!(listed[0]["status"], "stopped", "{listed}");
+
+    // Past the helper's typing delay: nothing the bot did after the stop counts as done. The
+    // stop ended the agent's session, which cut its typing call: that call left no `ok` row.
+    tokio::time::sleep(Duration::from_millis(3000)).await;
+    let journal = d.journal(&bot).await;
+    let late_ok: Vec<_> = journal
+        .iter()
+        .filter(|e| e.outcome == JournalOutcome::Ok && e.created_at > stop_ms)
+        .collect();
+    assert!(late_ok.is_empty(), "ok after the stop: {late_ok:?}");
+    assert!(!d.helper_log().iter().any(|r| r["tool"] == "click"));
+    assert_eq!(d.inbox(&inbox_id).state, InboxState::Interrupted);
+    assert_eq!(d.status(&bot).await, "stopped");
+
+    let (status, body) = d.post("/api/bots/resume-all", json!({})).await;
+    assert_eq!(status, 204, "{body}");
+    assert_eq!(d.status(&bot).await, "idle");
+    // The helper answers again (the call cut by the stop left no stale reply behind).
+    let helper = d.get("/api/bots/helper").await;
+    assert_eq!(helper["running"], true, "{helper}");
+    assert_eq!(
+        d.rt.store.get_kv("bots.stopped").unwrap(),
+        Some(json!(false))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn screen_locked_tools_report_locked() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = spawn_daemon(
+        dir.path(),
+        json!({ "locked": true, "frontmostApp": "com.apple.TextEdit" }),
+    )
+    .await;
+    d.set_calls(json!([
+        { "name": "screenshot", "arguments": {} },
+        { "name": "click", "arguments": { "x": 10, "y": 10 } },
+    ]));
+    let bot = d.create_bot("full_access", None).await;
+    d.send_home(&bot, "run_locked", "Take a look").await;
+
+    let calls = wait_until("both calls answered", || async {
+        let c = d.calls_logged();
+        (c.len() == 2).then_some(c)
+    })
+    .await;
+    for c in &calls {
+        assert_eq!(c["result"]["isError"], true, "{c}");
+        assert!(result_text(c).contains("screen_locked"), "{c}");
+    }
+    let journal = d.journal(&bot).await;
+    assert_eq!(
+        rows(&journal),
+        [
+            (
+                "screenshot",
+                JournalDecision::Blocked,
+                JournalOutcome::ScreenLocked
+            ),
+            (
+                "click",
+                JournalDecision::Blocked,
+                JournalOutcome::ScreenLocked
+            ),
+        ]
+    );
+    wait_turn_end(&d, &bot, &journal[0].inbox_id, InboxState::Done).await;
+    // Refused by the daemon from the helper status: no GUI request reached the helper.
+    assert!(
+        !d.helper_log()
+            .iter()
+            .any(|r| r["tool"] == "screenshot" || r["tool"] == "click")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn user_took_control_pauses_bot() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = spawn_daemon(
+        dir.path(),
+        json!({ "takeoverAfter": 1, "frontmostApp": "com.apple.TextEdit" }),
+    )
+    .await;
+    let click = json!({ "name": "click", "arguments": { "x": 10, "y": 10 } });
+    d.set_calls(json!([click, click, click]));
+    let bot = d.create_bot("full_access", None).await;
+    d.send_home(&bot, "run_takeover", "Click three times").await;
+
+    let calls = wait_until("three calls answered", || async {
+        let c = d.calls_logged();
+        (c.len() == 3).then_some(c)
+    })
+    .await;
+    assert_eq!(calls[0]["result"]["isError"], false, "{}", calls[0]);
+    for c in &calls[1..] {
+        assert_eq!(c["result"]["isError"], true, "{c}");
+        assert!(result_text(c).contains("user_took_control"), "{c}");
+    }
+    let journal = d.journal(&bot).await;
+    assert_eq!(
+        rows(&journal),
+        [
+            ("click", JournalDecision::Auto, JournalOutcome::Ok),
+            // The helper saw the user's input during the second action.
+            (
+                "click",
+                JournalDecision::Auto,
+                JournalOutcome::UserTookControl
+            ),
+            // Paused: the daemon refuses the third one itself.
+            (
+                "click",
+                JournalDecision::Blocked,
+                JournalOutcome::UserTookControl
+            ),
+        ]
+    );
+    let helper_clicks = d
+        .helper_log()
+        .iter()
+        .filter(|r| r["tool"] == "click")
+        .count();
+    assert_eq!(helper_clicks, 2);
+    wait_turn_end(&d, &bot, &journal[0].inbox_id, InboxState::Done).await;
+    // The pause outlives the turn: the bot waits for "Resume" (or 2 minutes without input).
+    let v = d.get(&format!("/api/bots/{}", id(&bot))).await;
+    assert_eq!(v["bot"]["status"], "paused", "{v}");
+    assert_eq!(v["bot"]["statusReason"], "You took control", "{v}");
+}
+
+/// Root folder of `restart_phase_a_daemon` (state, agent folders, `phase_a.json`).
+const PHASE_A_ROOT: &str = "FONDATION_BOTS_E2E_PHASE_A_ROOT";
+
+/// Daemon A of `daemon_restart_mid_turn_relaunches_entry`: run in a process of its own (this
+/// test binary again, `PHASE_A_ROOT` set), which that test kills mid-turn. Without the variable
+/// it does nothing.
+#[test]
+#[ignore = "daemon A of daemon_restart_mid_turn_relaunches_entry, run by that test"]
+fn restart_phase_a_daemon() {
+    let Some(root) = std::env::var_os(PHASE_A_ROOT).map(PathBuf::from) else {
+        return;
+    };
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(4)
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let agent = root.join("agent_a");
+        let d = spawn_daemon_at(&agent, &root.join("state"), json!({}), false).await;
+        // The agent stays in its turn until the file goes away.
+        std::fs::write(agent.join("hang"), "").unwrap();
+        let bot = d.create_bot("full_access", None).await;
+        d.send_home(&bot, "run_restart", "Long job").await;
+        let inbox_id = active_inbox(&d, &bot).await;
+        wait_until("agent A in its turn", || async {
+            d.agent_log().iter().any(|(t, _)| t == "HANG").then_some(())
+        })
+        .await;
+        assert_eq!(d.inbox(&inbox_id).state, InboxState::Running);
+        let ready = json!({ "bot": bot, "inboxId": inbox_id });
+        std::fs::write(root.join("phase_a.json"), ready.to_string()).unwrap();
+        // Until the test kills this process.
+        std::future::pending::<()>().await;
+    });
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn daemon_restart_mid_turn_relaunches_entry() {
+    let root = tempfile::tempdir().unwrap();
+    let state = root.path().join("state");
+    // Daemon A: its own process, killed (SIGKILL) while the bot turn runs.
+    let phase_a_log = std::fs::File::create(root.path().join("phase_a.log")).unwrap();
+    let mut daemon_a = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "restart_phase_a_daemon",
+            "--exact",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(PHASE_A_ROOT, root.path())
+        .stdout(std::process::Stdio::null())
+        .stderr(phase_a_log)
+        .spawn()
+        .unwrap();
+    let ready = wait_until("daemon A mid-turn", || {
+        let exited = daemon_a.try_wait().ok().flatten();
+        let root = root.path().to_path_buf();
+        async move {
+            if let Some(status) = exited {
+                let log = std::fs::read_to_string(root.join("phase_a.log")).unwrap_or_default();
+                panic!("daemon A exited early ({status}): {log}");
+            }
+            std::fs::read_to_string(root.join("phase_a.json"))
+                .ok()
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        }
+    })
+    .await;
+    daemon_a.kill().unwrap();
+    daemon_a.wait().unwrap();
+    // Daemon A's orphaned agent may go now.
+    let _ = std::fs::remove_file(root.path().join("agent_a").join("hang"));
+    let bot = ready["bot"].clone();
+    let old_id = ready["inboxId"].as_str().unwrap().to_string();
+
+    // Daemon B on the same state folder, after the boot recovery of `fondationd up`.
+    let d = spawn_daemon_at(&root.path().join("agent_b"), &state, json!({}), true).await;
+    assert_eq!(d.inbox(&old_id).state, InboxState::Interrupted);
+    let new = wait_until("relaunched entry", || async {
+        all_entries(&d, &bot).into_iter().find(|e| e.id != old_id)
+    })
+    .await;
+    assert!(
+        new.body.starts_with(fondation_bots::RESTART_NOTE),
+        "{}",
+        new.body
+    );
+    assert!(new.body.ends_with("Long job"), "{}", new.body);
+    wait_turn_end(&d, &bot, &new.id, InboxState::Done).await;
+    // Daemon B's agent ran the relaunched turn, restart note first.
+    let prompt = d
+        .agent_log()
+        .into_iter()
+        .find(|(t, _)| t == "PROMPT")
+        .map(|(_, v)| v.to_string())
+        .expect("agent B ran");
+    assert!(prompt.contains(fondation_bots::RESTART_NOTE), "{prompt}");
+    assert_eq!(all_entries(&d, &bot).len(), 2);
+    assert_eq!(d.inbox(&old_id).state, InboxState::Interrupted);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn scheduled_task_targets_bot() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = spawn_daemon(dir.path(), json!({ "frontmostApp": "com.apple.TextEdit" })).await;
+    d.set_calls(json!([{ "name": "ax_tree", "arguments": {} }]));
+    let bot = d.create_bot("auto", None).await;
+    let threads_before = d.rt.store.load_orchestrator_state().unwrap().threads.len();
+
+    let task = fondation_protocol::ScheduledTask {
+        id: "sched_ops".into(),
+        project_id: "prj_none".into(),
+        title: "Nightly".into(),
+        prompt: "Run the nightly check".into(),
+        provider_instance_id: PROVIDER.into(),
+        runtime_mode: fondation_protocol::RuntimeMode::Auto,
+        // Daily; no scheduler runs in this test, the run below is the manual "Run now".
+        interval_secs: 86_400,
+        cron_expr: None,
+        enabled: true,
+        webhook_token: String::new(),
+        last_run_at_ms: None,
+        last_thread_id: None,
+        run_count: 0,
+    };
+    let (status, body) = d
+        .post("/api/schedules", serde_json::to_value(&task).unwrap())
+        .await;
+    assert_eq!(status, 200, "{body}");
+    // The task editor saves the destination with the task options.
+    let options = schedule_options::ScheduleOptions {
+        destination: Some(schedule_options::ScheduleDestination::Bot {
+            bot_id: id(&bot).into(),
+        }),
+        ..Default::default()
+    };
+    let (status, body) = d
+        .request(
+            reqwest::Method::PUT,
+            &format!("/api/kv/{}", schedule_options::options_key("sched_ops")),
+            Some(serde_json::to_value(&options).unwrap()),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let listed = d.get(&format!("/api/bots/{}/schedules", id(&bot))).await;
+    assert_eq!(listed[0]["id"], "sched_ops", "{listed}");
+
+    let (status, run) = d.post("/api/schedules/sched_ops/run", json!({})).await;
+    assert_eq!(status, 200, "{run}");
+    assert_eq!(run["thread_id"], home(&bot), "{run}");
+
+    let entry = wait_until("schedule entry", || async {
+        all_entries(&d, &bot).into_iter().next()
+    })
+    .await;
+    assert_eq!(entry.source, fondation_bots::InboxSource::Schedule);
+    assert_eq!(entry.source_ref.as_deref(), Some("sched_ops"));
+    assert_eq!(entry.body, "Run the nightly check");
+    wait_turn_end(&d, &bot, &entry.id, InboxState::Done).await;
+    let journal = d.journal(&bot).await;
+    assert_eq!(
+        rows(&journal),
+        [("ax_tree", JournalDecision::Auto, JournalOutcome::Ok)]
+    );
+    assert_eq!(journal[0].inbox_id, entry.id);
+    // The run went to the home thread: no thread was created for it.
+    let threads_after = d.rt.store.load_orchestrator_state().unwrap().threads.len();
+    assert_eq!(threads_after, threads_before);
+    assert_eq!(all_entries(&d, &bot).len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn computer_server_refuses_ordinary_thread() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = spawn_daemon(dir.path(), json!({})).await;
+    let bot = d.create_bot("supervised", None).await;
+    d.dispatch(
+        "plain_project",
+        OrchestrationCommand::CreateProject {
+            project_id: "prj_plain".into(),
+            name: "Plain".into(),
+            root_path: dir.path().display().to_string(),
+        },
+    )
+    .await;
+    d.dispatch(
+        "plain_thread",
+        OrchestrationCommand::CreateThread {
+            thread_id: "thr_plain".into(),
+            project_id: "prj_plain".into(),
+            title: "Plain".into(),
+            provider_instance_id: PROVIDER.into(),
+            model_id: Some("claude-opus-4-6".into()),
+            runtime_mode: fondation_protocol::RuntimeMode::FullAccess,
+            interaction_mode: fondation_protocol::InteractionMode::Default,
+            use_worktree: false,
+            base_branch: None,
+            parent_thread_id: None,
+            link_origin: None,
+            is_side_chat: false,
+        },
+    )
+    .await;
+    // An ordinary thread's sessions never get the server or a token for it.
+    assert!(
+        bots_glue::session_for(&d.rt, "thr_plain")
+            .servers
+            .is_empty()
+    );
+    // The home thread's bearer, as its sessions get it.
+    let session = bots_glue::session_for(&d.rt, home(&bot));
+    let home_bearer = session.servers[0]
+        .headers
+        .iter()
+        .find(|(k, _)| k == "Authorization")
+        .map(|(_, v)| v.clone())
+        .unwrap();
+    let mcp = |thread: &str, bearer: &str| {
+        d.http
+            .post(format!("{}/mcp/computer/{thread}", d.base))
+            .header("Content-Type", "application/json")
+            .header("Authorization", bearer.to_string())
+            .body(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
+            .send()
+    };
+    // The home thread's valid token opens its own route only.
+    assert_eq!(mcp(home(&bot), &home_bearer).await.unwrap().status(), 200);
+    assert_eq!(
+        mcp("thr_plain", &home_bearer).await.unwrap().status(),
+        401,
+        "a home thread token must not open an ordinary thread's route"
+    );
+    // Even a token issued for the ordinary thread itself (never handed out) is refused there.
+    let minted = d.rt.bots.get().unwrap().mcp_tokens.token_for("thr_plain");
+    assert_eq!(
+        mcp("thr_plain", &format!("Bearer {minted}"))
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
 }

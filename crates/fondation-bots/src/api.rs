@@ -339,6 +339,37 @@ async fn post_inbox(
     ))
 }
 
+/// Bot id a scheduled task's options aim at (`{"destination":{"kind":"bot","botId":...}}`,
+/// KV `schedule.<id>.options`, written by fondation-remote's `schedule_options`).
+fn schedule_bot_id(options: &Value) -> Option<&str> {
+    let d = options.get("destination")?;
+    (d.get("kind")?.as_str()? == "bot")
+        .then(|| d.get("botId")?.as_str())
+        .flatten()
+}
+
+/// `GET /api/bots/{id}/schedules`: the scheduled tasks whose destination is this bot.
+async fn get_schedules(
+    State(rt): State<BotsRuntime>,
+    AxPath(id): AxPath<String>,
+) -> ApiResult<Json<Vec<fondation_protocol::ScheduledTask>>> {
+    load_bot(&rt, &id)?;
+    let fs = rt.store.fondation();
+    let tasks = fs
+        .list_scheduled_tasks()
+        .map_err(|e| internal("bot_schedules_list_failed", e))?;
+    let mut out = Vec::new();
+    for t in tasks {
+        let options = fs
+            .get_kv(&format!("schedule.{}.options", t.id))
+            .map_err(|e| internal("bot_schedules_options_failed", e))?;
+        if options.as_ref().and_then(schedule_bot_id) == Some(id.as_str()) {
+            out.push(t);
+        }
+    }
+    Ok(Json(out))
+}
+
 async fn pause_bot(
     State(rt): State<BotsRuntime>,
     AxPath(id): AxPath<String>,
@@ -624,6 +655,7 @@ pub fn bots_router(rt: BotsRuntime) -> Router {
             get(get_bot).patch(patch_bot).delete(delete_bot),
         )
         .route("/api/bots/{id}/inbox", post(post_inbox))
+        .route("/api/bots/{id}/schedules", get(get_schedules))
         .route("/api/bots/{id}/pause", post(pause_bot))
         .route("/api/bots/{id}/resume", post(resume_bot))
         .route("/api/bots/{id}/journal", get(get_journal))
@@ -1341,5 +1373,64 @@ mod tests {
         let (_d, t) = rig();
         let (s, _) = call(&t, "POST", "/mcp/computer/thread_a", Some(json!({}))).await;
         assert_eq!(s, StatusCode::UNAUTHORIZED);
+    }
+
+    fn schedule(id: &str, title: &str) -> fondation_protocol::ScheduledTask {
+        fondation_protocol::ScheduledTask {
+            id: id.into(),
+            project_id: "p1".into(),
+            title: title.into(),
+            prompt: "Run the tests".into(),
+            provider_instance_id: "claude".into(),
+            runtime_mode: fondation_protocol::RuntimeMode::Auto,
+            interval_secs: 3600,
+            cron_expr: None,
+            enabled: true,
+            webhook_token: String::new(),
+            last_run_at_ms: None,
+            last_thread_id: None,
+            run_count: 0,
+        }
+    }
+
+    #[tokio::test]
+    async fn bot_schedules_route_lists_targeting_tasks() {
+        let (_d, t) = rig();
+        let fs = t.rt.store.fondation();
+        for (id, options) in [
+            (
+                "s_bot",
+                json!({ "destination": { "kind": "bot", "botId": BOT } }),
+            ),
+            (
+                "s_other",
+                json!({ "destination": { "kind": "bot", "botId": "bot_b" } }),
+            ),
+            ("s_thread", json!({ "threadMode": "continue" })),
+            ("s_none", Value::Null),
+        ] {
+            fs.upsert_scheduled_task(&schedule(id, id), 1).unwrap();
+            if !options.is_null() {
+                fs.put_kv(&format!("schedule.{id}.options"), &options, 1)
+                    .unwrap();
+            }
+        }
+        let (s, v) = call(&t, "GET", &format!("/api/bots/{BOT}/schedules"), None).await;
+        assert_eq!(s, StatusCode::OK);
+        let ids: Vec<&str> = v
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, vec!["s_bot"]);
+        assert_eq!(v[0]["title"], "s_bot");
+        assert_eq!(v[0]["interval_secs"], 3600);
+        assert_eq!(
+            call(&t, "GET", "/api/bots/bot_missing/schedules", None)
+                .await
+                .0,
+            StatusCode::NOT_FOUND
+        );
     }
 }

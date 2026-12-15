@@ -42,6 +42,8 @@ struct MacScheduleOptions: Codable, Equatable {
     var coalesceWindowSecs: Int?
     var gateScript = ""
     var signature: Signature?
+    /// Boîte de réception d'un bot au lieu d'un thread (`{"kind":"bot","botId":...}`) ; nil : réglages de thread.
+    var destination: ScheduleDestinationDTO?
 
     static func key(_ id: String) -> String { "schedule.\(id).options" }
 
@@ -64,6 +66,7 @@ struct MacScheduleOptions: Codable, Equatable {
         coalesceWindowSecs = try c.decodeIfPresent(Int.self, forKey: .coalesceWindowSecs)
         gateScript = try c.decodeIfPresent(String.self, forKey: .gateScript) ?? ""
         signature = try c.decodeIfPresent(Signature.self, forKey: .signature)
+        destination = try c.decodeIfPresent(ScheduleDestinationDTO.self, forKey: .destination)
     }
 
     /// Lecture KV : 404 donne les options par défaut d'une tâche protocole ; un échec réseau donne nil.
@@ -84,6 +87,8 @@ enum MacSchedule {
     static let threadModes: [(String, String)] = [
         ("new_thread", "New thread each run"), ("continue", "One thread, same conversation"), ("fresh_session", "One thread, fresh session"),
     ]
+    /// Liste « Destination » : les modes de thread de T3, plus la boîte de réception d'un bot.
+    static let destinations: [(String, String)] = threadModes + [(ScheduleDestinationDTO.botKind, "A bot")]
     static let workspaces: [(String, String)] = [
         ("worktree", "Create a new worktree"), ("root", "Use the project checkout"), ("existing_worktree", "Use a specific checkout"),
     ]
@@ -144,6 +149,13 @@ enum MacSchedule {
             let last = t.lastRunAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000) } ?? now
             return max(now, last.addingTimeInterval(Double(t.intervalSecs)))
         }
+    }
+
+    /// Bots de l'environnement (id, nom) pour le choix de destination, lus sur /api/bots.
+    static func bots(_ store: FondationStoreViewModel) async -> [(String, String)] {
+        let (code, data) = await request(store, "api/bots", method: "GET")
+        guard (200..<300).contains(code), let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        return list.compactMap { b in (b["id"] as? String).map { ($0, (b["name"] as? String) ?? $0) } }
     }
 
     static func webhookURL(_ store: FondationStoreViewModel, _ t: ScheduledTask) -> String {
@@ -216,6 +228,7 @@ struct ScheduledTaskEditorSheet: View {
     @State private var sigSecret = ""
     @State private var runAt = Date().addingTimeInterval(3600)
     @State private var timeMinutes = 9 * 60
+    @State private var bots: [(String, String)] = []
 
     private var live: ScheduledTask? { task.flatMap { t in store.schedules.first { $0.id == t.id } } ?? task }
     private var taskMissing: Bool { task != nil && loaded && !store.schedules.contains { $0.id == task?.id } }
@@ -267,17 +280,19 @@ struct ScheduledTaskEditorSheet: View {
                         width: 320, label: "Project")
             }
             destination
-            SchedField(label: "Workspace") {
-                SPicker(value: $o.workspace, options: MacSchedule.workspaces, width: 320, label: "Workspace")
+            if !toBot {
+                SchedField(label: "Workspace") {
+                    SPicker(value: $o.workspace, options: MacSchedule.workspaces, width: 320, label: "Workspace")
+                }
             }
-            if o.workspace == "worktree" {
+            if !toBot && o.workspace == "worktree" {
                 SchedField(label: "Base branch") {
                     STextField(placeholder: projects.first { $0.id == projectId }?.defaultBranch ?? "Default branch",
                                text: Binding(get: { o.baseBranch ?? "" }, set: { o.baseBranch = $0.isEmpty ? nil : $0 }), width: 320, mono: true)
                         .accessibilityLabel("Base branch")
                 }
             }
-            if o.workspace == "existing_worktree" {
+            if !toBot && o.workspace == "existing_worktree" {
                 SchedField(label: "Checkout path") {
                     STextField(placeholder: "/path/to/checkout", text: Binding(get: { o.checkoutPath ?? "" }, set: { o.checkoutPath = $0 }), width: nil, mono: true)
                         .accessibilityLabel("Checkout path")
@@ -286,9 +301,11 @@ struct ScheduledTaskEditorSheet: View {
             SchedField(label: "Prompt") {
                 STextArea(placeholder: "What should the agent do each time this runs?", text: $prompt, height: 110, label: "Prompt")
             }
-            SchedField(label: "Model") {
-                SPicker(value: $providerId, options: store.providers.isEmpty ? [("", "No models available")] : store.providers.map { ($0.instanceId, $0.label) },
-                        width: 320, label: "Model")
+            if !toBot {
+                SchedField(label: "Model") {
+                    SPicker(value: $providerId, options: store.providers.isEmpty ? [("", "No models available")] : store.providers.map { ($0.instanceId, $0.label) },
+                            width: 320, label: "Model")
+                }
             }
             schedule
             if o.mode != "webhook" {
@@ -309,6 +326,21 @@ struct ScheduledTaskEditorSheet: View {
         .disabled(saving)
     }
 
+    /// Destination « A bot » : chaque exécution va dans la boîte de réception du bot, sans thread.
+    private var toBot: Bool { o.destination?.isBot == true }
+
+    private var destinationChoice: Binding<String> {
+        Binding(get: { toBot ? ScheduleDestinationDTO.botKind : o.threadMode }, set: { v in
+            if v == ScheduleDestinationDTO.botKind {
+                o.destination = .bot(o.destination?.botId ?? bots.first?.0)
+            } else {
+                o.destination = nil
+                o.threadMode = v
+                if v == "new_thread" { o.threadId = nil }
+            }
+        })
+    }
+
     // T3 ScheduledTaskDestinationField.
     private var destination: some View {
         let threads = (store.shell?.activeThreads ?? []).filter { $0.projectId == projectId }
@@ -326,9 +358,12 @@ struct ScheduledTaskEditorSheet: View {
                 : "Each run starts a fresh session in this thread, without earlier runs' context."
         }()
         return SchedField(label: "Destination") {
-            SPicker(value: Binding(get: { o.threadMode }, set: { o.threadMode = $0; if $0 == "new_thread" { o.threadId = nil } }),
-                    options: MacSchedule.threadModes, width: 320, label: "Destination")
-            if o.threadMode != "new_thread" {
+            SPicker(value: destinationChoice, options: MacSchedule.destinations, width: 320, label: "Destination")
+            if toBot {
+                SPicker(value: Binding(get: { o.destination?.botId ?? "" }, set: { o.destination = .bot($0) }),
+                        options: bots.isEmpty ? [("", "No bots yet")] : bots, width: 320, label: "Bot")
+                SMuted("Each run goes to the bot's inbox. The bot works on it in its own thread.")
+            } else if o.threadMode != "new_thread" {
                 Button { threadOpen.toggle() } label: {
                     SDropdownLabel(text: current.map { $0.title.isEmpty ? "Untitled thread" : $0.title } ?? "First run starts it", width: 320, icon: "message-square-text")
                 }
@@ -357,8 +392,10 @@ struct ScheduledTaskEditorSheet: View {
                     .padding(10).frame(width: 300)
                 }
             }
-            SMuted(detail)
-            if o.threadMode != "new_thread" { SMuted("Deleting the thread also deletes this task.") }
+            if !toBot {
+                SMuted(detail)
+                if o.threadMode != "new_thread" { SMuted("Deleting the thread also deletes this task.") }
+            }
         }
     }
 
@@ -550,6 +587,7 @@ struct ScheduledTaskEditorSheet: View {
 
     private func loadDraft() async {
         guard !loaded else { return }
+        bots = await MacSchedule.bots(store)
         if let t = task {
             title = t.title; prompt = t.prompt; projectId = t.projectId; providerId = t.providerInstanceId; enabled = t.enabled
             intervalMinutes = t.intervalSecs <= 0 ? "60" : t.intervalSecs % 60 == 0 ? String(t.intervalSecs / 60) : String(format: "%g", Double(t.intervalSecs) / 60)
@@ -576,8 +614,11 @@ struct ScheduledTaskEditorSheet: View {
     private func save() {
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines), text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !saving, store.isConnected, !taskMissing else { return }
-        guard !name.isEmpty, !text.isEmpty, !projectId.isEmpty, !providerId.isEmpty else {
-            failure = ("Scheduled task is incomplete", "Add a title, prompt, project, and model."); return
+        guard !name.isEmpty, !text.isEmpty, !projectId.isEmpty, toBot || !providerId.isEmpty else {
+            failure = ("Scheduled task is incomplete", toBot ? "Add a title, prompt, and project." : "Add a title, prompt, project, and model."); return
+        }
+        if toBot && (o.destination?.botId ?? "").isEmpty {
+            failure = ("Choose a bot", "Pick the bot that receives each run."); return
         }
         o.timeOfDay = String(format: "%02d:%02d", timeMinutes / 60, timeMinutes % 60)
         o.runAtMs = o.mode == "once" ? Int64(runAt.timeIntervalSince1970 * 1000) : o.runAtMs
@@ -602,7 +643,7 @@ struct ScheduledTaskEditorSheet: View {
                 failure = ("Signing secret is required", "Enter the signature header and secret."); return
             }
         }
-        if o.workspace == "existing_worktree" && (o.checkoutPath ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
+        if !toBot && o.workspace == "existing_worktree" && (o.checkoutPath ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
             failure = ("Checkout path is required", "Enter the path of the checkout to run in."); return
         }
         saving = true

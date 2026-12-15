@@ -620,6 +620,42 @@ pub fn intercept(
     }))
 }
 
+/// A scheduled task run aimed at a bot (SPEC section 6): a `schedule` entry in its inbox, with
+/// the task id as `source_ref`, merged with a pending run of the same key. Returns the bot's
+/// home thread. Fails with `Bot not found: <id>` for an unknown bot.
+pub fn push_scheduled(
+    rt: &Arc<FondationRuntime>,
+    bot_id: &str,
+    task: &fondation_protocol::ScheduledTask,
+    body: String,
+    coalesce_key: String,
+) -> Result<String, String> {
+    let not_found = || format!("Bot not found: {bot_id}");
+    let bots = rt.bots.get().ok_or_else(not_found)?;
+    let bot = bots
+        .store
+        .get_bot(bot_id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(not_found)?;
+    bots.store
+        .push_inbox(
+            NewInboxEntry {
+                bot_id: bot.id.clone(),
+                source: InboxSource::Schedule,
+                source_ref: Some(task.id.clone()),
+                coalesce_key: Some(coalesce_key),
+                body,
+            },
+            now_ms(),
+        )
+        .map_err(|e| e.to_string())?;
+    if tokio::runtime::Handle::try_current().is_ok() {
+        bots.supervisor.notify(&bot.id);
+    }
+    tracing::info!(bot_id = %bot.id, task_id = %task.id, "bot_schedule_queued");
+    Ok(bot.home_thread_id)
+}
+
 /// Delivers the user's answer to a bot card. False when no bot tool call waits for it.
 pub fn resolve_card(
     rt: &FondationRuntime,

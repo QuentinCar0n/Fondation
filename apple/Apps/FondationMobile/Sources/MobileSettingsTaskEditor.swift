@@ -35,6 +35,8 @@ struct MSTaskOptions: Codable, Equatable {
     /// Contrôle de signature réglé sur le bureau ou le web (T3 schedule.signature). Gardé tel quel à l'enregistrement.
     struct Signature: Codable, Equatable { var header: String; var encoding: String; var prefix: String? }
     var signature: Signature?
+    /// Boîte de réception d'un bot au lieu d'un thread (`{"kind":"bot","botId":...}`) ; nil : réglages de thread.
+    var destination: ScheduleDestinationDTO?
 
     static func key(_ id: String) -> String { "schedule.\(id).options" }
 
@@ -63,6 +65,7 @@ struct MSTaskOptions: Codable, Equatable {
         coalesceWindowSecs = try c.decodeIfPresent(Int.self, forKey: .coalesceWindowSecs)
         gateScript = try c.decodeIfPresent(String.self, forKey: .gateScript) ?? ""
         signature = try c.decodeIfPresent(Signature.self, forKey: .signature)
+        destination = try c.decodeIfPresent(ScheduleDestinationDTO.self, forKey: .destination)
     }
 }
 
@@ -78,6 +81,8 @@ extension MSTaskOptions.Filter {
 /// Libellés T3 (THREAD_MODE_LABELS, WEBHOOK_FILTER_OPS, jours).
 enum MSTaskText {
     static let threadModes: [(String, String)] = [("new_thread", "New thread each run"), ("continue", "One thread, same conversation"), ("fresh_session", "One thread, fresh session")]
+    /// « Runs go to » : les modes de thread de T3, plus la boîte de réception d'un bot.
+    static let destinations: [(String, String)] = threadModes + [(ScheduleDestinationDTO.botKind, "A bot")]
     static let filterOps: [(String, String)] = [("equals", "equals"), ("notEquals", "does not equal"), ("in", "is one of"), ("startsWith", "starts with"), ("exists", "exists")]
     static let days: [Int] = [1, 2, 3, 4, 5, 6, 0]
     static func dayLabel(_ i: Int) -> String { Calendar.current.shortWeekdaySymbols[i] }
@@ -133,6 +138,8 @@ struct MobileSettingsTaskEditor: View {
     @State private var maxAgeText = ""
     /// T3 taskMissing : la tâche éditée n'est plus dans la liste de l'environnement.
     @State private var taskMissing = false
+    /// Bots de l'environnement (id, nom), lus sur /api/bots pour la destination « A bot ».
+    @State private var bots: [(String, String)] = []
     static let maxDeliveryAgeMinutes = 24 * 60
 
     private var snapshot: String {
@@ -189,7 +196,7 @@ struct MobileSettingsTaskEditor: View {
             taskSection
             contextSection
             destinationSection
-            workspaceSection
+            if !toBot { workspaceSection }
             MSSection("Schedule", footer: o.mode == "fixed_time" ? "Uses the environment's time zone." : nil,
                       info: o.mode == "webhook" ? Self.webhookInfo : Self.scheduleInfo) { scheduleRows }
             saveButton
@@ -217,19 +224,35 @@ struct MobileSettingsTaskEditor: View {
         let modelOptions: [(String, String)] = store.providers.map { ($0.instanceId, $0.label) }
         return MSSection("Context") {
             msSelect("Project", value: projectValue, options: projectOptions, selected: projectId) { projectId = $0; o.threadId = nil }
-            MSSeparator()
-            msSelect("Model", value: modelValue, options: modelOptions, selected: providerId) { providerId = $0 }
+            if !toBot {
+                MSSeparator()
+                msSelect("Model", value: modelValue, options: modelOptions, selected: providerId) { providerId = $0 }
+            }
         }
     }
 
+    /// Destination « A bot » : chaque exécution va dans la boîte de réception du bot, sans thread.
+    private var toBot: Bool { o.destination?.isBot == true }
+
     private var destinationSection: some View {
-        let modeValue: String = MSTaskText.threadModes.first { $0.0 == o.threadMode }?.1 ?? ""
-        return MSSection("Destination", footer: destinationFooter) {
-            msSelect("Runs go to", value: modeValue, options: MSTaskText.threadModes, selected: o.threadMode) { v in
-                o.threadMode = v
-                if v == "new_thread" { o.threadId = nil }
+        let choice: String = toBot ? ScheduleDestinationDTO.botKind : o.threadMode
+        let modeValue: String = MSTaskText.destinations.first { $0.0 == choice }?.1 ?? ""
+        let botId: String = o.destination?.botId ?? ""
+        let botValue: String = bots.first { $0.0 == botId }?.1 ?? (bots.isEmpty ? "No bots yet" : "Choose bot")
+        return MSSection("Destination", footer: toBot ? "Each run goes to the bot's inbox. The bot works on it in its own thread." : destinationFooter) {
+            msSelect("Runs go to", value: modeValue, options: MSTaskText.destinations, selected: choice) { v in
+                if v == ScheduleDestinationDTO.botKind {
+                    o.destination = .bot(o.destination?.botId ?? bots.first?.0)
+                } else {
+                    o.destination = nil
+                    o.threadMode = v
+                    if v == "new_thread" { o.threadId = nil }
+                }
             }
-            if o.threadMode != "new_thread" {
+            if toBot {
+                MSSeparator()
+                msSelect("Bot", value: botValue, options: bots, selected: botId) { o.destination = .bot($0) }
+            } else if o.threadMode != "new_thread" {
                 MSSeparator()
                 MSActionRow(label: "Thread", value: threadLabel, disabled: projectId.isEmpty || saving) { pickingThread = true }
             }
@@ -570,6 +593,7 @@ struct MobileSettingsTaskEditor: View {
     private func loadDraft() async {
         guard !loaded else { return }
         loaded = true
+        bots = await loadBots()
         if let t = task {
             title = t.title; prompt = t.prompt; projectId = t.projectId; providerId = t.providerInstanceId; enabled = t.enabled
             intervalMinutes = t.intervalSecs <= 0 ? "60"
@@ -585,6 +609,14 @@ struct MobileSettingsTaskEditor: View {
         }
         maxAgeText = o.maxDeliveryAgeMinutes.map(String.init) ?? ""
         baseline = snapshot
+    }
+
+    private func loadBots() async -> [(String, String)] {
+        var req = URLRequest(url: store.baseURL.appendingPathComponent("api/bots"))
+        req.timeoutInterval = 10
+        guard let (d, r) = try? await URLSession.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200,
+              let list = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]] else { return [] }
+        return list.compactMap { b in (b["id"] as? String).map { ($0, (b["name"] as? String) ?? $0) } }
     }
 
     /// T3 : la liste des tâches reste suivie pendant l'édition ; une tâche supprimée ailleurs ne peut plus être enregistrée.
@@ -628,9 +660,12 @@ struct MobileSettingsTaskEditor: View {
             }
         }
         if o.mode == "fixed_time" && o.weekdays.isEmpty { alert = ("Incomplete task", "Add a name, prompt, project, model, valid schedule, and checkout path if needed."); return }
-        guard !name.isEmpty, !text.isEmpty, !projectId.isEmpty, !providerId.isEmpty,
-              o.workspace != "existing_worktree" || !(o.checkoutPath ?? "").trimmingCharacters(in: .whitespaces).isEmpty else {
+        guard !name.isEmpty, !text.isEmpty, !projectId.isEmpty, toBot || !providerId.isEmpty,
+              toBot || o.workspace != "existing_worktree" || !(o.checkoutPath ?? "").trimmingCharacters(in: .whitespaces).isEmpty else {
             alert = ("Incomplete task", "Add a name, prompt, project, model, valid schedule, and checkout path if needed."); return
+        }
+        if toBot && (o.destination?.botId ?? "").isEmpty {
+            alert = ("Choose a bot", "Pick the bot that receives each run."); return
         }
         if store.shell?.projects.contains(where: { $0.id == projectId }) != true {
             alert = ("Project unavailable", "Choose a project in this environment."); return

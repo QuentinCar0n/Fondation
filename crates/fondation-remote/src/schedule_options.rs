@@ -3,6 +3,8 @@
 //! The protocol `ScheduledTask` keeps its fields. Everything T3's editor adds on top of it
 //! (destination thread, workspace, fixed time / once / webhook triggers, webhook filters,
 //! duplicate and coalesce keys, gate script) lives in the KV row `schedule.<id>.options`.
+//! A task may also target a bot (SPEC bots section 6): its runs become `schedule` entries of
+//! the bot inbox instead of threads.
 //! This module reads those options, runs the fixed-time scheduler and serves the webhook
 //! endpoint `POST /api/hooks/{token}`.
 
@@ -35,6 +37,24 @@ pub struct WebhookFilter {
     pub value: String,
 }
 
+/// Where a task's runs go instead of a thread (`{"kind":"bot","botId":"..."}`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ScheduleDestination {
+    #[serde(rename_all = "camelCase")]
+    Bot { bot_id: String },
+}
+
+/// Inbox coalesce key of a scheduled run: `schedule:<task>` or `schedule:<task>:<rendered>`,
+/// so pending runs of one task (and one rendered webhook key) merge into one entry.
+pub fn bot_coalesce_key(task_id: &str, rendered: &str) -> String {
+    if rendered.is_empty() {
+        format!("schedule:{task_id}")
+    } else {
+        format!("schedule:{task_id}:{rendered}")
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ScheduleOptions {
@@ -61,6 +81,9 @@ pub struct ScheduleOptions {
     /// HMAC-SHA256 check on the raw webhook body (T3 ScheduledTaskWebhookSignature). The secret is
     /// kept apart from the options, in the data directory, and is never returned to clients.
     pub signature: Option<WebhookSignature>,
+    /// A bot inbox instead of a thread. `None`: the thread settings above apply.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub destination: Option<ScheduleDestination>,
 }
 
 impl Default for ScheduleOptions {
@@ -82,6 +105,7 @@ impl Default for ScheduleOptions {
             coalesce_window_secs: None,
             gate_script: String::new(),
             signature: None,
+            destination: None,
         }
     }
 }
@@ -404,22 +428,23 @@ pub fn spawn_time_scheduler(rt: Arc<FondationRuntime>) {
                 }
                 let rt2 = Arc::clone(&rt);
                 let id = task.id.clone();
-                tokio::task::spawn_blocking(move || {
-                    if gate_allows(&rt2, &id) {
-                        let _ = rt2.trigger_scheduled_task_with(&id, None);
-                    } else {
-                        // Mark the slot as handled so a failing gate does not retry every tick.
-                        if let Ok(tasks) = rt2.store.list_scheduled_tasks()
-                            && let Some(mut t) = tasks.into_iter().find(|t| t.id == id)
-                        {
-                            t.last_run_at_ms = Some(now_ms());
-                            let _ = rt2.store.upsert_scheduled_task(&t, now_ms());
-                        }
-                    }
-                });
+                tokio::task::spawn_blocking(move || run_due_task(&rt2, &id));
             }
         }
     });
+}
+
+/// A scheduled (not manual) run that is due: runs it when the gate script allows, else marks
+/// the slot handled so a failing gate does not retry every tick. Whatever the destination.
+pub fn run_due_task(rt: &Arc<FondationRuntime>, task_id: &str) {
+    if gate_allows(rt, task_id) {
+        let _ = rt.trigger_scheduled_task(task_id);
+    } else if let Ok(tasks) = rt.store.list_scheduled_tasks()
+        && let Some(mut t) = tasks.into_iter().find(|t| t.id == task_id)
+    {
+        t.last_run_at_ms = Some(now_ms());
+        let _ = rt.store.upsert_scheduled_task(&t, now_ms());
+    }
 }
 
 /// Gate check for a scheduled (not manual) run, in the task's project checkout.
@@ -610,6 +635,7 @@ async fn api_hook(
             let rt2 = Arc::clone(&rt);
             let id = task.id.clone();
             let prompt = task.prompt.clone();
+            let rendered_key = coalesce.clone();
             tokio::spawn(async move {
                 tokio::time::sleep(Duration::from_secs(window)).await;
                 let latest = memory().lock().pending.remove(&key);
@@ -619,7 +645,7 @@ async fn api_hook(
                     let rt3 = Arc::clone(&rt2);
                     let id2 = id.clone();
                     let res = tokio::task::spawn_blocking(move || {
-                        rt3.trigger_scheduled_task_with(&id2, Some(text))
+                        rt3.trigger_scheduled_task_keyed(&id2, Some(text), Some(rendered_key))
                     })
                     .await;
                     let err = match res {
@@ -652,10 +678,12 @@ async fn api_hook(
     delivery.rendered_prompt = Some(text.clone());
     let id = task.id.clone();
     let rt2 = Arc::clone(&rt);
-    let res = tokio::task::spawn_blocking(move || rt2.trigger_scheduled_task_with(&id, Some(text)))
-        .await
-        .map_err(|e| e.to_string())
-        .and_then(|r| r);
+    let res = tokio::task::spawn_blocking(move || {
+        rt2.trigger_scheduled_task_keyed(&id, Some(text), None)
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(|r| r);
     match res {
         Ok(tid) => {
             finish(delivery, "accepted", None);
@@ -990,7 +1018,7 @@ mod tests {
         };
         use fondation_providers::ProviderRegistry;
 
-        fn runtime(dir: &std::path::Path) -> Arc<FondationRuntime> {
+        pub(super) fn runtime(dir: &std::path::Path) -> Arc<FondationRuntime> {
             let id = HostIdentity::load_or_create(&dir.join("id.json")).unwrap();
             let store = Arc::new(FondationStore::open(&dir.join("db")).unwrap());
             let assets = Arc::new(AssetStore::new(dir.join("assets")).unwrap());
@@ -1191,6 +1219,232 @@ mod tests {
             let tid = rt.trigger_scheduled_task_with("s1", None).unwrap();
             assert_eq!(tid, "t1");
             assert_eq!(session(&rt).as_deref(), Some("sess_1"));
+        }
+    }
+
+    mod bot_destination {
+        use super::super::*;
+        use super::fresh_session::runtime;
+        use fondation_bots::{
+            Bot, BotEngine, BotLimits, BotMode, BotPolicy, BotStatus, BotStore, BotWorkspace,
+            InboxEntry, InboxSource,
+        };
+        use fondation_protocol::{RuntimeMode, ScheduledTask};
+        use tower::ServiceExt;
+
+        const BOT: &str = "bot_sched";
+
+        fn bot(home: &str) -> Bot {
+            Bot {
+                id: BOT.into(),
+                name: "Ops".into(),
+                avatar: "O".into(),
+                persona: "p".into(),
+                engine: BotEngine::Provider {
+                    provider_instance_id: "replay".into(),
+                    model: "m1".into(),
+                },
+                mode: BotMode::Auto,
+                workspace: BotWorkspace::Session,
+                policy: BotPolicy::default(),
+                limits: BotLimits::default(),
+                home_thread_id: home.into(),
+                status: BotStatus::Idle,
+                status_reason: None,
+                created_at: 1,
+                updated_at: 1,
+            }
+        }
+
+        /// Runtime with bots installed and globally stopped (entries stay pending), bot `BOT`
+        /// and task s1 aimed at it. Returns the runtime and the bot's home thread.
+        fn rig(dir: &std::path::Path, bot_id: &str) -> (Arc<FondationRuntime>, String) {
+            let rt = runtime(dir);
+            BotStore::new(Arc::clone(&rt.store))
+                .set_stopped(true, 1)
+                .unwrap();
+            let _ = crate::bots_glue::install_with(&rt, None, Some(dir.join("bots")));
+            let bots = rt.bots.get().expect("bots installed");
+            let home = bots
+                .host
+                .create_home_thread(&bot("pending"), &dir.join("work"))
+                .unwrap();
+            bots.store.create_bot(&bot(&home)).unwrap();
+            let task = ScheduledTask {
+                id: "s1".into(),
+                project_id: "p1".into(),
+                title: "Nightly".into(),
+                prompt: "Run the tests".into(),
+                provider_instance_id: "replay".into(),
+                runtime_mode: RuntimeMode::Auto,
+                interval_secs: 0,
+                cron_expr: None,
+                enabled: true,
+                webhook_token: String::new(),
+                last_run_at_ms: None,
+                last_thread_id: None,
+                run_count: 0,
+            };
+            rt.store.upsert_scheduled_task(&task, 100).unwrap();
+            let opts = ScheduleOptions {
+                destination: Some(ScheduleDestination::Bot {
+                    bot_id: bot_id.into(),
+                }),
+                checkout_path: Some(dir.to_string_lossy().into_owned()),
+                ..Default::default()
+            };
+            save(&rt.store, "s1", &opts);
+            (rt, home)
+        }
+
+        fn pending(rt: &FondationRuntime) -> Vec<InboxEntry> {
+            rt.bots.get().unwrap().store.pending(BOT).unwrap()
+        }
+
+        fn thread_count(rt: &FondationRuntime) -> usize {
+            rt.store.load_orchestrator_state().unwrap().threads.len()
+        }
+
+        fn task(rt: &FondationRuntime) -> ScheduledTask {
+            rt.store
+                .list_scheduled_tasks()
+                .unwrap()
+                .into_iter()
+                .find(|t| t.id == "s1")
+                .unwrap()
+        }
+
+        #[test]
+        fn destination_bot_round_trips_and_absent_is_none() {
+            let opts = ScheduleOptions {
+                destination: Some(ScheduleDestination::Bot {
+                    bot_id: "bot_1".into(),
+                }),
+                ..Default::default()
+            };
+            let v = serde_json::to_value(&opts).unwrap();
+            assert_eq!(v["destination"], json!({ "kind": "bot", "botId": "bot_1" }));
+            let back: ScheduleOptions = serde_json::from_value(v).unwrap();
+            assert_eq!(back, opts);
+            let old: ScheduleOptions =
+                serde_json::from_value(json!({ "threadMode": "continue" })).unwrap();
+            assert_eq!(old.destination, None);
+            assert_eq!(ScheduleOptions::default().destination, None);
+        }
+
+        #[test]
+        fn bot_coalesce_key_follows_the_task() {
+            assert_eq!(bot_coalesce_key("s1", ""), "schedule:s1");
+            assert_eq!(bot_coalesce_key("s1", "pr-42"), "schedule:s1:pr-42");
+        }
+
+        #[test]
+        fn bot_destination_writes_schedule_entry_instead_of_thread() {
+            let dir = tempfile::tempdir().unwrap();
+            let (rt, home) = rig(dir.path(), BOT);
+            let before = thread_count(&rt);
+            let tid = rt.trigger_scheduled_task("s1").unwrap();
+            assert_eq!(tid, home);
+            assert_eq!(thread_count(&rt), before, "no thread for a bot destination");
+            let entries = pending(&rt);
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].source, InboxSource::Schedule);
+            assert_eq!(entries[0].source_ref.as_deref(), Some("s1"));
+            assert_eq!(entries[0].body, "Run the tests");
+            assert_eq!(entries[0].coalesce_key.as_deref(), Some("schedule:s1"));
+            let t = task(&rt);
+            assert_eq!(t.run_count, 1);
+            assert_eq!(t.last_thread_id.as_deref(), Some(home.as_str()));
+            assert!(t.last_run_at_ms.is_some());
+            assert_eq!(rt.store.get_kv(&last_error_key("s1")).unwrap(), None);
+        }
+
+        #[test]
+        fn pending_runs_of_same_task_merge() {
+            let dir = tempfile::tempdir().unwrap();
+            let (rt, _) = rig(dir.path(), BOT);
+            rt.trigger_scheduled_task("s1").unwrap();
+            rt.trigger_scheduled_task_keyed("s1", Some("second".into()), None)
+                .unwrap();
+            let entries = pending(&rt);
+            assert_eq!(entries.len(), 1, "one pending entry per task");
+            assert_eq!(entries[0].body, "second");
+            assert_eq!(task(&rt).run_count, 2);
+            rt.trigger_scheduled_task_keyed("s1", None, Some("pr-7".into()))
+                .unwrap();
+            let entries = pending(&rt);
+            assert_eq!(entries.len(), 2, "a rendered key opens its own entry");
+            assert_eq!(entries[1].coalesce_key.as_deref(), Some("schedule:s1:pr-7"));
+        }
+
+        #[tokio::test]
+        async fn webhook_filters_and_gate_apply_before_inbox() {
+            let dir = tempfile::tempdir().unwrap();
+            let (rt, _) = rig(dir.path(), BOT);
+            // Gate script: a failing gate marks the slot handled and writes nothing.
+            let mut opts = load(&rt.store, "s1");
+            opts.gate_script = "exit 1".into();
+            save(&rt.store, "s1", &opts);
+            run_due_task(&rt, "s1");
+            assert!(pending(&rt).is_empty());
+            assert!(task(&rt).last_run_at_ms.is_some());
+            assert_eq!(task(&rt).run_count, 0);
+            opts.gate_script = "true".into();
+            save(&rt.store, "s1", &opts);
+            run_due_task(&rt, "s1");
+            assert_eq!(pending(&rt).len(), 1);
+            rt.bots.get().unwrap().store.fail_pending(BOT, 2).unwrap();
+            // Webhook filters: a request that does not match writes nothing.
+            let mut t = task(&rt);
+            t.webhook_token = "whk_bot".into();
+            t.cron_expr = Some("webhook".into());
+            t.prompt = "PR {{body.pr}}".into();
+            rt.store.upsert_scheduled_task(&t, 300).unwrap();
+            opts.mode = "webhook".into();
+            opts.filters = vec![WebhookFilter {
+                path: "body.action".into(),
+                op: "equals".into(),
+                value: "opened".into(),
+            }];
+            save(&rt.store, "s1", &opts);
+            let post = |body: &'static str| {
+                axum::http::Request::post("/api/hooks/whk_bot")
+                    .header("content-type", "application/json")
+                    .body(axum::body::Body::from(body))
+                    .unwrap()
+            };
+            let app = schedule_options_router(Arc::clone(&rt));
+            let resp = app
+                .clone()
+                .oneshot(post(r#"{"action":"closed","pr":1}"#))
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+            assert!(pending(&rt).is_empty(), "filtered request writes nothing");
+            let resp = app
+                .oneshot(post(r#"{"action":"opened","pr":2}"#))
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+            let entries = pending(&rt);
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].body, "PR 2");
+            assert_eq!(entries[0].source, InboxSource::Schedule);
+        }
+
+        #[test]
+        fn missing_bot_records_last_error() {
+            let dir = tempfile::tempdir().unwrap();
+            let (rt, _) = rig(dir.path(), "bot_gone");
+            let before = thread_count(&rt);
+            let err = rt.trigger_scheduled_task("s1").unwrap_err();
+            assert_eq!(err, "Bot not found: bot_gone");
+            assert_eq!(
+                rt.store.get_kv(&last_error_key("s1")).unwrap(),
+                Some(json!("Bot not found: bot_gone"))
+            );
+            assert_eq!(thread_count(&rt), before);
+            assert_eq!(task(&rt).run_count, 0);
         }
     }
 }

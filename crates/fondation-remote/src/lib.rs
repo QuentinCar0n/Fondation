@@ -429,13 +429,7 @@ impl FondationRuntime {
                             Some(last) => (now - last) >= (task.interval_secs as i64 * 1000),
                         };
                         if due {
-                            if schedule_options::gate_allows(&rt, &task.id) {
-                                let _ = rt.trigger_scheduled_task(&task.id);
-                            } else {
-                                let mut t = task.clone();
-                                t.last_run_at_ms = Some(now);
-                                let _ = rt.store.upsert_scheduled_task(&t, now);
-                            }
+                            schedule_options::run_due_task(&rt, &task.id);
                         }
                     }
                 }
@@ -455,7 +449,18 @@ impl FondationRuntime {
         task_id: &str,
         prompt: Option<String>,
     ) -> Result<String, String> {
-        let res = self.run_scheduled_task(task_id, prompt);
+        self.trigger_scheduled_task_keyed(task_id, prompt, None)
+    }
+
+    /// `trigger_scheduled_task_with` plus the rendered webhook coalesce key, used by a bot
+    /// destination to merge pending runs (`schedule_options::bot_coalesce_key`).
+    pub fn trigger_scheduled_task_keyed(
+        self: &Arc<Self>,
+        task_id: &str,
+        prompt: Option<String>,
+        coalesce: Option<String>,
+    ) -> Result<String, String> {
+        let res = self.run_scheduled_task(task_id, prompt, coalesce);
         schedule_options::record_run_result(
             &self.store,
             task_id,
@@ -468,6 +473,7 @@ impl FondationRuntime {
         self: &Arc<Self>,
         task_id: &str,
         prompt: Option<String>,
+        coalesce: Option<String>,
     ) -> Result<String, String> {
         let mut opts = schedule_options::load(&self.store, task_id);
         let tasks = self
@@ -478,6 +484,18 @@ impl FondationRuntime {
             .into_iter()
             .find(|t| t.id == task_id)
             .ok_or_else(|| format!("scheduled task not found: {task_id}"))?;
+        // A bot destination: the run is a `schedule` entry of the bot inbox, no thread.
+        if let Some(schedule_options::ScheduleDestination::Bot { bot_id }) = &opts.destination {
+            let body = prompt.unwrap_or_else(|| task.prompt.clone());
+            let key =
+                schedule_options::bot_coalesce_key(&task.id, coalesce.as_deref().unwrap_or(""));
+            let home = bots_glue::push_scheduled(self, bot_id, &task, body, key)?;
+            task.last_run_at_ms = Some(now_ms());
+            task.last_thread_id = Some(home.clone());
+            task.run_count += 1;
+            let _ = self.store.upsert_scheduled_task(&task, now_ms());
+            return Ok(home);
+        }
         let project_id = if self
             .store
             .load_orchestrator_state()

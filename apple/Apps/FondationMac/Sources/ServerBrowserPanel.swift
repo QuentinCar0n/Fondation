@@ -46,11 +46,10 @@ struct ServerBrowserPanel<Fallback: View>: View {
                 fallback()
             }
         }
-        .task {
-            while !Task.isCancelled {
-                await refresh()
-                try? await Task.sleep(for: .seconds(2))
-            }
+        .task(id: store.baseURL) {
+            // Long polled: the daemon answers when its tab list changes (LongPoll).
+            var watch = LongPoll(store.baseURL.appendingPathComponent("api/preview"), fallback: .seconds(2))
+            while let d = await watch.next() { apply(d) }
         }
     }
 
@@ -61,8 +60,13 @@ struct ServerBrowserPanel<Fallback: View>: View {
 
     private func refresh() async {
         if let (d, r) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/preview")),
-           (r as? HTTPURLResponse)?.statusCode == 200,
-           let list = try? JSONDecoder().decode([PreviewTabInfo].self, from: d), list != tabs {
+           (r as? HTTPURLResponse)?.statusCode == 200 {
+            apply(d)
+        }
+    }
+
+    private func apply(_ d: Data) {
+        if let list = try? JSONDecoder().decode([PreviewTabInfo].self, from: d), list != tabs {
             tabs = list
         }
     }
@@ -176,7 +180,7 @@ struct AgentTabBadge: View {
 }
 
 /// Opens the Browser panel when an agent opens a page for the selected thread (agent browser
-/// access). Polls `/api/preview` like the panel; a new daemon tab of the selected thread, or a
+/// access). Long polls `/api/preview` like the panel; a new daemon tab of the selected thread, or a
 /// new URL in it, selects that tab and posts `.fondationOpenInPreviewBrowser`.
 @MainActor
 final class AgentBrowserWatcher {
@@ -188,13 +192,14 @@ final class AgentBrowserWatcher {
     func start(store: FondationStoreViewModel) {
         guard task == nil else { return }
         task = Task { [weak self] in
+            var watch: LongPoll?
             while !Task.isCancelled {
-                if let (d, r) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/preview")),
-                   (r as? HTTPURLResponse)?.statusCode == 200,
-                   let list = try? JSONDecoder().decode([PreviewTabInfo].self, from: d) {
+                let url = store.baseURL.appendingPathComponent("api/preview")
+                if watch?.url != url { watch = LongPoll(url, fallback: .seconds(1.5)) }
+                guard let d = await watch?.next() else { return }
+                if let list = try? JSONDecoder().decode([PreviewTabInfo].self, from: d) {
                     self?.update(list.filter { $0.headless == true }, selected: store.selectedThreadId)
                 }
-                try? await Task.sleep(for: .seconds(1.5))
             }
         }
     }

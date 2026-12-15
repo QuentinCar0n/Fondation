@@ -115,18 +115,107 @@ pub fn build_replay_context(items: &[TurnItem], run_id: &str) -> Option<String> 
     ))
 }
 
+/// Marks `thread_id` after a provider switch: its next turn (fresh session on the new provider)
+/// gets the handoff note and the conversation so far. The mark holds the note.
+pub fn mark_handoff_replay(store: &FondationStore, thread_id: &str, summary: &str) {
+    let _ = store.put_kv(
+        &context_replay_key(thread_id),
+        &serde_json::json!(summary),
+        now_ms(),
+    );
+}
+
 /// Si `thread_id` est marqué (troncature ou fork), consomme la marque et renvoie la
-/// conversation conservée à donner à la session neuve.
+/// conversation conservée à donner à la session neuve. A provider switch mark (its handoff note)
+/// gives the handoff context instead.
 pub fn take_replay_context(
     store: &FondationStore,
     thread_id: &str,
     run_id: &str,
 ) -> Option<String> {
     let key = context_replay_key(thread_id);
-    store.get_kv(&key).ok().flatten()?;
+    let mark = store.get_kv(&key).ok().flatten()?;
     let _ = store.delete_kv(&key);
     let items = load_all_items(store, thread_id).ok()?;
-    build_replay_context(&items, run_id)
+    match mark.as_str() {
+        Some(summary) => Some(build_handoff_context(&items, run_id, summary)),
+        None => build_replay_context(&items, run_id),
+    }
+}
+
+/// Reason line of the conversation replayed to the new provider after a switch.
+const REPLAY_REASON_HANDOFF: &str =
+    "(handed off from the previous provider: its session does not carry over)";
+
+/// Most files listed in a handoff context.
+const HANDOFF_MAX_FILES: usize = 40;
+
+/// Context given to the fresh session of the provider a thread switched to (T3 ContextHandoff:
+/// summary, conversation, files changed): the handoff note, then the conversation so far without
+/// the current run, then the files the thread changed. Never empty: the note stays.
+pub fn build_handoff_context(items: &[TurnItem], run_id: &str, summary: &str) -> String {
+    let mut out = summary.trim().to_string();
+    if let Some(conv) = build_replay_context(items, run_id) {
+        out.push_str("\n\n");
+        out.push_str(&conv.replacen(REPLAY_REASON_REWOUND, REPLAY_REASON_HANDOFF, 1));
+        // The "New message:" footer of the replay closes the context.
+        return insert_files_before_footer(out, items, run_id);
+    }
+    let files = changed_files(items, run_id);
+    if !files.is_empty() {
+        out.push_str("\n\nFiles changed in this thread so far:\n");
+        out.push_str(&files);
+    }
+    out.push_str("\n\n---\nNew message:");
+    out
+}
+
+fn changed_files(items: &[TurnItem], run_id: &str) -> String {
+    let mut seen: Vec<&str> = Vec::new();
+    for i in items.iter().filter(|i| i.run_id != run_id) {
+        if let TurnItemKind::FileChange { path, .. } = &i.kind
+            && !path.is_empty()
+            && !seen.contains(&path.as_str())
+        {
+            seen.push(path);
+        }
+    }
+    let extra = seen.len().saturating_sub(HANDOFF_MAX_FILES);
+    let mut lines: Vec<String> = seen
+        .iter()
+        .take(HANDOFF_MAX_FILES)
+        .map(|p| format!("- {p}"))
+        .collect();
+    if extra > 0 {
+        lines.push(format!("- … and {extra} more"));
+    }
+    lines.join("\n")
+}
+
+fn insert_files_before_footer(text: String, items: &[TurnItem], run_id: &str) -> String {
+    let files = changed_files(items, run_id);
+    const FOOTER: &str = "\n\n---\nNew message:";
+    match (files.is_empty(), text.strip_suffix(FOOTER)) {
+        (false, Some(head)) => {
+            format!("{head}\n\nFiles changed in this thread so far:\n{files}{FOOTER}")
+        }
+        _ => text,
+    }
+}
+
+/// Handoff context of a turn that switched provider: consumes the replay mark (the switch set
+/// it) and gives the new provider the note plus the conversation so far.
+pub fn take_handoff_context(
+    store: &FondationStore,
+    thread_id: &str,
+    run_id: &str,
+    summary: &str,
+) -> String {
+    let _ = store.delete_kv(&context_replay_key(thread_id));
+    match load_all_items(store, thread_id) {
+        Ok(items) => build_handoff_context(&items, run_id, summary),
+        Err(_) => summary.to_string(),
+    }
 }
 
 /// Reason line of [`build_replay_context`], swapped by [`lost_session_context`].

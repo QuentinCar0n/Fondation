@@ -2,6 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- Push to mobile (account service push.go, daemon mobile_push.rs): APNs device token and
+	     Live Activity push tokens. Development signing keeps "development" (sandbox gateway); an
+	     export for TestFlight or the App Store re-signs it as "production". -->
+	<key>aps-environment</key>
+	<string>development</string>
 	<!-- Account capabilities: Sign in with Apple, passkeys (webcredentials) and universal links
 	     (applinks, /auth/*) on the Fondation account service host. -->
 	<key>com.apple.developer.applesignin</key>

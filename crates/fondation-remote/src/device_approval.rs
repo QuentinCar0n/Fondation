@@ -4,21 +4,23 @@
 //! When Settings > Sharing & access > "Require approval for new devices" is on, a device that
 //! uses a pairing link first files a connection request here. The request carries a short
 //! verification code the device also shows, so the person approves only the device that shows
-//! the same code. The desktop app polls `GET /api/pair/requests` and shows one toast per pending
+//! the same code. The desktop app long polls `GET /api/pair/requests` and shows one toast per pending
 //! request until it is approved, denied, or expires (5 minutes, like T3's `remainingMs`).
 //! When the setting is off the request is approved at once.
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::long_poll::WaitQuery;
 use crate::{FondationRuntime, now_ms};
 
 /// How long a pending request stays valid (T3 shows the remaining time as the toast timeout).
@@ -167,19 +169,25 @@ async fn api_file(
     Json(requests().file(&b.device, require_approval(&rt), now_ms()))
 }
 
-async fn api_pending() -> Json<Value> {
-    let now = now_ms();
-    let items: Vec<Value> = requests()
-        .pending(now)
-        .into_iter()
-        .map(|r| {
-            let remaining = (r.expires_ms - now).max(0);
-            let mut v = serde_json::to_value(r).unwrap_or(Value::Null);
-            v["remaining_ms"] = json!(remaining);
-            v
-        })
-        .collect();
-    Json(json!({ "requests": items }))
+/// Pending requests. Long polled (`?wait=` + `If-None-Match`, see [`crate::long_poll`]); the
+/// `ETag` covers the request ids only, as `remaining_ms` changes on every read.
+async fn api_pending(headers: HeaderMap, Query(wait): Query<WaitQuery>) -> Response {
+    crate::long_poll::respond_keyed(&headers, &wait, || {
+        let now = now_ms();
+        let pending = requests().pending(now);
+        let ids: Vec<String> = pending.iter().map(|r| r.id.clone()).collect();
+        let items: Vec<Value> = pending
+            .into_iter()
+            .map(|r| {
+                let remaining = (r.expires_ms - now).max(0);
+                let mut v = serde_json::to_value(r).unwrap_or(Value::Null);
+                v["remaining_ms"] = json!(remaining);
+                v
+            })
+            .collect();
+        (ids, json!({ "requests": items }))
+    })
+    .await
 }
 
 async fn api_get(Path(id): Path<String>) -> Result<Json<DeviceRequest>, (StatusCode, String)> {

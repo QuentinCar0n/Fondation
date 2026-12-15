@@ -22,7 +22,6 @@ extension FondationStoreViewModel {
 struct GeneralSettingsPage: View {
     @AppStorage(Pref.navPRs) private var navPRs = true
     @AppStorage(Pref.navIssues) private var navIssues = true
-    @AppStorage(Pref.navUsage) private var navUsage = true
     /// Le regroupement par projet de Fondation est le mode "Boring sidebar" de Labs (même clé).
     @AppStorage(Pref.boringSidebar) private var projectGrouping = false
     @AppStorage(Pref.projectOrder) private var projectOrder = "updated_at"
@@ -38,18 +37,17 @@ struct GeneralSettingsPage: View {
     var body: some View {
         // Notifications moved to their own page (Settings > Notifications, SettingsNotifications.swift).
         SSection("Sidebar") {
-            SRow("Navigation entries", "Choose which links appear in the sidebar. Settings always stays visible. Saved on this device.") {
+            SRow("Navigation entries", "Choose which links appear in the sidebar. Settings always stays visible, and Usage lives on the account bar ring. Saved on this device.") {
                 Menu {
                     Toggle("Pull requests", isOn: $navPRs)
                     Toggle("Issues", isOn: $navIssues)
-                    Toggle("Usage", isOn: $navUsage)
                     Divider()
-                    Button("Show all") { navPRs = true; navIssues = true; navUsage = true }
+                    Button("Show all") { navPRs = true; navIssues = true }
                 } label: {
-                    SDropdownLabel(text: "\([navPRs, navIssues, navUsage].filter { $0 }.count) of 3 on")
+                    SDropdownLabel(text: "\([navPRs, navIssues].filter { $0 }.count) of 2 on")
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                .accessibilityLabel("Navigation entries: \([navPRs, navIssues, navUsage].filter { $0 }.count) of 3 on")
+                .accessibilityLabel("Navigation entries: \([navPRs, navIssues].filter { $0 }.count) of 2 on")
             }
             SRow("Project grouping", "Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders. Same setting as Boring sidebar in Labs.") { SSwitch(isOn: $projectGrouping, label: "Project grouping") }
                 .titleExtra { SResetIcon(projectGrouping != false, label: "Reset project grouping to default") { projectGrouping = false } }
@@ -175,7 +173,7 @@ struct AppearanceSettingsPage: View {
         MacThemePicker(store: store)
         MacWorkingIndicatorPicker(store: store)
         VStack(alignment: .leading, spacing: 12) {
-            SText(text: "Color scheme", size: 16, weight: .semibold, lineHeight: 24)
+            SText(text: "Color scheme", size: 15, weight: .semibold, lineHeight: 24)
                 .foregroundStyle(SettingsColors.strong(scheme))
                 .frame(height: 28, alignment: .top)
                 .padding(.horizontal, 16)
@@ -184,11 +182,12 @@ struct AppearanceSettingsPage: View {
                 schemeCard("Light", "light", theme, "Use light mode")
                 schemeCard("Dark", "dark", theme, "Use dark mode")
             }
+            .padding(.horizontal, 16)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Appearance mode")
         }
         HStack(spacing: 8) {
-            SText(text: "Accent palettes", size: 16, weight: .semibold, lineHeight: 24).foregroundStyle(SettingsColors.strong(scheme))
+            SText(text: "Accent palettes", size: 15, weight: .semibold, lineHeight: 24).foregroundStyle(SettingsColors.strong(scheme))
             Spacer()
             SSmallButton("Create theme", icon: "paintbrush") { editingTheme = nil; creatingTheme = true }
                 .keyboardShortcut("t", modifiers: [.command, .option, .shift])
@@ -220,7 +219,7 @@ struct AppearanceSettingsPage: View {
                 themeCard(id: "custom:\(t.name)", name: t.name, accent: t.accent, dark: t.accent, removable: true)
             }
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, 16)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Colors & themes")
         .padding(.bottom, 32)
@@ -558,6 +557,8 @@ struct ChatSettingsPage: View {
     @AppStorage(Pref.toolCallsInChat) private var toolCalls = "showAll"
     @AppStorage(Pref.screenReaderAnnouncements) private var srAnnouncements = "status"
     @AppStorage(Pref.screenReaderWindowTitle) private var srWindowTitle = false
+    @AppStorage(Pref.modelPickerStyle) private var modelPicker = "full"
+    @AppStorage(Pref.modelChipLabel) private var modelChipLabel = "full"
 
     var body: some View {
         SSection("Composer") {
@@ -565,6 +566,14 @@ struct ChatSettingsPage: View {
             SRow("Send shortcut", "Choose when Enter sends a prompt or inserts a new line") {
                 SPicker(value: $sendShortcut, options: [("enter", "Enter"), ("cmdEnter", "⌘ + Enter")], width: 160, label: "Send shortcut")
             }
+            SRow("Model picker", "Full shows providers, models, and reasoning side by side. Minimal is one short list of your favorite and recent models.") {
+                SPicker(value: $modelPicker, options: [("full", "Full (default)"), ("minimal", "Minimal")], width: 160, label: "Model picker")
+            }
+            .titleExtra { SResetIcon(modelPicker != "full", label: "Reset model picker to default") { modelPicker = "full" } }
+            SRow("Model label in composer", "Choose what the model button shows. Icon only keeps the details in its tooltip.") {
+                SPicker(value: $modelChipLabel, options: [("full", "Full (default)"), ("compact", "Compact"), ("icon", "Icon only")], width: 160, label: "Model label in composer")
+            }
+            .titleExtra { SResetIcon(modelChipLabel != "full", label: "Reset model label to default") { modelChipLabel = "full" } }
             SAdvanced {
                 SRow("Show skills in slash menu", "Also include skills in the / command menu. Skills always appear when you type $.") { SSwitch(isOn: $showSkillsInSlash, label: "Show skills in slash menu") }
             }

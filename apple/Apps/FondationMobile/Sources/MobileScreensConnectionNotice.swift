@@ -101,7 +101,9 @@ struct MobileAfterDisconnectDelay<Content: View>: View {
     @State private var shown = false
 
     var body: some View {
-        Group { if shown { content().transition(.opacity) } }
+        // A real container: modifiers on an empty Group apply to no view, so `.task` never ran
+        // and the delayed content never appeared.
+        ZStack { if shown { content().transition(.opacity) } }
             .task {
                 try? await Task.sleep(for: .seconds(delay))
                 if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { shown = true } }

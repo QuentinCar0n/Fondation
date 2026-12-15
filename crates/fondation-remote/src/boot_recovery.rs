@@ -9,9 +9,10 @@
 //! On `fondationd up`, before the server accepts clients, every such run is ended:
 //! - `AwaitingCheckpoint`: the provider had finished, only the checkpoint was lost. The turn is
 //!   completed again, which captures the checkpoint and drains the queue as usual.
-//! - `Starting`, `Running`, `AwaitingInput`, `Compacting`: the run fails with code
-//!   `daemon_restarted`, so the thread shows why it stopped and accepts the next message (which
-//!   resumes the provider session when the provider supports it).
+//! - `Starting`, `Running`, `AwaitingInput`, `Compacting`: the run ends with code
+//!   `daemon_restarted` (the app draws a compact "Interrupted by restart" row). When "Resume
+//!   interrupted turns after restart" is on and the provider can resume its native session, a
+//!   new turn resumes it at once (restart_resume.rs); otherwise the row offers "Retry".
 //!
 //! CLI subcommands (`fondationd thread list` while the daemon runs) must never call this.
 
@@ -26,8 +27,7 @@ use crate::FondationRuntime;
 pub const DAEMON_RESTARTED_CODE: &str = "daemon_restarted";
 
 /// Message of a run ended by boot recovery.
-pub const DAEMON_RESTARTED_MESSAGE: &str =
-    "Fondation restarted while this turn was running. Send a message to continue.";
+pub const DAEMON_RESTARTED_MESSAGE: &str = "Fondation restarted while this turn was running.";
 
 /// The command that ends `state` after a restart, or `None` when the thread is not mid-run.
 pub fn recovery_command(thread_id: &str, state: &RunState) -> Option<OrchestrationCommand> {
@@ -52,9 +52,19 @@ pub fn recovery_command(thread_id: &str, state: &RunState) -> Option<Orchestrati
     }
 }
 
-/// Ends every run left in flight by a previous daemon. Returns how many runs were ended.
+/// Ends every run left in flight by a previous daemon, then resumes the interrupted turns that
+/// can be (see `restart_resume`). Returns how many runs were ended.
 /// Must run inside a tokio runtime (a recovered completion spawns its checkpoint effect).
 pub fn reconcile_interrupted_runs(rt: &Arc<FondationRuntime>) -> usize {
+    // Present only after a graceful shutdown that interrupted turns: tells a planned restart
+    // from a crash in the log. The persisted run states below are the source of truth.
+    let marker = crate::restart_resume::take_marker(&rt.store);
+    if let Some(runs) = &marker {
+        tracing::info!(
+            interrupted = runs.len(),
+            "boot_recovery_after_graceful_shutdown"
+        );
+    }
     let state = match rt.store.load_orchestrator_state() {
         Ok(state) => state,
         Err(e) => {
@@ -70,6 +80,7 @@ pub fn reconcile_interrupted_runs(rt: &Arc<FondationRuntime>) -> usize {
             continue;
         };
         let run_id = current_run_id(&thread.run_state).unwrap_or_default();
+        let interrupted = matches!(command, OrchestrationCommand::ProviderTurnFailed { .. });
         // A fresh key per boot: a recovery that failed (checkpoint lost again) is retried on the
         // next restart instead of being answered by an old receipt.
         let envelope = CommandEnvelope {
@@ -82,8 +93,15 @@ pub fn reconcile_interrupted_runs(rt: &Arc<FondationRuntime>) -> usize {
                 tracing::info!(thread_id = %thread_id, run_id, "boot_recovery_run_ended");
             }
             Err(e) => {
-                tracing::warn!(thread_id = %thread_id, run_id, error = %e, "boot_recovery_failed")
+                tracing::warn!(thread_id = %thread_id, run_id, error = %e, "boot_recovery_failed");
+                continue;
             }
+        }
+        if interrupted
+            && crate::restart_resume::auto_resume(rt, thread)
+            && let Err(e) = crate::restart_resume::resume(rt, thread_id, run_id)
+        {
+            tracing::warn!(thread_id = %thread_id, run_id, error = %e, "restart_resume_failed");
         }
     }
     ended

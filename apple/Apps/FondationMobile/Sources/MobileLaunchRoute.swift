@@ -57,7 +57,7 @@ enum MobileLaunchRoute {
     /// Pile initiale, fixée avant la première image (pas de flash de la liste).
     static func initialPath() -> [MobileRoute] {
         guard !debugHooksOwnLaunch, hasEnvironment else { return [] }
-        let p = launchPath()
+        let p = launchPath(restoring: restoreTrigger != nil)
         autoPath = p.isEmpty ? nil : p
         return p
     }
@@ -77,8 +77,20 @@ enum MobileLaunchRoute {
         }
     }
 
-    /// Écran d'ouverture selon le réglage et la dernière route connue.
-    static func launchPath() -> [MobileRoute] {
+    /// The previous run crashed or was killed in the foreground (LaunchSession): this launch reopens
+    /// the chat that was on screen, whatever « Open on launch » says. Read first in the App's init.
+    static let relaunchedAfterCrash = LaunchSession.shared.beginRun()
+
+    /// This cold launch puts the last chat back where it was read (ThreadScrollRestore): after a crash or a
+    /// kill, or shortly (`resetAfter`) after going to the background, when iOS evicted the app from memory
+    /// (a warm return within that delay keeps its screen too). nil: a normal launch, threads open at their end.
+    static let restoreTrigger = ThreadScrollRestore.trigger(uncleanExit: relaunchedAfterCrash,
+                                                            lastCleanEnd: LaunchSession.shared.lastCleanEnd(),
+                                                            window: resetAfter)
+
+    /// Écran d'ouverture selon le réglage et la dernière route connue. `restoring` : lancement à froid après un
+    /// crash, un kill ou une éviction (`restoreTrigger`), le dernier chat revient à sa position de lecture.
+    static func launchPath(restoring: Bool = false) -> [MobileRoute] {
         let d = UserDefaults.standard
         let kind = d.string(forKey: kindKey)
         // Un brouillon non envoyé revient toujours, quel que soit le réglage.
@@ -86,11 +98,15 @@ enum MobileLaunchRoute {
             let pid = projectId(d.string(forKey: draftProjectKey))
             if MobilePendingTasks.shared.draftText(projectId: pid)?.isEmpty == false { return [.draft(pid)] }
         }
-        switch MobileOpenOnLaunch.current {
+        switch restoring ? .lastChat : MobileOpenOnLaunch.current {
         case .chatList:
             return []
         case .lastChat:
-            if kind == "thread", let t = d.string(forKey: threadKey), !t.isEmpty { return [.thread(t)] }
+            if kind == "thread", let t = d.string(forKey: threadKey), !t.isEmpty {
+                // Reading position of that chat comes back with it (only after a crash, kill or eviction).
+                if restoring { ThreadScrollPositions.shared.arm(threadId: t) }
+                return [.thread(t)]
+            }
             if kind == "draft" { return [.draft(projectId(d.string(forKey: draftProjectKey)))] }
             return []
         case .newChat:

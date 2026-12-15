@@ -2600,4 +2600,141 @@ mod tests {
         drop(PreviewFile(Some(dir.path().join("card_y.jpg"))));
         drop(PreviewFile(None));
     }
+
+    // ---- a helper call the global stop cuts or outlives (one journal row per call) ----
+
+    /// Holds the calls of one tool until `release`; every other call goes to the fake helper.
+    struct HoldingHelper {
+        inner: Arc<FakeHelper>,
+        tool: &'static str,
+        started: tokio::sync::Notify,
+        release: tokio::sync::Notify,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::computer::HelperClient for HoldingHelper {
+        async fn call(&self, req: HelperRequest) -> Result<HelperResponse, HelperError> {
+            if req.tool == self.tool {
+                self.started.notify_one();
+                self.release.notified().await;
+            }
+            self.inner.call(req).await
+        }
+    }
+
+    /// Full access bot whose `tool` calls hang in the helper until released.
+    fn holding_rig(tool: &'static str) -> (tempfile::TempDir, TestRuntime, Arc<HoldingHelper>) {
+        let (d, mut t) = rig();
+        set_bot(&t, |b| b.mode = BotMode::FullAccess);
+        let holding = Arc::new(HoldingHelper {
+            inner: t.helper.clone(),
+            tool,
+            started: tokio::sync::Notify::new(),
+            release: tokio::sync::Notify::new(),
+        });
+        t.rt.helper = holding.clone();
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        (d, t, holding)
+    }
+
+    async fn settle(t: &TestRuntime, n: usize) -> Vec<crate::journal::JournalEntry> {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let j = journal(t);
+            if j.len() >= n {
+                return j;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "journal row never written"
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn action_cut_by_cancel_is_journaled_stopped() {
+        let (_d, t, holding) = holding_rig("type");
+        let turn = new_turn();
+        let call = spawn_call(&t, &turn, "type", json!({"text": "abc"}));
+        holding.started.notified().await;
+        turn.cancel.cancel();
+        let out = tokio::time::timeout(Duration::from_secs(5), call)
+            .await
+            .expect("the call returns on cancel")
+            .unwrap();
+        assert_eq!(out["isError"], true, "{out}");
+        assert!(text_of(&out).starts_with("stopped"), "{out}");
+        let j = journal(&t);
+        assert_eq!(j.len(), 1);
+        assert_eq!(
+            (j[0].tool.as_str(), j[0].decision, j[0].outcome),
+            ("type", JournalDecision::Auto, JournalOutcome::Stopped)
+        );
+        assert_eq!(j[0].target["chars"], 3);
+    }
+
+    #[tokio::test]
+    async fn dropped_action_call_is_journaled_stopped() {
+        let (_d, t, holding) = holding_rig("type");
+        let turn = new_turn();
+        let call = spawn_call(&t, &turn, "type", json!({"text": "abc"}));
+        holding.started.notified().await;
+        // The MCP request went away (agent killed): the handler future is dropped.
+        call.abort();
+        let j = settle(&t, 1).await;
+        assert_eq!(j.len(), 1);
+        assert_eq!(
+            (j[0].tool.as_str(), j[0].decision, j[0].outcome),
+            ("type", JournalDecision::Auto, JournalOutcome::Stopped)
+        );
+    }
+
+    #[tokio::test]
+    async fn reply_after_the_stop_is_never_journaled_ok() {
+        let (_d, t, holding) = holding_rig("click");
+        let turn = new_turn();
+        let call = spawn_call(&t, &turn, "click", json!({"x": 1, "y": 2}));
+        holding.started.notified().await;
+        // The bots are stopped while the helper works; its reply comes in afterwards.
+        t.rt.supervisor.stop_all().await.unwrap();
+        holding.release.notify_one();
+        let out = tokio::time::timeout(Duration::from_secs(5), call)
+            .await
+            .expect("the call returns")
+            .unwrap();
+        assert_eq!(out["isError"], true, "{out}");
+        assert!(text_of(&out).starts_with("stopped"), "{out}");
+        let j = journal(&t);
+        assert_eq!(j.len(), 1);
+        assert_eq!(
+            (j[0].tool.as_str(), j[0].decision, j[0].outcome),
+            ("click", JournalDecision::Auto, JournalOutcome::Stopped)
+        );
+        assert!(j[0].thumb_path.is_none());
+    }
+
+    #[tokio::test]
+    async fn read_cut_by_cancel_or_drop_is_journaled_stopped() {
+        let (_d, t, holding) = holding_rig("screenshot");
+        let turn = new_turn();
+        let call = spawn_call(&t, &turn, "screenshot", json!({}));
+        holding.started.notified().await;
+        turn.cancel.cancel();
+        let out = call.await.unwrap();
+        assert!(text_of(&out).starts_with("stopped"), "{out}");
+
+        let turn = new_turn();
+        let call = spawn_call(&t, &turn, "screenshot", json!({}));
+        holding.started.notified().await;
+        call.abort();
+        let j = settle(&t, 2).await;
+        assert_eq!(j.len(), 2);
+        for e in &j {
+            assert_eq!(
+                (e.tool.as_str(), e.decision, e.outcome),
+                ("screenshot", JournalDecision::Auto, JournalOutcome::Stopped)
+            );
+        }
+    }
 }

@@ -320,6 +320,7 @@ struct MobileChatsListScreen: View {
     @AppStorage("fondation.mobile.shelf.settled.v2") private var settledExpanded = true
     @State private var settledShown = W4SettledShowMore.initial // [w4]
     @State private var settingsOpen = false // [motion] Settings en zoom depuis la bulle du compte
+    @State private var healthOpen = UserDefaults.standard.string(forKey: "FONDATION_OPEN_HEALTH") == "1" // MobileHealthScreen (captures: -FONDATION_OPEN_HEALTH 1)
     @State private var searchTaps = 0 // [motion] rebond de la loupe
 
     var body: some View {
@@ -482,6 +483,9 @@ struct MobileChatsListScreen: View {
                 MobileSettingsTab(store: store, onClose: { settingsOpen = false }).mobileZoomDestination(.settings)
             }
             .sensoryFeedback(.impact(weight: .light), trigger: settingsOpen) { _, open in open }
+            .fullScreenCover(isPresented: $healthOpen) {
+                MobileHealthScreen(store: store, onOpen: onOpen, onClose: { healthOpen = false })
+            }
             .sheet(item: $issueTarget) { target in issueSheet(target) }
             .alert("Could not turn thread into project", isPresented: Binding(get: { turnFailure != nil }, set: { if !$0 { turnFailure = nil } })) {
                 Button("OK", role: .cancel) {}
@@ -494,6 +498,10 @@ struct MobileChatsListScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .mobileTransparentHeader()
             .toolbar { listToolbar }
+            // Bouton "New chat" (+) : le brouillon part sur le projet filtré (MobileNewChat).
+            .onChange(of: projectScope, initial: true) { _, scope in
+                MobileNewChat.filterProjectId = scope == "all" || scope == Project.noProjectId ? nil : scope
+            }
     }
 
     private var environmentsSheet: some View {
@@ -665,10 +673,20 @@ struct MobileChatsListScreen: View {
                                      onClear: { query = "" })
         }
         ToolbarItem(placement: .topBarTrailing) {
+            MobileHealthButton { healthOpen = true }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
             Button { searchTaps += 1; searching = true } label: {
                 Image(systemName: "magnifyingglass").foregroundStyle(T3M.fg).symbolEffect(.bounce, value: searchTaps) // [motion]
             }
                 .accessibilityLabel(sidebar ? "Search threads" : "Search")
+        }
+        if sidebar {
+            // iPad : le brouillon New chat s'ouvre dans la colonne de détail (même écran que l'accueil).
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: onCompose) { Image(systemName: "plus").foregroundStyle(T3M.fg) }
+                    .accessibilityLabel("New chat")
+            }
         }
         if !sidebar {
             // Bulle du compte à droite de la loupe : ouvre Settings (l'onglet Settings a quitté le dock).

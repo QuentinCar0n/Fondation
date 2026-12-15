@@ -1,6 +1,11 @@
 import CoreGraphics
 import Foundation
 import Observation
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// The Fondation account as the apps see it: session, profile, devices, machines and the
 /// relay tunnels. Shared by the Mac settings page and the iOS account screens.
@@ -22,12 +27,12 @@ public final class AccountStore {
     /// Builds the shared store with its Keychain reads done on a background thread.
     public static func loadShared() async -> AccountStore {
         if let s = sharedStore { return s }
-        let service = sessionService, account = keychainAccount
-        let (keys, sessionData) = await Task.detached(priority: .userInitiated) {
-            (AccountDeviceKeys.loadOrCreate(), AccountKeychain.read(service: service, account: account))
+        let secrets = AccountKeychain.system, account = keychainAccount
+        let launch = await Task.detached(priority: .userInitiated) {
+            readSecrets(secrets, account: account)
         }.value
         if let s = sharedStore { return s }
-        let s = AccountStore(keys: keys, sessionData: sessionData)
+        let s = AccountStore(serviceURL: configuredServiceURL, launch: launch, secrets: secrets)
         sharedStore = s
         return s
     }
@@ -74,24 +79,74 @@ public final class AccountStore {
     /// Machines ajoutées qui ne se sont pas encore connectées au relais (T3 « Waiting for the machine to connect »).
     public private(set) var awaitingHosts: [AccountHostRecord] = []
 
-    public let keys: AccountDeviceKeys
+    /// This device's identity. While `unavailable` is set these are throwaway keys that are
+    /// never saved and never used: sign-in and every account call are refused until recovery.
+    public private(set) var keys: AccountDeviceKeys
     public var deviceName: String
     public var platform: String
     private var tunnels: [String: AccountRelayTunnel] = [:]
     private var refreshTask: Task<AccountSession?, Never>?
 
-    private static let sessionService = "fondation.account.session"
-    private static var keychainAccount: String { ProcessInfo.processInfo.environment["FONDATION_ACCOUNT_KEYS_ACCOUNT"] ?? "default" }
+    /// Set when the Keychain could not be read (locked, access denied, a build without the
+    /// keychain entitlement...). Not "signed out": the stored session and identity are kept,
+    /// nothing is written or deleted, and the store retries on app activation and on a backoff.
+    public private(set) var unavailable: AccountUnavailableReason?
+    /// Last known profile (disk cache) shown dimmed while the account is unavailable.
+    public private(set) var cachedProfile: AccountProfile?
+    public private(set) var cachedAvatarImage: CGImage?
+    /// A recheck of the Keychain is running.
+    public private(set) var rechecking = false
 
-    public convenience init(serviceURL: URL = AccountStore.configuredServiceURL, keys: AccountDeviceKeys = AccountDeviceKeys.loadOrCreate()) {
-        self.init(serviceURL: serviceURL, keys: keys,
-                  sessionData: AccountKeychain.read(service: Self.sessionService, account: Self.keychainAccount))
+    @ObservationIgnored private let secrets: any AccountSecretStore
+    @ObservationIgnored private let snapshotFolder: URL?
+    @ObservationIgnored private let autoRetry: Bool
+    @ObservationIgnored private var retryTask: Task<Void, Never>?
+    @ObservationIgnored private var activationObservers: [NSObjectProtocol] = []
+
+    nonisolated private static let sessionService = "fondation.account.session"
+    private static var keychainAccount: String { AccountKeychain.currentAccount }
+
+    /// Ad-hoc or unsigned build: the account lives in process memory only and is gone at quit.
+    public var isEphemeralBuild: Bool { secrets.isEphemeral(account: Self.keychainAccount) }
+
+    /// What the Keychain held at launch, read off the main thread by `loadShared`.
+    struct LaunchSecrets: Sendable {
+        var keys: AccountDeviceKeys.Load
+        /// nil when the keys could not be read (the session is not looked at then).
+        var session: AccountKeychain.Lookup?
     }
 
-    /// `sessionData`: the saved session, already read from the Keychain (see `loadShared`).
-    init(serviceURL: URL = AccountStore.configuredServiceURL, keys: AccountDeviceKeys, sessionData: Data?) {
+    /// Reads the device keys, then the session. Creates keys only when none exist.
+    nonisolated static func readSecrets(_ secrets: any AccountSecretStore, account: String) -> LaunchSecrets {
+        let keys = AccountDeviceKeys.load(secrets: secrets, account: account)
+        guard case .ready = keys else { return LaunchSecrets(keys: keys, session: nil) }
+        // The one login keychain prompt is shared with the keys: when it is spent, a session
+        // left in the login keychain comes back as `abandoned`, never as "signed out".
+        return LaunchSecrets(keys: keys, session: secrets.load(service: sessionService, account: account, allowOneTimePrompt: true))
+    }
+
+    public convenience init(serviceURL: URL = AccountStore.configuredServiceURL) {
+        let secrets = AccountKeychain.system
+        self.init(serviceURL: serviceURL, launch: Self.readSecrets(secrets, account: Self.keychainAccount), secrets: secrets)
+    }
+
+    /// `sessionData`: a saved session the caller already has (tests).
+    convenience init(serviceURL: URL = AccountStore.configuredServiceURL, keys: AccountDeviceKeys, sessionData: Data?) {
+        self.init(serviceURL: serviceURL,
+                  launch: LaunchSecrets(keys: .ready(keys), session: sessionData.map { .found($0) } ?? .notFound),
+                  secrets: AccountKeychain.system, autoRetry: false)
+    }
+
+    /// `snapshotFolder`: where the profile cache lives (nil: Application Support, tests pass a
+    /// temporary folder). `autoRetry`: recheck an unavailable Keychain on activation and on a
+    /// backoff (tests drive `retryUnavailable()` themselves).
+    init(serviceURL: URL, launch: LaunchSecrets, secrets: any AccountSecretStore,
+         snapshotFolder: URL? = nil, autoRetry: Bool = true) {
         self.serviceURL = serviceURL
-        self.keys = keys
+        self.secrets = secrets
+        self.snapshotFolder = snapshotFolder
+        self.autoRetry = autoRetry
+        if case .ready(let k) = launch.keys { self.keys = k } else { self.keys = AccountDeviceKeys(noise: .init(), signing: .init()) }
         #if os(iOS)
         self.platform = "ios"
         self.deviceName = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? "iPhone"
@@ -99,11 +154,8 @@ public final class AccountStore {
         self.platform = "macos"
         self.deviceName = Host.current().localizedName ?? "Mac"
         #endif
-        if let data = sessionData,
-           let s = try? JSONDecoder().decode(AccountSession.self, from: data), s.deviceID == keys.deviceID {
-            session = s
-            restoreSnapshot()
-        }
+        apply(launch)
+        if autoRetry { observeActivation() }
     }
 
     // MARK: Session cache
@@ -121,18 +173,21 @@ public final class AccountStore {
         var hostsUsed: Int?
     }
 
-    private static var snapshotURL: URL {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
-        let folder = dir.appendingPathComponent("FondationAccount", isDirectory: true)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        return folder.appendingPathComponent("session-cache-\(keychainAccount).json")
+    private var snapshotURL: URL {
+        let folder = snapshotFolder ?? (FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory).appendingPathComponent("FondationAccount", isDirectory: true)
+        return folder.appendingPathComponent("session-cache-\(Self.keychainAccount).json")
+    }
+
+    private func readSnapshot() -> Snapshot? {
+        guard let d = try? Data(contentsOf: snapshotURL),
+              let snap = try? JSONDecoder().decode(Snapshot.self, from: d),
+              snap.serviceURL == serviceURL.absoluteString else { return nil }
+        return snap
     }
 
     private func restoreSnapshot() {
-        guard let d = try? Data(contentsOf: Self.snapshotURL),
-              let snap = try? JSONDecoder().decode(Snapshot.self, from: d),
-              snap.deviceID == keys.deviceID, snap.serviceURL == serviceURL.absoluteString else { return }
+        guard let snap = readSnapshot(), snap.deviceID == keys.deviceID else { return }
         profile = snap.profile
         devices = snap.devices
         hosts = snap.hosts
@@ -150,11 +205,13 @@ public final class AccountStore {
         let snap = Snapshot(deviceID: keys.deviceID, serviceURL: serviceURL.absoluteString, profile: p,
                             devices: devices, hosts: hosts, hostLimit: hostLimit, hostsUsed: hostsUsed)
         if let d = try? JSONEncoder().encode(snap) {
-            try? d.write(to: Self.snapshotURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            let url = snapshotURL
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? d.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
     }
 
-    private static func clearSnapshot() { try? FileManager.default.removeItem(at: snapshotURL) }
+    private func clearSnapshot() { try? FileManager.default.removeItem(at: snapshotURL) }
 
     public var api: AccountAPI { AccountAPI(base: serviceURL) }
     public var isSignedIn: Bool { session != nil }
@@ -173,11 +230,13 @@ public final class AccountStore {
     // MARK: Session
 
     private func store(_ s: AccountSession?) {
+        // The stored session could not be read: it is never overwritten nor deleted from here.
+        guard unavailable == nil else { return }
         session = s
         if let s, let data = try? JSONEncoder().encode(s) {
-            _ = AccountKeychain.write(data, service: Self.sessionService, account: Self.keychainAccount)
+            _ = secrets.write(data, service: Self.sessionService, account: Self.keychainAccount)
         } else {
-            AccountKeychain.delete(service: Self.sessionService, account: Self.keychainAccount)
+            secrets.delete(service: Self.sessionService, account: Self.keychainAccount)
         }
     }
 
@@ -236,6 +295,8 @@ public final class AccountStore {
     }
 
     private func run(_ work: () async throws -> Void) async {
+        // No sign-in nor account call with throwaway keys while the Keychain is unreadable.
+        if let why = unavailable { errorMessage = why.explanation; return }
         busy = true
         errorMessage = nil
         defer { busy = false }
@@ -309,9 +370,39 @@ public final class AccountStore {
         signOutLocally()
     }
 
+    // MARK: Push to mobile (account service push.go)
+
+    /// This install's device id in the account, while signed in and approved: the machine
+    /// names it when it asks the service to notify this phone.
+    public var pushDeviceID: String? { isApproved ? session?.deviceID : nil }
+
+    /// Sends this install's APNs token. Returns the service's `push_configured`, nil on failure.
+    public func registerPushToken(_ hex: String, sandbox: Bool) async -> Bool? {
+        guard unavailable == nil, isSignedIn,
+              let data = try? await authed("POST", "v1/devices/push-token", body: ["token": hex, "sandbox": sandbox]),
+              let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return o["push_configured"] as? Bool
+    }
+
+    /// Removes this install's APNs token from the service (notifications turned off).
+    public func unregisterPushToken() async -> Bool {
+        guard unavailable == nil, isSignedIn else { return false }
+        return (try? await authed("DELETE", "v1/devices/push-token")) != nil
+    }
+
+    /// Push token of the Live Activity of a thread; nil removes it (the activity ended).
+    public func registerActivityToken(threadID: String, hex: String?, sandbox: Bool) async -> Bool {
+        guard unavailable == nil, isSignedIn else { return false }
+        let body: [String: Any] = ["thread_id": threadID, "token": hex ?? "", "sandbox": sandbox]
+        return (try? await authed("POST", "v1/devices/activity-token", body: body)) != nil
+    }
+
     public func signOutLocally() {
+        // Nothing to sign out of while the Keychain is unreadable; the saved session, cache and
+        // machines stay for when it can be read again.
+        guard unavailable == nil else { return }
         Self.saveVerifiedHosts([])
-        Self.clearSnapshot()
+        clearSnapshot()
         for t in tunnels.values { t.stop() }
         tunnels = [:]
         tunnelPhases = [:]
@@ -326,6 +417,130 @@ public final class AccountStore {
         avatarETag = nil
         avatarError = nil
         avatarCache.removeAll()
+    }
+
+    // MARK: Keychain unavailable
+
+    /// The keys could not be read at launch (as opposed to the session): `startOver` then needs
+    /// a new identity.
+    @ObservationIgnored private var keysUnreadable = false
+
+    /// Takes in what the Keychain returned. Only "not found" means signed out; any failure
+    /// marks the account unavailable and keeps every stored item untouched.
+    private func apply(_ launch: LaunchSecrets) {
+        guard case .ready(let k) = launch.keys else {
+            if case .unavailable(let why) = launch.keys { markUnavailable(why, keysUnreadable: true) }
+            return
+        }
+        switch launch.session ?? .notFound {
+        case .failed(let status):
+            keys = k // the real identity, kept for `startOver`; unused while unavailable
+            markUnavailable(AccountUnavailableReason(status: status), keysUnreadable: false)
+        case .abandoned:
+            keys = k
+            markUnavailable(.loginKeychainPromptDenied, keysUnreadable: false)
+        case .notFound:
+            recovered(keys: k)
+        case .found(let data):
+            recovered(keys: k)
+            // A session saved for another identity (the keys were replaced on purpose) is stale.
+            if let s = try? JSONDecoder().decode(AccountSession.self, from: data), s.deviceID == k.deviceID {
+                session = s
+                restoreSnapshot()
+            }
+        }
+    }
+
+    private func markUnavailable(_ why: AccountUnavailableReason, keysUnreadable: Bool) {
+        AccountKeychain.log.error("account_unavailable reason=\(why.shortLabel, privacy: .public)")
+        unavailable = why
+        self.keysUnreadable = keysUnreadable
+        if cachedProfile == nil, let snap = readSnapshot() {
+            cachedProfile = snap.profile
+            if let info = snap.profile.avatar, let data = avatarCache.load(account: snap.profile.id, etag: info.etag) {
+                cachedAvatarImage = AvatarImageIO.load(data, maxSide: 512)
+            }
+        }
+        if autoRetry { scheduleRetry() }
+    }
+
+    private func recovered(keys k: AccountDeviceKeys) {
+        let wasUnavailable = unavailable != nil
+        keys = k
+        unavailable = nil
+        keysUnreadable = false
+        cachedProfile = nil
+        cachedAvatarImage = nil
+        retryTask?.cancel()
+        retryTask = nil
+        if wasUnavailable { AccountKeychain.log.notice("account_available_again") }
+    }
+
+    /// Reads the Keychain again (off the main thread). Returns true when the account is
+    /// readable again (signed in or signed out). Never writes over or deletes a stored item.
+    @discardableResult
+    public func retryUnavailable() async -> Bool {
+        guard unavailable != nil else { return true }
+        guard !rechecking else { return false }
+        rechecking = true
+        defer { rechecking = false }
+        let secrets = self.secrets, account = Self.keychainAccount
+        let launch = await Task.detached(priority: .userInitiated) { Self.readSecrets(secrets, account: account) }.value
+        guard unavailable != nil else { return true }
+        apply(launch)
+        guard unavailable == nil else { return false }
+        if session != nil { Task { await reload() } }
+        return true
+    }
+
+    /// The user gives up on the unreadable stored items: a new identity when the keys were
+    /// unreadable, then a normal signed-out state. Offered only when the cause cannot go away
+    /// by itself (`allowsStartOver`); the old items are overwritten only by a later sign-in.
+    @discardableResult
+    public func startOver() -> Bool {
+        guard let why = unavailable, why.allowsStartOver else { return false }
+        if keysUnreadable {
+            guard let fresh = AccountDeviceKeys.replace(secrets: secrets, account: Self.keychainAccount) else {
+                errorMessage = AccountUnavailableReason.cannotSaveIdentity.explanation
+                return false
+            }
+            recovered(keys: fresh)
+        } else {
+            recovered(keys: keys)
+        }
+        errorMessage = nil
+        return true
+    }
+
+    /// Backoff while unavailable: 2 s, 5 s, 15 s, 30 s, then every minute.
+    private func scheduleRetry() {
+        guard retryTask == nil else { return }
+        retryTask = Task { [weak self] in
+            for delay in [2, 5, 15, 30] + Array(repeating: 60, count: 10_000) {
+                try? await Task.sleep(for: .seconds(delay))
+                guard !Task.isCancelled, let self, self.unavailable != nil else { return }
+                if await self.retryUnavailable() { return }
+            }
+        }
+    }
+
+    /// The app comes to the front (or iOS unlocks its protected data): recheck at once.
+    private func observeActivation() {
+        #if canImport(UIKit)
+        let names = [UIApplication.didBecomeActiveNotification, UIApplication.protectedDataDidBecomeAvailableNotification]
+        #elseif canImport(AppKit)
+        let names = [NSApplication.didBecomeActiveNotification]
+        #else
+        let names: [Notification.Name] = []
+        #endif
+        for name in names {
+            activationObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.unavailable != nil else { return }
+                    await self.retryUnavailable()
+                }
+            })
+        }
     }
 
     // MARK: Profile, devices, machines
@@ -352,6 +567,9 @@ public final class AccountStore {
             await syncAvatar(p)
             let devs = try JSONSerialization.jsonObject(with: try await authed("GET", "v1/devices")) as? [String: Any]
             devices = try api.decode([AccountDeviceRecord].self, JSONSerialization.data(withJSONObject: devs?["devices"] ?? []))
+            // Cache the identity as soon as it is known: a device waiting for approval, or a
+            // machines list that fails to load, must not leave the next launch without a name.
+            saveSnapshot()
             guard p.device.status == "approved" else { hosts = []; hostRequests = []; return }
             do {
                 let raw = try await authed("GET", "v1/hosts")
@@ -622,6 +840,39 @@ public final class AccountStore {
               let obj = try? JSONSerialization.jsonObject(with: d) as? [String: String],
               let s = obj["authorize_url"] else { return nil }
         return URL(string: s)
+    }
+
+    /// Sign in with Apple on this device: `authorize` shows Apple's sheet. Lands in the account
+    /// that Apple ID already belongs to (this device then waits for approval) or creates one.
+    public func signInWithApple(_ authorize: @MainActor () async throws -> AccountAuthorization.AppleResult) async {
+        guard let r = await appleAuthorization(authorize) else { return }
+        await signInWithApple(identityToken: r.identityToken, rawNonce: r.rawNonce, fullName: r.fullName)
+    }
+
+    /// Links the Apple ID to the signed-in account (Account > Link Apple). The service checks
+    /// the identity token against Apple's keys (issuer, audience, expiry, nonce) and keeps the
+    /// address of the first authorization: Apple may leave it out of later ones.
+    public func linkApple(_ authorize: @MainActor () async throws -> AccountAuthorization.AppleResult) async {
+        guard let r = await appleAuthorization(authorize) else { return }
+        await run {
+            do {
+                _ = try await authed("POST", "v1/account/link/apple", body: ["identity_token": r.identityToken, "nonce": r.rawNonce])
+            } catch let e as AccountAPIError where e.code == "identity_taken" {
+                throw AccountAPIError(status: e.status, code: e.code, message: "This Apple ID already signs in to another Fondation account. Remove it there first, then link it here.")
+            }
+        }
+        let failure = errorMessage
+        await reload()
+        if let failure { errorMessage = failure }
+    }
+
+    /// Runs Apple's sheet. A cancel is silent; any other failure becomes the error line.
+    private func appleAuthorization(_ authorize: @MainActor () async throws -> AccountAuthorization.AppleResult) async -> AccountAuthorization.AppleResult? {
+        errorMessage = nil
+        do { return try await authorize() } catch {
+            errorMessage = AccountAuthorization.appleErrorMessage(error)
+            return nil
+        }
     }
 
     public func unlink(_ identity: AccountIdentity) async {

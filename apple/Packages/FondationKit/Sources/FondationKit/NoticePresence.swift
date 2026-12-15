@@ -27,7 +27,18 @@ public struct NoticePresenceSnapshot: Decodable, Equatable, Sendable {
     public let nowMs: Int64
     public let devices: [Device]
     public let reads: [String: Read]
-    enum CodingKeys: String, CodingKey { case devices, reads, nowMs = "now_ms" }
+    /// The machine pushes thread alerts to the registered phones (daemon `mobile_push.rs`).
+    public let remotePush: Bool
+    enum CodingKeys: String, CodingKey { case devices, reads, nowMs = "now_ms", remotePush = "remote_push" }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        nowMs = try c.decode(Int64.self, forKey: .nowMs)
+        devices = try c.decode([Device].self, forKey: .devices)
+        reads = try c.decode([String: Read].self, forKey: .reads)
+        // Older daemons do not send it.
+        remotePush = try c.decodeIfPresent(Bool.self, forKey: .remotePush) ?? false
+    }
 
     /// Other devices of the user, as `NoticePeer`s.
     public func peers(excluding me: String) -> [NoticePeer] {
@@ -58,6 +69,8 @@ public final class NoticePresenceSync {
     private var loop: Task<Void, Never>?
     private var lastReport: (active: Bool, viewing: String?)?
     private var lastFetch: Date?
+    /// Last word of the connected machine: it pushes thread alerts to the registered phones.
+    public private(set) var remotePush = false
     /// Read marks already applied, by thread (daemon milliseconds).
     private var appliedReads: [String: Int64] = [:]
 
@@ -121,6 +134,7 @@ public final class NoticePresenceSync {
 
     private func apply(_ snap: NoticePresenceSnapshot) {
         lastFetch = Date()
+        remotePush = snap.remotePush
         center.setPeers(snap.peers(excluding: deviceId))
         let reads = snap.remoteReads(excluding: deviceId, since: appliedReads)
         // Safe on the first snapshot too: a read older than a notice leaves that notice alone.

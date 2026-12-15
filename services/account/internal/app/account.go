@@ -20,9 +20,9 @@ type identityView struct {
 func (s *Server) getAccount(w http.ResponseWriter, r *http.Request) {
 	p := principalFrom(r.Context())
 	ctx := r.Context()
-	var name string
+	var name, plan string
 	var email, root *string
-	if err := s.db.QueryRow(ctx, `SELECT display_name, email::text, root_device_id FROM accounts WHERE id = $1`, p.AccountID).Scan(&name, &email, &root); err != nil {
+	if err := s.db.QueryRow(ctx, `SELECT display_name, email::text, root_device_id, plan FROM accounts WHERE id = $1`, p.AccountID).Scan(&name, &email, &root, &plan); err != nil {
 		s.internalErr(w, r, err, "get_account_failed")
 		return
 	}
@@ -57,6 +57,7 @@ func (s *Server) getAccount(w http.ResponseWriter, r *http.Request) {
 		"root_device_id":   deref(root),
 		"root_fingerprint": rootFpr,
 		"identities":       ids,
+		"plan":             plan,
 		"avatar":           s.loadAvatarView(ctx, p.AccountID),
 		"device": map[string]string{
 			"id":            p.DeviceID,

@@ -12,16 +12,32 @@ import Observation
 extension FondationStoreViewModel {
     /// Applies a `turn_item_upserted` event to the open thread or side chat. False: refetch instead.
     func applyStreamedItem(_ event: [String: Any]) -> Bool {
-        guard let threadId = event["thread_id"] as? String else { return false }
+        guard !ChatPerfFlags.legacy, let threadId = event["thread_id"] as? String else { return false }
+        // A whole snapshot restarts the count of appends of a streaming reply (`stream_append`).
+        if let id = event["id"] as? String, let kind = event["kind"] as? [String: Any],
+           kind["type"] as? String == "assistant_message" {
+            streamVersions[id] = kind["streaming"] as? Bool == true ? 0 : nil
+        }
         let onMain = currentPage?.thread.id == threadId
         let onSide = sideChatPage?.thread.id == threadId
+        let live = TimelineLiveStream.shared
+        // Streamed text of threads no longer shown is dropped (a reopened thread starts from its page).
+        live.retain(threads: shownLiveThreads)
         // Another thread: nothing shown changes (its row in the sidebar follows `thread_upserted`).
         guard onMain || onSide else { return threadId != selectedThreadId && threadId != sideChatThreadId }
+        // A newer snapshot of a reply that is still streaming: only its row changes (`TimelineLiveStream`),
+        // the page and every other row stay as they are. Read straight from the event: no JSON round trip
+        // of the whole reply per chunk.
+        if let id = event["id"] as? String, let kind = event["kind"] as? [String: Any],
+           kind["type"] as? String == "assistant_message", kind["streaming"] as? Bool == true,
+           let updated = (event["updated_at_ms"] as? NSNumber)?.int64Value,
+           live.absorb(id: id, threadId: threadId, type: "assistant_message", streaming: true, updatedAtMs: updated,
+                       text: kind["text"] as? String, current: onMain ? currentPage : sideChatPage) {
+            return true
+        }
         guard let data = try? JSONSerialization.data(withJSONObject: event),
               let item = try? JSONDecoder().decode(TurnItem.self, from: data) else { return false }
-        // A newer snapshot of a reply that is still streaming: only its row changes (`TimelineLiveStream`),
-        // the page and every other row stay as they are.
-        if TimelineLiveStream.shared.absorb(item, current: onMain ? currentPage : sideChatPage) { return true }
+        if live.absorb(item, current: onMain ? currentPage : sideChatPage) { return true }
         if onMain {
             guard let page = currentPage, let next = Self.applying(item, to: page) else { return false }
             currentPage = next
@@ -33,10 +49,60 @@ extension FondationStoreViewModel {
         return true
     }
 
+    /// Applies a `stream_append` frame: text appended to a streaming reply (a daemon that knows the
+    /// `stream_deltas` query parameter). Returns the item id to resync when the text held here does not
+    /// fit the append (a gap), nil when it was applied or does not concern what is shown.
+    func applyStreamAppend(_ frame: [String: Any]) -> String? {
+        guard !ChatPerfFlags.streamBaseline, let threadId = frame["thread_id"] as? String, let id = frame["item_id"] as? String,
+              let offset = (frame["offset"] as? NSNumber)?.intValue, let len = (frame["len"] as? NSNumber)?.intValue,
+              let version = (frame["version"] as? NSNumber)?.uint64Value,
+              let updated = (frame["updated_at_ms"] as? NSNumber)?.int64Value else { return nil }
+        let live = TimelineLiveStream.shared
+        live.retain(threads: shownLiveThreads)
+        let onMain = currentPage?.thread.id == threadId
+        let onSide = sideChatPage?.thread.id == threadId
+        // Not shown: the page fetched when the thread opens carries the text so far.
+        guard onMain || onSide else { streamVersions[id] = nil; return nil }
+        guard let page = onMain ? currentPage : sideChatPage,
+              let shown = page.items.last(where: { $0.id == id }) else {
+            // The whole first snapshot never reached this page (thread opened meanwhile).
+            return id
+        }
+        // A finished reply already holds its final text.
+        guard shown.kind.type == "assistant_message", shown.kind.streaming == true else { return nil }
+        if let expected = streamVersions[id], version != expected + 1 { return id }
+        let local = live.latestText(id: id, shown: shown)
+        guard let next = Self.appending(frame["text"] as? String ?? "", at: offset, len: len, to: local) else { return id }
+        streamVersions[id] = version
+        if next.utf8.count == local.utf8.count, updated <= shown.updatedAtMs { return nil }
+        _ = live.absorb(id: id, threadId: threadId, type: "assistant_message", streaming: true, updatedAtMs: updated,
+                        text: next, current: page)
+        return nil
+    }
+
+    /// `local` with the bytes of an append that start at `offset` (UTF-8) and end at `len`. A text that already
+    /// reaches `len` (a newer page or whole snapshot) stays as it is; one that holds part of the append takes
+    /// the rest. Nil: bytes before `offset` are missing (a gap).
+    nonisolated static func appending(_ text: String, at offset: Int, len: Int, to local: String) -> String? {
+        let have = local.utf8.count
+        if have == offset { return local + text }
+        if have >= len { return local }
+        guard have > offset else { return nil }
+        let bytes = Array(text.utf8)
+        let skip = have - offset
+        guard skip < bytes.count, let rest = String(bytes: bytes[skip...], encoding: .utf8) else { return nil }
+        return local + rest
+    }
+
     /// Applies a `thread_upserted` event to the open thread's summary (run state, title) at once; the
     /// shell and the page refresh follow as before.
     func applyStreamedThread(_ event: [String: Any]) {
-        guard let id = event["id"] as? String,
+        if !ChatPerfFlags.legacy {
+            // A run state change (turn completed, thread switched): the streamed text lands now.
+            TimelineLiveStream.shared.retain(threads: shownLiveThreads)
+            TimelineLiveStream.shared.flush()
+        }
+        guard !ChatPerfFlags.legacy, let id = event["id"] as? String,
               currentPage?.thread.id == id || sideChatPage?.thread.id == id,
               let data = try? JSONSerialization.data(withJSONObject: event),
               let thread = try? JSONDecoder().decode(ThreadSummary.self, from: data) else { return }
@@ -48,6 +114,14 @@ extension FondationStoreViewModel {
             sideChatPage = TimelinePage(thread: thread, items: p.items, hasEarlier: p.hasEarlier,
                                         gapBeforeOrdinal: p.gapBeforeOrdinal, totalItems: p.totalItems)
         }
+    }
+
+    /// Threads whose streamed text is on screen: the open thread and the side chat.
+    var shownLiveThreads: Set<String> {
+        var ids = Set<String>()
+        if let id = currentPage?.thread.id { ids.insert(id) }
+        if let id = sideChatPage?.thread.id { ids.insert(id) }
+        return ids
     }
 
     /// `page` with `item` in place (same id) or appended (next ordinal); nil when it cannot be placed.
@@ -74,7 +148,7 @@ extension FondationStoreViewModel {
 
     /// A fetched page can be older than items the stream already applied: keep the newer snapshot.
     nonisolated static func keepingNewerItems(_ fetched: TimelinePage, over existing: TimelinePage?) -> TimelinePage {
-        guard let existing, existing.thread.id == fetched.thread.id, !existing.items.isEmpty else { return fetched }
+        guard !ChatPerfFlags.legacy, let existing, existing.thread.id == fetched.thread.id, !existing.items.isEmpty else { return fetched }
         let tail = existing.items.suffix(fetched.items.count + 8)
         var newer: [String: TurnItem] = [:]
         for it in tail { newer[it.id] = it }
@@ -99,7 +173,7 @@ extension FondationStoreViewModel {
 extension FondationStoreViewModel {
     /// Whether a `thread_upserted` event is about the thread or side chat on screen.
     nonisolated static func eventShowsThread(_ event: [String: Any], _ selected: String?, _ side: String?) -> Bool {
-        guard let id = event["id"] as? String else { return true }
+        guard !ChatPerfFlags.legacy, let id = event["id"] as? String else { return true }
         return id == selected || id == side
     }
 }
@@ -107,17 +181,37 @@ extension FondationStoreViewModel {
 /// Text of the replies that are streaming now, by item id. Each streamed snapshot lands here instead of in
 /// the page, so the row of that reply is the only view that updates per chunk; the page takes the final
 /// text when the reply ends (`streaming: false`).
+///
+/// Snapshots are coalesced: the newest one per item waits in `pending` (not observed) and reaches
+/// `entries` (observed by the row) at most every `flushInterval`, so a fast stream re-renders the row
+/// about 25 times a second instead of once per chunk. Anything that changes the page first lands what is
+/// pending (`flush`), so rows update in order and the last chunk is never lost or late.
 @MainActor
 @Observable
 public final class TimelineLiveStream {
     public static let shared = TimelineLiveStream()
 
+    /// 25 Hz.
+    nonisolated static let flushInterval: Duration = .milliseconds(40)
+    /// Safety cap: replies streaming at once that keep a snapshot here.
+    nonisolated static let maxEntries = 16
+
     struct Entry: Equatable {
         var text: String
         var updatedAtMs: Int64
+        var threadId: String = ""
     }
 
-    private var entries: [String: Entry] = [:]
+    private(set) var entries: [String: Entry] = [:] {
+        didSet { liveTexts = entries.values.map(\.text) }
+    }
+    /// Newest snapshot per item not shown yet.
+    @ObservationIgnored private(set) var pending: [String: Entry] = [:]
+    @ObservationIgnored private var flushTask: Task<Void, Never>?
+    /// Texts in `entries`, read by the Markdown cache without observing `entries`.
+    @ObservationIgnored private var liveTexts: [String] = []
+    /// Flushes that changed `entries` (tests).
+    @ObservationIgnored private(set) var flushCount = 0
 
     /// The text to show for `item`: the newest of the streamed snapshot and the item itself.
     public func text(for item: TurnItem) -> String {
@@ -125,18 +219,86 @@ public final class TimelineLiveStream {
         return item.kind.text ?? ""
     }
 
+    /// The newest text held for streaming reply `id` shown as `shown`: pending, then shown, then the page's.
+    func latestText(id: String, shown: TurnItem) -> String {
+        if let p = pending[id], p.updatedAtMs >= shown.updatedAtMs { return p.text }
+        if let e = entries[id], e.updatedAtMs >= shown.updatedAtMs { return e.text }
+        return shown.kind.text ?? ""
+    }
+
+    /// Whether `text` is a snapshot of a reply still streaming (it changes at the next flush).
+    func isStreamingText(_ text: String) -> Bool {
+        let n = text.utf8.count
+        return liveTexts.contains { $0.utf8.count == n && $0 == text }
+    }
+
     /// Keeps `item` here when it is a newer snapshot of a streaming reply already in `page`. False: the
     /// page must change (new item, final text, another kind); its streamed snapshot is then forgotten.
     func absorb(_ item: TurnItem, current page: TimelinePage?) -> Bool {
-        guard item.kind.type == "assistant_message", item.kind.streaming == true,
-              let shown = page?.items.last(where: { $0.id == item.id }),
+        absorb(id: item.id, threadId: item.threadId, type: item.kind.type, streaming: item.kind.streaming,
+               updatedAtMs: item.updatedAtMs, text: item.kind.text, current: page)
+    }
+
+    /// `absorb(_:current:)` from the fields of the event, without decoding a `TurnItem`.
+    func absorb(id: String, threadId: String, type: String?, streaming: Bool?, updatedAtMs: Int64, text: String?,
+                current page: TimelinePage?) -> Bool {
+        guard type == "assistant_message", streaming == true,
+              let shown = page?.items.last(where: { $0.id == id }),
               shown.kind.type == "assistant_message", shown.kind.streaming == true else {
-            if entries[item.id] != nil { entries[item.id] = nil }
+            // The page changes now: what is pending lands first, so nothing shows out of order.
+            flush()
+            if entries[id] != nil { entries[id] = nil }
             return false
         }
-        let previous = entries[item.id]?.updatedAtMs ?? shown.updatedAtMs
-        guard item.updatedAtMs >= previous else { return true }
-        entries[item.id] = Entry(text: item.kind.text ?? "", updatedAtMs: item.updatedAtMs)
+        let previous = pending[id]?.updatedAtMs ?? entries[id]?.updatedAtMs ?? shown.updatedAtMs
+        guard updatedAtMs >= previous else { return true }
+        pending[id] = Entry(text: text ?? "", updatedAtMs: updatedAtMs, threadId: threadId)
+        scheduleFlush()
         return true
     }
+
+    /// Moves the pending snapshots to `entries` now (one observed change).
+    func flush() {
+        flushTask?.cancel()
+        flushTask = nil
+        guard !pending.isEmpty else { return }
+        var next = entries
+        for (id, e) in pending { next[id] = e }
+        pending.removeAll()
+        if next.count > Self.maxEntries {
+            let oldest = next.sorted { $0.value.updatedAtMs < $1.value.updatedAtMs }.prefix(next.count - Self.maxEntries)
+            for (id, _) in oldest { next[id] = nil }
+        }
+        flushCount += 1
+        entries = next
+    }
+
+    /// Forgets the snapshots of threads not in `threads` (not shown any more). A thread opened again
+    /// shows its page, and its next streamed snapshot starts a new entry.
+    func retain(threads: Set<String>) {
+        pending = pending.filter { threads.contains($0.value.threadId) }
+        if pending.isEmpty, flushTask != nil { flushTask?.cancel(); flushTask = nil }
+        if entries.contains(where: { !threads.contains($0.value.threadId) }) {
+            entries = entries.filter { threads.contains($0.value.threadId) }
+        }
+    }
+
+    private func scheduleFlush() {
+        guard flushTask == nil else { return }
+        flushTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.flushInterval)
+            guard !Task.isCancelled else { return }
+            self?.flush()
+        }
+    }
+}
+
+/// `FONDATION_PERF_LEGACY=1` turns the chat perf changes off, so one build can be measured both ways
+/// (A/B runs of `ChatPerfProbe` on a busy machine). Read once at launch.
+public enum ChatPerfFlags {
+    public static let legacy: Bool = ChatPerfProbe.setting("FONDATION_PERF_LEGACY") == "1"
+    /// `FONDATION_PERF_STREAM_BASELINE=1` (or legacy) turns off only the streaming work that followed the first
+    /// round (appended text on the wire, incremental Markdown, per-block views, iOS row sizing), so it can be
+    /// measured against the state the report started from.
+    public static let streamBaseline: Bool = legacy || ChatPerfProbe.setting("FONDATION_PERF_STREAM_BASELINE") == "1"
 }

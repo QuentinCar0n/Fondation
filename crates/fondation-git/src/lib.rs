@@ -76,6 +76,38 @@ impl TempIndexGuard {
     fn index_path(&self) -> PathBuf {
         self.dir.path().join("fondation.index")
     }
+
+    /// Temp index seeded with the repository's own index (when it has one). The real index is
+    /// never written: every command that receives this path runs with `GIT_INDEX_FILE`.
+    fn seeded(root: &Path) -> Result<Self, GitError> {
+        let guard = Self::new()?;
+        if let Ok(repo) = gix::discover(root) {
+            let _ = fs::copy(repo.index_path(), guard.index_path());
+        }
+        Ok(guard)
+    }
+}
+
+/// Folder name, relative to a repository root, that older Fondation builds used for thread
+/// worktrees. Kept out of `git add -A` and listed in `.git/info/exclude`.
+pub const LEGACY_WORKTREES_DIR: &str = ".fondation-worktrees";
+
+/// Temp index in which every untracked, non-ignored file is recorded as intent-to-add, so a
+/// `git diff <rev>` against the working tree also lists new files (T3 shows them in the diff
+/// panel). `None` when git refuses: the caller then diffs with the real index.
+fn untracked_aware_index(root: &Path) -> Option<TempIndexGuard> {
+    let guard = TempIndexGuard::seeded(root).ok()?;
+    let ok = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .env("GIT_INDEX_FILE", guard.index_path())
+        .args(["add", "--intent-to-add", "--", "."])
+        .stderr(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .status()
+        .ok()?
+        .success();
+    ok.then_some(guard)
 }
 
 pub struct GitService {
@@ -395,10 +427,13 @@ impl GitService {
     }
 
     pub fn commit_all(&self, root: &Path, message: &str) -> Result<String, GitError> {
+        // Never stage thread worktrees left inside the checkout by older builds: `git add -A`
+        // would record them as gitlinks (mode 160000) in the main branch.
+        let exclude = format!(":(exclude){LEGACY_WORKTREES_DIR}");
         let add = Command::new("git")
             .arg("-C")
             .arg(root)
-            .args(["add", "-A"])
+            .args(["add", "-A", "--", ".", exclude.as_str()])
             .output()?;
         if !add.status.success() {
             return Err(GitError::Command(
@@ -530,9 +565,13 @@ impl GitService {
     }
 
     pub fn diff_against(&self, root: &Path, target_ref: &str) -> Result<Vec<DiffFile>, GitError> {
-        let out = Command::new("git")
-            .arg("-C")
-            .arg(root)
+        let ita = untracked_aware_index(root);
+        let mut cmd = Command::new("git");
+        cmd.arg("-C").arg(root);
+        if let Some(g) = &ita {
+            cmd.env("GIT_INDEX_FILE", g.index_path());
+        }
+        let out = cmd
             .args(["diff", "--no-color", "--unified=3", target_ref])
             .output()?;
         if !out.status.success() {
@@ -579,10 +618,19 @@ impl GitService {
         } else {
             from.to_string()
         };
+        // Against the working tree, new untracked files are part of the change (T3 parity).
+        let ita = if to.is_none() {
+            untracked_aware_index(root)
+        } else {
+            None
+        };
         let mut cmd = Command::new("git");
         cmd.arg("-C")
             .arg(root)
             .args(["diff", "--no-color", "--unified=3"]);
+        if let Some(g) = &ita {
+            cmd.env("GIT_INDEX_FILE", g.index_path());
+        }
         if ignore_whitespace {
             cmd.arg("-w");
         }
@@ -818,12 +866,17 @@ impl GitService {
 
     /// Added / removed line totals of `git diff HEAD` (same numbers as summing the parsed
     /// unified diff, binary files count 0), via `--numstat` so no patch text is produced.
-    fn workspace_numstat(&self, root: &Path) -> (u32, u32) {
+    /// New untracked files count as added lines, like in the diff panel.
+    pub fn workspace_numstat(&self, root: &Path) -> (u32, u32) {
+        let ita = untracked_aware_index(root);
         let run = |with_head: bool| {
             let mut cmd = Command::new("git");
             cmd.arg("-C")
                 .arg(root)
                 .args(["diff", "--no-color", "--numstat"]);
+            if let Some(g) = &ita {
+                cmd.env("GIT_INDEX_FILE", g.index_path());
+            }
             if with_head {
                 cmd.arg("HEAD");
             }
@@ -842,12 +895,75 @@ impl GitService {
             })
     }
 
-    /// Restores the working tree files to a saved hidden checkpoint ref without changing HEAD/branch.
+    /// Restores the working tree to a saved hidden checkpoint ref, like T3's checkpoint revert:
+    /// files changed since are put back, files created since (tracked or untracked, never
+    /// ignored ones) are removed, and HEAD, the branch and the real git index stay untouched.
+    ///
+    /// A temp index first records the current working tree (`add -A`), then a two-tree
+    /// `read-tree --reset -u` moves the files from that state to the checkpoint tree.
     pub fn restore_checkpoint(&self, root: &Path, git_ref: &str) -> Result<(), GitError> {
+        if git_ref.is_empty() || git_ref.starts_with('-') {
+            return Err(GitError::Command(format!(
+                "invalid checkpoint ref: {git_ref}"
+            )));
+        }
+        let guard = TempIndexGuard::seeded(root)?;
+        let idx = guard.index_path();
+        let run = |args: &[&str]| -> Result<(), GitError> {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(root)
+                .env("GIT_INDEX_FILE", &idx)
+                .args(args)
+                .output()?;
+            if out.status.success() {
+                Ok(())
+            } else {
+                Err(GitError::Command(
+                    String::from_utf8_lossy(&out.stderr).trim().to_string(),
+                ))
+            }
+        };
+        let target = format!("{git_ref}^{{tree}}");
+        run(&["rev-parse", "--verify", "--quiet", target.as_str()])?;
+        run(&["add", "-A"])?;
+        run(&["read-tree", "--reset", "-u", target.as_str()])
+    }
+
+    /// Adds `pattern` to the repository's `info/exclude` (shared by all its worktrees) unless a
+    /// line already holds it. Keeps the main checkout clean without touching `.gitignore`.
+    pub fn exclude_path(&self, repo_root: &Path, pattern: &str) -> Result<(), GitError> {
+        let repo = gix::discover(repo_root).map_err(|e| GitError::Repo(e.to_string()))?;
+        let info = repo.common_dir().join("info");
+        fs::create_dir_all(&info)?;
+        let file = info.join("exclude");
+        let current = fs::read_to_string(&file).unwrap_or_default();
+        if current.lines().any(|l| l.trim() == pattern) {
+            return Ok(());
+        }
+        let mut next = current;
+        if !next.is_empty() && !next.ends_with('\n') {
+            next.push('\n');
+        }
+        next.push_str(pattern);
+        next.push('\n');
+        fs::write(&file, next)?;
+        Ok(())
+    }
+
+    /// `git worktree move`: the worktree keeps its branch, commits, uncommitted and untracked
+    /// files. Git refuses (and nothing moves) for a locked worktree or one with submodules.
+    pub fn move_worktree(&self, repo_root: &Path, from: &Path, to: &Path) -> Result<(), GitError> {
+        let _lock = self.worktree_locks.lock();
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent)?;
+        }
         let out = Command::new("git")
             .arg("-C")
-            .arg(root)
-            .args(["checkout", git_ref, "--", "."])
+            .arg(repo_root)
+            .args(["worktree", "move"])
+            .arg(from)
+            .arg(to)
             .output()?;
         if !out.status.success() {
             return Err(GitError::Command(
@@ -862,7 +978,10 @@ impl GitService {
         &self,
         root: &Path,
     ) -> Result<Option<(String, Vec<String>)>, GitError> {
-        let hooks_dir = root.join(".git/hooks");
+        // A linked worktree has a `.git` file: its hooks live in the shared (common) git dir.
+        let hooks_dir = gix::discover(root)
+            .map(|r| r.common_dir().join("hooks"))
+            .unwrap_or_else(|_| root.join(".git/hooks"));
         let mut owned: Vec<(String, Vec<u8>)> = Vec::new();
         for name in ["pre-push", "reference-transaction"] {
             let p = hooks_dir.join(name);
@@ -1860,11 +1979,11 @@ mod tests {
         fs::write(p.join("b.txt"), "new\n").unwrap();
         let cp2 = svc.capture_checkpoint(p, "t", 2).unwrap();
 
-        // Worktree diff only covers tracked files (b.txt is untracked).
+        // Worktree diff also lists the new untracked file (T3 parity, pilot bug 6).
         let all = svc
             .diff_with_options(p, "HEAD", None, false, false)
             .unwrap();
-        assert_eq!(all.len(), 1);
+        assert_eq!(all.len(), 2);
         let turn = svc
             .diff_with_options(p, &cp1.git_ref, Some(&cp2.git_ref), false, false)
             .unwrap();
@@ -1974,11 +2093,171 @@ mod tests {
             run(&p, &["rev-parse", &format!("{}^{{tree}}", cp.git_ref)]),
             fresh_tree
         );
-        assert_eq!((cp.added, cp.removed), (1, 2));
+        // `new.txt` (untracked) counts as one added line.
+        assert_eq!((cp.added, cp.removed), (2, 2));
 
         // File search list is reused within the TTL.
         let a = svc.file_list(&p);
         let b = svc.file_list(&p);
         assert!(Arc::ptr_eq(&a, &b));
+    }
+
+    /// Repository on `main` with one commit, local identity and no signing (so the
+    /// service's own `commit-tree` calls work whatever the global git config says).
+    fn repo_with_commit(p: &Path) {
+        fs::create_dir_all(p).unwrap();
+        git(p, &["init", "-q", "-b", "main"]);
+        git(p, &["config", "user.email", "test@fondation.dev"]);
+        git(p, &["config", "user.name", "Fondation"]);
+        git(p, &["config", "commit.gpgsign", "false"]);
+        fs::write(p.join("a.txt"), "a\n").unwrap();
+        fs::write(p.join("keep.txt"), "keep\n").unwrap();
+        fs::write(p.join(".gitignore"), "ignored.txt\n").unwrap();
+        git(p, &["add", "."]);
+        git(p, &["commit", "-qm", "init"]);
+    }
+
+    fn out(p: &Path, args: &[&str]) -> String {
+        let o = Command::new("git")
+            .arg("-C")
+            .arg(p)
+            .args(args)
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&o.stdout).to_string()
+    }
+
+    #[test]
+    fn diffs_and_numstat_include_untracked_files_without_touching_the_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        repo_with_commit(p);
+        fs::write(p.join("a.txt"), "a\nb\n").unwrap();
+        fs::write(p.join("NOTES.md"), "one\ntwo\n").unwrap();
+        fs::write(p.join("ignored.txt"), "secret\n").unwrap();
+        let svc = GitService::default();
+
+        let names = |d: Vec<DiffFile>| {
+            let mut v: Vec<String> = d.into_iter().map(|f| f.path).collect();
+            v.sort();
+            v
+        };
+        let expected = vec!["NOTES.md".to_string(), "a.txt".to_string()];
+        assert_eq!(names(svc.diff_against(p, "HEAD").unwrap()), expected);
+        assert_eq!(
+            names(
+                svc.diff_with_options(p, "HEAD", None, false, false)
+                    .unwrap()
+            ),
+            expected
+        );
+        assert_eq!(
+            names(svc.diff_with_options(p, "main", None, true, true).unwrap()),
+            expected
+        );
+        assert_eq!(svc.workspace_numstat(p), (3, 0));
+        // The real index still sees the new file as untracked.
+        assert_eq!(
+            out(p, &["status", "--porcelain"]),
+            " M a.txt\n?? NOTES.md\n"
+        );
+        // A checkpoint records the new file and counts its lines.
+        let cp = svc.capture_checkpoint(p, "t1", 1).unwrap();
+        assert_eq!((cp.added, cp.removed), (3, 0));
+        assert!(out(p, &["ls-tree", "-r", "--name-only", &cp.git_ref]).contains("NOTES.md"));
+        assert!(!out(p, &["ls-tree", "-r", "--name-only", &cp.git_ref]).contains("ignored.txt"));
+    }
+
+    #[test]
+    fn restore_checkpoint_rewinds_files_and_leaves_the_index_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        repo_with_commit(p);
+        let svc = GitService::default();
+        // Turn 1: edit a tracked file, create an untracked one.
+        fs::write(p.join("a.txt"), "a\nturn1\n").unwrap();
+        fs::write(p.join("new.txt"), "turn1\n").unwrap();
+        let cp1 = svc.capture_checkpoint(p, "t1", 1).unwrap();
+        // Turn 2: edit again, create, delete, and the user stages something.
+        fs::write(p.join("a.txt"), "a\nturn1\nturn2\n").unwrap();
+        fs::write(p.join("new.txt"), "turn2\n").unwrap();
+        fs::write(p.join("later.txt"), "turn2\n").unwrap();
+        fs::remove_file(p.join("keep.txt")).unwrap();
+        fs::write(p.join("ignored.txt"), "local\n").unwrap();
+        git(p, &["add", "a.txt"]);
+        let staged_before = out(p, &["diff", "--cached"]);
+
+        svc.restore_checkpoint(p, &cp1.git_ref).unwrap();
+
+        assert_eq!(fs::read_to_string(p.join("a.txt")).unwrap(), "a\nturn1\n");
+        assert_eq!(fs::read_to_string(p.join("new.txt")).unwrap(), "turn1\n");
+        assert_eq!(fs::read_to_string(p.join("keep.txt")).unwrap(), "keep\n");
+        assert!(!p.join("later.txt").exists());
+        // Ignored files are never touched, HEAD and the index neither.
+        assert_eq!(
+            fs::read_to_string(p.join("ignored.txt")).unwrap(),
+            "local\n"
+        );
+        assert_eq!(out(p, &["diff", "--cached"]), staged_before);
+        assert_eq!(out(p, &["branch", "--show-current"]).trim(), "main");
+        assert!(svc.restore_checkpoint(p, "--help").is_err());
+        assert!(svc.restore_checkpoint(p, "refs/fondation/none").is_err());
+    }
+
+    #[test]
+    fn commit_all_never_stages_the_legacy_worktrees_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        repo_with_commit(p);
+        let svc = GitService::default();
+        let wt = p.join(LEGACY_WORKTREES_DIR).join("thr_1");
+        svc.create_worktree(p, &wt, "fondation/thr_1", Some("main"))
+            .unwrap();
+        fs::write(wt.join("NOTES.md"), "worktree\n").unwrap();
+        fs::write(p.join("a.txt"), "a\nmain\n").unwrap();
+        svc.commit_all(p, "main change").unwrap();
+        let tree = out(p, &["ls-tree", "-r", "HEAD"]);
+        assert!(!tree.contains("160000"), "{tree}");
+        assert!(!tree.contains(LEGACY_WORKTREES_DIR), "{tree}");
+        assert!(tree.contains("a.txt"));
+        // The worktree file is still there, uncommitted, on its own branch.
+        assert_eq!(out(&wt, &["status", "--porcelain"]), "?? NOTES.md\n");
+    }
+
+    #[test]
+    fn exclude_path_and_move_worktree_keep_work_and_clean_the_checkout() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("repo");
+        repo_with_commit(&p);
+        let svc = GitService::default();
+        let old = p.join(LEGACY_WORKTREES_DIR).join("thr_1");
+        svc.create_worktree(&p, &old, "fondation/thr_1", Some("main"))
+            .unwrap();
+        fs::write(old.join("NOTES.md"), "draft\n").unwrap();
+        fs::write(old.join("a.txt"), "a\nwip\n").unwrap();
+        assert!(out(&p, &["status", "--porcelain"]).contains(LEGACY_WORKTREES_DIR));
+
+        let pattern = format!("/{LEGACY_WORKTREES_DIR}/");
+        svc.exclude_path(&p, &pattern).unwrap();
+        svc.exclude_path(&p, &pattern).unwrap();
+        let exclude = fs::read_to_string(p.join(".git/info/exclude")).unwrap();
+        assert_eq!(exclude.matches(pattern.as_str()).count(), 1);
+        assert_eq!(out(&p, &["status", "--porcelain"]), "");
+
+        let new = dir.path().join("data/worktrees/repo/thr_1");
+        svc.move_worktree(&p, &old, &new).unwrap();
+        assert!(!old.exists());
+        assert_eq!(fs::read_to_string(new.join("NOTES.md")).unwrap(), "draft\n");
+        assert_eq!(
+            out(&new, &["status", "--porcelain"]),
+            " M a.txt\n?? NOTES.md\n"
+        );
+        assert_eq!(
+            out(&new, &["branch", "--show-current"]).trim(),
+            "fondation/thr_1"
+        );
+        // Hooks of a linked worktree come from the shared git dir.
+        fs::write(p.join(".git/hooks/pre-push"), "#!/bin/sh\nexit 0\n").unwrap();
+        assert!(svc.inspect_push_hooks(&new).unwrap().is_some());
     }
 }

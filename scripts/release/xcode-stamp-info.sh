@@ -37,7 +37,10 @@ fi
 if [ -n "${FONDATION_EMBED_DAEMON:-}" ]; then
   HELPERS="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers"
   mkdir -p "$HELPERS"
-  cp -f "$FONDATION_EMBED_DAEMON" "$HELPERS/fondationd"
+  # New file, never an in-place overwrite: copying over a binary that already ran keeps its inode,
+  # and the kernel then kills the next launch with "Code Signature Invalid".
+  rm -f "$HELPERS/fondationd"
+  cp "$FONDATION_EMBED_DAEMON" "$HELPERS/fondationd"
   chmod 755 "$HELPERS/fondationd"
   echo "embedded $FONDATION_EMBED_DAEMON"
 fi
@@ -49,7 +52,8 @@ if [ -n "${FONDATION_EMBED_SPEECH:-}" ]; then
   HELPERS="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers"
   FRAMEWORKS="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Frameworks"
   mkdir -p "$HELPERS" "$FRAMEWORKS"
-  cp -f "$FONDATION_EMBED_SPEECH/fondation-speech" "$HELPERS/fondation-speech"
+  rm -f "$HELPERS/fondation-speech" # new inode, see fondationd above
+  cp "$FONDATION_EMBED_SPEECH/fondation-speech" "$HELPERS/fondation-speech"
   chmod 755 "$HELPERS/fondation-speech"
   rm -rf "$FRAMEWORKS/whisper.framework"
   cp -R "$FONDATION_EMBED_SPEECH/whisper.framework" "$FRAMEWORKS/whisper.framework"

@@ -100,8 +100,16 @@ func (s *Server) completeSignIn(ctx context.Context, r *http.Request, id identit
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var accountID string
-	err = tx.QueryRow(ctx, `UPDATE identities SET last_used_at = now() WHERE provider = $1 AND subject = $2 RETURNING account_id::text`,
-		id.Provider, id.Subject).Scan(&accountID)
+	var known any
+	if id.Email != "" {
+		known = id.Email
+	}
+	// A sign-in that proves an address fills an identity stored without one; it never replaces one.
+	err = tx.QueryRow(ctx, `UPDATE identities SET last_used_at = now(),
+			label = CASE WHEN email IS NULL AND $3::citext IS NOT NULL THEN $4 ELSE label END,
+			email = coalesce(email, $3::citext)
+		WHERE provider = $1 AND subject = $2 RETURNING account_id::text`,
+		id.Provider, id.Subject, known, truncate(id.Label, 120)).Scan(&accountID)
 	created := false
 	if errors.Is(err, pgx.ErrNoRows) {
 		accountID = uuid.NewString()
@@ -384,6 +392,8 @@ func (s *Server) revokeDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _ = s.db.Exec(ctx, `UPDATE sessions SET revoked_at = now() WHERE device_id = $1 AND revoked_at IS NULL`, target)
+	// A removed phone gets no more notifications.
+	_ = s.clearPushTokens(ctx, target)
 	s.audit(ctx, s.db, p.AccountID, p.DeviceID, "device_revoked", target, s.clientIP(r), nil)
 	s.relay.DisconnectDevice(target)
 	writeJSON(w, http.StatusOK, map[string]any{"revoked": true})

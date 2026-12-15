@@ -109,28 +109,29 @@ struct ComposerAttachMenu<Glyph: View>: View {
 
     /// Panel drawn in the window like the model picker, instead of a system menu.
     private var panel: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        // Symbols match the rest of the app: Connectors "link" and Skills "wand.and.stars" as in Settings.
+        VStack(alignment: .leading, spacing: 1) {
             Text("Add to message")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(T3.fgMuted(scheme))
-                .padding(.horizontal, 10).padding(.top, 6).padding(.bottom, 4)
-            AttachPanelRow(icon: "doc", title: "Files…", detail: "Documents, code, PDFs") { run(pickFiles) }
-            AttachPanelRow(icon: "photo.on.rectangle", title: "Photos…", detail: "Images and videos") { run(pickPhotos) }
+                .padding(.horizontal, 9).padding(.top, 5).padding(.bottom, 3)
+            AttachPanelRow(icon: "doc.text", title: "Files…", detail: "Documents, code, PDFs") { run(pickFiles) }
+            AttachPanelRow(icon: "photo.on.rectangle.angled", title: "Photos…", detail: "Images and videos") { run(pickPhotos) }
             if isLocal {
                 AttachPanelRow(icon: "folder", title: "Folder…", detail: "Reference a folder on this Mac") { run(pickFolder) }
             }
             if onConnectors != nil || onSkills != nil {
                 Rectangle().fill(T3.border(scheme)).frame(height: 1).padding(.vertical, 4).padding(.horizontal, 6)
                 if let c = onConnectors {
-                    AttachPanelRow(icon: "square.grid.2x2", title: "Connectors", detail: "Apps and MCP servers") { run(c) }
+                    AttachPanelRow(icon: "link", title: "Connectors", detail: "Apps and MCP servers") { run(c) }
                 }
                 if let sk = onSkills {
-                    AttachPanelRow(icon: "book.pages", title: "Skills", detail: "Reusable instructions") { run(sk) }
+                    AttachPanelRow(icon: "wand.and.stars", title: "Skills", detail: "Reusable instructions") { run(sk) }
                 }
             }
         }
         .padding(4)
-        .frame(width: 248)
+        .frame(width: 200)
         .t3PopoverChrome(radius: 12)
     }
 
@@ -338,7 +339,8 @@ struct AttachmentUploadsStrip: View {
     }
 }
 
-/// One row of the composer attach panel: icon tile, title, one-line detail, hover highlight.
+/// One row of the composer attach panel: neutral icon tile and a single-line title, like a native menu.
+/// The detail line is the hover tooltip, so rows never clip.
 private struct AttachPanelRow: View {
     @Environment(\.colorScheme) private var scheme
     let icon: String
@@ -348,26 +350,32 @@ private struct AttachPanelRow: View {
     @State private var hover = false
 
     var body: some View {
+        let dark = scheme == .dark
+        let tile = RoundedRectangle(cornerRadius: 6, style: .continuous)
         Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: 9) {
                 Image(systemName: icon)
-                    .font(.system(size: 13, weight: .medium))
+                    .symbolRenderingMode(.hierarchical)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(T3.fg(scheme).opacity(dark ? 0.92 : 0.78))
+                    .frame(width: 22, height: 22)
+                    .background(T3.fg(scheme).opacity(hover ? (dark ? 0.10 : 0.07) : (dark ? 0.07 : 0.045)), in: tile)
+                    .overlay(tile.strokeBorder(dark ? Color.white.opacity(0.08) : Color.black.opacity(0.04), lineWidth: 1))
+                Text(title)
+                    .font(.system(size: 13))
                     .foregroundStyle(T3.fg(scheme))
-                    .frame(width: 28, height: 28)
-                    .background(T3.fg(scheme).opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(T3.border(scheme), lineWidth: 0.5))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(T3.fg(scheme))
-                    Text(detail).font(.system(size: 11)).foregroundStyle(T3.fgMuted(scheme)).lineLimit(1)
-                }
+                    .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 6).padding(.vertical, 5)
-            .background(hover ? T3.fg(scheme).opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .padding(.horizontal, 5)
+            .frame(height: 30)
+            .background(hover ? T3.fg(scheme).opacity(dark ? 0.07 : 0.05) : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
+        .help(detail)
         .accessibilityLabel(title)
+        .accessibilityHint(detail)
     }
 }

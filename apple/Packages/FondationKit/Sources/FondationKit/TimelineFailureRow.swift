@@ -108,7 +108,9 @@ public struct TimelineFailureItemRow: View {
         let prompt = items.last { $0.kind.type == "user_message" && $0.ordinal < item.ordinal }
         let answeredSince = items.contains { $0.kind.type == "user_message" && $0.ordinal > item.ordinal }
         let sameAccount = providerId == nil || current == nil || providerId == current
-        let canRetry = prompt?.kind.text?.isEmpty == false && !answeredSince && sameAccount
+        // A restart's row resumes the agent's session instead of sending the message again.
+        let restart = item.kind.code == RestartResume.code
+        let canRetry = (restart || (prompt?.kind.text?.isEmpty == false && sameAccount)) && !answeredSince
             && page?.thread.runState.isWorking != true && store != nil
         TimelineFailureRow(
             item: item,
@@ -116,6 +118,10 @@ public struct TimelineFailureItemRow: View {
             modelId: page?.thread.modelId,
             repeatCount: count,
             onRetry: canRetry ? {
+                if restart {
+                    Task { await store?.resumeAfterRestart(threadId: item.threadId) }
+                    return
+                }
                 guard let store, let prompt, let text = prompt.kind.text else { return }
                 Task { await store.sendTurn(text: text, threadId: item.threadId, attachments: prompt.kind.attachments ?? []) }
             } : nil,
@@ -164,11 +170,16 @@ public struct TimelineFailureRow: View {
 
     private var code: String { item.kind.code ?? "" }
     private var isUsageLimit: Bool { code == "usage_limit" }
+    /// A daemon restart stopped the turn: not the agent's failure.
+    private var isRestart: Bool { code == RestartResume.code }
     private var name: String { providerName ?? "The agent" }
     private var date: Date { Date(timeIntervalSince1970: TimeInterval(item.createdAtMs) / 1000) }
 
     /// "couldn't respond" or "usage limit reached".
-    var title: String { isUsageLimit ? "\(name) usage limit reached" : "\(name) couldn't respond" }
+    var title: String {
+        if isRestart { return "Interrupted by restart" }
+        return isUsageLimit ? "\(name) usage limit reached" : "\(name) couldn't respond"
+    }
 
     /// The reason after the title: the daemon's plain message, or when the limit resets.
     var reason: String {
@@ -249,7 +260,7 @@ public struct TimelineFailureRow: View {
 
     /// T3 WorkLogLine icon slot: 24 pt, glyph one point under the text size.
     private var glyph: some View {
-        Image(systemName: isUsageLimit ? "clock" : "exclamationmark.triangle")
+        Image(systemName: isRestart ? "arrow.clockwise" : isUsageLimit ? "clock" : "exclamationmark.triangle")
             .font(.system(size: textSize - 1, weight: .regular))
             .foregroundStyle(glyphTint)
             .frame(width: 24, height: 18)
@@ -287,7 +298,7 @@ public struct TimelineFailureRow: View {
         HStack(spacing: 12) {
             if let onRetry {
                 FailureRowAction(title: "Retry", size: textSize - 1, action: onRetry)
-                    .help("Send the same message again to \(name)")
+                    .help(isRestart ? "Resume \(name)'s session where it stopped" : "Send the same message again to \(name)")
             }
             if let onSwitchAccount, Self.suggestsSwitch(code: code) {
                 FailureRowAction(title: "Switch account", size: textSize - 1, action: onSwitchAccount)

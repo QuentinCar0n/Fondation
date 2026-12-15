@@ -51,6 +51,10 @@ pub fn ensure_no_project(rt: &Arc<FondationRuntime>, root: &Path) -> Result<NoPr
         .load_orchestrator_state()
         .map_err(|e| e.to_string())?;
     if let Some(p) = state.projects.get(NO_PROJECT_ID) {
+        // The scratch folder may have been deleted since the project was created: a thread
+        // started there would then fail to spawn its agent, so put the folder back.
+        std::fs::create_dir_all(&p.root_path)
+            .map_err(|e| format!("could not create {}: {e}", p.root_path))?;
         return Ok(NoProject {
             project_id: p.id.clone(),
             name: NO_PROJECT_NAME.into(),
@@ -186,6 +190,36 @@ mod tests {
         assert_eq!(state.projects.len(), 2);
         // Unknown projects are still refused.
         assert!(create_thread(&rt, "thr_bad", "prj_missing").is_err());
+    }
+
+    #[test]
+    fn deleted_scratch_folder_is_recreated() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = runtime(dir.path());
+        let root = dir.path().join("np");
+        ensure_no_project(&rt, &root).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        let again = ensure_no_project(&rt, &dir.path().join("elsewhere")).unwrap();
+        assert_eq!(again.root_path, root.to_string_lossy());
+        assert!(root.is_dir(), "scratch folder recreated");
+    }
+
+    #[test]
+    fn unusable_scratch_folder_reports_the_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = runtime(dir.path());
+        // A file where the folder should be: create_dir_all fails.
+        let blocker = dir.path().join("blocker");
+        std::fs::write(&blocker, b"x").unwrap();
+        let err = ensure_no_project(&rt, &blocker.join("np")).unwrap_err();
+        assert!(err.contains("could not create"), "{err}");
+        assert!(
+            rt.store
+                .load_orchestrator_state()
+                .unwrap()
+                .projects
+                .is_empty()
+        );
     }
 
     #[tokio::test]

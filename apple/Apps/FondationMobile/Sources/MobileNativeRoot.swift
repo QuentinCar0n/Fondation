@@ -201,7 +201,7 @@ struct MobileNativeRoot: View {
                                 .navigationTitle("")
                                 .toolbar {
                                     ToolbarItem(placement: .topBarTrailing) {
-                                        Button(action: compose) { Image(systemName: "square.and.pencil") }.accessibilityLabel("New task")
+                                        Button(action: compose) { Image(systemName: "plus") }.accessibilityLabel("New chat")
                                     }
                                 }
                         } else {
@@ -258,7 +258,7 @@ struct MobileNativeRoot: View {
         tab != .settings && !(tab == .chats && !path.isEmpty) && MobileDockState.shared.pushed == 0
     }
 
-    /// Le faux onglet "New chat" ne se sélectionne jamais : il ouvre "Choose project" dans Chats.
+    /// Le faux onglet "New chat" ne se sélectionne jamais : il ouvre le brouillon New chat dans Chats.
     private var tabBinding: Binding<MobileTab> {
         Binding(get: { tab }, set: { new in
             if new == .compose { compose() } else { tab = new }
@@ -309,9 +309,15 @@ struct MobileNativeRoot: View {
         MobileLaunchRoute.push(route, onto: &path)
     }
 
+    /// Bouton "New chat" (+ du dock, + de la barre latérale iPad, raccourcis) : même écran que l'accueil
+    /// au lancement (brouillon New chat), sur le projet filtré de la liste, sinon le dernier projet utilisé,
+    /// sinon « Just chat ». La liste reste la racine : retour ou glisser y ramène. Jamais un autre fil.
     private func compose() {
         tab = .chats
-        path = [.chooseProject]
+        let route: [MobileRoute] = [.draft(MobileNewChat.projectId)]
+        guard path != route else { return } // déjà affiché : rien à pousser, aucun focus en attente
+        MobileNewChat.focusComposer = true
+        path = route
     }
 
     /// FONDATION_THREAD ouvre directement le thread ; FONDATION_TAB=prs|usage|settings|new choisit l'écran.
@@ -772,6 +778,8 @@ struct MobileEmbeddedChrome: ViewModifier {
     /// Écran « New chat » du téléphone : retour seul, sans titre (la salutation fait office de titre)
     /// ni terminal / Git / fichiers, qui reviennent une fois le fil lancé.
     var minimal = false
+    /// Offline-first: a thread whose title is not known yet (nothing cached) shows a placeholder, never "New chat".
+    var titleLoading = false
     /// [ios-threads] DraftThreadHeader.tsx : sur un brouillon, terminal et Git demandent un fil enregistré.
     @State private var draftNeedsThread = false
 
@@ -787,7 +795,8 @@ struct MobileEmbeddedChrome: ViewModifier {
                 .toolbar {
                     if !minimal { ToolbarItem(placement: .principal) {
                         MobileThreadHeaderTitle(title: title, subtitle: subtitle, projectName: projectName,
-                                                machine: machine, working: working, connected: connected)
+                                                machine: machine, working: working, connected: connected,
+                                                titleLoading: titleLoading)
                     } }
                     if enabled && !minimal { // [ios-threads] brouillon aussi (DraftThreadHeader.tsx)
                         // ThreadHeader.tsx : menus [Terminal, Git controls] puis action "Open files" (même groupe).
@@ -877,10 +886,30 @@ enum MobileTabGlyph {
 }
 
 
+// MARK: - New chat
+
+/// Choix du projet et du focus pour le bouton "New chat" (+).
+@MainActor
+enum MobileNewChat {
+    /// Projet du filtre de la liste des chats (nil : « All projects »), tenu à jour par MobileChatsListScreen.
+    static var filterProjectId: String?
+    /// Posé par le bouton : le brouillon qui s'ouvre donne le clavier à son composer, une seule fois.
+    static var focusComposer = false
+
+    /// Projet filtré, sinon dernier projet utilisé (comme l'accueil), sinon « Just chat » (nil).
+    static var projectId: String? { filterProjectId ?? MobileLaunchRoute.newChatProjectId }
+
+    static func takeFocusRequest() -> Bool {
+        defer { focusComposer = false }
+        return focusComposer
+    }
+}
+
+
 // MARK: - Barre d'onglets T3 avec pastille "New chat" (WorkspaceTabDock.ios.tsx)
 
 /// T3 dessine une UITabBar autonome (flottante, Liquid Glass) réduite à droite de 64 pt, et pose à côté
-/// un bouton verre "New chat" (square.and.pencil) aligné sur la rangée d'onglets. SwiftUI ne sait pas
+/// un bouton verre "New chat" (plus) aligné sur la rangée d'onglets. SwiftUI ne sait pas
 /// placer ce bouton à côté de la barre de TabView : la TabView garde la navigation, sa barre est masquée,
 /// et cette vue UIKit native la remplace.
 struct MobileTabDock: UIViewRepresentable {
@@ -946,7 +975,7 @@ final class MobileTabDockView: UIView, UITabBarDelegate {
         var config: UIButton.Configuration = if #available(iOS 26.0, *) { .glass() } else { .gray() }
         config.cornerStyle = .capsule
         config.baseForegroundColor = .label
-        config.image = Self.icon(UIImage(systemName: "square.and.pencil"))
+        config.image = Self.icon(UIImage(systemName: "plus"), side: 21) // le + remplit sa boîte : un peu plus petit, même poids optique
         composeButton.configuration = config
         composeButton.accessibilityLabel = "New chat"
         composeButton.addAction(UIAction { [weak self] _ in self?.onCompose() }, for: .touchUpInside)
@@ -994,10 +1023,10 @@ final class MobileTabDockView: UIView, UITabBarDelegate {
     }
 
     /// Même boîte 28 x 28 pour les symboles et le glyphe PR (UIKit agrandit sinon les symboles à part).
-    private static func icon(_ image: UIImage?) -> UIImage? {
+    private static func icon(_ image: UIImage?, side: CGFloat = 24) -> UIImage? {
         guard let image else { return nil }
         let canvas = CGSize(width: 28, height: 28)
-        let scale = min(24 / image.size.width, 24 / image.size.height)
+        let scale = min(side / image.size.width, side / image.size.height)
         let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
         return UIGraphicsImageRenderer(size: canvas).image { _ in
             image.draw(in: CGRect(x: (canvas.width - size.width) / 2, y: (canvas.height - size.height) / 2,
@@ -1061,10 +1090,15 @@ struct MobileThreadHeaderTitle: View {
     let machine: String?
     let working: Bool
     let connected: Bool
+    var titleLoading = false
     @State private var breathe = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
+            if title.isEmpty && titleLoading {
+                Capsule().fill(T3M.fg.opacity(0.1)).frame(width: 140, height: 12).padding(.vertical, 4)
+                    .accessibilityLabel("Loading thread title")
+            } else {
             Text(title.isEmpty ? "New chat" : title)
                 .font(.system(size: 16, weight: .semibold))
                 .kerning(-0.2)
@@ -1073,6 +1107,7 @@ struct MobileThreadHeaderTitle: View {
                 .truncationMode(.tail)
                 .contentTransition(.opacity)
                 .animation(.easeOut(duration: 0.25), value: title)
+            }
             HStack(spacing: 5) {
                 if let p = projectName {
                     MobileProjectBadge(name: p, size: 13)

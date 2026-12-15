@@ -17,6 +17,7 @@ enum MobileSurface: String, CaseIterable, Identifiable {
 struct FondationMobileApp: App {
     // Arguments de lancement (`-FONDATION_DAEMON_URL http://...`, utilisés par agent-device --launch-args) ou variable d'environnement.
     // Then the environment used last (MobileActiveEnvironment).
+    // Built lazily by SwiftUI, during the first view update: no hook or render here (see `init`).
     @State private var store: FondationStoreViewModel = {
         let s = FondationStoreViewModel(baseURL: MobileActiveEnvironment.launchURL())
         // Navigation by pushed routes: no thread picked from the disk cache either, or the first
@@ -36,6 +37,16 @@ struct FondationMobileApp: App {
         AccountRelayTunnel.appendDiagnostic("[app] launch")
         FondationStoreViewModel.diagnostic = { AccountRelayTunnel.appendDiagnostic($0) }
         MobileActiveEnvironment.warmStart(MobileActiveEnvironment.launchURL())
+        CrashDiagnosticsCollector.shared.start() // MetricKit crashes, kept locally (Settings > Diagnostics)
+        _ = MobileLaunchRoute.restoreTrigger // reads LaunchSession before the first screen picks its route
+        #if DEBUG
+        // Design-check renders draw offscreen and quit: only once launching has finished, never
+        // inside an App or @State initializer (view update). `scripts/check-debug-hooks.sh`.
+        _ = NotificationCenter.default.addObserver(forName: UIApplication.didFinishLaunchingNotification,
+                                                   object: nil, queue: nil) { _ in
+            MainActor.assumeIsolated { MobileWordmarkHeroRenders.runIfRequested() } // inert without -FONDATION_RENDER_WORDMARK_HERO
+        }
+        #endif
     }
 
     var body: some Scene {
@@ -80,8 +91,12 @@ struct FondationMobileApp: App {
         }
         // [notices] Notifications locales quand l'app passe en arrière-plan (MSNotifier).
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { MSNotifier.shared.didEnterBackground() }
-            if phase == .active { MSNotifier.shared.didBecomeActive() } // [notices] presence for the other devices
+            if phase == .background {
+                MSNotifier.shared.didEnterBackground()
+                ThreadScrollPositions.shared.flush() // reading position kept if iOS evicts the app
+                LaunchSession.shared.endCleanly()
+            }
+            if phase == .active { MSNotifier.shared.didBecomeActive(); LaunchSession.shared.resume() } // [notices] presence for the other devices
         }
         .backgroundTask(.appRefresh(MSNotifier.refreshTaskId)) {
             await MSNotifier.shared.backgroundRefresh()

@@ -219,10 +219,14 @@ fn print_status(v: &Value) {
             "                   Fondation Connect keeps webhook requests for up to 24 hours while this environment is offline."
         );
     }
-    if acct["push_configured"].as_bool() == Some(false) {
-        println!(
+    match acct["push_configured"].as_bool() {
+        Some(false) => println!(
             "  Mobile push    : off on the service (no APNs key); apps notify locally while connected"
-        );
+        ),
+        Some(true) => println!(
+            "  Mobile push    : on; phones registered with this environment get alerts while no app is in use"
+        ),
+        None => {}
     }
     println!();
     println!("{}", diagnosis(v));

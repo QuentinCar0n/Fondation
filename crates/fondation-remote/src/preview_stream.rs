@@ -506,7 +506,19 @@ pub fn preview_stream_router<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route("/api/preview-stream/download", get(download_route))
         .route(
             "/api/preview-stream/interventions",
-            get(|| async { axum::Json(preview_browser::pending_interventions()) }),
+            // Long polled (`?wait=` + `If-None-Match`, see `long_poll`); sorted so the `ETag`
+            // does not depend on the map's order.
+            get(
+                |headers: axum::http::HeaderMap,
+                 axum::extract::Query(wait): axum::extract::Query<crate::long_poll::WaitQuery>| async move {
+                    crate::long_poll::respond(&headers, &wait, || {
+                        let mut list = preview_browser::pending_interventions();
+                        list.sort_by(|a, b| a["request_id"].as_str().cmp(&b["request_id"].as_str()));
+                        list
+                    })
+                    .await
+                },
+            ),
         )
 }
 

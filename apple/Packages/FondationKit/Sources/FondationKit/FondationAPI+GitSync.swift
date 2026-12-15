@@ -20,7 +20,7 @@ public struct GitPullSummary: Codable, Sendable, Equatable {
 extension FondationStoreViewModel {
     /// Pull fast-forward ; `.success` porte le résumé, `.failure` le message de git.
     public func gitPullSummary(projectId: String) async -> Result<GitPullSummary, MergeConflictError> {
-        var req = URLRequest(url: baseURL.appendingPathComponent("api/projects/\(projectId)/git/pull"))
+        var req = URLRequest(url: gitURL("api/projects/\(projectId)/git/pull", projectId: projectId))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = Data("{}".utf8)
@@ -40,8 +40,8 @@ extension FondationStoreViewModel {
 }
 
 extension FondationStoreViewModel {
-    private func gitPost(_ path: String, _ body: [String: Any]) async -> (Int, String) {
-        var req = URLRequest(url: baseURL.appendingPathComponent(path))
+    private func gitPost(_ path: String, projectId: String, _ body: [String: Any]) async -> (Int, String) {
+        var req = URLRequest(url: gitURL(path, projectId: projectId))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
@@ -51,14 +51,14 @@ extension FondationStoreViewModel {
 
     /// Change de branche ; renvoie le message de git si le daemon refuse (T3 « Failed to switch ref. »).
     public func switchBranchReporting(projectId: String, name: String) async -> String? {
-        let (code, text) = await gitPost("api/projects/\(projectId)/git/switch", ["name": name])
+        let (code, text) = await gitPost("api/projects/\(projectId)/git/switch", projectId: projectId, ["name": name])
         await refreshGit(projectId: projectId)
         return code == 200 ? nil : (text.isEmpty ? "git refused the switch" : text)
     }
 
     /// Crée la branche et passe dessus (T3 « Failed to create and switch ref. » en cas de refus).
     public func createBranchReporting(projectId: String, name: String) async -> String? {
-        let (code, text) = await gitPost("api/projects/\(projectId)/git/branch", ["name": name])
+        let (code, text) = await gitPost("api/projects/\(projectId)/git/branch", projectId: projectId, ["name": name])
         await refreshGit(projectId: projectId)
         return code == 200 ? nil : (text.isEmpty ? "git refused the branch" : text)
     }

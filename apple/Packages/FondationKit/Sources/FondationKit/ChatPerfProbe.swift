@@ -29,13 +29,27 @@ public final class ChatPerfProbe {
     }
 
     nonisolated static func setting(_ key: String) -> String? {
-        ProcessInfo.processInfo.environment[key] ?? UserDefaults.standard.string(forKey: key)
+        if let value = ProcessInfo.processInfo.environment[key] { return value }
+        #if DEBUG
+        return UserDefaults.standard.string(forKey: key)
+        #else
+        // Release: a launch argument (`-FONDATION_PERF_PROBE <path>`, iOS bench runs) counts; a value
+        // left in the app's saved defaults never starts the bench (or its exit) on a real run.
+        return UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)[key] as? String
+        #endif
     }
 
     private static var shared: ChatPerfProbe?
     private let store: FondationStoreViewModel
     private let output: URL
-    private var results: [String: Any] = [:]
+    /// Written after every phase too, so a run cut short still leaves the phases it finished.
+    private var results: [String: Any] = [:] {
+        didSet {
+            if let data = try? JSONSerialization.data(withJSONObject: results, options: [.prettyPrinted, .sortedKeys]) {
+                try? data.write(to: output.appendingPathExtension("partial"))
+            }
+        }
+    }
     private let frames = FrameRecorder()
     private let loop = RunLoopBusyRecorder()
 
@@ -65,6 +79,20 @@ public final class ChatPerfProbe {
         results["open_long"] = await open(long.id)
         results["memory_mb_long_first_page"] = Self.footprintMB()
         try? await Task.sleep(for: .seconds(1))
+
+        // `FONDATION_PERF_ONLY=stream`: only the streamed reply, `FONDATION_PERF_STREAM_RUNS` times (default 3).
+        if Self.setting("FONDATION_PERF_ONLY") == "stream" {
+            let runs = Int(Self.setting("FONDATION_PERF_STREAM_RUNS") ?? "") ?? 3
+            var all: [[String: Any]] = []
+            for i in 0..<max(1, runs) {
+                let r = await streamReply(threadId: long.id)
+                all.append(r)
+                results["stream_runs"] = all
+                if i == 0 { results["stream"] = r }
+            }
+            finish()
+            return
+        }
 
         var switches: [Double] = []
         for i in 0..<10 {
@@ -102,6 +130,10 @@ public final class ChatPerfProbe {
         loop.reset()
         frames.reset()
         store.selectedThreadId = id
+        #if os(iOS)
+        // The iPhone shows a thread through its navigation path (MobileNativeRoot `replaceTopThread`).
+        NotificationCenter.default.post(name: Notification.Name("fondation.mobile.replaceThread"), object: id)
+        #endif
         Task { await store.loadThread(id) }
         while store.currentPage?.thread.id != id, CACurrentMediaTime() - t0 < 10 {
             await frames.next()
@@ -176,6 +208,7 @@ public final class ChatPerfProbe {
         loop.reset()
         let typing = MainQueueLatency()
         let cpu0 = Self.cpuSeconds()
+        let bytes0 = store.wsBytesReceived
         let t0 = CACurrentMediaTime()
         await store.sendTurn(text: text, threadId: threadId, provider: "replay")
         typing.start()
@@ -191,6 +224,9 @@ public final class ChatPerfProbe {
         r["typing_queue_delay_ms"] = typing.summary()
         r["reply_complete"] = finalText?.count == Self.streamBody.count
         r["memory_mb"] = Self.footprintMB()
+        // Event socket bytes received during the reply (whole items or appended text).
+        r["ws_kb"] = Double((store.wsBytesReceived - bytes0) / 100) / 10
+        r["stream_mode"] = ChatPerfFlags.legacy ? "legacy" : (ChatPerfFlags.streamBaseline ? "baseline" : "new")
         return r
     }
 

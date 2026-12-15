@@ -15,6 +15,16 @@
 //!   `{"type":"keyframe"}`, `{"type":"rate","fps":..,"bitrate":..}`, `{"type":"ping","t":..}`.
 //! - Backpressure: a viewer that falls behind skips to the next keyframe (asked for at once); a
 //!   frame older than [`STALE`] is never sent. Lag lowers the bitrate, calm raises it back.
+//! - Several viewers can watch one device at different rates (a small tile on the Devices wall,
+//!   the focused screen, an iPad over the relay). Each viewer states what it wants; the helper
+//!   encodes at the highest of them ([`combine_wants`]), so a tile never degrades the focused view
+//!   and a view that leaves lets the encoder drop back down.
+//! - The Devices wall reuses Jumpspace's encoder rules (`vendor/jumpspace-policy`). The wall is
+//!   a Jumpspace canvas and each device one of its tiles: a frame from a device dirties its tile,
+//!   and `DirtyWeights` splits the wall's bitrate between the devices by how much each changes
+//!   (an animating device gets the bits, a still one keeps a floor), as Jumpspace splits its
+//!   encoder bitrate between screen tiles ([`WallSplit`]). `KeyframePolicy` coalesces keyframe
+//!   requests: at most one forced keyframe per device per 150 ms, however many viewers lag or join.
 //! - [`hid_input`] is the fast path of `/api/devices/{id}/input` for taps, swipes and Home.
 
 use std::collections::HashMap;
@@ -22,13 +32,16 @@ use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use axum::body::Bytes;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::response::Response;
+use jumpspace_policy::Rect;
+use jumpspace_policy::dirty::DirtyWeights;
+use jumpspace_policy::stream::{KeyframeDecision, KeyframePolicy};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
@@ -80,6 +93,210 @@ pub fn adapt_bitrate(current: u64, target: u64, lagged: bool) -> u64 {
         (current * 6 / 10).max(400_000)
     } else {
         (current * 115 / 100).min(target)
+    }
+}
+
+/// Lowest bitrate the helper encodes at.
+pub const MIN_BITRATE: u64 = 400_000;
+
+/// What one viewer asks of the encoder.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Want {
+    pub fps: u64,
+    pub bitrate: u64,
+    pub scale: f64,
+    /// A tile of the Devices wall (or a jump bar preview): its bitrate is the device's share of
+    /// the wall budget, not its own request.
+    pub tile: bool,
+}
+
+impl Want {
+    /// A viewer's request, clamped to what the helper accepts (pure, unit-tested).
+    pub fn clamped(fps: Option<u64>, bitrate: Option<u64>, scale: Option<f64>, tile: bool) -> Want {
+        Want {
+            fps: fps.unwrap_or(60).clamp(5, 60),
+            bitrate: bitrate.unwrap_or(6_000_000).clamp(MIN_BITRATE, 20_000_000),
+            scale: scale.unwrap_or(1.0).clamp(0.25, 1.0),
+            tile,
+        }
+    }
+}
+
+/// The encoder settings for every viewer at once: the highest frame rate, bitrate and size any
+/// of them asked for (pure, unit-tested). A tile asks for `wall_share` when the wall assigned
+/// one. `None` without viewers.
+pub fn combine_wants<'a>(
+    wants: impl IntoIterator<Item = &'a Want>,
+    wall_share: Option<u64>,
+) -> Option<Want> {
+    wants
+        .into_iter()
+        .map(|w| Want {
+            bitrate: match (w.tile, wall_share) {
+                (true, Some(b)) => b,
+                _ => w.bitrate,
+            },
+            ..*w
+        })
+        .reduce(|a, b| Want {
+            fps: a.fps.max(b.fps),
+            bitrate: a.bitrate.max(b.bitrate),
+            scale: a.scale.max(b.scale),
+            tile: a.tile && b.tile,
+        })
+}
+
+// ── Devices wall: Jumpspace's tile bitrate split, one tile per device ──
+
+/// Seconds between two moves of the wall shares, and the smallest move worth one.
+const RESPLIT_INTERVAL: f64 = 0.5;
+const RESPLIT_STEP: f64 = 0.05;
+
+/// The Devices wall seen as a Jumpspace canvas (pure, unit-tested). Device `i` is the tile
+/// `(i, 0, 1, 1)`; each frame a device sends is a canvas frame whose only dirty rect is its
+/// tile. `DirtyWeights` smooths the shares (250 ms), keeps a floor with two devices and drifts
+/// back to equal when the wall is still.
+pub struct WallSplit {
+    ids: Vec<String>,
+    tiles: Vec<Rect>,
+    weights: DirtyWeights,
+    applied: Vec<f64>,
+    applied_at: Option<f64>,
+    last_frame: Option<f64>,
+    /// Each device's previous frame: an isolated frame is a refresh, not activity.
+    previous: Vec<Option<f64>>,
+}
+
+/// A device frame counts as activity only within this many seconds of its previous one. A still
+/// simulator sends a lone refresh every second or two; Jumpspace's `DirtyWeights` expects a
+/// continuous capture and would read each lone frame as the whole wall changing.
+const ACTIVE_GAP: f64 = 0.25;
+
+impl WallSplit {
+    pub fn new(ids: Vec<String>) -> Self {
+        let ids_len = ids.len();
+        let tiles: Vec<Rect> = (0..ids.len())
+            .map(|i| Rect::new(i as f64, 0.0, 1.0, 1.0))
+            .collect();
+        WallSplit {
+            weights: DirtyWeights::new(tiles.clone()),
+            tiles,
+            ids,
+            applied: Vec::new(),
+            applied_at: None,
+            last_frame: None,
+            previous: vec![None; ids_len],
+        }
+    }
+
+    pub fn ids(&self) -> &[String] {
+        &self.ids
+    }
+
+    /// A frame from device `id` at `t` seconds.
+    pub fn frame(&mut self, id: &str, t: f64) {
+        if let Some(i) = self.ids.iter().position(|d| d == id) {
+            let previous = self.previous[i].replace(t);
+            if previous.is_some_and(|p| t - p <= ACTIVE_GAP) {
+                self.weights.frame(Some(&self.tiles[i..=i]), t);
+                self.last_frame = Some(t);
+            }
+        }
+    }
+
+    /// Called about ten times a second. Returns each device's bitrate when the shares moved
+    /// enough to move the encoders (Jumpspace's `needs_resplit`).
+    pub fn tick(&mut self, t: f64, budget: u64) -> Option<Vec<(String, u64)>> {
+        if self.last_frame.is_none_or(|f| t - f > 0.1) {
+            self.weights.decay(t);
+        }
+        let w = self.weights.weights();
+        if !DirtyWeights::needs_resplit(
+            &self.applied,
+            &w,
+            self.applied_at,
+            t,
+            RESPLIT_INTERVAL,
+            RESPLIT_STEP,
+        ) {
+            return None;
+        }
+        let split = wall_bitrates(budget, &w);
+        self.applied = w;
+        self.applied_at = Some(t);
+        Some(self.ids.iter().cloned().zip(split).collect())
+    }
+}
+
+/// `budget` split by `weights`, each device at least [`MIN_BITRATE`] (pure, unit-tested).
+/// Jumpspace's own `tile_bitrates` floor (2 Mbit/s per screen half) is too high for phone tiles.
+pub fn wall_bitrates(budget: u64, weights: &[f64]) -> Vec<u64> {
+    weights
+        .iter()
+        .map(|w| {
+            ((budget as f64 * w.clamp(0.0, 1.0)).round() as u64).clamp(MIN_BITRATE, 20_000_000)
+        })
+        .collect()
+}
+
+fn epoch() -> Instant {
+    static E: OnceLock<Instant> = OnceLock::new();
+    *E.get_or_init(Instant::now)
+}
+
+fn wall() -> &'static Mutex<WallSplit> {
+    static W: OnceLock<Mutex<WallSplit>> = OnceLock::new();
+    W.get_or_init(|| {
+        std::thread::spawn(wall_loop);
+        Mutex::new(WallSplit::new(Vec::new()))
+    })
+}
+
+/// Ten times a second: the devices with wall tiles, their budget, and new shares when due.
+fn wall_loop() {
+    loop {
+        std::thread::sleep(Duration::from_millis(100));
+        let tiled: Vec<(String, Arc<Hub>, u64)> = {
+            let m = hubs().lock().unwrap_or_else(PoisonError::into_inner);
+            let mut v: Vec<_> = m
+                .iter()
+                .filter(|(_, h)| !h.dead.load(Ordering::Acquire))
+                .filter_map(|(id, h)| h.tile_budget().map(|b| (id.clone(), Arc::clone(h), b)))
+                .collect();
+            v.sort_by(|a, b| a.0.cmp(&b.0));
+            v
+        };
+        let ids: Vec<String> = tiled.iter().map(|t| t.0.clone()).collect();
+        let budget: u64 = tiled.iter().map(|t| t.2).sum();
+        let t = epoch().elapsed().as_secs_f64();
+        let split = {
+            let mut w = wall().lock().unwrap_or_else(PoisonError::into_inner);
+            if w.ids() != ids.as_slice() {
+                *w = WallSplit::new(ids.clone());
+            }
+            if ids.len() < 2 {
+                None
+            } else {
+                w.tick(t, budget)
+            }
+        };
+        if ids.len() < 2 {
+            // One device or none: each tile keeps its own request.
+            for (_, h, _) in &tiled {
+                h.set_wall_share(None);
+            }
+        }
+        if let Some(split) = split {
+            tracing::debug!(
+                devices = split.len(),
+                budget_bps = budget,
+                shares = ?split.iter().map(|s| s.1).collect::<Vec<_>>(),
+                "device_wall_split"
+            );
+            for ((_, h, _), (_, b)) in tiled.iter().zip(split) {
+                h.set_wall_share(Some(b));
+            }
+        }
     }
 }
 
@@ -172,12 +389,30 @@ pub struct Hub {
     bitrate: AtomicU64,
     fps: AtomicU64,
     last_lag: Mutex<Instant>,
+    /// What each connected viewer asked for, by viewer number.
+    wants: Mutex<HashMap<u64, Want>>,
+    /// Encoded size relative to the framebuffer, last sent to the helper.
+    scale: Mutex<f64>,
+    /// This device's share of the wall budget (0: none assigned).
+    wall_share: AtomicU64,
+    /// Some viewer is a wall tile: frames count for the wall split.
+    tiled: AtomicBool,
+    keyframes: Mutex<Keyframes>,
+}
+
+/// Jumpspace's keyframe coalescing for one device.
+#[derive(Default)]
+struct Keyframes {
+    policy: KeyframePolicy,
+    /// Keyframes the helper sent so far.
+    emitted: u64,
+    last_capture: Option<f64>,
 }
 
 impl Hub {
     pub fn command(&self, line: &str) -> Result<(), String> {
-        *self.last_use.lock().unwrap() = Instant::now();
-        let mut w = self.stdin.lock().unwrap();
+        *self.last_use.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
+        let mut w = self.stdin.lock().unwrap_or_else(PoisonError::into_inner);
         w.write_all(line.as_bytes())
             .and_then(|_| w.write_all(b"\n"))
             .and_then(|_| w.flush())
@@ -196,9 +431,72 @@ impl Hub {
         ));
     }
 
+    /// Records (or with `None`, forgets) one viewer's request, then sets the encoder to the
+    /// combined request of everyone still watching.
+    fn set_want(&self, viewer: u64, want: Option<Want>) {
+        {
+            let mut w = self.wants.lock().unwrap_or_else(PoisonError::into_inner);
+            match want {
+                Some(v) => {
+                    w.insert(viewer, v);
+                }
+                None => {
+                    w.remove(&viewer);
+                }
+            }
+            self.tiled
+                .store(w.values().any(|v| v.tile), Ordering::Release);
+        }
+        if want.is_some() {
+            // Make sure the wall loop runs once a tile exists.
+            let _ = wall();
+        }
+        self.apply(want.is_some());
+    }
+
+    /// The wall budget this device brings: the highest bitrate its tiles asked for.
+    fn tile_budget(&self) -> Option<u64> {
+        let w = self.wants.lock().unwrap_or_else(PoisonError::into_inner);
+        w.values().filter(|v| v.tile).map(|v| v.bitrate).max()
+    }
+
+    fn set_wall_share(&self, share: Option<u64>) {
+        let v = share.unwrap_or(0);
+        if self.wall_share.swap(v, Ordering::Relaxed) != v {
+            self.apply(false);
+        }
+    }
+
+    /// Sets the encoder to the combined request of every viewer.
+    fn apply(&self, force_rate: bool) {
+        let share = match self.wall_share.load(Ordering::Relaxed) {
+            0 => None,
+            b => Some(b),
+        };
+        let combined = combine_wants(
+            self.wants
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .values(),
+            share,
+        );
+        let Some(c) = combined else { return };
+        let fps_changed = self.fps.swap(c.fps, Ordering::Relaxed) != c.fps;
+        let bitrate_changed = self.target_bitrate.swap(c.bitrate, Ordering::Relaxed) != c.bitrate;
+        if fps_changed || bitrate_changed || force_rate {
+            self.bitrate.store(c.bitrate, Ordering::Relaxed);
+            self.set_rate();
+        }
+        let mut s = self.scale.lock().unwrap_or_else(PoisonError::into_inner);
+        if (*s - c.scale).abs() > 0.001 {
+            *s = c.scale;
+            let _ = self.command(&format!("scale {:.3}", c.scale));
+        }
+    }
+
     /// A viewer fell behind: lower the bitrate and ask for a keyframe.
     fn lagged(&self) {
-        *self.last_lag.lock().unwrap() = Instant::now();
+        *self.last_lag.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
         let b = adapt_bitrate(
             self.bitrate.load(Ordering::Relaxed),
             self.target_bitrate.load(Ordering::Relaxed),
@@ -206,12 +504,78 @@ impl Hub {
         );
         self.bitrate.store(b, Ordering::Relaxed);
         self.set_rate();
-        let _ = self.command("key");
+        self.request_key();
+    }
+
+    fn now(&self) -> f64 {
+        epoch().elapsed().as_secs_f64()
+    }
+
+    /// A keyframe is needed (a viewer joined, lagged or lost one). Jumpspace's rule: at most one
+    /// forced keyframe per 150 ms; a request inside that window is owed and served by
+    /// [`Hub::key_due`] unless a keyframe went out meanwhile.
+    fn request_key(&self) {
+        let interval = 1.0 / self.fps.load(Ordering::Relaxed).max(1) as f64;
+        let force = {
+            let mut k = self
+                .keyframes
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let (emitted, last) = (k.emitted, k.last_capture);
+            matches!(
+                k.policy.request(self.now(), emitted, last, interval, false),
+                KeyframeDecision::Force { .. }
+            )
+        };
+        if force {
+            let _ = self.command("key");
+        }
+    }
+
+    /// Serves an owed keyframe request whose deadline passed.
+    fn key_due(&self) {
+        let due = {
+            let mut k = self
+                .keyframes
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let emitted = k.emitted;
+            k.policy.deadline().is_some() && k.policy.due(self.now(), emitted)
+        };
+        if due {
+            let _ = self.command("key");
+        }
+    }
+
+    /// Bookkeeping for each frame from the helper: keyframe count, capture time, wall split.
+    fn on_frame(&self, id: &str, key: bool) {
+        let t = self.now();
+        {
+            let mut k = self
+                .keyframes
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            k.last_capture = Some(t);
+            if key {
+                k.emitted += 1;
+            }
+        }
+        if self.tiled.load(Ordering::Acquire) {
+            wall()
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .frame(id, t);
+        }
     }
 
     /// Every few seconds without lag, the bitrate climbs back toward the target.
     fn calm_tick(&self) {
-        let calm = self.last_lag.lock().unwrap().elapsed() > Duration::from_secs(4);
+        let calm = self
+            .last_lag
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .elapsed()
+            > Duration::from_secs(4);
         let cur = self.bitrate.load(Ordering::Relaxed);
         let target = self.target_bitrate.load(Ordering::Relaxed);
         if calm && cur < target {
@@ -228,7 +592,7 @@ fn hubs() -> &'static Mutex<HashMap<String, Arc<Hub>>> {
 }
 
 fn running(id: &str) -> Option<Arc<Hub>> {
-    let m = hubs().lock().unwrap();
+    let m = hubs().lock().unwrap_or_else(PoisonError::into_inner);
     m.get(id)
         .filter(|h| !h.dead.load(Ordering::Acquire))
         .cloned()
@@ -240,7 +604,7 @@ pub fn hub(data_dir: &Path, id: &str, wait: Duration) -> Result<Arc<Hub>, String
         return Err("Live video needs a Mac host.".into());
     }
     if let Some(h) = running(id) {
-        *h.last_use.lock().unwrap() = Instant::now();
+        *h.last_use.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
         return Ok(h);
     }
     let bin = helper(data_dir)?;
@@ -268,9 +632,14 @@ pub fn hub(data_dir: &Path, id: &str, wait: Duration) -> Result<Arc<Hub>, String
         bitrate: AtomicU64::new(6_000_000),
         fps: AtomicU64::new(60),
         last_lag: Mutex::new(Instant::now()),
+        wants: Mutex::new(HashMap::new()),
+        scale: Mutex::new(1.0),
+        wall_share: AtomicU64::new(0),
+        tiled: AtomicBool::new(false),
+        keyframes: Mutex::new(Keyframes::default()),
     });
     {
-        let mut m = hubs().lock().unwrap();
+        let mut m = hubs().lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(h) = m.get(id).filter(|h| !h.dead.load(Ordering::Acquire)) {
             // Another request started one meanwhile: keep it, stop ours.
             let _ = hub.command("quit");
@@ -314,7 +683,10 @@ fn read_loop(hub: Arc<Hub>, stdout: std::process::ChildStdout, id: String) {
                         at: now,
                     };
                     if kind == 1 {
-                        *hub.format.lock().unwrap() = Some(p.clone());
+                        *hub.format.lock().unwrap_or_else(PoisonError::into_inner) =
+                            Some(p.clone());
+                    } else {
+                        hub.on_frame(&id, p.is_key());
                     }
                     let _ = hub.tx.send(p);
                 }
@@ -332,25 +704,45 @@ fn read_loop(hub: Arc<Hub>, stdout: std::process::ChildStdout, id: String) {
         buf.drain(..used);
     }
     hub.dead.store(true, Ordering::Release);
-    let _ = hub.child.lock().unwrap().wait();
-    let mut m = hubs().lock().unwrap();
+    let _ = hub
+        .child
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .wait();
+    let mut m = hubs().lock().unwrap_or_else(PoisonError::into_inner);
     if m.get(&id).is_some_and(|h| Arc::ptr_eq(h, &hub)) {
         m.remove(&id);
     }
 }
 
 fn keep_loop(hub: Arc<Hub>) {
+    let mut tick = 0u32;
     loop {
-        std::thread::sleep(Duration::from_secs(2));
+        // Owed keyframes are served within 50 ms of their deadline; the rest runs every 2 s.
+        std::thread::sleep(Duration::from_millis(50));
         if hub.dead.load(Ordering::Acquire) {
             return;
         }
+        hub.key_due();
+        tick += 1;
+        if !tick.is_multiple_of(40) {
+            continue;
+        }
         let idle = hub.viewers.load(Ordering::Acquire) == 0
-            && hub.last_use.lock().unwrap().elapsed() > IDLE;
+            && hub
+                .last_use
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .elapsed()
+                > IDLE;
         if idle {
             let _ = hub.command("quit");
             std::thread::sleep(Duration::from_secs(2));
-            let _ = hub.child.lock().unwrap().kill();
+            let _ = hub
+                .child
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .kill();
             return;
         }
         if hub.viewers.load(Ordering::Acquire) > 0 {
@@ -411,6 +803,8 @@ pub struct StreamQuery {
     fps: Option<u64>,
     bitrate: Option<u64>,
     scale: Option<f64>,
+    /// `1`: a Devices wall tile (its bitrate comes from the wall split).
+    tile: Option<u8>,
 }
 
 pub async fn ws_stream(
@@ -445,15 +839,10 @@ async fn serve(mut socket: WebSocket, data_dir: PathBuf, id: String, q: StreamQu
             return;
         }
     };
-    let fps = q.fps.unwrap_or(60).clamp(5, 60);
-    let bitrate = q.bitrate.unwrap_or(6_000_000).clamp(400_000, 20_000_000);
-    hub.fps.store(fps, Ordering::Relaxed);
-    hub.target_bitrate.store(bitrate, Ordering::Relaxed);
-    hub.bitrate.store(bitrate, Ordering::Relaxed);
-    hub.set_rate();
-    if let Some(s) = q.scale {
-        let _ = hub.command(&format!("scale {:.3}", s.clamp(0.25, 1.0)));
-    }
+    static NEXT_VIEWER: AtomicU64 = AtomicU64::new(1);
+    let viewer = NEXT_VIEWER.fetch_add(1, Ordering::Relaxed);
+    let mut want = Want::clamped(q.fps, q.bitrate, q.scale, q.tile == Some(1));
+    hub.set_want(viewer, Some(want));
     hub.viewers.fetch_add(1, Ordering::AcqRel);
     let mut rx = hub.tx.subscribe();
     let hello = json!({
@@ -464,11 +853,15 @@ async fn serve(mut socket: WebSocket, data_dir: PathBuf, id: String, q: StreamQu
         .send(Message::Text(hello.to_string().into()))
         .await
         .is_ok();
-    let cached = hub.format.lock().unwrap().clone();
+    let cached = hub
+        .format
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
     if let Some(f) = cached {
         ok = ok && send_packet(&mut socket, &f).await;
     }
-    let _ = hub.command("key");
+    hub.request_key();
     let mut want_key = true;
     while ok {
         tokio::select! {
@@ -492,14 +885,15 @@ async fn serve(mut socket: WebSocket, data_dir: PathBuf, id: String, q: StreamQu
                 Err(_) => break,
             },
             m = socket.recv() => match m {
-                Some(Ok(Message::Text(t))) => ok = on_text(&hub, &mut socket, &t).await,
+                Some(Ok(Message::Text(t))) => ok = on_text(&hub, viewer, &mut want, &mut socket, &t).await,
                 Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
                 _ => {}
             },
         }
     }
     hub.viewers.fetch_sub(1, Ordering::AcqRel);
-    *hub.last_use.lock().unwrap() = Instant::now();
+    hub.set_want(viewer, None);
+    *hub.last_use.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
 }
 
 async fn send_packet(socket: &mut WebSocket, p: &Packet) -> bool {
@@ -509,7 +903,7 @@ async fn send_packet(socket: &mut WebSocket, p: &Packet) -> bool {
     socket.send(Message::Binary(b.into())).await.is_ok()
 }
 
-async fn on_text(hub: &Hub, socket: &mut WebSocket, t: &str) -> bool {
+async fn on_text(hub: &Hub, viewer: u64, want: &mut Want, socket: &mut WebSocket, t: &str) -> bool {
     let Ok(v) = serde_json::from_str::<Value>(t) else {
         return true;
     };
@@ -519,19 +913,15 @@ async fn on_text(hub: &Hub, socket: &mut WebSocket, t: &str) -> bool {
                 let _ = hub.command(&line);
             }
         }
-        "keyframe" => {
-            let _ = hub.command("key");
-        }
+        "keyframe" => hub.request_key(),
         "rate" => {
-            if let Some(f) = v["fps"].as_u64() {
-                hub.fps.store(f.clamp(5, 60), Ordering::Relaxed);
-            }
-            if let Some(b) = v["bitrate"].as_u64() {
-                let b = b.clamp(400_000, 20_000_000);
-                hub.target_bitrate.store(b, Ordering::Relaxed);
-                hub.bitrate.store(b, Ordering::Relaxed);
-            }
-            hub.set_rate();
+            *want = Want::clamped(
+                Some(v["fps"].as_u64().unwrap_or(want.fps)),
+                Some(v["bitrate"].as_u64().unwrap_or(want.bitrate)),
+                Some(v["scale"].as_f64().unwrap_or(want.scale)),
+                v["tile"].as_bool().unwrap_or(want.tile),
+            );
+            hub.set_want(viewer, Some(*want));
         }
         "ping" => {
             let pong = json!({ "type": "pong", "t": v["t"] });
@@ -584,6 +974,140 @@ mod tests {
         assert_eq!(adapt_bitrate(500_000, 6_000_000, true), 400_000);
         assert_eq!(adapt_bitrate(3_600_000, 6_000_000, false), 4_140_000);
         assert_eq!(adapt_bitrate(5_900_000, 6_000_000, false), 6_000_000);
+    }
+
+    #[test]
+    fn viewer_requests_are_clamped() {
+        let w = Want::clamped(None, None, None, false);
+        assert_eq!((w.fps, w.bitrate, w.scale), (60, 6_000_000, 1.0));
+        let w = Want::clamped(Some(1), Some(10), Some(0.01), true);
+        assert_eq!((w.fps, w.bitrate, w.scale), (5, 400_000, 0.25));
+        let w = Want::clamped(Some(240), Some(99_000_000), Some(3.0), false);
+        assert_eq!((w.fps, w.bitrate, w.scale), (60, 20_000_000, 1.0));
+    }
+
+    #[test]
+    fn encoder_follows_the_most_demanding_viewer() {
+        assert_eq!(combine_wants(&[], None), None);
+        let tile = Want::clamped(Some(12), Some(900_000), Some(0.35), true);
+        let focus = Want::clamped(Some(60), Some(8_000_000), Some(0.75), false);
+        let relay = Want::clamped(Some(30), Some(1_500_000), Some(0.5), false);
+        assert_eq!(combine_wants(&[tile], None), Some(tile));
+        let all = combine_wants(&[tile, focus, relay], None).unwrap();
+        assert_eq!((all.fps, all.bitrate, all.scale), (60, 8_000_000, 0.75));
+        // The focused view leaves: the encoder drops back to what the others need.
+        let rest = combine_wants(&[tile, relay], None).unwrap();
+        assert_eq!((rest.fps, rest.bitrate, rest.scale), (30, 1_500_000, 0.5));
+    }
+
+    #[test]
+    fn a_tile_takes_its_wall_share_but_never_lowers_a_focused_view() {
+        let tile = Want::clamped(Some(15), Some(1_200_000), Some(0.35), true);
+        let focus = Want::clamped(Some(60), Some(8_000_000), Some(0.75), false);
+        assert_eq!(
+            combine_wants(&[tile], Some(2_000_000)).unwrap().bitrate,
+            2_000_000
+        );
+        assert_eq!(
+            combine_wants(&[tile], Some(500_000)).unwrap().bitrate,
+            500_000
+        );
+        let both = combine_wants(&[tile, focus], Some(500_000)).unwrap();
+        assert_eq!((both.bitrate, both.fps, both.tile), (8_000_000, 60, false));
+    }
+
+    #[test]
+    fn wall_bitrates_follow_the_weights_with_a_floor() {
+        assert_eq!(
+            wall_bitrates(3_000_000, &[0.5, 0.3, 0.2]),
+            vec![1_500_000, 900_000, 600_000]
+        );
+        assert_eq!(
+            wall_bitrates(3_000_000, &[0.98, 0.01, 0.01])[1],
+            MIN_BITRATE
+        );
+        assert!(wall_bitrates(1_000_000, &[]).is_empty());
+    }
+
+    #[test]
+    fn the_animating_device_gets_the_bits_and_a_still_wall_evens_out() {
+        let ids = vec!["a".to_string(), "b".to_string(), "c".to_string()];
+        let mut wall = WallSplit::new(ids);
+        let budget = 3_600_000;
+        // Equal at start.
+        let first = wall.tick(0.0, budget).unwrap();
+        assert!(first.iter().all(|(_, b)| *b == 1_200_000));
+        // Device "a" animates at 15 fps for 2 s, the others are still.
+        let mut t = 0.0;
+        let mut last = None;
+        while t < 2.0 {
+            t += 1.0 / 15.0;
+            wall.frame("a", t);
+            if let Some(s) = wall.tick(t, budget) {
+                last = Some(s);
+            }
+        }
+        let split = last.expect("shares moved");
+        assert_eq!(split[0].0, "a");
+        assert!(split[0].1 > 3_000_000, "{split:?}");
+        assert_eq!(split[1].1, MIN_BITRATE);
+        // Everything still for 3 s: back toward equal.
+        let mut back = None;
+        while t < 5.0 {
+            t += 0.1;
+            if let Some(s) = wall.tick(t, budget) {
+                back = Some(s);
+            }
+        }
+        let back = back.expect("shares moved back");
+        assert!(
+            back.iter()
+                .all(|(_, b)| (1_000_000..=1_400_000).contains(b)),
+            "{back:?}"
+        );
+        // Unknown devices are ignored.
+        wall.frame("zz", t);
+    }
+
+    #[test]
+    fn lone_refresh_frames_of_still_devices_do_not_move_the_split() {
+        let mut wall = WallSplit::new(vec!["a".into(), "b".into()]);
+        let budget = 2_400_000;
+        assert!(wall.tick(0.0, budget).is_some());
+        // Each still device sends a lone refresh every 2 s, out of step.
+        let mut t: f64 = 0.0;
+        while t < 10.0 {
+            t += 0.1;
+            let step = (t * 10.0).round() as i64;
+            if step % 20 == 0 {
+                wall.frame("a", t);
+            }
+            if step % 20 == 10 {
+                wall.frame("b", t);
+            }
+            if let Some(s) = wall.tick(t, budget) {
+                panic!("shares moved on refresh frames: {s:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn keyframe_requests_from_many_viewers_coalesce() {
+        // Jumpspace's rule, as the hub drives it: a burst of requests forces one keyframe.
+        let mut p = KeyframePolicy::new();
+        let mut forced = 0;
+        for i in 0..10 {
+            let now = 1.0 + i as f64 * 0.01;
+            if matches!(
+                p.request(now, 0, Some(now), 1.0 / 60.0, false),
+                KeyframeDecision::Force { .. }
+            ) {
+                forced += 1;
+            }
+        }
+        assert_eq!(forced, 1);
+        // The owed request is served at the window end unless a keyframe went out.
+        assert!(p.due(1.2, 0));
     }
 
     #[test]

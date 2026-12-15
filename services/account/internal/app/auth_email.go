@@ -250,8 +250,13 @@ func (s *Server) linkIdentity(w http.ResponseWriter, r *http.Request, id identit
 		email = id.Email
 	}
 	var owner string
+	// Linking again keeps the row. When it has no address yet (Apple sends it only on the first
+	// authorization of some flows), the one proven now fills it, but only for the same account.
 	err := s.db.QueryRow(r.Context(), `INSERT INTO identities (id, account_id, provider, subject, email, label) VALUES ($1, $2, $3, $4, $5, $6)
-		ON CONFLICT (provider, subject) DO UPDATE SET last_used_at = identities.last_used_at RETURNING account_id::text`,
+		ON CONFLICT (provider, subject) DO UPDATE SET
+			email = CASE WHEN identities.account_id = EXCLUDED.account_id THEN coalesce(identities.email, EXCLUDED.email) ELSE identities.email END,
+			label = CASE WHEN identities.account_id = EXCLUDED.account_id AND identities.email IS NULL AND EXCLUDED.email IS NOT NULL THEN EXCLUDED.label ELSE identities.label END
+		RETURNING account_id::text`,
 		uuid.New(), p.AccountID, id.Provider, id.Subject, email, truncate(id.Label, 120)).Scan(&owner)
 	if err != nil {
 		s.internalErr(w, r, err, "link_identity_failed")

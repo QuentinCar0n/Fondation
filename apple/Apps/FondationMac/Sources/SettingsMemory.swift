@@ -10,9 +10,8 @@ struct MemorySettingsPage: View {
     @State private var model = ConversationMemoryModel.shared
 
     var body: some View {
+        // Pas de titre de page : la barre latérale nomme la page, comme pour les autres réglages.
         VStack(alignment: .leading, spacing: 16) {
-            Text("Memory").font(T3.heading(20, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
-                .padding(.horizontal, 4)
             ConversationMemorySettingsView(model: model, baseURL: store.baseURL, projects: store.shell?.projects ?? [])
         }
     }

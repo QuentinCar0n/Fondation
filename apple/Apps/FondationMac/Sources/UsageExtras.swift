@@ -608,7 +608,7 @@ struct UsageModelRow: View {
                 Text(tokens).font(.system(size: 13).monospacedDigit()).foregroundStyle(AU.muted(scheme)).frame(width: 70, alignment: .trailing)
             }
             .padding(.horizontal, 8).padding(.vertical, 10)
-            .background(hover ? Color.white.opacity(0.03) : .clear)
+            .background(hover ? Color.primary.opacity(scheme == .dark ? 0.03 : 0.035) : .clear)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

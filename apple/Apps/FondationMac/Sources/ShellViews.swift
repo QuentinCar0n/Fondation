@@ -197,7 +197,24 @@ struct ThreadBannerStack: View {
             Button("Switch branch") { if let c = confirmBranch { restoreBranch(c.threadId, c.branch) }; confirmBranch = nil }
             Button("Cancel", role: .cancel) { confirmBranch = nil }
         } message: { Text("You have uncommitted changes. They'll carry over to the other branch, or block the switch if they conflict.") }
-        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { state.tick = $0 }
+        // The clock only runs while a banner shows a time: before, a 1 s timer redrew this stack
+        // for every open thread, even with no banner.
+        .task(id: clockPeriod(store.selectedThread)) {
+            guard let every = clockPeriod(store.selectedThread) else { return }
+            state.tick = Date()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(every))
+                state.tick = Date()
+            }
+        }
+    }
+
+    /// Seconds between redraws of the time-dependent banners (snooze countdown, Stop timeout,
+    /// usage limit reset, "Settled <time>"); nil when none can show.
+    private func clockPeriod(_ t: ThreadSummary?) -> Int? {
+        guard let t else { return nil }
+        if t.snoozedUntilMs != nil || state.stopRequestedAt[t.id] != nil || t.runState.isPausedLimit { return 1 }
+        return t.settledAtMs != nil ? 30 : nil
     }
 
     @ViewBuilder private var systemBanners: some View {
@@ -463,8 +480,8 @@ struct MoveThreadDialog: View {
             TextField("Search projects...", text: $query)
                 .textFieldStyle(.plain).font(.system(size: 14))
                 .padding(.horizontal, 10).frame(height: 32)
-                .background(T3.hex(0x161617), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(focused ? T3.hex(0x4752A9) : T3.hex(0x303030)))
+                .background(T3.fieldBg(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(focused ? T3.focusRing(scheme) : T3.fieldBorder(scheme)))
                 .focused($focused)
                 .accessibilityLabel("Search projects")
             VStack(spacing: 0) {
@@ -662,80 +679,103 @@ struct SidebarHealthFooter: View {
         return disk != run
     }
 
+    /// Où ce pied se dessine : la ligne d'alerte au-dessus des icônes (seulement quand il y a
+    /// quelque chose à faire), ou le témoin discret au bout de la ligne d'icônes (tout va bien).
+    enum Placement { case banner, indicator }
+    var placement: Placement = .banner
+
+    /// Ce qui demande une action, du plus urgent au moins urgent.
+    enum Issue: Equatable { case connection, memory, providers, checkFailed, update }
+
+    private var issue: Issue? {
+        if !store.isConnected || ProcessInfo.processInfo.environment["FONDATION_BANNER"] == "offline" { return .connection }
+        if health.showPressure { return .memory }
+        if !unavailable.isEmpty && health.dismissedProviders != providerSig { return .providers }
+        if health.checkFailed && !health.failDismissed && !health.checking { return .checkFailed }
+        if updateReady && !health.updateLater { return .update }
+        return nil
+    }
+
     var body: some View {
-        HStack(spacing: 4) {
-            if !store.isConnected || ProcessInfo.processInfo.environment["FONDATION_BANNER"] == "offline" {
-                // Pastille discrète, après 3 s de coupure : ambre "Reconnecting" ou rouge "Offline".
-                let phase = ConnectionPhase.of(store)
-                AfterDisconnectDelay(delay: ProcessInfo.processInfo.environment["FONDATION_BANNER"] == "offline" ? 0 : 3) {
-                    Button { store.reconnect(to: store.baseURL) } label: {
-                        ConnectionStatusPill(offline: phase == .unavailable, muted: T3.fgMuted(scheme), danger: T3.removed)
-                    }
-                    .buttonStyle(.plain)
-                    .help(store.lastError.map { "\($0). Click to retry." } ?? "Click to retry")
-                    .accessibilityLabel(phase == .unavailable ? "Offline" : "Reconnecting")
+        switch placement {
+        case .banner:
+            Group {
+                if let issue { banner(issue).padding(.horizontal, 8).padding(.bottom, 4).transition(.opacity) }
+            }
+            .animation(.easeOut(duration: 0.18), value: issue)
+            .sheet(isPresented: $showEverything) { updateEverything }
+        case .indicator:
+            if issue == nil { indicator }
+        }
+    }
+
+    @ViewBuilder private func banner(_ issue: Issue) -> some View {
+        switch issue {
+        case .connection:
+            // Après 3 s de coupure : ambre "Reconnecting", rouge "Offline".
+            let phase = ConnectionPhase.of(store)
+            let offline = phase == .unavailable
+            AfterDisconnectDelay(delay: ProcessInfo.processInfo.environment["FONDATION_BANNER"] == "offline" ? 0 : 3) {
+                SidebarStatusBanner(tint: offline ? T3.removed : FondationPalette.amber, title: offline ? "Offline" : "Reconnecting…", pulse: !offline) {
+                    SidebarStatusAction(title: "Retry") { store.reconnect(to: store.baseURL) }
                 }
-            } else if health.showPressure {
-                Menu {
-                    Text("This machine is low on memory")
-                    Divider()
-                    let working = (store.shell?.activeThreads ?? []).filter { $0.runState.isWorking }
-                    ForEach(working) { t in Button("Force stop \(t.title)") { Task { await store.cancelRun(threadId: t.id) } } }
-                    if !working.isEmpty { Divider() }
-                    Menu("Dismiss notice") {
-                        Button("Until it clears") { health.dismissedUntilClear = true }
-                        Button("For 1 hour") { health.dismissedUntil = Date().addingTimeInterval(3600) }
-                        Button("Until tomorrow") { health.dismissedUntil = Calendar.current.startOfDay(for: Date().addingTimeInterval(86400)) }
-                    }
-                } label: {
-                    // Compact status chip: soft amber dot that breathes, muted label, hairline capsule.
-                    HStack(spacing: 6) {
-                        Circle().fill(FondationPalette.amber).frame(width: 6, height: 6)
-                            .shadow(color: FondationPalette.amber.opacity(0.6), radius: 3)
-                            .phaseAnimator([1.0, 0.45]) { dot, o in dot.opacity(o) } animation: { _ in .easeInOut(duration: 1.4) }
-                        Text("Memory").font(.system(size: 11, weight: .medium)).foregroundStyle(T3.fg(scheme).opacity(0.85))
-                        Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold)).foregroundStyle(T3.fgMuted(scheme))
-                    }
-                    .padding(.horizontal, 8).frame(height: 20)
-                    .background(FondationPalette.amber.opacity(scheme == .dark ? 0.10 : 0.12), in: Capsule())
-                    .overlay(Capsule().strokeBorder(FondationPalette.amber.opacity(0.28), lineWidth: 0.5))
-                    .contentShape(Capsule())
+                .help(store.lastError.map { "\($0). Click Retry." } ?? "The server does not answer")
+            }
+        case .memory:
+            Menu {
+                Text("This machine is low on memory")
+                Divider()
+                let working = (store.shell?.activeThreads ?? []).filter { $0.runState.isWorking }
+                ForEach(working) { t in Button("Force stop \(t.title)") { Task { await store.cancelRun(threadId: t.id) } } }
+                if !working.isEmpty { Divider() }
+                Menu("Dismiss notice") {
+                    Button("Until it clears") { health.dismissedUntilClear = true }
+                    Button("For 1 hour") { health.dismissedUntil = Date().addingTimeInterval(3600) }
+                    Button("Until tomorrow") { health.dismissedUntil = Calendar.current.startOfDay(for: Date().addingTimeInterval(86400)) }
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                .help("Host pressure warning").accessibilityLabel("Host pressure warning")
-            } else if !unavailable.isEmpty && health.dismissedProviders != providerSig {
-                HStack(spacing: 2) {
-                    pill(icon: "exclamationmark.circle", text: unavailable.count == 1 ? "\(unavailable[0].label) needs setup" : "\(unavailable.count) providers need setup",
-                         tint: FondationPalette.amber, help: "Open Providers settings", action: onOpenProviders)
-                    Button { health.dismissedProviders = providerSig } label: {
-                        Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(T3.fgMuted(scheme)).frame(width: 16, height: 16)
-                    }
-                    .buttonStyle(.plain).help("Dismiss until provider status changes").accessibilityLabel("Dismiss until provider status changes")
+            } label: {
+                SidebarStatusBanner(tint: FondationPalette.amber, title: "Memory is low", pulse: true) {
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(T3.fg(scheme).opacity(0.5)).frame(width: 20)
                 }
-            } else if health.checking {
-                pill(icon: "arrow.triangle.2.circlepath", text: "Checking for updates…", tint: T3.fgMuted(scheme), help: "Checking…") {}
-            } else if health.checkFailed && !health.failDismissed {
-                HStack(spacing: 2) {
-                    pill(icon: "exclamationmark.triangle", text: "Update check failed", tint: T3.removed, help: "Could not read the installed fondationd version") { health.checkForUpdates() }
-                    Button("Retry") { health.checkForUpdates() }.buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(T3.fg(scheme)).padding(.horizontal, 4)
-                        .lineLimit(1).fixedSize()
-                    Button("Dismiss") { health.failDismissed = true }.buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(T3.fgMuted(scheme)).padding(.horizontal, 4)
-                        .lineLimit(1).fixedSize()
-                }
-            } else if updateReady && !health.updateLater {
-                pill(icon: "arrow.down.circle", text: "Restart to update", tint: T3.working, help: "Update available") { showUpdate = true }
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            .help("Host pressure warning").accessibilityLabel("Memory is low")
+        case .providers:
+            SidebarStatusBanner(tint: FondationPalette.amber,
+                                title: unavailable.count == 1 ? "\(unavailable[0].label) needs setup" : "\(unavailable.count) providers need setup") {
+                SidebarStatusAction(title: "Set up", action: onOpenProviders)
+                SidebarStatusClose(help: "Dismiss until provider status changes") { health.dismissedProviders = providerSig }
+            }
+        case .checkFailed:
+            SidebarStatusBanner(tint: T3.removed, title: "Update check failed") {
+                SidebarStatusAction(title: "Retry") { health.checkForUpdates() }
+                SidebarStatusClose(help: "Dismiss") { health.failDismissed = true }
+            }
+            .help("Could not read the installed fondationd version")
+        case .update:
+            SidebarStatusBanner(tint: T3.working, title: "Update ready") {
+                SidebarStatusAction(title: "Restart") { showUpdate = true }
                     .popover(isPresented: $showUpdate, arrowEdge: .top) { updatePopover }
-            } else {
-                Button { health.checkForUpdates() } label: {
-                    Circle().fill(store.isRealtimeStreaming ? T3.done : FondationPalette.amber).frame(width: 6, height: 6)
-                        .frame(width: 16, height: 16).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(health.checking ? "Checking…" : "Check for updates (\(store.shell?.environment.daemonVersion ?? "?"), \(store.shell?.environment.rssMegabytes ?? ""))")
-                .accessibilityLabel(health.checking ? "Checking…" : "Check for updates")
             }
         }
-        .sheet(isPresented: $showEverything) { updateEverything }
+    }
+
+    /// Tout va bien : un point (vert en direct, ambre sinon) ; un clic vérifie les mises à jour.
+    private var indicator: some View {
+        Button { health.checkForUpdates() } label: {
+            Group {
+                if health.checking {
+                    ProgressView().controlSize(.mini).scaleEffect(0.7)
+                } else {
+                    Circle().fill(store.isRealtimeStreaming ? T3.done : FondationPalette.amber).frame(width: 6, height: 6)
+                }
+            }
+            .frame(width: 32, height: 32).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(health.checking ? "Checking for updates…" : "Connected. Click to check for updates (\(store.shell?.environment.daemonVersion ?? "?"), \(store.shell?.environment.rssMegabytes ?? ""))")
+        .accessibilityLabel(health.checking ? "Checking for updates" : "Check for updates")
     }
 
     private var updatePopover: some View {
@@ -846,14 +886,6 @@ struct SidebarHealthFooter: View {
         HStack { Text(k).font(.system(size: 13)); Spacer(); Text(v).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme)) }
     }
 
-    private func pill(icon: String, text: String, tint: Color, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) { Image(systemName: icon).font(.system(size: 10)); Text(text).font(.system(size: 11, weight: .medium)).lineLimit(1) }
-                .foregroundStyle(tint).padding(.horizontal, 7).frame(height: 22)
-                .background(tint.opacity(0.1), in: Capsule())
-        }
-        .buttonStyle(.plain).help(help).accessibilityLabel(text)
-    }
 }
 
 // ── Aperçu au survol d'une ligne (ThreadHoverCard) ──

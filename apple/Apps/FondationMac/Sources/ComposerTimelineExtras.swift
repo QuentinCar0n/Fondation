@@ -930,7 +930,21 @@ struct TimelineExtras: ViewModifier {
     let store: FondationStoreViewModel
     /// Hauteur du composer flottant posé sur le bas du fil : le bouton "Scroll to end" se pose au-dessus.
     var bottomInset: CGFloat = 0
+    /// AppKit timeline (TimelineAppKit.swift): its jumps and its "far from the end" state; nil for the
+    /// SwiftUI timeline, driven by `proxy`.
+    var controller: MacTimelineController? = nil
     @State private var atBottom = true
+
+    private var showsScrollToEnd: Bool { controller.map { $0.farFromEnd } ?? !atBottom }
+
+    private func jump(to id: String, anchor: UnitPoint, animated: Bool) {
+        if let controller {
+            controller.scroll(to: id, anchor: anchor == .top ? .top : .center, animated: animated)
+        } else {
+            TimelineTailWindow.shared.scroll(proxy, to: id, anchor: anchor, threadId: store.currentPage?.thread.id,
+                                             animation: animated ? .default : nil)
+        }
+    }
 
     func body(content: Content) -> some View {
         content
@@ -949,8 +963,12 @@ struct TimelineExtras: ViewModifier {
                 atBottom = v
             }
             .overlay(alignment: .bottom) {
-                if !atBottom {
-                    ScrollToEndButton { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) } }
+                if showsScrollToEnd {
+                    ScrollToEndButton {
+                        if let controller { controller.scrollToEnd(animated: true) } else {
+                            withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) }
+                        }
+                    }
                         .padding(.bottom, 12 + bottomInset)
                         .transition(.opacity)
                 }
@@ -962,14 +980,14 @@ struct TimelineExtras: ViewModifier {
             .onChange(of: VoiceController.active?.jumpRequest) { _, _ in
                 guard let text = VoiceController.active?.currentText,
                       let item = store.currentPage?.items.last(where: { $0.kind.text == text }) else { return }
-                withAnimation { proxy.scrollTo(item.id, anchor: .center) }
+                jump(to: item.id, anchor: .center, animated: true)
             }
             .task(id: store.baseURL) { MacActiveDaemon.track(store) }
             .task(id: store.currentPage?.thread.id) {
                 // Capture : remonte en haut du fil pour montrer "Scroll to end".
                 guard debugEnv["FONDATION_SCROLL_TOP"] == "1", let first = store.currentPage?.items.first?.id else { return }
                 try? await Task.sleep(for: .milliseconds(900))
-                proxy.scrollTo(first, anchor: .top)
+                jump(to: first, anchor: .top, animated: false)
             }
     }
 }

@@ -21,6 +21,29 @@ mod import_t3;
 mod login_path;
 mod update_cmd;
 
+/// Resolves on the first SIGTERM or SIGINT, with its name.
+async fn stop_signal() -> &'static str {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        match signal(SignalKind::terminate()) {
+            Ok(mut term) => tokio::select! {
+                _ = term.recv() => "SIGTERM",
+                _ = tokio::signal::ctrl_c() => "SIGINT",
+            },
+            Err(_) => {
+                let _ = tokio::signal::ctrl_c().await;
+                "SIGINT"
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+        "SIGINT"
+    }
+}
+
 /// `fondationd --version`: semver and the commit the binary was built from.
 const VERSION_LINE: &str = env!("FONDATION_VERSION_LINE");
 
@@ -358,10 +381,24 @@ fn main() {
     // Before any thread exists: give a GUI-launched daemon the user's real PATH.
     login_path::enrich_process_path();
     tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(worker_threads())
         .enable_all()
         .build()
         .expect("tokio runtime")
         .block_on(async_main());
+}
+
+/// Async worker threads. Tokio starts one per core (18 on an M5 Max), all idle at rest: the
+/// daemon mostly waits on sockets, pipes and timers, the store sits behind one SQLite connection
+/// lock, and git, search and devices go to the blocking pool. Four keep a stream, a page load and
+/// two agents in parallel. `FONDATION_WORKER_THREADS` overrides it.
+fn worker_threads() -> usize {
+    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+    std::env::var("FONDATION_WORKER_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or_else(|| cores.min(4))
 }
 
 async fn async_main() {
@@ -386,6 +423,8 @@ async fn async_main() {
             .with(traces)
             .init();
     }
+    // A panicking request or task is logged once and isolated; the daemon keeps running.
+    fondation_remote::panic_guard::install_hook();
 
     match cli.command {
         Commands::Connect { port, action } => {
@@ -444,6 +483,11 @@ async fn async_main() {
             // Turns a previous daemon left running (crash, update, quit) end before clients
             // connect, so no thread stays "working" forever. Only the daemon does this: CLI
             // subcommands share `init_runtime` with a daemon that may still be running.
+            // Thread worktrees of older builds leave the repository (worktree_migration.rs).
+            // First: a turn resumed below starts in its thread's worktree, so that worktree
+            // must already sit at its final path. Resuming first started the agent in the old,
+            // just-moved folder and the turn failed ("Can't access working directory").
+            fondation_remote::worktree_migration::migrate_legacy_worktrees(&rt);
             fondation_remote::boot_recovery::reconcile_interrupted_runs(&rt);
             let boot_ms = t0.elapsed().as_secs_f64() * 1000.0;
             println!(
@@ -485,11 +529,31 @@ async fn async_main() {
                 port,
                 rt.identity.environment_id.clone(),
             );
-            if let Err(e) = serve_http(rt, addr).await {
-                // `exit` skips destructors: take the sidecar away by hand.
-                lock.remove_sidecar();
-                eprintln!("fondationd: cannot serve on {addr}: {e}");
-                std::process::exit(1);
+            // SIGTERM (launchctl kickstart -k, launchd stop, update) or Ctrl-C: the running turns
+            // are drained, persisted and stopped so the next boot resumes them
+            // (fondation_remote::restart_resume), instead of dying with the process.
+            tokio::select! {
+                served = serve_http(Arc::clone(&rt), addr) => {
+                    if let Err(e) = served {
+                        // `exit` skips destructors: take the sidecar away by hand.
+                        lock.remove_sidecar();
+                        eprintln!("fondationd: cannot serve on {addr}: {e}");
+                        std::process::exit(1);
+                    }
+                }
+                signal = stop_signal() => {
+                    let drain = fondation_remote::restart_resume::drain_window();
+                    let report =
+                        fondation_remote::restart_resume::graceful_shutdown(&rt, drain).await;
+                    println!(
+                        "Fondation daemon stopping ({signal}): {} turn(s) finished, {} interrupted for resume, {} ms",
+                        report.drained,
+                        report.interrupted.len(),
+                        report.elapsed_ms
+                    );
+                    lock.remove_sidecar();
+                    std::process::exit(0);
+                }
             }
         }
         Commands::Pair { host, port } => {

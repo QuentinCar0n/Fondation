@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::io::Write;
 use std::process::{Command, Stdio};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::{
@@ -341,7 +341,9 @@ fn input_fallback() -> &'static Mutex<Option<InputFallback>> {
 }
 
 pub fn set_input_fallback(f: InputFallback) {
-    *input_fallback().lock().unwrap() = Some(f);
+    *input_fallback()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = Some(f);
 }
 
 /// Traduit une action en invocations simctl (pur, testé unitairement).
@@ -497,7 +499,10 @@ pub fn perform_action(udid: &str, action: &DeviceAction) -> Result<(), String> {
         DeviceAction::PressButton { .. }
             | DeviceAction::SetOrientation { .. }
             | DeviceAction::Rotate
-    ) && let Some(f) = input_fallback().lock().unwrap().as_ref()
+    ) && let Some(f) = input_fallback()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
     {
         return f(udid, action);
     }
@@ -508,7 +513,9 @@ pub fn perform_action(udid: &str, action: &DeviceAction) -> Result<(), String> {
         Ok(())
     });
     if result.is_ok() {
-        let mut fg = foreground_map().lock().unwrap();
+        let mut fg = foreground_map()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         match action {
             DeviceAction::LaunchApp { app_id, .. } => {
                 fg.insert(udid.to_string(), app_id.clone());
@@ -596,7 +603,11 @@ pub fn device_detail(udid: &str) -> DeviceDetail {
     let running = get(&["spawn", udid, "launchctl", "list"])
         .map(|o| running_user_apps(&o))
         .unwrap_or_default();
-    let tracked = foreground_map().lock().unwrap().get(udid).cloned();
+    let tracked = foreground_map()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(udid)
+        .cloned();
     let foreground_app = match tracked {
         Some(t) if running.is_empty() || running.contains(&t) => Some(t),
         _ => running.last().cloned(),
@@ -643,7 +654,7 @@ fn record(udid: &str, summary: &str, ok: bool) {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
-    let mut m = events_map().lock().unwrap();
+    let mut m = events_map().lock().unwrap_or_else(PoisonError::into_inner);
     let list = m.entry(udid.to_string()).or_default();
     list.push(DeviceEvent {
         id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
@@ -660,7 +671,7 @@ fn record(udid: &str, summary: &str, ok: bool) {
 pub fn device_events(udid: &str) -> Vec<DeviceEvent> {
     events_map()
         .lock()
-        .unwrap()
+        .unwrap_or_else(PoisonError::into_inner)
         .get(udid)
         .cloned()
         .unwrap_or_default()

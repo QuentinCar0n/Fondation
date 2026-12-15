@@ -47,6 +47,12 @@ param githubClientId string = ''
 @description('Explicit test mode: addresses at this domain never get an e-mail; their sign-in message is kept in memory and read back with the Key Vault secret mail-test-key. Empty turns test mode off.')
 param mailTestDomain string = 'fondation-test.invalid'
 
+@description('APNs key id (developer.apple.com > Keys, APNs). The .p8 itself goes to Key Vault as apns-key-p8 (infra/set-apns-key.sh). Empty keeps push to mobile off.')
+param apnsKeyId string = ''
+
+@description('Apple team of the APNs key and of the iOS app.')
+param apnsTeamId string = 'M968YV4J8W'
+
 var suffix = uniqueString(resourceGroup().id)
 var kvName = '${prefix}-kv-${take(suffix, 6)}'
 var acrName = '${prefix}acr${take(suffix, 8)}'
@@ -265,6 +271,8 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
         { name: 'github-client-secret', keyVaultUrl: '${kvUri}secrets/github-client-secret', identity: identity.id }
       ], empty(mailTestDomain) ? [] : [
         { name: 'mail-test-key', keyVaultUrl: '${kvUri}secrets/mail-test-key', identity: identity.id }
+      ], empty(apnsKeyId) ? [] : [
+        { name: 'apns-key-p8', keyVaultUrl: '${kvUri}secrets/apns-key-p8', identity: identity.id }
       ])
     }
     template: {
@@ -296,6 +304,11 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
           ], empty(mailTestDomain) ? [] : [
             { name: 'MAIL_TEST_DOMAIN', value: mailTestDomain }
             { name: 'MAIL_TEST_KEY', secretRef: 'mail-test-key' }
+          ], empty(apnsKeyId) ? [] : [
+            { name: 'APNS_KEY_ID', value: apnsKeyId }
+            { name: 'APNS_TEAM_ID', value: apnsTeamId }
+            { name: 'APNS_TOPIC', value: 'com.ultra.fondation.mobile' }
+            { name: 'APNS_KEY_P8', secretRef: 'apns-key-p8' }
           ])
           probes: [
             { type: 'Liveness', httpGet: { path: '/livez', port: 8080 }, periodSeconds: 30 }

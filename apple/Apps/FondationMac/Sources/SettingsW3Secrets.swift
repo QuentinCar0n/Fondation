@@ -88,7 +88,6 @@ struct SecretsSettingsPage: View {
     @State private var removing: SecretProvidersModel.Entry?
 
     var body: some View {
-        Text("Secrets").font(SFont.ui(16, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
         SSection("Secret providers", subtitle: "Provider variables can read their values from these accounts when an agent starts.", accessory: {
             SButton("Add provider", systemImage: "plus") { adding = true }
         }) {

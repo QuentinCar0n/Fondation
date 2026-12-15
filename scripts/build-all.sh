@@ -21,6 +21,8 @@ echo "==> 4/5 FondationMac.app (macOS arm64) + embedded fondationd helper"
   APP_DIR=$(xcodebuild -project FondationMac.xcodeproj -scheme FondationMac -destination 'platform=macOS,arch=arm64' -configuration Debug -showBuildSettings | awk -F' = ' '/TARGET_BUILD_DIR/{print $2; exit}')
   if [ -d "$APP_DIR/FondationMac.app" ]; then
     mkdir -p "$APP_DIR/FondationMac.app/Contents/Helpers"
+    # rm first: an in-place copy over a binary that already ran gets killed as "Code Signature Invalid".
+    rm -f "$APP_DIR/FondationMac.app/Contents/Helpers/fondationd"
     cp "$ROOT/target/release/fondationd" "$APP_DIR/FondationMac.app/Contents/Helpers/fondationd"
     echo "Embedded fondationd into $APP_DIR/FondationMac.app/Contents/Helpers/fondationd"
   fi

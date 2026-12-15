@@ -47,18 +47,23 @@ public final class MediaBusy {
     }
 
     /// mediaActions.ts share : prépare le fichier puis ouvre la feuille de partage système.
-    public func share(_ url: URL) {
+    /// `data` : octets déjà chargés (image lue sur l'hôte, absente du téléphone), partagés sous `name`.
+    public func share(_ url: URL, data preloaded: Data? = nil, name: String? = nil) {
         let key = url.absoluteString
         guard jobs[key] == nil else { return }
         jobs[key] = .share
         Task { @MainActor in
             await Self.testDelay()
             var item: Any = url
-            if !url.isFileURL, let data = await Self.read(url) {
+            let onDevice = url.isFileURL && FileManager.default.fileExists(atPath: url.path)
+            var bytes = preloaded
+            if bytes == nil, !url.isFileURL { bytes = await Self.read(url) }
+            if !onDevice, let data = bytes {
                 let tmp = FileManager.default.temporaryDirectory
                     .appendingPathComponent(UUID().uuidString, isDirectory: true)
                 try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
-                let file = tmp.appendingPathComponent(url.lastPathComponent.isEmpty ? "media" : url.lastPathComponent)
+                let fallback = url.lastPathComponent.isEmpty ? "media" : url.lastPathComponent
+                let file = tmp.appendingPathComponent(name ?? fallback)
                 if (try? data.write(to: file)) != nil { item = file }
             }
             jobs[key] = nil

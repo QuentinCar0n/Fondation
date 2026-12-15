@@ -77,159 +77,9 @@ public struct MarkdownView: View {
     }
 
     static func parse(_ text: String) -> [Block] {
-        var blocks: [Block] = []
-        var para: [String] = []
-        var bullets: [ListItem] = []
-        var numbers: [NumberedItem] = []
-        var topNumber = 0, nestedNumber = 0
-        var quote: [String] = [], quoteNested = false
-        var math: [String]? = nil
-        var code: [String]? = nil
-        var codeLang = ""
-        var table: [String] = []
-
-        func flushPara() {
-            if !para.isEmpty { blocks.append(.paragraph(para.joined(separator: " "))); para = [] }
-        }
-        func flushLists() {
-            if !bullets.isEmpty { blocks.append(.bullet(bullets)); bullets = [] }
-            if !numbers.isEmpty { blocks.append(.numbered(numbers)); numbers = [] }
-            topNumber = 0; nestedNumber = 0
-            if !quote.isEmpty { blocks.append(.quote(quote.joined(separator: " "), nested: quoteNested)); quote = [] }
-        }
-        func flushTable() {
-            guard !table.isEmpty else { return }
-            if table.count >= 2, isTableSeparator(table[1]) {
-                let header = tableCells(table[0])
-                let rows = table.dropFirst(2).map { r -> [String] in
-                    var cells = tableCells(r)
-                    if cells.count < header.count { cells += Array(repeating: "", count: header.count - cells.count) }
-                    return Array(cells.prefix(header.count))
-                }
-                let seps = tableCells(table[1])
-                let aligns = header.indices.map { $0 < seps.count ? MarkdownTableAlign.parse(seps[$0]) : .none }
-                blocks.append(.table(header: header, rows: rows, aligns: aligns))
-            } else {
-                blocks.append(.paragraph(table.joined(separator: " ")))
-            }
-            table = []
-        }
-
-        for raw in text.components(separatedBy: "\n") {
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("```") {
-                if let c = code {
-                    blocks.append(.code(language: codeLang, text: c.joined(separator: "\n")))
-                    code = nil
-                } else {
-                    flushPara(); flushLists(); flushTable()
-                    codeLang = String(line.dropFirst(3)).trimmingCharacters(in: .whitespaces)
-                    code = []
-                }
-                continue
-            }
-            if code != nil { code!.append(raw); continue }
-            // [threads-A] Bloc mathématique `$$ … $$` (une ligne ou plusieurs).
-            if math != nil {
-                if line.hasSuffix("$$") {
-                    let last = String(line.dropLast(2)).trimmingCharacters(in: .whitespaces)
-                    if !last.isEmpty { math!.append(last) }
-                    blocks.append(.math(math!.joined(separator: " "))); math = nil
-                } else { math!.append(line) }
-                continue
-            }
-            if line.hasPrefix("$$") {
-                flushPara(); flushLists(); flushTable()
-                let rest = String(line.dropFirst(2))
-                if rest.hasSuffix("$$"), rest.count >= 2 {
-                    blocks.append(.math(String(rest.dropLast(2)).trimmingCharacters(in: .whitespaces)))
-                } else {
-                    math = rest.trimmingCharacters(in: .whitespaces).isEmpty ? [] : [rest.trimmingCharacters(in: .whitespaces)]
-                }
-                continue
-            }
-            // [threads-A] Citation : `> texte`, `>> texte` ou `> > texte` = citation imbriquée.
-            if line.hasPrefix(">") {
-                flushPara(); flushTable()
-                if !bullets.isEmpty || !numbers.isEmpty { let q = quote; quote = []; flushLists(); quote = q }
-                var body = Substring(line.dropFirst())
-                var nested = false
-                let afterSpace = body.drop(while: { $0 == " " })
-                if afterSpace.hasPrefix(">") { nested = true; body = afterSpace.dropFirst() }
-                let text = body.trimmingCharacters(in: .whitespaces)
-                if !quote.isEmpty && nested != quoteNested {
-                    blocks.append(.quote(quote.joined(separator: " "), nested: quoteNested)); quote = []
-                }
-                quoteNested = nested
-                if !text.isEmpty { quote.append(text) }
-                continue
-            }
-            if !quote.isEmpty { blocks.append(.quote(quote.joined(separator: " "), nested: quoteNested)); quote = [] }
-            if line.hasPrefix("|") {
-                flushPara(); flushLists()
-                table.append(line)
-                continue
-            }
-            flushTable()
-            if line.isEmpty { flushPara(); flushLists(); continue }
-            if line.hasPrefix("!["), let img = MarkdownImageBlock.parse(line) {
-                flushPara(); flushLists()
-                blocks.append(.image(alt: img.alt, url: img.url))
-                continue
-            }
-            if line.hasPrefix("::"), let t = ArtifactTemplate.parseDirective(line) {
-                flushPara(); flushLists()
-                blocks.append(.template(t))
-                continue
-            }
-            if line.hasPrefix("#") {
-                flushPara(); flushLists()
-                let level = line.prefix(while: { $0 == "#" }).count
-                blocks.append(.heading(level, String(line.dropFirst(level)).trimmingCharacters(in: .whitespaces)))
-                continue
-            }
-            let indent = raw.prefix(while: { $0 == " " || $0 == "\t" }).reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
-            if line.hasPrefix("- ") || line.hasPrefix("* ") {
-                flushPara()
-                if !numbers.isEmpty && indent < 2 { flushLists() }
-                if !numbers.isEmpty {
-                    // Puce sous un élément numéroté : élément numéroté imbriqué de même texte.
-                    numbers.append(NumberedItem(text: String(line.dropFirst(2)), n: 0, nested: true, bullet: true))
-                    continue
-                }
-                var item = listItem(String(line.dropFirst(2)))
-                item.nested = indent >= 2 && !bullets.isEmpty
-                bullets.append(item)
-                continue
-            }
-            if let dot = line.firstIndex(of: "."), line[..<dot].allSatisfy(\.isNumber), !line[..<dot].isEmpty,
-               line[line.index(after: dot)...].hasPrefix(" ") {
-                flushPara()
-                if !bullets.isEmpty { flushLists() }
-                let text = String(line[line.index(dot, offsetBy: 2)...])
-                if indent >= 2 && !numbers.isEmpty {
-                    nestedNumber += 1
-                    numbers.append(NumberedItem(text: text, n: nestedNumber, nested: true))
-                } else {
-                    topNumber += 1; nestedNumber = 0
-                    numbers.append(NumberedItem(text: text, n: topNumber))
-                }
-                continue
-            }
-            if !bullets.isEmpty || !numbers.isEmpty, raw.hasPrefix("  ") {
-                // continuation d'un élément de liste
-                if !bullets.isEmpty { bullets[bullets.count - 1].text += " " + line }
-                else { numbers[numbers.count - 1].text += " " + line }
-                continue
-            }
-            flushLists()
-            para.append(line)
-        }
-        if let c = code { blocks.append(.code(language: codeLang, text: c.joined(separator: "\n"))) }
-        if let m = math { blocks.append(.math(m.joined(separator: " "))) }
-        flushTable()
-        flushPara(); flushLists()
-        return blocks
+        var parser = MarkdownBlockParser()
+        for raw in text.components(separatedBy: "\n") { parser.feed(raw) }
+        return parser.finish()
     }
 
     // ── Export des tableaux (menu "Copy table") ──
@@ -328,8 +178,25 @@ public struct MarkdownView: View {
     @MainActor static func blocks(for source: String) -> [Block] {
         let key = source as NSString
         if let hit = blocksCache.object(forKey: key) { return hit.blocks }
-        let parsed = parse(source)
-        blocksCache.setObject(BlocksBox(parsed), forKey: key)
+        let streaming = TimelineLiveStream.shared.isStreamingText(source)
+        let parsed: [Block]
+        if ChatPerfFlags.streamBaseline {
+            parsed = parse(source)
+        } else if streaming {
+            // Perf: a streaming reply parses only the lines after its last finished block
+            // (`MarkdownIncrementalParse`), and the same snapshot read again (rotor, gallery) is not parsed again.
+            parsed = MarkdownStreamingParses.shared.blocks(for: source, finished: false)
+        } else if !MarkdownStreamingParses.shared.isEmpty {
+            // The final text of a reply that streamed: finish its parse.
+            parsed = MarkdownStreamingParses.shared.blocks(for: source, finished: true)
+        } else {
+            parsed = parse(source)
+        }
+        // A reply still streaming is a new text at every flush: caching each snapshot evicted the
+        // finished messages. Only text that stays is kept.
+        if !streaming {
+            blocksCache.setObject(BlocksBox(parsed), forKey: key)
+        }
         return parsed
     }
 
@@ -369,6 +236,85 @@ struct MarkdownBlocksView: View, Equatable {
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
         a.fontSize == b.fontSize && a.source == b.source
+    }
+
+    /// [threads-A] Rotor VoiceOver (T3 : « Headings », « Links », « Images »).
+    @Namespace private var rotorNS
+
+    private struct RotorEntry: Identifiable { let id: Int; let label: String }
+
+    @MainActor private func rotorEntries(_ kind: String) -> [RotorEntry] {
+        MarkdownView.blocks(for: source).enumerated().compactMap { idx, b in
+            switch (kind, b) {
+            case ("h", .heading(_, let t)): return RotorEntry(id: idx, label: t)
+            case ("i", .image(let alt, let url)): return RotorEntry(id: idx, label: alt.isEmpty ? url : alt)
+            case ("l", .paragraph(let t)):
+                guard let r = t.range(of: #"\[([^\]]+)\]\(([^)]+)\)"#, options: .regularExpression) else { return nil }
+                let m = String(t[r]); let label = m.dropFirst().prefix(while: { $0 != "]" })
+                return RotorEntry(id: idx, label: String(label))
+            default: return nil
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(Array(MarkdownView.blocks(for: source).enumerated()), id: \.offset) { idx, block in
+                Group {
+                    if ChatPerfFlags.streamBaseline {
+                        MarkdownBlockView(block: block, fontSize: fontSize)
+                    } else {
+                        MarkdownBlockFirewall { MarkdownBlockView(block: block, fontSize: fontSize).equatable() }
+                    }
+                }
+                .accessibilityRotorEntry(id: idx, in: rotorNS)
+            }
+        }
+        .accessibilityRotor("Headings") { ForEach(rotorEntries("h")) { e in AccessibilityRotorEntry(Text(e.label), id: e.id, in: rotorNS) } }
+        .accessibilityRotor("Links") { ForEach(rotorEntries("l")) { e in AccessibilityRotorEntry(Text(e.label), id: e.id, in: rotorNS) } }
+        .accessibilityRotor("Images") { ForEach(rotorEntries("i")) { e in AccessibilityRotorEntry(Text(e.label), id: e.id, in: rotorNS) } }
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .environment(\.markdownMediaGallery, MarkdownView.blocks(for: source).compactMap {
+            if case .image(_, let u) = $0 { return u } else { return nil }
+        })
+    }
+
+    /// [threads-A] T3 : chaque ligne du tableau est lue « Row {n}: {content} ».
+    static func tableRowLabels(header: [String], rows: [[String]]) -> [String] {
+        ([header] + rows).enumerated().map { "Row \($0.offset + 1): " + $0.element.joined(separator: ", ") }
+    }
+}
+
+/// Layout boundary around one Markdown block: same size and place as the block, but its horizontal
+/// explicit alignment is nil. Without it, every layout pass of a growing reply (each streamed chunk) asked
+/// every block, down to each list item and text view, for its `.leading` guide (about 15 % of the main
+/// thread on iOS, design/perf/chat-perf-2026-12-15.md). No block sets a horizontal guide, so the result is
+/// the same; vertical guides (first text baseline) still come from the block.
+struct MarkdownBlockFirewall: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(proposal) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
+    }
+
+    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+                           subviews: Subviews, cache: inout ()) -> CGFloat? {
+        nil
+    }
+}
+
+/// One block of a `MarkdownView`. Equal blocks are not rendered again: while a reply streams, only its
+/// last (growing) block changes, the blocks above it keep their views and sizes.
+struct MarkdownBlockView: View, Equatable {
+    @Environment(\.colorScheme) private var scheme
+    let block: MarkdownView.Block
+    let fontSize: CGFloat
+
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        a.fontSize == b.fontSize && a.block == b.block
     }
 
     /// `inlineUncached(s)` mémorisé ; le résultat dépend aussi de la taille et du thème.
@@ -436,25 +382,6 @@ struct MarkdownBlocksView: View, Equatable {
     }
     #endif
 
-    /// [threads-A] Rotor VoiceOver (T3 : « Headings », « Links », « Images »).
-    @Namespace private var rotorNS
-
-    private struct RotorEntry: Identifiable { let id: Int; let label: String }
-
-    @MainActor private func rotorEntries(_ kind: String) -> [RotorEntry] {
-        MarkdownView.blocks(for: source).enumerated().compactMap { idx, b in
-            switch (kind, b) {
-            case ("h", .heading(_, let t)): return RotorEntry(id: idx, label: t)
-            case ("i", .image(let alt, let url)): return RotorEntry(id: idx, label: alt.isEmpty ? url : alt)
-            case ("l", .paragraph(let t)):
-                guard let r = t.range(of: #"\[([^\]]+)\]\(([^)]+)\)"#, options: .regularExpression) else { return nil }
-                let m = String(t[r]); let label = m.dropFirst().prefix(while: { $0 != "]" })
-                return RotorEntry(id: idx, label: String(label))
-            default: return nil
-            }
-        }
-    }
-
     /// Écart entre deux éléments de liste. Sur Mac, la vue texte (NSTextView) n'ajoute pas l'interligne
     /// sous sa dernière ligne : 6 pt redonnent le pas des lignes d'un paragraphe (environ 24 pt).
     #if os(macOS)
@@ -464,98 +391,85 @@ struct MarkdownBlocksView: View, Equatable {
     #endif
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            ForEach(Array(MarkdownView.blocks(for: source).enumerated()), id: \.offset) { idx, block in
-                Group {
-                switch block {
-                case .paragraph(let s):
-                    selectable(s, size: fontSize)
-                case .heading(let level, let s):
-                    selectable(s, size: level <= 1 ? fontSize + 4 : (level == 2 ? fontSize + 2 : fontSize), weight: .semibold)
-                        .padding(.top, 4)
-                case .bullet(let items):
-                    VStack(alignment: .leading, spacing: Self.listItemSpacing) {
-                        ForEach(Array(items.enumerated()), id: \.offset) { _, it in
-                            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                                if let checked = it.checked {
-                                    MarkdownTaskCheckbox(initial: checked, fontSize: fontSize)
-                                } else {
-                                    // [threads-A] T3 EnrichedMarkdownText : « Bullet point » / « Nested bullet point ».
-                                    Text(it.nested ? "◦" : "•").font(.system(size: fontSize, weight: .bold)).foregroundStyle(textColor).frame(width: 8)
-                                        .accessibilityLabel(it.nested ? "Nested bullet point" : "Bullet point")
-                                }
-                                selectable(it.text, size: fontSize, muted: it.checked == true)
-                            }
-                            .padding(.leading, it.nested ? 28 : 6)
+        Group {
+        switch block {
+        case .paragraph(let s):
+            selectable(s, size: fontSize)
+        case .heading(let level, let s):
+            selectable(s, size: level <= 1 ? fontSize + 4 : (level == 2 ? fontSize + 2 : fontSize), weight: .semibold)
+                .padding(.top, 4)
+        case .bullet(let items):
+            VStack(alignment: .leading, spacing: Self.listItemSpacing) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, it in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        if let checked = it.checked {
+                            MarkdownTaskCheckbox(initial: checked, fontSize: fontSize)
+                        } else {
+                            // [threads-A] T3 EnrichedMarkdownText : « Bullet point » / « Nested bullet point ».
+                            Text(it.nested ? "◦" : "•").font(.system(size: fontSize, weight: .bold)).foregroundStyle(textColor).frame(width: 8)
+                                .accessibilityLabel(it.nested ? "Nested bullet point" : "Bullet point")
                         }
+                        selectable(it.text, size: fontSize, muted: it.checked == true)
                     }
-                case .numbered(let items):
-                    VStack(alignment: .leading, spacing: Self.listItemSpacing) {
-                        ForEach(Array(items.enumerated()), id: \.offset) { _, it in
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                if it.bullet {
-                                    Text("◦").font(.system(size: fontSize, weight: .bold)).foregroundStyle(textColor).frame(width: 8)
-                                        .accessibilityLabel("Nested bullet point")
-                                } else {
-                                    // [threads-A] T3 : « List item {n} » / « Nested list item {n} ».
-                                    Text(verbatim: "\(it.n).").font(.system(size: fontSize)).foregroundStyle(textColor)
-                                        .monospacedDigit()
-                                        .accessibilityElement()
-                                        .accessibilityLabel(Text(verbatim: it.nested ? "Nested list item \(it.n)" : "List item \(it.n)"))
-                                }
-                                selectable(it.text, size: fontSize)
-                            }
-                            .padding(.leading, it.nested ? 40 : 18)
-                        }
-                    }
-                case .quote(let text, let nested):
-                    // [threads-A] T3 : « Blockquote » / « Nested blockquote », barre à gauche.
-                    HStack(alignment: .top, spacing: 10) {
-                        if nested { RoundedRectangle(cornerRadius: 1).fill(Color.primary.opacity(0.18)).frame(width: 3) }
-                        RoundedRectangle(cornerRadius: 1).fill(Color.primary.opacity(0.25)).frame(width: 3)
-                            .accessibilityElement()
-                            .accessibilityLabel(nested ? "Nested blockquote" : "Blockquote")
-                        selectable(text, size: fontSize, muted: false)
-                            .opacity(0.85)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                case .math(let tex):
-                    // [threads-A] T3 : formule lue « Math: {speech} » (source TeX).
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        Text(tex).font(.system(size: fontSize, design: .serif)).italic().foregroundStyle(textColor)
-                            .padding(.vertical, 4)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Math: \(tex)")
-                case .code(let lang, let c):
-                    switch lang.lowercased() {
-                    case "mermaid":
-                        MermaidCodeBlock(code: c, fontSize: fontSize, textColor: textColor)
-                    case "markdown", "md":
-                        MarkdownFenceBlock(language: lang, code: c, fontSize: fontSize, textColor: textColor)
-                    default:
-                        MarkdownCodeBlock(language: lang, code: c, fontSize: fontSize, textColor: textColor)
-                    }
-                case .table(let header, let rows, let aligns):
-                    tableView(header: header, rows: rows, aligns: aligns)
-                case .template(let t):
-                    ArtifactTemplateCard(template: t)
-                case .image(let alt, let url):
-                    MarkdownImageBlock(alt: alt, url: url)
+                    .padding(.leading, it.nested ? 28 : 6)
                 }
-                }
-                .accessibilityRotorEntry(id: idx, in: rotorNS)
             }
+        case .numbered(let items):
+            VStack(alignment: .leading, spacing: Self.listItemSpacing) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, it in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        if it.bullet {
+                            Text("◦").font(.system(size: fontSize, weight: .bold)).foregroundStyle(textColor).frame(width: 8)
+                                .accessibilityLabel("Nested bullet point")
+                        } else {
+                            // [threads-A] T3 : « List item {n} » / « Nested list item {n} ».
+                            Text(verbatim: "\(it.n).").font(.system(size: fontSize)).foregroundStyle(textColor)
+                                .monospacedDigit()
+                                .accessibilityElement()
+                                .accessibilityLabel(Text(verbatim: it.nested ? "Nested list item \(it.n)" : "List item \(it.n)"))
+                        }
+                        selectable(it.text, size: fontSize)
+                    }
+                    .padding(.leading, it.nested ? 40 : 18)
+                }
+            }
+        case .quote(let text, let nested):
+            // [threads-A] T3 : « Blockquote » / « Nested blockquote », barre à gauche.
+            HStack(alignment: .top, spacing: 10) {
+                if nested { RoundedRectangle(cornerRadius: 1).fill(Color.primary.opacity(0.18)).frame(width: 3) }
+                RoundedRectangle(cornerRadius: 1).fill(Color.primary.opacity(0.25)).frame(width: 3)
+                    .accessibilityElement()
+                    .accessibilityLabel(nested ? "Nested blockquote" : "Blockquote")
+                selectable(text, size: fontSize, muted: false)
+                    .opacity(0.85)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        case .math(let tex):
+            // [threads-A] T3 : formule lue « Math: {speech} » (source TeX).
+            ScrollView(.horizontal, showsIndicators: false) {
+                Text(tex).font(.system(size: fontSize, design: .serif)).italic().foregroundStyle(textColor)
+                    .padding(.vertical, 4)
+            }
+            .frame(maxWidth: .infinity, alignment: .center)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Math: \(tex)")
+        case .code(let lang, let c):
+            switch lang.lowercased() {
+            case "mermaid":
+                MermaidCodeBlock(code: c, fontSize: fontSize, textColor: textColor)
+            case "markdown", "md":
+                MarkdownFenceBlock(language: lang, code: c, fontSize: fontSize, textColor: textColor)
+            default:
+                MarkdownCodeBlock(language: lang, code: c, fontSize: fontSize, textColor: textColor)
+            }
+        case .table(let header, let rows, let aligns):
+            tableView(header: header, rows: rows, aligns: aligns)
+        case .template(let t):
+            ArtifactTemplateCard(template: t)
+        case .image(let alt, let url):
+            MarkdownImageBlock(alt: alt, url: url)
         }
-        .accessibilityRotor("Headings") { ForEach(rotorEntries("h")) { e in AccessibilityRotorEntry(Text(e.label), id: e.id, in: rotorNS) } }
-        .accessibilityRotor("Links") { ForEach(rotorEntries("l")) { e in AccessibilityRotorEntry(Text(e.label), id: e.id, in: rotorNS) } }
-        .accessibilityRotor("Images") { ForEach(rotorEntries("i")) { e in AccessibilityRotorEntry(Text(e.label), id: e.id, in: rotorNS) } }
-        .textSelection(.enabled)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .environment(\.markdownMediaGallery, MarkdownView.blocks(for: source).compactMap {
-            if case .image(_, let u) = $0 { return u } else { return nil }
-        })
+        }
     }
 
     @ViewBuilder
@@ -563,11 +477,6 @@ struct MarkdownBlocksView: View, Equatable {
         // Copie : bouton au survol dans le coin du tableau (Mac), menu contextuel (iOS).
         MarkdownTableBlock(header: header, rows: rows, aligns: aligns, fontSize: fontSize,
                            inline: { inline($0) }, textColor: textColor)
-    }
-
-    /// [threads-A] T3 : chaque ligne du tableau est lue « Row {n}: {content} ».
-    static func tableRowLabels(header: [String], rows: [[String]]) -> [String] {
-        ([header] + rows).enumerated().map { "Row \($0.offset + 1): " + $0.element.joined(separator: ", ") }
     }
 }
 

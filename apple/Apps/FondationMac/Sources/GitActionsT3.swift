@@ -359,7 +359,7 @@ struct CommitDialogT3: View {
             if e == nil && createPR {
                 let firstLine = message.split(separator: "\n").first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
                 let title = firstLine.isEmpty ? (newBranch ?? branch) : firstLine
-                switch await w4CreatePullRequest(base: store.baseURL, projectId: pid, title: title, body: message, baseRef: nil, draft: false) {
+                switch await w4CreatePullRequest(base: store.baseURL, projectId: pid, threadId: store.gitScopeThreadId(projectId: pid), title: title, body: message, baseRef: nil, draft: false) {
                 case .success(let url): if let u = URL(string: url), !url.isEmpty { NSWorkspace.shared.open(u) }
                 case .failure(let f): e = "Committed and pushed. The pull request was not created: \(f.message)"
                 }

@@ -346,7 +346,7 @@ impl FieldVisitor<'_> {
             self.message = Some(value);
         } else if ALLOWED_FIELDS.contains(&field.name()) {
             let mut v = scrub(&value);
-            v.truncate(MAX_FIELD_LEN);
+            truncate_on_char(&mut v, MAX_FIELD_LEN);
             self.attrs.insert(field.name().to_string(), v);
         }
     }
@@ -417,7 +417,7 @@ where
         for (k, val) in &fields {
             message.push_str(&format!(" {k}={val}"));
         }
-        message.truncate(MAX_MESSAGE_LEN);
+        truncate_on_char(&mut message, MAX_MESSAGE_LEN);
         let rec = LogRecord {
             level: level.as_str().to_string(),
             message: message.clone(),
@@ -471,6 +471,16 @@ where
 
 /// Removes anything that looks like a credential: bearer tokens, `key=value` secrets and
 /// long opaque strings.
+/// Cuts `s` to at most `max` bytes on a character boundary. `String::truncate` panics inside a
+/// multi-byte character, and this runs in the log layer of every thread: a long French or emoji
+/// message must never take a request (or the daemon's main task) down with it.
+fn truncate_on_char(s: &mut String, max: usize) {
+    if s.len() > max {
+        let cut = s.floor_char_boundary(max);
+        s.truncate(cut);
+    }
+}
+
 pub fn scrub(s: &str) -> String {
     const KEYS: &[&str] = &[
         "token",
@@ -1119,6 +1129,21 @@ async fn api_traces(State(rt): State<Arc<FondationRuntime>>) -> Json<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn truncate_on_char_never_splits_a_character() {
+        // 'é' is two bytes: byte 199 falls inside one (regression for a log-layer panic).
+        let mut s = format!("a{}", "é".repeat(300));
+        truncate_on_char(&mut s, MAX_FIELD_LEN);
+        assert!(s.len() <= MAX_FIELD_LEN);
+        assert!(s.starts_with('a') && s.ends_with('é'));
+        let mut emoji = "\u{1F680}".repeat(1000);
+        truncate_on_char(&mut emoji, MAX_MESSAGE_LEN);
+        assert_eq!(emoji.len(), MAX_MESSAGE_LEN);
+        let mut short = String::from("ok");
+        truncate_on_char(&mut short, 10);
+        assert_eq!(short, "ok");
+    }
 
     #[test]
     fn scrub_removes_credentials() {

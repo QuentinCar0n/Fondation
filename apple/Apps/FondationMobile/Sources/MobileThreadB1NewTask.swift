@@ -13,8 +13,9 @@ import UniformTypeIdentifiers
 //   Changing project releases the reservation: failure "Could not change project" / "The shared
 //   content reservation could not be updated.". Moving the saved draft to another project fails with
 //   "Could not change project" / "Saved drafts could not be loaded. Try again.".
-// - "No project" / "Start without a project": POST /api/shell/no-project; failure "Could not start
-//   without a project" (host message, else "The folder for threads without a project could not be created.").
+// - "No project" / "Start without a project": the built-in project when the shell lists it, else
+//   POST /api/shell/no-project; failure "Could not start without a project" (host unreachable, or the
+//   host message, else "The folder for threads without a project could not be created.").
 // - "No matching projects" / "Try a different project name or workspace path."; with no project at all
 //   "No projects found" + "Add new project" + "Start without a project".
 // - draft checks before sending: "Too many attachments" ("Remove attachments until there are at most
@@ -216,19 +217,33 @@ final class MobileThreadB1ShareInbox {
 
 enum MobileThreadB1Projects {
     /// T3 startScratch (projectEnvironment.openScratch).
+    ///
+    /// The built-in "No project" project is permanent once the host created it: when the shell
+    /// (fresh or cached) already lists it, its id is all the draft needs, without a request. The
+    /// request is only for a host that never made one, and a request that cannot reach the host
+    /// (tunnel still reconnecting, app just back in the foreground) is retried once, then reported
+    /// as a connection problem instead of a folder problem.
     @MainActor static func startWithoutProject(store: FondationStoreViewModel) async -> Result<String, MobileThreadB1Failure> {
+        if store.shell?.projects.contains(where: \.isNoProject) == true { return .success(noProjectId) }
+        let title = "Could not start without a project"
         var req = URLRequest(url: store.baseURL.appendingPathComponent("api/shell/no-project"))
         req.httpMethod = "POST"
+        req.timeoutInterval = 20
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = Data("{}".utf8)
         struct NoProject: Decodable { let project_id: String }
-        let fallback = "The folder for threads without a project could not be created."
-        guard let (data, resp) = try? await URLSession.shared.data(for: req), let http = resp as? HTTPURLResponse else {
-            return .failure(.init(title: "Could not start without a project", message: fallback))
+        var answer = try? await URLSession.shared.data(for: req)
+        if answer == nil {
+            try? await Task.sleep(for: .milliseconds(1500))
+            answer = try? await URLSession.shared.data(for: req)
+        }
+        guard let (data, resp) = answer, let http = resp as? HTTPURLResponse else {
+            return .failure(.init(title: title, message: "\(msHostLabel(store)) could not be reached. Check that it is online, then try again."))
         }
         guard http.statusCode == 200, let np = try? JSONDecoder().decode(NoProject.self, from: data) else {
             let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return .failure(.init(title: "Could not start without a project", message: text.isEmpty ? fallback : text))
+            return .failure(.init(title: title, message: text.isEmpty
+                ? "The folder for threads without a project could not be created (HTTP \(http.statusCode))." : text))
         }
         await store.refreshShell()
         return .success(np.project_id)

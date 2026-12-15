@@ -30,6 +30,21 @@ public final class DeviceVideoStream {
         case unavailable(String?)
     }
 
+    /// Place de l'écran à l'affichage. Le mur « Live devices » montre tous les appareils en
+    /// petites vignettes à faible cadence ; l'appareil ouvert garde la pleine cadence. Le démon
+    /// encode au niveau du spectateur le plus exigeant, une vignette ne dégrade jamais la vue
+    /// ouverte. Les vignettes (`tile=1`) partagent le budget du mur selon la règle de Jumpspace
+    /// (`DirtyWeights`) : l'appareil qui bouge reçoit le débit, un appareil immobile garde un
+    /// plancher.
+    public enum Profile: String, Sendable, CaseIterable {
+        /// Appareil ouvert, interactif.
+        case focus
+        /// Vignette du mur.
+        case tile
+        /// Mini aperçu de la barre de saut rapide.
+        case peek
+    }
+
     public private(set) var state: State = .connecting
     /// Taille de la vidéo en pixels (orientation du framebuffer).
     public private(set) var videoSize: CGSize?
@@ -49,18 +64,23 @@ public final class DeviceVideoStream {
     @ObservationIgnored private var watchdog: Task<Void, Never>?
     @ObservationIgnored private var stopped = false
     @ObservationIgnored private var lowered = false
+    @ObservationIgnored private let relay: Bool
+    @ObservationIgnored public private(set) var profile: Profile
 
     /// `relay` : hôte joint par le relais (bande passante plus faible), sinon réseau local.
-    public init(session: URLSession, base: URL, deviceId: String, relay: Bool) {
+    public init(session: URLSession, base: URL, deviceId: String, relay: Bool, profile: Profile = .focus) {
         self.session = session
+        self.relay = relay
+        self.profile = profile
         var c = URLComponents(url: base.appendingPathComponent("api/devices/\(deviceId)/stream"),
                               resolvingAgainstBaseURL: false)!
         c.scheme = base.scheme == "https" ? "wss" : "ws"
-        let p = Self.params(relay: relay)
+        let p = Self.params(relay: relay, profile: profile)
         c.queryItems = [
             .init(name: "fps", value: String(p.fps)),
             .init(name: "bitrate", value: String(p.bitrate)),
             .init(name: "scale", value: String(p.scale)),
+            .init(name: "tile", value: profile == .focus ? "0" : "1"),
         ]
         url = c.url!
         let layer = AVSampleBufferDisplayLayer()
@@ -72,7 +92,29 @@ public final class DeviceVideoStream {
 
     /// Débit visé (pur, testé) : 60 i/s et pleine définition en local, 30 i/s et demi-taille via le relais.
     public nonisolated static func params(relay: Bool) -> (fps: Int, bitrate: Int, scale: Double) {
-        relay ? (30, 1_500_000, 0.5) : (60, 8_000_000, 0.75)
+        params(relay: relay, profile: .focus)
+    }
+
+    /// Débit par place (pur, testé). Vignette : 15 i/s en local, 8 via le relais, à peine plus
+    /// grande que son affichage ; aperçu : 5 i/s, taille minimale.
+    public nonisolated static func params(relay: Bool, profile: Profile) -> (fps: Int, bitrate: Int, scale: Double) {
+        switch (profile, relay) {
+        case (.focus, false): (60, 8_000_000, 0.75)
+        case (.focus, true): (30, 1_500_000, 0.5)
+        case (.tile, false): (15, 1_200_000, 0.35)
+        case (.tile, true): (8, 400_000, 0.25)
+        case (.peek, false): (5, 400_000, 0.25)
+        case (.peek, true): (5, 400_000, 0.25)
+        }
+    }
+
+    /// Change la place de l'écran sans rouvrir le socket (le démon recalcule l'encodage).
+    public func setProfile(_ p: Profile) {
+        guard p != profile else { return }
+        profile = p
+        lowered = false
+        let v = Self.params(relay: relay, profile: p)
+        send(["type": "rate", "fps": v.fps, "bitrate": v.bitrate, "scale": v.scale, "tile": p != .focus])
     }
 
     public func start() {
@@ -195,7 +237,9 @@ public final class DeviceVideoStream {
     private func adapt(rtt: Int) {
         guard rtt > 250, !lowered else { return }
         lowered = true
-        send(["type": "rate", "fps": 20, "bitrate": 900_000])
+        let p = Self.params(relay: relay, profile: profile)
+        guard p.fps > 20 else { return }
+        send(["type": "rate", "fps": 20, "bitrate": min(p.bitrate, 900_000), "scale": p.scale])
     }
 
     /// Paquet « format » (pur, testé) : u16 largeur, u16 hauteur, u8 nombre, puis (u16 taille, SPS/PPS).
@@ -343,9 +387,10 @@ private extension Array where Element == Data {
 
 extension FondationStoreViewModel {
     /// Flux vidéo d'un simulateur iOS sur ce démon.
-    public func deviceVideoStream(_ id: String) -> DeviceVideoStream {
+    public func deviceVideoStream(_ id: String, profile: DeviceVideoStream.Profile = .focus) -> DeviceVideoStream {
         let base = ProcessInfo.processInfo.environment["FONDATION_DEVICES_URL"].flatMap(URL.init(string:)) ?? baseURL
-        return DeviceVideoStream(session: session, base: base, deviceId: id, relay: !Self.isLocalHost(base.host))
+        return DeviceVideoStream(session: session, base: base, deviceId: id, relay: !Self.isLocalHost(base.host),
+                                 profile: profile)
     }
 
     /// Hôte du réseau local (pur, testé) : localhost, .local, IPv4 privée ou lien local.

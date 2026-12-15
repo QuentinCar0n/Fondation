@@ -1,0 +1,56 @@
+[
+  {
+    "name": "fondationd",
+    "size_bytes": 24068096,
+    "startup_ms_first": 369.6,
+    "startup_ms_warm_median": 32.65,
+    "startup_ms_all": [
+      369.6,
+      35.9,
+      30.1,
+      33.0,
+      32.3
+    ],
+    "processes": 1,
+    "idle_cpu_seconds": 0.0,
+    "idle_cpu_pct_of_core": 0.0,
+    "rss_bytes": 24821760,
+    "footprint_bytes": 11534336,
+    "threads": 13,
+    "latency": {
+      "status": 200,
+      "p50_ms": 0.116,
+      "p95_ms": 0.156,
+      "p99_ms": 0.201
+    },
+    "rss_after_1000_req_bytes": 25051136,
+    "data_dir_bytes": 1060864
+  },
+  {
+    "name": "t3-server",
+    "size_bytes": 572538880,
+    "startup_ms_first": 344.9,
+    "startup_ms_warm_median": 342.65,
+    "startup_ms_all": [
+      344.9,
+      315.1,
+      340.7,
+      348.8,
+      344.6
+    ],
+    "processes": 1,
+    "idle_cpu_seconds": 0.31,
+    "idle_cpu_pct_of_core": 0.52,
+    "rss_bytes": 251494400,
+    "footprint_bytes": 156237824,
+    "threads": 22,
+    "latency": {
+      "status": 200,
+      "p50_ms": 0.493,
+      "p95_ms": 1.037,
+      "p99_ms": 1.514
+    },
+    "rss_after_1000_req_bytes": 280526848,
+    "data_dir_bytes": 15728640
+  }
+]

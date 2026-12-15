@@ -12,8 +12,10 @@ public struct GitChangedFile: Codable, Sendable, Hashable, Identifiable {
 }
 
 extension FondationStoreViewModel {
-    private func gitActionRequest(_ path: String, method: String = "POST", body: [String: Any]? = nil) async -> (Int, Data) {
-        var req = URLRequest(url: baseURL.appendingPathComponent(path))
+    /// `projectId` set: the route is scoped to the selected thread of that project (`gitURL`).
+    private func gitActionRequest(_ path: String, projectId: String? = nil, method: String = "POST", body: [String: Any]? = nil) async -> (Int, Data) {
+        let url = projectId.map { gitURL(path, projectId: $0) } ?? baseURL.appendingPathComponent(path)
+        var req = URLRequest(url: url)
         req.httpMethod = method
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -24,7 +26,7 @@ extension FondationStoreViewModel {
     }
 
     public func gitChangedFiles(projectId: String) async -> [GitChangedFile] {
-        let (code, data) = await gitActionRequest("api/projects/\(projectId)/git/changed-files", method: "GET")
+        let (code, data) = await gitActionRequest("api/projects/\(projectId)/git/changed-files", projectId: projectId, method: "GET")
         guard code == 200 else { return [] }
         return (try? JSONDecoder().decode([GitChangedFile].self, from: data)) ?? []
     }
@@ -33,7 +35,7 @@ extension FondationStoreViewModel {
     public func gitCommitSelected(projectId: String, files: [String], message: String, newBranch: String?) async -> String? {
         var body: [String: Any] = ["files": files, "message": message]
         if let newBranch { body["new_branch"] = newBranch }
-        let (code, data) = await gitActionRequest("api/projects/\(projectId)/git/commit-selected", body: body)
+        let (code, data) = await gitActionRequest("api/projects/\(projectId)/git/commit-selected", projectId: projectId, body: body)
         await refreshGit(projectId: projectId)
         return code == 200 ? nil : (String(data: data, encoding: .utf8) ?? "Action failed")
     }
@@ -45,7 +47,7 @@ extension FondationStoreViewModel {
     }
 
     public func gitPublish(projectId: String, repository: String, remote: String, provider: String, name: String, isPublic: Bool) async -> String? {
-        let (code, data) = await gitActionRequest("api/projects/\(projectId)/git/publish", body: [
+        let (code, data) = await gitActionRequest("api/projects/\(projectId)/git/publish", projectId: projectId, body: [
             "repository": repository, "remote": remote, "provider": provider, "name": name, "public": isPublic,
         ])
         await refreshGit(projectId: projectId)

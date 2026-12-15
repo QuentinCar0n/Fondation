@@ -5,8 +5,9 @@
 //! Le brouillon choisit les dépôts du projet ; le client enregistre ce choix par projet avec
 //! `PUT /api/projects/{id}/worktree-repositories` (lu par `GET` sur la même route) avant de créer
 //! le thread. À l'effet `EnsureWorktree`, le daemon crée un worktree par dépôt choisi, tous sur la
-//! branche du thread, rangés sous `<racine>/.fondation-worktrees/<thread>/<chemin relatif>` : le
-//! dossier du thread reproduit la disposition du projet. Sans choix enregistré, un projet dont la
+//! branche du thread, rangés sous `<données>/worktrees/<projet>/<thread>/<chemin relatif>` (hors
+//! du dépôt, comme `~/.t3/worktrees` chez T3) : le dossier du thread reproduit la disposition du
+//! projet. Sans choix enregistré, un projet dont la
 //! racine est un dépôt garde l'ancien comportement (un seul worktree, la racine) ; un dossier qui
 //! n'est pas un dépôt prend tous ses dépôts quand il en a au plus 8, comme la présélection T3.
 //! La branche de départ ne sert que dans les dépôts qui l'ont ; les autres partent de leur HEAD.
@@ -54,14 +55,60 @@ pub struct PlannedWorktree {
     pub worktree_path: PathBuf,
 }
 
+/// Dossier commun des worktrees de threads, sous le dossier de données du daemon : jamais dans
+/// le dépôt, la copie principale reste propre (T3 range les siens sous `~/.t3/worktrees`).
+pub fn worktrees_root(data_dir: &Path) -> PathBuf {
+    data_dir.join("worktrees")
+}
+
+/// Sous-dossier d'un projet : `<nom>-<empreinte du chemin>`, pour que deux projets de même nom
+/// ne partagent pas de dossier. Empreinte FNV-1a 32 bits, stable d'une version à l'autre.
+pub fn project_dir_name(project_root: &Path) -> String {
+    let name: String = project_root
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let name = name.trim_matches('.');
+    let mut h: u32 = 0x811c_9dc5;
+    for b in project_root.to_string_lossy().as_bytes() {
+        h ^= u32::from(*b);
+        h = h.wrapping_mul(0x0100_0193);
+    }
+    if name.is_empty() {
+        format!("project-{h:08x}")
+    } else {
+        format!("{name}-{h:08x}")
+    }
+}
+
 /// Dossier de travail du thread (lié au thread par `WorktreeBound`).
-pub fn thread_workspace(project_root: &Path, thread_id: &str) -> PathBuf {
-    project_root.join(".fondation-worktrees").join(thread_id)
+pub fn thread_workspace(worktrees_root: &Path, project_root: &Path, thread_id: &str) -> PathBuf {
+    worktrees_root
+        .join(project_dir_name(project_root))
+        .join(thread_id)
+}
+
+/// Emplacement des anciennes versions, dans le dépôt (migré au démarrage, voir
+/// `worktree_migration.rs`).
+pub fn legacy_thread_workspace(project_root: &Path, thread_id: &str) -> PathBuf {
+    project_root
+        .join(fondation_git::LEGACY_WORKTREES_DIR)
+        .join(thread_id)
 }
 
 /// Dépôts retenus et emplacement de chaque worktree. La racine (".") passe en premier, puis les
 /// dépôts imbriqués par profondeur, pour que le worktree parent existe avant ses enfants.
 pub fn plan(
+    worktrees_root: &Path,
     project_root: &Path,
     thread_id: &str,
     repos: &[ProjectRepository],
@@ -77,7 +124,7 @@ pub fn plan(
         None if repos.len() <= AUTO_SELECT_LIMIT => repos.iter().collect(),
         None => Vec::new(),
     };
-    let ws = thread_workspace(project_root, thread_id);
+    let ws = thread_workspace(worktrees_root, project_root, thread_id);
     let mut out: Vec<PlannedWorktree> = selected
         .into_iter()
         .map(|r| PlannedWorktree {
@@ -129,8 +176,10 @@ pub fn base_for(repo: &Path, base: Option<&str>) -> Option<String> {
 /// Crée les worktrees du thread et renvoie le dossier à lier au thread. Échoue si aucun worktree
 /// n'a pu être créé ; un dépôt imbriqué en échec (dossier déjà occupé, par exemple un sous-module
 /// suivi par la racine) est sauté et journalisé.
+#[allow(clippy::too_many_arguments)]
 pub fn create_thread_worktrees(
     git: &GitService,
+    worktrees_root: &Path,
     project_root: &Path,
     thread_id: &str,
     branch: &str,
@@ -139,13 +188,13 @@ pub fn create_thread_worktrees(
     submodules: &str,
 ) -> Result<PathBuf, GitError> {
     let repos = discover(project_root);
-    let planned = plan(project_root, thread_id, &repos, chosen);
+    let planned = plan(worktrees_root, project_root, thread_id, &repos, chosen);
     if planned.is_empty() {
         return Err(GitError::Command(
             "no repository selected for the worktree".into(),
         ));
     }
-    let ws = thread_workspace(project_root, thread_id);
+    let ws = thread_workspace(worktrees_root, project_root, thread_id);
     let mut created = 0usize;
     let mut first_err = None;
     for p in &planned {
@@ -188,6 +237,11 @@ pub fn create_thread_worktrees(
 }
 
 impl FondationRuntime {
+    /// Dossier des worktrees de threads de ce daemon (`<données>/worktrees`).
+    pub fn worktrees_root(&self) -> PathBuf {
+        worktrees_root(self.store.data_dir())
+    }
+
     /// Choix de dépôts enregistré pour le projet du thread (`None` si jamais choisi).
     pub fn worktree_repositories_for_thread(&self, thread_id: &str) -> Option<Vec<String>> {
         let project_id =
@@ -312,12 +366,14 @@ mod tests {
     fn plan_keeps_single_worktree_for_a_root_repository_without_choice() {
         let root = Path::new("/p");
         let repos = vec![repo(root, "."), repo(root, "sub")];
-        let p = plan(root, "thr_1", &repos, None);
+        let wr = Path::new("/d/worktrees");
+        let p = plan(wr, root, "thr_1", &repos, None);
         assert_eq!(p.len(), 1);
         assert_eq!(
             p[0].worktree_path,
-            PathBuf::from("/p/.fondation-worktrees/thr_1")
+            wr.join(project_dir_name(root)).join("thr_1")
         );
+        assert!(p[0].worktree_path.starts_with(wr), "hors du dépôt");
     }
 
     #[test]
@@ -328,16 +384,17 @@ mod tests {
             repo(root, "api"),
             repo(root, "web"),
         ];
-        let p = plan(root, "thr_1", &repos, None);
+        let wr = Path::new("/d/worktrees");
+        let p = plan(wr, root, "thr_1", &repos, None);
         let rels: Vec<_> = p.iter().map(|x| x.relative_path.as_str()).collect();
         assert_eq!(rels, vec!["api", "web", "libs/shared"]);
         assert_eq!(
             p[2].worktree_path,
-            PathBuf::from("/p/.fondation-worktrees/thr_1/libs/shared")
+            wr.join(project_dir_name(root)).join("thr_1/libs/shared")
         );
         let many: Vec<_> = (0..9).map(|i| repo(root, &format!("r{i}"))).collect();
         assert!(
-            plan(root, "thr_1", &many, None).is_empty(),
+            plan(wr, root, "thr_1", &many, None).is_empty(),
             "plus de 8 dépôts : choix requis"
         );
     }
@@ -351,12 +408,13 @@ mod tests {
             "/p".to_string(),
             "/elsewhere".to_string(),
         ];
-        let rels: Vec<_> = plan(root, "t", &repos, Some(&chosen))
+        let wr = Path::new("/d/worktrees");
+        let rels: Vec<_> = plan(wr, root, "t", &repos, Some(&chosen))
             .into_iter()
             .map(|x| x.relative_path)
             .collect();
         assert_eq!(rels, vec![".".to_string(), "web".to_string()]);
-        assert!(plan(root, "t", &repos, Some(&[])).is_empty());
+        assert!(plan(wr, root, "t", &repos, Some(&[])).is_empty());
     }
 
     #[test]
@@ -373,6 +431,7 @@ mod tests {
             .collect();
         let ws = create_thread_worktrees(
             &git,
+            &tmp.path().join("data/worktrees"),
             &root,
             "thr_multi",
             "fondation/thr_mult",
@@ -381,7 +440,14 @@ mod tests {
             "none",
         )
         .unwrap();
-        assert_eq!(ws, root.join(".fondation-worktrees/thr_multi"));
+        assert_eq!(
+            ws,
+            tmp.path()
+                .join("data/worktrees")
+                .join(project_dir_name(&root))
+                .join("thr_multi")
+        );
+        assert!(!root.join(".fondation-worktrees").exists());
         for rel in ["api", "libs/shared"] {
             let wt = ws.join(rel);
             assert!(wt.join(".git").is_file(), "worktree {rel}");
@@ -420,6 +486,7 @@ mod tests {
         let git = GitService::default();
         let ws = create_thread_worktrees(
             &git,
+            &tmp.path().join("data/worktrees"),
             &root,
             "thr_base",
             "fondation/thr_base",
@@ -447,6 +514,7 @@ mod tests {
         assert_eq!(all.len(), 2);
         let ws = create_thread_worktrees(
             &git,
+            &tmp.path().join("data/worktrees"),
             &root,
             "thr_mono",
             "fondation/thr_mono",
@@ -460,6 +528,7 @@ mod tests {
         // Sans choix, seule la racine reçoit un worktree (comportement d'avant).
         let ws2 = create_thread_worktrees(
             &git,
+            &tmp.path().join("data/worktrees"),
             &root,
             "thr_mono2",
             "fondation/thr_mon2",
@@ -562,7 +631,11 @@ mod tests {
             .unwrap();
         Arc::clone(&rt).execute_effect(effect).await;
 
-        let ws = root.join(".fondation-worktrees/thr_e2e00");
+        let ws = rt
+            .worktrees_root()
+            .join(project_dir_name(&root))
+            .join("thr_e2e00");
+        assert!(!root.join(".fondation-worktrees").exists());
         assert_eq!(head_branch(&ws.join("web")), "fondation/thr_e2e0");
         assert!(!ws.join("api").exists());
         let st = rt.store.load_orchestrator_state().unwrap();
@@ -574,15 +647,43 @@ mod tests {
     }
 
     #[test]
+    fn project_dir_name_is_stable_readable_and_unique_per_path() {
+        let a = project_dir_name(Path::new("/Users/me/Dev App/my repo"));
+        assert!(a.starts_with("my-repo-"), "{a}");
+        assert_eq!(a, project_dir_name(Path::new("/Users/me/Dev App/my repo")));
+        assert_ne!(a, project_dir_name(Path::new("/other/my repo")));
+        assert!(project_dir_name(Path::new("/")).starts_with("project-"));
+        assert_eq!(
+            legacy_thread_workspace(Path::new("/p"), "thr_1"),
+            PathBuf::from("/p/.fondation-worktrees/thr_1")
+        );
+    }
+
+    #[test]
     fn nothing_selected_is_an_error() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("p");
         init_repo(&root.join("a"), None);
         let git = GitService::default();
         assert!(
-            create_thread_worktrees(&git, &root, "t", "fondation/t", None, Some(&[]), "none")
-                .is_err()
+            create_thread_worktrees(
+                &git,
+                &tmp.path().join("data/worktrees"),
+                &root,
+                "t",
+                "fondation/t",
+                None,
+                Some(&[]),
+                "none"
+            )
+            .is_err()
         );
-        assert!(!root.join(".fondation-worktrees/t").exists());
+        assert!(
+            !tmp.path()
+                .join("data/worktrees")
+                .join(project_dir_name(&root))
+                .join("t")
+                .exists()
+        );
     }
 }

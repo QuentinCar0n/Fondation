@@ -91,7 +91,7 @@ struct ProvidersSettingsPage: View {
     var body: some View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: envName, on: true)
         HStack(spacing: 4) {
-            Text("Providers").font(SFont.ui(16, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+            Text("Providers").font(SFont.ui(15, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
             SIconButton(icon: "plus", label: "Add provider") { addingProvider = true }
                 .sheet(isPresented: $addingProvider) {
                     AddProviderSheet(

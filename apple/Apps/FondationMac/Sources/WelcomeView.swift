@@ -305,7 +305,7 @@ struct WelcomeView: View {
                 }
                 Text(installLines.joined(separator: "\n")).font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(OnbColor.strong(scheme)).frame(maxWidth: .infinity, minHeight: 60, alignment: .topLeading)
-                    .padding(8).background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.4)))
+                    .padding(8).background(RoundedRectangle(cornerRadius: 8).fill(scheme == .dark ? Color.black.opacity(0.4) : T3.codeBg(scheme)))
                     .accessibilityLabel("Install terminal")
                     .focusable()
                     .onKeyPress(.return) {
@@ -1330,7 +1330,7 @@ struct AgentSignInFlow: View {
                             .textSelection(.enabled)
                     }
                     .frame(height: 120).padding(8)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.4)))
+                    .background(RoundedRectangle(cornerRadius: 8).fill(scheme == .dark ? Color.black.opacity(0.4) : T3.codeBg(scheme)))
                     .accessibilityLabel("Sign-in terminal")
                     // Comme le terminal de T3 : Entrée dans le terminal lance la commande relue.
                     .focusable()

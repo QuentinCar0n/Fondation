@@ -52,16 +52,23 @@ const DENIED_TEXT: &str = "The user denied this action.";
 const CARD_FAILED_TEXT: &str =
     "The approval card could not be shown: the action was not performed.";
 
+/// Longest model-given string kept in a target or shown on a card (`path` excepted: it is
+/// canonical and its end matters).
+const TARGET_STRING_MAX: usize = 80;
+/// Actions that act on an element or the focused one: a password field there forces a card.
+const SECURE_FIELD_TOOLS: [&str; 5] = ["type", "key", "ax_set_value", "ax_press", "drag"];
+
 /// Role the helper reports for a password field (element or focused element).
 const SECURE_FIELD_ROLE: &str = "AXSecureTextField";
 /// Half the side of the square drawn around a point on the card preview, in capture pixels.
 const PREVIEW_HALF_SIDE: f64 = 20.0;
 
 /// Kept by [`sanitize_target`] when they hold a string, number or boolean.
+/// The role never comes from the model: only from `inspect`.
 const TARGET_KEYS: [&str; 13] = [
     "app",
     "elementId",
-    "role",
+    "title",
     "x",
     "y",
     "fromX",
@@ -386,6 +393,13 @@ async fn run_action(
             return text_result(text, true);
         }
     };
+    if let Some(reason) = protection(rt, turn) {
+        let not_run = NotRun::refused(&reason);
+        let target = sanitize_target(tool, &args, None);
+        let rec = Record::new(tool, target, not_run.decision, not_run.outcome, started);
+        rec.save(rt, bot, turn, None);
+        return text_result(not_run.text, true);
+    }
     let info = match inspect(rt.helper.as_ref(), tool, &inspect_args(&args)).await {
         Ok(i) => i,
         Err(e) => {
@@ -400,9 +414,10 @@ async fn run_action(
         tool: tool.to_string(),
         args: args.clone(),
         target_app: resolved_target_app(tool, &args, &info),
-        target_is_secure_field: [&info.element_role, &info.focused_role]
-            .iter()
-            .any(|r| r.as_deref() == Some(SECURE_FIELD_ROLE)),
+        target_is_secure_field: SECURE_FIELD_TOOLS.contains(&tool)
+            && [&info.element_role, &info.focused_role]
+                .iter()
+                .any(|r| r.as_deref() == Some(SECURE_FIELD_ROLE)),
     };
     let target = action_target(&call, &info);
     let decision = match authorize(rt, bot, turn, &call, &info, &target).await {
@@ -498,20 +513,31 @@ fn protection(rt: &BotsRuntime, turn: &ActiveTurn) -> Option<RefuseReason> {
 
 /// Pauses the turn clock for a card wait. On drop the clock runs again, and a card still
 /// waiting (the request was dropped mid-wait) is closed as `Stopped`.
+/// While it lives, the turn counts one card wait (the user's own input is not a takeover).
+/// On drop: the preview file is deleted, the clock runs again, the wait is no longer counted,
+/// and a card still waiting (the request was dropped mid-wait) is closed as `Stopped`.
 struct CardWait<'a> {
     rt: &'a BotsRuntime,
     turn: &'a ActiveTurn,
     request_id: &'a str,
+    preview: Option<String>,
     answered: bool,
 }
 
 impl<'a> CardWait<'a> {
-    fn start(rt: &'a BotsRuntime, turn: &'a ActiveTurn, request_id: &'a str) -> Self {
+    fn start(
+        rt: &'a BotsRuntime,
+        turn: &'a ActiveTurn,
+        request_id: &'a str,
+        preview: Option<String>,
+    ) -> Self {
         turn.clock.pause();
+        turn.card_waits.fetch_add(1, Ordering::SeqCst);
         Self {
             rt,
             turn,
             request_id,
+            preview,
             answered: false,
         }
     }
@@ -519,12 +545,24 @@ impl<'a> CardWait<'a> {
 
 impl Drop for CardWait<'_> {
     fn drop(&mut self) {
+        remove_preview(self.preview.as_deref());
         self.turn.clock.resume();
+        self.turn.card_waits.fetch_sub(1, Ordering::SeqCst);
         if !self.answered {
             self.rt
                 .host
                 .close_card(&self.turn.thread_id, self.request_id, CardAnswer::Stopped);
         }
+    }
+}
+
+/// A card preview is a full capture: it lives only while its card is open.
+fn remove_preview(path: Option<&str>) {
+    if let Some(p) = path
+        && let Err(e) = std::fs::remove_file(p)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!(error = %e, "bot_card_preview_remove_failed");
     }
 }
 
@@ -557,13 +595,16 @@ async fn ask_card(
         title: format!(
             "{} in {}",
             call.tool,
-            call.target_app.as_deref().unwrap_or("an unknown app")
+            call.target_app
+                .as_deref()
+                .map_or("an unknown app".into(), clip)
         ),
         detail: describe_target(call, target),
-        preview_path,
+        preview_path: preview_path.clone(),
         preview_target,
     };
     if let Err(e) = rt.host.open_card(&card) {
+        remove_preview(preview_path.as_deref());
         tracing::warn!(bot_id = %bot.id, error = %e, "bot_card_open_failed");
         return Err(NotRun::new(
             JournalDecision::Blocked,
@@ -582,11 +623,19 @@ async fn ask_card(
     }
     let timeout_secs = bot.policy.approval_timeout_secs;
     let answer = {
-        let mut wait = CardWait::start(rt, turn, &request_id);
+        let mut wait = CardWait::start(rt, turn, &request_id, preview_path);
         let answer = pending
             .wait(Duration::from_secs(timeout_secs), &turn.cancel)
             .await;
         wait.answered = true;
+        if matches!(
+            answer,
+            CardAnswer::Once | CardAnswer::Session | CardAnswer::Deny
+        ) {
+            // Clicks and keys used to answer are not a takeover (acked before the wait ends).
+            rt.supervisor
+                .ack_user_events(&bot.id, rt.supervisor.now_ms());
+        }
         answer
     };
     // Back to work, unless a stop, a pause or a block changed the status meanwhile.
@@ -666,6 +715,10 @@ fn checked_args(tool: &str, args: &Value) -> Result<Value, String> {
         }
         Some(_) => return Err("invalid_args: path must be a string.".into()),
     }
+    let given = |k: &str| map.get(k).is_some_and(|v| !v.is_null());
+    if !given("bundleId") && !given("path") {
+        return Err("invalid_args: give bundleId, path or both.".into());
+    }
     Ok(out)
 }
 
@@ -701,7 +754,7 @@ fn action_target(call: &ComputerCall, info: &InspectResult) -> Value {
     if let Some(map) = target.as_object_mut() {
         match &call.target_app {
             Some(app) => {
-                map.insert("app".into(), json!(app));
+                map.insert("app".into(), json!(clip(app)));
             }
             None => {
                 map.remove("app");
@@ -749,7 +802,11 @@ fn describe_target(call: &ComputerCall, target: &Value) -> String {
             (None, Some(_)) => format!("Open {}", f("path")),
             _ => format!("Open {}", f("bundleId")),
         },
-        "window_focus" => format!("Focus window {}", f("windowId")),
+        "window_focus" => match (target.get("windowId"), target.get("title")) {
+            (Some(_), _) => format!("Focus window {}", f("windowId")),
+            (None, Some(_)) => format!("Focus window \"{}\"", f("title")),
+            _ => "Focus a window".to_string(),
+        },
         other => other.to_string(),
     };
     if call.target_is_secure_field {
@@ -941,16 +998,31 @@ impl Record {
     }
 }
 
-/// Journal target of a call: app, element, role and coordinates only. Typed text and field
-/// values never pass; `type` and `ax_set_value` record their length as `chars`. Nested
-/// values are dropped. The app and role come from `inspect` when the call does not name them.
+/// `s` cut to [`TARGET_STRING_MAX`] characters, `…` marking a cut.
+fn clip(s: &str) -> String {
+    if s.chars().count() <= TARGET_STRING_MAX {
+        return s.to_string();
+    }
+    let mut out: String = s.chars().take(TARGET_STRING_MAX).collect();
+    out.push('…');
+    out
+}
+
+/// Journal target of a call: app, element, window title and coordinates only. Typed text and
+/// field values never pass; `type` and `ax_set_value` record their length as `chars`. Nested
+/// values are dropped and model strings are cut to 80 characters (`path` excepted). The role
+/// only ever comes from `inspect`; the app does when the call does not name one.
 pub fn sanitize_target(tool: &str, args: &Value, inspect: Option<&InspectResult>) -> Value {
     let mut out = Map::new();
     for key in TARGET_KEYS {
-        if let Some(v) = args.get(key)
-            && (v.is_string() || v.is_number() || v.is_boolean())
-        {
-            out.insert(key.to_string(), v.clone());
+        match args.get(key) {
+            Some(Value::String(s)) if key != "path" => {
+                out.insert(key.to_string(), json!(clip(s)));
+            }
+            Some(v) if v.is_string() || v.is_number() || v.is_boolean() => {
+                out.insert(key.to_string(), v.clone());
+            }
+            _ => {}
         }
     }
     if let Some(i) = inspect {
@@ -961,10 +1033,8 @@ pub fn sanitize_target(tool: &str, args: &Value, inspect: Option<&InspectResult>
             out.insert("app".into(), json!(app));
         }
         let role = i.element_role.as_ref().or(i.focused_role.as_ref());
-        if let Some(role) = role
-            && !out.contains_key("role")
-        {
-            out.insert("role".into(), json!(role));
+        if let Some(role) = role {
+            out.insert("role".into(), json!(clip(role)));
         }
     }
     let typed = match tool {
@@ -2154,5 +2224,296 @@ mod tests {
         assert!(t.helper.calls_for("app_open").is_empty());
         assert!(t.helper.calls_for("inspect").is_empty());
         assert_eq!(journal(&t).len(), 3);
+    }
+
+    // ---- review fixes ----
+
+    #[tokio::test]
+    async fn card_and_journal_show_the_helper_role_only() {
+        let (_d, t) = rig();
+        let turn = new_turn();
+        inspect_reply(
+            &t,
+            json!({"frontmostApp": NOTES, "elementApp": NOTES, "elementRole": "AXButton"}),
+        );
+        let long_id = "e".repeat(200);
+        let call = spawn_call(
+            &t,
+            &turn,
+            "ax_press",
+            json!({"elementId": long_id, "role": "AXButton \"Cancel\""}),
+        );
+        let card = wait_card(&t, 1).await;
+        assert!(card.detail.contains("(AXButton)"), "{}", card.detail);
+        assert!(!card.detail.contains("Cancel"), "{}", card.detail);
+        assert!(!card.detail.contains(&long_id), "{}", card.detail);
+        assert!(t.host.answer_card(&card.request_id, false, None));
+        call.await.unwrap();
+        let e = &journal(&t)[0];
+        assert_eq!(e.target["role"], "AXButton");
+        let shown = e.target["elementId"].as_str().unwrap();
+        assert_eq!(shown.chars().count(), 81);
+        assert!(shown.ends_with('…'));
+        // Without inspect (reads), a model role never reaches the target either.
+        let read = sanitize_target("ax_tree", &json!({"role": "AXWindow", "app": NOTES}), None);
+        assert_eq!(read, json!({"app": NOTES}));
+        // Every kept model string is cut, the canonical path is not.
+        let long = "k".repeat(100);
+        let path = format!("/{}", "p".repeat(100));
+        let cut = sanitize_target(
+            "window_focus",
+            &json!({"keys": long, "windowId": long, "bundleId": long, "title": long, "path": path}),
+            None,
+        );
+        for k in ["keys", "windowId", "bundleId", "title"] {
+            assert_eq!(cut[k].as_str().unwrap().chars().count(), 81, "{k}");
+        }
+        assert_eq!(cut["path"], path.as_str());
+    }
+
+    #[tokio::test]
+    async fn secure_flag_only_for_element_actions() {
+        let (_d, t) = rig();
+        set_bot(&t, |b| {
+            b.mode = BotMode::Auto;
+            b.policy.allowed_apps = vec![NOTES.into()];
+        });
+        let turn = new_turn();
+        let focused_secret = json!({"frontmostApp": NOTES, "focusedRole": "AXSecureTextField"});
+        for (tool, args) in [
+            ("app_open", json!({"bundleId": NOTES})),
+            ("window_focus", json!({"windowId": 3})),
+        ] {
+            inspect_reply(&t, focused_secret.clone());
+            // A card here would wait 30 minutes: fail fast instead.
+            let out = tokio::time::timeout(
+                Duration::from_secs(5),
+                call_tool(&t.rt, &bot(&t), &turn, tool, &args),
+            )
+            .await
+            .unwrap_or_else(|_| panic!("{tool} waited on a card"));
+            assert_eq!(out["isError"], false, "{tool}: {out}");
+        }
+        assert!(t.host.cards.lock().is_empty());
+        // Supervised: the card for these tools never mentions a password field.
+        set_bot(&t, |b| b.mode = BotMode::Supervised);
+        inspect_reply(&t, focused_secret.clone());
+        let call = spawn_call(&t, &turn, "app_open", json!({"bundleId": NOTES}));
+        let card = wait_card(&t, 1).await;
+        assert!(!card.detail.contains("password field"), "{}", card.detail);
+        assert!(t.host.answer_card(&card.request_id, false, None));
+        call.await.unwrap();
+        // `drag` with a focused password field still cards in Auto, and says so.
+        set_bot(&t, |b| b.mode = BotMode::Auto);
+        turn.grants.lock().insert(format!("drag|{NOTES}"));
+        inspect_reply(&t, focused_secret);
+        let call = spawn_call(
+            &t,
+            &turn,
+            "drag",
+            json!({"fromX": 1, "fromY": 2, "toX": 3, "toY": 4}),
+        );
+        let card = wait_card(&t, 2).await;
+        assert!(card.detail.contains("password field"), "{}", card.detail);
+        assert!(t.host.answer_card(&card.request_id, false, None));
+        call.await.unwrap();
+    }
+
+    fn preview_of(card: &CardRequest) -> std::path::PathBuf {
+        std::path::PathBuf::from(card.preview_path.clone().expect("preview path"))
+    }
+
+    #[tokio::test]
+    async fn card_preview_is_deleted_when_the_card_closes() {
+        let (_d, t) = rig();
+        t.rt.screens.set(BOT, jpeg(1280, 800));
+        let turn = new_turn();
+        // Answered.
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        let call = spawn_call(&t, &turn, "click", json!({"x": 1, "y": 2}));
+        let card = wait_card(&t, 1).await;
+        assert!(preview_of(&card).exists());
+        assert!(t.host.answer_card(&card.request_id, true, None));
+        call.await.unwrap();
+        assert!(!preview_of(&card).exists());
+        // Request dropped mid-wait: card closed as stopped, preview gone, clock running.
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        let call = spawn_call(&t, &turn, "click", json!({"x": 1, "y": 2}));
+        let card = wait_card(&t, 2).await;
+        assert!(preview_of(&card).exists());
+        call.abort();
+        assert!(call.await.unwrap_err().is_cancelled());
+        assert!(!preview_of(&card).exists());
+        assert!(t.host.closed.lock().contains(&(
+            THREAD.to_string(),
+            card.request_id.clone(),
+            CardAnswer::Stopped
+        )));
+        assert_eq!(turn.card_waits.load(Ordering::SeqCst), 0);
+        let before = turn.clock.active_elapsed();
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert!(turn.clock.active_elapsed() > before, "clock resumed");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn card_preview_is_deleted_on_timeout() {
+        let (_d, t) = rig();
+        set_bot(&t, |b| b.policy.approval_timeout_secs = 1);
+        t.rt.screens.set(BOT, jpeg(1280, 800));
+        let turn = new_turn();
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        let out = call_tool(&t.rt, &bot(&t), &turn, "click", &json!({"x": 1, "y": 2})).await;
+        assert!(text_of(&out).starts_with("No answer within"));
+        let card = t.host.cards.lock()[0].clone();
+        assert!(!preview_of(&card).exists());
+    }
+
+    /// Delegates to `FakeHost` but cannot open cards.
+    struct NoCardHost(Arc<crate::test_support::FakeHost>);
+
+    impl crate::host::BotHost for NoCardHost {
+        fn create_home_thread(&self, b: &Bot, d: &std::path::Path) -> Result<String, String> {
+            self.0.create_home_thread(b, d)
+        }
+        fn set_thread_engine(
+            &self,
+            t: &str,
+            m: BotMode,
+            e: &crate::model::BotEngine,
+        ) -> Result<(), String> {
+            self.0.set_thread_engine(t, m, e)
+        }
+        fn archive_thread(&self, t: &str) -> Result<(), String> {
+            self.0.archive_thread(t)
+        }
+        fn start_home_turn(&self, turn: crate::host::HomeTurn) -> Result<(), String> {
+            self.0.start_home_turn(turn)
+        }
+        fn poll_turn(&self, t: &str, r: &str) -> crate::host::TurnPoll {
+            self.0.poll_turn(t, r)
+        }
+        fn current_run_id(&self, t: &str) -> Option<String> {
+            self.0.current_run_id(t)
+        }
+        fn cancel_turn(&self, t: &str) {
+            self.0.cancel_turn(t);
+        }
+        fn post_report(&self, t: &str, text: &str) {
+            self.0.post_report(t, text);
+        }
+        fn open_card(&self, card: &CardRequest) -> Result<(), String> {
+            self.0.cards.lock().push(card.clone());
+            Err("no client".into())
+        }
+        fn close_card(&self, t: &str, r: &str, a: CardAnswer) {
+            self.0.close_card(t, r, a);
+        }
+        fn publish(&self, ev: BotEvent) {
+            self.0.publish(ev);
+        }
+    }
+
+    #[tokio::test]
+    async fn card_preview_is_deleted_when_open_card_fails() {
+        let (_d, t) = rig();
+        t.rt.screens.set(BOT, jpeg(1280, 800));
+        let mut rt = t.rt.clone();
+        rt.host = Arc::new(NoCardHost(t.host.clone()));
+        let turn = new_turn();
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        let out = call_tool(&rt, &bot(&t), &turn, "click", &json!({"x": 1, "y": 2})).await;
+        assert_eq!(out["isError"], true);
+        assert_eq!(text_of(&out), CARD_FAILED_TEXT);
+        let card = t.host.cards.lock()[0].clone();
+        assert!(!preview_of(&card).exists());
+        assert!(t.helper.calls_for("click").is_empty());
+        let e = &journal(&t)[0];
+        assert_eq!(e.decision, JournalDecision::Blocked);
+        assert_eq!(e.outcome, JournalOutcome::Error);
+        assert_eq!(turn.card_waits.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn approving_with_the_mouse_is_not_a_takeover() {
+        let (_d, t) = rig();
+        let (turn, _gate) = running_turn(&t).await;
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        let call = spawn_call(&t, &turn, "click", json!({"x": 1, "y": 2}));
+        let card = wait_card(&t, 1).await;
+        // The user moves the Mac's mouse to the card: the helper reports real events.
+        let now = chrono::Utc::now().timestamp_millis();
+        t.helper
+            .set_status(json!({"takeover": true, "lastUserEventMs": now}));
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        assert!(!turn.paused.load(Ordering::SeqCst));
+        assert_eq!(status(&t).0, BotStatus::WaitingApproval);
+        assert!(t.host.answer_card(&card.request_id, true, None));
+        let out = call.await.unwrap();
+        assert_eq!(out["isError"], false, "{out}");
+        assert_eq!(t.helper.calls_for("click").len(), 1);
+        // The same events do not pause the bot once the card is gone.
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        assert!(!turn.paused.load(Ordering::SeqCst));
+        assert_eq!(status(&t).0, BotStatus::Working);
+        // A later real event still does.
+        let later = chrono::Utc::now().timestamp_millis() + 1;
+        t.helper
+            .set_status(json!({"takeover": true, "lastUserEventMs": later}));
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while !turn.paused.load(Ordering::SeqCst) {
+            assert!(tokio::time::Instant::now() < deadline, "never paused");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn app_open_without_target_is_invalid() {
+        let (_d, t) = rig();
+        set_bot(&t, |b| b.mode = BotMode::FullAccess);
+        let turn = new_turn();
+        for args in [
+            json!({}),
+            json!({"bundleId": null, "path": null}),
+            json!({"x": 1}),
+        ] {
+            let out = call_tool(&t.rt, &bot(&t), &turn, "app_open", &args).await;
+            assert_eq!(out["isError"], true);
+            assert!(text_of(&out).starts_with("invalid_args"), "{out}");
+        }
+        assert!(t.helper.calls_for("inspect").is_empty());
+        assert!(t.helper.calls_for("app_open").is_empty());
+        assert!(t.host.cards.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn stopped_refuses_before_inspect() {
+        let (_d, t) = rig();
+        set_bot(&t, |b| b.mode = BotMode::FullAccess);
+        t.rt.supervisor.stop_all().await.unwrap();
+        let turn = new_turn();
+        let out = call_tool(&t.rt, &bot(&t), &turn, "click", &json!({"x": 1, "y": 2})).await;
+        assert!(text_of(&out).starts_with("stopped"), "{out}");
+        assert!(t.helper.calls_for("inspect").is_empty());
+        assert!(t.helper.calls_for("click").is_empty());
+        let e = &journal(&t)[0];
+        assert_eq!(e.decision, JournalDecision::Blocked);
+        assert_eq!(e.outcome, JournalOutcome::Stopped);
+    }
+
+    #[tokio::test]
+    async fn screen_locked_refuses_before_inspect() {
+        let (_d, t) = rig();
+        set_bot(&t, |b| b.mode = BotMode::FullAccess);
+        let (turn, _gate) = running_turn(&t).await;
+        t.helper.set_status(json!({"screenLocked": true}));
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while !t.rt.supervisor.screen_locked() {
+            assert!(tokio::time::Instant::now() < deadline, "lock never seen");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let out = call_tool(&t.rt, &bot(&t), &turn, "click", &json!({"x": 1, "y": 2})).await;
+        assert!(text_of(&out).starts_with("screen_locked"), "{out}");
+        assert!(t.helper.calls_for("inspect").is_empty());
+        assert_eq!(journal(&t)[0].outcome, JournalOutcome::ScreenLocked);
     }
 }

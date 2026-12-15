@@ -206,14 +206,15 @@ fn is_untargeted(call: &ComputerCall) -> bool {
     call.tool != "app_open" && call.target_app.is_none()
 }
 
-fn always_needs_card(call: &ComputerCall) -> bool {
-    if call
-        .target_app
+/// Action in System Settings, Keychain Access or Fondation itself (SPEC 4.1 "toujours").
+fn in_always_card_app(call: &ComputerCall) -> bool {
+    call.target_app
         .as_deref()
         .is_some_and(|app| ALWAYS_CARD_APPS.contains(&app))
-    {
-        return true;
-    }
+}
+
+/// `app_open` of a script or an executable (a session grant for that exact target applies).
+fn opens_code(call: &ComputerCall) -> bool {
     if call.tool != "app_open" {
         return false;
     }
@@ -263,11 +264,12 @@ pub fn decide(bot: &Bot, call: &ComputerCall, state: &ComputerState) -> Decision
     if bot.mode == BotMode::FullAccess {
         return Decision::Execute;
     }
-    if is_secure_input(call) || is_untargeted(call) {
+    // No session grant ever skips these cards.
+    if is_secure_input(call) || is_untargeted(call) || in_always_card_app(call) {
         return Decision::AskCard;
     }
     let granted = grantable(call) && state.session_grants.contains(&grant_key(call));
-    if always_needs_card(call) {
+    if opens_code(call) {
         return if granted {
             Decision::Execute
         } else {
@@ -426,8 +428,8 @@ mod tests {
             row(FullAccess, "click", xcode, f, f, f, f, f, f, Execute),
             row(FullAccess, "ax_press", settings, f, f, f, f, f, f, Execute),
             row(Auto, "ax_press", settings, f, t, f, f, f, f, AskCard),
-            row(Auto, "ax_press", settings, f, t, t, f, f, f, Execute),
-            row(Supervised, "ax_press", settings, f, f, t, f, f, f, Execute),
+            row(Auto, "ax_press", settings, f, t, t, f, f, f, AskCard),
+            row(Supervised, "ax_press", settings, f, f, t, f, f, f, AskCard),
             row(
                 FullAccess,
                 "click",
@@ -591,13 +593,33 @@ mod tests {
                 let c = call(tool, Some("com.apple.dt.Xcode"), true);
                 assert_eq!(decide(&b, &c, &granted(&c)), Decision::AskCard, "{tool}");
             }
-            // Always-card apps accept a session grant.
+            // Always-card apps never accept a session grant (SPEC 4.1 "toujours").
             for app in ALWAYS_CARD_APPS {
                 let c = call("ax_press", Some(app), false);
                 assert_eq!(decide(&b, &c, &ComputerState::default()), Decision::AskCard);
-                assert_eq!(decide(&b, &c, &granted(&c)), Decision::Execute);
+                assert_eq!(decide(&b, &c, &granted(&c)), Decision::AskCard, "{app}");
             }
         }
+    }
+
+    #[test]
+    fn session_grant_never_skips_always_card_apps() {
+        let settings = "com.apple.systempreferences";
+        for mode in [BotMode::Supervised, BotMode::Auto] {
+            let b = bot(mode, &[settings], &[]);
+            let click = call("click", Some(settings), false);
+            assert_eq!(decide(&b, &click, &granted(&click)), Decision::AskCard);
+            let open = open_bundle(settings);
+            let open = ComputerCall {
+                target_app: Some(settings.into()),
+                ..open
+            };
+            assert_eq!(decide(&b, &open, &granted(&open)), Decision::AskCard);
+        }
+        // Full access stays free.
+        let full = bot(BotMode::FullAccess, &[], &[]);
+        let click = call("click", Some(settings), false);
+        assert_eq!(decide(&full, &click, &granted(&click)), Decision::Execute);
     }
 
     #[test]
@@ -797,7 +819,7 @@ mod tests {
             args: json!({ "path": { "x": 1 } }),
             ..open_bundle("com.apple.Safari")
         };
-        assert!(always_needs_card(&bad_path));
+        assert!(opens_code(&bad_path));
     }
 
     #[test]

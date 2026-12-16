@@ -8,6 +8,11 @@
 //! lower case hex). Up to two line-break bytes (`\n`, `\r`) may sit between any two characters
 //! of a match, so a key wrapped by `fold` or MIME base64 is still caught. [`StreamRedactor`]
 //! holds back a possible start of a secret between chunks so a key split across reads is caught.
+//!
+//! Masking is a safety net, not a security boundary: a model that can run a shell can still
+//! print the key in a form this filter does not know (hex, `rev`, spaced out). The mode, the
+//! policy and the approval cards are the boundary; the key is kept out of the shell's
+//! environment and out of every tool result.
 
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD_NO_PAD, URL_SAFE_NO_PAD};
@@ -98,7 +103,9 @@ impl Redactor {
         self.scan(bytes, true).2
     }
 
-    /// Masks every string of a JSON value (tool inputs and results, items, error bodies).
+    /// Masks every string of a JSON value, object keys included (tool inputs and results,
+    /// items, error bodies). Two keys that mask to the same text are kept apart with a ` (2)`,
+    /// ` (3)`... suffix.
     pub fn redact_json(&self, value: &mut serde_json::Value) {
         match value {
             serde_json::Value::String(s) => {
@@ -108,7 +115,18 @@ impl Redactor {
             }
             serde_json::Value::Array(items) => items.iter_mut().for_each(|v| self.redact_json(v)),
             serde_json::Value::Object(map) => {
-                map.values_mut().for_each(|v| self.redact_json(v));
+                let old = std::mem::take(map);
+                for (key, mut v) in old {
+                    self.redact_json(&mut v);
+                    let masked = self.redact(&key).into_owned();
+                    let mut unique = masked.clone();
+                    let mut n = 2;
+                    while map.contains_key(&unique) {
+                        unique = format!("{masked} ({n})");
+                        n += 1;
+                    }
+                    map.insert(unique, v);
+                }
             }
             _ => {}
         }
@@ -387,6 +405,22 @@ mod tests {
         let text = v.to_string();
         assert!(!text.contains(KEY));
         assert_eq!(v["list"][0], REDACTED);
+    }
+
+    #[test]
+    fn redact_json_masks_object_keys() {
+        let r = Redactor::new(["sk-test-123"]);
+        let mut v = serde_json::json!({"sk-test-123": "x", "nested": {"id sk-test-123": 1}});
+        r.redact_json(&mut v);
+        assert_eq!(v["[redacted]"], "x");
+        assert_eq!(v["nested"]["id [redacted]"], 1);
+        assert!(!v.to_string().contains("sk-test-123"));
+        // Keys that mask alike are both kept.
+        let mut v = serde_json::json!({"a sk-test-123": 1, "a [redacted]": 2});
+        r.redact_json(&mut v);
+        let obj = v.as_object().unwrap();
+        assert_eq!(obj.len(), 2);
+        assert!(obj.contains_key("a [redacted]") && obj.contains_key("a [redacted] (2)"));
     }
 
     #[test]

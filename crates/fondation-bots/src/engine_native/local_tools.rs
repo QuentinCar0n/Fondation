@@ -1,19 +1,21 @@
 //! The native engine's local tools: `shell`, `read_file`, `write_file` (plan decision 4).
 //!
-//! - `shell`: `/bin/zsh -c <command>`, stdin `/dev/null`, its own process group, stdout and stderr
+//! - `shell`: `/bin/zsh -f -c <command>`, stdin `/dev/null`, its own process group, stdout and stderr
 //!   merged on one pipe in arrival order. The environment is an allow list (no API key, no
 //!   token, no vault-derived variable is inherited; a kept variable whose value holds a secret is
 //!   dropped too). Every chunk goes through a [`StreamRedactor`] before `on_chunk` sees it, and
 //!   the result keeps the last [`SHELL_OUTPUT_TAIL`] bytes of the masked output. Time-out or
-//!   cancel: SIGTERM to the group, SIGKILL 2 s later if a member is left. zsh still reads
-//!   `~/.zshenv` (it does for every `-c`): what that file exports is the user's choice, and the
-//!   output is masked anyway.
+//!   cancel: SIGTERM to the group, SIGKILL 1.5 s later if a member is left. `-f` keeps zsh from
+//!   reading any startup file (`~/.zshenv` included), so nothing the user exports there reaches
+//!   the shell; `PATH` comes from the daemon, or a default with Homebrew's folders.
 //! - `read_file` and `write_file` take the path the policy judged (`paths::resolve`, so free of
 //!   links) and open it by walking from `/` one component at a time with `openat(O_NOFOLLOW)`:
 //!   any symbolic link met at open time is refused, so a link swapped in after the decision
 //!   cannot redirect the call. `read_file` uses that no-follow walk (no re-check by `F_GETPATH`).
 //!   `write_file` writes a unique temporary file next to the target (mode 0600 for a new file,
-//!   the old mode otherwise), then `renameat` over it.
+//!   the old permission bits otherwise, without setuid, setgid or sticky), then `renameat` over
+//!   it. A read-only file (no owner write bit) is only replaced when the caller allows it (Full
+//!   access).
 //!
 //! The text these tools return is not masked here, except the shell output: the caller passes
 //! every tool result through the turn's `Redactor` (`redact.rs`).
@@ -36,10 +38,14 @@ pub const SHELL_OUTPUT_TAIL: usize = 32 * 1024;
 pub const READ_FILE_MAX: u64 = 256 * 1024;
 
 /// SIGTERM to SIGKILL.
-const KILL_GRACE: Duration = Duration::from_secs(2);
+const KILL_GRACE: Duration = Duration::from_millis(1500);
 /// After the shell exits, how long output from its leftover children is still read.
 const DRAIN_GRACE: Duration = Duration::from_millis(250);
-const DEFAULT_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
+/// After a kill, how long the pipe is still read (keeps a stop within about 2 s).
+const DRAIN_AFTER_KILL: Duration = Duration::from_millis(100);
+const DEFAULT_PATH: &str = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+/// `write_file` counts the old file's lines up to this size; past it `removed` is `u32::MAX`.
+const COUNT_LINES_MAX: u64 = 8 * 1024 * 1024;
 
 /// Variables a shell inherits from the daemon (plus every `LC_*`). Nothing else: the daemon's
 /// environment may hold provider keys, tokens or values taken from the vault.
@@ -107,7 +113,8 @@ async fn run_shell_with_env(
     let (reader, writer) = std::io::pipe()?;
     let writer_err = writer.try_clone()?;
     let mut cmd = tokio::process::Command::new("/bin/zsh");
-    cmd.arg("-c")
+    cmd.arg("-f")
+        .arg("-c")
         .arg(command)
         .current_dir(cwd)
         .stdin(Stdio::null())
@@ -148,7 +155,12 @@ async fn run_shell_with_env(
         status = child.wait().await.ok();
     }
     // Output still in the pipe, and from children that outlive the shell, for a short while.
-    let drain_until = tokio::time::Instant::now() + DRAIN_GRACE;
+    let grace = if timed_out || cancelled {
+        DRAIN_AFTER_KILL
+    } else {
+        DRAIN_GRACE
+    };
+    let drain_until = tokio::time::Instant::now() + grace;
     while !eof {
         match tokio::time::timeout_at(drain_until, rx.read(&mut buf)).await {
             Ok(Ok(0)) | Ok(Err(_)) | Err(_) => eof = true,
@@ -341,8 +353,13 @@ pub fn read_file(path: &Path) -> Result<String, String> {
 }
 
 /// Writes `content` to `path` (creating missing parent folders, mode 0700) through a temporary
-/// file and a rename, never following a link.
-pub fn write_file(path: &Path, content: &str) -> Result<FileWrite, String> {
+/// file and a rename, never following a link. An existing file without the owner write bit is
+/// refused unless `overwrite_read_only` (pass `true` in Full access only).
+pub fn write_file(
+    path: &Path,
+    content: &str,
+    overwrite_read_only: bool,
+) -> Result<FileWrite, String> {
     let (dir, name) = open_parent(path, true)?;
     let (created, removed, mode) = match openat(
         &dir,
@@ -358,8 +375,17 @@ pub fn write_file(path: &Path, content: &str) -> Result<FileWrite, String> {
             if !meta.is_file() {
                 return Err("the path exists and is not a regular file".into());
             }
-            let removed = count_lines_in(file)?;
-            (false, removed, meta.permissions().mode() & 0o7777)
+            let mode = meta.permissions().mode();
+            if mode & 0o200 == 0 && !overwrite_read_only {
+                return Err("refused: the file is read-only".into());
+            }
+            let removed = if meta.len() > COUNT_LINES_MAX {
+                u32::MAX
+            } else {
+                count_lines_in(file)?
+            };
+            // Permission bits only: never carry setuid, setgid or sticky to the new file.
+            (false, removed, mode & 0o777)
         }
         Err(e) if e.raw_os_error() == Some(libc::ENOENT) => (true, 0, 0o600),
         Err(e) => return Err(open_error(&dir, &name, &e, "the file")),
@@ -400,15 +426,22 @@ fn count_lines(bytes: &[u8]) -> u32 {
     u32::try_from(feeds + partial).unwrap_or(u32::MAX)
 }
 
-fn count_lines_in(mut file: std::fs::File) -> Result<u32, String> {
+/// Lines of the old file, read up to [`COUNT_LINES_MAX`] bytes (`u32::MAX` past it: the file
+/// grew after its size was checked).
+fn count_lines_in(file: std::fs::File) -> Result<u32, String> {
+    let mut file = file.take(COUNT_LINES_MAX + 1);
     let mut buf = vec![0u8; 64 * 1024];
-    let (mut feeds, mut last) = (0usize, None);
+    let (mut feeds, mut last, mut total) = (0usize, None, 0u64);
     loop {
         let n = file
             .read(&mut buf)
             .map_err(|e| format!("cannot read the old file: {}", e.kind()))?;
         if n == 0 {
             break;
+        }
+        total += n as u64;
+        if total > COUNT_LINES_MAX {
+            return Ok(u32::MAX);
         }
         feeds += buf[..n].iter().filter(|&&b| b == b'\n').count();
         last = Some(buf[n - 1]);
@@ -822,15 +855,15 @@ mod tests {
     #[test]
     fn write_file_creates_parents_and_counts() {
         let (_d, dir) = canon_dir();
-        let w = write_file(&dir.join("a/b/MEMORY.md"), "l1\nl2\n").unwrap();
+        let w = write_file(&dir.join("a/b/MEMORY.md"), "l1\nl2\n", false).unwrap();
         assert_eq!((w.created, w.added, w.removed), (true, 2, 0));
-        let w = write_file(&dir.join("a/b/MEMORY.md"), "l1\n").unwrap();
+        let w = write_file(&dir.join("a/b/MEMORY.md"), "l1\n", false).unwrap();
         assert_eq!((w.created, w.added, w.removed), (false, 1, 2));
         assert_eq!(
             fs::read_to_string(dir.join("a/b/MEMORY.md")).unwrap(),
             "l1\n"
         );
-        let w = write_file(&dir.join("a/b/MEMORY.md"), "no newline").unwrap();
+        let w = write_file(&dir.join("a/b/MEMORY.md"), "no newline", false).unwrap();
         assert_eq!((w.added, w.removed), (1, 1));
         // No temporary file is left behind.
         let names: Vec<_> = fs::read_dir(dir.join("a/b")).unwrap().collect();
@@ -841,12 +874,12 @@ mod tests {
     fn write_file_modes() {
         let (_d, dir) = canon_dir();
         let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
-        write_file(&dir.join("new/x.txt"), "x").unwrap();
+        write_file(&dir.join("new/x.txt"), "x", false).unwrap();
         assert_eq!(mode(&dir.join("new/x.txt")), 0o600);
         assert_eq!(mode(&dir.join("new")), 0o700);
         fs::write(dir.join("shared.txt"), "old").unwrap();
         fs::set_permissions(dir.join("shared.txt"), fs::Permissions::from_mode(0o644)).unwrap();
-        write_file(&dir.join("shared.txt"), "new").unwrap();
+        write_file(&dir.join("shared.txt"), "new", false).unwrap();
         assert_eq!(mode(&dir.join("shared.txt")), 0o644);
     }
 
@@ -866,7 +899,7 @@ mod tests {
             "bot/out/x.txt",
             "bot/out/sub/x.txt",
         ] {
-            let e = write_file(&dir.join(rel), "pwned").unwrap_err();
+            let e = write_file(&dir.join(rel), "pwned", false).unwrap_err();
             assert!(e.contains("symbolic link"), "{rel}: {e}");
         }
         assert_eq!(
@@ -876,9 +909,9 @@ mod tests {
         assert!(!outside.join("new.txt").exists());
         assert!(!outside.join("x.txt").exists() && !outside.join("sub").exists());
         // `..` and relative paths: the caller must pass the resolved path.
-        assert!(write_file(&dir.join("bot/../bot/a.txt"), "x").is_err());
-        assert!(write_file(Path::new("bot/a.txt"), "x").is_err());
-        assert!(write_file(&dir.join("bot"), "x").is_err());
+        assert!(write_file(&dir.join("bot/../bot/a.txt"), "x", false).is_err());
+        assert!(write_file(Path::new("bot/a.txt"), "x", false).is_err());
+        assert!(write_file(&dir.join("bot"), "x", false).is_err());
     }
 
     #[test]
@@ -888,7 +921,147 @@ mod tests {
         if fs::canonicalize(d.path()).unwrap() == d.path() {
             return;
         }
-        let e = write_file(&d.path().join("x.txt"), "x").unwrap_err();
+        let e = write_file(&d.path().join("x.txt"), "x", false).unwrap_err();
         assert!(e.contains("symbolic link"), "{e}");
+    }
+    #[tokio::test]
+    async fn shell_tail_starts_on_a_utf8_boundary() {
+        let (_d, dir) = canon_dir();
+        // One ASCII byte then 20000 two-byte characters: the cut falls inside one.
+        let r = sh(
+            "printf a; for i in {1..20000}; do printf '\\303\\251'; done",
+            &dir,
+            SHELL_DEFAULT_TIMEOUT,
+        )
+        .await;
+        let (header, body) = r.output.split_once('\n').unwrap();
+        assert!(header.starts_with("[output truncated"), "{header}");
+        assert!(!body.contains('\u{FFFD}'));
+        assert!(body.starts_with('\u{e9}'));
+        assert!(body.chars().all(|c| c == '\u{e9}'));
+        assert!(body.len() >= SHELL_OUTPUT_TAIL - 1);
+    }
+
+    #[tokio::test]
+    async fn shell_ignoring_sigterm_gets_sigkill() {
+        let (_d, dir) = canon_dir();
+        let r = run_shell_with_env(
+            "trap '' TERM; sleep 30 & echo $! > child.pid; wait; sleep 30",
+            &dir,
+            Duration::from_millis(200),
+            &CancellationToken::new(),
+            &Redactor::default(),
+            &mut |_| {},
+            test_env(&dir, &[]),
+        )
+        .await
+        .unwrap();
+        assert!(r.timed_out, "{r:?}");
+        // 200 ms, then 1.5 s of grace before SIGKILL, then a short drain.
+        assert!(r.duration_ms >= 1_600, "{r:?}");
+        assert!(r.duration_ms < 2_500, "{r:?}");
+        let pid: i32 = fs::read_to_string(dir.join("child.pid"))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        assert!(gone_soon(pid), "child {pid} survived SIGKILL");
+    }
+
+    fn gone_soon(pid: i32) -> bool {
+        for _ in 0..50 {
+            if !alive(pid) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        false
+    }
+
+    #[tokio::test]
+    async fn dropping_the_future_kills_the_group() {
+        let (_d, dir) = canon_dir();
+        let pid_file = dir.join("child.pid");
+        let r = Redactor::default();
+        let tok = CancellationToken::new();
+        let mut sink = |_: &[u8]| {};
+        let fut = run_shell_with_env(
+            "sleep 60 & echo $! > child.pid; wait",
+            &dir,
+            SHELL_DEFAULT_TIMEOUT,
+            &tok,
+            &r,
+            &mut sink,
+            test_env(&dir, &[]),
+        );
+        // The future is dropped when the time-out fires.
+        let res = tokio::time::timeout(Duration::from_millis(500), fut).await;
+        assert!(res.is_err());
+        let pid: i32 = fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        assert!(gone_soon(pid), "child {pid} survived the drop");
+    }
+
+    #[tokio::test]
+    async fn shell_reads_no_startup_file() {
+        let (_d, dir) = canon_dir();
+        fs::write(
+            dir.join(".zshenv"),
+            format!("export LEAKED_FROM_ZSHENV={KEY}\n"),
+        )
+        .unwrap();
+        fs::write(dir.join(".zshrc"), "export LEAKED_FROM_ZSHRC=1\n").unwrap();
+        let r = sh("env", &dir, SHELL_DEFAULT_TIMEOUT).await;
+        assert!(!r.output.contains("LEAKED_FROM"), "{}", r.output);
+    }
+
+    #[test]
+    fn write_file_clears_special_bits_and_guards_read_only_files() {
+        let (_d, dir) = canon_dir();
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o7777;
+        let special = dir.join("special.sh");
+        fs::write(&special, "old").unwrap();
+        fs::set_permissions(&special, fs::Permissions::from_mode(0o6755)).unwrap();
+        write_file(&special, "new", false).unwrap();
+        assert_eq!(mode(&special), 0o755);
+        let ro = dir.join("ro.txt");
+        fs::write(&ro, "keep").unwrap();
+        fs::set_permissions(&ro, fs::Permissions::from_mode(0o444)).unwrap();
+        let e = write_file(&ro, "x", false).unwrap_err();
+        assert!(e.contains("read-only"), "{e}");
+        assert_eq!(fs::read_to_string(&ro).unwrap(), "keep");
+        // Full access may replace it; the mode is kept.
+        write_file(&ro, "x", true).unwrap();
+        assert_eq!(fs::read_to_string(&ro).unwrap(), "x");
+        assert_eq!(mode(&ro), 0o444);
+    }
+
+    #[test]
+    fn write_file_refuses_a_fifo_without_blocking() {
+        let (_d, dir) = canon_dir();
+        let fifo = dir.join("pipe");
+        let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        // SAFETY: valid NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        assert!(
+            write_file(&fifo, "x", false)
+                .unwrap_err()
+                .contains("regular file")
+        );
+    }
+
+    #[test]
+    fn write_file_caps_the_old_line_count() {
+        let (_d, dir) = canon_dir();
+        let big = dir.join("big.log");
+        let f = fs::File::create(&big).unwrap();
+        // Sparse: no 9 MiB actually written.
+        f.set_len(COUNT_LINES_MAX + 1).unwrap();
+        drop(f);
+        let w = write_file(&big, "short\n", false).unwrap();
+        assert_eq!((w.created, w.added, w.removed), (false, 1, u32::MAX));
     }
 }

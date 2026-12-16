@@ -46,7 +46,7 @@ use crate::inbox::InboxOrigin;
 use crate::model::{Bot, BotMode};
 use crate::policy::{Decision, RefuseReason, effective_mode};
 use std::os::unix::fs::MetadataExt;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 /// Secret files refused by name wherever they are (a safety net under the folder roots).
 const SECRET_FILE_NAMES: [&str; 3] = ["api-token", "computer.token", "agent-browser.token"];
@@ -60,7 +60,7 @@ const VAULT_DELIVERY_FOLDER: &str = "fondation-secrets";
 
 /// Credential and private-data locations under the home (folders or files): a card outside
 /// Full access. Shell histories (`~/.*_history`) are matched by name on top of these.
-pub const CREDENTIAL_PATHS: [&str; 34] = [
+pub const CREDENTIAL_PATHS: [&str; 36] = [
     ".ssh",
     ".aws",
     ".gnupg",
@@ -74,6 +74,8 @@ pub const CREDENTIAL_PATHS: [&str; 34] = [
     ".pypirc",
     ".docker/config.json",
     ".kube",
+    ".vault-token",
+    ".terraform.d",
     ".codex",
     ".claude",
     ".zsh_history",
@@ -140,10 +142,13 @@ struct Node {
     folded: Vec<String>,
 }
 
-/// The protected locations of one daemon and user. Build it once per turn with
-/// [`ProtectedRoots::load`]: it stats every location then.
+/// The protected locations of one daemon and user. [`ProtectedRoots::load`] stats every
+/// location; [`decide_native`] stats them again at each call (about 40 locations, well under a
+/// millisecond), so a location created during the turn is matched by identity too.
 #[derive(Debug, Clone)]
 pub struct ProtectedRoots {
+    home_path: PathBuf,
+    data_dir: PathBuf,
     home: Root,
     secret: Vec<Root>,
     credential: Vec<Root>,
@@ -164,10 +169,17 @@ impl ProtectedRoots {
             .map(|p| Root::new(&home.join(p)))
             .collect();
         Self {
+            home_path: home.to_path_buf(),
+            data_dir: data_dir.to_path_buf(),
             home: Root::new(home),
             secret,
             credential,
         }
+    }
+
+    /// The same locations, statted again now.
+    pub fn reload(&self) -> Self {
+        Self::load(&self.home_path, &self.data_dir)
     }
 
     /// Fondation secret, judged from the nearest ancestor out: inside the bot's folder (and not
@@ -213,8 +225,8 @@ impl ProtectedRoots {
 /// Decides one native tool call. Pass the bot as stored and the origin of the turn's inbox
 /// entry: the mode applied is `effective_mode(bot.mode, origin)` (a webhook turn runs as
 /// Supervised; an already clamped bot gives the same result). `bot_dir` is
-/// `~/.fondation/bots/<id>/`; `stopped` is the global stop; `roots` are the protected
-/// locations loaded for this turn. Auto's allowed folders are `bot.policy.allowed_folders`, the
+/// `~/.fondation/bots/<id>/`; `stopped` is the global stop; `roots` names the protected
+/// locations (statted again for this call). Auto's allowed folders are `bot.policy.allowed_folders`, the
 /// list `app_open` of a file uses; a relative entry never matches.
 pub fn decide_native(
     bot: &Bot,
@@ -234,6 +246,7 @@ pub fn decide_native(
     let Some(real) = canonical(target) else {
         return Decision::AskCard;
     };
+    let roots = &roots.reload();
     // The shell's cwd is not a file it reads: secrets are judged on the file tools only.
     let is_file_call = !matches!(call, NativeToolCall::Shell { .. });
     if is_file_call && roots.is_secret(&real, bot_dir) {
@@ -812,6 +825,44 @@ mod tests {
         assert_refused_everywhere(&f, &f.bot_dir, &via(&userdata.join("other")));
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn location_created_after_load_is_matched_by_identity() {
+        let f = fixture();
+        let roots = f.roots();
+        // `~/.ssh` did not exist when the roots were loaded.
+        let ssh = f.home.join(".ssh");
+        fs::create_dir_all(&ssh).unwrap();
+        fs::write(ssh.join("id"), "k").unwrap();
+        let real = fs::canonicalize(ssh.join("id")).unwrap();
+        let via = Path::new("/System/Volumes/Data").join(real.strip_prefix("/").unwrap());
+        if !via.exists() {
+            return;
+        }
+        let b = bot(BotMode::Auto, &[]);
+        let call = NativeToolCall::ReadFile { path: &via };
+        assert_eq!(
+            decide_native(&b, &f.bot_dir, &call, false, InboxOrigin::Local, &roots),
+            Decision::AskCard
+        );
+    }
+
+    #[test]
+    fn roots_load_is_cheap() {
+        let f = fixture();
+        let roots = f.roots();
+        let started = std::time::Instant::now();
+        for _ in 0..200 {
+            std::hint::black_box(roots.reload());
+        }
+        let per_call = started.elapsed() / 200;
+        eprintln!("ProtectedRoots::reload: {per_call:?} per call");
+        assert!(
+            per_call < std::time::Duration::from_millis(20),
+            "{per_call:?}"
+        );
+    }
+
     #[test]
     fn hard_linked_files_are_refused_outside_full_access() {
         let f = fixture();
@@ -858,6 +909,7 @@ mod tests {
                 ".codex/auth.json",
                 ".claude/.credentials.json",
                 ".kube/config",
+                ".terraform.d/credentials.tfrc.json",
                 "Library/Messages/chat.db",
                 "Library/Mail/V10/x.emlx",
                 "Library/Application Support/Google/Chrome/Default/Login Data",

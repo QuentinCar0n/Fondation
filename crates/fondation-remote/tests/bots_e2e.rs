@@ -102,6 +102,8 @@ struct Daemon {
     base: String,
     http: reqwest::Client,
     agent_dir: PathBuf,
+    /// The daemon's API token, sent on every request like the apps do (Ruling I11, C-2).
+    token: String,
 }
 
 /// A daemon over `dir`: state in `dir/data`, bot folders in `dir/bots`, fakes in `dir`.
@@ -141,6 +143,7 @@ async fn spawn_daemon_at(
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let rt = FondationRuntime::new(id, store, assets, reg, port);
+    let token = fondation_remote::local_guard::ensure_token(rt.store.data_dir()).unwrap();
     if after_restart {
         fondation_remote::boot_recovery::reconcile_interrupted_runs(&rt);
     }
@@ -157,6 +160,7 @@ async fn spawn_daemon_at(
             .build()
             .unwrap(),
         agent_dir: agent_dir.to_path_buf(),
+        token,
     }
 }
 
@@ -167,7 +171,10 @@ impl Daemon {
         path: &str,
         body: Option<Value>,
     ) -> (u16, Value) {
-        let mut req = self.http.request(method, format!("{}{path}", self.base));
+        let mut req = self
+            .http
+            .request(method, format!("{}{path}", self.base))
+            .bearer_auth(&self.token);
         if let Some(b) = body {
             req = req.json(&b);
         }

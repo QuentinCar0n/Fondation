@@ -19,6 +19,14 @@ pub struct RuntimeMcpBridge {
 impl McpRuntimeBridge for RuntimeMcpBridge {
     async fn call_tool(&self, tool: &str, args: Value) -> Result<Value, String> {
         let rt = &self.rt;
+        // A call from a bot turn (`/mcp/bot/{home thread}`): what it launches, runs or schedules
+        // carries the bot, so its stop, removal and turn end reach them (bots_glue.rs, C-1).
+        let bot = crate::bots_glue::calling_bot();
+        let note_run = |thread_id: &str, run_id: Option<&str>| {
+            if let Some(b) = &bot {
+                crate::bots_glue::note_bot_run(rt, b, thread_id, run_id);
+            }
+        };
         match tool {
             // ── Orchestrator & Capabilities ──
             "orchestrator_capabilities" => {
@@ -80,6 +88,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                         use_worktree: use_wt,
                     },
                 })?;
+                note_run(&child_id, None);
                 Ok(json!({
                     "childThreadId": child_id,
                     "receipt": receipt,
@@ -150,6 +159,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                     .ok_or_else(|| "missing text".to_string())?
                     .to_string();
                 let run_id = format!("run_{}", uuid::Uuid::now_v7().simple());
+                note_run(&tid, Some(&run_id));
                 let r = rt.dispatch(CommandEnvelope {
                     idempotency_key: format!("send_{run_id}"),
                     command: OrchestrationCommand::SendTurn {
@@ -190,6 +200,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                         task_id: None,
                     },
                 };
+                note_run(&tid, Some(&run_id));
                 let r = rt.dispatch(CommandEnvelope {
                     idempotency_key: format!("q_{run_id}"),
                     command: OrchestrationCommand::QueueTurn {
@@ -247,7 +258,12 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                             .and_then(Value::as_str)
                             .map(String::from),
                         parent_thread_id: None,
-                        link_origin: Some("mcp_launch".into()),
+                        link_origin: Some(
+                            bot.as_deref().map_or_else(
+                                || "mcp_launch".into(),
+                                crate::bots_glue::spawn_origin,
+                            ),
+                        ),
                         is_side_chat: false,
                     },
                 })?;
@@ -342,6 +358,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                     },
                 })?;
                 let _ = rt.store.copy_items_for_fork(&src, &new_id, None);
+                note_run(&new_id, None);
                 Ok(json!({ "new_thread_id": new_id, "receipt": r }))
             }
 
@@ -753,12 +770,18 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                 Ok(json!({ "unlinked": eid }))
             }
             "schedule_task" => {
-                let task = ScheduledTask {
-                    id: args
+                // A bot's task gets its own id (never one the caller names, which could replace
+                // a user's task): a stop or the bot's removal disables it.
+                let id = match &bot {
+                    Some(b) => crate::bots_glue::bot_task_id(b),
+                    None => args
                         .get("id")
                         .and_then(Value::as_str)
                         .map(String::from)
                         .unwrap_or_else(|| format!("sch_{}", uuid::Uuid::now_v7().simple())),
+                };
+                let task = ScheduledTask {
+                    id,
                     project_id: args
                         .get("project_id")
                         .and_then(Value::as_str)
@@ -816,6 +839,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                     .and_then(Value::as_str)
                     .ok_or_else(|| "missing id".to_string())?;
                 let tid = rt.trigger_scheduled_task(id)?;
+                note_run(&tid, None);
                 Ok(json!({ "triggered": true, "thread_id": tid }))
             }
             "request_secret" => crate::secret_requests::request_secret(rt, &args).await,

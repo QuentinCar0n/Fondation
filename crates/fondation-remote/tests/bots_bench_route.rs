@@ -144,7 +144,9 @@ async fn daemon_with_bot() -> (
         "mode": "full_access",
         "template": "empty",
     });
-    let local = [("Host", "127.0.0.1")];
+    // Creating a bot needs the API token, even on loopback (Ruling I11, C-2).
+    let bearer = format!("Bearer {token}");
+    let local = [("Host", "127.0.0.1"), ("Authorization", bearer.as_str())];
     let (c, body) = raw(addr, "POST", "/api/bots", &local, &new_bot.to_string()).await;
     assert_eq!(c, 201, "{body}");
     let bot_id = json_body(&body)["id"].as_str().unwrap().to_string();

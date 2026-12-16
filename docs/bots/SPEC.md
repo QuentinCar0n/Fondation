@@ -482,6 +482,9 @@ Captures de chaque écran (Mac, iPhone, iPad) pour la preuve, comme pour la pari
   l'utilisateur ne peut pas piloter le Mac par elle sans lire ce jeton.
 - Le serveur MCP `fondation-computer` n'est servi qu'aux threads maison, avec le jeton porteur
   du thread ; un thread ordinaire ou un sous-agent n'y a pas accès.
+- Créer un bot, élargir son mode, le reprendre, écrire son inbox ou son `MEMORY.md` et répondre
+  à ses cartes exigent le jeton d'API du démon, même en loopback (tunnel exempté), sauf si le
+  démon tourne avec `FONDATION_BOTS_LOCAL_TOKEN=0`.
 - Les approbations à distance (iPhone) passent par Fondation Connect, déjà chiffré de bout en bout
   (Noise).
 - Les canaux externes (P3) n'acceptent que les expéditeurs listés ; un message d'un inconnu est

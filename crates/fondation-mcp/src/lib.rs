@@ -671,7 +671,11 @@ pub fn mcp_router(state: McpState) -> Router {
         .with_state(state)
 }
 
-async fn handle_mcp(State(st): State<McpState>, Json(req): Json<JsonRpcReq>) -> Json<JsonRpcResp> {
+/// One JSON-RPC request to the Fondation MCP server (the `/mcp` route, and the bots' own path).
+pub async fn handle_mcp(
+    State(st): State<McpState>,
+    Json(req): Json<JsonRpcReq>,
+) -> Json<JsonRpcResp> {
     let id = req.id.unwrap_or(Value::Null);
     let result = match req.method.as_str() {
         "initialize" => json!({

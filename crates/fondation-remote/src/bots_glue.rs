@@ -48,9 +48,9 @@ pub const BOT_PROJECT_PREFIX: &str = "prj_bot_";
 /// through `dispatch_bot_runtime`, which `intercept` lets through; a client key with this prefix
 /// is intercepted like any other.
 const BOT_TURN_KEY_PREFIX: &str = "bot_turn_";
-/// Set to `1` once the apps send the API token on loopback: the bot routes and commands that
-/// widen what a bot may do (`needs_local_token`, `command_needs_local_token`) then refuse a
-/// local request without it. Unset or anything else: not enforced (apps from before the token).
+/// The bot routes and commands that widen what a bot may do (`needs_local_token`,
+/// `command_needs_local_token`) refuse a local request without the API token, unless this is
+/// set to `0` (escape hatch for a client from before the token, C-2).
 pub const LOCAL_TOKEN_ENV: &str = "FONDATION_BOTS_LOCAL_TOKEN";
 /// Refusal of such a request (401, like the guard's own token refusal).
 pub const LOCAL_TOKEN_REFUSED: &str =
@@ -58,6 +58,75 @@ pub const LOCAL_TOKEN_REFUSED: &str =
 /// Refusal of a bot write on a connection without `orchestration:operate` (403).
 pub const OPERATE_REFUSED: &str = "This connection cannot change bots.";
 const DAEMON_GONE: &str = "daemon_unavailable";
+/// Path of a bot turn's primary Fondation MCP server, followed by its home thread id. What the
+/// bot launches or schedules through it is tagged with the bot (C-1).
+pub const BOT_MCP_PREFIX: &str = "/mcp/bot/";
+/// `link_origin` of a thread a bot turn launched through its MCP server, followed by the bot
+/// id. The end of the turn, a stop and the bot's removal cancel it.
+pub const BOT_SPAWN_ORIGIN: &str = "bot_spawn:";
+/// Id prefix of a scheduled task a bot made: `sch_bot.<bot id>.<uuid>` (a bot id has no dot).
+/// A stop and the bot's removal disable it and cancel the threads it runs in (their
+/// `link_origin` is `schedule:<task id>`).
+pub const BOT_TASK_PREFIX: &str = "sch_bot.";
+
+tokio::task_local! {
+    /// The bot whose turn makes the MCP call in progress (`/mcp/bot/{home thread}`).
+    static CALLING_BOT: String;
+}
+
+/// The bot whose turn makes the MCP call in progress, if any (read by `mcp_bridge`).
+pub fn calling_bot() -> Option<String> {
+    CALLING_BOT.try_with(Clone::clone).ok()
+}
+
+/// Runs `f` as an MCP call of `bot_id`'s turn.
+pub async fn as_calling_bot<F: std::future::Future>(bot_id: String, f: F) -> F::Output {
+    CALLING_BOT.scope(bot_id, f).await
+}
+
+/// `LOCAL_TOKEN_ENV`: the token is required unless it is `0`.
+fn local_token_from_env(value: Option<&str>) -> bool {
+    value.is_none_or(|v| v.trim() != "0")
+}
+
+/// `link_origin` of a thread launched by `bot_id`'s turn.
+pub fn spawn_origin(bot_id: &str) -> String {
+    format!("{BOT_SPAWN_ORIGIN}{bot_id}")
+}
+
+/// A new scheduled task id for `bot_id`.
+pub fn bot_task_id(bot_id: &str) -> String {
+    format!(
+        "{BOT_TASK_PREFIX}{bot_id}.{}",
+        uuid::Uuid::now_v7().simple()
+    )
+}
+
+/// The bot that made the scheduled task `task_id`, if a bot did.
+pub fn bot_of_task(task_id: &str) -> Option<&str> {
+    let (bot, _) = task_id.strip_prefix(BOT_TASK_PREFIX)?.split_once('.')?;
+    fondation_bots::paths::valid_bot_id(bot).then_some(bot)
+}
+
+/// The bot named by a `link_origin`: a thread its turn launched, or one a task it made runs in.
+fn bot_of_origin(origin: &str) -> Option<&str> {
+    origin
+        .strip_prefix(BOT_SPAWN_ORIGIN)
+        .or_else(|| origin.strip_prefix("schedule:").and_then(bot_of_task))
+}
+
+/// Notes a run a bot turn started on a thread it did not create (message, queue, a task run
+/// now, a delegated task under another thread): the cascade of that bot cancels it while it is
+/// the thread's run. `run_id` `None`: the thread's run at cascade time.
+pub fn note_bot_run(rt: &FondationRuntime, bot_id: &str, thread_id: &str, run_id: Option<&str>) {
+    if let Some(host) = rt.bot_host.get() {
+        host.spawned_runs
+            .lock()
+            .entry(bot_id.to_string())
+            .or_default()
+            .push((thread_id.to_string(), run_id.map(str::to_string)));
+    }
+}
 
 fn bot_project_id(bot_id: &str) -> String {
     format!(
@@ -114,26 +183,34 @@ fn report_run_id(rt: &FondationRuntime, thread_id: &str) -> String {
         .unwrap_or_else(|| format!("run_{}", uuid::Uuid::now_v7().simple()))
 }
 
+/// A run a bot turn started on a thread it did not create: thread id, run id (`None`: the
+/// thread's run at cascade time).
+type NotedRun = (String, Option<String>);
+
 /// `BotHost` over the daemon: every operation is an orchestration command on the home thread.
 pub struct RuntimeBotHost {
     rt: Weak<FondationRuntime>,
     /// System notes of the next turn of each home thread, taken by `session_for`.
     notes: Mutex<HashMap<String, Vec<String>>>,
-    /// Home threads whose next turn comes from a webhook (text opened by the webhook preamble):
-    /// `session_for_turn` gives it `fondation-computer` alone (Ruling I10).
+    /// Home threads whose next turn runs a webhook-origin entry (`start_home_turn_from` with
+    /// `InboxOrigin::Webhook`): `session_for_turn` gives it `fondation-computer` alone (Ruling
+    /// I10, C-3).
     webhook_turns: Mutex<HashSet<String>>,
-    /// `LOCAL_TOKEN_ENV` read at start (tests turn it on per runtime).
+    /// `LOCAL_TOKEN_ENV` read at start (tests turn it off per runtime).
     local_token: AtomicBool,
+    /// Runs each bot's turns started on threads they did not create (`note_bot_run`).
+    spawned_runs: Mutex<HashMap<String, Vec<NotedRun>>>,
 }
 
 impl RuntimeBotHost {
     pub fn new(rt: &Arc<FondationRuntime>) -> Self {
-        let local_token = std::env::var(LOCAL_TOKEN_ENV).is_ok_and(|v| v.trim() == "1");
+        let local_token = local_token_from_env(std::env::var(LOCAL_TOKEN_ENV).ok().as_deref());
         Self {
             rt: Arc::downgrade(rt),
             notes: Mutex::default(),
             webhook_turns: Mutex::default(),
             local_token: AtomicBool::new(local_token),
+            spawned_runs: Mutex::default(),
         }
     }
 
@@ -227,7 +304,8 @@ impl BotHost for RuntimeBotHost {
             Ok((p, m)) => (Some(p.to_string()), Some(m.to_string())),
             Err(_) => (None, None),
         };
-        rt.dispatch(CommandEnvelope {
+        // The bots' own work: never refused for want of a client token (C-2).
+        rt.dispatch_bot_runtime(CommandEnvelope {
             idempotency_key: new_key("bot_engine", thread_id),
             command: OrchestrationCommand::UpdateThread {
                 thread_id: thread_id.to_string(),
@@ -257,17 +335,18 @@ impl BotHost for RuntimeBotHost {
     }
 
     fn start_home_turn(&self, turn: HomeTurn) -> Result<(), String> {
+        self.start_home_turn_from(turn, InboxOrigin::Local)
+    }
+
+    fn start_home_turn_from(&self, turn: HomeTurn, origin: InboxOrigin) -> Result<(), String> {
         let rt = self.rt()?;
         let thread_id = turn.thread_id.clone();
         self.notes
             .lock()
             .insert(thread_id.clone(), turn.system_notes);
-        // `turn_text` opens every webhook-origin turn (and its relaunch after a usage limit)
-        // with the preamble. A user who types it only loses servers.
-        let webhook = turn
-            .text
-            .starts_with(fondation_bots::engine_provider::WEBHOOK_PREAMBLE);
-        if webhook {
+        // The typed origin of the entry, never the text: a body that opens with the webhook
+        // preamble changes nothing.
+        if origin == InboxOrigin::Webhook {
             self.webhook_turns.lock().insert(thread_id.clone());
         } else {
             self.webhook_turns.lock().remove(&thread_id);
@@ -351,24 +430,31 @@ impl BotHost for RuntimeBotHost {
     /// none keeps running shell or MCP tools after the turn (I6).
     fn cancel_turn(&self, thread_id: &str) {
         let Ok(rt) = self.rt() else { return };
+        // The turn's bot: what it launched (`BOT_SPAWN_ORIGIN`) and the runs it started on
+        // other threads stop with the turn (C-1).
+        let bot_id = rt
+            .bots
+            .get()
+            .and_then(|b| b.store.bot_by_home_thread(thread_id).ok().flatten())
+            .map(|b| b.id);
+        let spawn = bot_id.as_deref().map(spawn_origin);
+        let runs = bot_id
+            .as_deref()
+            .and_then(|b| self.spawned_runs.lock().remove(b))
+            .unwrap_or_default();
         let targets = match rt.store.load_orchestrator_state() {
-            Ok(state) => threads_to_cancel(&state, thread_id),
+            Ok(state) => {
+                let mut t =
+                    threads_to_cancel(&state, Some(thread_id), |o| spawn.as_deref() == Some(o));
+                add_noted_runs(&state, &runs, &mut t);
+                t
+            }
             Err(e) => {
                 tracing::warn!(error = %e, "bot_turn_threads_read_failed");
                 vec![thread_id.to_string()]
             }
         };
-        for tid in targets {
-            if let Err(e) = rt.dispatch(CommandEnvelope {
-                idempotency_key: new_key("bot_cancel", &tid),
-                command: OrchestrationCommand::CancelRun {
-                    thread_id: tid.clone(),
-                    reason: "bot_cancel".into(),
-                },
-            }) {
-                tracing::warn!(error = %e, "bot_turn_cancel_failed");
-            }
-        }
+        cancel_threads(&rt, &targets);
     }
 
     fn post_report(&self, thread_id: &str, text: &str) {
@@ -441,7 +527,8 @@ impl BotHost for RuntimeBotHost {
             CardAnswer::Once | CardAnswer::Session | CardAnswer::Deny => return,
         };
         let Ok(rt) = self.rt() else { return };
-        if let Err(e) = rt.dispatch(CommandEnvelope {
+        // The bots' own work: never refused for want of a client token (C-2).
+        if let Err(e) = rt.dispatch_bot_runtime(CommandEnvelope {
             idempotency_key: format!("bot_close_{request_id}"),
             command: OrchestrationCommand::RespondApproval {
                 thread_id: thread_id.to_string(),
@@ -457,6 +544,18 @@ impl BotHost for RuntimeBotHost {
 
     fn publish(&self, ev: BotEvent) {
         let Ok(rt) = self.rt() else { return };
+        // A stop, a pause and a removal end what the bot left behind (C-1): its scheduled
+        // tasks are disabled, and the threads it launched or its tasks run in are cancelled.
+        match &ev {
+            BotEvent::Stopped { stopped: true } => self.stop_bot_work(&rt, None),
+            BotEvent::Updated {
+                bot_id,
+                status: fondation_bots::BotStatus::Paused | fondation_bots::BotStatus::Stopped,
+                ..
+            }
+            | BotEvent::Deleted { bot_id } => self.stop_bot_work(&rt, Some(bot_id)),
+            _ => {}
+        }
         let ev = match ev {
             BotEvent::Updated {
                 bot_id,
@@ -487,18 +586,22 @@ impl BotHost for RuntimeBotHost {
 /// goes, then the live threads of its `prj_bot_` project whose parent chain leads back to it.
 /// A side chat the user opened (and what descends from it) is the user's, not the bot's: it
 /// stays.
-fn threads_to_cancel(state: &OrchestratorState, home: &str) -> Vec<String> {
-    let Some(home_thread) = state.threads.get(home) else {
-        return vec![home.to_string()];
-    };
-    let mut out = Vec::new();
-    if active_run_id(&home_thread.run_state).is_some() {
-        out.push(home.to_string());
+fn threads_to_cancel(
+    state: &OrchestratorState,
+    home: Option<&str>,
+    origin_matches: impl Fn(&str) -> bool,
+) -> Vec<String> {
+    // Roots: the home thread and the threads whose `link_origin` names the bot, any project.
+    let mut roots: HashSet<&str> = state
+        .threads
+        .values()
+        .filter(|t| t.link_origin.as_deref().is_some_and(&origin_matches))
+        .map(|t| t.id.as_str())
+        .collect();
+    if let Some(home) = home {
+        roots.insert(home);
     }
-    if !is_bot_project(&home_thread.project_id) {
-        return out;
-    }
-    let descends_from_home = |start: &fondation_protocol::ThreadSummary| {
+    let under_a_root = |start: &fondation_protocol::ThreadSummary| {
         let mut at = start;
         // A parent chain is short; the bound only guards against a cycle.
         for _ in 0..64 {
@@ -506,7 +609,7 @@ fn threads_to_cancel(state: &OrchestratorState, home: &str) -> Vec<String> {
                 return false;
             }
             match at.parent_thread_id.as_deref() {
-                Some(p) if p == home => return true,
+                Some(p) if roots.contains(p) => return true,
                 Some(p) => match state.threads.get(p) {
                     Some(parent) => at = parent,
                     None => return false,
@@ -516,19 +619,121 @@ fn threads_to_cancel(state: &OrchestratorState, home: &str) -> Vec<String> {
         }
         false
     };
+    let mut out = Vec::new();
+    match home.map(|h| (h, state.threads.get(h))) {
+        Some((h, None)) => out.push(h.to_string()),
+        Some((h, Some(t))) if active_run_id(&t.run_state).is_some() => out.push(h.to_string()),
+        _ => {}
+    }
     let mut live: Vec<&fondation_protocol::ThreadSummary> = state
         .threads
         .values()
         .filter(|t| {
-            t.id != home
-                && t.project_id == home_thread.project_id
+            Some(t.id.as_str()) != home
                 && active_run_id(&t.run_state).is_some()
-                && descends_from_home(t)
+                && (roots.contains(t.id.as_str()) || under_a_root(t))
         })
         .collect();
     live.sort_by(|a, b| a.id.cmp(&b.id));
     out.extend(live.into_iter().map(|t| t.id.clone()));
     out
+}
+
+/// Adds to `targets` each noted run (`note_bot_run`) still the run of its thread.
+fn add_noted_runs(state: &OrchestratorState, runs: &[NotedRun], targets: &mut Vec<String>) {
+    for (tid, run) in runs {
+        let current = state
+            .threads
+            .get(tid)
+            .and_then(|t| active_run_id(&t.run_state));
+        let still = match (current, run.as_deref()) {
+            (Some(c), Some(r)) => c == r,
+            (Some(_), None) => true,
+            (None, _) => false,
+        };
+        if still && !targets.contains(tid) {
+            targets.push(tid.clone());
+        }
+    }
+}
+
+fn cancel_threads(rt: &Arc<FondationRuntime>, targets: &[String]) {
+    for tid in targets {
+        if let Err(e) = rt.dispatch(CommandEnvelope {
+            idempotency_key: new_key("bot_cancel", tid),
+            command: OrchestrationCommand::CancelRun {
+                thread_id: tid.clone(),
+                reason: "bot_cancel".into(),
+            },
+        }) {
+            tracing::warn!(error = %e, "bot_turn_cancel_failed");
+        }
+    }
+}
+
+impl RuntimeBotHost {
+    /// A stop (`bot_id` `None`: every bot), a pause or a removal: disables the bot's scheduled
+    /// tasks and cancels the threads it launched or its tasks run in, with their subthreads,
+    /// and the runs it started on other threads (C-1).
+    fn stop_bot_work(&self, rt: &Arc<FondationRuntime>, bot_id: Option<&str>) {
+        let ours = |b: &str| bot_id.is_none_or(|id| id == b);
+        match rt.store.list_scheduled_tasks() {
+            Ok(tasks) => {
+                for mut task in tasks {
+                    if task.enabled && bot_of_task(&task.id).is_some_and(ours) {
+                        task.enabled = false;
+                        match rt.store.upsert_scheduled_task(&task, now_ms()) {
+                            Ok(()) => tracing::info!("bot_scheduled_task_disabled"),
+                            Err(e) => {
+                                tracing::warn!(error = %e, "bot_scheduled_task_disable_failed");
+                            }
+                        }
+                    }
+                }
+            }
+            Err(e) => tracing::warn!(error = %e, "bot_scheduled_tasks_read_failed"),
+        }
+        let runs: Vec<NotedRun> = {
+            let mut noted = self.spawned_runs.lock();
+            match bot_id {
+                Some(id) => noted.remove(id).unwrap_or_default(),
+                None => noted.drain().flat_map(|(_, r)| r).collect(),
+            }
+        };
+        match rt.store.load_orchestrator_state() {
+            Ok(state) => {
+                let mut targets =
+                    threads_to_cancel(&state, None, |o| bot_of_origin(o).is_some_and(ours));
+                add_noted_runs(&state, &runs, &mut targets);
+                cancel_threads(rt, &targets);
+            }
+            Err(e) => tracing::warn!(error = %e, "bot_turn_threads_read_failed"),
+        }
+    }
+}
+
+/// `POST /mcp/bot/{home thread}`: the primary Fondation MCP server for a bot turn. Same tools
+/// as `/mcp`, run as calls of that bot, so what they launch or schedule carries its tag (C-1).
+async fn bot_mcp(
+    State(rt): State<Arc<FondationRuntime>>,
+    axum::extract::Path(thread_id): axum::extract::Path<String>,
+    body: axum::Json<fondation_mcp::JsonRpcReq>,
+) -> Response {
+    let bot = rt
+        .bots
+        .get()
+        .and_then(|b| b.store.bot_by_home_thread(&thread_id).ok().flatten());
+    let Some(bot) = bot else {
+        return refusal(StatusCode::NOT_FOUND, "No bot has this home thread.");
+    };
+    let state = fondation_mcp::McpState {
+        bridge: Arc::new(crate::mcp_bridge::RuntimeMcpBridge {
+            rt: Arc::clone(&rt),
+        }),
+    };
+    as_calling_bot(bot.id, fondation_mcp::handle_mcp(State(state), body))
+        .await
+        .into_response()
 }
 
 /// Helper that is turned off (`FONDATION_COMPUTER_HELPER=none`): every call is unavailable.
@@ -642,7 +847,7 @@ pub fn install_with(
     let mut engines: HashMap<&'static str, Arc<dyn TurnEngine>> = HashMap::new();
     engines.insert(
         "provider",
-        Arc::new(ProviderEngine::new(host.clone(), paths.clone())),
+        Arc::new(ProviderEngine::new(host.clone(), paths.clone()).with_store(Arc::clone(&store))),
     );
     let supervisor = BotSupervisor::new(
         Arc::clone(&store),
@@ -775,7 +980,15 @@ fn guarded_router(rt: &Arc<FondationRuntime>, bots: BotsRuntime) -> Router {
         host: rt.bot_host.get().cloned(),
         has_operate: || crate::connection_scopes::has(AuthScope::OrchestrationOperate),
     });
-    bots_router(bots).route_layer(axum::middleware::from_fn_with_state(gate, bots_gate))
+    let bot_mcp_routes = Router::new()
+        .route(
+            &format!("{BOT_MCP_PREFIX}{{thread_id}}"),
+            axum::routing::post(bot_mcp),
+        )
+        .with_state(Arc::clone(rt));
+    bots_router(bots)
+        .route_layer(axum::middleware::from_fn_with_state(gate, bots_gate))
+        .merge(bot_mcp_routes)
 }
 
 struct GateState {
@@ -799,13 +1012,16 @@ pub fn needs_local_token(method: &Method, path: &str) -> bool {
     }
 }
 
-/// Refusal for a bot action that needs the API token, when the request in progress is a local
-/// one without it and the token is required (`LOCAL_TOKEN_ENV`). Commands and routes the daemon
-/// runs itself (no HTTP request) are never refused.
+/// Refusal for a bot action that needs the API token while it is required (`LOCAL_TOKEN_ENV`):
+/// a local request without it, and a command with no request auth at all (it did not come
+/// through the guard, C-2). The daemon's own bot work goes through `dispatch_bot_runtime`.
 fn local_token_refusal(host: Option<&RuntimeBotHost>) -> Option<String> {
     let required = host.is_some_and(RuntimeBotHost::local_token_required);
-    (required && local_guard::current_request_auth() == Some(RequestAuth::NoToken))
-        .then(|| LOCAL_TOKEN_REFUSED.to_string())
+    let refused = matches!(
+        local_guard::current_request_auth(),
+        None | Some(RequestAuth::NoToken)
+    );
+    (required && refused).then(|| LOCAL_TOKEN_REFUSED.to_string())
 }
 
 /// Route layer of the bot routes (I9, I11): any write under `/api/bots` needs
@@ -898,22 +1114,50 @@ pub fn dispatch_error_status(error: &str) -> StatusCode {
 
 /// `fondation-computer` and the turn's system notes, for a bot home thread only.
 pub fn session_for(rt: &FondationRuntime, thread_id: &str) -> SessionMcp {
-    session_for_turn(rt, thread_id).0
+    session_for_turn(rt, thread_id).session
 }
 
-/// `session_for`, and whether the turn comes from a webhook: such a turn gets this session
-/// alone, without the daemon's other servers (browser, devices, connectors, memory, widgets),
-/// so webhook data cannot reach them without a card (Ruling I10).
-pub fn session_for_turn(rt: &FondationRuntime, thread_id: &str) -> (SessionMcp, bool) {
+/// What a turn of a thread gets from the bots side.
+#[derive(Debug, Default)]
+pub struct BotTurnSession {
+    /// `fondation-computer` and the turn's notes (empty outside bot home threads).
+    pub session: SessionMcp,
+    /// The turn runs a webhook-origin entry: it gets `session` alone, without the daemon's
+    /// other servers (browser, devices, connectors, memory, widgets) and without the primary
+    /// Fondation MCP server, so webhook data cannot reach them (Ruling I10, C-3).
+    pub webhook: bool,
+    /// The thread is a bot home thread.
+    pub bot_home: bool,
+}
+
+impl BotTurnSession {
+    /// The primary Fondation MCP server of the turn: none for a webhook turn, the bot's own
+    /// path for a bot turn (what it launches or schedules there is tagged with its bot, C-1),
+    /// the plain `/mcp` otherwise.
+    pub fn primary_mcp_url(&self, http_port: u16, thread_id: &str) -> Option<String> {
+        if self.webhook {
+            None
+        } else if self.bot_home {
+            Some(format!(
+                "http://127.0.0.1:{http_port}{BOT_MCP_PREFIX}{thread_id}"
+            ))
+        } else {
+            Some(format!("http://127.0.0.1:{http_port}/mcp"))
+        }
+    }
+}
+
+/// `session_for`, whether the turn comes from a webhook, and whether the thread is a bot's.
+pub fn session_for_turn(rt: &FondationRuntime, thread_id: &str) -> BotTurnSession {
     let Some(bots) = rt.bots.get() else {
-        return (SessionMcp::default(), false);
+        return BotTurnSession::default();
     };
     match bots.store.bot_by_home_thread(thread_id) {
         Ok(Some(_)) => {}
-        Ok(None) => return (SessionMcp::default(), false),
+        Ok(None) => return BotTurnSession::default(),
         Err(e) => {
             tracing::warn!(error = %e, "bot_home_thread_lookup_failed");
-            return (SessionMcp::default(), false);
+            return BotTurnSession::default();
         }
     }
     let host = rt.bot_host.get();
@@ -931,7 +1175,11 @@ pub fn session_for_turn(rt: &FondationRuntime, thread_id: &str) -> (SessionMcp, 
         }],
         notes,
     };
-    (session, webhook)
+    BotTurnSession {
+        session,
+        webhook,
+        bot_home: true,
+    }
 }
 
 /// A message the user sends to a bot home thread (`SendTurn` or `QueueTurn`) goes to the bot
@@ -1176,6 +1424,8 @@ mod tests {
         modes: Mutex<Vec<RuntimeMode>>,
         /// Working folder of every provider turn, in order.
         cwds: Mutex<Vec<std::path::PathBuf>>,
+        /// Primary Fondation MCP server of every provider turn, in order.
+        endpoints: Mutex<Vec<Option<String>>>,
     }
 
     #[async_trait::async_trait]
@@ -1208,6 +1458,7 @@ mod tests {
         ) -> Result<(), ProviderError> {
             self.modes.lock().push(req.runtime_mode);
             self.cwds.lock().push(req.cwd.clone());
+            self.endpoints.lock().push(req.mcp_endpoint_url.clone());
             self.turns.lock().push((
                 req.thread_id.clone(),
                 req.run_id.clone(),
@@ -1278,6 +1529,8 @@ mod tests {
                 .unwrap();
         }
         let _router = install_with(&rt, Some(Arc::new(OkHelper)), Some(dir.path().join("bots")));
+        // These tests dispatch in process, outside any request: the token tests turn it on.
+        rt.bot_host.get().unwrap().set_local_token_required(false);
         let bots = rt.bots.get().expect("installed");
         let work = dir.path().join("work");
         let home = bots
@@ -1565,26 +1818,33 @@ mod tests {
             .unwrap_or_default()
     }
 
-    /// Ruling I10: a webhook turn gets `fondation-computer` and nothing else of the daemon's
-    /// session servers; the next local turn gets them all back.
+    /// Ruling I10 and C-3: a webhook turn, known by its typed origin, gets `fondation-computer`
+    /// and nothing else: no other session server and no primary Fondation MCP server. The next
+    /// local turn gets them all back, even when its text opens like a webhook one.
     #[tokio::test]
     async fn webhook_turn_gets_only_the_computer_server() {
         let r = rig(true).await;
         let host = &r.rt.bots.get().unwrap().host;
-        let webhook_text = format!(
+        let preamble_text = format!(
             "{}\n\nReview this",
             fondation_bots::engine_provider::WEBHOOK_PREAMBLE
         );
-        for (run, text) in [("run_w1", webhook_text.as_str()), ("run_l1", "local")] {
+        for (run, text, origin) in [
+            ("run_w1", "Review this", InboxOrigin::Webhook),
+            ("run_l1", preamble_text.as_str(), InboxOrigin::Local),
+        ] {
             let n = r.adapter.turns.lock().len();
-            host.start_home_turn(HomeTurn {
-                thread_id: r.home.clone(),
-                run_id: run.into(),
-                text: text.into(),
-                sender: None,
-                system_notes: vec!["You are Scout.".into()],
-                mode: BotMode::Supervised,
-            })
+            host.start_home_turn_from(
+                HomeTurn {
+                    thread_id: r.home.clone(),
+                    run_id: run.into(),
+                    text: text.into(),
+                    sender: None,
+                    system_notes: vec!["You are Scout.".into()],
+                    mode: BotMode::Supervised,
+                },
+                origin,
+            )
             .unwrap();
             wait_for("provider turn", || r.adapter.turns.lock().len() > n).await;
             r.rt.dispatch(CommandEnvelope {
@@ -1607,6 +1867,13 @@ mod tests {
         let local_tools = allowed_tools(&local.2);
         assert!(local_tools.contains(&"mcp__fondation-computer".to_string()));
         assert!(local_tools.len() > 1, "{local_tools:?}");
+        let endpoints = r.adapter.endpoints.lock().clone();
+        assert_eq!(endpoints[0], None, "no primary server for a webhook turn");
+        assert_eq!(
+            endpoints[1].as_deref(),
+            Some(format!("http://127.0.0.1:4321{BOT_MCP_PREFIX}{}", r.home).as_str()),
+            "a bot turn reaches the primary server on its own path"
+        );
     }
 
     /// Creates `id` in the bot's project under `parent` and starts a run on it.
@@ -1808,9 +2075,9 @@ mod tests {
         }
     }
 
-    /// Ruling I11: once the token is required, a local request without it cannot widen a bot
-    /// (mode, inbox, resume, card answer, message into the home thread); with the token it
-    /// can, and the daemon's own commands never need it.
+    /// Ruling I11 and C-2: with the token required, a local request without it cannot widen a
+    /// bot (mode, inbox, resume, card answer, message into the home thread), nor can a command
+    /// with no request auth; with the token it can.
     #[tokio::test]
     async fn widening_a_bot_from_loopback_needs_the_api_token() {
         let r = rig(true).await;
@@ -1897,11 +2164,199 @@ mod tests {
             pending.wait(Duration::from_secs(5), &cancel).await,
             CardAnswer::Session
         );
-        // In-process commands (the supervisor, the scheduler) are not HTTP requests.
-        let receipt =
+        // A command with no request auth (it did not come through the guard) is refused too
+        // (C-2); the bots' own work goes through `dispatch_bot_runtime`.
+        assert_eq!(
             r.rt.dispatch(send_turn(&r.home, "inproc", "run_ip", "x"))
+                .unwrap_err(),
+            LOCAL_TOKEN_REFUSED
+        );
+    }
+
+    /// One `tools/call` on the bot's own MCP path (`/mcp/bot/{home}`); returns the tool's JSON.
+    async fn bot_tool(r: &Rig, tool: &str, args: serde_json::Value) -> serde_json::Value {
+        let req: fondation_mcp::JsonRpcReq = serde_json::from_value(serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": { "name": tool, "arguments": args },
+        }))
+        .unwrap();
+        let resp = bot_mcp(
+            State(Arc::clone(&r.rt)),
+            axum::extract::Path(r.home.clone()),
+            axum::Json(req),
+        )
+        .await;
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let text = v["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{v}"));
+        serde_json::from_str(text).unwrap()
+    }
+
+    /// A run goes and no cancel is recorded (a run the provider has not started yet keeps
+    /// `Starting` with `cancel_requested`).
+    fn live(rt: &FondationRuntime, id: &str) -> bool {
+        let state = thread(rt, id).run_state;
+        !matches!(
+            state,
+            RunState::Starting {
+                cancel_requested: true,
+                ..
+            }
+        ) && active_run_id(&state).is_some()
+    }
+
+    /// C-1: a thread the bot's turn launches through its MCP server (no parent, another
+    /// project) carries the bot, and so does a run it starts on a thread of the user's. The end
+    /// of the turn cancels both.
+    #[tokio::test]
+    async fn what_a_bot_turn_launches_stops_with_the_turn() {
+        let r = rig(true).await;
+        let dir = tempfile::tempdir().unwrap();
+        let plain = plain_thread(&r.rt, dir.path());
+        let launched = bot_tool(
+            &r,
+            "t3_thread_launch",
+            serde_json::json!({
+                "project_id": "prj_plain",
+                "provider_instance_id": PROVIDER,
+                "prompt": "go",
+            }),
+        )
+        .await;
+        let launched = launched["thread_id"].as_str().unwrap().to_string();
+        let t = thread(&r.rt, &launched);
+        assert_eq!(t.link_origin, Some(spawn_origin(BOT)));
+        assert_eq!(t.parent_thread_id, None);
+        bot_tool(
+            &r,
+            "t3_thread_send",
+            serde_json::json!({ "thread_id": plain, "text": "help" }),
+        )
+        .await;
+        wait_for("both running", || {
+            live(&r.rt, &launched) && live(&r.rt, &plain)
+        })
+        .await;
+
+        r.rt.bots.get().unwrap().host.cancel_turn(&r.home);
+        wait_for("both cancelled", || {
+            !live(&r.rt, &launched) && !live(&r.rt, &plain)
+        })
+        .await;
+    }
+
+    /// A noted run is cancelled only while it is still its thread's run: a later run of the
+    /// user there is not the bot's.
+    #[tokio::test]
+    async fn a_noted_run_is_cancelled_only_while_it_runs() {
+        let r = rig(true).await;
+        let dir = tempfile::tempdir().unwrap();
+        let plain = plain_thread(&r.rt, dir.path());
+        r.rt.dispatch(send_turn(&plain, "user_run", "run_user", "mine"))
+            .unwrap();
+        wait_for("user run", || live(&r.rt, &plain)).await;
+        let state = r.rt.store.load_orchestrator_state().unwrap();
+        let mut targets = Vec::new();
+        add_noted_runs(
+            &state,
+            &[(plain.clone(), Some("run_bot_old".into()))],
+            &mut targets,
+        );
+        assert!(targets.is_empty());
+        add_noted_runs(
+            &state,
+            &[
+                (plain.clone(), Some("run_user".into())),
+                (plain.clone(), None),
+            ],
+            &mut targets,
+        );
+        assert_eq!(targets, vec![plain]);
+    }
+
+    /// C-1: a task the bot schedules gets a bot id (never the one it names) and runs in a
+    /// tagged thread. A pause, a stop of all bots and a removal disable it and cancel that
+    /// thread; a task scheduled on the plain `/mcp` is left alone.
+    #[tokio::test]
+    async fn a_bot_task_is_disabled_when_the_bot_stops() {
+        for ev in [
+            BotEvent::Updated {
+                bot_id: BOT.into(),
+                status: BotStatus::Paused,
+                status_reason: None,
+            },
+            BotEvent::Stopped { stopped: true },
+            BotEvent::Deleted { bot_id: BOT.into() },
+        ] {
+            let r = rig(true).await;
+            let dir = tempfile::tempdir().unwrap();
+            plain_thread(&r.rt, dir.path());
+            let task = bot_tool(
+                &r,
+                "schedule_task",
+                serde_json::json!({
+                    "id": "user_task",
+                    "project_id": "prj_plain",
+                    "provider_instance_id": PROVIDER,
+                    "prompt": "check",
+                }),
+            )
+            .await;
+            let task_id = task["id"].as_str().unwrap().to_string();
+            assert_eq!(bot_of_task(&task_id), Some(BOT), "{task_id}");
+            let user_task = crate::mcp_bridge::RuntimeMcpBridge {
+                rt: Arc::clone(&r.rt),
+            };
+            use fondation_mcp::McpRuntimeBridge;
+            user_task
+                .call_tool(
+                    "schedule_task",
+                    serde_json::json!({ "id": "user_task", "prompt": "mine" }),
+                )
+                .await
                 .unwrap();
-        assert_eq!(receipt.committed_seq, 0);
+            let run = r.rt.trigger_scheduled_task(&task_id).unwrap();
+            assert_eq!(
+                thread(&r.rt, &run).link_origin,
+                Some(format!("schedule:{task_id}"))
+            );
+            wait_for("task run", || live(&r.rt, &run)).await;
+
+            r.rt.bots.get().unwrap().host.publish(ev.clone());
+
+            wait_for("task thread cancelled", || !live(&r.rt, &run)).await;
+            let tasks = r.rt.store.list_scheduled_tasks().unwrap();
+            let enabled = |id: &str| tasks.iter().find(|t| t.id == id).unwrap().enabled;
+            assert!(!enabled(&task_id), "{ev:?}");
+            assert!(enabled("user_task"), "{ev:?}");
+        }
+    }
+
+    #[test]
+    fn bot_task_ids_name_their_bot() {
+        let id = bot_task_id("bot_a-1");
+        assert_eq!(bot_of_task(&id), Some("bot_a-1"));
+        assert_eq!(bot_of_task("sch_123"), None);
+        assert_eq!(bot_of_task("sch_bot.nope.x"), None);
+        assert_eq!(bot_of_origin(&format!("schedule:{id}")), Some("bot_a-1"));
+        assert_eq!(bot_of_origin("bot_spawn:bot_b"), Some("bot_b"));
+        assert_eq!(bot_of_origin("schedule:sch_1"), None);
+        assert_eq!(bot_of_origin("bot:bot_b"), None);
+    }
+
+    #[test]
+    fn the_token_is_required_unless_turned_off() {
+        assert!(local_token_from_env(None));
+        assert!(local_token_from_env(Some("1")));
+        assert!(local_token_from_env(Some("yes")));
+        assert!(!local_token_from_env(Some("0")));
+        assert!(!local_token_from_env(Some(" 0 ")));
     }
 
     #[test]

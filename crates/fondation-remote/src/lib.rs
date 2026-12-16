@@ -1060,6 +1060,10 @@ impl FondationRuntime {
                 let handoff_context =
                     thread_merge_back::take_context(&self.store, &thread_id, handoff_context);
                 let provider_session_id_for_replay = provider_session_id.is_some();
+                // Bot home threads: a webhook turn gets no primary Fondation MCP server, and a
+                // bot turn reaches it on its own path (bots_glue.rs, C-1 and C-3).
+                let bot_turn = bots_glue::session_for_turn(self.as_ref(), &thread_id);
+                let mcp_endpoint_url = bot_turn.primary_mcp_url(self.http_port, &thread_id);
                 let req = TurnRequest {
                     thread_id: thread_id.clone(),
                     run_id: run_id.clone(),
@@ -1070,7 +1074,7 @@ impl FondationRuntime {
                     provider_session_id,
                     runtime_mode,
                     interaction_mode,
-                    mcp_endpoint_url: Some(format!("http://127.0.0.1:{}/mcp", self.http_port)),
+                    mcp_endpoint_url,
                     // Fondation MCP servers of the session. `fondation-browser` (agent browser
                     // access, agent_browser.rs) or an "off" note; `fondation-device` (device
                     // connectors and secrets vault) joins only when the user enabled a connector.
@@ -1078,9 +1082,8 @@ impl FondationRuntime {
                         // `fondation-computer` and the bot's notes: bot home threads only. A
                         // webhook turn of a bot gets that alone (Ruling I10): no browser,
                         // devices, connectors, memory or widgets for webhook data to reach.
-                        let (b, webhook_turn) =
-                            bots_glue::session_for_turn(self.as_ref(), &thread_id);
-                        if webhook_turn {
+                        let b = bot_turn.session;
+                        if bot_turn.webhook {
                             break 'session b;
                         }
                         let mut s = agent_browser::session_for(self.as_ref(), &thread_id);

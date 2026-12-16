@@ -19,6 +19,11 @@ impl BotPaths {
         )
     }
 
+    /// Folder that holds one folder per bot.
+    pub fn root(&self) -> &std::path::Path {
+        &self.root
+    }
+
     pub fn bot_dir(&self, id: &str) -> PathBuf {
         self.root.join(id)
     }
@@ -35,7 +40,8 @@ impl BotPaths {
         self.bot_dir(id).join("journal")
     }
 
-    /// Creates the bot folder tree (work/, journal/). Rejects unsafe ids.
+    /// Creates the bot folder tree (work/, journal/), private to the user (0700, also on a
+    /// tree made by an older version). Rejects unsafe ids.
     pub fn ensure(&self, id: &str) -> std::io::Result<()> {
         if !valid_bot_id(id) {
             return Err(std::io::Error::new(
@@ -43,9 +49,28 @@ impl BotPaths {
                 "invalid bot id",
             ));
         }
-        std::fs::create_dir_all(self.work(id))?;
-        std::fs::create_dir_all(self.journal_dir(id))
+        for dir in [self.work(id), self.journal_dir(id)] {
+            private_dir_all(&dir)?;
+        }
+        #[cfg(unix)]
+        for dir in [self.bot_dir(id), self.work(id), self.journal_dir(id)] {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+        }
+        Ok(())
     }
+}
+
+/// `create_dir_all` whose new folders are 0700 on Unix.
+fn private_dir_all(dir: &std::path::Path) -> std::io::Result<()> {
+    let mut b = std::fs::DirBuilder::new();
+    b.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        b.mode(0o700);
+    }
+    b.create(dir)
 }
 
 /// Variable qui déplace la racine des dossiers de bots (`BotPaths::default_root`).
@@ -99,6 +124,22 @@ mod tests {
         assert_eq!(p.memory("bot_1"), PathBuf::from("/r/bot_1/MEMORY.md"));
         assert_eq!(p.work("bot_1"), PathBuf::from("/r/bot_1/work"));
         assert_eq!(p.journal_dir("bot_1"), PathBuf::from("/r/bot_1/journal"));
+    }
+    /// M15: the bot folders are private, even when an older version made them 0755.
+    #[cfg(unix)]
+    #[test]
+    fn bot_folders_are_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let p = BotPaths::new(dir.path().join("bots"));
+        std::fs::create_dir_all(p.work("bot_1")).unwrap();
+        std::fs::set_permissions(p.bot_dir("bot_1"), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
+        p.ensure("bot_1").unwrap();
+        for d in [p.bot_dir("bot_1"), p.work("bot_1"), p.journal_dir("bot_1")] {
+            let mode = std::fs::metadata(&d).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o700, "{}", d.display());
+        }
     }
     #[test]
     fn rejects_unsafe_bot_ids() {

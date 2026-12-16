@@ -201,7 +201,7 @@ async fn create_bot(
         .map_err(|e| internal("bot_folder_create_failed", e))?;
     let memory = rt.paths.memory(&id);
     if !memory.exists() {
-        std::fs::write(&memory, b"").map_err(|e| internal("bot_memory_create_failed", e))?;
+        write_private(&memory, b"").map_err(|e| internal("bot_memory_create_failed", e))?;
     }
     bot.home_thread_id = rt
         .host
@@ -263,6 +263,10 @@ async fn patch_bot(
         bot.mode = m;
     }
     if let Some(w) = patch.workspace {
+        // P1 runs every bot in the user's session; no code drives a VM yet (M17).
+        if w != BotWorkspace::Session {
+            return Err(bad("Only the session workspace is available"));
+        }
         bot.workspace = w;
     }
     if let Some(mut p) = patch.policy {
@@ -298,6 +302,13 @@ async fn delete_bot(
     }
     rt.store.delete_bot(&id).map_err(store_err)?;
     rt.screens.remove(&id);
+    // Captures and card previews go with the bot (I8). `work/` stays: it is the root of the
+    // archived project, and MEMORY.md is the user's.
+    match std::fs::remove_dir_all(rt.paths.journal_dir(&id)) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => tracing::warn!(bot_id = %id, error = %e, "bot_journal_remove_failed"),
+    }
     rt.host
         .publish(crate::host::BotEvent::Deleted { bot_id: id.clone() });
     tracing::info!(bot_id = %id, "bot_deleted");
@@ -599,15 +610,44 @@ async fn put_memory(
         .ensure(&id)
         .map_err(|e| internal("bot_folder_create_failed", e))?;
     let path = rt.paths.memory(&id);
-    let tmp = path.with_extension("md.tmp");
-    let write = async {
-        tokio::fs::write(&tmp, &body).await?;
-        tokio::fs::rename(&tmp, &path).await
+    // One temporary file per write: two concurrent PUTs never interleave in one file.
+    let tmp = path.with_extension(format!("md.{}.tmp", uuid::Uuid::new_v4().simple()));
+    let write = {
+        let (tmp, path) = (tmp.clone(), path.clone());
+        tokio::task::spawn_blocking(move || {
+            write_private(&tmp, &body)?;
+            std::fs::rename(&tmp, &path)
+        })
     };
-    write
-        .await
-        .map_err(|e| internal("bot_memory_write_failed", e))?;
+    let written = write.await.map_err(std::io::Error::other).and_then(|r| r);
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(internal("bot_memory_write_failed", e));
+    }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Writes a file only the user can read (0600 on Unix, M15), replacing any content.
+fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        opts.mode(0o600);
+        let mut f = opts.open(path)?;
+        // `mode` applies to a new file only.
+        f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        f.write_all(bytes)?;
+        f.sync_all()
+    }
+    #[cfg(not(unix))]
+    {
+        let mut f = opts.open(path)?;
+        f.write_all(bytes)?;
+        f.sync_all()
+    }
 }
 
 fn control_request(tool: &str, args: Value) -> HelperRequest {
@@ -1251,6 +1291,80 @@ mod tests {
                 .0,
             StatusCode::NOT_FOUND
         );
+    }
+
+    /// I8: deleting a bot removes its captures (`journal/`), keeps `work/` (the archived
+    /// project's root) and MEMORY.md.
+    #[tokio::test]
+    async fn delete_removes_the_journal_folder_and_keeps_work() {
+        let (_d, t) = rig();
+        let journal = t.rt.paths.journal_dir(BOT);
+        std::fs::write(journal.join("card_botreq_1.jpg"), b"x").unwrap();
+        std::fs::write(journal.join("jrn_1.jpg"), b"x").unwrap();
+        let kept = t.rt.paths.work(BOT).join("notes.txt");
+        std::fs::write(&kept, b"x").unwrap();
+        std::fs::write(t.rt.paths.memory(BOT), b"m").unwrap();
+        let (s, _) = call(&t, "DELETE", &format!("/api/bots/{BOT}"), None).await;
+        assert_eq!(s, StatusCode::NO_CONTENT);
+        assert!(!journal.exists());
+        assert!(kept.exists());
+        assert!(t.rt.paths.memory(BOT).exists());
+    }
+
+    /// M17: P1 has only the session workspace.
+    #[tokio::test]
+    async fn patch_refuses_a_vm_workspace() {
+        let (_d, t) = rig();
+        let uri = format!("/api/bots/{BOT}");
+        let vm = json!({"workspace": {"kind": "vm", "vmId": "vm_1"}});
+        let (s, v) = call(&t, "PATCH", &uri, Some(vm)).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+        assert_eq!(
+            t.rt.store.get_bot(BOT).unwrap().unwrap().workspace,
+            BotWorkspace::Session
+        );
+        let session = json!({"workspace": {"kind": "session"}});
+        assert_eq!(
+            call(&t, "PATCH", &uri, Some(session)).await.0,
+            StatusCode::OK
+        );
+    }
+
+    /// M15 and Task 12: MEMORY.md is private, and concurrent writes each use their own
+    /// temporary file, so the result is one of the bodies whole and no temporary file stays.
+    #[tokio::test]
+    async fn memory_writes_are_private_and_never_interleave() {
+        let (_d, t) = rig();
+        let uri = format!("/api/bots/{BOT}/memory");
+        let bodies: Vec<String> = (0..8).map(|i| format!("{i}").repeat(64 * 1024)).collect();
+        let puts = bodies.iter().map(|b| {
+            let req = Request::builder()
+                .method("PUT")
+                .uri(&uri)
+                .body(Body::from(b.clone()))
+                .unwrap();
+            send(&t, req)
+        });
+        for (s, _, _) in futures_util::future::join_all(puts).await {
+            assert_eq!(s, StatusCode::NO_CONTENT);
+        }
+        let text = std::fs::read_to_string(t.rt.paths.memory(BOT)).unwrap();
+        assert!(bodies.contains(&text), "one whole body");
+        let left: Vec<_> = std::fs::read_dir(t.rt.paths.bot_dir(BOT))
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(t.rt.paths.memory(BOT))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
     }
 
     #[tokio::test]

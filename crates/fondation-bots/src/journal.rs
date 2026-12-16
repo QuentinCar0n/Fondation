@@ -2,6 +2,7 @@
 //! preparation and purged after the retention period.
 
 use crate::error::BotsResult;
+use crate::paths::{BotPaths, valid_bot_id};
 use crate::store::{BotStore, from_snake, to_snake};
 use rusqlite::{OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
@@ -210,6 +211,39 @@ pub fn purge_journal(store: &BotStore, retention_days: u32, now_ms: i64) -> Bots
     Ok(rows)
 }
 
+/// Deletes every file of the bots' `journal/` folders last changed before the retention (I8):
+/// a capture whose row is already gone, a card preview a crash left behind. Folders that are
+/// not a bot's (`valid_bot_id`) are skipped; errors are ignored. Returns the files removed.
+pub fn purge_journal_files(paths: &BotPaths, retention_days: u32, now_ms: i64) -> usize {
+    let cutoff_ms = now_ms.saturating_sub(i64::from(retention_days).saturating_mul(MS_PER_DAY));
+    let cutoff = std::time::UNIX_EPOCH
+        + std::time::Duration::from_millis(u64::try_from(cutoff_ms).unwrap_or(0));
+    let Ok(bots) = std::fs::read_dir(paths.root()) else {
+        return 0;
+    };
+    let mut removed = 0;
+    for bot in bots.flatten() {
+        let name = bot.file_name();
+        if !name.to_str().is_some_and(valid_bot_id) {
+            continue;
+        }
+        let Ok(files) = std::fs::read_dir(bot.path().join("journal")) else {
+            continue;
+        };
+        for f in files.flatten() {
+            let Ok(meta) = f.metadata() else { continue };
+            let old = meta.modified().is_ok_and(|m| m < cutoff);
+            if meta.is_file() && old && std::fs::remove_file(f.path()).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    if removed > 0 {
+        tracing::info!(count = removed, retention_days, "bot_journal_files_purged");
+    }
+    removed
+}
+
 /// New journal id (`jrn_<uuidv7>`).
 pub fn new_journal_id() -> String {
     new_id()
@@ -311,6 +345,43 @@ mod tests {
         assert!(s.journal_entry(&recent.id).unwrap().is_some());
         assert!(!old_thumb.exists());
         assert!(new_thumb.exists());
+    }
+
+    /// I8: files of `journal/` older than the retention go even without a row (a capture of a
+    /// deleted turn, a card preview left by a crash); recent ones and other folders stay.
+    #[test]
+    fn purge_files_sweeps_old_journal_files_by_age() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = BotPaths::new(dir.path().to_path_buf());
+        paths.ensure("bot_a").unwrap();
+        let now = 100 * MS_PER_DAY;
+        let at = |days: i64| {
+            std::time::UNIX_EPOCH
+                + std::time::Duration::from_millis(u64::try_from(now - days * MS_PER_DAY).unwrap())
+        };
+        let file = |p: std::path::PathBuf, days: i64| {
+            std::fs::write(&p, b"x").unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(&p)
+                .unwrap()
+                .set_modified(at(days))
+                .unwrap();
+            p
+        };
+        let journal = paths.journal_dir("bot_a");
+        let old_card = file(journal.join("card_botreq_1.jpg"), 15);
+        let old_thumb = file(journal.join("jrn_1.jpg"), 20);
+        let recent = file(journal.join("jrn_2.jpg"), 13);
+        let work = file(paths.work("bot_a").join("notes.txt"), 30);
+        std::fs::create_dir_all(dir.path().join("not-a-bot/journal")).unwrap();
+        let stranger = file(dir.path().join("not-a-bot/journal/x.jpg"), 30);
+        assert_eq!(purge_journal_files(&paths, 14, now), 2);
+        assert!(!old_card.exists() && !old_thumb.exists());
+        assert!(recent.exists() && work.exists() && stranger.exists());
+        // No bots folder yet: nothing to do.
+        let none = BotPaths::new(dir.path().join("missing"));
+        assert_eq!(purge_journal_files(&none, 14, now), 0);
     }
 
     #[test]

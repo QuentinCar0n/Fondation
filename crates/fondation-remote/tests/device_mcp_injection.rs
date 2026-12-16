@@ -43,7 +43,38 @@ if cfg:
 print(json.dumps({"type": "result", "subtype": "success", "result": "ok", "session_id": "s1"}))
 "#;
 
+/// Fake `simctl`: no simulators. The real one on a fresh CI runner starts CoreSimulator and can
+/// hang for minutes; this test checks the MCP wiring, not the device list itself.
+const FAKE_SIMCTL: &str = "#!/bin/sh\necho '{\"devices\":{}}'\n";
+
+/// No real device tools: fake `simctl`, no Android SDK (no `adb` on PATH, no SDK root, a home
+/// without `Library/Android/sdk`). Set before the runtime starts any thread that reads them.
+fn hermetic_devices(dir: &Path) {
+    let simctl = dir.join("fake-simctl");
+    std::fs::write(&simctl, FAKE_SIMCTL).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&simctl, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let path =
+        std::env::join_paths(std::env::split_paths(&path).filter(|p| !p.join("adb").exists()))
+            .unwrap();
+    let home = dir.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    // SAFETY: the only test of this binary, before the runtime or any reader thread starts.
+    unsafe {
+        std::env::set_var("FONDATION_SIMCTL", &simctl);
+        std::env::set_var("PATH", path);
+        std::env::set_var("HOME", home);
+        std::env::remove_var("ANDROID_HOME");
+        std::env::remove_var("ANDROID_SDK_ROOT");
+    }
+}
+
 async fn spawn(dir: &Path) -> Arc<FondationRuntime> {
+    hermetic_devices(dir);
     let bin = dir.join("fake-claude");
     std::fs::write(&bin, FAKE_CLAUDE).unwrap();
     #[cfg(unix)]

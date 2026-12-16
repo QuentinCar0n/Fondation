@@ -98,6 +98,28 @@ struct LocalDaemonAuthTests {
         }
     }
 
+    /// `FONDATION_DAEMON_URL` daemon: `FONDATION_DAEMON_TOKEN_FILE` first, else
+    /// `FONDATION_DAEMON_DATA_DIR`'s `api-token`, else nothing; still loopback only.
+    @Test func explicitDaemonTokenComesFromItsEnvironment() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lda-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data("from-dir".utf8).write(to: dir.appendingPathComponent("api-token"))
+        let file = dir.appendingPathComponent("other-token")
+        try Data("from-file".utf8).write(to: file)
+        func header(_ base: URL, _ env: [String: String]) -> String? {
+            let auth = LocalDaemonAuth()
+            let reg = LocalDaemonRegistration.explicit(baseURL: base, environment: env)
+            auth.setProvider { reg }
+            return auth.headerValue(for: base.appendingPathComponent("api/bots"))
+        }
+        let both = ["FONDATION_DAEMON_TOKEN_FILE": file.path, "FONDATION_DAEMON_DATA_DIR": dir.path]
+        #expect(header(local, both) == "Bearer from-file")
+        #expect(header(local, ["FONDATION_DAEMON_DATA_DIR": dir.path]) == "Bearer from-dir")
+        #expect(header(local, [:]) == nil)
+        #expect(LocalDaemonRegistration.explicit(baseURL: local, environment: [:]) == nil)
+        #expect(header(remote, both) == nil)
+    }
+
     static func response(_ r: URLRequest, _ code: Int) -> URLResponse {
         HTTPURLResponse(url: r.url!, statusCode: code, httpVersion: nil, headerFields: nil)!
     }

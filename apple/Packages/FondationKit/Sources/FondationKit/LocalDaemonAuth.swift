@@ -1,14 +1,31 @@
 import Foundation
 
-/// The daemon of this device, as its launcher started it: where it listens and the data
-/// directory it was given (`--data-dir`), which holds its API token (`api-token`, mode 0600).
+/// The daemon of this device: where it listens and the file holding its API token, by default
+/// `api-token` (mode 0600) in the data directory it was given (`--data-dir`).
 public struct LocalDaemonRegistration: Sendable, Equatable {
     public let baseURL: URL
-    public let dataDirectory: URL
+    public let tokenFile: URL
 
     public init(baseURL: URL, dataDirectory: URL) {
+        self.init(baseURL: baseURL, tokenFile: dataDirectory.appendingPathComponent(LocalDaemonAuth.tokenFileName))
+    }
+
+    public init(baseURL: URL, tokenFile: URL) {
         self.baseURL = baseURL
-        self.dataDirectory = dataDirectory
+        self.tokenFile = tokenFile
+    }
+
+    // FONDATION_DAEMON_TOKEN_FILE (the token file) or FONDATION_DAEMON_DATA_DIR (its api-token): token of the FONDATION_DAEMON_URL daemon.
+    /// The explicit daemon (`FONDATION_DAEMON_URL`) and its token, from `environment`: the token
+    /// file first, else the data directory's `api-token`, else nil (nothing is sent).
+    public static func explicit(baseURL: URL, environment: [String: String]) -> LocalDaemonRegistration? {
+        if let file = environment["FONDATION_DAEMON_TOKEN_FILE"], !file.isEmpty {
+            return LocalDaemonRegistration(baseURL: baseURL, tokenFile: URL(fileURLWithPath: file))
+        }
+        if let dir = environment["FONDATION_DAEMON_DATA_DIR"], !dir.isEmpty {
+            return LocalDaemonRegistration(baseURL: baseURL, dataDirectory: URL(fileURLWithPath: dir, isDirectory: true))
+        }
+        return nil
     }
 }
 
@@ -96,8 +113,8 @@ public final class LocalDaemonAuth: @unchecked Sendable {
     }
 
     /// The token file's content, trimmed; nil when absent, unreadable or empty.
-    static func readToken(in dataDirectory: URL) -> String? {
-        guard let data = try? Data(contentsOf: dataDirectory.appendingPathComponent(tokenFileName)),
+    static func readToken(at file: URL) -> String? {
+        guard let data = try? Data(contentsOf: file),
               let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
               !text.isEmpty else { return nil }
         return text
@@ -106,7 +123,7 @@ public final class LocalDaemonAuth: @unchecked Sendable {
     /// Caller holds `lock`. True when a token was read for a loopback registration.
     private func readLocked() -> Bool {
         guard let registration = provider?(), Self.isLoopback(registration.baseURL),
-              let token = Self.readToken(in: registration.dataDirectory) else {
+              let token = Self.readToken(at: registration.tokenFile) else {
             cached = nil
             return false
         }

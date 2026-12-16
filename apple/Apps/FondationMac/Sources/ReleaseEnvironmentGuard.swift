@@ -14,6 +14,8 @@ import Darwin
 enum ReleaseEnvironmentGuard {
     static let keptInRelease: Set<String> = [
         "FONDATION_DAEMON_URL", "FONDATION_ACCOUNT_URL",
+        // The explicit daemon's API token (I11): its token file, or its data directory.
+        "FONDATION_DAEMON_TOKEN_FILE", "FONDATION_DAEMON_DATA_DIR",
         // They only turn features off: an isolated copy must never take the global stop shortcut
         // or start the real Computer Helper.
         "FONDATION_NO_STOP_HOTKEY", "FONDATION_NO_HELPER_LAUNCH",

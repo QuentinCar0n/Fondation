@@ -72,7 +72,8 @@ struct BotProactiveTests {
         let a = BotProactiveSettings.template(.assistant)
         #expect(a?.enabled == true && a?.sources == [.mailCalendar, .channels] && a?.briefings.morning.enabled == true)
         let o = BotProactiveSettings.template(.opsNight)
-        #expect(o?.heartbeatMinutes == 15 && o?.sources == [.fondationThreads])
+        #expect(o?.heartbeatMinutes == 15 && o?.sources == [.fondationThreads] && o?.quietHours.enabled == false)
+        #expect(a?.quietHours.enabled == true)
         #expect(BotProactiveSettings.template(.appOperator) == nil)
         #expect(BotProactiveSettings.template(.empty) == nil)
     }

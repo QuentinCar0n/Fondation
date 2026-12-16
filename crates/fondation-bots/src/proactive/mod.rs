@@ -202,12 +202,17 @@ pub fn template_settings(t: BotTemplate) -> Option<ProactiveSettings> {
             s.briefings.morning.enabled = true;
             Some(s)
         }
-        BotTemplate::OpsNight => Some(ProactiveSettings {
-            enabled: true,
-            heartbeat_minutes: 15,
-            sources: vec![ProactiveSource::FondationThreads],
-            ..ProactiveSettings::default()
-        }),
+        // A night bot works while the user sleeps: no quiet hours.
+        BotTemplate::OpsNight => {
+            let mut s = ProactiveSettings {
+                enabled: true,
+                heartbeat_minutes: 15,
+                sources: vec![ProactiveSource::FondationThreads],
+                ..ProactiveSettings::default()
+            };
+            s.quiet_hours.enabled = false;
+            Some(s)
+        }
         BotTemplate::AppOperator | BotTemplate::Empty => None,
     }
 }

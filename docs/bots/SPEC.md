@@ -600,7 +600,8 @@ par `PUT /api/bots/{id}/proactive` :
 - `delivery` : `app`, `imessage` ou `telegram`. Un canal éteint ou sans destinataire autorisé
   retombe sur `app` ; le destinataire est le premier expéditeur autorisé du canal (section 10, P3).
 - Modèles de la feuille « Nouveau bot » : Assistant perso = proactif, `mail_calendar` +
-  `channels`, briefing du matin ; Ops la nuit = proactif, `fondation_threads`, battement de 15 min.
+  `channels`, briefing du matin ; Ops la nuit = proactif, `fondation_threads`, battement de 15 min, heures calmes
+  désactivées (il travaille la nuit).
   Les autres modèles laissent le proactif éteint.
 
 ### 13.2 Battement (heartbeat)

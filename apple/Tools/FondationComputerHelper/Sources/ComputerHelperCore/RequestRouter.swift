@@ -28,11 +28,17 @@ public final class RequestRouter: Sendable {
         /// The socket peer holds the app daemon's `daemon.lock`
         /// (`DaemonPeerCheck.holdsDaemonLock`). Checked only for a peer that is the daemon.
         public var holdsDaemonLock: Bool
+        /// The socket peer is the process of the app daemon's launchd job
+        /// (`DaemonPeerCheck.isDaemonJob`). Checked only for a daemon peer holding the lock.
+        public var isDaemonJob: Bool
 
-        public init(fromDaemon: Bool, stopped: Bool, holdsDaemonLock: Bool = false) {
+        public init(
+            fromDaemon: Bool, stopped: Bool, holdsDaemonLock: Bool = false, isDaemonJob: Bool = false
+        ) {
             self.fromDaemon = fromDaemon
             self.stopped = stopped
             self.holdsDaemonLock = holdsDaemonLock
+            self.isDaemonJob = isDaemonJob
         }
     }
 
@@ -184,9 +190,12 @@ public final class RequestRouter: Sendable {
         let start = clock.now
         let snap = await state.snapshot()
         let fromDaemon = peerCheck.isDaemon(peer)
+        let holdsLock = fromDaemon && peerCheck.holdsDaemonLock(peer)
+        // Runs `launchctl print` (milliseconds, at most `LaunchdJob.timeout`), only for a
+        // signed daemon holding the lock.
         let context = ExtraContext(
             fromDaemon: fromDaemon, stopped: snap.stopped || snap.stopRequested,
-            holdsDaemonLock: fromDaemon && peerCheck.holdsDaemonLock(peer))
+            holdsDaemonLock: holdsLock, isDaemonJob: holdsLock && peerCheck.isDaemonJob(peer))
         guard let reply = await extra(req.tool, req.args, context) else { return nil }
         switch reply {
         case .ok(let result):

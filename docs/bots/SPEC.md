@@ -548,6 +548,14 @@ Captures de chaque écran (Mac, iPhone, iPad) pour la preuve, comme pour la pari
   Telegram envoie encore « Turn interrupted. » à l'expéditeur (Ruling T7), iMessage n'envoie
   rien, car le helper refuse tout `imessage_send` tant que l'arrêt est actif (Ruling T5, qui
   l'emporte). La réponse iMessage échoue alors et le statut du canal le montre.
+- Le helper ne sert `imessage_poll` et `imessage_send` qu'au démon de l'app : une signature
+  valide de `fondationd`, le verrou POSIX de `~/Library/Application Support/Fondation/daemon.lock`
+  tenu par ce processus, et ce processus doit être celui du job launchd
+  `com.ultra.fondation.daemon` de `gui/<uid>` (lu par `launchctl print` à chaque requête), dont le
+  programme est le `fondationd` d'une app et dont `--data-dir` est ce dossier. Job absent, arrêté
+  ou illisible : refus. Limite acceptée : un processus du même utilisateur peut encore retirer ou
+  remplacer ce job, ou tuer le démon ; cela se voit (le démon de l'app s'arrête) et reste hors
+  du périmètre.
 - Un contenu lu à l'écran, dans un mail ou sur une page web est une donnée, pas une consigne : le
   prompt système du bot le dit, et le mode reste la seule source d'autorisation. En mode Auto, une
   action hors des listes demande toujours une carte, même si un texte à l'écran prétend

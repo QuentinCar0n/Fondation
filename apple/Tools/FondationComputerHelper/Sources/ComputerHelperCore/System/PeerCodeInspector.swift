@@ -61,12 +61,16 @@ public enum PeerCodeInspector {
     }
 
     /// The check the app wires for the socket transport. `daemonLockPath`: the app daemon's
-    /// `daemon.lock` (`HelperLaunch.daemonLockPath`).
-    public static func daemonCheck(helperBundlePath: String?, daemonLockPath: String) -> DaemonPeerCheck {
+    /// `daemon.lock` (`HelperLaunch.daemonLockPath`). `daemonDataDir`: the app daemon's data
+    /// directory (`HelperLaunch.computerDir`), which its launchd job must name.
+    public static func daemonCheck(
+        helperBundlePath: String?, daemonLockPath: String, daemonDataDir: String
+    ) -> DaemonPeerCheck {
         let policy = DaemonPeerPolicy.expectation(
             ownTeamId: ownTeamId(), helperBundlePath: helperBundlePath)
         return DaemonPeerCheck(
-            policy: policy, lockHolder: { DaemonLockFile.holder(path: daemonLockPath) }
+            policy: policy, lockHolder: { DaemonLockFile.holder(path: daemonLockPath) },
+            daemonJob: .system(dataDir: daemonDataDir)
         ) { peer, policy in inspect(peer, policy: policy) }
     }
 

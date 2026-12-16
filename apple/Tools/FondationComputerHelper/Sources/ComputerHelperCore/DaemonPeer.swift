@@ -110,28 +110,39 @@ public enum DaemonPeerPolicy: Sendable, Equatable {
 /// Decides whether a connection comes from the daemon. `nil` peer (stdio transport, or the
 /// kernel gave nothing): never the daemon.
 ///
-/// Two checks, both needed for `imessage_*`:
+/// Three checks, all needed for `imessage_*`:
 /// - `isDaemon`: the peer's code is the signed `fondationd` (`DaemonPeerPolicy`).
 /// - `holdsDaemonLock`: the peer is the process holding the POSIX write lock on the app's
 ///   `<Application Support>/Fondation/daemon.lock` (`lockHolder`, `DaemonLockFile.holder`).
-///   Any `fondationd` passes the first check, including one a bot shell started on another data
-///   directory with symlinks to `computer.sock` and `computer.token` (final review I2). Only the
-///   app's daemon holds that lock.
+/// - `isDaemonJob`: the peer is the process of the launchd job `com.ultra.fondation.daemon`
+///   in `gui/<uid>`, running an app's `fondationd` on the app's data directory
+///   (`DaemonJobCheck`).
+///
+/// Any `fondationd` passes the first check, including one a bot shell started on another data
+/// directory with symlinks to `computer.sock` and `computer.token` (final review I2). The lock
+/// alone can be beaten by renaming that second daemon's locked `daemon.lock` over the real one
+/// (review of d102bf9, I1); the launchd job cannot be changed by a file. What remains: a
+/// process of the same user can still boot out or replace the launchd job, or kill the daemon.
+/// That is visible (the app's daemon stops) and out of scope.
 public struct DaemonPeerCheck: Sendable {
     private let policy: DaemonPeerPolicy
     private let inspect: @Sendable (ConnectionPeer, DaemonPeerPolicy) -> PeerCode?
     private let lockHolder: @Sendable () -> pid_t?
+    private let daemonJob: DaemonJobCheck
 
     /// `lockHolder`: the pid holding the POSIX lock on the app daemon's `daemon.lock`, `nil`
-    /// when nobody does or the file cannot be checked. The default refuses every peer.
+    /// when nobody does or the file cannot be checked. `daemonJob`: the launchd job check.
+    /// Both defaults refuse every peer.
     public init(
         policy: DaemonPeerPolicy,
         lockHolder: @escaping @Sendable () -> pid_t? = { nil },
+        daemonJob: DaemonJobCheck = .refuseAll,
         inspect: @escaping @Sendable (ConnectionPeer, DaemonPeerPolicy) -> PeerCode?
     ) {
         self.policy = policy
         self.inspect = inspect
         self.lockHolder = lockHolder
+        self.daemonJob = daemonJob
     }
 
     /// Refuses every peer (stdio mode, tests).
@@ -147,6 +158,15 @@ public struct DaemonPeerCheck: Sendable {
     public func holdsDaemonLock(_ peer: ConnectionPeer?) -> Bool {
         guard let peer, policy != .refuseAll, let holder = lockHolder() else { return false }
         return holder == peer.pid
+    }
+
+    /// The peer is the running process of the app daemon's launchd job (`DaemonJobCheck`),
+    /// with a valid signature whose executable is the job's program. Looked up at every call.
+    public func isDaemonJob(_ peer: ConnectionPeer?) -> Bool {
+        guard let peer, policy != .refuseAll else { return false }
+        let code = inspect(peer, policy)
+        guard policy.accepts(code) else { return false }
+        return daemonJob.accepts(peerPid: peer.pid, signedExecutable: code?.executablePath)
     }
 }
 

@@ -209,13 +209,44 @@ struct MessagesRequestsTests {
     static let shellPeer = ConnectionPeer(pid: 777, auditToken: Array(repeating: 2, count: 8))
     static let mockCheck = peerCheck(lockHolder: { 4242 })
 
-    /// `lockHolder`: who holds the app daemon's `daemon.lock` in this test.
-    static func peerCheck(lockHolder: @escaping @Sendable () -> pid_t?) -> DaemonPeerCheck {
-        DaemonPeerCheck(policy: .signed(teamId: "ABCDE12345", signingId: "fondationd"), lockHolder: lockHolder) {
-            peer, _ in
+    /// A fake `Fondation.app/Contents/Helpers/fondationd` and data directory on disk (the job
+    /// check resolves real paths).
+    static let appRoot: String = {
+        let base = NSTemporaryDirectory() + "fondation-msg-job-\(UUID().uuidString)"
+        let fm = FileManager.default
+        try? fm.createDirectory(atPath: base + "/Fondation.app/Contents/Helpers", withIntermediateDirectories: true)
+        try? fm.createDirectory(atPath: base + "/Fondation", withIntermediateDirectories: true)
+        try? fm.createDirectory(atPath: base + "/elsewhere", withIntermediateDirectories: true)
+        fm.createFile(atPath: base + "/Fondation.app/Contents/Helpers/fondationd", contents: Data("x".utf8))
+        return URL(fileURLWithPath: base).resolvingSymlinksInPath().path
+    }()
+    static var appDaemon: String { appRoot + "/Fondation.app/Contents/Helpers/fondationd" }
+    static var appDataDir: String { appRoot + "/Fondation" }
+
+    /// The launchd job the Mac app installs, running as `pid`.
+    static func appJob(pid: pid_t? = 4242, state: String = "running", dataDir: String? = nil) -> LaunchdJobInfo {
+        LaunchdJobInfo(
+            state: state, pid: pid, program: appDaemon,
+            arguments: [appDaemon, "up", "--port", "50338", "--data-dir", dataDir ?? appDataDir])
+    }
+
+    /// `lockHolder`: who holds the app daemon's `daemon.lock` in this test. `job`: what
+    /// `launchctl print` shows for `com.ultra.fondation.daemon`.
+    static func peerCheck(
+        lockHolder: @escaping @Sendable () -> pid_t?,
+        job: @escaping @Sendable () -> LaunchdJobInfo? = { appJob() }
+    ) -> DaemonPeerCheck {
+        let daemon = appDaemon
+        let jobCheck = DaemonJobCheck(dataDir: appDataDir, lookup: job) { pid in
+            pid == 4242 || pid == 5151 ? daemon : "/bin/bash"
+        }
+        return DaemonPeerCheck(
+            policy: .signed(teamId: "ABCDE12345", signingId: "fondationd"), lockHolder: lockHolder,
+            daemonJob: jobCheck
+        ) { peer, _ in
             // Two signed daemons (4242 the app's, 5151 a second one on another data directory).
             peer.pid == 4242 || peer.pid == 5151
-                ? PeerCode(signatureValid: true, signingId: "fondationd", verifiedTeamId: "ABCDE12345", executablePath: "/A/fondationd")
+                ? PeerCode(signatureValid: true, signingId: "fondationd", verifiedTeamId: "ABCDE12345", executablePath: daemon)
                 : PeerCode(signatureValid: true, signingId: "com.apple.bash", verifiedTeamId: nil, executablePath: "/bin/bash")
         }
     }
@@ -258,6 +289,50 @@ struct MessagesRequestsTests {
         let shell = try decode(await router(f, rec, check: Self.peerCheck(lockHolder: { 777 }))
             .handle(line: Self.pollLine, peer: Self.shellPeer))
         #expect(shell.error?.message == "daemon_only")
+    }
+
+    /// Review of d102bf9, I1 (Ruling Quentin, launchd pid): the lock holder must also be the
+    /// process of the launchd job `com.ultra.fondation.daemon`, running an app's fondationd on
+    /// the app's data directory. The rename attack (a second daemon's locked file moved over
+    /// the real `daemon.lock`, so the second daemon is the holder) is refused: the job's pid is
+    /// still the app daemon's. Job missing, not running, another data directory or another
+    /// program: `daemon_job`, nothing read or sent.
+    @Test func onlyTheDaemonJobIsServed() async throws {
+        let f = try FixtureDB()
+        try f.insert(rowid: 5)
+        let rec = RecordingRunner()
+        let secondDaemon = ConnectionPeer(pid: 5151, auditToken: Array(repeating: 3, count: 8))
+        let served = try decode(await router(f, rec).handle(line: Self.pollLine, peer: Self.daemonPeer))
+        #expect(served.ok)
+        let elsewhere = Self.appRoot + "/elsewhere"
+        let refusals: [(DaemonPeerCheck, ConnectionPeer)] = [
+            // Rename attack: the second daemon holds the lock on the real path.
+            (Self.peerCheck(lockHolder: { 5151 }), secondDaemon),
+            // Its own launchd job is not the app's: still the app daemon's pid in the job.
+            (Self.peerCheck(lockHolder: { 4242 }, job: { Self.appJob(pid: 5151) }), Self.daemonPeer),
+            (Self.peerCheck(lockHolder: { 4242 }, job: { nil }), Self.daemonPeer),
+            (Self.peerCheck(lockHolder: { 4242 }, job: { Self.appJob(pid: nil, state: "not running") }), Self.daemonPeer),
+            (Self.peerCheck(lockHolder: { 4242 }, job: { Self.appJob(dataDir: elsewhere) }), Self.daemonPeer),
+            (Self.peerCheck(lockHolder: { 4242 }, job: {
+                LaunchdJobInfo(state: "running", pid: 4242, program: "/bin/bash", arguments: ["/bin/bash"])
+            }), Self.daemonPeer),
+            // Unparsable launchctl output gives no job.
+            (Self.peerCheck(lockHolder: { 4242 }, job: {
+                LaunchdJobInfo.parse(launchctlPrint: "garbage", target: "gui/501/com.ultra.fondation.daemon")
+            }), Self.daemonPeer),
+        ]
+        for (check, peer) in refusals {
+            for line in [Self.pollLine, Self.sendLine] {
+                let reply = try decode(await router(f, rec, check: check).handle(line: line, peer: peer))
+                #expect(reply.error == HelperErrorBody(code: .permissionMissing, message: "daemon_job"))
+                #expect(reply.result == nil)
+            }
+        }
+        #expect(rec.calls.isEmpty)
+        // The send works for the job's process.
+        let send = try decode(await router(f, rec).handle(line: Self.sendLine, peer: Self.daemonPeer))
+        #expect(send.ok)
+        #expect(rec.calls.count == 1)
     }
 
     static let pollLine =
@@ -361,7 +436,8 @@ struct MessagesRequestsTests {
         // And the Messages handler never answers for one of the twelve tools.
         let f = try FixtureDB()
         let handler = requests(f).routerHandler
-        let ctx = RequestRouter.ExtraContext(fromDaemon: true, stopped: false, holdsDaemonLock: true)
+        let ctx = RequestRouter.ExtraContext(
+            fromDaemon: true, stopped: false, holdsDaemonLock: true, isDaemonJob: true)
         for tool in HelperTools.all + Array(HelperTools.control) + ["IMESSAGE_SEND", "imessage_send ", "imessage"] {
             #expect(await handler(tool, .emptyObject, ctx) == nil)
         }

@@ -153,7 +153,9 @@ public struct BotProactiveSettings: Codable, Equatable, Sendable {
             s.briefings.morning.enabled = true
             return s
         case .opsNight:
-            return BotProactiveSettings(enabled: true, heartbeatMinutes: 15, sources: [.fondationThreads])
+            // A night bot works while the user sleeps: no quiet hours.
+            return BotProactiveSettings(enabled: true, heartbeatMinutes: 15, quietHours: .init(enabled: false),
+                                        sources: [.fondationThreads])
         default:
             return nil
         }

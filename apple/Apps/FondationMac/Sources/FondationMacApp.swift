@@ -308,6 +308,9 @@ struct FondationMacRootView: View {
 
     // Pages plein écran (pied de sidebar) et navigation
     @State private var page: MainPage?
+    /// Bot page (BotPage.swift): the bot shown and its open tab.
+    @State private var selectedBotId: String?
+    @State private var botTab: BotTab = .conversation
     @State private var showAddProject = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "addproject"
     @State private var addSource: AddProjectSource?
     /// Palette Add project ouverte en choix de dossier ("Use folder"), ex. Move thread to project > Choose folder.
@@ -618,7 +621,7 @@ struct FondationMacRootView: View {
         .onChange(of: store.selectedThreadId) { old, new in
             if let old, old != new, !navigatingHistory { backStack.append(old); forwardStack.removeAll() }
             navigatingHistory = false
-            if new != nil { page = nil }
+            if new != nil, !(page == .bot && new == botHomeThreadId) { page = nil }
             shellThreadChanged(from: old, to: new)
             guestMonitor.watch(store, threadId: new)
         }
@@ -663,6 +666,12 @@ struct FondationMacRootView: View {
             page = MainPage(rawValue: pg)
             // La restauration du dernier fil (selectedThreadId) remet page à nil : réappliquer après.
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { page = MainPage(rawValue: pg) }
+        }
+        // FONDATION_BOT=<id> FONDATION_BOT_TAB=conversation|screen|journal|settings: a bot's page (captures).
+        if let bid = env["FONDATION_BOT"] {
+            let tab = BotTab(rawValue: env["FONDATION_BOT_TAB"] ?? "") ?? .conversation
+            openBot(bid, tab: tab)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { openBot(bid, tab: tab) }
         }
         if env["FONDATION_NEWTHREAD"] == "1" {
             store.selectedThreadId = nil; store.currentPage = nil
@@ -940,6 +949,7 @@ struct FondationMacRootView: View {
             // "Boring sidebar" (group by project), same model as the iOS list (design/chat-list):
             // Pinned, Chats without a project, then Projects (3 latest chats each), Snoozed and Settled below.
             draftRow
+            botsSection
             if !pinnedThreads.isEmpty { sectionLabel("Pinned") }
             ForEach(pinnedThreads) { cardRow($0) }
             let standalone = activeThreads.filter { ThreadListOrder.isStandalone($0, knownProjects: Set(sidebarProjects.map(\.id))) }
@@ -972,6 +982,7 @@ struct FondationMacRootView: View {
                 }
             }
             draftRow
+            botsSection
             if draggingThreadId != nil { sectionLabel("Pinned", target: true).onDrop(of: [.text], isTargeted: nil) { dropThread($0, onto: nil, section: "pinned") } }
             // Les groupes épinglés gardent leur en-tête (menu "Unpin group").
             ForEach(grouped(pinnedThreads), id: \.key) { entry in
@@ -1054,6 +1065,11 @@ struct FondationMacRootView: View {
         .buttonStyle(.plain)
     }
 
+    /// Bots section (BotsSidebarSection.swift), above the projects.
+    private var botsSection: some View {
+        BotsSidebarSection(store: store, activeBotId: page == .bot ? selectedBotId : nil) { openBot($0.id) }
+    }
+
     private func sectionLabel(_ t: String, target: Bool = false) -> some View {
         Text(t).font(.system(size: 12, weight: .medium)).foregroundStyle(T3.textMuted(scheme))
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1129,10 +1145,10 @@ struct FondationMacRootView: View {
     // ── Données de la sidebar ──
 
     /// Page affichée dans la colonne centrale. Usage est une modale (overlay), pas une page de colonne.
-    private var columnPage: MainPage? { page == .usage ? nil : page }
+    private var columnPage: MainPage? { page == .usage || (page == .bot && botTab == .conversation) ? nil : page }
 
     private var visibleThreads: [ThreadSummary] {
-        (store.shell?.activeThreads ?? []).filter { $0.isSideChat != true && !store.archivedThreadIds.contains($0.id) }
+        (store.shell?.activeThreads ?? []).filter { $0.isSideChat != true && !store.archivedThreadIds.contains($0.id) && !isBotProject($0.projectId) }
     }
 
     private var scopedProject: Project? {
@@ -1196,12 +1212,12 @@ struct FondationMacRootView: View {
     private var showNoProjectsHero: Bool { store.shell != nil && sidebarProjects.isEmpty && draftProjectId == nil && store.selectedThreadId == nil && columnPage == nil }
 
     private var sidebarProjects: [Project] {
-        let ps = (store.shell?.projects ?? []).filter { !$0.isNoProject }
+        let ps = (store.shell?.projects ?? []).filter { !$0.isNoProject && !$0.isBotProject }
         switch projectOrder {
         case "created_at": return ps
         case "manual": return ManualProjectOrder.apply(ps, csv: manualProjectOrder)
         // "Last user message": latest thread activity, the order the phone shows too.
-        default: return ThreadListOrder.projectsByActivity(store.shell, settled: store.settledThreads).filter { !$0.isNoProject }
+        default: return ThreadListOrder.projectsByActivity(store.shell, settled: store.settledThreads).filter { !$0.isNoProject && !$0.isBotProject }
         }
     }
 
@@ -1213,6 +1229,30 @@ struct FondationMacRootView: View {
             $0.title.localizedCaseInsensitiveContains(q) || (names[$0.projectId] ?? "").localizedCaseInsensitiveContains(q)
         }
         .sorted { $0.updatedAtMs > $1.updatedAtMs }
+    }
+
+    /// Home thread of the bot whose page is open.
+    private var botHomeThreadId: String? { store.bots.first { $0.id == selectedBotId }?.homeThreadId }
+
+    /// Opens a bot's page and its home thread (the Conversation tab).
+    private func openBot(_ id: String, tab: BotTab? = nil) {
+        if let tab { botTab = tab } else if selectedBotId != id { botTab = .conversation }
+        selectedBotId = id
+        page = .bot
+        Task {
+            if !store.bots.contains(where: { $0.id == id }) { await store.loadBots() }
+            guard page == .bot, selectedBotId == id, let home = botHomeThreadId, !home.isEmpty,
+                  store.selectedThreadId != home else { return }
+            if let t = store.shell?.activeThreads.first(where: { $0.id == home }) { open(t) } else { await store.loadThread(home) }
+        }
+    }
+
+    /// The bot was deleted from its page.
+    private func closeBot() {
+        page = nil
+        selectedBotId = nil
+        store.selectedThreadId = nil
+        store.currentPage = nil
     }
 
     private func open(_ thread: ThreadSummary) {
@@ -1755,7 +1795,7 @@ struct FondationMacRootView: View {
                     Spacer().frame(width: 76)
                     ChromeIcon(symbol: "sidebar.left", size: 13) { showSidebar.toggle() }
                 }
-                if columnPage == nil, let project = (store.selectedThreadId == nil ? draftProject : store.activeProject) {
+                if columnPage == nil, page != .bot, let project = (store.selectedThreadId == nil ? draftProject : store.activeProject) {
                     // Brouillon : le projet choisi dans le titre (« What should we build in <projet>? »).
                     // T3 : le fil d'Ariane projet ouvre les réglages du projet ; "+" = nouveau thread dans ce projet.
                     Button { openSettings(.projects) } label: {
@@ -1857,6 +1897,9 @@ struct FondationMacRootView: View {
             .allowsHitTesting(!activityPageOwnsHeader)
             .accessibilityHidden(activityPageOwnsHeader)
 
+            if page == .bot, botTab == .conversation, let id = selectedBotId {
+                BotPageHeader(store: store, botId: id, tab: $botTab)
+            }
             ZStack(alignment: .topTrailing) {
                 if let page = columnPage {
                     Group {
@@ -1870,6 +1913,7 @@ struct FondationMacRootView: View {
                         })
                         case .usage: EmptyView()
                         case .workflows: WorkflowsPage(store: store)
+                        case .bot: BotPage(store: store, botId: selectedBotId ?? "", tab: $botTab, onClose: closeBot)
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -3946,12 +3990,14 @@ struct GroupDialogState {
 
 enum MainPage: String {
     case pullRequests, issues, usage, workflows
+    case bot
     var title: String {
         switch self {
         case .pullRequests: return "Pull requests"
         case .issues: return "Issues"
         case .usage: return "Usage"
         case .workflows: return "Workflows"
+        case .bot: return "Bot"
         }
     }
 }

@@ -94,11 +94,21 @@ final class ThreadNotifier: NSObject, UNUserNotificationCenterDelegate {
         let change = watcher.update(Self.states(store))
         for key in change.resolved { NoticeCenter.shared.resolve(key: key) }
         guard !change.drafts.isEmpty else { return }
+        let bots = store.bots
         Task {
             // Before alerting, learn whether the user is on another device right now.
             if !NoticeCenter.shared.appActive() { await NoticePresenceSync.shared.refreshIfStale() }
-            for d in change.drafts { NoticeCenter.shared.submit(d) }
+            for d in change.drafts { NoticeCenter.shared.submit(Self.botTitled(d, bots: bots)) }
         }
+    }
+
+    /// A card in a bot's home thread: "<bot name> needs your OK" instead of the thread title.
+    static func botTitled(_ draft: NoticeDraft, bots: [Bot]) -> NoticeDraft {
+        guard draft.category == .approval, let threadId = draft.threadId,
+              let bot = bots.first(where: { $0.homeThreadId == threadId }) else { return draft }
+        var d = draft
+        d.title = "\(bot.name) needs your OK"
+        return d
     }
 
     /// The thread on screen is read: clear its notices here and on the other devices.

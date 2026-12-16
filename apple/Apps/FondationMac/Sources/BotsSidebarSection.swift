@@ -1,0 +1,132 @@
+import FondationKit
+import SwiftUI
+
+/// "Bots" section of the sidebar, above the projects (docs/bots/SPEC.md 8.1): one row per bot with
+/// its avatar, name, status dot and the cards waiting in its home thread. Hidden while the daemon
+/// has no bot (the "New bot" sheet adds the first one).
+struct BotsSidebarSection: View {
+    @Bindable var store: FondationStoreViewModel
+    /// Bot whose page is open: its row is highlighted.
+    let activeBotId: String?
+    let onOpen: (Bot) -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if !store.bots.isEmpty {
+            VStack(spacing: 0) {
+                HStack(spacing: 6) {
+                    Text("Bots").font(.system(size: 12, weight: .medium))
+                    Spacer()
+                    if store.botsStopped {
+                        Text("All stopped")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(FondationPalette.diffRed)
+                            .help("Every bot is stopped. Resume them from a bot's page or the menu bar.")
+                    }
+                }
+                .foregroundStyle(T3.textMuted(scheme))
+                .padding(.leading, 18).padding(.trailing, 14)
+                .frame(height: 26)
+                ForEach(items) { item in
+                    BotSidebarRow(item: item, active: item.id == activeBotId) {
+                        if let bot = store.bots.first(where: { $0.id == item.id }) { onOpen(bot) }
+                    }
+                }
+            }
+            .padding(.bottom, 6)
+        }
+    }
+
+    private var items: [BotSidebarItem] {
+        let threads = store.shell?.activeThreads ?? []
+        return store.bots.map { bot in
+            BotSidebarItem.make(bot: bot, homeThread: threads.first { $0.id == bot.homeThreadId })
+        }
+    }
+}
+
+/// One bot row: same height and hover as the sidebar's navigation rows.
+struct BotSidebarRow: View {
+    let item: BotSidebarItem
+    let active: Bool
+    let action: () -> Void
+    @State private var hover = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                BotAvatar(avatar: item.avatar, name: item.name, size: 18)
+                Text(item.name)
+                    .font(.system(size: 13.5, weight: active ? .medium : .regular))
+                    .foregroundStyle(active ? T3.fg(scheme) : T3.text(scheme))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if item.unread > 0 {
+                    Text("\(item.unread)")
+                        .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(Color.black.opacity(0.85))
+                        .padding(.horizontal, 5)
+                        .frame(minWidth: 16, minHeight: 16)
+                        .background(Capsule().fill(FondationPalette.amber))
+                        .accessibilityHidden(true)
+                }
+                BotStatusDot(status: item.status)
+            }
+            .padding(.leading, 8).padding(.trailing, 10)
+            .frame(height: 30)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(T3.fg(scheme).opacity(active ? (scheme == .dark ? 0.08 : 0.07) : hover ? 0.04 : 0))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .padding(.horizontal, 10)
+        .help("\(item.name): \(item.status.label)")
+        .accessibilityLabel(accessibilityText)
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private var accessibilityText: String {
+        var s = "\(item.name), \(item.status.label)"
+        if item.unread > 0 { s += ", \(item.unread) waiting for your OK" }
+        return s
+    }
+}
+
+/// The bot's emoji, or its initial on a tinted disc when it has none.
+struct BotAvatar: View {
+    let avatar: String
+    let name: String
+    var size: CGFloat = 18
+
+    var body: some View {
+        let emoji = avatar.trimmingCharacters(in: .whitespacesAndNewlines)
+        Group {
+            if !emoji.isEmpty && emoji.count <= 2 {
+                Text(emoji).font(.system(size: size * 0.82))
+            } else {
+                Text(T3.monogram(name))
+                    .font(.system(size: size * 0.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: size, height: size)
+                    .background(Circle().fill(T3.badgeTint(for: name)))
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Status dot of a bot (`BotStatus.color`).
+struct BotStatusDot: View {
+    let status: BotStatus
+    var size: CGFloat = 7
+
+    var body: some View {
+        Circle().fill(status.color).frame(width: size, height: size)
+            .accessibilityLabel(status.label)
+    }
+}

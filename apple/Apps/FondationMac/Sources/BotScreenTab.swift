@@ -1,0 +1,158 @@
+import AppKit
+import FondationKit
+import SwiftUI
+
+/// Screen tab of a bot: its latest capture, refreshed by long-poll (`botScreen(since:waitMs:)`),
+/// with the target of the card waiting for an answer ringed, who drives the screen now, and
+/// "Take control" (pauses the bot) or "Resume".
+struct BotScreenTab: View {
+    @Bindable var store: FondationStoreViewModel
+    let bot: Bot
+    @Environment(\.colorScheme) private var scheme
+    @State private var image: NSImage?
+    @State private var etag: String?
+    @State private var updatedAt: Date?
+    @State private var busy = false
+    @State private var actionError: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                holderLabel
+                Spacer(minLength: 12)
+                controlButton
+            }
+            if let actionError {
+                Text(actionError).font(.system(size: 12)).foregroundStyle(FondationPalette.diffRed)
+            }
+            capture
+            if let updatedAt {
+                Text("Captured \(updatedAt.formatted(date: .omitted, time: .standard))")
+                    .font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme))
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .task(id: bot.id) { await poll() }
+    }
+
+    // MARK: Screen holder
+
+    /// One bot drives the screen at a time (daemon screen lease).
+    private var holderLabel: some View {
+        let holder = store.botScreenHolder
+        let text: String
+        let color: Color
+        if holder == bot.id {
+            text = "\(bot.name) is using the screen"
+            color = FondationPalette.workingBlue
+        } else if let holder {
+            let name = store.bots.first(where: { $0.id == holder })?.name ?? "Another bot"
+            text = "\(name) is using the screen"
+            color = FondationPalette.amber
+        } else {
+            text = "No bot is using the screen"
+            color = T3.textMuted(scheme)
+        }
+        return HStack(spacing: 7) {
+            Image(systemName: "display").font(.system(size: 12)).foregroundStyle(color)
+            Text(text).font(.system(size: 13, weight: .medium)).foregroundStyle(holder == nil ? T3.textMuted(scheme) : T3.fg(scheme))
+            if let holder, holder != bot.id {
+                Text("This bot waits for the screen before it acts on it.")
+                    .font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var controlButton: some View {
+        switch bot.status {
+        case .paused:
+            SButton("Resume", systemImage: "play.fill", prominent: true) { run { await store.resumeBot(bot.id) } }
+                .disabled(busy || store.botsStopped)
+        case .idle, .working, .waitingApproval:
+            SButton("Take control", systemImage: "hand.raised") { run { await store.pauseBot(bot.id) } }
+                .disabled(busy)
+                .help("Pause the bot so you can use the Mac. It stays paused until you resume it.")
+        default:
+            EmptyView()
+        }
+    }
+
+    // MARK: Capture
+
+    @ViewBuilder
+    private var capture: some View {
+        if let image {
+            Image(nsImage: image)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .overlay {
+                    if let target = cardTarget {
+                        GeometryReader { geo in
+                            let r = previewRingRect(target: target, in: geo.size)
+                            RoundedRectangle(cornerRadius: 4)
+                                .stroke(FondationPalette.amber, lineWidth: 2.5)
+                                .frame(width: max(r.width, 8), height: max(r.height, 8))
+                                .position(x: r.midX, y: r.midY)
+                        }
+                        .accessibilityLabel("Target of the action waiting for your OK")
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(T3.border(scheme), lineWidth: 1))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .accessibilityLabel("Latest screenshot taken by \(bot.name)")
+        } else {
+            VStack(spacing: 8) {
+                Image(systemName: "rectangle.dashed").font(.system(size: 28, weight: .light)).foregroundStyle(T3.textDim(scheme))
+                Text("No screenshot yet").font(.system(size: 14, weight: .medium)).foregroundStyle(T3.fg(scheme))
+                Text("When \(bot.name) looks at the screen, its latest capture shows here and updates as it works.")
+                    .font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 360)
+            }
+            .frame(maxWidth: .infinity, minHeight: 260)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(T3.fg(scheme).opacity(0.03)))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(T3.border(scheme), style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
+        }
+    }
+
+    /// Target (`preview_target`) of the bot's card waiting in its home thread, shown on the live
+    /// capture. Only while the bot waits for that answer: an old card's target would be stale.
+    private var cardTarget: [Double]? {
+        guard bot.status == .waitingApproval,
+              let page = store.currentPage, page.thread.id == bot.homeThreadId else { return nil }
+        return page.items.last { $0.kind.previewPath != nil && $0.kind.decision == nil && $0.kind.previewTarget != nil }?
+            .kind.previewTarget
+    }
+
+    /// Long-poll: the daemon holds each request up to 1.5 s until the capture changes.
+    private func poll() async {
+        image = nil
+        etag = nil
+        updatedAt = nil
+        while !Task.isCancelled {
+            let started = Date()
+            if let (data, tag) = await store.botScreen(bot.id, since: etag, waitMs: 1500) {
+                if let img = NSImage(data: data) {
+                    image = img
+                    updatedAt = Date()
+                }
+                etag = tag.isEmpty ? nil : tag
+            } else if Date().timeIntervalSince(started) < 0.5 {
+                // Failed at once (daemon away, no route): do not spin.
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+    }
+
+    private func run(_ action: @escaping () async -> String?) {
+        busy = true
+        Task {
+            actionError = await action()
+            busy = false
+        }
+    }
+}

@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use crate::approvals::CardAnswer;
+use crate::inbox::InboxOrigin;
 use crate::journal::JournalEntry;
 use crate::model::{Bot, BotEngine, BotMode, BotStatus};
 
@@ -79,6 +80,13 @@ pub trait BotHost: Send + Sync {
     ) -> Result<(), String>;
     fn archive_thread(&self, thread_id: &str) -> Result<(), String>;
     fn start_home_turn(&self, turn: HomeTurn) -> Result<(), String>;
+    /// [`Self::start_home_turn`] with the origin of the inbox entry the turn runs. The daemon
+    /// keys the turn's MCP servers on it (a webhook turn gets only `fondation-computer`);
+    /// `start_home_turn` alone is a local turn.
+    fn start_home_turn_from(&self, turn: HomeTurn, origin: InboxOrigin) -> Result<(), String> {
+        let _ = origin;
+        self.start_home_turn(turn)
+    }
     fn poll_turn(&self, thread_id: &str, run_id: &str) -> TurnPoll;
     fn current_run_id(&self, thread_id: &str) -> Option<String>;
     fn cancel_turn(&self, thread_id: &str);

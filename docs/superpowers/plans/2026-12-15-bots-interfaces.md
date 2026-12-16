@@ -110,9 +110,13 @@ Codes d'erreur : `permission_missing`, `helper_unavailable`, `screen_locked`,
 `status`, `set_banner`, `set_stopped`, `never_capture`, `ack_user_events`. Le champ `workspace`
 existe dès P1 (toujours `session`) ; P4 ajoute `vm`.
 
-- `set_banner` : args `{"botId":"bot_...","botName":"...","state":"running|paused|hidden"}`.
+- `set_banner` : args
+  `{"botId":"bot_...","botName":"...","state":"running|paused|hidden","resumable":false}`.
   `botId` (optionnel pour un ancien démon) est la clé des bandeaux côté helper ; `botName` est le
-  texte affiché.
+  texte affiché. `resumable` (absent chez un ancien démon : `false`) vaut `true` seulement pour une
+  pause de prise de main (`user_took_control`) : le helper n'offre « Reprendre » et n'accepte
+  `requestResume` que pour ces bandeaux, et efface `resumeRequested` quand il n'en reste aucun.
+  Une pause choisie par l'utilisateur (app ou API) envoie `false` : le bandeau ne la lève pas.
 - `ack_user_events` : sans args (`{}`). Le démon l'envoie quand une carte d'approbation reçoit une
   réponse (autoriser une fois, pour la session, ou refuser), avant tout autre appel du tour, et
   jamais après un délai dépassé ou un arrêt. Les clics et touches qui ont servi à répondre ne sont

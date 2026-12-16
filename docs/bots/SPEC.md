@@ -192,7 +192,9 @@ du bot.
   « Reprendre ». Sans action de l'utilisateur pendant 2 minutes, le tour reprend seul si le
   réglage « Reprendre seul » est actif (actif par défaut). Le « Reprendre » du bandeau ne lève
   que ces pauses de prise de main ; un bot mis en pause par l'utilisateur (app ou API) reste en
-  pause jusqu'à sa propre reprise par l'utilisateur.
+  pause jusqu'à sa propre reprise par l'utilisateur. Le démon envoie `resumable` avec chaque
+  bandeau (`true` pour une pause de prise de main seulement) : le helper n'offre le bouton que
+  pour ces bandeaux.
 - **Bandeau flottant.** Pendant tout tour sur la session réelle, une fenêtre non activable en haut
   de l'écran affiche « <nom> aux commandes » et un bouton Stop. Elle est exclue des captures.
 - **Apps jamais capturées.** Liste par défaut : 1Password, Bitwarden, Trousseau d'accès,
@@ -384,7 +386,7 @@ Parité avec le Mac, en SwiftUI natif :
 | Cas | Comportement |
 |---|---|
 | Permission Accessibilité ou Enregistrement d'écran manquante | Statut `blocked`, raison affichée, bouton « Ouvrir Réglages ». Les outils rendent `permission_missing`. |
-| Helper absent ou planté | Le démon le relance (`open -g -j` sur l'app) dès le premier échec, au plus une fois toutes les 10 s, jamais quand `FONDATION_COMPUTER_HELPER` est défini ; l'appel en cours rend `helper_unavailable`. Trois échecs de suite, et au moins 5 s après le premier : statut `blocked`. |
+| Helper absent ou planté | Le démon le relance (`open -g -j` sur l'app) dès le premier échec, au plus une fois toutes les 10 s, jamais quand `FONDATION_COMPUTER_HELPER` est défini ; l'appel en cours rend `helper_unavailable`. Trois échecs de suite, et au moins 5 s après le premier : statut `blocked`. Tant qu'un bot est bloqué pour cette raison, le démon interroge le helper (`status`) toutes les 10 s, même hors tour ; dès qu'il répond, le bot revient au repos (`bot.updated`) et sa file reprend. |
 | Écran verrouillé | Outils GUI : `screen_locked` (section 4.3). |
 | Utilisateur à la souris | `user_took_control`, pause (section 4.2). |
 | Stop global | `stopped`, tour annulé, entrée `interrupted`. |

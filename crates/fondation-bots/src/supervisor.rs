@@ -35,6 +35,9 @@ const HELPER_FAILURES_TO_BLOCK: u32 = 3;
 /// A failure streak blocks the bot only this long after its first failure: that failure
 /// asked for a relaunch, and the helper app needs a moment to come up.
 pub const HELPER_BLOCK_GRACE: Duration = Duration::from_secs(5);
+/// While a bot is blocked because the helper stopped answering, the helper's `status` is
+/// probed this often, turn or not; its first answer lifts those blocks.
+pub const HELPER_PROBE_EVERY: Duration = Duration::from_secs(10);
 const TAKEOVER_REASON: &str = "You took control";
 const USER_PAUSE_REASON: &str = "Paused by you";
 const ENGINE_MISSING: &str = "engine not available";
@@ -235,7 +238,8 @@ pub struct BotSupervisor {
     stopped: AtomicBool,
     status: Mutex<HelperStatus>,
     workers: Mutex<HashMap<String, Worker>>,
-    // Lock order: `paused`, then `turns`, then `screen`, then `status_gate`.
+    // Lock order: `paused`, then `turns`, then `screen`, then `status` (read by `take_screen`),
+    // then `status_gate`. `helper_failures`, `helper_blocked` and `helper_probe_ms` are leaves.
     turns: Mutex<HashMap<String, Arc<ActiveTurn>>>,
     /// Who drives the screen now (SPEC section 4.4): taken by the first GUI tool call of a
     /// turn, freed at turn end, pause, takeover, global stop and bot removal.
@@ -257,6 +261,10 @@ pub struct BotSupervisor {
     card_acks: Mutex<HashMap<String, i64>>,
     /// Per bot: failures in a row and the wall time (ms) of the first one.
     helper_failures: Mutex<HashMap<String, (u32, i64)>>,
+    /// Bots blocked with `HELPER_BLOCKED_REASON`, and the wall time (ms) of the last probe of
+    /// the helper for them. Empty set: no probe.
+    helper_blocked: Mutex<HashSet<String>>,
+    helper_probe_ms: Mutex<Option<i64>>,
     overheads_us: Mutex<VecDeque<u64>>,
 }
 
@@ -358,6 +366,8 @@ impl BotSupervisor {
             takeover_ack: Mutex::new(None),
             card_acks: Mutex::default(),
             helper_failures: Mutex::default(),
+            helper_blocked: Mutex::default(),
+            helper_probe_ms: Mutex::default(),
             overheads_us: Mutex::default(),
         })
     }
@@ -570,28 +580,40 @@ impl BotSupervisor {
     /// Pauses the bot: GUI tools of its turn answer `user_took_control` (the turn goes on
     /// for the shell) and no new entry is taken. The turn clock stops while paused.
     pub async fn pause(&self, bot_id: &str, reason: PauseReason) {
-        let turn = {
+        // One lock for the check and the insert. Already paused: a user pause outranks a
+        // takeover (no auto-resume, no banner Resume), and the banner loses its Resume.
+        let (fresh, upgraded, turn) = {
             let mut p = self.paused.lock();
-            if let Some(existing) = p.get_mut(bot_id) {
-                // A user pause outranks a takeover (no auto-resume); nothing else changes.
-                if reason == PauseReason::User {
-                    existing.reason = reason;
-                }
-                return;
-            }
-            p.insert(
-                bot_id.to_string(),
-                Pause {
-                    reason,
-                    since_ms: self.now_ms(),
-                },
-            );
             let turn = self.turns.lock().get(bot_id).cloned();
-            if let Some(t) = &turn {
-                hold(t);
+            match p.get_mut(bot_id) {
+                Some(existing) => {
+                    let up = reason == PauseReason::User && existing.reason != reason;
+                    if up {
+                        existing.reason = reason;
+                    }
+                    (false, up, turn)
+                }
+                None => {
+                    p.insert(
+                        bot_id.to_string(),
+                        Pause {
+                            reason,
+                            since_ms: self.now_ms(),
+                        },
+                    );
+                    if let Some(t) = &turn {
+                        hold(t);
+                    }
+                    (true, false, turn)
+                }
             }
-            turn
         };
+        if !fresh {
+            if let (true, Some(t)) = (upgraded, &turn) {
+                self.sync_banner(t, false).await;
+            }
+            return;
+        }
         let why = match reason {
             PauseReason::Takeover => "takeover",
             PauseReason::User => "pause",
@@ -657,6 +679,7 @@ impl BotSupervisor {
         self.approvals.stop_bot(bot_id);
         self.paused.lock().remove(bot_id);
         self.helper_failures.lock().remove(bot_id);
+        self.helper_blocked.lock().remove(bot_id);
         self.card_acks.lock().remove(bot_id);
     }
 
@@ -682,6 +705,10 @@ impl BotSupervisor {
         tracing::warn!(bot_id, failures = n, since_ms, "bot_helper_failed");
         let grace_ms = i64::try_from(HELPER_BLOCK_GRACE.as_millis()).unwrap_or(i64::MAX);
         if n >= HELPER_FAILURES_TO_BLOCK && since_ms >= grace_ms {
+            if self.helper_blocked.lock().insert(bot_id.to_string()) {
+                // The first probe comes one period after the block.
+                *self.helper_probe_ms.lock() = Some(self.now_ms());
+            }
             self.set_status(
                 bot_id,
                 BotStatus::Blocked,
@@ -724,6 +751,52 @@ impl BotSupervisor {
 
     pub fn helper_ok(&self, bot_id: &str) {
         self.helper_failures.lock().remove(bot_id);
+        self.recover_helper_blocked();
+    }
+
+    /// The helper answered: bots blocked because it did not go back to rest (`Working` when
+    /// their turn still runs) and their inbox runs again. A block with another reason (a
+    /// missing permission, a manual change) is left alone.
+    fn recover_helper_blocked(&self) {
+        let ids: Vec<String> = self.helper_blocked.lock().drain().collect();
+        for id in ids {
+            self.helper_failures.lock().remove(&id);
+            // Read before `status_gate` (lock order: `turns` comes first).
+            let status = if self.active_turn(&id).is_some() {
+                BotStatus::Working
+            } else {
+                self.rest_status()
+            };
+            {
+                let _g = self.status_gate.lock();
+                let still = self.store.get_bot(&id).ok().flatten().is_some_and(|b| {
+                    b.status == BotStatus::Blocked
+                        && b.status_reason.as_deref() == Some(HELPER_BLOCKED_REASON)
+                });
+                if !still {
+                    continue;
+                }
+                self.set_status(&id, status, None);
+            }
+            tracing::info!(bot_id = %id, "bot_helper_recovered");
+            self.notify(&id);
+        }
+    }
+
+    /// True when a helper-blocked bot exists and the last probe for it is `HELPER_PROBE_EVERY`
+    /// old (records the probe).
+    fn helper_probe_due(&self) -> bool {
+        if self.helper_blocked.lock().is_empty() {
+            return false;
+        }
+        let now = self.now_ms();
+        let every = i64::try_from(HELPER_PROBE_EVERY.as_millis()).unwrap_or(i64::MAX);
+        let mut last = self.helper_probe_ms.lock();
+        if last.is_some_and(|t| now.saturating_sub(t) < every) {
+            return false;
+        }
+        *last = Some(now);
+        true
     }
 
     /// Writes the status and publishes `BotEvent::Updated`.
@@ -775,6 +848,11 @@ impl BotSupervisor {
         };
         let rest = self.rest_status();
         for b in bots {
+            if b.status == BotStatus::Blocked
+                && b.status_reason.as_deref() == Some(HELPER_BLOCKED_REASON)
+            {
+                self.helper_blocked.lock().insert(b.id.clone());
+            }
             let stale = match b.status {
                 BotStatus::Working | BotStatus::WaitingApproval | BotStatus::Paused => true,
                 BotStatus::Idle | BotStatus::Stopped => b.status != rest,
@@ -818,6 +896,7 @@ impl BotSupervisor {
     /// time. Skipped once the turn is no longer the bot's active turn (it was hidden).
     async fn sync_banner(&self, turn: &Arc<ActiveTurn>, ending: bool) {
         let _g = self.banner_gate.lock().await;
+        let mut resumable = false;
         let state = if ending {
             "hidden"
         } else {
@@ -830,6 +909,12 @@ impl BotSupervisor {
                 return;
             }
             if turn.paused.load(Ordering::SeqCst) {
+                // Resume on the banner lifts only the daemon's takeover pause (`on_status`).
+                resumable = self
+                    .paused
+                    .lock()
+                    .get(&turn.bot_id)
+                    .is_some_and(|p| p.reason == PauseReason::Takeover);
                 "paused"
             } else {
                 "running"
@@ -838,7 +923,12 @@ impl BotSupervisor {
         if let Ok(Some(b)) = self.store.get_bot(&turn.bot_id) {
             self.control(
                 CONTROL_SET_BANNER,
-                json!({ "botId": b.id, "botName": b.name, "state": state }),
+                json!({
+                    "botId": b.id,
+                    "botName": b.name,
+                    "state": state,
+                    "resumable": resumable,
+                }),
             )
             .await;
         }
@@ -1167,10 +1257,12 @@ impl BotSupervisor {
                 .lock()
                 .values()
                 .any(|p| p.reason == PauseReason::Takeover);
-            if !busy && !taken_over {
+            let probe = self.helper_probe_due();
+            if !busy && !taken_over && !probe {
                 continue;
             }
             if let Some(st) = self.refresh_status().await {
+                self.recover_helper_blocked();
                 self.on_status(&st).await;
             }
         }
@@ -1510,6 +1602,36 @@ mod tests {
             assert_eq!(req.args["botId"], BOT, "{}", req.args);
             assert_eq!(req.args["botName"], r.bot().name, "{}", req.args);
         }
+    }
+
+    /// The banner offers Resume only for a takeover pause: `resumable` is true for the daemon's
+    /// own pause after `user_took_control`, false for a pause the user chose (the banner's
+    /// Resume never lifts it) and for running banners.
+    #[tokio::test]
+    async fn banner_is_resumable_only_for_a_takeover_pause() {
+        let r = rig();
+        r.engine.script(vec![FakeStep::Gate(gate())]);
+        r.push("x");
+        r.sup.start();
+        wait_until("running", || r.sup.active_turn(BOT).is_some()).await;
+        let last = || {
+            let calls = r.helper.calls_for("set_banner");
+            let args = calls.last().unwrap().args.clone();
+            (
+                args["state"].as_str().unwrap().to_string(),
+                args["resumable"].clone(),
+            )
+        };
+        wait_until("running banner", || r.banners().contains(&"running".into())).await;
+        assert_eq!(last(), ("running".into(), json!(false)));
+        r.sup.pause(BOT, PauseReason::User).await;
+        assert_eq!(last(), ("paused".into(), json!(false)));
+        r.sup.resume(BOT).await;
+        r.sup.pause(BOT, PauseReason::Takeover).await;
+        assert_eq!(last(), ("paused".into(), json!(true)));
+        // The user pausing a taken-over bot makes it a user pause: the button goes away.
+        r.sup.pause(BOT, PauseReason::User).await;
+        assert_eq!(last(), ("paused".into(), json!(false)));
     }
 
     #[tokio::test]
@@ -1958,6 +2080,48 @@ mod tests {
             r.sup.helper_failed(BOT);
         }
         assert_ne!(r.bot().status, BotStatus::Blocked);
+    }
+
+    /// A bot blocked because the helper stopped answering comes back by itself: while such a
+    /// bot exists, the daemon probes `status` every `HELPER_PROBE_EVERY`, even with no turn,
+    /// and the first answer returns the bot to rest (with `bot.updated`) and runs its inbox.
+    /// No blocked bot, no probe.
+    #[tokio::test(start_paused = true)]
+    async fn helper_blocked_bot_recovers_when_the_helper_answers() {
+        let r = rig();
+        let status_calls = || r.helper.calls_for(crate::computer::CONTROL_STATUS).len();
+        r.sup.start();
+        tokio::time::sleep(HELPER_PROBE_EVERY * 3).await;
+        assert_eq!(status_calls(), 0, "nothing blocked, nothing probed");
+        // Helper down: the bot is blocked.
+        for _ in 0..3 {
+            r.sup.helper_failed(BOT);
+        }
+        tokio::time::sleep(HELPER_BLOCK_GRACE).await;
+        r.sup.helper_failed(BOT);
+        assert_eq!(r.bot().status, BotStatus::Blocked);
+        let e = r.push("x");
+        r.sup.notify(BOT);
+        let down = || Err(HelperError::HelperUnavailable("gone".into()));
+        r.helper.push_reply(crate::computer::CONTROL_STATUS, down());
+        let before = status_calls();
+        tokio::time::sleep(HELPER_PROBE_EVERY + Duration::from_secs(1)).await;
+        assert_eq!(status_calls(), before + 1, "one probe per period");
+        assert_eq!(r.bot().status, BotStatus::Blocked, "helper still down");
+        assert_eq!(r.state(&e.id), InboxState::Pending);
+        // Helper back: the next probe unblocks the bot and its entry runs.
+        tokio::time::sleep(HELPER_PROBE_EVERY).await;
+        wait_until("entry ran", || r.state(&e.id) == InboxState::Done).await;
+        wait_until("idle", || r.bot().status == BotStatus::Idle).await;
+        assert!(r.host.events.lock().iter().any(|ev| matches!(
+            ev,
+            BotEvent::Updated { bot_id, status: BotStatus::Idle, status_reason: None }
+                if bot_id == BOT
+        )));
+        // Nothing blocked any more: the probes stop.
+        let after = status_calls();
+        tokio::time::sleep(HELPER_PROBE_EVERY * 3).await;
+        assert_eq!(status_calls(), after);
     }
 
     #[tokio::test(start_paused = true)]

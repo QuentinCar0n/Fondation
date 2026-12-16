@@ -6,8 +6,9 @@ import SwiftUI
 /// Every change goes to the daemon at once through the store's connection (Fondation Connect
 /// when the Mac is remote). The Telegram token is typed in a `SecureField`, sent once and never
 /// shown back: the daemon only says whether it holds one ("Token saved"). Full Disk Access is
-/// granted on the Mac, so there is no Open Settings button here. The view reloads every 5 s
-/// while it is on screen.
+/// granted on the Mac, so there is no Open Settings button here: a footer says so when the
+/// daemon's status code asks for it. The view reloads every 5 s while it is on screen; a read
+/// is never applied over a write that ran meanwhile.
 struct MobileBotChannels: View {
     @Bindable var store: FondationStoreViewModel
     let botId: String
@@ -18,6 +19,11 @@ struct MobileBotChannels: View {
     @State private var formError: String?
     @State private var errors: [Field: String] = [:]
     @State private var busy: Set<String> = []
+    /// Bumped before and after every write: a read that started before it is not applied over
+    /// its answer (an older list would come back, and the next save would drop a sender).
+    @State private var writes = 0
+    /// Reads that failed in a row since the last one that worked.
+    @State private var failedReads = 0
     @State private var tests: [String: (text: String, isError: Bool)] = [:]
     @State private var token = ""
     @State private var newUserId = ""
@@ -49,6 +55,12 @@ struct MobileBotChannels: View {
                     }
                 }
             } else {
+                if failedReads >= 2, formError == nil {
+                    Section {
+                        Text("Could not refresh. The settings below may be out of date.")
+                            .font(.footnote).foregroundStyle(FondationPalette.diffRed)
+                    }
+                }
                 telegramSections
                 imessageSections
             }
@@ -84,7 +96,6 @@ struct MobileBotChannels: View {
                     SecureField("Paste the token from @BotFather", text: $token)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .textContentType(.password)
                         .focused($focus, equals: .token)
                         .submitLabel(.done)
                         .onSubmit { Task { await saveToken() } }
@@ -153,13 +164,14 @@ struct MobileBotChannels: View {
             Text("Message your bot once, then allow yourself here.")
         }
 
-        statusSection(kind: Self.telegram, status: t.status, enabled: t.enabled)
+        statusSection(kind: Self.telegram, status: t.status, enabled: t.enabled, canTest: t.enabled && !t.allowedUserIds.isEmpty)
     }
 
     private func setTelegram(_ on: Bool) async {
         if on {
             let typed = token
-            await saveTelegram(enabled: true, token: typed, ids: tg.allowedUserIds, field: typed.isEmpty ? .telegramSwitch : .token)
+            let blank = typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            await saveTelegram(enabled: true, token: typed, ids: tg.allowedUserIds, field: blank ? .telegramSwitch : .token)
         } else {
             await run(Self.telegram, field: .telegramSwitch) { await store.disableBotChannel(botId: botId, kind: Self.telegram) }
         }
@@ -171,15 +183,16 @@ struct MobileBotChannels: View {
         await saveTelegram(enabled: tg.enabled, token: token, ids: tg.allowedUserIds, field: .token)
     }
 
+    /// The typed id stays in the field until the daemon saves it: a refusal keeps it to fix.
     private func addUserId() async {
         guard let id = Int64(newUserId.trimmingCharacters(in: .whitespaces)), id > 0 else {
             errors[.userIds] = "A Telegram user ID is a positive number."
             return
         }
-        newUserId = ""
         focus = nil
-        guard !tg.allowedUserIds.contains(id) else { return }
-        await saveTelegram(enabled: tg.enabled, token: nil, ids: tg.allowedUserIds + [id], field: .userIds)
+        guard !tg.allowedUserIds.contains(id) else { newUserId = ""; return }
+        await saveTelegram(enabled: tg.enabled, token: nil, ids: tg.allowedUserIds + [id], field: .userIds,
+                           onSaved: { newUserId = "" })
     }
 
     private func removeUserId(_ id: Int64) async {
@@ -193,12 +206,14 @@ struct MobileBotChannels: View {
 
     /// `token` nil or blank keeps the saved one. The typed token stays in its field only when
     /// the Mac did not answer; after any answer it is cleared.
-    private func saveTelegram(enabled: Bool, token sent: String?, ids: [Int64], field: Field) async {
+    private func saveTelegram(enabled: Bool, token sent: String?, ids: [Int64], field: Field,
+                              onSaved: () -> Void = {}) async {
         let sendsToken = !(sent ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         await run(Self.telegram, field: field, onError: { e in
             if sendsToken, !e.keepsTypedToken { token = "" }
         }, onSuccess: {
             if sendsToken { token = "" }
+            onSaved()
         }) {
             await store.saveTelegramChannel(botId: botId, enabled: enabled, token: sendsToken ? sent : nil, allowedUserIds: ids)
         }
@@ -220,7 +235,12 @@ struct MobileBotChannels: View {
         } header: {
             Text("iMessage")
         } footer: {
-            Text("Grant Full Disk Access to FondationComputerHelper on the Mac.")
+            // Decided on the daemon's code, never on the text.
+            if m.status.needsFullDiskAccess {
+                Text("Grant Full Disk Access to FondationComputerHelper on the Mac.")
+            } else if m.status.lastErrorCode == "automation_messages" {
+                Text("Allow Fondation to control Messages on the Mac, in Privacy & Security, Automation.")
+            }
         }
 
         Section {
@@ -249,7 +269,7 @@ struct MobileBotChannels: View {
             Text("Every message from these senders goes to this bot. Use a separate Apple ID for bots.")
         }
 
-        statusSection(kind: Self.imessage, status: m.status, enabled: m.enabled)
+        statusSection(kind: Self.imessage, status: m.status, enabled: m.enabled, canTest: m.enabled && !m.allowedHandles.isEmpty)
     }
 
     private func setIMessage(_ on: Bool) async {
@@ -282,7 +302,7 @@ struct MobileBotChannels: View {
 
     // MARK: Status and test
 
-    private func statusSection(kind: String, status: BotChannelStatusDTO, enabled: Bool) -> some View {
+    private func statusSection(kind: String, status: BotChannelStatusDTO, enabled: Bool, canTest: Bool) -> some View {
         let health = BotChannelHealth.label(status, enabled: enabled)
         let color: Color = health.isError ? FondationPalette.diffRed
             : (status.health == "connected" && enabled ? FondationPalette.doneGreen : Color.secondary)
@@ -308,7 +328,7 @@ struct MobileBotChannels: View {
                     }
                 }
             }
-            .disabled(!enabled || busy.contains("test-\(kind)"))
+            .disabled(!canTest || busy.contains("test-\(kind)"))
             if let result = tests[kind] {
                 Text(verbatim: result.text).font(.footnote)
                     .foregroundStyle(result.isError ? FondationPalette.diffRed : Color.secondary)
@@ -349,13 +369,18 @@ struct MobileBotChannels: View {
                      _ request: () async -> Result<BotChannelsDTO, BotChannelError>) async {
         guard !busy.contains(channel) else { return }
         busy.insert(channel)
+        writes += 1
         errors[field] = nil
         let result = await request()
         busy.remove(channel)
+        writes += 1
         switch result {
         case .success(let fresh):
             view = fresh
             formError = nil
+            failedReads = 0
+            // Every field error goes: the daemon's view now says what holds.
+            errors = [:]
             onSuccess()
         case .failure(let e):
             onError(e)
@@ -363,16 +388,24 @@ struct MobileBotChannels: View {
         }
     }
 
+    /// Skipped while a write runs, and when one started or ended after this read was sent: its
+    /// answer is newer than this read (a test message changes no settings).
     private func reload() async {
-        switch await store.botChannels(botId: botId) {
+        let started = writes
+        let result = await store.botChannels(botId: botId)
+        guard started == writes, busy.subtracting(["test-\(Self.telegram)", "test-\(Self.imessage)"]).isEmpty else { return }
+        switch result {
         case .success(let fresh):
             view = fresh
             loadError = nil
+            failedReads = 0
             if formError != nil, busy.isEmpty { formError = nil }
         case .failure(let e):
-            // A refresh that fails keeps the last view; the first one shows why.
+            // A refresh that fails keeps the last view; the first one shows why, two in a row
+            // say the view may be out of date.
             if e.needsLocalToken { formError = e.message }
             if view == nil { loadError = e }
+            failedReads += 1
         }
     }
 }

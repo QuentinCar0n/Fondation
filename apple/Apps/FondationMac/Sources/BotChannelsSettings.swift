@@ -17,6 +17,8 @@ struct BotChannelsSettings: View {
     /// Bumped by every write: a read that started before it is not applied over its answer.
     @State private var writes = 0
     @State private var busy = false
+    /// Reads that failed in a row since the last one that worked.
+    @State private var failedReads = 0
 
     @State private var token = ""
     @State private var newUserId = ""
@@ -38,6 +40,9 @@ struct BotChannelsSettings: View {
                 SBlock { errorText(loadError.message) }
             } else if channels == nil {
                 SBlock { ProgressView().controlSize(.small) }
+            }
+            if channels != nil, failedReads >= 2, loadError?.needsLocalToken != true {
+                SBlock { errorText("Could not refresh. The settings below may be out of date.") }
             }
             if channels != nil {
                 telegramRows
@@ -156,23 +161,23 @@ struct BotChannelsSettings: View {
         }
     }
 
+    /// The typed id stays in the field until the daemon saves it: a refusal keeps it to fix.
     private func addTypedUserId() {
         let raw = newUserId.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !raw.isEmpty else { return }
+        guard !raw.isEmpty, !busy else { return }
         guard raw.allSatisfy({ $0.isASCII && $0.isNumber }), let id = Int64(raw), id > 0 else {
             localIdProblem = "Enter a Telegram user id: digits only."
             return
         }
         localIdProblem = nil
-        newUserId = ""
-        addUserId(id)
+        addUserId(id) { newUserId = "" }
     }
 
-    private func addUserId(_ id: Int64) {
+    private func addUserId(_ id: Int64, onSaved: @escaping () -> Void = {}) {
         var ids = telegram?.allowedUserIds ?? []
-        guard !ids.contains(id) else { return }
+        guard !ids.contains(id) else { onSaved(); return }
         ids.append(id)
-        saveUserIds(ids)
+        saveUserIds(ids, onSaved: onSaved)
     }
 
     private func removeUserId(_ id: Int64) {
@@ -180,9 +185,9 @@ struct BotChannelsSettings: View {
     }
 
     /// The list alone: the token field is not sent with it.
-    private func saveUserIds(_ ids: [Int64]) {
+    private func saveUserIds(_ ids: [Int64], onSaved: @escaping () -> Void = {}) {
         let enabled = telegram?.enabled ?? false
-        write(.telegramIds, tokenSent: false) {
+        write(.telegramIds, tokenSent: false, onSaved: onSaved) {
             await store.saveTelegramChannel(botId: botId, enabled: enabled, token: nil, allowedUserIds: ids)
         }
     }
@@ -244,23 +249,23 @@ struct BotChannelsSettings: View {
         }
     }
 
+    /// The typed handle stays in the field until the daemon saves it: a refusal keeps it to fix.
     private func addHandle() {
         let handle = newHandle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !handle.isEmpty, !busy else { return }
         var handles = imessage?.allowedHandles ?? []
-        newHandle = ""
-        guard !handles.contains(handle) else { return }
+        guard !handles.contains(handle) else { newHandle = ""; return }
         handles.append(handle)
-        saveHandles(handles)
+        saveHandles(handles) { newHandle = "" }
     }
 
     private func removeHandle(_ handle: String) {
         saveHandles((imessage?.allowedHandles ?? []).filter { $0 != handle })
     }
 
-    private func saveHandles(_ handles: [String]) {
+    private func saveHandles(_ handles: [String], onSaved: @escaping () -> Void = {}) {
         let enabled = imessage?.enabled ?? false
-        write(.imessageHandles, tokenSent: false) {
+        write(.imessageHandles, tokenSent: false, onSaved: onSaved) {
             await store.saveIMessageChannel(botId: botId, enabled: enabled, allowedHandles: handles)
         }
     }
@@ -270,14 +275,16 @@ struct BotChannelsSettings: View {
     @ViewBuilder
     private func statusRows(_ status: BotChannelStatusDTO, enabled: Bool, kind: String, test: Field, canTest: Bool) -> some View {
         let health = BotChannelHealth.label(status, enabled: enabled)
-        SStackRow("Status", "Ignored messages from unknown senders: \(status.ignoredUnknown)") {
+        SStackRow(kind == "imessage" ? "iMessage status" : "Telegram status",
+                  "Ignored messages from unknown senders: \(status.ignoredUnknown)") {
             HStack(alignment: .center, spacing: 8) {
                 Circle().fill(dotColor(status.health, isError: health.isError, enabled: enabled)).frame(width: 7, height: 7)
                 Text(verbatim: health.text).font(SFont.ui(12.5, .medium))
                     .foregroundStyle(health.isError ? FondationPalette.diffRed : SettingsColors.muted(scheme))
                     .lineLimit(2).textSelection(.enabled)
                 Spacer()
-                if kind == "imessage", Self.mentionsFullDiskAccess(status.lastError) {
+                // Decided on the daemon's code, never on the text.
+                if kind == "imessage", status.needsFullDiskAccess {
                     SSmallButton("Open Settings", icon: "gearshape") { NSWorkspace.shared.open(Self.fullDiskAccessURL) }
                         .help("Open Full Disk Access in System Settings")
                 }
@@ -294,12 +301,6 @@ struct BotChannelsSettings: View {
         if isError { return FondationPalette.diffRed }
         guard enabled else { return T3.textMuted(scheme) }
         return health == "connected" ? FondationPalette.doneGreen : FondationPalette.amber
-    }
-
-    /// The daemon's fixed text for a missing Full Disk Access of the helper. The status carries
-    /// no code, so this one check reads the text.
-    static func mentionsFullDiskAccess(_ lastError: String?) -> Bool {
-        lastError?.localizedCaseInsensitiveContains("Full Disk Access") == true
     }
 
     private func sendTest(kind: String, field: Field) {
@@ -328,15 +329,18 @@ struct BotChannelsSettings: View {
         case .success(let view):
             channels = view
             loadError = nil
+            failedReads = 0
         case .failure(let error):
-            // A passing failure keeps the last view on screen; a missing API token is said at once.
+            // A passing failure keeps the last view on screen; a missing API token is said at
+            // once, two failures in a row say the view may be out of date.
             loadError = error
+            failedReads += 1
         }
     }
 
     /// One write at a time. The typed token is cleared after any answer of the daemon (saved or
-    /// refused) and kept only when the daemon did not answer.
-    private func write(_ field: Field, tokenSent: Bool,
+    /// refused) and kept only when the daemon did not answer. `onSaved` runs on success only.
+    private func write(_ field: Field, tokenSent: Bool, onSaved: @escaping () -> Void = {},
                        _ request: @escaping () async -> Result<BotChannelsDTO, BotChannelError>) {
         guard !busy else { return }
         busy = true
@@ -350,7 +354,9 @@ struct BotChannelsSettings: View {
             case .success(let view):
                 channels = view
                 loadError = nil
+                failedReads = 0
                 if tokenSent { token = "" }
+                onSaved()
                 errors = errors.filter { $0.key == .telegramTest || $0.key == .imessageTest }
             case .failure(let error):
                 if tokenSent, !error.keepsTypedToken { token = "" }

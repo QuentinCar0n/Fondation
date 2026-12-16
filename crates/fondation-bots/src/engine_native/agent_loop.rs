@@ -2,16 +2,19 @@
 //! order, results sent back, until the model ends its turn or a limit, a stop or a cancel ends
 //! it.
 //!
-//! Limits: the daily cost cap is checked before every request and after every reply (so one
-//! request at most goes past it), at most [`MAX_MODEL_REQUESTS_PER_TURN`] requests, and every
+//! Limits: the daily cost cap is checked before every request, with that request's estimate
+//! (prompt at its tier, plus min(`max_tokens`, 4096) of output), and after every reply; the cap
+//! is read again from the bot before each request. At most
+//! [`MAX_MODEL_REQUESTS_PER_TURN`] requests, and every
 //! action (each computer call and `key` repeat, `shell`, `read_file`, `write_file`) counts
 //! toward the turn's `max_actions_per_turn`. The turn duration (`max_turn_secs`) is enforced by
 //! the supervisor, which cancels `cancel`. A cancel or the global stop ends the loop at once,
 //! during a model request, a card wait or a shell run too. A request cut by a cancel is still
 //! billed an estimate (text bytes / 3, [`IMAGE_TOKENS_ESTIMATE`] per screenshot, no output),
-//! so stops cannot dodge the cap. New
-//! attempts after a rate limit or an overload live in the clients only; a request that still
-//! fails ends the turn.
+//! so stops cannot dodge the cap. A request lost after it went out (`MaybeBilled`: a 200
+//! unread or not decoded, the connection cut after the send) is billed the same estimate plus
+//! min(`max_tokens`, 4096) of output. New attempts after a rate limit or an overload live in
+//! the clients only; a request that still fails ends the turn.
 //!
 //! A reply cut by the output limit or ending for an unknown reason fails the turn: its tool
 //! calls (maybe truncated) never run. Computer tool results are redacted, then bounded like the
@@ -34,7 +37,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::cost::{
     CostError, CostLedger, ModelRates, Usage, estimated_request_cost_usd, limit_cents, local_day,
-    request_cost_usd,
+    request_cost_usd, usd_to_micro,
 };
 use super::gate::{ActionGrant, NativeTurnRef, ToolGate};
 use super::items::{
@@ -62,7 +65,7 @@ pub use crate::limits::MAX_MODEL_REQUESTS_PER_TURN;
 pub const TOOL_RESULT_MAX: usize = SHELL_OUTPUT_TAIL;
 /// Screenshots kept in the conversation for OpenAI and xAI (the latest ones).
 pub const SCREENSHOTS_KEPT: usize = 3;
-/// Input tokens counted per screenshot when a cancelled request is billed an estimate: about
+/// Input tokens counted per screenshot when a request is estimated (cap check, cancel): about
 /// what the vendors charge for a 1280x800 capture, whatever its base64 size.
 pub const IMAGE_TOKENS_ESTIMATE: u64 = 1_600;
 /// Live output (`CommandOutput` events) of one shell command at most; a notice follows.
@@ -73,9 +76,6 @@ pub const COMMAND_OUTPUT_CAPPED: &str = "\n[live output capped at 256 KiB]\n";
 pub const SCREENSHOT_REMOVED: &str = "[earlier screenshot removed]";
 /// Report of a reply cut by the model's output limit.
 pub const MAX_TOKENS_ERROR: &str = "Stopped: the model hit its output limit";
-/// Result of every later call of a batch (computer or local) once a computer call of the
-/// batch failed (Anthropic's batch rule). A failed local call does not stop the batch.
-pub const NOT_EXECUTED_COMPUTER: &str = NOT_EXECUTED_TEXT;
 /// `LimitReached` of the daily cost cap (a `BotLimits` field: the supervisor posts
 /// "Limit reached: daily cost ($5.00)").
 pub const COST_LIMIT_LABEL: &str = "max_cost_usd_per_day";
@@ -91,8 +91,13 @@ pub const STOPPED_TEXT: &str = "stopped: The turn was stopped. Do not retry.";
 pub const TURN_FINISHED: &str = "Turn finished.";
 const CARD_FAILED_TEXT: &str =
     "The approval card could not be shown: the action was not performed.";
-/// Longest command kept in a journal target.
+/// Result of a local call whose bot can no longer be read (deleted, store unavailable).
+const BOT_UNAVAILABLE_TEXT: &str =
+    "The bot's settings could not be read: the action was not performed.";
+/// Longest command (or path) kept in a journal target.
 const JOURNAL_COMMAND_MAX: usize = 200;
+/// Longest tool name kept in the journal row of a malformed call.
+const JOURNAL_TOOL_MAX: usize = 64;
 
 /// Everything a turn's loop needs that does not change during the turn.
 pub struct LoopConfig {
@@ -141,6 +146,7 @@ pub async fn run_loop(
         deps,
         cancel,
         requests: 0,
+        cap_cents: limit_cents(cfg.max_cost_usd_per_day),
     };
     let out = run.turn(first_user).await;
     tracing::info!(
@@ -244,6 +250,8 @@ struct Run<'a, 'd> {
     deps: LoopDeps<'d>,
     cancel: &'a CancellationToken,
     requests: u32,
+    /// The daily cap in cents: the lowest of the turn's start and every read since.
+    cap_cents: u64,
 }
 
 impl Run<'_, '_> {
@@ -272,15 +280,15 @@ impl Run<'_, '_> {
             if self.stopped() {
                 return TurnOutcome::Interrupted;
             }
-            if let Err(out) = self.cost_open() {
-                return out;
-            }
             let req = ModelRequest {
                 model: self.cfg.model.clone(),
                 system: self.cfg.system.clone(),
                 catalog: self.cfg.catalog.clone(),
                 conversation: conversation.clone(),
             };
+            if let Err(out) = self.cost_open(&req) {
+                return out;
+            }
             let reply = match self.send(&req).await {
                 Ok(r) => r,
                 Err(out) => return out,
@@ -339,15 +347,41 @@ impl Run<'_, '_> {
         }
     }
 
-    /// The day's spend before a request: at the cap, or unreadable, the turn stops.
-    fn cost_open(&self) -> Result<(), TurnOutcome> {
+    /// The day's spend before a request: unreadable, at the cap, or short of room for this
+    /// request's estimate ([`Self::estimated_usage`] at its tier), the turn stops before
+    /// sending. The cap is read again from the bot first; a lowered cap applies now, a raised
+    /// one from the next turn.
+    fn cost_open(&mut self, req: &ModelRequest) -> Result<(), TurnOutcome> {
+        if let Some(bot) = self.deps.gate.current_bot(self.turn) {
+            self.cap_cents = self
+                .cap_cents
+                .min(limit_cents(bot.limits.max_cost_usd_per_day));
+        }
         let day = local_day(self.now());
+        let next = usd_to_micro(request_cost_usd(
+            self.cfg.vendor,
+            self.cfg.rates,
+            &self.estimated_usage(req),
+        ));
         match self.deps.ledger.get(&self.turn.bot.id, &day) {
             Err(e) => Err(TurnOutcome::LimitReached(ledger_label(&e))),
-            Ok(d) if d.cap_reached(limit_cents(self.cfg.max_cost_usd_per_day)) => {
+            Ok(d)
+                if d.cap_reached(self.cap_cents)
+                    || d.micro_usd.saturating_add(next) > self.cap_cents.saturating_mul(10_000) =>
+            {
                 Err(TurnOutcome::LimitReached(COST_LIMIT_LABEL.into()))
             }
             Ok(_) => Ok(()),
+        }
+    }
+
+    /// A request not answered yet: [`estimated_input_tokens`] in, and
+    /// [`estimated_output_tokens`] out.
+    fn estimated_usage(&self, req: &ModelRequest) -> Usage {
+        Usage {
+            input: estimated_input_tokens(req),
+            output: estimated_output_tokens(self.cfg.vendor),
+            ..Usage::default()
         }
     }
 
@@ -364,7 +398,7 @@ impl Run<'_, '_> {
             .add(&self.turn.bot.id, &day, &billed, usd, now)
         {
             Err(e) => Some(TurnOutcome::LimitReached(ledger_label(&e))),
-            Ok(d) if d.cap_reached(limit_cents(self.cfg.max_cost_usd_per_day)) => {
+            Ok(d) if d.cap_reached(self.cap_cents) => {
                 Some(TurnOutcome::LimitReached(COST_LIMIT_LABEL.into()))
             }
             Ok(_) => None,
@@ -372,7 +406,8 @@ impl Run<'_, '_> {
     }
 
     /// One model request, raced against the cancel. The client makes its own new attempts; an
-    /// error left after them ends the turn. A request cut by the cancel is billed an estimate.
+    /// error left after them ends the turn. A request cut by the cancel is billed an estimate,
+    /// and so is one lost after it went out ([`ModelError::MaybeBilled`]).
     async fn send(&mut self, req: &ModelRequest) -> Result<ModelReply, TurnOutcome> {
         if self.requests >= MAX_MODEL_REQUESTS_PER_TURN {
             return Err(TurnOutcome::LimitReached(REQUEST_LIMIT_LABEL.into()));
@@ -386,26 +421,35 @@ impl Run<'_, '_> {
             }
             r = self.deps.client.send(req) => r,
         };
-        r.map_err(|e| {
-            let error = match e {
-                ModelError::Unauthorized(m) => format!("invalid_api_key: {m}"),
-                other => format!("model_error: {other}"),
-            };
-            tracing::warn!(bot_id = %self.turn.bot.id, "bot_model_request_failed");
-            TurnOutcome::Failed {
-                error: self.mask(&error),
-            }
+        let e = match r {
+            Ok(reply) => return Ok(reply),
+            Err(e) => e,
+        };
+        let maybe_billed = matches!(e, ModelError::MaybeBilled(_));
+        if maybe_billed {
+            self.bill_estimate(self.estimated_usage(req));
+        }
+        let error = match e {
+            ModelError::Unauthorized(m) => format!("invalid_api_key: {m}"),
+            other => format!("model_error: {other}"),
+        };
+        tracing::warn!(bot_id = %self.turn.bot.id, maybe_billed, "bot_model_request_failed");
+        Err(TurnOutcome::Failed {
+            error: self.mask(&error),
         })
     }
 
-    /// Bills a request cut in flight: [`estimated_input_tokens`], no output, at the model's long
-    /// tier (the prompt size is only estimated). The turn ends anyway, so a ledger error is only
-    /// logged (by the ledger).
+    /// Bills a request cut in flight: [`estimated_input_tokens`], no output (plan Task 9).
     fn bill_cancelled(&self, req: &ModelRequest) {
-        let usage = Usage {
+        self.bill_estimate(Usage {
             input: estimated_input_tokens(req),
             ..Usage::default()
-        };
+        });
+    }
+
+    /// Bills an estimated request at the model's long tier (the prompt size is only
+    /// estimated). The turn ends anyway, so a ledger error is only logged (by the ledger).
+    fn bill_estimate(&self, usage: Usage) {
         let now = self.now();
         let usd = estimated_request_cost_usd(self.cfg.vendor, self.cfg.rates, &usage);
         let _ = self.deps.ledger.add(
@@ -418,7 +462,7 @@ impl Run<'_, '_> {
     }
 
     /// The calls of one reply, in order, one at a time. After the first failed computer call,
-    /// every later call answers [`NOT_EXECUTED_COMPUTER`] (a failed local call does not stop the
+    /// every later call answers [`NOT_EXECUTED_TEXT`] (a failed local call does not stop the
     /// batch); once the action budget is spent, every later call answers `limit_reached`; after
     /// a stop, every later call answers `stopped`.
     async fn run_calls(&mut self, calls: &[ToolCall]) -> (Vec<ToolOutput>, CallEnd) {
@@ -434,10 +478,10 @@ impl Run<'_, '_> {
             } else if let CallEnd::Limit(which) = &end {
                 CallResult::limit(which.clone())
             } else if computer_failed {
-                CallResult::error(NOT_EXECUTED_COMPUTER)
+                CallResult::error(NOT_EXECUTED_TEXT)
             } else {
                 let computer = is_computer(call, &routed);
-                let r = self.run_call(routed).await;
+                let r = self.run_call(&call.name, routed).await;
                 computer_failed = computer && r.is_error;
                 match &r.end {
                     CallEnd::Normal => {}
@@ -482,18 +526,13 @@ impl Run<'_, '_> {
         self.emit(&row);
     }
 
-    async fn run_call(&mut self, routed: Routed) -> CallResult {
+    async fn run_call(&mut self, name: &str, routed: Routed) -> CallResult {
         match routed {
-            Routed::Invalid(m) => CallResult::error(m),
-            Routed::Wait(d) => {
-                tokio::select! {
-                    biased;
-                    () = self.cancel.cancelled() => CallResult::stopped(),
-                    () = tokio::time::sleep(d) => {
-                        CallResult::ok(format!("Waited {} ms.", d.as_millis()))
-                    }
-                }
+            Routed::Invalid(m) => {
+                self.journal_refused(&clip(name, JOURNAL_TOOL_MAX), json!({}), Instant::now());
+                CallResult::error(m)
             }
+            Routed::Wait(d) => self.wait(d).await,
             Routed::Computer { tool, args, repeat } => self.computer(&tool, args, repeat).await,
             Routed::Shell {
                 command,
@@ -503,6 +542,48 @@ impl Run<'_, '_> {
             Routed::ReadFile { path } => self.read(&path).await,
             Routed::WriteFile { path, content } => self.write(&path, &content).await,
         }
+    }
+
+    /// The toolset's `wait`: one action, then a sleep a cancel cuts short.
+    async fn wait(&mut self, d: Duration) -> CallResult {
+        let started = Instant::now();
+        let target = json!({ "ms": u64::try_from(d.as_millis()).unwrap_or(u64::MAX) });
+        let (result, decision, outcome) = match self.deps.gate.take_action(self.turn) {
+            ActionGrant::Granted => tokio::select! {
+                biased;
+                () = self.cancel.cancelled() => {
+                    (CallResult::stopped(), JournalDecision::Auto, JournalOutcome::Stopped)
+                }
+                () = tokio::time::sleep(d) => (
+                    CallResult::ok(format!("Waited {} ms.", d.as_millis())),
+                    JournalDecision::Auto,
+                    JournalOutcome::Ok,
+                ),
+            },
+            ActionGrant::LimitReached(which) => (
+                CallResult::limit(which),
+                JournalDecision::Blocked,
+                JournalOutcome::Error,
+            ),
+            ActionGrant::NoTurn => (
+                CallResult::stopped(),
+                JournalDecision::Blocked,
+                JournalOutcome::Stopped,
+            ),
+        };
+        self.journal("wait", target, decision, outcome, started);
+        result
+    }
+
+    /// Journal row of a call refused before any policy (malformed, path not placed).
+    fn journal_refused(&self, tool: &str, target: Value, started: Instant) {
+        self.journal(
+            tool,
+            target,
+            JournalDecision::Blocked,
+            JournalOutcome::Error,
+            started,
+        );
     }
 
     /// A `fondation-computer` call through the gate, `repeat` times (each one an action).
@@ -557,16 +638,28 @@ impl Run<'_, '_> {
         result
     }
 
-    /// Policy, card and action budget of a local tool call.
+    /// Policy, card and action budget of a local tool call. The bot is read again first (mode
+    /// and allowed folders, as for a computer call), with the narrower of its mode and the
+    /// turn's; the mode the call was judged on comes back with the decision.
     async fn allow(
         &self,
         tool: &str,
         call: NativeToolCall<'_>,
         target: &Value,
-    ) -> Result<JournalDecision, NotAllowed> {
+    ) -> Result<(JournalDecision, BotMode), NotAllowed> {
         let gate = self.deps.gate;
+        if gate.stopped() {
+            return Err(NotAllowed::Stopped);
+        }
+        let Some(mut bot) = gate.current_bot(self.turn) else {
+            return Err(NotAllowed::Refused(
+                BOT_UNAVAILABLE_TEXT.into(),
+                JournalDecision::Blocked,
+            ));
+        };
+        bot.mode = narrower(self.turn.bot.mode, bot.mode);
         let decision = decide_native(
-            &self.turn.bot,
+            &bot,
             &self.cfg.bot_dir,
             &call,
             gate.stopped(),
@@ -604,7 +697,7 @@ impl Run<'_, '_> {
             }
         };
         match gate.take_action(self.turn) {
-            ActionGrant::Granted => Ok(decision),
+            ActionGrant::Granted => Ok((decision, bot.mode)),
             ActionGrant::LimitReached(which) => Err(NotAllowed::Limit(which)),
             ActionGrant::NoTurn => Err(NotAllowed::Stopped),
         }
@@ -674,7 +767,14 @@ impl Run<'_, '_> {
             None => self.cfg.work_dir.clone(),
             Some(raw) => match resolve(&self.cfg.bot_dir, raw, &self.cfg.home) {
                 Ok(p) => p,
-                Err(m) => return CallResult::error(format!("shell: {m}")),
+                Err(m) => {
+                    let target = json!({
+                        "command": clip(command, JOURNAL_COMMAND_MAX),
+                        "cwd": clip(raw, JOURNAL_COMMAND_MAX),
+                    });
+                    self.journal_refused("shell", target, started);
+                    return CallResult::error(format!("shell: {m}"));
+                }
             },
         };
         let id = command_id();
@@ -688,7 +788,7 @@ impl Run<'_, '_> {
             .allow("shell", NativeToolCall::Shell { cwd: &cwd }, &target)
             .await
         {
-            Ok(d) => d,
+            Ok((d, _)) => d,
             Err(why) => return self.not_allowed("shell", row, target, why, started),
         };
         let events = self.deps.events.clone();
@@ -772,7 +872,11 @@ impl Run<'_, '_> {
         let started = Instant::now();
         let path = match resolve(&self.cfg.bot_dir, raw, &self.cfg.home) {
             Ok(p) => p,
-            Err(m) => return CallResult::error(format!("read_file: {m}")),
+            Err(m) => {
+                let target = json!({ "path": clip(raw, JOURNAL_COMMAND_MAX) });
+                self.journal_refused("read_file", target, started);
+                return CallResult::error(format!("read_file: {m}"));
+            }
         };
         let mut row = read_file_row(self.turn, &path);
         self.emit(&row);
@@ -785,7 +889,7 @@ impl Run<'_, '_> {
             )
             .await
         {
-            Ok(d) => d,
+            Ok((d, _)) => d,
             Err(why) => return self.not_allowed("read_file", row, target, why, started),
         };
         let (result, outcome, status) = match read_file(&path) {
@@ -810,11 +914,15 @@ impl Run<'_, '_> {
         let started = Instant::now();
         let path = match resolve(&self.cfg.bot_dir, raw, &self.cfg.home) {
             Ok(p) => p,
-            Err(m) => return CallResult::error(format!("write_file: {m}")),
+            Err(m) => {
+                let target = json!({ "path": clip(raw, JOURNAL_COMMAND_MAX) });
+                self.journal_refused("write_file", target, started);
+                return CallResult::error(format!("write_file: {m}"));
+            }
         };
         let pending = file_change_row(self.turn, &path, &NO_WRITE);
         let target = json!({ "path": path.to_string_lossy() });
-        let decision = match self
+        let (decision, mode) = match self
             .allow(
                 "write_file",
                 NativeToolCall::WriteFile { path: &path },
@@ -822,10 +930,10 @@ impl Run<'_, '_> {
             )
             .await
         {
-            Ok(d) => d,
+            Ok(allowed) => allowed,
             Err(why) => return self.not_allowed("write_file", pending, target, why, started),
         };
-        let full = effective_mode(self.turn.bot.mode, self.cfg.origin) == BotMode::FullAccess;
+        let full = effective_mode(mode, self.cfg.origin) == BotMode::FullAccess;
         let (result, outcome) = match write_file(&path, content, full) {
             Ok(w) => {
                 let mut row = file_change_row(self.turn, &path, &w);
@@ -857,6 +965,16 @@ impl Run<'_, '_> {
     }
 }
 
+/// The narrower of two modes (Supervised < Auto < Full access).
+fn narrower(a: BotMode, b: BotMode) -> BotMode {
+    let rank = |m: BotMode| match m {
+        BotMode::Supervised => 0,
+        BotMode::Auto => 1,
+        BotMode::FullAccess => 2,
+    };
+    if rank(a) <= rank(b) { a } else { b }
+}
+
 /// A file row before its write: no line counted yet.
 const NO_WRITE: FileWrite = FileWrite {
     created: false,
@@ -876,6 +994,16 @@ fn bounded(text: &str, redactor: &Redactor) -> String {
         end -= 1;
     }
     format!("{}\n[truncated {} bytes]", &text[..end], text.len() - end)
+}
+
+/// Output tokens counted for a request not answered yet (the check before sending, a reply
+/// lost after the send): the clients' `max_tokens`, at most 4 096.
+fn estimated_output_tokens(vendor: NativeVendor) -> u64 {
+    let max_tokens = match vendor {
+        NativeVendor::Anthropic => super::anthropic::MAX_TOKENS,
+        NativeVendor::Xai | NativeVendor::Openai => super::openai_compat::MAX_COMPLETION_TOKENS,
+    };
+    u64::from(max_tokens).min(4_096)
 }
 
 /// Input tokens of a request as sent, about: its text (system, tools, conversation) at one

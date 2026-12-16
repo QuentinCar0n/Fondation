@@ -24,7 +24,8 @@
 //! | `ReadFile`, local turn | Execute | Execute |
 //! | `ReadFile`, webhook turn, in the bot folder or an allowed folder | Execute | (Supervised) |
 //! | `ReadFile`, webhook turn, elsewhere | AskCard | (Supervised) |
-//! | `WriteFile` in the bot folder | Execute | Execute |
+//! | `WriteFile` in the bot folder, local turn | Execute | Execute |
+//! | `WriteFile`, webhook turn, anywhere (`MEMORY.md` included) | AskCard | (Supervised) |
 //! | `WriteFile` in an allowed folder | AskCard | Execute |
 //! | `WriteFile` elsewhere | AskCard | AskCard |
 //! | `Shell` with its cwd in `work/` or an allowed folder | AskCard | Execute |
@@ -295,6 +296,9 @@ pub fn decide_native(
                 Decision::AskCard
             }
         }
+        // A webhook turn cards every write: `MEMORY.md` reaches every later system prompt and
+        // a script left in `work/` runs under a later Auto shell (SPEC section 6).
+        NativeToolCall::WriteFile { .. } if origin != InboxOrigin::Local => Decision::AskCard,
         NativeToolCall::WriteFile { .. } if is_within(&real, bot_dir) => Decision::Execute,
         NativeToolCall::WriteFile { .. } => by_mode(mode, in_allowed_folder(bot, &real)),
         // Only the working folder is judged: the command itself may read or write any path.
@@ -585,6 +589,35 @@ mod tests {
             ),
             Decision::AskCard
         );
+    }
+
+    #[test]
+    fn webhook_turn_cards_every_write_in_the_bot_folder() {
+        let f = fixture();
+        let memory = f.bot_dir.join("MEMORY.md");
+        fs::write(&memory, "notes").unwrap();
+        let script = f.work.join("run.sh");
+        let new_file = f.bot_dir.join("new.md");
+        for mode in MODES {
+            let b = bot(mode, &[&f.allowed]);
+            for path in [&memory, &script, &new_file] {
+                let call = NativeToolCall::WriteFile { path };
+                assert_eq!(
+                    decide_native(
+                        &b,
+                        &f.bot_dir,
+                        &call,
+                        false,
+                        InboxOrigin::Webhook,
+                        &f.roots()
+                    ),
+                    Decision::AskCard,
+                    "{mode:?} {path:?}"
+                );
+                // A local turn still writes its own folder freely.
+                assert_eq!(local(&b, &f, &call, false), Decision::Execute, "{mode:?}");
+            }
+        }
     }
 
     #[test]

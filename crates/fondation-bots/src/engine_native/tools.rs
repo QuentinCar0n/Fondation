@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 
-use super::wire::{ToolCall, ToolOutput};
+use super::wire::ToolCall;
 use crate::computer::{ToolSpec, computer_tool_specs};
 use crate::model::NativeVendor;
 
@@ -26,8 +26,9 @@ pub struct ToolCatalog {
 pub const ANTHROPIC_TOOLSET_TYPE: &str = "computer_toolset_20260801";
 /// `toolset_name` of every member call and of every result sent back.
 pub const TOOLSET_NAME: &str = "computer";
-/// Members the native engine maps onto `fondation-computer`.
-pub const TOOLSET_ENABLED: [&str; 9] = [
+/// Members the native engine maps onto `fondation-computer` (the tests check the mapping).
+#[cfg(test)]
+const TOOLSET_ENABLED: [&str; 9] = [
     "screenshot",
     "left_click",
     "right_click",
@@ -49,7 +50,8 @@ pub const TOOLSET_DISABLED: [&str; 8] = [
     "cursor_position",
     "hold_key",
 ];
-/// Result text of each member call after the first failure of a batch (run in order).
+/// Result text of every later call of a batch (computer or local) once a computer call of the
+/// batch failed (Anthropic's batch rule, run in order). A failed local call does not stop it.
 pub const NOT_EXECUTED_TEXT: &str = "Not executed: an earlier computer action in this turn failed.";
 /// `fondation-computer` tools Anthropic gets as custom tools (no toolset member does them).
 const ANTHROPIC_CUSTOM_COMPUTER: [&str; 6] = [
@@ -181,17 +183,6 @@ pub fn anthropic_toolset_entry() -> Value {
         .map(|m| ((*m).to_string(), json!({ "enabled": false })))
         .collect();
     json!({ "type": ANTHROPIC_TOOLSET_TYPE, "configs": configs })
-}
-
-/// Result of a member call skipped because an earlier one of the batch failed.
-pub fn not_executed(call: &ToolCall) -> ToolOutput {
-    ToolOutput {
-        call_id: call.id.clone(),
-        toolset: call.toolset.clone(),
-        text: NOT_EXECUTED_TEXT.to_string(),
-        image_jpeg_b64: None,
-        is_error: true,
-    }
 }
 
 /// What a tool call does once validated. `Debug` shows the variant, tool, argument keys and
@@ -523,6 +514,18 @@ fn translate_step(step: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine_native::wire::ToolOutput;
+
+    /// Result of a member call skipped because an earlier one of the batch failed.
+    fn not_executed(call: &ToolCall) -> ToolOutput {
+        ToolOutput {
+            call_id: call.id.clone(),
+            toolset: call.toolset.clone(),
+            text: NOT_EXECUTED_TEXT.to_string(),
+            image_jpeg_b64: None,
+            is_error: true,
+        }
+    }
 
     fn member(n: &str, i: Value) -> Routed {
         route(&ToolCall {

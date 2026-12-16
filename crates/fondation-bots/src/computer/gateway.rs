@@ -186,13 +186,9 @@ pub async fn execute_computer_call(
     tool: &str,
     args: Value,
 ) -> GateOutcome {
-    let mut bot = match rt.store.get_bot(&turn.bot.id) {
-        Ok(Some(b)) if b.home_thread_id == turn.thread_id => b,
-        Ok(_) => return redacted(not_run(NOT_HOME_THREAD), &turn.redactor),
-        Err(e) => {
-            tracing::warn!(error = %e, "bot_lookup_failed");
-            return redacted(not_run("The bot store is not available."), &turn.redactor);
-        }
+    let mut bot = match stored_turn_bot(rt, turn) {
+        Ok(b) => b,
+        Err(text) => return redacted(not_run(text), &turn.redactor),
     };
     if mode_rank(turn.bot.mode) < mode_rank(bot.mode) {
         bot.mode = turn.bot.mode;
@@ -200,6 +196,19 @@ pub async fn execute_computer_call(
     let args = if args.is_object() { args } else { json!({}) };
     let out = call_in_thread(rt, &bot, &turn.thread_id, tool, &args, Some(turn)).await;
     redacted(out, &turn.redactor)
+}
+
+/// The bot of a native turn as stored now, still in the turn's home thread; else the
+/// model-facing reason.
+fn stored_turn_bot(rt: &BotsRuntime, turn: &NativeTurnRef) -> Result<Bot, &'static str> {
+    match rt.store.get_bot(&turn.bot.id) {
+        Ok(Some(b)) if b.home_thread_id == turn.thread_id => Ok(b),
+        Ok(_) => Err(NOT_HOME_THREAD),
+        Err(e) => {
+            tracing::warn!(error = %e, "bot_lookup_failed");
+            Err("The bot store is not available.")
+        }
+    }
 }
 
 /// The outcome with the key masked in every text: helper result, error text, MCP text parts.
@@ -244,7 +253,8 @@ impl SupervisorToolGate {
         Self::default()
     }
 
-    pub fn with_runtime(rt: BotsRuntime) -> Self {
+    #[cfg(test)]
+    fn with_runtime(rt: BotsRuntime) -> Self {
         let gate = Self::new();
         gate.install(rt);
         gate
@@ -287,6 +297,10 @@ impl ToolGate for SupervisorToolGate {
             Some(rt) => take_native_action(rt, turn),
             None => ActionGrant::NoTurn,
         }
+    }
+
+    fn current_bot(&self, turn: &NativeTurnRef) -> Option<Bot> {
+        stored_turn_bot(self.rt()?, turn).ok()
     }
 
     fn journal(&self, turn: &NativeTurnRef, entry: NativeJournal) {
@@ -2108,6 +2122,27 @@ mod tests {
         assert_eq!(out.decision, JournalDecision::Denied);
         assert_eq!(out.result.unwrap_err(), DENIED_TEXT);
         assert!(t.helper.calls_for("ax_press").is_empty());
+    }
+
+    #[test]
+    fn current_bot_reads_the_stored_settings() {
+        let (_d, t) = rig(auto_textedit);
+        let gate = SupervisorToolGate::with_runtime(t.rt.clone());
+        let nt = native(&t);
+        let mut b = bot(&t);
+        b.mode = BotMode::Supervised;
+        b.policy.allowed_folders = vec!["/tmp/elsewhere".into()];
+        t.rt.store.update_bot(&b).unwrap();
+        let now = gate.current_bot(&nt).unwrap();
+        assert_eq!(now.mode, BotMode::Supervised);
+        assert_eq!(
+            now.policy.allowed_folders,
+            vec!["/tmp/elsewhere".to_string()]
+        );
+        let mut other = native(&t);
+        other.thread_id = "thread_other".into();
+        assert!(gate.current_bot(&other).is_none());
+        assert!(SupervisorToolGate::new().current_bot(&nt).is_none());
     }
 
     #[tokio::test]

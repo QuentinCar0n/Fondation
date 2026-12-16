@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use chrono::{Local, TimeZone};
 use fondation_store::usage::{
-    LongContextTier, ModelPrice, load_model_prices, local_day_from_ms, native_model_price_with,
+    LongContextTier, ModelPrice, local_day_from_ms, native_model_price_with,
 };
 use fondation_store::{FondationStore, StoreError};
 use parking_lot::Mutex;
@@ -96,19 +96,16 @@ pub fn rates_for(model: &str, prices: &[ModelPrice]) -> Option<ModelRates> {
     })
 }
 
-/// [`rates_for`] with the price rows saved in the store (`usage.model_prices`).
-pub fn rates_for_store(model: &str, store: &FondationStore) -> Option<ModelRates> {
-    rates_for(model, &load_model_prices(store))
-}
-
 /// Cost in USD of one request, as the vendor bills it: when the request's prompt passes the
 /// model's long tier, the tier's multipliers apply to the whole request.
 pub fn request_cost_usd(vendor: NativeVendor, rates: ModelRates, usage: &Usage) -> f64 {
     cost_usd(vendor, rates, usage, false)
 }
 
-/// Cost in USD of a request whose prompt size is only estimated (a request cut by a cancel):
-/// the long tier always applies, so the estimate never falls under what the vendor bills.
+/// Cost in USD of a request whose prompt size is only estimated (cut by a cancel, or lost after
+/// it went out): the long tier always applies, so an estimated prompt is never billed under its
+/// tier. The token counts are the caller's estimate: a cancelled request counts no output
+/// (plan Task 9), so the total can still be under what the vendor bills.
 pub fn estimated_request_cost_usd(vendor: NativeVendor, rates: ModelRates, usage: &Usage) -> f64 {
     cost_usd(vendor, rates, usage, true)
 }
@@ -456,6 +453,12 @@ pub fn native_bot_spend(ledger: &CostLedger, bots: &[Bot], now_ms: i64) -> Vec<B
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fondation_store::usage::load_model_prices;
+
+    /// [`rates_for`] with the price rows saved in the store (`usage.model_prices`).
+    fn rates_for_store(model: &str, store: &FondationStore) -> Option<ModelRates> {
+        rates_for(model, &load_model_prices(store))
+    }
 
     fn test_store() -> (tempfile::TempDir, Arc<FondationStore>) {
         let dir = tempfile::tempdir().unwrap();

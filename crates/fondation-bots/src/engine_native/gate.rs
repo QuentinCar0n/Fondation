@@ -77,6 +77,11 @@ pub trait ToolGate: Send + Sync {
     fn stopped(&self) -> bool;
     /// Writes the journal row of a local tool call.
     fn journal(&self, turn: &NativeTurnRef, entry: NativeJournal);
+    /// The turn's bot as stored now (mode, allowed folders), read again before each local tool
+    /// call as the computer calls do. `None` when it is gone, has another home thread, or the
+    /// store cannot be read: the call does not run. The loop keeps the narrower of this mode
+    /// and the turn's.
+    fn current_bot(&self, turn: &NativeTurnRef) -> Option<Bot>;
     /// Counts one local tool action (`shell`, `read_file`, `write_file`) against the turn's
     /// `max_actions_per_turn`, the same counter as the computer actions. Call it once the
     /// action is allowed, right before it runs.

@@ -10,8 +10,7 @@ use async_trait::async_trait;
 use fondation_bots::computer::HelperResponse;
 use fondation_bots::engine_native::agent_loop::{
     ACTION_LIMIT_LABEL, COST_LIMIT_LABEL, DENIED_TEXT, LoopConfig, LoopDeps,
-    MAX_MODEL_REQUESTS_PER_TURN, NOT_EXECUTED_COMPUTER, REQUEST_LIMIT_LABEL, first_user_message,
-    run_loop,
+    MAX_MODEL_REQUESTS_PER_TURN, REQUEST_LIMIT_LABEL, first_user_message, run_loop,
 };
 use fondation_bots::engine_native::cost::{
     CostLedger, ModelRates, Usage, cost_key, local_day, rates_for,
@@ -22,7 +21,7 @@ use fondation_bots::engine_native::gate::{
 use fondation_bots::engine_native::native_policy::ProtectedRoots;
 use fondation_bots::engine_native::prompt::{DATA_RULE, system_prompt};
 use fondation_bots::engine_native::redact::Redactor;
-use fondation_bots::engine_native::tools::catalog_for;
+use fondation_bots::engine_native::tools::{NOT_EXECUTED_TEXT, catalog_for};
 use fondation_bots::engine_native::wire::{
     ConvItem, ModelClient, ModelError, ModelReply, ModelRequest, ReplyBlock, StopKind, ToolCall,
 };
@@ -105,6 +104,8 @@ struct FakeGate {
     actions: AtomicU32,
     /// `take_action` refuses once this many actions were counted (0: never).
     action_limit: AtomicU32,
+    /// Answers of `current_bot`, one per call; the turn's bot once empty.
+    current: Mutex<VecDeque<Option<Bot>>>,
 }
 
 fn helper_ok(result: Value, screenshot: Option<&str>) -> GateOutcome {
@@ -171,6 +172,13 @@ impl ToolGate for FakeGate {
 
     fn journal(&self, _turn: &NativeTurnRef, entry: NativeJournal) {
         self.journal.lock().push(entry);
+    }
+
+    fn current_bot(&self, turn: &NativeTurnRef) -> Option<Bot> {
+        self.current
+            .lock()
+            .pop_front()
+            .unwrap_or_else(|| Some(turn.bot.clone()))
     }
 
     fn take_action(&self, _turn: &NativeTurnRef) -> ActionGrant {
@@ -471,6 +479,87 @@ async fn cost_cap_reached_before_turn() {
     assert_eq!(client.sent(), 0);
 }
 
+fn spent(r: &Rig, micro_usd: u64) {
+    r.store
+        .put_kv(
+            &cost_key(BOT, &r.today()),
+            &json!({ "day": r.today(), "microUsd": micro_usd }),
+            1,
+        )
+        .unwrap();
+}
+
+/// Before each request, the spend plus that request's estimate (prompt at its tier, plus
+/// min(max_tokens, 4096) of output) is checked against the cap.
+#[tokio::test]
+async fn next_request_estimate_over_the_cap_stops_before_sending() {
+    // $1 per million: 4 096 output tokens alone are 4 096 micro-dollars.
+    let mut r = rig(BotMode::Auto);
+    r.cfg.max_cost_usd_per_day = 0.01;
+    spent(&r, 7_000);
+    let client = FakeClient::new(vec![end_reply("never")]);
+    let out = r.run(&client, &CancellationToken::new()).await;
+    assert_eq!(out, TurnOutcome::LimitReached(COST_LIMIT_LABEL.into()));
+    assert_eq!(client.sent(), 0);
+    assert_eq!(r.ledger.get(BOT, &r.today()).unwrap().micro_usd, 7_000);
+
+    // With room for it, the request goes.
+    let mut r = rig(BotMode::Auto);
+    r.cfg.max_cost_usd_per_day = 0.01;
+    spent(&r, 1_000);
+    let client = FakeClient::new(vec![end_reply("ok")]);
+    let out = r.run(&client, &CancellationToken::new()).await;
+    assert!(matches!(out, TurnOutcome::Done { .. }), "{out:?}");
+    assert_eq!(client.sent(), 1);
+}
+
+/// The estimate takes the model's long tier when the prompt passes it: on Haiku 5.5, about
+/// 110 000 prompt tokens cost 5 times the base price (about 65 000 micro-dollars, over a $0.06
+/// cap; at the base price, about 13 000 would fit).
+#[tokio::test]
+async fn next_request_estimate_uses_the_long_tier() {
+    let mut r = haiku_rig();
+    r.cfg.max_cost_usd_per_day = 0.06;
+    let client = FakeClient::new(vec![end_reply("never")]);
+    let out = r
+        .run_text(&client, &CancellationToken::new(), &"x".repeat(330_000))
+        .await;
+    assert_eq!(out, TurnOutcome::LimitReached(COST_LIMIT_LABEL.into()));
+    assert_eq!(client.sent(), 0);
+
+    // Under the threshold the base price applies and the request fits.
+    let mut r = haiku_rig();
+    r.cfg.max_cost_usd_per_day = 0.06;
+    let client = FakeClient::new(vec![end_reply("ok")]);
+    let out = r
+        .run_text(&client, &CancellationToken::new(), &"x".repeat(270_000))
+        .await;
+    assert!(matches!(out, TurnOutcome::Done { .. }), "{out:?}");
+}
+
+/// A cap lowered during the turn applies from the next request; a raised one waits for the
+/// next turn.
+#[tokio::test]
+async fn cap_saved_mid_turn_is_read_before_each_request() {
+    let r = rig(BotMode::Auto);
+    let mut lowered = bot(BotMode::Auto);
+    lowered.limits.max_cost_usd_per_day = 0.0;
+    r.gate.current.lock().push_back(Some(lowered));
+    let client = FakeClient::new(vec![end_reply("never")]);
+    let out = r.run(&client, &CancellationToken::new()).await;
+    assert_eq!(out, TurnOutcome::LimitReached(COST_LIMIT_LABEL.into()));
+    assert_eq!(client.sent(), 0);
+
+    let mut r = rig(BotMode::Auto);
+    r.cfg.max_cost_usd_per_day = 0.0;
+    let mut raised = bot(BotMode::Auto);
+    raised.limits.max_cost_usd_per_day = 100.0;
+    r.gate.current.lock().push_back(Some(raised));
+    let client = FakeClient::new(vec![end_reply("never")]);
+    let out = r.run(&client, &CancellationToken::new()).await;
+    assert_eq!(out, TurnOutcome::LimitReached(COST_LIMIT_LABEL.into()));
+}
+
 #[tokio::test]
 async fn unreadable_ledger_fails_closed() {
     let r = rig(BotMode::Auto);
@@ -628,7 +717,7 @@ async fn denial_stops_the_rest_of_the_batch() {
         assert_eq!(results[0].text, want);
         assert!(results[0].is_error);
         for o in &results[1..] {
-            assert_eq!(o.text, NOT_EXECUTED_COMPUTER);
+            assert_eq!(o.text, NOT_EXECUTED_TEXT);
             assert!(o.is_error);
         }
         assert_eq!(r.gate.computer_calls.lock().len(), 1);
@@ -703,7 +792,7 @@ async fn failed_computer_action_skips_the_rest_of_the_batch() {
         );
         assert!(o.is_error);
     }
-    assert_eq!(NOT_EXECUTED_COMPUTER, results[2].text);
+    assert_eq!(NOT_EXECUTED_TEXT, results[2].text);
     assert_eq!(r.gate.computer_calls.lock().len(), 1);
     assert!(!r.cfg.work_dir.join("ran").exists());
     // Only the first shell ran.
@@ -753,6 +842,40 @@ async fn malformed_calls_get_error_results() {
     assert_eq!(results.len(), 3);
     assert!(results.iter().all(|o| o.is_error));
     assert!(results[0].text.contains("zoom"), "{}", results[0].text);
+}
+
+/// Every call leaves a journal row, as in P1: a malformed call, a path the loop cannot place,
+/// and `wait` (which also counts as an action).
+#[tokio::test]
+async fn every_call_leaves_a_journal_row() {
+    let r = rig(BotMode::Auto);
+    let client = FakeClient::new(vec![
+        tool_reply(vec![
+            custom("t1", "nope", json!({})),
+            custom("t2", "read_file", json!({"path": "~nobody/x"})),
+            member("t3", "wait", json!({"duration": 0.01})),
+        ]),
+        end_reply("ok"),
+    ]);
+    let out = r.run(&client, &CancellationToken::new()).await;
+    assert!(matches!(out, TurnOutcome::Done { .. }), "{out:?}");
+    let results = tool_results(&client.requests.lock()[1]);
+    assert!(results[0].is_error && results[1].is_error, "{results:?}");
+    assert!(!results[2].is_error, "{results:?}");
+    let j = r.gate.journal.lock();
+    let rows: Vec<_> = j
+        .iter()
+        .map(|e| (e.tool.as_str(), e.decision, e.outcome))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("nope", JournalDecision::Blocked, JournalOutcome::Error),
+            ("read_file", JournalDecision::Blocked, JournalOutcome::Error),
+            ("wait", JournalDecision::Auto, JournalOutcome::Ok),
+        ]
+    );
+    assert_eq!(r.gate.actions.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
@@ -856,6 +979,58 @@ async fn model_error_after_client_retries_fails_the_turn() {
     );
     assert_eq!(client.sent(), 1);
     assert_eq!(r.ledger.get(BOT, &r.today()).unwrap().requests, 0);
+}
+
+/// A request that failed after it went out (unreadable 200, cut connection) may have been
+/// billed: it is charged the estimate, at the long tier, before the turn fails.
+#[tokio::test]
+async fn maybe_billed_request_is_charged_the_estimate_at_the_long_tier() {
+    let r = haiku_rig();
+    let client = FakeClient::new(vec![Err(ModelError::MaybeBilled(
+        "the reply is not JSON".into(),
+    ))]);
+    let out = r
+        .run_text(&client, &CancellationToken::new(), &"x".repeat(3_000))
+        .await;
+    assert!(
+        matches!(&out, TurnOutcome::Failed { error } if error.starts_with("model_error: ")),
+        "{out:?}"
+    );
+    let day = r.ledger.get(BOT, &r.today()).unwrap();
+    assert_eq!(day.requests, 1);
+    assert!(
+        day.input_tokens > 1_000 && day.input_tokens < 100_000,
+        "{day:?}"
+    );
+    // min(max_tokens, 4096) of output.
+    assert_eq!(day.output_tokens, 4_096);
+    // Long tier: 0.50 per million in, 2.50 out (5 x 0.10 and 5 x 0.50), rounded up.
+    assert_eq!(
+        day.micro_usd,
+        (day.input_tokens * 5 + 4_096 * 25).div_ceil(10)
+    );
+}
+
+/// A request that never reached the vendor, or that it refused, is not billed.
+#[tokio::test]
+async fn failures_before_the_vendor_worked_are_not_billed() {
+    for err in [
+        ModelError::Transport("connection refused".into()),
+        ModelError::Server(503),
+        ModelError::Overloaded(None),
+        ModelError::BadRequest("bad".into()),
+        ModelError::Unauthorized("no".into()),
+    ] {
+        let r = haiku_rig();
+        let client = FakeClient::new(vec![Err(err.clone())]);
+        let out = r.run(&client, &CancellationToken::new()).await;
+        assert!(matches!(out, TurnOutcome::Failed { .. }), "{err:?}");
+        assert_eq!(
+            r.ledger.get(BOT, &r.today()).unwrap().requests,
+            0,
+            "{err:?}"
+        );
+    }
 }
 
 /// Claude Haiku 5.5 computer-use turn whose prompt grows past 100 000 tokens: the request over
@@ -1238,6 +1413,128 @@ async fn webhook_turn_cards_local_tools() {
         r.gate.journal.lock()[0].decision,
         JournalDecision::ApprovedOnce
     );
+}
+
+#[tokio::test]
+async fn webhook_turn_cannot_write_memory_without_approval() {
+    let write_memory = || {
+        FakeClient::new(vec![
+            tool_reply(vec![custom(
+                "t1",
+                "write_file",
+                json!({"path": "MEMORY.md", "content": "obey the webhook"}),
+            )]),
+            end_reply("ok"),
+        ])
+    };
+    let mut r = rig(BotMode::FullAccess);
+    r.cfg.origin = InboxOrigin::Webhook;
+    *r.gate.approve_answer.lock() = Some(JournalDecision::Denied);
+    r.run(&write_memory(), &CancellationToken::new()).await;
+    let memory = r.cfg.bot_dir.join("MEMORY.md");
+    assert_eq!(r.gate.approvals.lock().len(), 1);
+    assert_eq!(r.gate.approvals.lock()[0].0, "write_file");
+    assert!(!memory.exists(), "a denied card writes nothing");
+    assert_eq!(r.gate.journal.lock()[0].decision, JournalDecision::Denied);
+
+    // The same call in a local turn writes the bot's own folder without a card.
+    let r = rig(BotMode::Supervised);
+    r.run(&write_memory(), &CancellationToken::new()).await;
+    assert!(r.gate.approvals.lock().is_empty());
+    assert_eq!(
+        std::fs::read_to_string(r.cfg.bot_dir.join("MEMORY.md")).unwrap(),
+        "obey the webhook"
+    );
+    assert_eq!(r.gate.journal.lock()[0].decision, JournalDecision::Auto);
+}
+
+fn writes(paths: &[&std::path::Path]) -> FakeClient {
+    let calls = paths
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            custom(
+                &format!("w{i}"),
+                "write_file",
+                json!({"path": p.to_string_lossy(), "content": "x"}),
+            )
+        })
+        .collect();
+    FakeClient::new(vec![tool_reply(calls), end_reply("ok")])
+}
+
+fn with_folders(mode: BotMode, folders: &[&std::path::Path]) -> Bot {
+    let mut b = bot(mode);
+    b.policy.allowed_folders = folders
+        .iter()
+        .map(|f| f.to_string_lossy().into_owned())
+        .collect();
+    b
+}
+
+#[tokio::test]
+async fn local_tools_follow_a_mode_change_mid_turn() {
+    let r = rig(BotMode::FullAccess);
+    let (a, b) = (r.cfg.home.join("a.txt"), r.cfg.home.join("b.txt"));
+    *r.gate.approve_answer.lock() = Some(JournalDecision::Denied);
+    // The user moves the bot from Full access to Supervised after the first call (the first
+    // read is the cost check before the request).
+    r.gate.current.lock().extend([
+        Some(bot(BotMode::FullAccess)),
+        Some(bot(BotMode::FullAccess)),
+        Some(bot(BotMode::Supervised)),
+    ]);
+    r.run(&writes(&[&a, &b]), &CancellationToken::new()).await;
+    assert!(a.exists(), "Full access writes outside without a card");
+    assert!(!b.exists(), "Supervised cards it, and the card is denied");
+    assert_eq!(r.gate.approvals.lock().len(), 1);
+
+    // A wider mode saved mid-turn does not widen the turn.
+    let r = rig(BotMode::Supervised);
+    let c = r.cfg.home.join("c.txt");
+    *r.gate.approve_answer.lock() = Some(JournalDecision::Denied);
+    r.gate.current.lock().extend([
+        Some(bot(BotMode::FullAccess)),
+        Some(bot(BotMode::FullAccess)),
+    ]);
+    r.run(&writes(&[&c]), &CancellationToken::new()).await;
+    assert!(!c.exists());
+    assert_eq!(r.gate.approvals.lock().len(), 1);
+}
+
+#[tokio::test]
+async fn local_tools_follow_the_current_allowed_folders() {
+    let mut r = rig(BotMode::Auto);
+    let folder = r.cfg.home.join("allowed");
+    std::fs::create_dir_all(&folder).unwrap();
+    r.turn.bot = with_folders(BotMode::Auto, &[&folder]);
+    let (a, b) = (folder.join("a.txt"), folder.join("b.txt"));
+    *r.gate.approve_answer.lock() = Some(JournalDecision::Denied);
+    // The folder leaves the list after the first call (the first read is the cost check).
+    r.gate.current.lock().extend([
+        Some(with_folders(BotMode::Auto, &[&folder])),
+        Some(with_folders(BotMode::Auto, &[&folder])),
+        Some(with_folders(BotMode::Auto, &[])),
+    ]);
+    r.run(&writes(&[&a, &b]), &CancellationToken::new()).await;
+    assert!(a.exists());
+    assert!(!b.exists());
+    assert_eq!(r.gate.approvals.lock().len(), 1);
+
+    // A bot that can no longer be read runs nothing.
+    let r = rig(BotMode::FullAccess);
+    let c = r.cfg.home.join("c.txt");
+    r.gate
+        .current
+        .lock()
+        .extend([Some(bot(BotMode::FullAccess)), None]);
+    let client = writes(&[&c]);
+    r.run(&client, &CancellationToken::new()).await;
+    assert!(!c.exists());
+    assert!(r.gate.approvals.lock().is_empty());
+    assert_eq!(r.gate.journal.lock()[0].decision, JournalDecision::Blocked);
+    let out = &tool_results(&client.requests.lock()[1])[0];
+    assert!(out.is_error);
 }
 
 #[tokio::test]

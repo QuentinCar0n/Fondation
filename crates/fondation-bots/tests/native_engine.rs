@@ -156,6 +156,10 @@ impl ToolGate for FakeGate {
         self.journal.lock().push(entry);
     }
 
+    fn current_bot(&self, turn: &NativeTurnRef) -> Option<Bot> {
+        Some(turn.bot.clone())
+    }
+
     fn take_action(&self, _turn: &NativeTurnRef) -> ActionGrant {
         ActionGrant::Granted
     }

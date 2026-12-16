@@ -14,8 +14,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::approvals::Approvals;
 use crate::computer::{
-    CONTROL_NEVER_CAPTURE, CONTROL_SET_BANNER, CONTROL_SET_STOPPED, HelperClient, HelperRequest,
-    HelperStatus,
+    CONTROL_ACK_USER_EVENTS, CONTROL_NEVER_CAPTURE, CONTROL_SET_BANNER, CONTROL_SET_STOPPED,
+    HelperClient, HelperRequest, HelperStatus,
 };
 use crate::error::BotsResult;
 use crate::host::{BotEvent, BotHost, TurnPoll};
@@ -576,6 +576,15 @@ impl BotSupervisor {
         *ack = (*ack).max(at_ms);
     }
 
+    /// One of the bot's approval cards was answered (allowed or refused) at `at_ms`. The
+    /// clicks and keys used to answer it are not a takeover: acknowledged here, and the
+    /// helper is told to clear its own takeover mark before the turn's next call. Never call
+    /// it for a timeout or a stop.
+    pub(crate) async fn card_answered(&self, bot_id: &str, at_ms: i64) {
+        self.ack_user_events(bot_id, at_ms);
+        self.control(CONTROL_ACK_USER_EVENTS, json!({})).await;
+    }
+
     /// The user has the Mac for this turn: paused, or a real event seen during a card wait
     /// that no card answer has acknowledged yet. GUI calls answer `user_took_control`.
     pub fn user_active(&self, turn: &ActiveTurn) -> bool {
@@ -707,7 +716,7 @@ impl BotSupervisor {
         if let Ok(Some(b)) = self.store.get_bot(&turn.bot_id) {
             self.control(
                 CONTROL_SET_BANNER,
-                json!({ "botName": b.name, "state": state }),
+                json!({ "botId": b.id, "botName": b.name, "state": state }),
             )
             .await;
         }
@@ -1356,6 +1365,11 @@ mod tests {
         wait_until("idle", || r.bot().status == BotStatus::Idle).await;
         assert_eq!(r.banners().first().map(String::as_str), Some("running"));
         assert_eq!(r.banners().last().map(String::as_str), Some("hidden"));
+        // The helper keys its banners on the bot id; the name is what it shows.
+        for req in r.helper.calls_for("set_banner") {
+            assert_eq!(req.args["botId"], BOT, "{}", req.args);
+            assert_eq!(req.args["botName"], r.bot().name, "{}", req.args);
+        }
     }
 
     #[tokio::test]

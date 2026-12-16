@@ -743,9 +743,11 @@ async fn ask_card(
             answer,
             CardAnswer::Once | CardAnswer::Session | CardAnswer::Deny
         ) {
-            // Clicks and keys used to answer are not a takeover (acked before the wait ends).
+            // Clicks and keys used to answer are not a takeover, for the daemon and for the
+            // helper (acked before the wait ends and before any further call).
             rt.supervisor
-                .ack_user_events(&bot.id, rt.supervisor.now_ms());
+                .card_answered(&bot.id, rt.supervisor.now_ms())
+                .await;
         }
         answer
     };
@@ -1231,6 +1233,7 @@ pub fn mcp_routes() -> Router<BotsRuntime> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::computer::CONTROL_ACK_USER_EVENTS;
     use crate::computer::HelperResponse;
     use crate::host::BotEvent;
     use crate::inbox::{InboxSource, NewInboxEntry};
@@ -1945,6 +1948,60 @@ mod tests {
         assert_eq!(j[0].outcome, JournalOutcome::Error);
         assert_eq!(status(&t).0, BotStatus::Working);
         assert_eq!(turn.actions.load(Ordering::SeqCst), 0);
+    }
+
+    /// The helper sets its own takeover mark on the clicks and keys that answer a card on the
+    /// Mac. An answer (allow or refuse) sends `ack_user_events`, which clears that mark, before
+    /// any further call: else the approved action comes back `user_took_control`.
+    async fn answer_then_tools(approved: bool) -> Vec<String> {
+        let (_d, t) = rig();
+        let turn = new_turn();
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        t.helper.push_reply("click", Ok(capture_reply()));
+        let call = spawn_call(&t, &turn, "click", json!({"x": 1, "y": 2}));
+        let card = wait_card(&t, 1).await;
+        assert!(t.helper.calls_for(CONTROL_ACK_USER_EVENTS).is_empty());
+        assert!(t.host.answer_card(&card.request_id, approved, None));
+        let out = call.await.unwrap();
+        assert_eq!(out["isError"], !approved, "{out}");
+        let acks = t.helper.calls_for(CONTROL_ACK_USER_EVENTS);
+        assert_eq!(acks.len(), 1);
+        assert_eq!(acks[0].args, json!({}));
+        t.helper.tools()
+    }
+
+    #[tokio::test]
+    async fn approved_card_acks_user_events_before_the_action() {
+        let tools = answer_then_tools(true).await;
+        let ack = tools
+            .iter()
+            .position(|t| t == CONTROL_ACK_USER_EVENTS)
+            .unwrap();
+        let click = tools.iter().position(|t| t == "click").expect("click ran");
+        assert!(ack < click, "{tools:?}");
+    }
+
+    #[tokio::test]
+    async fn refused_card_acks_user_events() {
+        let tools = answer_then_tools(false).await;
+        assert!(!tools.iter().any(|t| t == "click"), "{tools:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn card_timeout_or_stop_acks_nothing() {
+        let (_d, t) = rig();
+        set_bot(&t, |b| b.policy.approval_timeout_secs = 1);
+        let turn = new_turn();
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        let out = call_tool(&t.rt, &bot(&t), &turn, "click", &json!({"x": 1, "y": 2})).await;
+        assert_eq!(out["isError"], true);
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        let call = spawn_call(&t, &turn, "click", json!({"x": 1, "y": 2}));
+        wait_card(&t, 2).await;
+        turn.cancel.cancel();
+        assert_eq!(call.await.unwrap()["isError"], true);
+        assert!(t.helper.calls_for(CONTROL_ACK_USER_EVENTS).is_empty());
+        assert!(t.helper.calls_for("click").is_empty());
     }
 
     #[tokio::test(start_paused = true)]

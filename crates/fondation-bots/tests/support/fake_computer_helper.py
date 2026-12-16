@@ -2,8 +2,13 @@
 """Fake computer helper: JSON lines on stdin, JSON lines on stdout.
 
 Behaviour comes from the JSON file named by FAKE_HELPER_SCRIPT (locked,
-takeoverAfter, delayMs, permissions, frontmostApp, elements, screen). Every
-request is logged without its token to FAKE_HELPER_LOG.
+takeoverAfter, userEventAfter, delayMs, permissions, frontmostApp, elements,
+screen). Every request is logged without its token to FAKE_HELPER_LOG.
+
+userEventAfter names a tool: once, right after answering it, the fake sees a
+user input event (as when the user answers an approval card with the Mac's
+mouse). That sets the takeover mark: status reports it, and actions answer
+user_took_control until ack_user_events clears it.
 """
 import json
 import os
@@ -21,8 +26,10 @@ if path:
         script = json.load(f)
 log_path = os.environ.get("FAKE_HELPER_LOG")
 
-CONTROL = {"status", "inspect", "set_stopped", "set_banner", "never_capture"}
-state = {"stopped": False, "actions": 0}
+CONTROL = {"status", "inspect", "set_stopped", "set_banner", "never_capture",
+           "ack_user_events"}
+state = {"stopped": False, "actions": 0, "takeover": False,
+         "lastUserEventMs": None, "userEventDone": False}
 
 
 def log(req):
@@ -50,7 +57,8 @@ def handle(req):
             "version": "fake-1",
             "screenLocked": bool(script.get("locked", False)),
             "frontmostApp": script.get("frontmostApp"),
-            "takeover": False,
+            "takeover": state["takeover"],
+            "lastUserEventMs": state["lastUserEventMs"],
             "stopped": state["stopped"],
             "resumeRequested": False,
             "stopRequested": False,
@@ -58,6 +66,9 @@ def handle(req):
     if tool == "set_stopped":
         state["stopped"] = bool(args.get("stopped", True))
         return {"id": rid, "ok": True, "result": {"stopped": state["stopped"]}}
+    if tool == "ack_user_events":
+        state["takeover"] = False
+        return {"id": rid, "ok": True, "result": {}}
     if tool in ("set_banner", "never_capture"):
         return {"id": rid, "ok": True, "result": {}}
     if tool == "inspect":
@@ -79,6 +90,8 @@ def handle(req):
         return fail(rid, "screen_locked", "screen is locked")
     if not perms.get("accessibility", True):
         return fail(rid, "permission_missing", "accessibility")
+    if state["takeover"]:
+        return fail(rid, "user_took_control", "user input detected")
     state["actions"] += 1
     after = script.get("takeoverAfter")
     if after is not None and state["actions"] > after:
@@ -95,5 +108,10 @@ for raw in sys.stdin:
         continue
     req = json.loads(raw)
     log(req)
-    sys.stdout.write(json.dumps(handle(req)) + "\n")
+    reply = handle(req)
+    if not state["userEventDone"] and req.get("tool") == script.get("userEventAfter"):
+        state["userEventDone"] = True
+        state["takeover"] = True
+        state["lastUserEventMs"] = int(time.time() * 1000)
+    sys.stdout.write(json.dumps(reply) + "\n")
     sys.stdout.flush()

@@ -621,6 +621,86 @@ async fn auto_bot_runs_allowed_app_without_card() {
     assert!(d.helper_log().iter().any(|r| r["tool"] == "click"));
 }
 
+/// The user answers the card with the Mac's own mouse: the helper sees that input during the
+/// card wait. The answer clears the helper's takeover mark (`ack_user_events`), so the
+/// approved action runs and the bot does not pause.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn card_answered_on_the_mac_is_not_a_takeover() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut helper = textedit_helper();
+    helper["userEventAfter"] = json!("inspect");
+    let d = spawn_daemon(dir.path(), helper).await;
+    d.set_calls(tree_then_press());
+    let bot = d.create_bot("supervised", None).await;
+    d.send_home(&bot, "run_mac_card", "Press the button in TextEdit")
+        .await;
+    let request_id = wait_until("approval card", || async {
+        open_card(&d.page(home(&bot)).await)
+    })
+    .await;
+    // The daemon polled the helper's status after the user's input: it saw the takeover.
+    let inspected = || d.helper_log().iter().position(|r| r["tool"] == "inspect");
+    wait_until("status seen after the input", || async {
+        let at = inspected()?;
+        d.helper_log()[at..]
+            .iter()
+            .any(|r| r["tool"] == "status")
+            .then_some(())
+    })
+    .await;
+    assert_eq!(d.status(&bot).await, "waiting_approval");
+
+    d.dispatch(
+        "answer_mac_card",
+        OrchestrationCommand::RespondApproval {
+            thread_id: home(&bot).into(),
+            request_id,
+            decision: ApprovalDecision::ApproveOnce,
+        },
+    )
+    .await;
+    let journal = wait_until("press in the journal", || async {
+        let j = d.journal(&bot).await;
+        (j.len() == 2).then_some(j)
+    })
+    .await;
+    assert_eq!(
+        rows(&journal),
+        [
+            ("ax_tree", JournalDecision::Auto, JournalOutcome::Ok),
+            (
+                "ax_press",
+                JournalDecision::ApprovedOnce,
+                JournalOutcome::Ok
+            ),
+        ]
+    );
+    wait_turn_end(&d, &bot, &journal[0].inbox_id, InboxState::Done).await;
+    wait_until("bot idle", || async {
+        (d.status(&bot).await == "idle").then_some(())
+    })
+    .await;
+    // The ack reached the helper before the press, and the bot never paused.
+    let log = d.helper_log();
+    let ack = log.iter().position(|r| r["tool"] == "ack_user_events");
+    let press = log.iter().position(|r| r["tool"] == "ax_press");
+    assert!(
+        matches!((ack, press), (Some(a), Some(p)) if a < p),
+        "{log:?}"
+    );
+    assert!(
+        !log.iter()
+            .any(|r| r["tool"] == "set_banner" && r["args"]["state"] == "paused"),
+        "{log:?}"
+    );
+    // Banners carry the bot id next to its name.
+    let banner = log
+        .iter()
+        .find(|r| r["tool"] == "set_banner")
+        .expect("banner sent");
+    assert_eq!(banner["args"]["botId"], bot["id"], "{banner}");
+}
+
 // ---- Global stop, locked screen, takeover, restart, schedule, home threads only ----
 
 fn wall_ms() -> i64 {

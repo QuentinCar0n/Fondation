@@ -107,8 +107,16 @@ Jeton dans `~/Library/Application Support/Fondation/computer.token` (`0600`, éc
 
 Codes d'erreur : `permission_missing`, `helper_unavailable`, `screen_locked`,
 `user_took_control`, `stopped`, `not_found`, `invalid_args`. Requêtes de contrôle hors outils :
-`status`, `set_banner`, `set_stopped`, `never_capture`. Le champ `workspace` existe dès P1
-(toujours `session`) ; P4 ajoute `vm`.
+`status`, `set_banner`, `set_stopped`, `never_capture`, `ack_user_events`. Le champ `workspace`
+existe dès P1 (toujours `session`) ; P4 ajoute `vm`.
+
+- `set_banner` : args `{"botId":"bot_...","botName":"...","state":"running|paused|hidden"}`.
+  `botId` (optionnel pour un ancien démon) est la clé des bandeaux côté helper ; `botName` est le
+  texte affiché.
+- `ack_user_events` : sans args (`{}`). Le démon l'envoie quand une carte d'approbation reçoit une
+  réponse (autoriser une fois, pour la session, ou refuser), avant tout autre appel du tour, et
+  jamais après un délai dépassé ou un arrêt. Les clics et touches qui ont servi à répondre ne sont
+  pas une prise de main : le helper efface sa marque de prise de main (`takeover`).
 
 ## Points d'extension
 

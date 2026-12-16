@@ -8,6 +8,9 @@ pub const CONTROL_SET_BANNER: &str = "set_banner";
 pub const CONTROL_SET_STOPPED: &str = "set_stopped";
 pub const CONTROL_NEVER_CAPTURE: &str = "never_capture";
 pub const CONTROL_INSPECT: &str = "inspect";
+/// No args. The user's input events so far answered an approval card: the helper clears its
+/// takeover mark.
+pub const CONTROL_ACK_USER_EVENTS: &str = "ack_user_events";
 
 /// True for requests that are not tool calls (short timeout, no bot action).
 pub fn is_control(tool: &str) -> bool {
@@ -18,6 +21,7 @@ pub fn is_control(tool: &str) -> bool {
             | CONTROL_SET_STOPPED
             | CONTROL_NEVER_CAPTURE
             | CONTROL_INSPECT
+            | CONTROL_ACK_USER_EVENTS
     )
 }
 

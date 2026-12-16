@@ -166,6 +166,11 @@ impl FakeHelper {
         *self.status.lock() = status;
     }
 
+    /// Every call's tool, in order.
+    pub fn tools(&self) -> Vec<String> {
+        self.calls.lock().iter().map(|r| r.tool.clone()).collect()
+    }
+
     pub fn call_count(&self) -> usize {
         self.calls.lock().len()
     }

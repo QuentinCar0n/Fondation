@@ -80,82 +80,101 @@ pub const NATIVE_TURN_NOT_STARTED: &str = "native_turn_not_started";
 /// internal error): the run host closes the run.
 pub const NATIVE_TURN_LOST: &str = "native_turn_lost";
 
-/// Failures that end a native turn before its run opens in the home thread (or before it
-/// starts), so no failed run shows them there: `(error or error prefix, code, fixed detail)`.
-/// The detail is fixed text: the daemon's own text after the code (an orchestrator error, a
-/// path) never reaches the report. `engine panicked` and `native_turn_lost` may come after the
-/// run opened; neither path emits `TurnFailed`, so the report is still the only trace.
-const NOT_STARTED: [(&str, &str, &str); 11] = [
+/// Lead of a report for a turn that ended before its run opened in the home thread.
+const NOT_STARTED_LEAD: &str = "Turn not started";
+/// Lead of a report for a turn that may have stopped after its run opened (`engine panicked`,
+/// `native_turn_lost`).
+const STOPPED: &str = "Turn stopped";
+
+/// Failures of a native turn that no failed run shows in the home thread:
+/// `(error or error prefix, code, lead, fixed detail)`. Most end the turn before its run opens
+/// (or before it starts). `engine panicked` and `native_turn_lost` may come after the run
+/// opened; neither path emits `TurnFailed`, so the report is still the only trace, and it says
+/// "Turn stopped". The detail is fixed text: the daemon's own text after the code (an
+/// orchestrator error, a path) never reaches the report.
+const NOT_STARTED: [(&str, &str, &str, &str); 11] = [
     (
         HOME_UNAVAILABLE_ERROR,
         HOME_UNAVAILABLE_ERROR,
+        NOT_STARTED_LEAD,
         "The daemon has no usable home folder; restart it from the Fondation app",
     ),
     (
         MISSING_KEY_ERROR,
         MISSING_KEY_ERROR,
+        NOT_STARTED_LEAD,
         "Add the vendor's API key in the bot settings",
     ),
     (
         UNPRICED_MODEL_ERROR,
         UNPRICED_MODEL_ERROR,
+        NOT_STARTED_LEAD,
         "Pick a model from the list, or add its price in the usage settings",
     ),
     (
         INVALID_SECRET_ID_ERROR,
         INVALID_SECRET_ID_ERROR,
+        NOT_STARTED_LEAD,
         "Store the key under the vendor's BOT_ name in the bot settings",
     ),
     (
         MODEL_VENDOR_ERROR,
         MODEL_VENDOR_ERROR,
+        NOT_STARTED_LEAD,
         "Pick one of the vendor's models in the bot settings",
     ),
     (
         INVALID_BOT_ID_ERROR,
         INVALID_BOT_ID_ERROR,
+        NOT_STARTED_LEAD,
         "The bot's id is not valid; create the bot again",
     ),
     (
         NATIVE_TURN_NOT_SENT,
         NATIVE_TURN_NOT_SENT,
+        NOT_STARTED_LEAD,
         "The daemon refused the turn; try again",
     ),
     (
         NATIVE_TURN_NOT_STARTED,
         NATIVE_TURN_NOT_STARTED,
+        NOT_STARTED_LEAD,
         "The run did not start in time; try again",
     ),
     (
         NATIVE_TURN_LOST,
         NATIVE_TURN_LOST,
+        STOPPED,
         "The turn stopped on an internal error; try again, and see the daemon log if it repeats",
     ),
     (
         crate::supervisor::ENGINE_MISSING,
         "engine_not_available",
+        NOT_STARTED_LEAD,
         "This daemon cannot run the bot's engine; update Fondation",
     ),
     (
         crate::supervisor::ENGINE_PANICKED,
         "engine_panicked",
+        STOPPED,
         "The engine stopped on an internal error; try again, and see the daemon log if it repeats",
     ),
 ];
 
-/// The supervisor's home thread report for a native turn that failed before its run opened
-/// (Ruling T11): `(code, "Turn not started: <code>. <fixed detail>.")`. `None` for any other
-/// error: a failure after the run opened is already shown by the thread's failed run.
+/// The supervisor's home thread report for a native turn that failed where no failed run shows
+/// it (Ruling T11): `(code, "<lead>: <code>. <fixed detail>.")`, the lead being "Turn not
+/// started" or, for a turn that may have opened its run, "Turn stopped" (T13 m-c). `None` for
+/// any other error: a failure after the run opened is already shown by the thread's failed run.
 pub fn not_started_report(error: &str) -> Option<(&'static str, String)> {
     NOT_STARTED
         .iter()
-        .find(|(m, _, _)| {
+        .find(|(m, _, _, _)| {
             error == *m
                 || error
                     .strip_prefix(m)
                     .is_some_and(|rest| rest.starts_with(": "))
         })
-        .map(|(_, code, detail)| (*code, format!("Turn not started: {code}. {detail}.")))
+        .map(|(_, code, lead, detail)| (*code, format!("{lead}: {code}. {detail}.")))
 }
 
 /// Text of a refused `secretId` (the turn's error after [`INVALID_SECRET_ID_ERROR`], and the
@@ -480,12 +499,12 @@ mod not_started_tests {
             (
                 "engine panicked",
                 "engine_panicked",
-                "Turn not started: engine_panicked. The engine stopped on an internal error; try again, and see the daemon log if it repeats.",
+                "Turn stopped: engine_panicked. The engine stopped on an internal error; try again, and see the daemon log if it repeats.",
             ),
             (
                 "native_turn_lost",
                 "native_turn_lost",
-                "Turn not started: native_turn_lost. The turn stopped on an internal error; try again, and see the daemon log if it repeats.",
+                "Turn stopped: native_turn_lost. The turn stopped on an internal error; try again, and see the daemon log if it repeats.",
             ),
         ];
         for (error, code, report) in cases {

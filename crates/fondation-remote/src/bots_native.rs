@@ -90,6 +90,28 @@ impl Slots {
     }
 }
 
+/// The thread's running job entry while its job runs: dropped when the job ends, panics or is
+/// dropped (T13 m-e). A job that outlived its stop must not take the next run's token with it,
+/// so only this run's entry goes.
+struct RunningEntry<'a> {
+    slots: &'a Mutex<Slots>,
+    thread_id: &'a str,
+    run_id: &'a str,
+}
+
+impl Drop for RunningEntry<'_> {
+    fn drop(&mut self) {
+        let mut slots = self.slots.lock();
+        if slots
+            .running
+            .get(self.thread_id)
+            .is_some_and(|(r, _)| r == self.run_id)
+        {
+            slots.running.remove(self.thread_id);
+        }
+    }
+}
+
 /// The hidden provider adapter of native bot turns: runs the job the run host staged for the
 /// thread. One map lock covers both stages, so a stop never falls between them.
 #[derive(Default)]
@@ -134,6 +156,26 @@ impl NativeBotAdapter {
         };
         if let Some(s) = staged {
             let _ = s.done.send(TurnOutcome::Interrupted);
+        }
+    }
+
+    /// Stops the job of `run_id` only: cancels it when it runs, drops it when it is staged
+    /// (its run, if started later, ends in silence). Another run's job is left alone.
+    fn stop_run(&self, thread_id: &str, run_id: &str) {
+        let mut slots = self.slots.lock();
+        if let Some((r, token)) = slots.running.get(thread_id)
+            && r == run_id
+        {
+            token.cancel();
+            return;
+        }
+        if slots
+            .pending
+            .get(thread_id)
+            .is_some_and(|s| s.run_id == run_id)
+        {
+            slots.pending.remove(thread_id);
+            slots.remember_stopped(run_id.to_string());
         }
     }
 
@@ -250,18 +292,13 @@ impl ProviderAdapter for NativeBotAdapter {
             thread_id: thread_id.clone(),
             run_id: run_id.clone(),
         });
+        let running = RunningEntry {
+            slots: &self.slots,
+            thread_id: &thread_id,
+            run_id: &run_id,
+        };
         let outcome = job(run_id.clone(), events_tx.clone(), token.child_token()).await;
-        {
-            // A job that outlived its stop must not take the next run's token with it.
-            let mut slots = self.slots.lock();
-            if slots
-                .running
-                .get(&thread_id)
-                .is_some_and(|(r, _)| *r == run_id)
-            {
-                slots.running.remove(&thread_id);
-            }
-        }
+        drop(running);
         match &outcome {
             // The supervisor posts the limit's report itself (`limit_report`) once the turn
             // is back: the run only ends here.
@@ -372,7 +409,17 @@ impl NativeRunHost for RemoteNativeRunHost {
                 sender: None,
             },
         });
+        // Until the turn hands its outcome back here: dropping this future (the supervisor
+        // aborted the engine task) stops the job and closes the run (T13 m-f).
+        let mut open = OpenRun {
+            rt: &rt,
+            adapter: &self.adapter,
+            thread_id: &thread_id,
+            run_id: &run_id,
+            armed: true,
+        };
         if let Err(e) = sent {
+            open.armed = false;
             self.adapter.unstage(&thread_id);
             tracing::warn!(bot_id = %bot.id, "bot_native_send_turn_failed");
             return TurnOutcome::Failed {
@@ -385,12 +432,14 @@ impl NativeRunHost for RemoteNativeRunHost {
         let outcome = loop {
             tokio::select! {
                 got = &mut outcome_rx => {
+                    open.armed = false;
                     let got: Result<TurnOutcome, oneshot::error::RecvError> = got;
                     break got.unwrap_or_else(|_| TurnOutcome::Failed {
                         error: NATIVE_TURN_LOST.into(),
                     });
                 }
                 () = cancel.cancelled() => {
+                    open.armed = false;
                     self.adapter.stop(&thread_id);
                     Self::cancel_run(&rt, &thread_id);
                     if tokio::time::timeout(STOP_GRACE, outcome_rx).await.is_err() {
@@ -402,6 +451,7 @@ impl NativeRunHost for RemoteNativeRunHost {
                 _ = &mut started_rx, if !started => started = true,
                 () = &mut start_deadline, if !started => {
                     if self.adapter.abandon(&thread_id, &run_id) {
+                        open.armed = false;
                         tracing::warn!(bot_id = %bot.id, "bot_native_run_not_started");
                         Self::cancel_run(&rt, &thread_id);
                         return TurnOutcome::Failed {
@@ -424,6 +474,26 @@ impl NativeRunHost for RemoteNativeRunHost {
             Self::cancel_run(&rt, &thread_id);
         }
         outcome
+    }
+}
+
+/// A native turn's run while `run` waits for it. Dropped armed (the `run` future was dropped
+/// before the outcome came back), it stops the job of this run and closes the run.
+struct OpenRun<'a> {
+    rt: &'a Arc<FondationRuntime>,
+    adapter: &'a NativeBotAdapter,
+    thread_id: &'a str,
+    run_id: &'a str,
+    armed: bool,
+}
+
+impl Drop for OpenRun<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            tracing::warn!("bot_native_run_dropped");
+            self.adapter.stop_run(self.thread_id, self.run_id);
+            RemoteNativeRunHost::cancel_run(self.rt, self.thread_id);
+        }
     }
 }
 
@@ -946,16 +1016,68 @@ mod tests {
                 error: NATIVE_TURN_LOST.into()
             }
         );
+        wait_cancelled(&rt, "thr_n").await;
+        // T13 m-e: the panicked job does not keep its token as the thread's running job.
+        assert!(adapter.slots.lock().running.is_empty());
+    }
+
+    async fn wait_cancelled(rt: &FondationRuntime, thread_id: &str) {
         for _ in 0..200 {
             if matches!(
-                run_state(&rt, "thr_n"),
+                run_state(rt, thread_id),
                 fondation_protocol::RunState::Cancelled { .. }
             ) {
                 return;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        panic!("run left open: {:?}", run_state(&rt, "thr_n"));
+        panic!("run left open: {:?}", run_state(rt, thread_id));
+    }
+
+    /// T13 m-f: a turn whose `run` future is dropped (the supervisor aborted the engine task)
+    /// stops its job and closes its run.
+    #[tokio::test]
+    async fn dropped_run_stops_its_job_and_closes_its_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let reg = Arc::new(fondation_providers::ProviderRegistry::default());
+        let adapter = Arc::new(NativeBotAdapter::new());
+        reg.register(adapter.clone());
+        let rt = runtime_with_threads(dir.path(), reg, &[("thr_n", NATIVE_INSTANCE_ID)]);
+        let host = Arc::new(RemoteNativeRunHost::new(&rt, adapter.clone()));
+        let (seen_tx, seen_rx) = oneshot::channel::<()>();
+        let task = {
+            let host = host.clone();
+            tokio::spawn(async move {
+                host.run(
+                    &native_bot("thr_n"),
+                    "go",
+                    CancellationToken::new(),
+                    Box::new(move |_, _, token| {
+                        async move {
+                            token.cancelled().await;
+                            let _ = seen_tx.send(());
+                            TurnOutcome::Interrupted
+                        }
+                        .boxed()
+                    }),
+                )
+                .await
+            })
+        };
+        for _ in 0..200 {
+            if adapter.slots.lock().running.contains_key("thr_n") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(adapter.slots.lock().running.contains_key("thr_n"));
+        task.abort();
+        let _ = task.await;
+        tokio::time::timeout(Duration::from_secs(2), seen_rx)
+            .await
+            .expect("job cancelled")
+            .unwrap();
+        wait_cancelled(&rt, "thr_n").await;
     }
 
     /// What a provider adapter was handed: MCP servers, notes, primary MCP URL.

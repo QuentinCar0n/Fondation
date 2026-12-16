@@ -321,6 +321,27 @@ impl CostLedger {
         Ok(d)
     }
 
+    /// Removes every day of `bot_id` (stored and not yet written), at the bot's deletion.
+    /// Another bot whose id starts the same is untouched (the key prefix ends with the dot).
+    pub fn forget_bot(&self, bot_id: &str) {
+        let prefix = format!("bots.cost.{bot_id}.");
+        self.pending
+            .lock()
+            .retain(|key, _| !key.starts_with(&prefix));
+        let rows = match self.store.list_kv_prefix(&prefix) {
+            Ok(rows) => rows,
+            Err(_) => {
+                tracing::warn!(bot_id, "bot_cost_purge_failed");
+                return;
+            }
+        };
+        for (key, _) in rows {
+            if self.store.delete_kv(&key).is_err() {
+                tracing::warn!(bot_id, "bot_cost_purge_failed");
+            }
+        }
+    }
+
     /// Adds one request (`usd` rounded up to the micro-dollar) in one transaction and returns
     /// the new day total. On `Err` nothing is overwritten, the amount stays in memory and the
     /// caller stops the turn ([`CostError::limit_report`]).

@@ -55,6 +55,28 @@ pub const STARTUP_STATUS_WAIT: Duration = Duration::from_secs(11);
 const CANCEL_GRACE: Duration = Duration::from_secs(10);
 const OVERHEAD_SAMPLES: usize = 512;
 
+/// When a not-started report was posted, and the fingerprint of the bot's settings then.
+type PostedReport = (i64, u64);
+
+/// Hash of what the user sets on a bot (everything but its status and timestamps): a change
+/// reopens its not-started reports (T13 m-a). `updated_at` alone would not do, since every
+/// status change moves it.
+fn settings_fingerprint(bot: &Bot) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let settings = Bot {
+        status: BotStatus::Idle,
+        status_reason: None,
+        created_at: 0,
+        updated_at: 0,
+        ..bot.clone()
+    };
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    serde_json::to_string(&settings)
+        .unwrap_or_default()
+        .hash(&mut h);
+    h.finish()
+}
+
 #[async_trait::async_trait]
 pub trait TurnEngine: Send + Sync {
     async fn run_turn(&self, ctx: TurnContext) -> TurnOutcome;
@@ -285,8 +307,9 @@ pub struct BotSupervisor {
     helper_boot: Mutex<Option<String>>,
     /// Status reason of a bot whose turn waits for the provider quota.
     quota_waits: Mutex<HashMap<String, String>>,
-    /// When each `(bot, code)` not-started report was last posted (`report_not_started`).
-    not_started_posted: Mutex<HashMap<(String, &'static str), i64>>,
+    /// When each `(bot, code)` not-started report was last posted, with the fingerprint of the
+    /// bot's settings then (`report_not_started`).
+    pub(crate) not_started_posted: Mutex<HashMap<(String, &'static str), PostedReport>>,
     /// `last_user_event_ms` acknowledged by the last resume: the same takeover does not
     /// pause the bots again.
     takeover_ack: Mutex<Option<i64>>,
@@ -465,18 +488,25 @@ impl BotSupervisor {
             return;
         };
         let now = self.now_ms();
+        let settings = settings_fingerprint(bot);
         {
             let mut posted = self.not_started_posted.lock();
             let key = (bot.id.clone(), code);
-            if posted
-                .get(&key)
-                .is_some_and(|at| now - at < NOT_STARTED_REPORT_EVERY_MS)
-            {
+            if posted.get(&key).is_some_and(|(at, seen)| {
+                *seen == settings && now - at < NOT_STARTED_REPORT_EVERY_MS
+            }) {
                 return;
             }
-            posted.insert(key, now);
+            posted.insert(key, (now, settings));
         }
         self.host.post_report(&bot.home_thread_id, &report);
+    }
+
+    /// Forgets the bot's not-started reports: the next failure is reported at once.
+    fn forget_not_started(&self, bot_id: &str) {
+        self.not_started_posted
+            .lock()
+            .retain(|(id, _), _| id != bot_id);
     }
 
     /// Wall-clock milliseconds (`SupervisorConfig::now`), the clock of the helper's
@@ -808,6 +838,7 @@ impl BotSupervisor {
         self.helper_blocked.lock().remove(bot_id);
         self.permission_blocked.lock().remove(bot_id);
         self.card_acks.lock().remove(bot_id);
+        self.forget_not_started(bot_id);
         let name = turn.map(|t| t.bot_name.clone()).unwrap_or_default();
         if let (Some(me), Ok(rt)) = (self.me.upgrade(), tokio::runtime::Handle::try_current()) {
             let id = bot_id.to_string();
@@ -1463,7 +1494,10 @@ impl BotSupervisor {
         let outcome = turn.forced_outcome.lock().take().unwrap_or(outcome);
         let state = match &outcome {
             _ if !launched => InboxState::Pending,
-            TurnOutcome::Done { .. } => InboxState::Done,
+            TurnOutcome::Done { .. } => {
+                self.forget_not_started(&bot.id);
+                InboxState::Done
+            }
             TurnOutcome::Failed { error } => {
                 self.report_not_started(&bot, error);
                 InboxState::Failed
@@ -2743,7 +2777,7 @@ mod tests {
             texts(&r),
             [
                 "Turn not started: missing_api_key. Add the vendor's API key in the bot settings.",
-                "Turn not started: engine_panicked. The engine stopped on an internal error; try again, and see the daemon log if it repeats.",
+                "Turn stopped: engine_panicked. The engine stopped on an internal error; try again, and see the daemon log if it repeats.",
             ]
         );
         assert!(
@@ -2761,6 +2795,51 @@ mod tests {
         r.sup.notify(BOT);
         wait_until("failed", || r.state(&late.id) == InboxState::Failed).await;
         assert_eq!(texts(&r).len(), 3);
+    }
+
+    /// T13 m-a: inside the window, a change to the bot's settings or a turn that ends well
+    /// reopens the report; a status change alone does not. T13 m-b: removing the bot forgets
+    /// its entries.
+    #[tokio::test]
+    async fn settings_change_or_success_reopens_the_report() {
+        let r = rig_with(native, |_| {});
+        let missing = "missing_api_key: add the Anthropic API key in the bot settings";
+        let run = |r: &Rig, steps: Vec<FakeStep>, name: &str| {
+            r.engine.script(steps);
+            let e = r.push(name);
+            r.sup.notify(BOT);
+            e
+        };
+        let reports = |r: &Rig| r.host.reports.lock().len();
+        r.sup.start();
+        let e = run(&r, failed(missing), "a");
+        wait_until("a", || r.state(&e.id) == InboxState::Failed).await;
+        assert_eq!(reports(&r), 1);
+        // A status change is not a settings change: still deduped.
+        r.store
+            .set_status(BOT, BotStatus::Idle, Some("x"), r.sup.now_ms() + 5)
+            .unwrap();
+        let e = run(&r, failed(missing), "b");
+        wait_until("b", || r.state(&e.id) == InboxState::Failed).await;
+        assert_eq!(reports(&r), 1);
+        // The user changes the bot (its key name here): the same failure is reported again.
+        let mut bot = r.bot();
+        if let BotEngine::Native { secret_id, .. } = &mut bot.engine {
+            *secret_id = "BOT_ANTHROPIC_API_KEY_2".into();
+        }
+        r.store.update_bot(&bot).unwrap();
+        let e = run(&r, failed(missing), "c");
+        wait_until("c", || r.state(&e.id) == InboxState::Failed).await;
+        assert_eq!(reports(&r), 2);
+        // A turn that ends well clears the bot's entries.
+        let e = run(&r, vec![], "d");
+        wait_until("d", || r.state(&e.id) == InboxState::Done).await;
+        let e = run(&r, failed(missing), "e");
+        wait_until("e", || r.state(&e.id) == InboxState::Failed).await;
+        assert_eq!(reports(&r), 3);
+        assert!(!r.sup.not_started_posted.lock().is_empty());
+        r.sup.remove_bot(BOT);
+        assert!(r.sup.not_started_posted.lock().is_empty());
     }
 
     /// T12 m2: the report is the native engine's; a provider bot's failure is its thread's.

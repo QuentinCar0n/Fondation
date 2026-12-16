@@ -353,6 +353,7 @@ async fn delete_bot(
         tracing::warn!(bot_id = %id, error = %e, "bot_thread_archive_failed");
     }
     rt.store.delete_bot(&id).map_err(store_err)?;
+    rt.ledger.forget_bot(&id);
     rt.screens.remove(&id);
     // Captures and card previews go with the bot (I8). `work/` stays: it is the root of the
     // archived project, and MEMORY.md is the user's.
@@ -1018,6 +1019,35 @@ mod tests {
         assert_eq!(s, StatusCode::NOT_FOUND);
         let (s, _) = call(&t, "GET", "/api/bots/..%2Fx/cost", None).await;
         assert_eq!(s, StatusCode::BAD_REQUEST);
+    }
+
+    /// T13 m-h: deleting a bot purges its cost rows (every day), never another bot's.
+    #[tokio::test]
+    async fn delete_purges_the_bot_cost_rows() {
+        use crate::engine_native::cost::{Usage, cost_key};
+        let (_d, t) = rig();
+        for id in ["bot_n", "bot_n_2"] {
+            t.rt.store
+                .create_bot(&native_bot(id, &format!("thread_{id}")))
+                .unwrap();
+        }
+        let usage = Usage::default().billed(crate::model::NativeVendor::Anthropic);
+        for day in ["2026-12-14", "2026-12-15"] {
+            t.rt.ledger.add("bot_n", day, &usage, 0.5, 1).unwrap();
+        }
+        t.rt.ledger
+            .add("bot_n_2", "2026-12-15", &usage, 0.5, 1)
+            .unwrap();
+        let (s, _) = call(&t, "DELETE", "/api/bots/bot_n", None).await;
+        assert_eq!(s, StatusCode::NO_CONTENT);
+        let fs = t.rt.store.fondation();
+        assert!(fs.list_kv_prefix("bots.cost.bot_n.").unwrap().is_empty());
+        assert_eq!(t.rt.ledger.get("bot_n", "2026-12-15").unwrap().micro_usd, 0);
+        assert!(
+            fs.get_kv(&cost_key("bot_n_2", "2026-12-15"))
+                .unwrap()
+                .is_some()
+        );
     }
 
     #[tokio::test]

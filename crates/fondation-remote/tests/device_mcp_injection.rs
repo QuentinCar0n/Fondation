@@ -33,7 +33,7 @@ if cfg:
         def rpc(i, method, params):
             req = urllib.request.Request(srv["url"], data=json.dumps({"jsonrpc": "2.0", "id": i, "method": method, "params": params}).encode(),
                                          headers=dict(srv.get("headers", {}), **{"Content-Type": "application/json"}), method="POST")
-            return json.loads(urllib.request.urlopen(req, timeout=60).read())
+            return json.loads(urllib.request.urlopen(req, timeout=240).read())
         log.write("INIT " + json.dumps(rpc(1, "initialize", {"protocolVersion": "2025-06-18"})) + "\n")
         log.write("TOOLS " + json.dumps(rpc(2, "tools/list", {})) + "\n")
         log.write("CALL " + json.dumps(rpc(3, "tools/call", {"name": "device_list", "arguments": {}})) + "\n")
@@ -109,8 +109,10 @@ fn send(rt: &Arc<FondationRuntime>, run: &str) {
 }
 
 /// Waits for the fake agent's log to contain `marker` (or its argv when `marker` is empty).
+/// Up to 4 minutes: `device_list` runs the real `xcrun simctl`, and the first call on a fresh
+/// CI runner starts CoreSimulator, which can take well over 30 s.
 async fn wait_log(dir: &Path, marker: &str) -> Vec<String> {
-    for _ in 0..300 {
+    for _ in 0..2400 {
         let lines: Vec<String> = std::fs::read_to_string(dir.join("log"))
             .unwrap_or_default()
             .lines()
@@ -127,7 +129,8 @@ async fn wait_log(dir: &Path, marker: &str) -> Vec<String> {
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    panic!("fake agent never logged {marker:?}");
+    let log = std::fs::read_to_string(dir.join("log")).unwrap_or_default();
+    panic!("fake agent never logged {marker:?}; log so far:\n{log}");
 }
 
 fn line(lines: &[String], prefix: &str) -> Value {

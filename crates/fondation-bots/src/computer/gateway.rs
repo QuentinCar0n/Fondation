@@ -21,7 +21,9 @@ use crate::BotsRuntime;
 use crate::approvals::{CardAnswer, PendingCard};
 use crate::computer::tools::computer_tool_specs;
 use crate::computer::{HelperError, HelperRequest, HelperResponse, InspectResult, inspect};
-use crate::engine_native::gate::{GateOutcome, NativeJournal, NativeTurnRef, ToolGate};
+use crate::engine_native::gate::{
+    ActionGrant, GateOutcome, NativeJournal, NativeTurnRef, ToolGate,
+};
 use crate::engine_native::redact::Redactor;
 use crate::host::{BotEvent, CardRequest};
 use crate::journal::{JournalDecision, JournalEntry, JournalOutcome, new_journal_id};
@@ -278,6 +280,13 @@ impl ToolGate for SupervisorToolGate {
         self.rt().is_none_or(|rt| rt.supervisor.is_stopped())
     }
 
+    fn take_action(&self, turn: &NativeTurnRef) -> ActionGrant {
+        match self.rt() {
+            Some(rt) => take_native_action(rt, turn),
+            None => ActionGrant::NoTurn,
+        }
+    }
+
     fn journal(&self, turn: &NativeTurnRef, entry: NativeJournal) {
         let Some(rt) = self.rt() else {
             tracing::warn!(bot_id = %turn.bot.id, "bot_journal_write_failed");
@@ -300,6 +309,53 @@ impl ToolGate for SupervisorToolGate {
                 created_at: chrono::Utc::now().timestamp_millis(),
             },
         );
+    }
+}
+
+/// The running turn of a native reference: same thread, same inbox entry, not cancelled.
+fn native_turn(rt: &BotsRuntime, nt: &NativeTurnRef) -> Option<Arc<ActiveTurn>> {
+    rt.supervisor.active_turn(&nt.bot.id).filter(|t| {
+        t.thread_id == nt.thread_id && t.inbox_id == nt.inbox_id && !t.cancel.is_cancelled()
+    })
+}
+
+/// One local tool action against the turn's budget (shared with computer actions). Once it is
+/// spent, the turn ends with `LimitReached`, as for a computer action.
+fn take_native_action(rt: &BotsRuntime, nt: &NativeTurnRef) -> ActionGrant {
+    if rt.supervisor.is_stopped() {
+        return ActionGrant::NoTurn;
+    }
+    let Some(turn) = native_turn(rt, nt) else {
+        return ActionGrant::NoTurn;
+    };
+    let limits = match rt.store.get_bot(&nt.bot.id) {
+        Ok(Some(b)) => b.limits,
+        _ => return ActionGrant::NoTurn,
+    };
+    let mut n = turn.actions.load(Ordering::SeqCst);
+    let counted = loop {
+        if action_budget(&limits, n).is_err() {
+            break Err(n);
+        }
+        match turn
+            .actions
+            .compare_exchange(n, n + 1, Ordering::SeqCst, Ordering::SeqCst)
+        {
+            Ok(_) => break Ok(()),
+            Err(now) => n = now,
+        }
+    };
+    match counted {
+        Ok(_) => ActionGrant::Granted,
+        Err(n) => {
+            let which = match action_budget(&limits, n) {
+                Err(RefuseReason::LimitReached(w)) => w,
+                _ => "max_actions_per_turn".to_string(),
+            };
+            rt.supervisor
+                .end_turn(&nt.bot.id, TurnOutcome::LimitReached(which.clone()));
+            ActionGrant::LimitReached(which)
+        }
     }
 }
 
@@ -335,9 +391,7 @@ async fn approve_native(
     if rt.supervisor.is_stopped() {
         return JournalDecision::Blocked;
     }
-    let Some(turn) = rt.supervisor.active_turn(&nt.bot.id).filter(|t| {
-        t.thread_id == nt.thread_id && t.inbox_id == nt.inbox_id && !t.cancel.is_cancelled()
-    }) else {
+    let Some(turn) = native_turn(rt, nt) else {
         return JournalDecision::Blocked;
     };
     let key = native_grant_key(tool, &target);
@@ -2271,5 +2325,37 @@ mod tests {
         assert!(text.starts_with("target_changed:"), "{text}");
         assert_eq!(t.helper.calls_for("inspect").len(), 3);
         assert!(t.helper.calls_for("type").is_empty());
+    }
+    #[tokio::test]
+    async fn local_actions_share_the_turn_budget() {
+        let (_d, t) = rig(|b| {
+            auto_textedit(b);
+            b.limits.max_actions_per_turn = 2;
+        });
+        let (turn, _gate) = running_turn(&t).await;
+        let gate = SupervisorToolGate::with_runtime(t.rt.clone());
+        let nt = native(&t);
+        let mut stale = nt.clone();
+        stale.inbox_id = "inbox_of_an_earlier_turn".into();
+        assert_eq!(gate.take_action(&stale), ActionGrant::NoTurn);
+        // One computer action, then one local action: the budget of 2 is spent.
+        inspect_textedit(&t);
+        let out = execute_computer_call(&t.rt, &nt, "ax_press", json!({"elementId": "e1"})).await;
+        assert!(out.result.is_ok(), "{:?}", out.result);
+        assert_eq!(gate.take_action(&nt), ActionGrant::Granted);
+        assert_eq!(turn.actions.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            gate.take_action(&nt),
+            ActionGrant::LimitReached("max_actions_per_turn".into())
+        );
+        assert_eq!(
+            *turn.forced_outcome.lock(),
+            Some(TurnOutcome::LimitReached("max_actions_per_turn".into()))
+        );
+        assert_eq!(gate.take_action(&nt), ActionGrant::NoTurn);
+        assert_eq!(
+            SupervisorToolGate::new().take_action(&nt),
+            ActionGrant::NoTurn
+        );
     }
 }

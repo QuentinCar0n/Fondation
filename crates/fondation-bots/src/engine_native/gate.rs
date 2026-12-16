@@ -53,6 +53,18 @@ pub struct NativeJournal {
     pub duration_ms: u64,
 }
 
+/// Answer of [`ToolGate::take_action`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ActionGrant {
+    /// Counted: the action may run.
+    Granted,
+    /// The turn's action budget is spent (the `BotLimits` field): the turn ends with
+    /// `LimitReached`, the action does not run.
+    LimitReached(String),
+    /// The turn is no longer running (stopped, cancelled, or another turn runs).
+    NoTurn,
+}
+
 #[async_trait]
 pub trait ToolGate: Send + Sync {
     /// One `fondation-computer` tool call, through the P1 chain.
@@ -65,4 +77,8 @@ pub trait ToolGate: Send + Sync {
     fn stopped(&self) -> bool;
     /// Writes the journal row of a local tool call.
     fn journal(&self, turn: &NativeTurnRef, entry: NativeJournal);
+    /// Counts one local tool action (`shell`, `read_file`, `write_file`) against the turn's
+    /// `max_actions_per_turn`, the same counter as the computer actions. Call it once the
+    /// action is allowed, right before it runs.
+    fn take_action(&self, turn: &NativeTurnRef) -> ActionGrant;
 }

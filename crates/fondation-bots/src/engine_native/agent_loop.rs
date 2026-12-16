@@ -1,0 +1,853 @@
+//! Agent loop of a native turn (plan Task 9): model request, cost, thread rows, tool calls in
+//! order, results sent back, until the model ends its turn or a limit, a stop or a cancel ends
+//! it.
+//!
+//! Limits: the daily cost cap is checked before every request and after every reply (so one
+//! request at most goes past it), at most [`MAX_MODEL_REQUESTS_PER_TURN`] requests, and every
+//! action (each computer call and `key` repeat, `shell`, `read_file`, `write_file`) counts
+//! toward the turn's `max_actions_per_turn`. The turn duration (`max_turn_secs`) is enforced by
+//! the supervisor, which cancels `cancel`. A cancel or the global stop ends the loop at once,
+//! during a model request, a card wait or a shell run too.
+//!
+//! Every text that leaves the loop (tool results, thread rows, journal targets, the outcome)
+//! passes through the turn's [`Redactor`](super::redact::Redactor). The conversation starts
+//! empty every turn (decision 2): only the system prompt carries memory and journal.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use fondation_protocol::TurnItem;
+use fondation_providers::ProviderEvent;
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+
+use super::cost::{CostError, CostLedger, ModelRates, limit_cents, local_day, request_cost_usd};
+use super::gate::{ActionGrant, NativeTurnRef, ToolGate};
+use super::items::{
+    RowStatus, assistant_row, computer_row, file_change_row, read_file_row, set_status, shell_row,
+};
+use super::local_tools::{FileWrite, read_file, run_shell, write_file};
+use super::native_policy::{NativeToolCall, ProtectedRoots, decide_native};
+use super::paths::resolve;
+use super::tools::{NOT_EXECUTED_TEXT, Routed, ToolCatalog, route};
+use super::wire::{
+    ConvItem, ModelClient, ModelError, ModelReply, ModelRequest, ReplyBlock, StopKind, ToolCall,
+    ToolOutput,
+};
+use crate::computer::computer_tool_specs;
+use crate::engine_provider::turn_text;
+use crate::inbox::{InboxEntry, InboxOrigin};
+use crate::journal::{JournalDecision, JournalOutcome};
+use crate::model::{BotMode, NativeVendor};
+use crate::policy::{Decision, RefuseReason, effective_mode};
+use crate::supervisor::TurnOutcome;
+
+/// Model requests of one turn at most (decision 10), retries included.
+pub const MAX_MODEL_REQUESTS_PER_TURN: u32 = 400;
+/// New attempts after a rate limit, an overload or a server error.
+pub const MAX_RETRIES: u32 = 3;
+/// Result of a later call of a batch whose earlier call failed, for a computer call.
+pub const NOT_EXECUTED_COMPUTER: &str = NOT_EXECUTED_TEXT;
+/// Same, for a local tool call.
+pub const NOT_EXECUTED_OTHER: &str = "Not executed: an earlier action in this turn failed.";
+/// `LimitReached` of the daily cost cap (a `BotLimits` field: the supervisor posts
+/// "Limit reached: daily cost ($5.00)").
+pub const COST_LIMIT_LABEL: &str = "max_cost_usd_per_day";
+/// `LimitReached` of the action budget.
+pub const ACTION_LIMIT_LABEL: &str = "max_actions_per_turn";
+/// `LimitReached` of [`MAX_MODEL_REQUESTS_PER_TURN`].
+pub const REQUEST_LIMIT_LABEL: &str = "max_model_requests_per_turn";
+/// Result of a call the user denied or did not answer in time.
+pub const DENIED_TEXT: &str = "Denied by the user";
+/// Result of a call cut or skipped by a cancel or the global stop.
+pub const STOPPED_TEXT: &str = "stopped: The turn was stopped. Do not retry.";
+/// Report of a turn whose last reply has no text.
+pub const TURN_FINISHED: &str = "Turn finished.";
+const CARD_FAILED_TEXT: &str =
+    "The approval card could not be shown: the action was not performed.";
+/// Longest wait taken from a `retry-after`.
+const RETRY_AFTER_MAX: Duration = Duration::from_secs(60);
+/// Longest command kept in a journal target.
+const JOURNAL_COMMAND_MAX: usize = 200;
+
+/// Everything a turn's loop needs that does not change during the turn.
+pub struct LoopConfig {
+    pub vendor: NativeVendor,
+    pub model: String,
+    pub system: String,
+    pub catalog: ToolCatalog,
+    /// `~/.fondation/bots/<id>/`: relative paths start here.
+    pub bot_dir: PathBuf,
+    /// `bot_dir/work`: the shell's folder when the model gives no `cwd`.
+    pub work_dir: PathBuf,
+    pub home: PathBuf,
+    /// Protected locations of the daemon (statted again at every call).
+    pub roots: ProtectedRoots,
+    /// Origin of the turn's inbox entry: a webhook turn runs as Supervised (`effective_mode`).
+    pub origin: InboxOrigin,
+    pub rates: ModelRates,
+    pub max_cost_usd_per_day: f64,
+}
+
+pub struct LoopDeps<'a> {
+    pub client: &'a dyn ModelClient,
+    pub gate: &'a dyn ToolGate,
+    pub ledger: &'a CostLedger,
+    pub events: &'a mpsc::UnboundedSender<ProviderEvent>,
+    pub now_ms: &'a (dyn Fn() -> i64 + Send + Sync),
+}
+
+/// First user message of a turn: the entry's text, with P1's webhook preamble when the entry
+/// came from a webhook (its data markers are kept as the inbox wrote them).
+pub fn first_user_message(entry: &InboxEntry) -> String {
+    turn_text(entry)
+}
+
+/// Runs one native turn. `first_user` is [`first_user_message`] of the entry.
+pub async fn run_loop(
+    cfg: &LoopConfig,
+    turn: &NativeTurnRef,
+    first_user: String,
+    deps: LoopDeps<'_>,
+    cancel: &CancellationToken,
+) -> TurnOutcome {
+    let mut run = Run {
+        cfg,
+        turn,
+        deps,
+        cancel,
+        requests: 0,
+    };
+    let out = run.turn(first_user).await;
+    tracing::info!(
+        bot_id = %turn.bot.id,
+        requests = run.requests,
+        outcome = outcome_kind(&out),
+        "bot_native_turn_end"
+    );
+    masked_outcome(out, turn)
+}
+
+fn outcome_kind(o: &TurnOutcome) -> &'static str {
+    match o {
+        TurnOutcome::Done { .. } => "done",
+        TurnOutcome::Failed { .. } => "failed",
+        TurnOutcome::Interrupted => "interrupted",
+        TurnOutcome::LimitReached(_) => "limit_reached",
+    }
+}
+
+fn masked_outcome(o: TurnOutcome, turn: &NativeTurnRef) -> TurnOutcome {
+    let m = |s: String| turn.redactor.redact(&s).into_owned();
+    match o {
+        TurnOutcome::Done { report } => TurnOutcome::Done { report: m(report) },
+        TurnOutcome::Failed { error } => TurnOutcome::Failed { error: m(error) },
+        TurnOutcome::LimitReached(l) => TurnOutcome::LimitReached(m(l)),
+        TurnOutcome::Interrupted => TurnOutcome::Interrupted,
+    }
+}
+
+/// `LimitReached` of a ledger failure: the supervisor posts "Limit reached: <this>".
+fn ledger_label(e: &CostError) -> String {
+    let r = e.limit_report();
+    r.strip_prefix("Limit reached: ").unwrap_or(r).to_string()
+}
+
+/// How a call ended, beyond its result.
+#[derive(Debug, PartialEq)]
+enum CallEnd {
+    Normal,
+    /// Cut by a cancel or the global stop: the turn ends `Interrupted`.
+    Stopped,
+    /// The action budget is spent: the turn ends `LimitReached`.
+    Limit(String),
+}
+
+struct CallResult {
+    text: String,
+    image: Option<String>,
+    is_error: bool,
+    end: CallEnd,
+}
+
+impl CallResult {
+    fn ok(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            image: None,
+            is_error: false,
+            end: CallEnd::Normal,
+        }
+    }
+
+    fn error(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            image: None,
+            is_error: true,
+            end: CallEnd::Normal,
+        }
+    }
+
+    fn stopped() -> Self {
+        Self {
+            end: CallEnd::Stopped,
+            ..Self::error(STOPPED_TEXT)
+        }
+    }
+
+    fn limit(which: String) -> Self {
+        Self {
+            text: format!("limit_reached: {which}"),
+            image: None,
+            is_error: true,
+            end: CallEnd::Limit(which),
+        }
+    }
+}
+
+/// Why a local tool call does not run.
+enum NotAllowed {
+    /// Model-facing text and the journal decision.
+    Refused(String, JournalDecision),
+    Stopped,
+    Limit(String),
+}
+
+struct Run<'a, 'd> {
+    cfg: &'a LoopConfig,
+    turn: &'a NativeTurnRef,
+    deps: LoopDeps<'d>,
+    cancel: &'a CancellationToken,
+    requests: u32,
+}
+
+impl Run<'_, '_> {
+    fn now(&self) -> i64 {
+        (self.deps.now_ms)()
+    }
+
+    fn mask(&self, s: &str) -> String {
+        self.turn.redactor.redact(s).into_owned()
+    }
+
+    fn emit(&self, item: &TurnItem) {
+        let _ = self
+            .deps
+            .events
+            .send(ProviderEvent::ItemUpserted(item.clone()));
+    }
+
+    fn stopped(&self) -> bool {
+        self.cancel.is_cancelled() || self.deps.gate.stopped()
+    }
+
+    async fn turn(&mut self, first_user: String) -> TurnOutcome {
+        let mut conversation = vec![ConvItem::User(first_user)];
+        loop {
+            if self.stopped() {
+                return TurnOutcome::Interrupted;
+            }
+            if let Err(out) = self.cost_open() {
+                return out;
+            }
+            let req = ModelRequest {
+                model: self.cfg.model.clone(),
+                system: self.cfg.system.clone(),
+                catalog: self.cfg.catalog.clone(),
+                conversation: conversation.clone(),
+            };
+            let reply = match self.send(&req).await {
+                Ok(r) => r,
+                Err(out) => return out,
+            };
+            let over_cap = self.bill(&reply);
+            let mut last_text = None;
+            let mut calls = Vec::new();
+            for block in &reply.blocks {
+                match block {
+                    ReplyBlock::Text(t) if !t.trim().is_empty() => {
+                        self.emit(&assistant_row(self.turn, t));
+                        last_text = Some(t.clone());
+                    }
+                    ReplyBlock::ToolUse(c) => calls.push(c.clone()),
+                    ReplyBlock::Text(_) | ReplyBlock::Thinking(_) => {}
+                }
+            }
+            if let Some(out) = over_cap {
+                return out;
+            }
+            if let StopKind::Refusal(c) = &reply.stop {
+                return TurnOutcome::Failed {
+                    error: format!("refusal: {}", c.as_deref().unwrap_or("unspecified")),
+                };
+            }
+            if reply.stop != StopKind::ToolUse || calls.is_empty() {
+                return TurnOutcome::Done {
+                    report: last_text.unwrap_or_else(|| TURN_FINISHED.to_string()),
+                };
+            }
+            conversation.push(ConvItem::Assistant(reply.assistant.clone()));
+            let (outputs, end) = self.run_calls(&calls).await;
+            conversation.push(ConvItem::ToolResults(outputs));
+            match end {
+                CallEnd::Normal => {}
+                CallEnd::Stopped => return TurnOutcome::Interrupted,
+                CallEnd::Limit(which) => return TurnOutcome::LimitReached(which),
+            }
+        }
+    }
+
+    /// The day's spend before a request: at the cap, or unreadable, the turn stops.
+    fn cost_open(&self) -> Result<(), TurnOutcome> {
+        let day = local_day(self.now());
+        match self.deps.ledger.get(&self.turn.bot.id, &day) {
+            Err(e) => Err(TurnOutcome::LimitReached(ledger_label(&e))),
+            Ok(d) if d.cap_reached(limit_cents(self.cfg.max_cost_usd_per_day)) => {
+                Err(TurnOutcome::LimitReached(COST_LIMIT_LABEL.into()))
+            }
+            Ok(_) => Ok(()),
+        }
+    }
+
+    /// Bills the reply on the local day; `Some` when the cap is now reached (or the ledger
+    /// failed): the reply's calls do not run.
+    fn bill(&self, reply: &ModelReply) -> Option<TurnOutcome> {
+        let now = self.now();
+        let day = local_day(now);
+        let usd = request_cost_usd(self.cfg.vendor, self.cfg.rates, &reply.usage);
+        let billed = reply.usage.billed(self.cfg.vendor);
+        match self
+            .deps
+            .ledger
+            .add(&self.turn.bot.id, &day, &billed, usd, now)
+        {
+            Err(e) => Some(TurnOutcome::LimitReached(ledger_label(&e))),
+            Ok(d) if d.cap_reached(limit_cents(self.cfg.max_cost_usd_per_day)) => {
+                Some(TurnOutcome::LimitReached(COST_LIMIT_LABEL.into()))
+            }
+            Ok(_) => None,
+        }
+    }
+
+    /// One model request, raced against the cancel, with up to [`MAX_RETRIES`] new attempts
+    /// after a rate limit, an overload or a server error.
+    async fn send(&mut self, req: &ModelRequest) -> Result<ModelReply, TurnOutcome> {
+        let mut attempt = 0;
+        loop {
+            if self.requests >= MAX_MODEL_REQUESTS_PER_TURN {
+                return Err(TurnOutcome::LimitReached(REQUEST_LIMIT_LABEL.into()));
+            }
+            self.requests += 1;
+            let r = tokio::select! {
+                biased;
+                () = self.cancel.cancelled() => return Err(TurnOutcome::Interrupted),
+                r = self.deps.client.send(req) => r,
+            };
+            let e = match r {
+                Ok(reply) => return Ok(reply),
+                Err(e) => e,
+            };
+            let wait = match &e {
+                ModelError::RateLimited { retry_after_ms } => Some(*retry_after_ms),
+                ModelError::Overloaded(ms) => Some(*ms),
+                ModelError::Server(_) => Some(None),
+                _ => None,
+            };
+            match wait {
+                Some(after) if attempt < MAX_RETRIES => {
+                    attempt += 1;
+                    let wait = after.map_or_else(
+                        || Duration::from_secs(1 << attempt),
+                        |ms| Duration::from_millis(ms).min(RETRY_AFTER_MAX),
+                    );
+                    tracing::info!(
+                        bot_id = %self.turn.bot.id,
+                        attempt,
+                        wait_ms = u64::try_from(wait.as_millis()).unwrap_or(u64::MAX),
+                        "bot_model_retry"
+                    );
+                    tokio::select! {
+                        biased;
+                        () = self.cancel.cancelled() => return Err(TurnOutcome::Interrupted),
+                        () = tokio::time::sleep(wait) => {}
+                    }
+                }
+                _ => {
+                    let error = match e {
+                        ModelError::Unauthorized(m) => format!("invalid_api_key: {m}"),
+                        other => format!("model_error: {other}"),
+                    };
+                    tracing::warn!(bot_id = %self.turn.bot.id, "bot_model_request_failed");
+                    return Err(TurnOutcome::Failed {
+                        error: self.mask(&error),
+                    });
+                }
+            }
+        }
+    }
+
+    /// The calls of one reply, in order, one at a time. After the first error, later calls are
+    /// not run; after a stop, every later call answers `stopped`.
+    async fn run_calls(&mut self, calls: &[ToolCall]) -> (Vec<ToolOutput>, CallEnd) {
+        let mut outputs = Vec::with_capacity(calls.len());
+        let mut failed = false;
+        let mut end = CallEnd::Normal;
+        for call in calls {
+            let routed = route(call);
+            let result = if end == CallEnd::Stopped || self.stopped() {
+                self.stopped_row(&routed);
+                end = CallEnd::Stopped;
+                CallResult::stopped()
+            } else if failed {
+                CallResult::error(if is_computer(call, &routed) {
+                    NOT_EXECUTED_COMPUTER
+                } else {
+                    NOT_EXECUTED_OTHER
+                })
+            } else {
+                let r = self.run_call(routed).await;
+                match &r.end {
+                    CallEnd::Normal => {}
+                    CallEnd::Stopped => end = CallEnd::Stopped,
+                    CallEnd::Limit(w) => {
+                        if end == CallEnd::Normal {
+                            end = CallEnd::Limit(w.clone());
+                        }
+                    }
+                }
+                r
+            };
+            failed |= result.is_error;
+            outputs.push(ToolOutput {
+                call_id: call.id.clone(),
+                toolset: call.toolset.clone(),
+                text: self.mask(&result.text),
+                image_jpeg_b64: result.image,
+                is_error: result.is_error,
+            });
+        }
+        (outputs, end)
+    }
+
+    /// Row of a call skipped by a stop, `stopped`.
+    fn stopped_row(&self, routed: &Routed) {
+        let mut row = match routed {
+            Routed::Computer { tool, args, .. } => computer_row(self.turn, tool, args),
+            Routed::Wait(_) => computer_row(self.turn, "wait", &json!({})),
+            Routed::Shell { command, cwd, .. } => {
+                let cwd = cwd
+                    .as_deref()
+                    .map_or(self.cfg.work_dir.clone(), PathBuf::from);
+                shell_row(self.turn, &command_id(), command, &cwd)
+            }
+            Routed::ReadFile { path } => read_file_row(self.turn, Path::new(path)),
+            Routed::WriteFile { path, .. } => {
+                file_change_row(self.turn, Path::new(path), &NO_WRITE)
+            }
+            Routed::Invalid(_) => return,
+        };
+        set_status(&mut row, RowStatus::Stopped, None, None);
+        self.emit(&row);
+    }
+
+    async fn run_call(&mut self, routed: Routed) -> CallResult {
+        match routed {
+            Routed::Invalid(m) => CallResult::error(m),
+            Routed::Wait(d) => {
+                tokio::select! {
+                    biased;
+                    () = self.cancel.cancelled() => CallResult::stopped(),
+                    () = tokio::time::sleep(d) => {
+                        CallResult::ok(format!("Waited {} ms.", d.as_millis()))
+                    }
+                }
+            }
+            Routed::Computer { tool, args, repeat } => self.computer(&tool, args, repeat).await,
+            Routed::Shell {
+                command,
+                cwd,
+                timeout,
+            } => self.shell(&command, cwd.as_deref(), timeout).await,
+            Routed::ReadFile { path } => self.read(&path).await,
+            Routed::WriteFile { path, content } => self.write(&path, &content).await,
+        }
+    }
+
+    /// A `fondation-computer` call through the gate, `repeat` times (each one an action).
+    async fn computer(&mut self, tool: &str, args: Value, repeat: u32) -> CallResult {
+        let mut row = computer_row(self.turn, tool, &args);
+        self.emit(&row);
+        let mut last = None;
+        for i in 0..repeat.max(1) {
+            if i > 0 && self.stopped() {
+                return self.settle(row, RowStatus::Stopped, CallResult::stopped());
+            }
+            let out = tokio::select! {
+                biased;
+                () = self.cancel.cancelled() => {
+                    return self.settle(row, RowStatus::Stopped, CallResult::stopped());
+                }
+                o = self.deps.gate.computer(self.turn, tool, args.clone()) => o,
+            };
+            if let Some(which) = out.limit_reached {
+                return self.settle(row, RowStatus::Failed, CallResult::limit(which));
+            }
+            match out.result {
+                Ok(resp) => last = Some(resp),
+                Err(text) => {
+                    return match (out.decision, out.outcome) {
+                        (JournalDecision::Denied | JournalDecision::Timeout, _) => {
+                            self.settle(row, RowStatus::Denied, CallResult::error(DENIED_TEXT))
+                        }
+                        (_, JournalOutcome::Stopped) => {
+                            self.settle(row, RowStatus::Stopped, CallResult::stopped())
+                        }
+                        _ => self.settle(row, RowStatus::Failed, CallResult::error(text)),
+                    };
+                }
+            }
+        }
+        let resp = last.expect("at least one call ran");
+        let text = resp.result.clone().unwrap_or_else(|| json!({})).to_string();
+        let result = CallResult {
+            image: resp.screenshot_jpeg_b64,
+            ..CallResult::ok(text)
+        };
+        set_status(&mut row, RowStatus::Completed, None, resp.duration_ms);
+        self.emit(&row);
+        result
+    }
+
+    fn settle(&self, mut row: TurnItem, status: RowStatus, result: CallResult) -> CallResult {
+        set_status(&mut row, status, None, None);
+        self.emit(&row);
+        result
+    }
+
+    /// Policy, card and action budget of a local tool call.
+    async fn allow(
+        &self,
+        tool: &str,
+        call: NativeToolCall<'_>,
+        target: &Value,
+    ) -> Result<JournalDecision, NotAllowed> {
+        let gate = self.deps.gate;
+        let decision = decide_native(
+            &self.turn.bot,
+            &self.cfg.bot_dir,
+            &call,
+            gate.stopped(),
+            self.cfg.origin,
+            &self.cfg.roots,
+        );
+        let decision = match decision {
+            Decision::Execute => JournalDecision::Auto,
+            Decision::Refuse(RefuseReason::Stopped) => return Err(NotAllowed::Stopped),
+            Decision::Refuse(reason) => {
+                return Err(NotAllowed::Refused(
+                    refusal_text(&reason),
+                    JournalDecision::Blocked,
+                ));
+            }
+            Decision::AskCard => {
+                let answer = tokio::select! {
+                    biased;
+                    () = self.cancel.cancelled() => return Err(NotAllowed::Stopped),
+                    a = gate.approve(self.turn, tool, target) => a,
+                };
+                match answer {
+                    JournalDecision::ApprovedOnce | JournalDecision::ApprovedSession => answer,
+                    JournalDecision::Denied | JournalDecision::Timeout => {
+                        return Err(NotAllowed::Refused(DENIED_TEXT.into(), answer));
+                    }
+                    _ if self.stopped() => return Err(NotAllowed::Stopped),
+                    _ => {
+                        return Err(NotAllowed::Refused(
+                            CARD_FAILED_TEXT.into(),
+                            JournalDecision::Blocked,
+                        ));
+                    }
+                }
+            }
+        };
+        match gate.take_action(self.turn) {
+            ActionGrant::Granted => Ok(decision),
+            ActionGrant::LimitReached(which) => Err(NotAllowed::Limit(which)),
+            ActionGrant::NoTurn => Err(NotAllowed::Stopped),
+        }
+    }
+
+    fn journal(
+        &self,
+        tool: &str,
+        mut target: Value,
+        decision: JournalDecision,
+        outcome: JournalOutcome,
+        started: Instant,
+    ) {
+        self.turn.redactor.redact_json(&mut target);
+        self.deps.gate.journal(
+            self.turn,
+            super::gate::NativeJournal {
+                tool: tool.into(),
+                target,
+                decision,
+                outcome,
+                duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            },
+        );
+    }
+
+    /// A local call that does not run: its row, journal entry and result.
+    fn not_allowed(
+        &self,
+        tool: &str,
+        mut row: TurnItem,
+        target: Value,
+        why: NotAllowed,
+        started: Instant,
+    ) -> CallResult {
+        let (status, decision, outcome, result) = match why {
+            NotAllowed::Refused(text, d) => {
+                let status = if matches!(d, JournalDecision::Denied | JournalDecision::Timeout) {
+                    RowStatus::Denied
+                } else {
+                    RowStatus::Failed
+                };
+                (status, d, JournalOutcome::Error, CallResult::error(text))
+            }
+            NotAllowed::Stopped => (
+                RowStatus::Stopped,
+                JournalDecision::Blocked,
+                JournalOutcome::Stopped,
+                CallResult::stopped(),
+            ),
+            NotAllowed::Limit(which) => (
+                RowStatus::Failed,
+                JournalDecision::Blocked,
+                JournalOutcome::Error,
+                CallResult::limit(which),
+            ),
+        };
+        set_status(&mut row, status, None, None);
+        self.emit(&row);
+        self.journal(tool, target, decision, outcome, started);
+        result
+    }
+
+    async fn shell(&mut self, command: &str, cwd: Option<&str>, timeout: Duration) -> CallResult {
+        let started = Instant::now();
+        let cwd = match cwd {
+            None => self.cfg.work_dir.clone(),
+            Some(raw) => match resolve(&self.cfg.bot_dir, raw, &self.cfg.home) {
+                Ok(p) => p,
+                Err(m) => return CallResult::error(format!("shell: {m}")),
+            },
+        };
+        let id = command_id();
+        let mut row = shell_row(self.turn, &id, command, &cwd);
+        self.emit(&row);
+        let target = json!({
+            "command": clip(command, JOURNAL_COMMAND_MAX),
+            "cwd": cwd.to_string_lossy(),
+        });
+        let decision = match self
+            .allow("shell", NativeToolCall::Shell { cwd: &cwd }, &target)
+            .await
+        {
+            Ok(d) => d,
+            Err(why) => return self.not_allowed("shell", row, target, why, started),
+        };
+        let events = self.deps.events.clone();
+        let chunk_id = id.clone();
+        let mut on_chunk = move |c: &[u8]| {
+            let _ = events.send(ProviderEvent::CommandOutput {
+                command_id: chunk_id.clone(),
+                data: c.to_vec(),
+            });
+        };
+        let ran = run_shell(
+            command,
+            &cwd,
+            timeout,
+            self.cancel,
+            &self.turn.redactor,
+            &mut on_chunk,
+        )
+        .await;
+        let (result, outcome, status, exit, ms) = match ran {
+            Err(e) => (
+                CallResult::error(format!("shell: cannot start the command: {}", e.kind())),
+                JournalOutcome::Error,
+                RowStatus::Failed,
+                None,
+                None,
+            ),
+            Ok(r) if r.cancelled => (
+                CallResult::stopped(),
+                JournalOutcome::Stopped,
+                RowStatus::Stopped,
+                r.exit_code,
+                Some(r.duration_ms),
+            ),
+            Ok(r) if r.timed_out => (
+                CallResult::error(format!(
+                    "timed_out: the command ran longer than {} s and was stopped.\n{}",
+                    timeout.as_secs(),
+                    r.output
+                )),
+                JournalOutcome::Error,
+                RowStatus::Failed,
+                r.exit_code,
+                Some(r.duration_ms),
+            ),
+            Ok(r) => {
+                let code = r
+                    .exit_code
+                    .map_or_else(|| "none".to_string(), |c| c.to_string());
+                (
+                    CallResult::ok(format!("exit_code: {code}\n{}", r.output)),
+                    JournalOutcome::Ok,
+                    RowStatus::Completed,
+                    r.exit_code,
+                    Some(r.duration_ms),
+                )
+            }
+        };
+        set_status(&mut row, status, exit, ms);
+        self.emit(&row);
+        self.journal("shell", target, decision, outcome, started);
+        result
+    }
+
+    async fn read(&mut self, raw: &str) -> CallResult {
+        let started = Instant::now();
+        let path = match resolve(&self.cfg.bot_dir, raw, &self.cfg.home) {
+            Ok(p) => p,
+            Err(m) => return CallResult::error(format!("read_file: {m}")),
+        };
+        let mut row = read_file_row(self.turn, &path);
+        self.emit(&row);
+        let target = json!({ "path": path.to_string_lossy() });
+        let decision = match self
+            .allow(
+                "read_file",
+                NativeToolCall::ReadFile { path: &path },
+                &target,
+            )
+            .await
+        {
+            Ok(d) => d,
+            Err(why) => return self.not_allowed("read_file", row, target, why, started),
+        };
+        let (result, outcome, status) = match read_file(&path) {
+            Ok(text) => (
+                CallResult::ok(text),
+                JournalOutcome::Ok,
+                RowStatus::Completed,
+            ),
+            Err(m) => (
+                CallResult::error(format!("read_file: {m}")),
+                JournalOutcome::Error,
+                RowStatus::Failed,
+            ),
+        };
+        set_status(&mut row, status, None, None);
+        self.emit(&row);
+        self.journal("read_file", target, decision, outcome, started);
+        result
+    }
+
+    async fn write(&mut self, raw: &str, content: &str) -> CallResult {
+        let started = Instant::now();
+        let path = match resolve(&self.cfg.bot_dir, raw, &self.cfg.home) {
+            Ok(p) => p,
+            Err(m) => return CallResult::error(format!("write_file: {m}")),
+        };
+        let pending = file_change_row(self.turn, &path, &NO_WRITE);
+        let target = json!({ "path": path.to_string_lossy() });
+        let decision = match self
+            .allow(
+                "write_file",
+                NativeToolCall::WriteFile { path: &path },
+                &target,
+            )
+            .await
+        {
+            Ok(d) => d,
+            Err(why) => return self.not_allowed("write_file", pending, target, why, started),
+        };
+        let full = effective_mode(self.turn.bot.mode, self.cfg.origin) == BotMode::FullAccess;
+        let (result, outcome) = match write_file(&path, content, full) {
+            Ok(w) => {
+                let mut row = file_change_row(self.turn, &path, &w);
+                row.id = pending.id.clone();
+                set_status(&mut row, RowStatus::Completed, None, None);
+                self.emit(&row);
+                (
+                    CallResult::ok(format!(
+                        "Wrote {}: {} lines added, {} removed.",
+                        path.display(),
+                        w.added,
+                        w.removed
+                    )),
+                    JournalOutcome::Ok,
+                )
+            }
+            Err(m) => {
+                let mut row = pending;
+                set_status(&mut row, RowStatus::Failed, None, None);
+                self.emit(&row);
+                (
+                    CallResult::error(format!("write_file: {m}")),
+                    JournalOutcome::Error,
+                )
+            }
+        };
+        self.journal("write_file", target, decision, outcome, started);
+        result
+    }
+}
+
+/// A file row before its write: no line counted yet.
+const NO_WRITE: FileWrite = FileWrite {
+    created: false,
+    added: 0,
+    removed: 0,
+};
+
+fn command_id() -> String {
+    format!("cmd_{}", uuid::Uuid::now_v7().simple())
+}
+
+fn clip(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    let mut out: String = s.chars().take(max).collect();
+    out.push_str("...");
+    out
+}
+
+/// A member of the computer toolset or a `fondation-computer` tool (for the batch texts).
+fn is_computer(call: &ToolCall, routed: &Routed) -> bool {
+    matches!(routed, Routed::Computer { .. } | Routed::Wait(_))
+        || call.toolset.is_some()
+        || computer_tool_specs().iter().any(|s| s.name == call.name)
+}
+
+/// Model-facing text of a local call the policy refuses.
+fn refusal_text(reason: &RefuseReason) -> String {
+    match reason {
+        RefuseReason::ProtectedPath => {
+            "protected_path: Fondation keeps this location out of reach of bots.".into()
+        }
+        RefuseReason::Stopped => STOPPED_TEXT.into(),
+        RefuseReason::ScreenLocked => "screen_locked".into(),
+        RefuseReason::UserTookControl => "user_took_control".into(),
+        RefuseReason::LimitReached(w) => format!("limit_reached: {w}"),
+        RefuseReason::SessionKey | RefuseReason::CaptureKey => "key_refused".into(),
+    }
+}

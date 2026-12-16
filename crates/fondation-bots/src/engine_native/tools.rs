@@ -388,9 +388,9 @@ fn route_member(name: &str, input: &Value) -> Result<Routed, String> {
                     .filter(|r| (1..=MAX_KEY_REPEAT).contains(r))
                     .ok_or("key: `repeat` must be an integer from 1 to 100")?,
             };
-            // TODO(Task 9): the loop runs `key` `repeat` times and counts every repeat toward
-            // the 300 actions of the turn (policy judged once per call; stop and cancel checked
-            // between repeats; first helper error ends the batch).
+            // The loop runs `key` `repeat` times through the gate: every repeat is judged and
+            // counted as one action; stop and cancel are checked between repeats, and the first
+            // error ends the batch (`agent_loop`).
             Ok(Routed::Computer {
                 tool: "key".into(),
                 args: json!({ "keys": keys }),

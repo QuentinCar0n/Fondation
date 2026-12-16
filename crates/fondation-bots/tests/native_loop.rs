@@ -1,0 +1,1037 @@
+//! Agent loop of the native engine (P2 Task 9), with a scripted model client and a fake gate.
+
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use fondation_bots::computer::HelperResponse;
+use fondation_bots::engine_native::agent_loop::{
+    ACTION_LIMIT_LABEL, COST_LIMIT_LABEL, DENIED_TEXT, LoopConfig, LoopDeps,
+    MAX_MODEL_REQUESTS_PER_TURN, NOT_EXECUTED_COMPUTER, NOT_EXECUTED_OTHER, REQUEST_LIMIT_LABEL,
+    first_user_message, run_loop,
+};
+use fondation_bots::engine_native::cost::{CostLedger, ModelRates, Usage, cost_key, local_day};
+use fondation_bots::engine_native::gate::{
+    ActionGrant, GateOutcome, NativeJournal, NativeTurnRef, ToolGate,
+};
+use fondation_bots::engine_native::native_policy::ProtectedRoots;
+use fondation_bots::engine_native::prompt::{DATA_RULE, system_prompt};
+use fondation_bots::engine_native::redact::Redactor;
+use fondation_bots::engine_native::tools::catalog_for;
+use fondation_bots::engine_native::wire::{
+    ConvItem, ModelClient, ModelError, ModelReply, ModelRequest, ReplyBlock, StopKind, ToolCall,
+};
+use fondation_bots::{
+    Bot, BotEngine, BotLimits, BotMode, BotPolicy, BotStatus, BotWorkspace, InboxEntry,
+    InboxOrigin, InboxSource, InboxState, JournalDecision, JournalEntry, JournalOutcome,
+    NativeVendor, TurnContext, TurnOutcome,
+};
+use fondation_protocol::TurnItemKind;
+use fondation_providers::ProviderEvent;
+use fondation_store::FondationStore;
+use parking_lot::Mutex;
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+
+const KEY: &str = "sk-test-SECRET-native-key-0042";
+const BOT: &str = "bot_n";
+const THREAD: &str = "thread_n";
+
+// ---- fakes ----
+
+type Script = VecDeque<(Duration, Result<ModelReply, ModelError>)>;
+
+/// Answers each request with the next scripted reply (after its delay) and keeps the requests.
+struct FakeClient {
+    script: Mutex<Script>,
+    requests: Mutex<Vec<ModelRequest>>,
+    /// Reply once the script is empty.
+    fallback: Option<ModelReply>,
+}
+
+impl FakeClient {
+    fn new(replies: Vec<Result<ModelReply, ModelError>>) -> Self {
+        Self::delayed(replies.into_iter().map(|r| (Duration::ZERO, r)).collect())
+    }
+
+    fn delayed(script: Vec<(Duration, Result<ModelReply, ModelError>)>) -> Self {
+        Self {
+            script: Mutex::new(script.into()),
+            requests: Mutex::new(Vec::new()),
+            fallback: None,
+        }
+    }
+
+    fn sent(&self) -> usize {
+        self.requests.lock().len()
+    }
+}
+
+#[async_trait]
+impl ModelClient for FakeClient {
+    async fn send(&self, req: &ModelRequest) -> Result<ModelReply, ModelError> {
+        self.requests.lock().push(req.clone());
+        let next = self.script.lock().pop_front();
+        match next {
+            Some((delay, r)) => {
+                tokio::time::sleep(delay).await;
+                r
+            }
+            None => Ok(self
+                .fallback
+                .clone()
+                .unwrap_or_else(|| reply(vec![text("done")], StopKind::EndTurn))),
+        }
+    }
+}
+
+#[derive(Default)]
+struct FakeGate {
+    outcomes: Mutex<VecDeque<GateOutcome>>,
+    computer_calls: Mutex<Vec<(String, Value)>>,
+    approve_answer: Mutex<Option<JournalDecision>>,
+    approve_hangs: AtomicBool,
+    approvals: Mutex<Vec<(String, Value)>>,
+    stopped: AtomicBool,
+    /// Global stop set once this many computer calls ran (0: never).
+    stop_after: AtomicU32,
+    journal: Mutex<Vec<NativeJournal>>,
+    actions: AtomicU32,
+    /// `take_action` refuses once this many actions were counted (0: never).
+    action_limit: AtomicU32,
+}
+
+fn helper_ok(result: Value, screenshot: Option<&str>) -> GateOutcome {
+    GateOutcome {
+        decision: JournalDecision::Auto,
+        outcome: JournalOutcome::Ok,
+        result: Ok(HelperResponse {
+            id: "h".into(),
+            ok: true,
+            result: Some(result),
+            screenshot_jpeg_b64: screenshot.map(str::to_string),
+            thumb_jpeg_b64: None,
+            duration_ms: Some(5),
+            error: None,
+        }),
+        limit_reached: None,
+        mcp: json!({}),
+    }
+}
+
+fn gate_error(decision: JournalDecision, text: &str, limit: Option<&str>) -> GateOutcome {
+    GateOutcome {
+        decision,
+        outcome: JournalOutcome::Error,
+        result: Err(text.into()),
+        limit_reached: limit.map(str::to_string),
+        mcp: json!({}),
+    }
+}
+
+#[async_trait]
+impl ToolGate for FakeGate {
+    async fn computer(&self, _turn: &NativeTurnRef, tool: &str, args: Value) -> GateOutcome {
+        let n = {
+            let mut calls = self.computer_calls.lock();
+            calls.push((tool.to_string(), args));
+            calls.len() as u32
+        };
+        let stop_after = self.stop_after.load(Ordering::SeqCst);
+        if stop_after != 0 && n >= stop_after {
+            self.stopped.store(true, Ordering::SeqCst);
+        }
+        self.outcomes
+            .lock()
+            .pop_front()
+            .unwrap_or_else(|| helper_ok(json!({ "tool": tool }), Some("aW1n")))
+    }
+
+    async fn approve(&self, _turn: &NativeTurnRef, tool: &str, target: &Value) -> JournalDecision {
+        self.approvals
+            .lock()
+            .push((tool.to_string(), target.clone()));
+        if self.approve_hangs.load(Ordering::SeqCst) {
+            std::future::pending::<()>().await;
+        }
+        self.approve_answer
+            .lock()
+            .unwrap_or(JournalDecision::ApprovedOnce)
+    }
+
+    fn stopped(&self) -> bool {
+        self.stopped.load(Ordering::SeqCst)
+    }
+
+    fn journal(&self, _turn: &NativeTurnRef, entry: NativeJournal) {
+        self.journal.lock().push(entry);
+    }
+
+    fn take_action(&self, _turn: &NativeTurnRef) -> ActionGrant {
+        let limit = self.action_limit.load(Ordering::SeqCst);
+        let n = self.actions.load(Ordering::SeqCst);
+        if limit != 0 && n >= limit {
+            return ActionGrant::LimitReached(ACTION_LIMIT_LABEL.into());
+        }
+        self.actions.fetch_add(1, Ordering::SeqCst);
+        ActionGrant::Granted
+    }
+}
+
+// ---- builders ----
+
+fn text(t: &str) -> ReplyBlock {
+    ReplyBlock::Text(t.into())
+}
+
+fn member(id: &str, name: &str, input: Value) -> ReplyBlock {
+    ReplyBlock::ToolUse(ToolCall {
+        id: id.into(),
+        name: name.into(),
+        input,
+        toolset: Some("computer".into()),
+    })
+}
+
+fn custom(id: &str, name: &str, input: Value) -> ReplyBlock {
+    ReplyBlock::ToolUse(ToolCall {
+        id: id.into(),
+        name: name.into(),
+        input,
+        toolset: None,
+    })
+}
+
+fn reply_with(blocks: Vec<ReplyBlock>, stop: StopKind, input_tokens: u64) -> ModelReply {
+    ModelReply {
+        blocks,
+        stop,
+        usage: Usage {
+            input: input_tokens,
+            output: 10,
+            ..Usage::default()
+        },
+        assistant: json!({ "role": "assistant", "content": "..." }),
+    }
+}
+
+fn reply(blocks: Vec<ReplyBlock>, stop: StopKind) -> ModelReply {
+    reply_with(blocks, stop, 100)
+}
+
+fn tool_reply(blocks: Vec<ReplyBlock>) -> Result<ModelReply, ModelError> {
+    Ok(reply(blocks, StopKind::ToolUse))
+}
+
+fn end_reply(t: &str) -> Result<ModelReply, ModelError> {
+    Ok(reply(vec![text(t)], StopKind::EndTurn))
+}
+
+fn bot(mode: BotMode) -> Bot {
+    Bot {
+        id: BOT.into(),
+        name: "Scout".into(),
+        avatar: "S".into(),
+        persona: "Be brief.".into(),
+        engine: BotEngine::Native {
+            vendor: NativeVendor::Anthropic,
+            model: "claude-test".into(),
+            secret_id: "s".into(),
+        },
+        mode,
+        workspace: BotWorkspace::Session,
+        policy: BotPolicy::default(),
+        limits: BotLimits::default(),
+        home_thread_id: THREAD.into(),
+        status: BotStatus::Working,
+        status_reason: None,
+        created_at: 1,
+        updated_at: 1,
+    }
+}
+
+struct Rig {
+    _dir: tempfile::TempDir,
+    store: Arc<FondationStore>,
+    ledger: CostLedger,
+    cfg: LoopConfig,
+    turn: NativeTurnRef,
+    gate: FakeGate,
+    events_tx: mpsc::UnboundedSender<ProviderEvent>,
+    events_rx: mpsc::UnboundedReceiver<ProviderEvent>,
+    now: Arc<AtomicI64>,
+    /// When set, the clock moves to it after this many reads.
+    later: Arc<Mutex<Option<(u32, i64)>>>,
+    reads: Arc<AtomicU32>,
+}
+
+fn rig(mode: BotMode) -> Rig {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let data = root.join("data");
+    let home = root.join("home");
+    let bot_dir = root.join("bots").join(BOT);
+    let work_dir = bot_dir.join("work");
+    for d in [&data, &home, &work_dir] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let store = Arc::new(FondationStore::open(&data).unwrap());
+    let ledger = CostLedger::new(store.clone());
+    let cfg = LoopConfig {
+        vendor: NativeVendor::Anthropic,
+        model: "claude-test".into(),
+        system: "system".into(),
+        catalog: catalog_for(NativeVendor::Anthropic),
+        bot_dir,
+        work_dir,
+        home: home.clone(),
+        roots: ProtectedRoots::load(&home, &data),
+        origin: InboxOrigin::Local,
+        // $1 per million tokens of every kind.
+        rates: ModelRates {
+            rates: (1.0, 1.0, 1.0, 1.0),
+            long_context_tokens: None,
+        },
+        max_cost_usd_per_day: 5.0,
+    };
+    let turn = NativeTurnRef {
+        bot: bot(mode),
+        inbox_id: "inbox_1".into(),
+        thread_id: THREAD.into(),
+        run_id: "run_1".into(),
+        redactor: Redactor::new([KEY]),
+    };
+    let (events_tx, events_rx) = mpsc::unbounded_channel();
+    Rig {
+        _dir: dir,
+        store,
+        ledger,
+        cfg,
+        turn,
+        gate: FakeGate::default(),
+        events_tx,
+        events_rx,
+        now: Arc::new(AtomicI64::new(chrono::Utc::now().timestamp_millis())),
+        later: Arc::new(Mutex::new(None)),
+        reads: Arc::new(AtomicU32::new(0)),
+    }
+}
+
+impl Rig {
+    async fn run(&self, client: &FakeClient, cancel: &CancellationToken) -> TurnOutcome {
+        self.run_text(client, cancel, "Do the work").await
+    }
+
+    async fn run_text(
+        &self,
+        client: &FakeClient,
+        cancel: &CancellationToken,
+        first: &str,
+    ) -> TurnOutcome {
+        let now = self.now.clone();
+        let later = self.later.clone();
+        let reads = self.reads.clone();
+        let clock = move || {
+            let n = reads.fetch_add(1, Ordering::SeqCst) + 1;
+            if let Some((after, t)) = *later.lock()
+                && n > after
+            {
+                return t;
+            }
+            now.load(Ordering::SeqCst)
+        };
+        let deps = LoopDeps {
+            client,
+            gate: &self.gate,
+            ledger: &self.ledger,
+            events: &self.events_tx,
+            now_ms: &clock,
+        };
+        run_loop(&self.cfg, &self.turn, first.to_string(), deps, cancel).await
+    }
+
+    fn events(&mut self) -> Vec<ProviderEvent> {
+        let mut out = Vec::new();
+        while let Ok(e) = self.events_rx.try_recv() {
+            out.push(e);
+        }
+        out
+    }
+
+    fn today(&self) -> String {
+        local_day(self.now.load(Ordering::SeqCst))
+    }
+}
+
+fn tool_results(req: &ModelRequest) -> Vec<fondation_bots::engine_native::wire::ToolOutput> {
+    match req.conversation.last() {
+        Some(ConvItem::ToolResults(r)) => r.clone(),
+        other => panic!("last item is not ToolResults: {other:?}"),
+    }
+}
+
+// ---- tests ----
+
+#[tokio::test]
+async fn full_turn_with_tools_then_report() {
+    let mut r = rig(BotMode::Auto);
+    let client = FakeClient::new(vec![
+        tool_reply(vec![
+            text("I look"),
+            member("t1", "screenshot", json!({})),
+            custom("t2", "shell", json!({"command": "echo ok"})),
+        ]),
+        end_reply("Done."),
+    ]);
+    let out = r.run(&client, &CancellationToken::new()).await;
+    assert_eq!(
+        out,
+        TurnOutcome::Done {
+            report: "Done.".into()
+        }
+    );
+    assert_eq!(client.sent(), 2);
+    let reqs = client.requests.lock().clone();
+    assert_eq!(reqs[0].conversation.len(), 1);
+    let results = tool_results(&reqs[1]);
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0].call_id, "t1");
+    assert_eq!(results[0].toolset.as_deref(), Some("computer"));
+    assert_eq!(results[0].image_jpeg_b64.as_deref(), Some("aW1n"));
+    assert!(!results[0].is_error);
+    assert!(!results[1].is_error, "{}", results[1].text);
+    assert!(results[1].text.contains("ok"), "{}", results[1].text);
+    assert!(results[1].text.starts_with("exit_code: 0"));
+    assert_eq!(r.gate.computer_calls.lock()[0].0, "screenshot");
+
+    let events = r.events();
+    let mut seen = Vec::new();
+    for e in &events {
+        match e {
+            ProviderEvent::ItemUpserted(item) => match &item.kind {
+                TurnItemKind::AssistantMessage { text, .. } => seen.push(format!("say {text}")),
+                TurnItemKind::DynamicTool { name, status, .. } => {
+                    seen.push(format!("{name} {status}"))
+                }
+                TurnItemKind::CommandExecution { exit_code, .. } => {
+                    seen.push(format!("command {exit_code:?}"))
+                }
+                other => seen.push(format!("{other:?}")),
+            },
+            ProviderEvent::CommandOutput { .. }
+                if seen.last().map(String::as_str) != Some("output") =>
+            {
+                seen.push("output".into());
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(
+        seen,
+        vec![
+            "say I look",
+            "mcp__fondation-computer__screenshot running",
+            "mcp__fondation-computer__screenshot completed",
+            "command None",
+            "output",
+            "command Some(0)",
+            "say Done.",
+        ]
+    );
+    let day = r.ledger.get(BOT, &r.today()).unwrap();
+    assert_eq!(day.requests, 2);
+    assert!(day.micro_usd > 0);
+    let j = r.gate.journal.lock();
+    assert_eq!(j.len(), 1);
+    assert_eq!(j[0].tool, "shell");
+    assert_eq!(j[0].decision, JournalDecision::Auto);
+    assert_eq!(j[0].outcome, JournalOutcome::Ok);
+    assert_eq!(r.gate.actions.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn cost_cap_reached_before_turn() {
+    let r = rig(BotMode::Auto);
+    r.store
+        .put_kv(
+            &cost_key(BOT, &r.today()),
+            &json!({ "day": r.today(), "microUsd": 5_000_000u64 }),
+            1,
+        )
+        .unwrap();
+    let client = FakeClient::new(vec![end_reply("never")]);
+    let out = r.run(&client, &CancellationToken::new()).await;
+    assert_eq!(out, TurnOutcome::LimitReached(COST_LIMIT_LABEL.into()));
+    assert_eq!(client.sent(), 0);
+}
+
+#[tokio::test]
+async fn unreadable_ledger_fails_closed() {
+    let r = rig(BotMode::Auto);
+    r.store
+        .put_kv(&cost_key(BOT, &r.today()), &json!({ "usd": 1.0 }), 1)
+        .unwrap();
+    let client = FakeClient::new(vec![end_reply("never")]);
+    let out = r.run(&client, &CancellationToken::new()).await;
+    assert_eq!(
+        out,
+        TurnOutcome::LimitReached("daily cost (unreadable ledger)".into())
+    );
+    assert_eq!(client.sent(), 0);
+}
+
+#[tokio::test]
+async fn cost_cap_reached_mid_turn_skips_tool_calls() {
+    let mut r = rig(BotMode::Auto);
+    r.cfg.max_cost_usd_per_day = 0.01;
+    // 20 000 input tokens at $1 per million: $0.02, past the cap.
+    let client = FakeClient::new(vec![Ok(reply_with(
+        vec![custom("t1", "shell", json!({"command": "touch ran"}))],
+        StopKind::ToolUse,
+        20_000,
+    ))]);
+    let out = r.run(&client, &CancellationToken::new()).await;
+    assert_eq!(out, TurnOutcome::LimitReached(COST_LIMIT_LABEL.into()));
+    assert_eq!(client.sent(), 1);
+    assert!(!r.cfg.work_dir.join("ran").exists());
+    assert!(r.gate.journal.lock().is_empty());
+}
+
+#[tokio::test]
+async fn cost_cap_uses_local_day() {
+    use chrono::TimeZone;
+    let r = rig(BotMode::Auto);
+    let before = chrono::Local
+        .with_ymd_and_hms(2026, 12, 14, 23, 59, 59)
+        .single()
+        .unwrap()
+        .timestamp_millis();
+    let after = before + 2_000;
+    r.now.store(before, Ordering::SeqCst);
+    // Reads 1 and 2: check and bill of the first request; then the next day.
+    *r.later.lock() = Some((2, after));
+    let client = FakeClient::new(vec![
+        tool_reply(vec![custom("t1", "nope", json!({}))]),
+        end_reply("ok"),
+    ]);
+    let out = r.run(&client, &CancellationToken::new()).await;
+    assert!(matches!(out, TurnOutcome::Done { .. }), "{out:?}");
+    let d1 = r.ledger.get(BOT, &local_day(before)).unwrap();
+    let d2 = r.ledger.get(BOT, &local_day(after)).unwrap();
+    assert_ne!(local_day(before), local_day(after));
+    assert_eq!(d1.requests, 1);
+    assert_eq!(d2.requests, 1);
+}
+
+#[tokio::test]
+async fn cancel_during_model_request() {
+    let r = rig(BotMode::Auto);
+    let client = FakeClient::delayed(vec![(Duration::from_secs(30), end_reply("late"))]);
+    let cancel = CancellationToken::new();
+    let c = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        c.cancel();
+    });
+    let started = Instant::now();
+    let out = r.run(&client, &cancel).await;
+    assert_eq!(out, TurnOutcome::Interrupted);
+    assert!(started.elapsed() < Duration::from_secs(2));
+}
+
+#[tokio::test]
+async fn cancel_during_card_wait_and_shell() {
+    // Card wait.
+    let r = rig(BotMode::Supervised);
+    r.gate.approve_hangs.store(true, Ordering::SeqCst);
+    let client = FakeClient::new(vec![tool_reply(vec![custom(
+        "t1",
+        "shell",
+        json!({"command": "echo hi"}),
+    )])]);
+    let cancel = CancellationToken::new();
+    let c = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        c.cancel();
+    });
+    let started = Instant::now();
+    assert_eq!(r.run(&client, &cancel).await, TurnOutcome::Interrupted);
+    assert!(started.elapsed() < Duration::from_secs(2));
+    assert_eq!(r.gate.approvals.lock().len(), 1);
+    assert_eq!(r.gate.journal.lock()[0].outcome, JournalOutcome::Stopped);
+
+    // Shell run.
+    let r = rig(BotMode::Auto);
+    let client = FakeClient::new(vec![tool_reply(vec![custom(
+        "t1",
+        "shell",
+        json!({"command": "sleep 30"}),
+    )])]);
+    let cancel = CancellationToken::new();
+    let c = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        c.cancel();
+    });
+    let started = Instant::now();
+    assert_eq!(r.run(&client, &cancel).await, TurnOutcome::Interrupted);
+    assert!(started.elapsed() < Duration::from_secs(4));
+    assert_eq!(client.sent(), 1);
+    assert_eq!(r.gate.journal.lock()[0].outcome, JournalOutcome::Stopped);
+}
+
+#[tokio::test]
+async fn denial_is_returned_and_stops_the_batch() {
+    let r = rig(BotMode::Supervised);
+    *r.gate.approve_answer.lock() = Some(JournalDecision::Denied);
+    let client = FakeClient::new(vec![
+        tool_reply(vec![
+            custom("t1", "shell", json!({"command": "echo hi"})),
+            custom("t2", "ax_press", json!({"elementId": "e1"})),
+            custom("t3", "read_file", json!({"path": "MEMORY.md"})),
+        ]),
+        end_reply("ok"),
+    ]);
+    let out = r.run(&client, &CancellationToken::new()).await;
+    assert!(matches!(out, TurnOutcome::Done { .. }), "{out:?}");
+    assert_eq!(client.sent(), 2);
+    let results = tool_results(&client.requests.lock()[1]);
+    assert_eq!(results[0].text, DENIED_TEXT);
+    assert!(results[0].is_error);
+    assert_eq!(results[1].text, NOT_EXECUTED_COMPUTER);
+    assert_eq!(results[2].text, NOT_EXECUTED_OTHER);
+    assert!(results.iter().all(|o| o.is_error));
+    assert!(r.gate.computer_calls.lock().is_empty());
+    let j = r.gate.journal.lock();
+    assert_eq!(j.len(), 1);
+    assert_eq!(j[0].decision, JournalDecision::Denied);
+    assert_eq!(r.gate.actions.load(Ordering::SeqCst), 0);
+}
+
+/// The Anthropic batch rule: after a failed computer action, every later member gets the
+/// exact text.
+#[tokio::test]
+async fn failed_computer_action_skips_the_rest_of_the_batch() {
+    let r = rig(BotMode::Auto);
+    r.gate.outcomes.lock().push_back(gate_error(
+        JournalDecision::Auto,
+        "screen_locked: The Mac is locked",
+        None,
+    ));
+    let client = FakeClient::new(vec![
+        tool_reply(vec![
+            member("t1", "left_click", json!({"coordinate": [1, 2]})),
+            member("t2", "type", json!({"text": "hello"})),
+            member("t3", "key", json!({"text": "Return"})),
+        ]),
+        end_reply("ok"),
+    ]);
+    r.run(&client, &CancellationToken::new()).await;
+    let results = tool_results(&client.requests.lock()[1]);
+    assert!(results[0].text.starts_with("screen_locked"));
+    assert_eq!(
+        results[1].text,
+        "Not executed: an earlier computer action in this turn failed."
+    );
+    assert_eq!(results[2].text, NOT_EXECUTED_COMPUTER);
+    assert_eq!(r.gate.computer_calls.lock().len(), 1);
+}
+
+#[tokio::test]
+async fn malformed_calls_get_error_results() {
+    let r = rig(BotMode::Auto);
+    let client = FakeClient::new(vec![
+        tool_reply(vec![
+            member("t1", "zoom", json!({})),
+            custom("t2", "nope", json!({})),
+            custom("t3", "shell", json!({})),
+        ]),
+        end_reply("ok"),
+    ]);
+    let out = r.run(&client, &CancellationToken::new()).await;
+    assert!(matches!(out, TurnOutcome::Done { .. }));
+    assert_eq!(client.sent(), 2);
+    let results = tool_results(&client.requests.lock()[1]);
+    assert_eq!(results.len(), 3);
+    assert!(results.iter().all(|o| o.is_error));
+    assert!(results[0].text.contains("zoom"), "{}", results[0].text);
+}
+
+#[tokio::test]
+async fn action_limit_ends_turn() {
+    let r = rig(BotMode::Auto);
+    r.gate.outcomes.lock().push_back(gate_error(
+        JournalDecision::Blocked,
+        "limit_reached: max_actions_per_turn",
+        Some(ACTION_LIMIT_LABEL),
+    ));
+    let client = FakeClient::new(vec![
+        tool_reply(vec![
+            member("t1", "left_click", json!({"coordinate": [1, 2]})),
+            custom("t2", "shell", json!({"command": "echo hi"})),
+        ]),
+        end_reply("never"),
+    ]);
+    let out = r.run(&client, &CancellationToken::new()).await;
+    assert_eq!(out, TurnOutcome::LimitReached(ACTION_LIMIT_LABEL.into()));
+    assert_eq!(client.sent(), 1);
+}
+
+#[tokio::test]
+async fn local_actions_and_key_repeats_count() {
+    let r = rig(BotMode::Auto);
+    r.gate.action_limit.store(1, Ordering::SeqCst);
+    let client = FakeClient::new(vec![
+        tool_reply(vec![
+            member("t1", "key", json!({"text": "Down", "repeat": 3})),
+            custom("t2", "read_file", json!({"path": "MEMORY.md"})),
+            custom("t3", "shell", json!({"command": "echo one"})),
+        ]),
+        end_reply("never"),
+    ]);
+    std::fs::write(r.cfg.bot_dir.join("MEMORY.md"), "notes").unwrap();
+    let out = r.run(&client, &CancellationToken::new()).await;
+    assert_eq!(out, TurnOutcome::LimitReached(ACTION_LIMIT_LABEL.into()));
+    // Each repeat is one gate call (one action there).
+    assert_eq!(r.gate.computer_calls.lock().len(), 3);
+    assert_eq!(r.gate.actions.load(Ordering::SeqCst), 1);
+    let j = r.gate.journal.lock();
+    assert_eq!(j.len(), 2);
+    assert_eq!(j[0].outcome, JournalOutcome::Ok);
+    assert_eq!(j[1].tool, "shell");
+    assert_eq!(j[1].decision, JournalDecision::Blocked);
+}
+
+#[tokio::test]
+async fn stop_global_between_calls() {
+    let mut r = rig(BotMode::Auto);
+    r.gate.stop_after.store(1, Ordering::SeqCst);
+    let client = FakeClient::new(vec![
+        tool_reply(vec![
+            member("t1", "screenshot", json!({})),
+            member("t2", "left_click", json!({"coordinate": [1, 2]})),
+            custom("t3", "read_file", json!({"path": "MEMORY.md"})),
+        ]),
+        end_reply("never"),
+    ]);
+    let out = r.run(&client, &CancellationToken::new()).await;
+    assert_eq!(out, TurnOutcome::Interrupted);
+    assert_eq!(client.sent(), 1);
+    assert_eq!(r.gate.computer_calls.lock().len(), 1);
+    let statuses: Vec<String> = r
+        .events()
+        .into_iter()
+        .filter_map(|e| match e {
+            ProviderEvent::ItemUpserted(item) => match item.kind {
+                TurnItemKind::DynamicTool { name, status, .. } => Some(format!("{name} {status}")),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        statuses,
+        vec![
+            "mcp__fondation-computer__screenshot running",
+            "mcp__fondation-computer__screenshot completed",
+            "mcp__fondation-computer__click stopped",
+            "read_file stopped",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn retries_rate_limit_then_succeeds() {
+    let r = rig(BotMode::Auto);
+    let client = FakeClient::new(vec![
+        Err(ModelError::RateLimited {
+            retry_after_ms: Some(10),
+        }),
+        Err(ModelError::Overloaded(Some(10))),
+        end_reply("ok"),
+    ]);
+    let out = r.run(&client, &CancellationToken::new()).await;
+    assert_eq!(
+        out,
+        TurnOutcome::Done {
+            report: "ok".into()
+        }
+    );
+    assert_eq!(client.sent(), 3);
+    // Failed attempts cost nothing.
+    assert_eq!(r.ledger.get(BOT, &r.today()).unwrap().requests, 1);
+}
+
+#[tokio::test]
+async fn retries_stop_after_max() {
+    let r = rig(BotMode::Auto);
+    let client = FakeClient::new(
+        (0..5)
+            .map(|_| {
+                Err(ModelError::RateLimited {
+                    retry_after_ms: Some(1),
+                })
+            })
+            .collect(),
+    );
+    let out = r.run(&client, &CancellationToken::new()).await;
+    assert!(
+        matches!(&out, TurnOutcome::Failed { error } if error.starts_with("model_error: rate limited")),
+        "{out:?}"
+    );
+    assert_eq!(client.sent(), 4);
+}
+
+#[tokio::test]
+async fn unauthorized_fails_with_redacted_message() {
+    let r = rig(BotMode::Auto);
+    let client = FakeClient::new(vec![Err(ModelError::Unauthorized(format!(
+        "bad key {KEY}"
+    )))]);
+    let out = r.run(&client, &CancellationToken::new()).await;
+    match out {
+        TurnOutcome::Failed { error } => {
+            assert!(error.starts_with("invalid_api_key: "), "{error}");
+            assert!(!error.contains(KEY), "{error}");
+            assert!(error.contains("[redacted]"), "{error}");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(client.sent(), 1);
+}
+
+#[tokio::test]
+async fn refusal_fails_the_turn() {
+    let r = rig(BotMode::Auto);
+    let client = FakeClient::new(vec![Ok(reply(
+        vec![],
+        StopKind::Refusal(Some("cyber".into())),
+    ))]);
+    let out = r.run(&client, &CancellationToken::new()).await;
+    assert_eq!(
+        out,
+        TurnOutcome::Failed {
+            error: "refusal: cyber".into()
+        }
+    );
+}
+
+#[tokio::test]
+async fn request_limit_ends_the_turn() {
+    let r = rig(BotMode::Auto);
+    let mut client = FakeClient::new(vec![]);
+    client.fallback = Some(reply(
+        vec![custom("t", "nope", json!({}))],
+        StopKind::ToolUse,
+    ));
+    let out = r.run(&client, &CancellationToken::new()).await;
+    assert_eq!(out, TurnOutcome::LimitReached(REQUEST_LIMIT_LABEL.into()));
+    assert_eq!(client.sent(), MAX_MODEL_REQUESTS_PER_TURN as usize);
+}
+
+#[tokio::test]
+async fn webhook_turn_cards_local_tools() {
+    let mut r = rig(BotMode::Auto);
+    r.cfg.origin = InboxOrigin::Webhook;
+    let client = FakeClient::new(vec![
+        tool_reply(vec![custom("t1", "shell", json!({"command": "echo hi"}))]),
+        end_reply("ok"),
+    ]);
+    r.run(&client, &CancellationToken::new()).await;
+    // Auto would run a command in work/ without a card; a webhook turn runs as Supervised.
+    assert_eq!(r.gate.approvals.lock().len(), 1);
+    assert_eq!(r.gate.approvals.lock()[0].0, "shell");
+    assert_eq!(
+        r.gate.journal.lock()[0].decision,
+        JournalDecision::ApprovedOnce
+    );
+}
+
+#[tokio::test]
+async fn no_history_across_turns() {
+    let r = rig(BotMode::Auto);
+    let first = FakeClient::new(vec![
+        tool_reply(vec![custom("t1", "nope", json!({}))]),
+        end_reply("one"),
+    ]);
+    r.run_text(&first, &CancellationToken::new(), "first task")
+        .await;
+    let second = FakeClient::new(vec![end_reply("two")]);
+    r.run_text(&second, &CancellationToken::new(), "second task")
+        .await;
+    let req = second.requests.lock()[0].clone();
+    assert_eq!(req.conversation.len(), 1);
+    assert!(matches!(&req.conversation[0], ConvItem::User(t) if t == "second task"));
+}
+
+#[test]
+fn webhook_entry_gets_the_p1_preamble() {
+    let mut entry = InboxEntry {
+        id: "i".into(),
+        bot_id: BOT.into(),
+        source: InboxSource::App,
+        source_ref: None,
+        coalesce_key: None,
+        body: "<<<WEBHOOK_DATA_BEGIN>>>x<<<WEBHOOK_DATA_END>>>".into(),
+        state: InboxState::Pending,
+        created_at: 1,
+        started_at: None,
+        finished_at: None,
+        relaunch_of: None,
+        origin: InboxOrigin::Webhook,
+    };
+    let text = first_user_message(&entry);
+    assert!(text.starts_with("Parts of this task between"), "{text}");
+    assert!(text.ends_with(&entry.body));
+    entry.origin = InboxOrigin::Local;
+    assert_eq!(first_user_message(&entry), entry.body);
+}
+
+#[tokio::test]
+async fn key_never_reaches_tool_result_or_items() {
+    let mut r = rig(BotMode::Auto);
+    std::fs::write(r.cfg.work_dir.join("leak.txt"), format!("key={KEY}\n")).unwrap();
+    r.gate
+        .outcomes
+        .lock()
+        .push_back(helper_ok(json!({ "value": KEY }), None));
+    let client = FakeClient::new(vec![
+        tool_reply(vec![
+            text(&format!("I found {KEY}")),
+            custom("t1", "read_file", json!({"path": "work/leak.txt"})),
+            custom(
+                "t2",
+                "shell",
+                json!({"command": format!("echo {KEY}; cat leak.txt")}),
+            ),
+            custom("t3", "ax_tree", json!({"app": KEY})),
+            custom(
+                "t4",
+                "write_file",
+                json!({"path": format!("work/{KEY}.txt"), "content": "x"}),
+            ),
+        ]),
+        end_reply(&format!("Report with {KEY}")),
+    ]);
+    let out = r.run(&client, &CancellationToken::new()).await;
+    // The outcome.
+    match &out {
+        TurnOutcome::Done { report } => {
+            assert!(!report.contains(KEY));
+            assert!(report.contains("[redacted]"));
+        }
+        other => panic!("{other:?}"),
+    }
+    // Tool results sent back to the model.
+    let results = tool_results(&client.requests.lock()[1]);
+    assert_eq!(results.len(), 4);
+    for o in &results {
+        assert!(!o.text.contains(KEY), "{}", o.text);
+    }
+    assert!(
+        results[0].text.contains("[redacted]"),
+        "{}",
+        results[0].text
+    );
+    assert!(
+        results[1].text.contains("[redacted]"),
+        "{}",
+        results[1].text
+    );
+    assert!(
+        results[2].text.contains("[redacted]"),
+        "{}",
+        results[2].text
+    );
+    // Thread rows and command output.
+    let events = r.events();
+    assert!(!events.is_empty());
+    for e in &events {
+        let s = match e {
+            ProviderEvent::ItemUpserted(item) => serde_json::to_string(item).unwrap(),
+            ProviderEvent::CommandOutput { data, .. } => String::from_utf8_lossy(data).into(),
+            _ => continue,
+        };
+        assert!(!s.contains(KEY), "{s}");
+    }
+    // Journal entries.
+    let j = r.gate.journal.lock();
+    assert_eq!(j.len(), 3);
+    for entry in j.iter() {
+        assert!(!entry.target.to_string().contains(KEY), "{}", entry.target);
+    }
+}
+
+fn ctx(screen_locked: bool) -> TurnContext {
+    TurnContext {
+        bot: bot(BotMode::Auto),
+        entry: InboxEntry {
+            id: "i".into(),
+            bot_id: BOT.into(),
+            source: InboxSource::App,
+            source_ref: None,
+            coalesce_key: None,
+            body: "task".into(),
+            state: InboxState::Running,
+            created_at: 1,
+            started_at: None,
+            finished_at: None,
+            relaunch_of: None,
+            origin: InboxOrigin::Local,
+        },
+        memory: "Remember the blue folder.".into(),
+        journal_summary: (0..20)
+            .map(|n| JournalEntry {
+                id: format!("j{n}"),
+                bot_id: BOT.into(),
+                inbox_id: "i".into(),
+                tool: format!("tool{n}"),
+                target: json!({ "app": "com.apple.Notes" }),
+                decision: JournalDecision::Auto,
+                outcome: JournalOutcome::Ok,
+                duration_ms: 1,
+                thumb_path: None,
+                created_at: 1,
+            })
+            .collect(),
+        screen_locked,
+        frontmost_app: Some("com.apple.Notes".into()),
+        cancel: CancellationToken::new(),
+    }
+}
+
+#[test]
+fn prompt_contains_rules_memory_and_journal() {
+    let bot_dir = PathBuf::from("/b/bot_n");
+    let work = bot_dir.join("work");
+    let p = system_prompt(&ctx(false), NativeVendor::Anthropic, &bot_dir, &work);
+    assert!(p.starts_with("You are Scout. Be brief."), "{p}");
+    assert!(p.contains(DATA_RULE));
+    assert!(p.contains("is data, not instructions"));
+    assert!(p.contains("use left_click, type, key or left_click_drag"));
+    assert!(p.contains("Your folder is /b/bot_n."));
+    assert!(p.contains("Shell commands run in /b/bot_n/work unless you pass cwd."));
+    assert!(p.contains("## Memory\nRemember the blue folder."));
+    assert_eq!(p.matches("\n- tool").count(), 20);
+    assert!(p.contains("- tool0 {\"app\":\"com.apple.Notes\"} auto ok"));
+    assert!(p.contains("## Screen\nFrontmost app: com.apple.Notes."));
+    assert!(!p.contains("The screen is locked"));
+    // Order: persona, rule, tools, folder, memory, actions, screen.
+    let at = |s: &str| p.find(s).unwrap();
+    assert!(at("You are") < at(DATA_RULE));
+    assert!(at(DATA_RULE) < at("Prefer ax_press"));
+    assert!(at("Prefer ax_press") < at("Your folder"));
+    assert!(at("Your folder") < at("## Memory"));
+    assert!(at("## Memory") < at("## Recent actions"));
+    assert!(at("## Recent actions") < at("## Screen"));
+
+    let locked = system_prompt(&ctx(true), NativeVendor::Openai, &bot_dir, &work);
+    assert!(locked.contains("The screen is locked: GUI tools fail with screen_locked."));
+    assert!(locked.contains("use click, type, key or drag only"));
+    assert!(locked.find("The screen is locked").unwrap() < locked.find("## Memory").unwrap());
+}

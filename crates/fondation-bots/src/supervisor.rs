@@ -234,7 +234,7 @@ pub struct BotSupervisor {
     workers: Mutex<HashMap<String, Worker>>,
     // Lock order: `paused`, then `turns`, then `screen`, then `status_gate`.
     turns: Mutex<HashMap<String, Arc<ActiveTurn>>>,
-    /// Who drives the screen now (SPEC section 4.2): taken by the first GUI tool call of a
+    /// Who drives the screen now (SPEC section 4.4): taken by the first GUI tool call of a
     /// turn, freed at turn end, pause, takeover, global stop and bot removal.
     screen: Mutex<Option<ScreenLease>>,
     paused: Mutex<HashMap<String, Pause>>,
@@ -430,8 +430,8 @@ impl BotSupervisor {
 
     /// The screen lease for a GUI tool call of `turn`. `Err` carries the id of the other bot
     /// that holds it: the call must not run. `Ok` when the bot already holds it or took it now.
-    /// A turn that cannot drive the screen anyway (over, cancelled, paused, global stop) gets
-    /// `Ok` without taking it: the policy refuses its call.
+    /// A turn that cannot drive the screen anyway (over, cancelled, paused, global stop, Mac
+    /// locked) gets `Ok` without taking it: the policy refuses its call.
     pub fn take_screen(&self, turn: &ActiveTurn) -> Result<(), String> {
         let turns = self.turns.lock();
         let mut screen = self.screen.lock();
@@ -451,6 +451,7 @@ impl BotSupervisor {
             || turn.cancel.is_cancelled()
             || turn.paused.load(Ordering::SeqCst)
             || self.is_stopped()
+            || self.screen_locked()
         {
             return Ok(());
         }
@@ -458,8 +459,17 @@ impl BotSupervisor {
             bot_id: turn.bot_id.clone(),
             inbox_id: turn.inbox_id.clone(),
         });
+        self.publish_holder(Some(&turn.bot_id));
         tracing::info!(bot_id = %turn.bot_id, "bot_screen_taken");
         Ok(())
+    }
+
+    /// `BotEvent::ScreenHolder`, sent under the `screen` lock so clients see the changes in
+    /// the order they happened (`publish` only queues the event).
+    fn publish_holder(&self, bot_id: Option<&str>) {
+        self.host.publish(BotEvent::ScreenHolder {
+            bot_id: bot_id.map(str::to_string),
+        });
     }
 
     /// Frees the lease when `bot_id` holds it (and, with `inbox_id`, only for that turn).
@@ -470,6 +480,7 @@ impl BotSupervisor {
             .is_some_and(|l| l.bot_id == bot_id && inbox_id.is_none_or(|i| l.inbox_id == i));
         if held {
             *screen = None;
+            self.publish_holder(None);
             tracing::info!(bot_id, reason, "bot_screen_released");
         }
     }
@@ -491,8 +502,12 @@ impl BotSupervisor {
         for t in &turns {
             force_end(t, TurnOutcome::Interrupted);
         }
-        if let Some(l) = self.screen.lock().take() {
-            tracing::info!(bot_id = %l.bot_id, reason = "stop", "bot_screen_released");
+        {
+            let mut screen = self.screen.lock();
+            if let Some(l) = screen.take() {
+                self.publish_holder(None);
+                tracing::info!(bot_id = %l.bot_id, reason = "stop", "bot_screen_released");
+            }
         }
         self.paused.lock().clear();
         match self.store.list_bots() {
@@ -1111,6 +1126,9 @@ impl BotSupervisor {
             Some(TurnPoll::WaitingQuota { reset_at_ms }) => {
                 if !waiting {
                     turn.clock.pause();
+                    // The wait can last hours: another bot may drive meanwhile. The next GUI
+                    // call of this turn takes the lease again (or gets `screen_busy`).
+                    self.release_screen(&turn.bot_id, Some(&turn.inbox_id), "quota_wait");
                     let reason = quota_reason(reset_at_ms);
                     self.quota_waits
                         .lock()
@@ -1571,6 +1589,7 @@ mod tests {
                 text: String::new(),
                 sender: None,
                 system_notes: vec![],
+                mode: crate::model::BotMode::Auto,
             })
             .unwrap();
         r.host.set_poll(
@@ -2192,6 +2211,7 @@ mod tests {
                 text: String::new(),
                 sender: None,
                 system_notes: vec![],
+                mode: crate::model::BotMode::Auto,
             })
             .unwrap();
         r.host.set_poll(
@@ -2451,6 +2471,97 @@ mod tests {
             r.sup.active_turn(BOT).unwrap().origin,
             crate::inbox::InboxOrigin::Webhook
         );
+        g.notify_one();
+    }
+
+    /// A turn waiting for the provider quota does nothing for hours: it frees the screen, and
+    /// takes it again on its next GUI call.
+    #[tokio::test]
+    async fn quota_wait_frees_the_screen() {
+        let r = rig();
+        let g = gate();
+        r.engine.script(vec![FakeStep::Gate(g.clone())]);
+        r.push("a");
+        r.sup.start();
+        wait_until("running", || r.sup.active_turn(BOT).is_some()).await;
+        let a = r.sup.active_turn(BOT).unwrap();
+        r.host
+            .start_home_turn(HomeTurn {
+                thread_id: THREAD.into(),
+                run_id: "run_q".into(),
+                text: String::new(),
+                sender: None,
+                system_notes: vec![],
+                mode: crate::model::BotMode::Auto,
+            })
+            .unwrap();
+        r.sup.take_screen(&a).unwrap();
+        r.host.set_poll(
+            THREAD,
+            TurnPoll::WaitingQuota {
+                reset_at_ms: 1_800_000_000_000,
+            },
+        );
+        wait_until("lease freed by the quota wait", || {
+            r.sup.screen_holder().is_none()
+        })
+        .await;
+        r.host.set_poll(THREAD, TurnPoll::Running);
+        // The quota reason is set before the lease goes, and cleared when the wait ends.
+        wait_until("quota wait over", || r.bot().status_reason.is_none()).await;
+        assert_eq!(r.sup.take_screen(&a), Ok(()));
+        assert_eq!(r.sup.screen_holder().as_deref(), Some(BOT));
+        g.notify_one();
+    }
+
+    fn holder_events(r: &Rig) -> Vec<Option<String>> {
+        r.host
+            .events
+            .lock()
+            .iter()
+            .filter_map(|e| match e {
+                BotEvent::ScreenHolder { bot_id } => Some(bot_id.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Clients follow `screenHolder` live: one event per change, none when nothing changes.
+    #[tokio::test]
+    async fn screen_holder_changes_are_published() {
+        let r = rig();
+        let (a, b, ga, _gb) = two_turns(&r).await;
+        assert_eq!(holder_events(&r), [Some(BOT.to_string())]);
+        r.sup.take_screen(&a).unwrap();
+        assert_eq!(r.sup.take_screen(&b), Err(BOT.to_string()));
+        assert_eq!(holder_events(&r).len(), 1, "no change, no event");
+        ga.notify_one();
+        wait_until("a done", || r.sup.active_turn(BOT).is_none()).await;
+        r.sup.take_screen(&b).unwrap();
+        r.sup.stop_all().await.unwrap();
+        assert_eq!(
+            holder_events(&r),
+            [Some(BOT.to_string()), None, Some(BOT_B.to_string()), None]
+        );
+    }
+
+    /// While the Mac is locked, a GUI call does not take the lease: other bots then get the
+    /// more useful `screen_locked` from the policy rather than `screen_busy`.
+    #[tokio::test]
+    async fn locked_mac_takes_no_lease() {
+        let r = rig();
+        let g = gate();
+        r.engine.script(vec![FakeStep::Gate(g.clone())]);
+        r.push("a");
+        r.sup.start();
+        wait_until("running", || r.sup.active_turn(BOT).is_some()).await;
+        let a = r.sup.active_turn(BOT).unwrap();
+        r.sup.status.lock().screen_locked = true;
+        assert_eq!(r.sup.take_screen(&a), Ok(()));
+        assert_eq!(r.sup.screen_holder(), None);
+        r.sup.status.lock().screen_locked = false;
+        assert_eq!(r.sup.take_screen(&a), Ok(()));
+        assert_eq!(r.sup.screen_holder().as_deref(), Some(BOT));
         g.notify_one();
     }
 }

@@ -49,6 +49,7 @@ if "--input-format" in sys.argv:
     except Exception:
         pass
 log("PROMPT", prompt)
+log("ARGV", sys.argv[1:])
 cfg = next((a[len("--mcp-config="):] for a in sys.argv if a.startswith("--mcp-config=")), None)
 srv = json.loads(cfg)["mcpServers"].get("fondation-computer") if cfg else None
 if srv:
@@ -1320,40 +1321,7 @@ async fn webhook_turn_cards_an_auto_bot_action() {
             Some(json!({ "allowedApps": ["com.apple.TextEdit"] })),
         )
         .await;
-    let task = fondation_protocol::ScheduledTask {
-        id: "sched_hook".into(),
-        project_id: "prj_none".into(),
-        title: "On PR".into(),
-        prompt: "Click in TextEdit".into(),
-        provider_instance_id: PROVIDER.into(),
-        runtime_mode: fondation_protocol::RuntimeMode::Auto,
-        interval_secs: 86_400,
-        cron_expr: None,
-        enabled: true,
-        webhook_token: "whk_e2e_bot".into(),
-        last_run_at_ms: None,
-        last_thread_id: None,
-        run_count: 0,
-    };
-    let (status, body) = d
-        .post("/api/schedules", serde_json::to_value(&task).unwrap())
-        .await;
-    assert_eq!(status, 200, "{body}");
-    let options = schedule_options::ScheduleOptions {
-        mode: "webhook".into(),
-        destination: Some(schedule_options::ScheduleDestination::Bot {
-            bot_id: id(&bot).into(),
-        }),
-        ..Default::default()
-    };
-    let (status, body) = d
-        .request(
-            reqwest::Method::PUT,
-            &format!("/api/kv/{}", schedule_options::options_key("sched_hook")),
-            Some(serde_json::to_value(&options).unwrap()),
-        )
-        .await;
-    assert_eq!(status, 200, "{body}");
+    webhook_task(&d, &bot, "sched_hook", "whk_e2e_bot").await;
 
     // "Run now": a local run, the click runs without a card.
     let (status, run) = d.post("/api/schedules/sched_hook/run", json!({})).await;
@@ -1410,4 +1378,118 @@ async fn webhook_turn_cards_an_auto_bot_action() {
     );
     assert_eq!(journal[1].inbox_id, entries[1].id);
     wait_turn_end(&d, &bot, &entries[1].id, InboxState::Done).await;
+}
+
+/// Webhook task `task_id` (URL token `token`, prompt "Click in TextEdit") aimed at `bot`.
+async fn webhook_task(d: &Daemon, bot: &Value, task_id: &str, token: &str) {
+    let task = fondation_protocol::ScheduledTask {
+        id: task_id.into(),
+        project_id: "prj_none".into(),
+        title: "On PR".into(),
+        prompt: "Click in TextEdit".into(),
+        provider_instance_id: PROVIDER.into(),
+        runtime_mode: fondation_protocol::RuntimeMode::Auto,
+        interval_secs: 86_400,
+        cron_expr: None,
+        enabled: true,
+        webhook_token: token.into(),
+        last_run_at_ms: None,
+        last_thread_id: None,
+        run_count: 0,
+    };
+    let (status, body) = d
+        .post("/api/schedules", serde_json::to_value(&task).unwrap())
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let options = schedule_options::ScheduleOptions {
+        mode: "webhook".into(),
+        destination: Some(schedule_options::ScheduleDestination::Bot {
+            bot_id: id(bot).into(),
+        }),
+        ..Default::default()
+    };
+    let (status, body) = d
+        .request(
+            reqwest::Method::PUT,
+            &format!("/api/kv/{}", schedule_options::options_key(task_id)),
+            Some(serde_json::to_value(&options).unwrap()),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+}
+
+/// Arguments of each fake `claude` run, in order.
+fn argvs(d: &Daemon) -> Vec<Vec<String>> {
+    d.agent_log()
+        .into_iter()
+        .filter(|(t, _)| t == "ARGV")
+        .map(|(_, v)| serde_json::from_value(v).unwrap())
+        .collect()
+}
+
+/// A Full access bot fed by a webhook: the provider runs Supervised (asks before shell and file
+/// tools) and the GUI click waits for a card. The next local turn runs full access again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn webhook_turn_of_full_access_bot_runs_supervised() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = spawn_daemon(dir.path(), textedit_helper()).await;
+    d.set_calls(json!([{ "name": "click", "arguments": { "x": 40, "y": 60 } }]));
+    let bot = d.create_bot("full_access", None).await;
+    webhook_task(&d, &bot, "sched_full", "whk_e2e_full").await;
+    let mode = |d: &Daemon| {
+        d.rt.store
+            .get_thread_page(home(&bot), None, 1)
+            .unwrap()
+            .thread
+            .runtime_mode
+    };
+    assert_eq!(mode(&d), fondation_protocol::RuntimeMode::FullAccess);
+
+    let (status, hook) = d.post("/api/hooks/whk_e2e_full", json!({})).await;
+    assert_eq!(status, 200, "{hook}");
+    let request_id = wait_until("approval card", || async {
+        open_card(&d.page(home(&bot)).await)
+    })
+    .await;
+    let first = argvs(&d);
+    assert_eq!(first.len(), 1);
+    let args = first[0].join(" ");
+    assert!(!args.contains("--dangerously-skip-permissions"), "{args}");
+    assert!(args.contains("--permission-mode default"), "{args}");
+    assert_eq!(mode(&d), fondation_protocol::RuntimeMode::Supervised);
+    d.dispatch(
+        "answer_full_card",
+        OrchestrationCommand::RespondApproval {
+            thread_id: home(&bot).into(),
+            request_id,
+            decision: ApprovalDecision::ApproveOnce,
+        },
+    )
+    .await;
+    let hooked = all_entries(&d, &bot)[0].clone();
+    assert_eq!(hooked.origin, fondation_bots::InboxOrigin::Webhook);
+    wait_turn_end(&d, &bot, &hooked.id, InboxState::Done).await;
+
+    // A local turn: full access again, the click runs without a card.
+    d.send_home(&bot, "run_full_local", "Click in TextEdit")
+        .await;
+    let journal = wait_until("local click", || async {
+        let j = d.journal(&bot).await;
+        (j.len() == 2).then_some(j)
+    })
+    .await;
+    assert_eq!(
+        rows(&journal),
+        [
+            ("click", JournalDecision::ApprovedOnce, JournalOutcome::Ok),
+            ("click", JournalDecision::Auto, JournalOutcome::Ok),
+        ]
+    );
+    wait_turn_end(&d, &bot, &journal[1].inbox_id, InboxState::Done).await;
+    let all = argvs(&d);
+    assert_eq!(all.len(), 2);
+    let args = all[1].join(" ");
+    assert!(args.contains("--dangerously-skip-permissions"), "{args}");
+    assert_eq!(mode(&d), fondation_protocol::RuntimeMode::FullAccess);
+    assert_eq!(bot_cards(&d.page(home(&bot)).await), 1);
 }

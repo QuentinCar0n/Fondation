@@ -116,7 +116,9 @@ les fichiers, les MCP `fondation-browser`, `fondation-devices` et `fondation-dev
 **Moteur provider (P1).** Le thread maison est un thread ordinaire, lancé avec le provider et le
 modèle choisis pour le bot. Le `RuntimeMode` du thread suit le mode du bot (Supervisé =
 `Supervised`, Auto = `Auto`, Full access = `FullAccess`) : le shell et les fichiers passent par le
-flux de permissions existant, `fondation-computer` passe par la politique de la section 4. La
+flux de permissions existant, `fondation-computer` passe par la politique de la section 4. Chaque
+tour envoie ce mode au provider, réduit par la politique gérée ; un tour webhook envoie
+`min(mode du bot, Supervised)` (section 6) et le tour local suivant rend le mode du bot. La
 persona et la mémoire entrent dans le prompt système du tour.
 
 **Moteur natif (P2).** Boucle d'agent en Rust dans `fondation-bots` : messages, appels d'outils,
@@ -214,14 +216,20 @@ cette limite.
 Le démon tient un bail d'écran unique pour tous les bots. Le premier appel d'un outil GUI d'un
 tour (`screenshot`, `ax_tree` et toutes les actions) prend le bail s'il est libre ; le bot le garde
 jusqu'à la fin de son tour. Le bail est aussi rendu à la pause, à la prise de main, au stop global,
-à la suppression du bot et si le tour plante. Ses propres appels ne bloquent jamais le bot qui le
+à la suppression du bot, si le tour plante et quand le tour entre en attente de quota ; le tour le
+reprend à son appel GUI suivant. Mac verrouillé : aucun bail n'est pris (la politique bloque déjà
+l'action). Le bail reste tenu pendant l'attente d'une carte ; après la réponse, le bail est
+vérifié de nouveau et, si un autre bot le tient (pause puis reprise entre-temps), l'action ne
+s'exécute pas et rend `screen_busy`. Ses propres appels ne bloquent jamais le bot qui le
 tient. Tant qu'un autre bot le tient, un outil GUI rend aussitôt, avant la politique, la carte et
 le helper : `screen_busy: <nom du bot> is using the screen. Continue with work that does not need
 the screen, or end your turn and try later.` L'appel est journalisé avec le résultat
 `screen_busy` ; le bot continue avec le shell et les MCP qui ne passent pas par l'écran.
 `app_list` ne prend pas le bail et n'est jamais bloqué : il lit la liste des apps et des fenêtres
 (NSWorkspace), sans pixels, sans arbre d'accessibilité ni saisie. `GET /api/bots` et
-`GET /api/bots/{id}` donnent `screenHolder` : l'id du bot qui tient l'écran, ou `null`.
+`GET /api/bots/{id}` donnent `screenHolder` : l'id du bot qui tient l'écran, ou `null`. Chaque
+changement de détenteur pousse l'événement `bots.screen` (`bot_id`, ou `null` si l'écran est
+libre).
 
 ## 5. Modèle de données
 
@@ -291,7 +299,9 @@ L'éditeur de tâches Mac (`SettingsScheduledEditor.swift`) et iOS
 **Tours déclenchés par un webhook.** L'entrée écrite par une livraison webhook porte
 `origin = webhook` ; une exécution planifiée et « Run now » écrivent `origin = local`. Le tour
 d'une entrée webhook applique la politique avec le mode effectif `min(mode du bot, Supervisé)` :
-chaque action passe par une carte, quel que soit le mode du bot ; les lectures restent libres.
+chaque action passe par une carte, quel que soit le mode du bot ; les lectures restent libres. Le
+même mode effectif va au provider : le shell et les fichiers du tour demandent aussi
+l'approbation. Le thread garde ce mode jusqu'au tour local suivant, qui rend le mode du bot.
 Quand une livraison webhook fusionne avec une entrée en attente d'une exécution planifiée,
 l'entrée devient `webhook` : le plus strict l'emporte. Une relance après redémarrage garde
 l'origine. Le pied de l'éditeur de tâches le dit : « Requests to this URL become tasks for the
@@ -320,8 +330,8 @@ l'iPhone.
 | `POST /mcp/computer/{thread_id}` | Serveur MCP `fondation-computer`. |
 
 Événements poussés aux clients par le flux existant : `bot.updated` (statut), `bot.journal`
-(nouvelle entrée), `bots.stopped` (stop global). Les approbations utilisent les événements de
-carte existants.
+(nouvelle entrée), `bots.stopped` (stop global), `bots.screen` (détenteur de l'écran). Les
+approbations utilisent les événements de carte existants.
 
 ## 8. Interface
 

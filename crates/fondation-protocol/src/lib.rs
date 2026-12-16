@@ -1683,6 +1683,12 @@ pub enum DomainEvent {
     BotsStopped {
         stopped: bool,
     },
+    /// The bot that drives the screen now (`screenHolder` of `GET /api/bots`), or none.
+    /// Pushed live with sequence 0, never stored in the event log.
+    #[serde(rename = "bots.screen")]
+    BotsScreen {
+        bot_id: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2504,5 +2510,13 @@ mod bots_protocol_tests {
         assert_eq!(stopped["stopped"], true);
         let back: DomainEvent = serde_json::from_value(stopped).unwrap();
         assert_eq!(back, DomainEvent::BotsStopped { stopped: true });
+        let screen = serde_json::to_value(DomainEvent::BotsScreen {
+            bot_id: Some("bot_a".into()),
+        })
+        .unwrap();
+        assert_eq!(screen["type"], "bots.screen");
+        assert_eq!(screen["bot_id"], "bot_a");
+        let free = serde_json::to_value(DomainEvent::BotsScreen { bot_id: None }).unwrap();
+        assert!(free["bot_id"].is_null());
     }
 }

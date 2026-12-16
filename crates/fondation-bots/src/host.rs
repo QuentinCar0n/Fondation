@@ -14,6 +14,10 @@ pub struct HomeTurn {
     pub text: String,
     pub sender: Option<fondation_protocol::QueuedSender>,
     pub system_notes: Vec<String>,
+    /// Mode the provider runs this turn with: the bot's mode, Supervised at most for a webhook
+    /// entry (`policy::effective_mode`). Sent on every turn, so a local turn restores the
+    /// bot's mode after a webhook one.
+    pub mode: BotMode,
 }
 
 /// State of a home-thread turn as seen by the scheduler.
@@ -53,6 +57,10 @@ pub enum BotEvent {
     },
     Stopped {
         stopped: bool,
+    },
+    /// The screen lease moved: the bot that drives the screen now, or none.
+    ScreenHolder {
+        bot_id: Option<String>,
     },
 }
 

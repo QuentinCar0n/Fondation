@@ -129,6 +129,7 @@ impl TurnEngine for ProviderEngine {
             text: ctx.entry.body.clone(),
             sender: sender_for(&ctx),
             system_notes: system_notes(&ctx, &self.paths),
+            mode: crate::policy::effective_mode(ctx.bot.mode, ctx.entry.origin),
         };
         if let Err(code) = self.host.start_home_turn(turn) {
             tracing::warn!(bot_id = %ctx.bot.id, "bot_turn_start_failed");
@@ -329,6 +330,30 @@ mod tests {
         assert_eq!(turn.run_id, "run_client");
         h.set_poll("thread_0", TurnPoll::Done { report: None });
         assert!(matches!(t.await.unwrap(), TurnOutcome::Done { .. }));
+    }
+
+    /// The provider runs a webhook turn Supervised (shell and files ask first); every turn
+    /// carries its mode, so the next local turn gives the thread the bot's mode back.
+    #[tokio::test(start_paused = true)]
+    async fn webhook_turn_runs_the_provider_supervised() {
+        let (host, eng) = engine();
+        let h = host.clone();
+        let eng = Arc::new(eng);
+        for (origin, want) in [
+            (InboxOrigin::Webhook, BotMode::Supervised),
+            (InboxOrigin::Local, BotMode::FullAccess),
+        ] {
+            let mut c = ctx(InboxSource::Schedule, Some("task_9"));
+            c.bot.mode = BotMode::FullAccess;
+            c.entry.origin = origin;
+            let n = h.turns.lock().len();
+            let eng = eng.clone();
+            let t = tokio::spawn(async move { eng.run_turn(c).await });
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            assert_eq!(h.turns.lock()[n].mode, want, "{origin:?}");
+            h.set_poll("thread_0", TurnPoll::Done { report: None });
+            assert!(matches!(t.await.unwrap(), TurnOutcome::Done { .. }));
+        }
     }
 
     #[tokio::test(start_paused = true)]

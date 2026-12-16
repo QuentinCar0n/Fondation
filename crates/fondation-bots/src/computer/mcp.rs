@@ -209,12 +209,9 @@ pub async fn call_tool(
             JournalDecision::Blocked,
             Instant::now(),
         );
-        row.save(JournalDecision::Blocked, JournalOutcome::ScreenBusy);
-        let name = match rt.store.get_bot(&holder) {
-            Ok(Some(b)) => b.name,
-            _ => SOMEONE_ELSE.to_string(),
-        };
-        return text_result(screen_busy_text(&name), true);
+        let busy = NotRun::screen_busy(rt, &holder);
+        row.save(busy.decision, busy.outcome);
+        return text_result(busy.text, true);
     }
     let mode = effective_mode(bot.mode, turn.origin);
     let clamped;
@@ -521,6 +518,19 @@ impl NotRun {
         let (outcome, text) = refusal(reason);
         Self::new(JournalDecision::Blocked, outcome, text)
     }
+
+    /// Another bot (`holder`, its id) holds the screen lease.
+    fn screen_busy(rt: &BotsRuntime, holder: &str) -> Self {
+        let name = match rt.store.get_bot(holder) {
+            Ok(Some(b)) => b.name,
+            _ => SOMEONE_ELSE.to_string(),
+        };
+        Self::new(
+            JournalDecision::Blocked,
+            JournalOutcome::ScreenBusy,
+            screen_busy_text(&name),
+        )
+    }
 }
 
 /// SPEC section 4: target from the helper, budget, policy, card, helper call, journal.
@@ -630,10 +640,14 @@ async fn authorize(
         }
         Decision::AskCard => {
             let approved = ask_card(rt, bot, turn, call, info, target).await?;
-            // The world may have changed during the wait: stop, lock, takeover, budget.
+            // The world may have changed during the wait: stop, lock, takeover, budget, and
+            // the screen lease (a pause frees it, another bot may have taken it).
             within_budget(rt, bot, turn)?;
             if let Some(reason) = protection(rt, turn) {
                 return Err(NotRun::refused(&reason));
+            }
+            if let Err(holder) = rt.supervisor.take_screen(turn) {
+                return Err(NotRun::screen_busy(rt, &holder));
             }
             Ok(approved)
         }
@@ -3188,5 +3202,39 @@ mod tests {
         // Reads stay free in a webhook turn.
         let out = call_tool(&t.rt, &bot(&t), &turn, "app_list", &json!({})).await;
         assert_eq!(out["isError"], false, "{out}");
+    }
+
+    /// Card open, the user pauses A (the lease goes), B takes the screen, A is resumed and
+    /// its card approved: A's action must not run while B drives.
+    #[tokio::test]
+    async fn approved_card_never_acts_while_another_bot_holds_the_screen() {
+        let (_d, t) = rig();
+        let (a, b, _gates) = two_running(&t).await;
+        set_bot(&t, |b| b.mode = BotMode::Supervised);
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        let call = spawn_call(&t, &a, "click", json!({"x": 1, "y": 2}));
+        let card = wait_card(&t, 1).await;
+        assert_eq!(t.rt.supervisor.screen_holder().as_deref(), Some(BOT));
+        t.rt.supervisor.pause(BOT, PauseReason::User).await;
+        assert_eq!(t.rt.supervisor.screen_holder(), None);
+        let out = call_tool(&t.rt, &bot_b(&t), &b, "screenshot", &json!({})).await;
+        assert_eq!(out["isError"], false, "{out}");
+        assert_eq!(t.rt.supervisor.screen_holder().as_deref(), Some(BOT_B));
+        t.rt.supervisor.resume(BOT).await;
+        assert!(t.host.answer_card(&card.request_id, true, None));
+        let out = call.await.unwrap();
+        assert_eq!(out["isError"], true, "{out}");
+        assert_eq!(text_of(&out), screen_busy_text("Bea"));
+        assert!(t.helper.calls_for("click").is_empty());
+        let last = journal(&t).pop().unwrap();
+        assert_eq!(
+            (last.tool.as_str(), last.decision, last.outcome),
+            (
+                "click",
+                JournalDecision::Blocked,
+                JournalOutcome::ScreenBusy
+            )
+        );
+        assert_eq!(a.actions.load(Ordering::SeqCst), 0);
     }
 }

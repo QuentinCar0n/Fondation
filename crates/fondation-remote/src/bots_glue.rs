@@ -232,7 +232,9 @@ impl BotHost for RuntimeBotHost {
                 attachments: vec![],
                 model_id: None,
                 provider_instance_id: None,
-                runtime_mode: None,
+                // On every turn: a webhook turn runs Supervised, and the thread keeps the last
+                // mode sent, so the next local turn must send the bot's own mode back.
+                runtime_mode: Some(managed_policy::clamp_runtime_mode(turn.mode.runtime_mode())),
                 interaction_mode: None,
                 model_options: None,
                 sender: turn.sender,
@@ -409,6 +411,7 @@ impl BotHost for RuntimeBotHost {
                 entry: serde_json::to_value(entry).unwrap_or_default(),
             },
             BotEvent::Stopped { stopped } => DomainEvent::BotsStopped { stopped },
+            BotEvent::ScreenHolder { bot_id } => DomainEvent::BotsScreen { bot_id },
         };
         // Sequence 0: live only, never in the event log.
         let _ = rt.events_tx.send((0, ev));
@@ -749,6 +752,8 @@ mod tests {
     struct Recorder {
         turns: Mutex<Vec<RecordedTurn>>,
         resolved: Mutex<Vec<String>>,
+        /// Runtime mode of every provider turn, in order.
+        modes: Mutex<Vec<RuntimeMode>>,
     }
 
     #[async_trait::async_trait]
@@ -779,6 +784,7 @@ mod tests {
             req: TurnRequest,
             _events_tx: mpsc::UnboundedSender<ProviderEvent>,
         ) -> Result<(), ProviderError> {
+            self.modes.lock().push(req.runtime_mode);
             self.turns.lock().push((
                 req.thread_id.clone(),
                 req.run_id.clone(),
@@ -951,6 +957,7 @@ mod tests {
                 text: "hello".into(),
                 sender: None,
                 system_notes: vec!["You are Scout.".into(), "Be careful.".into()],
+                mode: BotMode::Supervised,
             })
             .unwrap();
         wait_for("provider turn", || !r.adapter.turns.lock().is_empty()).await;
@@ -967,6 +974,32 @@ mod tests {
         assert!(notes.contains(&"Be careful.".to_string()));
         // Notes are for that one turn only.
         assert!(session_for(&r.rt, &r.home).notes.is_empty());
+    }
+
+    /// Each home turn sends its mode to the provider and the thread: a webhook turn
+    /// (Supervised) of a Full access bot asks before shell and file tools. The e2e test
+    /// `webhook_turn_of_full_access_bot_runs_supervised` shows the next local turn restoring it.
+    #[tokio::test]
+    async fn home_turn_sends_its_mode_to_the_provider() {
+        for mode in [BotMode::FullAccess, BotMode::Supervised, BotMode::Auto] {
+            let r = rig(true).await;
+            r.rt.bots
+                .get()
+                .unwrap()
+                .host
+                .start_home_turn(HomeTurn {
+                    thread_id: r.home.clone(),
+                    run_id: "run_m".into(),
+                    text: "go".into(),
+                    sender: None,
+                    system_notes: vec![],
+                    mode,
+                })
+                .unwrap();
+            wait_for("provider turn", || !r.adapter.modes.lock().is_empty()).await;
+            assert_eq!(r.adapter.modes.lock()[0], mode.runtime_mode(), "{mode:?}");
+            assert_eq!(thread(&r.rt, &r.home).runtime_mode, mode.runtime_mode());
+        }
     }
 
     #[tokio::test]
@@ -1115,6 +1148,7 @@ mod tests {
                 text: "go".into(),
                 sender: None,
                 system_notes: vec![],
+                mode: BotMode::Supervised,
             })
             .unwrap();
         wait_for("running turn", || {
@@ -1211,6 +1245,18 @@ mod tests {
                 status_reason: None,
             }
         );
+        let host = &r.rt.bots.get().unwrap().host;
+        for holder in [Some(BOT.to_string()), None] {
+            host.publish(fondation_bots::BotEvent::ScreenHolder {
+                bot_id: holder.clone(),
+            });
+            let (seq, ev) = rx.recv().await.unwrap();
+            assert_eq!(seq, 0);
+            assert_eq!(
+                ev,
+                fondation_protocol::DomainEvent::BotsScreen { bot_id: holder }
+            );
+        }
     }
 
     #[tokio::test]
@@ -1332,6 +1378,7 @@ mod tests {
                 text: "go".into(),
                 sender: None,
                 system_notes: vec![],
+                mode: BotMode::Supervised,
             })
             .unwrap();
         wait_for("running turn", || {

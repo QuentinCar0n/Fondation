@@ -621,7 +621,8 @@ impl FondationStore {
                 // Bot events are pushed live with sequence 0: never written to the event log.
                 DomainEvent::BotUpdated { .. }
                 | DomainEvent::BotJournal { .. }
-                | DomainEvent::BotsStopped { .. } => continue,
+                | DomainEvent::BotsStopped { .. }
+                | DomainEvent::BotsScreen { .. } => continue,
             };
             tx.execute(
                 "INSERT INTO events(thread_id, event_type, payload, created_at) VALUES(?1, ?2, ?3, ?4)",
@@ -785,7 +786,8 @@ impl FondationStore {
                 | DomainEvent::CheckpointRollbackCommitted { .. }
                 | DomainEvent::BotUpdated { .. }
                 | DomainEvent::BotJournal { .. }
-                | DomainEvent::BotsStopped { .. } => {}
+                | DomainEvent::BotsStopped { .. }
+                | DomainEvent::BotsScreen { .. } => {}
             }
             committed.push((last_seq, ev.clone()));
         }

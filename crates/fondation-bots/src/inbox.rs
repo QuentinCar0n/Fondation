@@ -126,6 +126,7 @@ impl Raw {
     }
 
     fn into_entry(self) -> BotsResult<InboxEntry> {
+        let origin = origin_of(&self.id, &self.origin);
         Ok(InboxEntry {
             id: self.id,
             bot_id: self.bot_id,
@@ -138,9 +139,17 @@ impl Raw {
             started_at: self.started_at,
             finished_at: self.finished_at,
             relaunch_of: self.relaunch_of,
-            origin: from_snake(&self.origin)?,
+            origin,
         })
     }
+}
+
+/// Origin column value; one this version does not know fails closed as `Webhook`.
+fn origin_of(id: &str, raw: &str) -> InboxOrigin {
+    from_snake(raw).unwrap_or_else(|_| {
+        tracing::warn!(inbox_id = %id, "bot_inbox_origin_unknown");
+        InboxOrigin::Webhook
+    })
 }
 
 fn select_one(tx: &Transaction<'_>, id: &str) -> rusqlite::Result<Option<Raw>> {
@@ -497,6 +506,23 @@ mod tests {
         s.mark_running(&a.id, 2).unwrap();
         let fresh = s.recover_after_restart(3).unwrap();
         assert_eq!(fresh[0].origin, InboxOrigin::Webhook);
+    }
+
+    /// A value this version does not know (written by a newer one) fails closed as `webhook`
+    /// instead of making the whole inbox unreadable.
+    #[test]
+    fn unknown_origin_reads_as_webhook() {
+        let (_d, s) = store();
+        let e = push(&s, "k", "v", 1).entry().clone();
+        s.fondation()
+            .with_bot_tables(|tx| {
+                tx.execute(
+                    "UPDATE bot_inbox SET origin = 'telepathy' WHERE id = ?1",
+                    params![e.id],
+                )
+            })
+            .unwrap();
+        assert_eq!(s.pending("bot_a").unwrap()[0].origin, InboxOrigin::Webhook);
     }
 
     #[test]

@@ -416,6 +416,7 @@ mod tests {
             text: String::new(),
             sender: None,
             system_notes: vec![],
+            mode: crate::model::BotMode::Auto,
         })
         .unwrap();
         assert_eq!(host.poll_turn("t", "r2"), TurnPoll::Running);

@@ -174,6 +174,7 @@ final class ShellKeyRouter {
 /// Menus de l'app (barre de menus macOS), libellés T3. Les raccourcis T3 passent par `ShellKeyRouter`
 /// (ils suivent Settings › Keybindings) ; seuls ⌘, et ⌘Q restent des équivalents de menu natifs.
 struct FondationCommands: Commands {
+    @Environment(\.openWindow) private var openWindow
     private func post(_ c: String) { NotificationCenter.default.post(name: .fondationCommand, object: c) }
     private func glyph(_ id: String) -> String {
         let kb = KeybindingCatalog.load().first { KeybindingCatalog.baseCommand($0.command) == id }
@@ -188,7 +189,7 @@ struct FondationCommands: Commands {
             Button("New Thread Without Project" + glyph("chat.newWithoutProject")) { post("chat.newWithoutProject") }
             Divider()
             Button("Add Project…") { post("addProject") }
-            Button("New Bot…") { NotificationCenter.default.post(name: .fondationNewBot, object: nil) }
+            Button("New Bot…") { BotsRouter.shared.request(.newBot, openWindow: openWindow) }
         }
         CommandGroup(replacing: .appSettings) {
             Button("Settings…") { post("settings") }.keyboardShortcut(",", modifiers: .command)

@@ -58,11 +58,11 @@ struct BotSettingsTab: View {
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didTerminateApplicationNotification)) { _ in
             openApps = Self.runningApps()
         }
-        .alert("Give \(bot.name) full access?", isPresented: $confirmFullAccess) {
+        .alert(BotMode.fullAccessTitle(bot.name), isPresented: $confirmFullAccess) {
             Button("Cancel", role: .cancel) {}
-            Button("Give full access", role: .destructive) { apply(.mode(.fullAccess)) }
+            Button(BotMode.fullAccessButton, role: .destructive) { apply(.mode(.fullAccess)) }
         } message: {
-            Text("It acts without asking, even outside its allowed apps and folders. Turns started by a webhook still ask.")
+            Text(BotMode.fullAccessMessage)
         }
     }
 
@@ -112,24 +112,9 @@ struct BotSettingsTab: View {
             } else {
                 SRow("Engine", [bot.engine.kind, bot.engine.vendor, bot.engine.model].compactMap { $0 }.joined(separator: " · "))
             }
-            SRow("Mode", modeDetail) {
-                SPicker(value: Binding(get: { bot.mode.wire }, set: setMode), options: BotMode.allCases.map { ($0.wire, $0.title) }, width: 160, label: "Mode", details: Self.modeDetails)
+            SRow("Mode", bot.mode.settingsDetail) {
+                SPicker(value: Binding(get: { bot.mode.wire }, set: setMode), options: BotMode.allCases.map { ($0.wire, $0.title) }, width: 160, label: "Mode", details: BotMode.pickerDetails)
             }
-        }
-    }
-
-    static let modeDetails: [String: String] = [
-        BotMode.supervised.wire: "Asks for your OK before each action",
-        BotMode.auto.wire: "Acts alone in its allowed apps and folders",
-        BotMode.fullAccess.wire: "Acts without asking",
-    ]
-
-    private var modeDetail: String {
-        switch bot.mode {
-        case .supervised: "Every action that changes something waits for your OK."
-        case .auto: "Acts alone inside its allowed apps and folders, asks for anything else."
-        case .fullAccess: "Acts without asking, even outside its lists. Turns started by a webhook still ask."
-        case .unknown: ""
         }
     }
 

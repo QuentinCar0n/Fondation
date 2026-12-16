@@ -13,7 +13,8 @@ struct BotsMenuBarExtra: Scene {
         MenuBarExtra(isInserted: .constant(shown)) {
             BotsMenuBarContent(store: store)
         } label: {
-            Image(nsImage: BotsMenuBarContent.icon)
+            // Stopped: a stop symbol in place of the mark, so the state shows without opening the menu.
+            Image(nsImage: store.botsStopped ? BotsMenuBarContent.stoppedIcon : BotsMenuBarContent.icon)
                 .accessibilityLabel(store.botsStopped ? "Fondation bots, all stopped" : "Fondation bots")
         }
         .menuBarExtraStyle(.menu)
@@ -23,6 +24,7 @@ struct BotsMenuBarExtra: Scene {
 struct BotsMenuBarContent: View {
     @Bindable var store: FondationStoreViewModel
     @State private var hotkey = BotsStopHotkey.shared
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         if store.botsStopped {
@@ -31,20 +33,21 @@ struct BotsMenuBarContent: View {
         Text(Self.screenLine(holder: store.botScreenHolder, bots: store.bots))
         Divider()
         ForEach(store.bots) { bot in
-            Button(Self.row(bot)) { postToMainWindow(.fondationOpenBot, object: bot.id) }
+            Button(Self.row(bot)) { BotsRouter.shared.request(.openBot(bot.id), openWindow: openWindow) }
         }
         Divider()
         if store.botsStopped {
             Button("Resume") { Task { await store.resumeAllBots() } }
         } else {
-            Button("Stop all") { Task { await store.stopAllBots() } }
+            // Same path as the stop shortcut: this Mac's daemon first, then the connected one.
+            Button("Stop all") { Task { await BotsStopHotkey.shared.stopAll(connected: store) } }
         }
         if let registered = hotkey.registered {
             Text("Stop shortcut: \(registered.display)")
         }
         Divider()
-        Button("New bot…") { postToMainWindow(.fondationNewBot) }
-        Button("Open Fondation") { postToMainWindow() }
+        Button("New bot…") { BotsRouter.shared.request(.newBot, openWindow: openWindow) }
+        Button("Open Fondation") { BotsRouter.shared.request(nil, openWindow: openWindow) }
     }
 
     /// "Inbox Helper is using the screen", or that no bot is.
@@ -72,6 +75,14 @@ struct BotsMenuBarContent: View {
             ?? NSImage()
         let image = (source.copy() as? NSImage) ?? source
         image.size = NSSize(width: 18, height: 18)
+        image.isTemplate = true
+        return image
+    }()
+
+    static let stoppedIcon: NSImage = {
+        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
+        let image = NSImage(systemSymbolName: "stop.circle", accessibilityDescription: "Fondation bots, all stopped")?
+            .withSymbolConfiguration(config) ?? icon
         image.isTemplate = true
         return image
     }()

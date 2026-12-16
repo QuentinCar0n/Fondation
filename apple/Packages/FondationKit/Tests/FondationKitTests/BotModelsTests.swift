@@ -113,7 +113,10 @@ struct BotModelsTests {
         #expect(BotTemplate.appOperator.presetMode == .supervised)
         #expect(BotTemplate.appOperator.presetApps.isEmpty)
         #expect(BotTemplate.empty.presetPersona.isEmpty)
-        #expect(BotTemplate.assistant.presetPersona.hasPrefix("You are a personal assistant running on the user's Mac."))
+        // Full strings: a drift would make the sheet send the template persona as a custom one.
+        #expect(BotTemplate.assistant.presetPersona == "You are a personal assistant running on the user's Mac. You triage mail, manage the calendar, take notes and keep files tidy. You stay concise and ask before doing anything irreversible.")
+        #expect(BotTemplate.opsNight.presetPersona == "You are a night ops agent. You run builds, tests and simulators while the user is away, watch for failures and leave a clear report of what passed, what failed and what you changed.")
+        #expect(BotTemplate.appOperator.presetPersona == "You operate desktop apps on behalf of the user, one step at a time. You look at the screen before each action and describe what you are about to do. You only touch apps the user has explicitly allowed.")
         #expect(BotTemplate.allCases.map(\.title) == ["Assistant", "Ops at night", "App operator", "Empty"])
     }
 

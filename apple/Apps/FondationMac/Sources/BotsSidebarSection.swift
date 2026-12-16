@@ -11,6 +11,7 @@ struct BotsSidebarSection: View {
     let activeBotId: String?
     let onOpen: (Bot) -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         if !store.bots.isEmpty {
@@ -24,7 +25,7 @@ struct BotsSidebarSection: View {
                             .foregroundStyle(FondationPalette.diffRed)
                             .help("Every bot is stopped. Resume them from a bot's page or the menu bar.")
                     }
-                    Button { NotificationCenter.default.post(name: .fondationNewBot, object: nil) } label: {
+                    Button { BotsRouter.shared.request(.newBot, openWindow: openWindow) } label: {
                         Image(systemName: "plus").font(.system(size: 11, weight: .medium))
                             .frame(width: 18, height: 18).contentShape(Rectangle())
                     }

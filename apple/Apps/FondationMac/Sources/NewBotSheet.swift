@@ -2,24 +2,50 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-extension Notification.Name {
-    /// Opens the New bot sheet in the main window (sidebar "+", File menu, menu bar, Settings).
-    static let fondationNewBot = Notification.Name("fondation.bots.newBot")
-    /// Opens a bot's page; `object` is the bot id (menu bar rows).
-    static let fondationOpenBot = Notification.Name("fondation.bots.openBot")
-    /// Opens the helper permissions sheet (Settings > Bots).
-    static let fondationBotPermissions = Notification.Name("fondation.bots.permissions")
+/// A bots request for the main window: from the menu bar, Settings, File > New Bot… or the
+/// sidebar. Held until a main window's `BotsSheetHost` takes it, so it also works when the
+/// request has to open a new main window first.
+enum BotsRoute: Equatable {
+    case newBot
+    case permissions
+    case openBot(String)
 }
 
-/// Brings the main window forward (menu bar and Settings entries), then posts `name` if any.
-@MainActor
-func postToMainWindow(_ name: Notification.Name? = nil, object: Any? = nil) {
-    NSApp.activate()
-    if let w = NSApp.windows.first(where: { $0.canBecomeMain && $0.isVisible }) ?? NSApp.windows.first(where: { $0.canBecomeMain }) {
-        if w.isMiniaturized { w.deminiaturize(nil) }
-        w.makeKeyAndOrderFront(nil)
+@MainActor @Observable
+final class BotsRouter {
+    static let shared = BotsRouter()
+    /// Scene id of the app's main `WindowGroup`.
+    static let mainWindowId = "main"
+    private(set) var pending: BotsRoute?
+
+    private init() {}
+
+    /// Called by the main window that handles it; later callers get nil.
+    func take() -> BotsRoute? {
+        defer { pending = nil }
+        return pending
     }
-    if let name { NotificationCenter.default.post(name: name, object: object) }
+
+    /// Brings a main window forward (opening one when none is left) and leaves `route` for it.
+    /// `openWindow` comes from the caller's environment.
+    func request(_ route: BotsRoute?, openWindow: OpenWindowAction) {
+        pending = route
+        NSApp.activate()
+        if let w = Self.mainWindow() {
+            if w.isMiniaturized { w.deminiaturize(nil) }
+            w.makeKeyAndOrderFront(nil)
+        } else {
+            openWindow(id: Self.mainWindowId)
+        }
+    }
+
+    /// An open main window (not a Surface pop-out or Settings): SwiftUI names its windows after
+    /// the scene id. The key window first, then a visible or minimized one; a closed window that
+    /// AppKit still lists does not count.
+    static func mainWindow() -> NSWindow? {
+        let mains = NSApp.windows.filter { $0.identifier?.rawValue.hasPrefix(mainWindowId) == true }
+        return mains.first(where: \.isKeyWindow) ?? mains.first { $0.isVisible || $0.isMiniaturized }
+    }
 }
 
 /// Sheets of the bots flow, shown one at a time in the main window.
@@ -35,13 +61,14 @@ enum BotsSheetStep: Identifiable, Equatable {
     }
 }
 
-/// Hosts the New bot and permissions sheets on the root view and listens for the notifications
-/// above. Before the first bot, the permissions sheet comes first when the helper reports a
-/// missing permission or does not answer.
+/// Hosts the New bot and permissions sheets on the main window's root view and handles
+/// `BotsRouter` requests. Before the first bot, the permissions sheet comes first when the helper
+/// reports a missing permission or does not answer. Starts the helper once a bot exists.
 struct BotsSheetHost: ViewModifier {
     @Bindable var store: FondationStoreViewModel
     let openBot: (String) -> Void
     @State private var step: BotsSheetStep?
+    @State private var router = BotsRouter.shared
 
     func body(content: Content) -> some View {
         content
@@ -58,14 +85,16 @@ struct BotsSheetHost: ViewModifier {
                     } onCancel: { step = nil }
                 }
             }
-            .onReceive(NotificationCenter.default.publisher(for: .fondationNewBot)) { _ in
-                Task { await beginNewBot() }
+            .onChange(of: router.pending, initial: true) { _, _ in
+                guard let route = router.take() else { return }
+                switch route {
+                case .newBot: Task { await beginNewBot() }
+                case .permissions: if step == nil { step = .permissions(thenNewBot: false) }
+                case .openBot(let id): openBot(id)
+                }
             }
-            .onReceive(NotificationCenter.default.publisher(for: .fondationOpenBot)) { note in
-                if let id = note.object as? String { openBot(id) }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .fondationBotPermissions)) { _ in
-                step = .permissions(thenNewBot: false)
+            .onChange(of: store.bots.isEmpty, initial: true) { _, empty in
+                if !empty { ComputerHelperLauncher.launchIfBundled() }
             }
             .task {
                 // Captures: FONDATION_BOTS_SHEET=new|permissions|first.
@@ -82,6 +111,8 @@ struct BotsSheetHost: ViewModifier {
 
     private func beginNewBot() async {
         guard step == nil else { return }
+        // The first bot needs the helper: start it now rather than at its first action.
+        ComputerHelperLauncher.launchIfBundled()
         if store.bots.isEmpty, BotPermissionRow.needsSetup(await store.botHelperStatus()) {
             step = .permissions(thenNewBot: true)
         } else {
@@ -94,6 +125,30 @@ extension View {
     func botsSheetHost(store: FondationStoreViewModel, openBot: @escaping (String) -> Void) -> some View {
         modifier(BotsSheetHost(store: store, openBot: openBot))
     }
+}
+
+extension BotMode {
+    /// One line under the mode picker (New bot sheet and the bot's Settings tab).
+    var settingsDetail: String {
+        switch self {
+        case .supervised: "Every action that changes something waits for your OK."
+        case .auto: "Acts alone inside its allowed apps and folders, asks for anything else."
+        case .fullAccess: "Acts without asking, even outside its lists. Turns started by a webhook still ask."
+        case .unknown: ""
+        }
+    }
+
+    /// Short labels shown in the mode picker's menu.
+    static let pickerDetails: [String: String] = [
+        BotMode.supervised.wire: "Asks for your OK before each action",
+        BotMode.auto.wire: "Acts alone in its allowed apps and folders",
+        BotMode.fullAccess.wire: "Acts without asking",
+    ]
+
+    /// Confirmation shown before a bot gets Full access, at creation or later.
+    static func fullAccessTitle(_ name: String) -> String { "Give \(name) full access?" }
+    static let fullAccessMessage = "It acts without asking, even outside its allowed apps and folders. Turns started by a webhook still ask."
+    static let fullAccessButton = "Give full access"
 }
 
 /// "New bot" (SPEC 8.1): a template prefills persona, mode and allowed apps; name, avatar,
@@ -113,6 +168,7 @@ struct NewBotSheet: View {
     @State private var mode: BotMode = BotTemplate.assistant.presetMode
     @State private var creating = false
     @State private var error: String?
+    @State private var confirmFullAccess = false
 
     static let maxNameChars = 64
 
@@ -151,8 +207,9 @@ struct NewBotSheet: View {
             field("Mode") {
                 HStack(spacing: 10) {
                     SPicker(value: Binding(get: { mode.wire }, set: { mode = BotMode(wire: $0) }),
-                            options: BotMode.allCases.map { ($0.wire, $0.title) }, width: 160, label: "Mode")
-                    Text(Self.modeHint(mode)).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                            options: BotMode.allCases.map { ($0.wire, $0.title) }, width: 160, label: "Mode",
+                            details: BotMode.pickerDetails)
+                    Text(mode.settingsDetail).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -191,6 +248,14 @@ struct NewBotSheet: View {
         .padding(20)
         .frame(width: 560)
         .onAppear(perform: pickDefaultEngine)
+        // Providers can arrive after the sheet opens.
+        .onChange(of: store.providers.map(\.instanceId)) { _, _ in pickDefaultEngine() }
+        .alert(BotMode.fullAccessTitle(trimmedName.isEmpty ? "this bot" : trimmedName), isPresented: $confirmFullAccess) {
+            Button("Cancel", role: .cancel) {}
+            Button(BotMode.fullAccessButton, role: .destructive) { create(confirmed: true) }
+        } message: {
+            Text(BotMode.fullAccessMessage)
+        }
         .onChange(of: template) { old, new in
             // A persona the user has not touched follows the template.
             if persona == old.presetPersona { persona = new.presetPersona }
@@ -250,15 +315,6 @@ struct NewBotSheet: View {
         }
     }
 
-    static func modeHint(_ m: BotMode) -> String {
-        switch m {
-        case .supervised: "Asks before every action."
-        case .auto: "Acts in its allowed apps, asks for the rest."
-        case .fullAccess: "Acts without asking."
-        case .unknown: ""
-        }
-    }
-
     private var placeholderName: String {
         switch template {
         case .assistant: "Inbox Helper"
@@ -295,8 +351,13 @@ struct NewBotSheet: View {
 
     // MARK: Create
 
-    private func create() {
+    /// A Full access bot is created only after the same confirmation as in its Settings tab.
+    private func create(confirmed: Bool = false) {
         guard canCreate else { return }
+        if mode == .fullAccess && !confirmed {
+            confirmFullAccess = true
+            return
+        }
         creating = true
         error = nil
         let custom = persona == template.presetPersona ? nil : persona

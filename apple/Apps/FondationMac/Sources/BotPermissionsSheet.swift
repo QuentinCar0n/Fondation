@@ -78,7 +78,7 @@ struct BotPermissionsSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if loaded, status?.running != true {
-                notice("Fondation Computer Helper is not running. It starts with Fondation; if it stays off, open Fondation again.",
+                notice("Fondation Computer Helper is not running. Fondation tries to start it; if it stays off, open Fondation again.",
                        icon: "exclamationmark.triangle.fill", color: FondationPalette.amber)
             }
             VStack(spacing: 0) {
@@ -177,6 +177,7 @@ struct BotPermissionsSheet: View {
         let s = await store.botHelperStatus()
         status = s
         loaded = true
+        if s?.running != true { ComputerHelperLauncher.launchIfBundled() }
     }
 
     private func runTest() {

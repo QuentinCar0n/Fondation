@@ -10,6 +10,7 @@ import SwiftUI
 struct BotsSettingsPage: View {
     @Bindable var store: FondationStoreViewModel
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.openWindow) private var openWindow
     @State private var hotkey = BotsStopHotkey.shared
     @State private var helper: BotHelperStatus?
     @State private var savedSpec: String?
@@ -40,10 +41,10 @@ struct BotsSettingsPage: View {
     private var botsSection: some View {
         SSection("Bots", subtitle: "Bots work on this Mac with their own thread, memory and journal.") {
             SRow("Bots", store.bots.isEmpty ? "No bots yet." : store.bots.count == 1 ? "1 bot." : "\(store.bots.count) bots.") {
-                SSmallButton("New bot…", icon: "plus") { postToMainWindow(.fondationNewBot) }
+                SSmallButton("New bot…", icon: "plus") { BotsRouter.shared.request(.newBot, openWindow: openWindow) }
             }
             SRow("Computer helper", helperDetail) {
-                SSmallButton("Permissions…", icon: "lock.shield") { postToMainWindow(.fondationBotPermissions) }
+                SSmallButton("Permissions…", icon: "lock.shield") { BotsRouter.shared.request(.permissions, openWindow: openWindow) }
             }
             if loadFailed {
                 SMuted("Could not read the bots settings from the daemon.").padding(.horizontal, 16).padding(.bottom, 10)
@@ -64,7 +65,7 @@ struct BotsSettingsPage: View {
 
     private var stopSection: some View {
         SSection("Stop all bots") {
-            SRow("Stop shortcut", "Stops every bot's turn from any app, while Fondation is open. When it is closed, use Stop on the helper's banner.") {
+            SRow("Stop shortcut", "Stops every bot on this Mac from any app, while Fondation is open. When it is closed, use Stop on the helper's banner.") {
                 HStack(spacing: 6) {
                     shortcutButton
                     if let candidate, candidate.spec != savedSpec {
@@ -83,7 +84,7 @@ struct BotsSettingsPage: View {
     private var shown: StopHotkey? { candidate ?? savedSpec.flatMap(StopHotkey.parse) }
 
     private var shortcutStatus: String {
-        if recording { return "Press the new shortcut with Control, Option or Command. Esc cancels." }
+        if recording { return "Press the new shortcut with two of Control, Option and Command. Esc cancels." }
         if let shortcutNote { return shortcutNote }
         if let candidate, candidate.spec != savedSpec {
             return candidateCheck ?? "Ready to save."
@@ -128,7 +129,7 @@ struct BotsSettingsPage: View {
                 candidateCheck = hotkey.availability(h)
                 stopRecording()
             } else {
-                shortcutNote = "Use Control, Option or Command with a letter, number or function key."
+                shortcutNote = "Use two of Control, Option and Command with a key, or one of them with a function key."
             }
             return nil
         }
@@ -153,9 +154,10 @@ struct BotsSettingsPage: View {
 
     private func saveShortcut(_ h: StopHotkey?) async {
         guard let h else { return }
-        let code = await store.putKVStatus(BotsKV.stopHotkey, json: Self.json(h.spec))
+        let code = await hotkey.saveShortcut(h)
         guard (200..<300).contains(code) else {
-            shortcutNote = code == 403 ? "This setting is locked on this Mac." : "Could not save the shortcut."
+            shortcutNote = code == 403 ? "This setting is locked on this Mac."
+                : code == 0 ? "Could not save the shortcut: Fondation's daemon on this Mac did not answer." : "Could not save the shortcut."
             return
         }
         savedSpec = h.spec
@@ -169,7 +171,7 @@ struct BotsSettingsPage: View {
 
     private var privacySection: some View {
         SSection("Privacy") {
-            SStackRow("Never captured", "Bots never see these apps: they are left out of every capture and their controls are never read. The list applies to every bot.") {
+            SStackRow("Never captured", "Bots never see these apps: they are left out of every capture and their controls are never read. The list applies to every bot, from its next turn.") {
                 if let list = neverCapture {
                     if list.isEmpty {
                         Text("No app. Every app can be captured.").font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
@@ -264,7 +266,8 @@ struct BotsSettingsPage: View {
     private func load() async {
         openApps = BotSettingsTab.runningApps()
         async let helperStatus = store.botHelperStatus()
-        async let hk = store.fetchKVStatus(BotsKV.stopHotkey)
+        // The stop shortcut belongs to this Mac's daemon, whatever environment is connected.
+        async let hk = hotkey.fetchSavedShortcut()
         async let nc = store.fetchKVStatus(BotsKV.neverCapture)
         async let jr = store.fetchKVStatus(BotsKV.journalRetentionDays)
         let (h, k, n, j) = await (helperStatus, hk, nc, jr)

@@ -233,10 +233,15 @@ public extension FondationStoreViewModel {
         return (200..<300).contains(code) ? nil : Self.botsErrorMessage(code, data)
     }
 
-    func stopAllBots() async {
+    /// True when the daemon accepted the stop (not inferred from `botsStopped`, which may
+    /// already be true).
+    @discardableResult
+    func stopAllBots() async -> Bool {
         let (code, _) = await botsRequest("api/bots/stop-all", method: "POST")
-        if (200..<300).contains(code) { botsStopped = true }
+        let ok = (200..<300).contains(code)
+        if ok { botsStopped = true }
         await refreshBots()
+        return ok
     }
 
     func resumeAllBots() async {

@@ -105,7 +105,8 @@ struct FondationMacApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("Fondation") {
+        // id "main": the menu bar extra and Settings open this window again once it is closed (BotsRouter).
+        WindowGroup("Fondation", id: BotsRouter.mainWindowId) {
             FondationMacRootView(store: store, supervisor: supervisor, voice: voice)
                 .frame(minWidth: 1120, minHeight: 700)
                 .deviceConnectorsHost(baseURL: store.baseURL) // [connectors] canal fondation-device et invites d'approbation
@@ -129,7 +130,6 @@ struct FondationMacApp: App {
                     _ = AppUpdater.shared
                     ThreadNotifier.shared.start(store)
                     SnapShotService.shared.start() // Settings > SnapShots : raccourci global de capture
-                    ComputerHelperLauncher.launchIfBundled() // bots: the helper that drives the screen
                     BotsStopHotkey.shared.start(store) // bots: global stop shortcut (KV bots.stop_hotkey)
                     // [browser] "Prendre la main" ouvre le panneau Browser sur l'onglet ; notification d'intervention.
                     PreviewStreamRouter.open = { tab in
@@ -915,7 +915,7 @@ struct FondationMacRootView: View {
             .help("Projects")
             .accessibilityLabel("Projects")
             .t3Popover(isPresented: $scopeOpen, id: "sidebar-scope", placement: .belowLeading, gap: 5) {
-                ProjectScopeMenu(projects: store.shell?.projects ?? [], state: sb,
+                ProjectScopeMenu(projects: (store.shell?.projects ?? []).filter { !$0.isBotProject }, state: sb,
                                  onAddProject: { showAddProject = true },
                                  onProjectSettings: { _ in showSettings = true },
                                  onClose: { scopeOpen = false })
@@ -3843,13 +3843,13 @@ struct FondationMacRootView: View {
         Task {
             var target = store.selectedThreadId
             // T3 "Choose models" : un thread par modèle, chacun dans son worktree.
-            if target == nil, cx.multiModels.count > 1, let project = draftProject ?? store.shell?.projects.first {
+            if target == nil, cx.multiModels.count > 1, let project = draftProject ?? store.shell?.projects.first(where: { !$0.isBotProject }) {
                 await MultiModelSend.run(store: store, cx: cx, projectId: project.id, text: msg, attachments: atts,
                                          fallbackProvider: selectedProvider, runtimeMode: selectedMode,
                                          interactionMode: planMode ? "plan" : "default")
                 return
             }
-            if target == nil, let project = draftProject ?? store.shell?.projects.first {
+            if target == nil, let project = draftProject ?? store.shell?.projects.first(where: { !$0.isBotProject }) {
                 // T3 : approbation des commandes de worktree du projet ; Cancel bloque et rend le message.
                 let wtScripts = useWorktree ? ProjectScriptStore.load(projectId: project.id).filter(\.runOnWorktreeCreate) : []
                 if !wtScripts.isEmpty, !(await WorktreeLayoutApproval.shared.ensure(projectId: project.id, projectTitle: project.name, scripts: wtScripts)) {
@@ -3900,7 +3900,8 @@ struct FondationMacRootView: View {
     }
 
     private func createNewThread(useWorktree: Bool) {
-        if let project = store.activeProject ?? store.shell?.projects.first {
+        // A bot project takes only its bot's threads (Task 23): never the default for a new thread.
+        if let project = store.activeProject.flatMap({ $0.isBotProject ? nil : $0 }) ?? store.shell?.projects.first(where: { !$0.isBotProject }) {
             Task {
                 _ = await store.createThread(
                     projectId: project.id,

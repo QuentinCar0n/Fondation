@@ -15,6 +15,20 @@ struct StopHotkeyTests {
 
     @Test func rejectsShiftAsOnlyModifier() { #expect(StopHotkey.parse("shift+a") == nil) }
 
+    /// A global shortcut with one of Control, Option or Command would take an everyday shortcut
+    /// (⌘C, ⌘Q, ⌃C) away from every app: two are needed, except on a function key.
+    @Test func rejectsSingleModifierOutsideFunctionKeys() {
+        #expect(StopHotkey.parse("cmd+c") == nil)
+        #expect(StopHotkey.parse("cmd+q") == nil)
+        #expect(StopHotkey.parse("ctrl+c") == nil)
+        #expect(StopHotkey.parse("option+1") == nil)
+        #expect(StopHotkey.parse("shift+cmd+k") == nil)
+        #expect(StopHotkey(keyCode: UInt32(kVK_ANSI_W), carbonModifiers: UInt32(cmdKey)) == nil)
+        #expect(StopHotkey.parse("ctrl+f5") != nil)
+        #expect(StopHotkey.parse("cmd+f12") != nil)
+        #expect(StopHotkey.parse("ctrl+cmd+c") != nil)
+    }
+
     @Test func rejectsUnknownKeysAndTokens() {
         #expect(StopHotkey.parse("") == nil)
         #expect(StopHotkey.parse("cmd+") == nil)
@@ -30,8 +44,8 @@ struct StopHotkeyTests {
         #expect(h?.carbonModifiers == UInt32(controlKey | optionKey | cmdKey))
         #expect(h?.spec == "ctrl+option+cmd+s")
         #expect(StopHotkey.parse("opt+shift+f12")?.keyCode == UInt32(kVK_F12))
-        #expect(StopHotkey.parse("cmd+escape")?.keyCode == UInt32(kVK_Escape))
-        #expect(StopHotkey.parse("ctrl+space")?.keyCode == UInt32(kVK_Space))
+        #expect(StopHotkey.parse("ctrl+cmd+escape")?.keyCode == UInt32(kVK_Escape))
+        #expect(StopHotkey.parse("ctrl+option+space")?.keyCode == UInt32(kVK_Space))
     }
 
     @Test func specIsNormalizedAndRoundTrips() {
@@ -43,7 +57,7 @@ struct StopHotkeyTests {
 
     @Test func displayUsesMacGlyphs() {
         #expect(StopHotkey.parse(StopHotkey.defaultValue)?.display == "⌃⌥⌘.")
-        #expect(StopHotkey.parse("shift+cmd+k")?.display == "⇧⌘K")
+        #expect(StopHotkey.parse("option+shift+cmd+k")?.display == "⌥⇧⌘K")
         #expect(StopHotkey.parse("ctrl+f5")?.display == "⌃F5")
     }
 
@@ -56,7 +70,7 @@ struct StopHotkeyTests {
 
     @Test func kvValueFallsBackToDefault() {
         #expect(StopHotkey.fromKV(nil)?.spec == StopHotkey.defaultValue)
-        #expect(StopHotkey.fromKV(Data("\"cmd+shift+s\"".utf8))?.spec == "shift+cmd+s")
+        #expect(StopHotkey.fromKV(Data("\"cmd+shift+ctrl+s\"".utf8))?.spec == "ctrl+shift+cmd+s")
         #expect(StopHotkey.fromKV(Data("42".utf8))?.spec == StopHotkey.defaultValue)
         #expect(StopHotkey.fromKV(Data("\"nonsense\"".utf8)) == nil)
     }

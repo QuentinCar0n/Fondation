@@ -6,11 +6,18 @@ import Darwin
 /// environment at launch, before any view or store reads them, so a shipped app never runs a
 /// test path by accident; the embedded daemon inherits the cleaned environment.
 ///
-/// Kept in Release: `FONDATION_DAEMON_URL` (explicit daemon) and `FONDATION_ACCOUNT_URL`.
+/// Kept in Release: `FONDATION_DAEMON_URL` (explicit daemon), `FONDATION_ACCOUNT_URL`, and the two
+/// switches that turn bot features off in isolated copies (`FONDATION_NO_STOP_HOTKEY`,
+/// `FONDATION_NO_HELPER_LAUNCH`).
 /// `FONDATION_ALLOW_TEST_HOOKS=1` keeps every variable (explicit opt-in for diagnostics).
 /// Debug builds keep everything.
 enum ReleaseEnvironmentGuard {
-    static let keptInRelease: Set<String> = ["FONDATION_DAEMON_URL", "FONDATION_ACCOUNT_URL"]
+    static let keptInRelease: Set<String> = [
+        "FONDATION_DAEMON_URL", "FONDATION_ACCOUNT_URL",
+        // They only turn features off: an isolated copy must never take the global stop shortcut
+        // or start the real Computer Helper.
+        "FONDATION_NO_STOP_HOTKEY", "FONDATION_NO_HELPER_LAUNCH",
+    ]
 
     static func apply() {
         #if !DEBUG

@@ -6,19 +6,22 @@ import Foundation
 /// `"ctrl+option+cmd+."`. Parsed into a Carbon virtual key code (physical key, ANSI position)
 /// and Carbon modifier mask, ready for `RegisterEventHotKey`.
 ///
-/// A global shortcut always needs Control, Option or Command: a plain key (or Shift plus a key)
-/// would take that key away from every other app.
+/// A global shortcut needs two of Control, Option and Command (one is enough on a function key):
+/// a plain key, Shift plus a key, or an everyday shortcut like ⌘C or ⌃C would be taken away from
+/// every other app.
 public struct StopHotkey: Equatable, Sendable {
     public static let defaultValue = "ctrl+option+cmd+."
 
     public let keyCode: UInt32
     public let carbonModifiers: UInt32
 
-    /// Builds a shortcut from a recorded key. Nil without Control, Option or Command, or for a key
-    /// that has no name in the spec format.
+    /// Builds a shortcut from a recorded key. Nil with fewer than two of Control, Option and
+    /// Command (one on a function key), or for a key that has no name in the spec format.
     public init?(keyCode: UInt32, carbonModifiers: UInt32) {
         let mods = carbonModifiers & Self.allModifiers
-        guard mods & Self.requiredModifiers != 0, Self.keyName(keyCode) != nil else { return nil }
+        guard let name = Self.keyName(keyCode) else { return nil }
+        let strong = (mods & Self.requiredModifiers).nonzeroBitCount
+        guard strong >= (Self.isFunctionKey(name) ? 1 : 2) else { return nil }
         self.keyCode = keyCode
         self.carbonModifiers = mods
     }
@@ -122,5 +125,7 @@ public struct StopHotkey: Equatable, Sendable {
     ]
 
     static func keyName(_ code: UInt32) -> String? { keyNames[code] }
+
+    static func isFunctionKey(_ name: String) -> Bool { name.count > 1 && name.hasPrefix("f") && Int(name.dropFirst()) != nil }
 }
 #endif

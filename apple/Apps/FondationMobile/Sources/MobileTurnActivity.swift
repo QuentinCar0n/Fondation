@@ -41,7 +41,9 @@ final class MSTurnActivity {
             if !Self.enabled { endCurrent(phase: "completed", startedAt: .now) }
             return
         }
-        let running = threads.filter { Self.live.contains($0.runState.kind) }
+        // [bots] A bot's turn has its own activity (MobileBotActivity), with the bot's name and Stop.
+        let botHomes = Set(store.bots.map(\.homeThreadId))
+        let running = threads.filter { Self.live.contains($0.runState.kind) && !botHomes.contains($0.id) }
             .max { ($0.runState.startedAtMs ?? 0) < ($1.runState.startedAtMs ?? 0) }
         if let t = running {
             let started = t.runState.startedAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000) } ?? .now

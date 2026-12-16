@@ -31,6 +31,7 @@ struct FondationMobileApp: App {
     @Environment(\.scenePhase) private var scenePhase // [notices] suivi des notifications en arrière-plan
 
     init() {
+        MobileBotActivity.wireStopBridge() // [bots] Live Activity Stop, ready before any intent runs
         // [connect] Launch latency: the tunnel opens before the first view, the store logs when
         // it has a fresh shell and a live stream (Caches/relay-tunnel.log).
         AccountRelayTunnel.appendDiagnostic("[app] launch")

@@ -75,6 +75,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
             case .pullRequest, .info: return Category.info
             }
         }
+        deliverer.extraInfo = { MobileBotActivity.userInfo($0) } // [bots] the card a notification answers
         nc.deliverer = deliverer
         nc.appActive = { UIApplication.shared.applicationState == .active }
         nc.viewingThreadId = { [weak store] in store?.selectedThreadId }
@@ -220,6 +221,17 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         let threadId = info["threadId"] as? String
         let key = info["noticeKey"] as? String
         let text = (response as? UNTextInputNotificationResponse)?.userText
+        // [bots] A card in a bot's home thread: Approve / Deny answer the notified card only,
+        // never the latest open one (MobileBotActivity.respond).
+        if action == Action.approve || action == Action.deny, info["botCard"] != nil || info["requestId"] != nil {
+            if let key { await MainActor.run { NoticeCenter.shared.setRead(key, true) } }
+            if let rid = info["requestId"] as? String, let threadId {
+                await MobileBotActivity.respond(threadId: threadId, requestId: rid, approve: action == Action.approve)
+            } else {
+                await MobileBotActivity.refuseUnboundCard()
+            }
+            return
+        }
         await handle(action: action, key: key, threadId: threadId, text: text)
     }
 

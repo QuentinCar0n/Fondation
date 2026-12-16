@@ -223,6 +223,8 @@ public final class SystemNoticeDeliverer: NoticeDeliverer {
     public var soundName = "Glass"
     /// Whether the app shows the badge (Mac Dock, iOS icon).
     public var badgeEnabled: () -> Bool = { true }
+    /// More `userInfo` for one notice (iOS: the bot card a notification answers).
+    public var extraInfo: (NoticeRecord) -> [String: String] = { _ in [:] }
 
     public init() {}
 
@@ -234,6 +236,7 @@ public final class SystemNoticeDeliverer: NoticeDeliverer {
         c.categoryIdentifier = categoryIdentifier(r)
         var info: [String: String] = ["noticeKey": r.key]
         if let t = r.threadId { info["threadId"] = t }
+        info.merge(extraInfo(r)) { current, _ in current }
         c.userInfo = info
         if sound { c.sound = .default }
         c.interruptionLevel = r.priority >= .high && r.category.staysOpen ? .timeSensitive : sound ? .active : .passive

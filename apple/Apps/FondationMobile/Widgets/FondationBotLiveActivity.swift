@@ -73,7 +73,7 @@ private struct BotStopButton: View {
     let status: String
     var body: some View {
         if FondationBotText.isLive(status) {
-            Button(intent: BotStopAllIntent()) { Label("Stop", systemImage: "stop.fill") }
+            Button(intent: BotStopAllIntent()) { Label("Stop all", systemImage: "stop.fill") }
                 .tint(.red)
                 .font(.system(size: 13, weight: .semibold))
                 .buttonStyle(.bordered)

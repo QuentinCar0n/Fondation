@@ -22,6 +22,7 @@ struct MobileBotSettingsTab: View {
     @State private var schedules: [ScheduledTask]?
     @State private var newApp = ""
     @State private var newFolder = ""
+    @State private var choosingFolder = false
     @State private var confirmFullAccess = false
     @State private var confirmDelete = false
     @State private var notices = MobileBotNotices.shared
@@ -58,6 +59,9 @@ struct MobileBotSettingsTab: View {
             if old == .working, new != .working, memorySaved != nil, memory == memorySaved, !memoryConflict {
                 Task { await loadMemory() }
             }
+        }
+        .sheet(isPresented: $choosingFolder) {
+            MobileBotFolderPicker(base: store.baseURL) { allowFolder($0) }
         }
         .alert("Give \(bot.name) full access?", isPresented: $confirmFullAccess) {
             Button("Cancel", role: .cancel) {}
@@ -253,12 +257,14 @@ struct MobileBotSettingsTab: View {
             MSSection("Allowed apps", footer: "Apps the bot may act in on your Mac, by bundle ID. In Auto mode it acts there without asking.") {
                 chips(bot.policy.allowedApps) { apply(.removeApp($0)) }
                 MSSeparator()
-                addRow(placeholder: "Bundle ID, like com.apple.Notes", text: $newApp, field: .app, label: "Add app") { addApp() }
+                addRow(placeholder: "Bundle ID, like com.apple.Notes", text: $newApp, field: .app, fieldLabel: "App bundle ID", label: "Add app") { addApp() }
             }
             MSSection("Allowed folders", footer: "Folders on your Mac the bot may open files in. A path starting with ~ is kept under the Mac's home folder.") {
                 chips(bot.policy.allowedFolders) { apply(.removeFolder($0)) }
                 MSSeparator()
-                addRow(placeholder: "~/Documents/Invoices", text: $newFolder, field: .folder, label: "Add folder") { addFolder() }
+                addRow(placeholder: "~/Documents/Invoices", text: $newFolder, field: .folder, fieldLabel: "Folder path", label: "Add folder") { addFolder() }
+                MSSeparator()
+                MSActionRow(icon: "folder", label: "Choose a folder on the Mac") { choosingFolder = true }
             }
             MSSection("Approvals") {
                 fieldRow("Approval timeout", detail: "A card left unanswered this long counts as denied.") {
@@ -302,7 +308,7 @@ struct MobileBotSettingsTab: View {
         }
     }
 
-    private func addRow(placeholder: String, text: Binding<String>, field: Field, label: String, add: @escaping () -> Void) -> some View {
+    private func addRow(placeholder: String, text: Binding<String>, field: Field, fieldLabel: String, label: String, add: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
             TextField(placeholder, text: text)
                 .font(.system(size: 15))
@@ -311,7 +317,7 @@ struct MobileBotSettingsTab: View {
                 .focused($focus, equals: field)
                 .submitLabel(.done)
                 .onSubmit(add)
-                .accessibilityLabel(label)
+                .accessibilityLabel(fieldLabel)
             Button(action: add) {
                 Image(systemName: "plus.circle.fill").font(.system(size: 22)).foregroundStyle(T3M.primary)
             }
@@ -334,7 +340,11 @@ struct MobileBotSettingsTab: View {
         let path = newFolder.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !path.isEmpty else { return }
         newFolder = ""
-        apply(.addFolder(path))
+        allowFolder(path)
+    }
+
+    private func allowFolder(_ path: String) {
+        if !bot.policy.allowedFolders.contains(path) { apply(.addFolder(path)) }
     }
 
     // MARK: Limits
@@ -679,6 +689,44 @@ struct MobileBotFlowLayout: Layout {
             s.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: min(size.width, bounds.width), height: size.height))
             x += size.width + spacing
             rowHeight = max(rowHeight, size.height)
+        }
+    }
+}
+
+/// [bots] "Choose a folder on the Mac": the Mac's folders, browsed through `/api/sources/browse`
+/// like Add project (`MobileFolderBrowser`), then added to the bot's allowed folders.
+private struct MobileBotFolderPicker: View {
+    let base: URL
+    let onPick: (String) -> Void
+    @State private var path = ""
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(path.isEmpty ? "Loading folders" : path)
+                        .font(.system(size: 14, design: .monospaced)).foregroundStyle(T3M.fg)
+                        .lineLimit(2).truncationMode(.middle)
+                        .padding(.horizontal, 16)
+                        .accessibilityLabel("Selected folder, \(path)")
+                    MobileFolderBrowser(base: base, path: $path)
+                }
+                .padding(.vertical, 12).padding(.horizontal, 16)
+            }
+            .background(T3M.screen.ignoresSafeArea())
+            .navigationTitle("Choose a folder")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Allow") {
+                        onPick(path)
+                        dismiss()
+                    }
+                    .disabled(path.isEmpty)
+                }
+            }
         }
     }
 }

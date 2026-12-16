@@ -363,7 +363,7 @@ struct MobileScreensAddProjectNew: View {
 
 // MARK: - Folder browser (FolderBrowser)
 
-private struct MobileFolderBrowser: View {
+struct MobileFolderBrowser: View { // [bots] also used by the bot settings' folder picker
     let base: URL
     @Binding var path: String
     var cloning = false

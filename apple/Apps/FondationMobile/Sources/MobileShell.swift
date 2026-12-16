@@ -685,7 +685,7 @@ struct MobileShellView: View {
             Spacer(minLength: 16)
             systemBanners.frame(width: colWidth).padding(.bottom, 6)
             HStack(spacing: 6) {
-                MobileNewChatProjectChip(project: currentProject, projects: store.shell?.projects ?? [],
+                MobileNewChatProjectChip(project: currentProject, projects: store.userProjects,
                                          onPick: { b1PickProject($0) })
                 if multipleEnvironments { MobileScreensEnvironmentChip(store: store) }
             }
@@ -732,7 +732,7 @@ struct MobileShellView: View {
                 .accessibilityAddTraits(.isHeader)
             Menu {
                 Button("No project") { draftProjectId = nil }
-                ForEach(store.shell?.projects ?? []) { p in
+                ForEach(store.userProjects) { p in
                     Button(p.name) { draftProjectId = p.id }
                 }
             } label: {

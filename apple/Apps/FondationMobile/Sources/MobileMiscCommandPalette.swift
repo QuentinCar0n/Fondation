@@ -57,7 +57,7 @@ struct MobileCommandPalette: View {
     }
 
     private var envLabel: String { msHostLabel(store) }
-    private var projects: [Project] { store.shell?.projects ?? [] }
+    private var projects: [Project] { store.userProjects } // [bots] no "New thread in <bot project>"
     private var threads: [ThreadSummary] { (store.shell?.activeThreads ?? []).filter { $0.isSideChat != true } }
     private var activeThread: ThreadSummary? { threads.first { $0.id == activeThreadId } }
 

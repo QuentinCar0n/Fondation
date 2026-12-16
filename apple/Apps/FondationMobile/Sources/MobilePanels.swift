@@ -82,7 +82,7 @@ struct MobileSidebar: View {
             Menu {
                 Picker("Projects", selection: $scope) {
                     Text("All projects").tag("all")
-                    ForEach(store.shell?.projects ?? []) { p in Text(p.name).tag(p.id) }
+                    ForEach(store.userProjects) { p in Text(p.name).tag(p.id) }
                 }
             } label: {
                 T3Icon(name: .folder, size: 16, color: scope == "all" ? T3.fgMuted(scheme) : T3.fg(scheme))

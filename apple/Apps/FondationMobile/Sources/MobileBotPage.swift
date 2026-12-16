@@ -34,7 +34,9 @@ struct MobileBotPage: View {
     @State private var notices = MobileBotNotices.shared
     @State private var selection = MobileBotsSelection.shared
     /// The app's read-aloud controller, for the thread view of the Conversation tab.
-    @State private var voice = VoiceController.active ?? VoiceController()
+    /// Only when the app has no voice controller yet; the app's own one (`VoiceController.active`)
+    /// is used otherwise, so opening the page never creates a second one.
+    @State private var spareVoice: VoiceController?
 
     init(store: FondationStoreViewModel, botId: String, initialTab: MobileBotTab = .conversation) {
         self.store = store
@@ -49,6 +51,7 @@ struct MobileBotPage: View {
             if let bot {
                 header(bot)
                 content(bot)
+                    .id(bot.id) // per-bot state (turn filter, drafts) never carries over to another bot
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             } else {
                 missing
@@ -162,8 +165,13 @@ struct MobileBotPage: View {
                 Text("This bot has no conversation yet.").font(.system(size: 14)).foregroundStyle(T3M.muted).padding(24)
             } else {
                 // The usual thread view: messages, composer and approval cards (MobileApprovalCard).
-                MobileShellView(store: store, voice: voice, embeddedThreadId: bot.homeThreadId, embedded: true)
-                    .id(bot.homeThreadId)
+                if let voice = VoiceController.active ?? spareVoice {
+                    MobileShellView(store: store, voice: voice, embeddedThreadId: bot.homeThreadId, embedded: true)
+                        .id(bot.homeThreadId)
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, minHeight: 200)
+                        .onAppear { spareVoice = VoiceController() }
+                }
             }
         case .screen:
             MobileBotScreenTab(store: store, bot: bot)

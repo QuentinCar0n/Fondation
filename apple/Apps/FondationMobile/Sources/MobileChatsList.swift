@@ -399,7 +399,10 @@ struct MobileChatsListScreen: View {
     private var archivedMatches: [ThreadSummary] {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return [] }
-        return store.archivedThreads.filter { $0.title.localizedCaseInsensitiveContains(q) || messageSearch.threadIds.contains($0.id) }
+        // [bots] An archived bot thread (a deleted bot's home thread) stays out of search.
+        return store.archivedThreads.filter {
+            !isBotProject($0.projectId) && ($0.title.localizedCaseInsensitiveContains(q) || messageSearch.threadIds.contains($0.id))
+        }
     }
 
     private func archivedHitRow(_ t: ThreadSummary) -> some View {

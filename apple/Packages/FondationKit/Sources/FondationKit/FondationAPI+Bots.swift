@@ -123,7 +123,8 @@ public extension FondationStoreViewModel {
     @discardableResult
     func applyBotsList(_ list: [Bot], generation: Int) -> Bool {
         guard generation == botsGeneration else { return false }
-        bots = list
+        // Same list: no write, so views that read `bots` (chats list, bot page) do not render again.
+        if bots != list { bots = list }
         if let first = list.first { botScreenHolder = first.screenHolder }
         return true
     }

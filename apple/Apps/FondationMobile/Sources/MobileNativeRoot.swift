@@ -93,7 +93,8 @@ struct MobileNativeRoot: View {
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .mobileScreensReplace)) { n in
                     guard let r = n.object as? MobileScreensRoute else { return }
-                    if path.isEmpty { path = [.screen(r)] } else { path[path.count - 1] = .screen(r) }
+                    // [bots] `root`: an iPad sidebar row opens the route alone, like a thread row.
+                    if path.isEmpty || n.userInfo?["root"] as? Bool == true { path = [.screen(r)] } else { path[path.count - 1] = .screen(r) }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .mobileScreensProjectAdded)) { n in
                     tab = .chats; path = [.draft(n.object as? String)]
@@ -213,7 +214,10 @@ struct MobileNativeRoot: View {
                             switch route {
                             case .thread(let id):
                                 // [ios-misc] Une autre route .thread remplace la vue (Watch live d'un workflow).
-                                if let reason = MobileThreadBRouteState.shared.reason(threadId: id, store: store) {
+                                // [bots] A bot's home thread, opened from a link, search or a notification, shows its bot page.
+                                if let botId = MobileBotsData.botId(forHomeThread: id, store: store) {
+                                    MobileBotPage(store: store, botId: botId, initialTab: .conversation)
+                                } else if let reason = MobileThreadBRouteState.shared.reason(threadId: id, store: store) {
                                     MobileThreadBUnavailableScreen(store: store, threadId: id, reason: reason) // [threads-B]
                                 } else {
                                 MobileScreensRenderGuard(title: "This screen couldn't be displayed") { // [ios-screens] RenderErrorBoundary
@@ -267,6 +271,8 @@ struct MobileNativeRoot: View {
 
     private var activeThreadId: String? {
         guard tab == .chats, case .thread(let id)? = path.last else { return nil }
+        // [bots] A home thread shown as a bot page gets no thread commands (Continue elsewhere, Share).
+        guard MobileBotsData.botId(forHomeThread: id, store: store) == nil else { return nil }
         return id
     }
 
@@ -278,7 +284,10 @@ struct MobileNativeRoot: View {
         case .addProject: tab = .chats; path.append(.screen(.addProject)) // [ios-screens] route poussée comme T3
         case .tab(let t): tab = t == "usage" ? .usage : .settings
         case .settings(let title): paletteSheet = .settings(title)
-        case .openThread(let id): tab = .chats; path = [.thread(id)]
+        case .openThread(let id):
+            tab = .chats
+            // [bots] A bot's home thread opens on its bot page.
+            if let botId = MobileBotsData.botId(forHomeThread: id, store: store) { path = [.screen(.bot(id: botId))] } else { path = [.thread(id)] }
         case .triage: Task { await MobileScreensTriage.start(store: store) } // [ios-screens] MobileScreensTriage.swift
         case .threadCommand(let c):
             guard let tid = activeThreadId else { return }
@@ -414,7 +423,7 @@ struct MobileChatsScreen: View {
             Menu {
                 Picker("Project", selection: $projectScope) {
                     Text("All projects").tag("all")
-                    ForEach(store.shell?.projects ?? []) { p in Text(p.name).tag(p.id) }
+                    ForEach(store.userProjects) { p in Text(p.name).tag(p.id) }
                 }
                 .pickerStyle(.inline)
             } label: {
@@ -452,7 +461,7 @@ struct MobileChatsScreen: View {
             Section("Project") {
                 Picker("Project", selection: $projectScope) {
                     Text("All projects").tag("all")
-                    ForEach(store.shell?.projects ?? []) { p in Text(p.name).tag(p.id) }
+                    ForEach(store.userProjects) { p in Text(p.name).tag(p.id) }
                 }
                 .pickerStyle(.inline)
             }

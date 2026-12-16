@@ -45,7 +45,7 @@ struct MobileDraftContextRow: View {
             if showProjectAndEnvironment {
             Menu {
                 Button("No project") { onPickProject(nil) }
-                ForEach(store.shell?.projects ?? []) { p in Button(p.name) { onPickProject(p.id) } }
+                ForEach(store.userProjects) { p in Button(p.name) { onPickProject(p.id) } }
             } label: { chip("folder", project?.name ?? "No project", chevron: true) }
             .accessibilityLabel("Project: \(project?.name ?? "No project")")
             .accessibilityHint("Opens the project picker")

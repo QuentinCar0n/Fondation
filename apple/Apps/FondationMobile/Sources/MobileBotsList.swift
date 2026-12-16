@@ -14,7 +14,6 @@ struct MobileBotsList: View {
     @State private var showNewBot = false
     @State private var busy = false
     @State private var loaded = false
-    @State private var confirmStop = false
     @State private var notices = MobileBotNotices.shared
 
     var body: some View {
@@ -76,12 +75,6 @@ struct MobileBotsList: View {
                 }
             }
         }
-        .confirmationDialog("Stop every bot?", isPresented: $confirmStop, titleVisibility: .visible) {
-            Button("Stop all", role: .destructive) { stopAll() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Each bot stops after its current action and stays stopped until you resume them.")
-        }
         .overlay(alignment: .bottom) { MobileBotNoticeView(notices: notices) }
     }
 
@@ -98,11 +91,19 @@ struct MobileBotsList: View {
                     Spacer(minLength: 0)
                 }
                 MobileBotWideButton(title: "Resume all", icon: "play.fill", tint: T3M.primary, busy: busy) {
-                    run { await store.resumeAllBots() }
+                    run {
+                        await store.resumeAllBots()
+                        if store.botsStopped {
+                            notices.error("Could not resume the bots", store.isConnected
+                                ? "The Mac did not confirm. Try again."
+                                : "Not connected to your Mac.")
+                        }
+                    }
                 }
             } else {
+                // The emergency control: one tap, no dialog ("Resume all" undoes it).
                 MobileBotWideButton(title: "Stop all", icon: "stop.fill", tint: FondationPalette.diffRed, busy: busy) {
-                    confirmStop = true
+                    stopAll()
                 }
                 Text("Stops every bot at once, wherever it is in its turn.")
                     .font(.system(size: 13)).foregroundStyle(T3M.muted)
@@ -114,7 +115,14 @@ struct MobileBotsList: View {
     }
 
     private func stopAll() {
-        run { await store.stopAllBots() }
+        run {
+            await store.stopAllBots()
+            if !store.botsStopped {
+                notices.error("Could not stop the bots", store.isConnected
+                    ? "The Mac did not confirm the stop. Try again."
+                    : "Not connected to your Mac.")
+            }
+        }
     }
 
     private func run(_ action: @escaping () async -> Void) {
@@ -221,7 +229,10 @@ struct MobileBotsEntry: View {
         .buttonStyle(MobileRowPressStyle())
         .padding(.horizontal, 16).padding(.vertical, 6)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Bots, \(summary)")
+        .accessibilityLabel({
+            let waiting = MobileBotsData.totalWaiting(store)
+            return "Bots, \(summary)" + (waiting > 0 ? ", \(waiting) waiting for your OK" : "")
+        }())
         .accessibilityAddTraits(.isButton)
     }
 
@@ -251,7 +262,7 @@ struct MobileBotsEntry: View {
 
     private var sidebarSection: some View {
         VStack(spacing: 0) {
-            Button { MobileScreens.replace(.bots()) } label: {
+            Button { MobileScreens.replaceRoot(.bots()) } label: {
                 HStack(spacing: 6) {
                     Text("Bots").font(.system(size: 13, weight: .medium))
                     Spacer()
@@ -269,7 +280,7 @@ struct MobileBotsEntry: View {
             .accessibilityLabel(store.botsStopped ? "Bots, all stopped" : "Bots")
             .accessibilityHint("Opens the list of bots")
             if store.bots.isEmpty {
-                Button { MobileScreens.replace(.bots(newBot: true)) } label: {
+                Button { MobileScreens.replaceRoot(.bots(newBot: true)) } label: {
                     HStack(spacing: 10) {
                         Image(systemName: "plus").font(.system(size: 14, weight: .medium)).frame(width: 22)
                         Text("New bot").font(.system(size: 15))
@@ -284,7 +295,7 @@ struct MobileBotsEntry: View {
             ForEach(store.bots) { bot in
                 let waiting = MobileBotsData.waiting(bot, store: store)
                 let active = selection.activeBotId == bot.id
-                Button { MobileScreens.replace(.bot(id: bot.id)) } label: {
+                Button { MobileScreens.replaceRoot(.bot(id: bot.id)) } label: {
                     HStack(spacing: 10) {
                         MobileBotAvatar(avatar: bot.avatar, name: bot.name, size: 22)
                         Text(bot.name).font(.system(size: 15, weight: active ? .semibold : .regular))
@@ -338,6 +349,13 @@ enum MobileBotsData {
     /// thread of a bot's project (`prj_bot_<id>`).
     static func hidesThread(projectId: String, threadId: String, homeThreadIds: Set<String>) -> Bool {
         isBotProject(projectId) || homeThreadIds.contains(threadId)
+    }
+
+    /// The bot whose home thread this is: opening that thread from search, the palette or a link
+    /// shows the bot page instead of a plain thread.
+    static func botId(forHomeThread threadId: String, store: FondationStoreViewModel) -> String? {
+        guard !threadId.isEmpty else { return nil }
+        return store.bots.first { $0.homeThreadId == threadId }?.id
     }
 
     static func accessibility(name: String, status: BotStatus, reason: String?, waiting: Int) -> String {
@@ -556,6 +574,7 @@ final class MobileBotNotices {
 
     private func show(_ notice: Notice) {
         withAnimation(.snappy(duration: 0.25)) { current = notice }
+        AccessibilityNotification.Announcement(notice.detail.map { "\(notice.title). \($0)" } ?? notice.title).post()
         let id = notice.id
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(notice.success ? 2.2 : 4.5))
@@ -588,4 +607,18 @@ struct MobileBotNoticeView: View {
             .accessibilityAddTraits(.isStaticText)
         }
     }
+}
+
+extension MobileScreens {
+    /// [bots] iPad sidebar: opens the route as the only screen of the detail column, like a thread
+    /// row (`path = [.thread(id)]`), instead of replacing only the top of the stack.
+    static func replaceRoot(_ route: MobileScreensRoute) {
+        NotificationCenter.default.post(name: .mobileScreensReplace, object: route, userInfo: ["root": true])
+    }
+}
+
+extension FondationStoreViewModel {
+    /// [bots] The user's projects, without the bots' projects (`prj_bot_<id>`): the lists that start a
+    /// thread or pick a project never offer a bot's project.
+    var userProjects: [Project] { (shell?.projects ?? []).filter { !$0.isBotProject } }
 }

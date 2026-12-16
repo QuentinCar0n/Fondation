@@ -13,6 +13,7 @@ struct MobileBotScreenTab: View {
     @State private var updatedAt: Date?
     @State private var busy = false
     @State private var notices = MobileBotNotices.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ScrollView {
@@ -32,7 +33,18 @@ struct MobileBotScreenTab: View {
             .frame(maxWidth: 900, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .task(id: bot.id) { await poll() }
+        // The poll stops in the background (read-aloud or picture in picture keep the app alive)
+        // and starts again in the foreground. `.background` only: Split View keeps the feed.
+        .task(id: "\(bot.id)|\(scenePhase == .background)") {
+            guard scenePhase != .background else { return }
+            await poll()
+        }
+        // A new bot clears the last capture; coming back to the foreground keeps it.
+        .onChange(of: bot.id) {
+            image = nil
+            etag = nil
+            updatedAt = nil
+        }
     }
 
     @ViewBuilder
@@ -72,7 +84,7 @@ struct MobileBotScreenTab: View {
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(T3M.border, lineWidth: 1))
-                .accessibilityLabel("Latest screenshot taken by \(bot.name)")
+                .accessibilityLabel("Latest screenshot taken by \(bot.name)\(cardTarget != nil ? ", target ringed" : "")")
         } else {
             VStack(spacing: 8) {
                 Image(systemName: "rectangle.dashed").font(.system(size: 30, weight: .light)).foregroundStyle(T3M.tertiary)
@@ -101,14 +113,12 @@ struct MobileBotScreenTab: View {
 
     /// Long-poll: the daemon holds each request up to 1.5 s until the capture changes.
     private func poll() async {
-        image = nil
-        etag = nil
-        updatedAt = nil
         while !Task.isCancelled {
             let started = Date()
             var fresh = false
             if let (data, tag) = await store.botScreen(bot.id, since: etag, waitMs: 1500) {
-                if let img = UIImage(data: data) {
+                // Decoded off the main thread: drawing a lazy UIImage would decode it there.
+                if let img = await UIImage(data: data)?.byPreparingForDisplay() {
                     image = img
                     updatedAt = Date()
                 }

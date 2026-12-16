@@ -205,6 +205,7 @@ async fn run_read(
 ) -> Value {
     let started = Instant::now();
     let target = sanitize_target(tool, args, None);
+    let row = CallRow::arm(rt, bot, turn, tool, target, JournalDecision::Auto, started);
     let call = ComputerCall {
         tool: tool.to_string(),
         args: args.clone(),
@@ -215,20 +216,12 @@ async fn run_read(
         Decision::Execute => {}
         Decision::Refuse(reason) => {
             let (outcome, text) = refusal(&reason);
-            let rec = Record::new(tool, target, JournalDecision::Blocked, outcome, started);
-            rec.save(rt, bot, turn, None);
+            row.save(JournalDecision::Blocked, outcome);
             return text_result(text, true);
         }
         Decision::AskCard => {
             // Reads never need a card; fail closed if the policy ever says so.
-            let rec = Record::new(
-                tool,
-                target,
-                JournalDecision::Blocked,
-                JournalOutcome::Error,
-                started,
-            );
-            rec.save(rt, bot, turn, None);
+            row.save(JournalDecision::Blocked, JournalOutcome::Error);
             return text_result(format!("{tool} needs an approval card."), true);
         }
     }
@@ -239,20 +232,16 @@ async fn run_read(
         args: with_defaults(tool, args),
         workspace: BotWorkspace::Session,
     };
-    let decision = JournalDecision::Auto;
-    let flight = InFlight::arm(rt, bot, turn, tool, target, decision, started);
-    let reply = call_in_turn(rt, turn, req).await;
-    let target = flight.disarm();
-    match reply {
-        None => stopped_call(rt, bot, turn, tool, target, decision, started),
+    match call_in_turn(rt, turn, req).await {
+        None => row.stopped(),
         Some(Ok(resp)) => {
             rt.supervisor.helper_ok(&bot.id);
-            succeeded(rt, bot, turn, tool, target, decision, resp, started).await
+            succeeded(row, resp).await
         }
         Some(Err(e)) => {
             let (outcome, text) = helper_failure(rt, bot, &e).await;
-            let rec = Record::new(tool, target, decision, outcome, started);
-            rec.save(rt, bot, turn, None);
+            let decision = row.decision;
+            row.save(decision, outcome);
             text_result(text, true)
         }
     }
@@ -278,36 +267,27 @@ async fn call_in_turn(
     }
 }
 
-/// Journals a call the global stop (or the end of the turn) cut or outlived, and gives the
-/// model the stop text.
-fn stopped_call(
-    rt: &BotsRuntime,
-    bot: &Bot,
-    turn: &ActiveTurn,
-    tool: &'static str,
-    target: Value,
-    decision: JournalDecision,
-    started: Instant,
-) -> Value {
-    let rec = Record::new(tool, target, decision, JournalOutcome::Stopped, started);
-    rec.save(rt, bot, turn, None);
-    text_result(STOPPED_TEXT, true)
-}
-
-/// A helper call in flight. If its future is dropped before `disarm` (the MCP request went
-/// away, as when a stop ends the agent's session), the call is journaled `stopped`: every tool
-/// call leaves one row.
-struct InFlight<'a> {
+/// The journal row of one computer call, armed when the call starts. Every path settles it
+/// once with `save` (or `stopped`, or `succeeded`). If the call's future is dropped first (the
+/// MCP request went away, as when a stop ends the agent's session), `Drop` journals the call
+/// `stopped` with the target and decision known at that point: during the inspect or the card
+/// wait the decision is `blocked` (as for a stop during the card wait), during the helper call
+/// it is the decision taken. Every tool call leaves exactly one row.
+struct CallRow<'a> {
     rt: &'a BotsRuntime,
     bot: &'a Bot,
     turn: &'a ActiveTurn,
     tool: &'static str,
-    target: Option<Value>,
-    decision: JournalDecision,
     started: Instant,
+    id: String,
+    target: Value,
+    decision: JournalDecision,
+    /// Thumbnail being written for this row: removed if the row ends up `stopped` by a drop.
+    thumb: Option<String>,
+    armed: bool,
 }
 
-impl<'a> InFlight<'a> {
+impl<'a> CallRow<'a> {
     fn arm(
         rt: &'a BotsRuntime,
         bot: &'a Bot,
@@ -322,56 +302,86 @@ impl<'a> InFlight<'a> {
             bot,
             turn,
             tool,
-            target: Some(target),
-            decision,
             started,
+            id: new_journal_id(),
+            target,
+            decision,
+            thumb: None,
+            armed: true,
         }
     }
 
-    /// The call settled: the caller journals it. Returns the target.
-    fn disarm(mut self) -> Value {
-        self.target.take().unwrap_or_default()
+    fn record(&mut self, decision: JournalDecision, outcome: JournalOutcome) -> Record {
+        Record {
+            id: std::mem::take(&mut self.id),
+            tool: self.tool,
+            target: std::mem::take(&mut self.target),
+            decision,
+            outcome,
+            duration_ms: u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        }
+    }
+
+    /// Settles the row: one journal entry, nothing more on drop.
+    fn save(self, decision: JournalDecision, outcome: JournalOutcome) {
+        self.save_with(decision, outcome, None, None);
+    }
+
+    fn save_with(
+        mut self,
+        decision: JournalDecision,
+        outcome: JournalOutcome,
+        duration_ms: Option<u64>,
+        thumb_path: Option<String>,
+    ) {
+        self.armed = false;
+        self.thumb = None;
+        let mut rec = self.record(decision, outcome);
+        if let Some(ms) = duration_ms {
+            rec.duration_ms = ms;
+        }
+        rec.save(self.rt, self.bot, self.turn, thumb_path);
+    }
+
+    /// The call was cut or outlived by a stop: journaled `stopped`, the stop text for the model.
+    fn stopped(self) -> Value {
+        let decision = self.decision;
+        self.save(decision, JournalOutcome::Stopped);
+        text_result(STOPPED_TEXT, true)
     }
 }
 
-impl Drop for InFlight<'_> {
+impl Drop for CallRow<'_> {
     fn drop(&mut self) {
-        if let Some(target) = self.target.take() {
-            stopped_call(
-                self.rt,
-                self.bot,
-                self.turn,
-                self.tool,
-                target,
-                self.decision,
-                self.started,
-            );
+        if !self.armed {
+            return;
         }
+        remove_preview(self.thumb.take().as_deref());
+        let rec = self.record(self.decision, JournalOutcome::Stopped);
+        rec.save(self.rt, self.bot, self.turn, None);
     }
 }
 
 /// A helper call that worked: capture kept for the Screen tab, thumbnail, journal entry.
-#[allow(clippy::too_many_arguments)]
-async fn succeeded(
-    rt: &BotsRuntime,
-    bot: &Bot,
-    turn: &ActiveTurn,
-    tool: &'static str,
-    target: Value,
-    decision: JournalDecision,
-    resp: HelperResponse,
-    started: Instant,
-) -> Value {
-    let mut rec = Record::new(tool, target, decision, JournalOutcome::Ok, started);
-    if let Some(ms) = resp.duration_ms {
-        rec.duration_ms = ms;
-    }
+async fn succeeded(mut row: CallRow<'_>, resp: HelperResponse) -> Value {
+    let (rt, bot) = (row.rt, row.bot);
     let capture = resp
         .screenshot_jpeg_b64
         .and_then(|b64| decode_jpeg(&b64, bot).map(|bytes| (b64, bytes)));
     let thumb = resp.thumb_jpeg_b64.and_then(|b64| decode_jpeg(&b64, bot));
     let thumb_path = match thumb {
-        Some(bytes) => write_journal_file(rt, bot, &format!("{}.jpg", rec.id), &bytes).await,
+        Some(bytes) => {
+            let name = format!("{}.jpg", row.id);
+            // Known before the write: a drop mid-write still removes the file.
+            row.thumb = Some(
+                rt.paths
+                    .journal_dir(&bot.id)
+                    .join(&name)
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+            write_journal_file(rt, bot, &name, &bytes).await
+        }
         None => None,
     };
     let result_text = resp.result.unwrap_or_else(|| json!({})).to_string();
@@ -380,7 +390,8 @@ async fn succeeded(
         rt.screens.set(&bot.id, bytes);
         content.push(json!({ "type": "image", "data": b64, "mimeType": "image/jpeg" }));
     }
-    rec.save(rt, bot, turn, thumb_path);
+    let decision = row.decision;
+    row.save_with(decision, JournalOutcome::Ok, resp.duration_ms, thumb_path);
     json!({ "content": content, "isError": false })
 }
 
@@ -475,37 +486,37 @@ async fn run_action(
     raw_args: &Value,
 ) -> Value {
     let started = Instant::now();
+    let target = sanitize_target(tool, raw_args, None);
+    // Not authorized yet: a drop before the decision journals `blocked`.
+    let mut row = CallRow::arm(
+        rt,
+        bot,
+        turn,
+        tool,
+        target,
+        JournalDecision::Blocked,
+        started,
+    );
     // `app_open` of a path: canonicalized once, and that same value is inspected, judged,
     // granted and sent to the helper (no swap between the check and the open).
     let args = match checked_args(tool, raw_args) {
         Ok(a) => a,
         Err(text) => {
-            let target = sanitize_target(tool, raw_args, None);
-            let rec = Record::new(
-                tool,
-                target,
-                JournalDecision::Blocked,
-                JournalOutcome::Error,
-                started,
-            );
-            rec.save(rt, bot, turn, None);
+            row.save(JournalDecision::Blocked, JournalOutcome::Error);
             return text_result(text, true);
         }
     };
+    row.target = sanitize_target(tool, &args, None);
     if let Some(reason) = protection(rt, turn) {
         let not_run = NotRun::refused(&reason);
-        let target = sanitize_target(tool, &args, None);
-        let rec = Record::new(tool, target, not_run.decision, not_run.outcome, started);
-        rec.save(rt, bot, turn, None);
+        row.save(not_run.decision, not_run.outcome);
         return text_result(not_run.text, true);
     }
     let info = match inspect(rt.helper.as_ref(), tool, &inspect_args(&args)).await {
         Ok(i) => i,
         Err(e) => {
             let (outcome, text) = helper_failure(rt, bot, &e).await;
-            let target = sanitize_target(tool, &args, None);
-            let rec = Record::new(tool, target, JournalDecision::Blocked, outcome, started);
-            rec.save(rt, bot, turn, None);
+            row.save(JournalDecision::Blocked, outcome);
             return text_result(text, true);
         }
     };
@@ -518,15 +529,14 @@ async fn run_action(
                 .iter()
                 .any(|r| r.as_deref() == Some(SECURE_FIELD_ROLE)),
     };
-    let target = action_target(&call, &info);
-    let decision = match authorize(rt, bot, turn, &call, &info, &target).await {
-        Ok(d) => d,
+    row.target = action_target(&call, &info);
+    match authorize(rt, bot, turn, &call, &info, &row.target).await {
+        Ok(d) => row.decision = d,
         Err(not_run) => {
-            let rec = Record::new(tool, target, not_run.decision, not_run.outcome, started);
-            rec.save(rt, bot, turn, None);
+            row.save(not_run.decision, not_run.outcome);
             return text_result(not_run.text, true);
         }
-    };
+    }
     let req = HelperRequest {
         id: uuid::Uuid::new_v4().to_string(),
         token: String::new(),
@@ -534,20 +544,17 @@ async fn run_action(
         args,
         workspace: BotWorkspace::Session,
     };
-    let flight = InFlight::arm(rt, bot, turn, tool, target, decision, started);
-    let reply = call_in_turn(rt, turn, req).await;
-    let target = flight.disarm();
-    match reply {
-        None => stopped_call(rt, bot, turn, tool, target, decision, started),
+    match call_in_turn(rt, turn, req).await {
+        None => row.stopped(),
         Some(Ok(resp)) => {
             turn.actions.fetch_add(1, Ordering::SeqCst);
             rt.supervisor.helper_ok(&bot.id);
-            succeeded(rt, bot, turn, tool, target, decision, resp, started).await
+            succeeded(row, resp).await
         }
         Some(Err(e)) => {
             let (outcome, text) = helper_failure(rt, bot, &e).await;
-            let rec = Record::new(tool, target, decision, outcome, started);
-            rec.save(rt, bot, turn, None);
+            let decision = row.decision;
+            row.save(decision, outcome);
             text_result(text, true)
         }
     }
@@ -1059,23 +1066,6 @@ struct Record {
 }
 
 impl Record {
-    fn new(
-        tool: &'static str,
-        target: Value,
-        decision: JournalDecision,
-        outcome: JournalOutcome,
-        started: Instant,
-    ) -> Self {
-        Self {
-            id: new_journal_id(),
-            tool,
-            target,
-            decision,
-            outcome,
-            duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-        }
-    }
-
     /// Appends the entry, publishes `BotEvent::Journal` and logs `bot_tool_call` (no target,
     /// no result, no capture in the log).
     fn save(self, rt: &BotsRuntime, bot: &Bot, turn: &ActiveTurn, thumb_path: Option<String>) {
@@ -2863,6 +2853,47 @@ mod tests {
             (j[0].tool.as_str(), j[0].decision, j[0].outcome),
             ("type", JournalDecision::Auto, JournalOutcome::Stopped)
         );
+    }
+
+    #[tokio::test]
+    async fn dropped_while_card_pending_is_journaled_stopped() {
+        let (_d, t) = rig();
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        let turn = new_turn();
+        let call = spawn_call(&t, &turn, "click", json!({"x": 1, "y": 2}));
+        let card = wait_card(&t, 1).await;
+        // The request goes away while the card waits for an answer (minutes, possibly).
+        call.abort();
+        let j = settle(&t, 1).await;
+        assert_eq!(
+            (j[0].tool.as_str(), j[0].decision, j[0].outcome),
+            ("click", JournalDecision::Blocked, JournalOutcome::Stopped)
+        );
+        assert_eq!(j[0].target, json!({"x": 1, "y": 2, "app": NOTES}));
+        assert!(j[0].thumb_path.is_none());
+        assert_eq!(
+            t.host.closed.lock().clone(),
+            vec![(THREAD.to_string(), card.request_id, CardAnswer::Stopped)]
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(journal(&t).len(), 1);
+        assert!(t.helper.calls_for("click").is_empty());
+    }
+
+    #[tokio::test]
+    async fn dropped_during_inspect_is_journaled_stopped() {
+        let (_d, t, holding) = holding_rig("inspect");
+        let turn = new_turn();
+        let call = spawn_call(&t, &turn, "click", json!({"x": 1, "y": 2}));
+        holding.started.notified().await;
+        call.abort();
+        let j = settle(&t, 1).await;
+        assert_eq!(
+            (j[0].tool.as_str(), j[0].decision, j[0].outcome),
+            ("click", JournalDecision::Blocked, JournalOutcome::Stopped)
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(journal(&t).len(), 1);
     }
 
     #[tokio::test]

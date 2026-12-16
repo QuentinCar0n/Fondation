@@ -115,12 +115,44 @@ pub struct BotChannelStats {
     pub telegram: ChannelStats,
 }
 
-/// A message pushed to an inbox: its `chat.db` guid (no handle, no text) and when.
+/// A message pushed to an inbox: its `chat.db` guid (no handle, no text), when it was pushed
+/// and the message's own date.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeliveredGuid {
     pub guid: String,
     pub at_ms: i64,
+    /// `dateMs` of the row. Absent in lists written before it was kept: `at_ms` stands in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date_ms: Option<i64>,
+}
+
+/// The delivered guids (`bots.imessage.delivered`) and the watermark left by the guids
+/// evicted past [`MAX_DELIVERED_GUIDS`]: a row dated at or before `evicted_upto_ms` may be one
+/// of them, so it is never pushed.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeliveredLog {
+    pub guids: Vec<DeliveredGuid>,
+    #[serde(default)]
+    pub evicted_upto_ms: Option<i64>,
+}
+
+impl DeliveredLog {
+    /// True when `guid` was pushed, or the row (dated `date_ms`) may be an evicted one.
+    pub fn may_be_delivered(&self, guid: &str, date_ms: i64) -> bool {
+        self.evicted_upto_ms.is_some_and(|w| date_ms <= w)
+            || self.guids.iter().any(|d| d.guid == guid)
+    }
+}
+
+/// On disk: the log object, or the bare list an earlier build wrote (no watermark). Anything
+/// else is unreadable.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum StoredDelivered {
+    Log(DeliveredLog),
+    Legacy(Vec<DeliveredGuid>),
 }
 
 /// Bidi marks and zero-width characters that Contacts and other apps wrap around a copied
@@ -355,15 +387,23 @@ impl ChannelState {
             .map_err(|_| CURSOR_SAVE_FAILED.to_string())
     }
 
-    /// Guids already pushed. A store failure is an error: without the list, a replayed row
-    /// could not be told apart. An unreadable value reads as empty.
-    pub fn try_imessage_delivered(&self) -> Result<Vec<DeliveredGuid>, String> {
+    /// Guids already pushed and the eviction watermark. A store failure or an unreadable
+    /// value is an error, never an empty list: without the list, a replayed row could not be
+    /// told apart.
+    pub fn try_imessage_delivered_log(&self) -> Result<DeliveredLog, String> {
         match self.store.get_kv(KV_IMESSAGE_DELIVERED) {
-            Ok(Some(v)) => Ok(serde_json::from_value(v).unwrap_or_else(|_| {
-                tracing::warn!("bots_channel_state_unreadable");
-                Vec::new()
-            })),
-            Ok(None) => Ok(Vec::new()),
+            Ok(Some(v)) => match serde_json::from_value(v) {
+                Ok(StoredDelivered::Log(log)) => Ok(log),
+                Ok(StoredDelivered::Legacy(guids)) => Ok(DeliveredLog {
+                    guids,
+                    evicted_upto_ms: None,
+                }),
+                Err(_) => {
+                    tracing::warn!("bots_channel_state_unreadable");
+                    Err(CURSOR_READ_FAILED.to_string())
+                }
+            },
+            Ok(None) => Ok(DeliveredLog::default()),
             Err(e) => {
                 tracing::warn!(error = %e, "bots_channel_state_read_failed");
                 Err(CURSOR_READ_FAILED.to_string())
@@ -371,24 +411,43 @@ impl ChannelState {
         }
     }
 
-    /// Stores `list` without the entries older than `window_ms` before `now_ms`, capped at
-    /// [`MAX_DELIVERED_GUIDS`] (the most recent kept).
-    pub fn set_imessage_delivered(
+    /// The guids of [`Self::try_imessage_delivered_log`].
+    pub fn try_imessage_delivered(&self) -> Result<Vec<DeliveredGuid>, String> {
+        self.try_imessage_delivered_log().map(|l| l.guids)
+    }
+
+    /// Stores `log` without the guids pushed more than `window_ms` before `now_ms`, capped at
+    /// [`MAX_DELIVERED_GUIDS`] (the most recent kept). The newest message date among the
+    /// evicted guids raises the watermark; a watermark older than the window is dropped (every
+    /// row dated before it is stale). Returns what was stored.
+    pub fn set_imessage_delivered_log(
         &self,
-        list: &[DeliveredGuid],
+        log: &DeliveredLog,
         now_ms: i64,
         window_ms: i64,
-    ) -> Result<(), String> {
-        let mut kept: Vec<DeliveredGuid> = list
+    ) -> Result<DeliveredLog, String> {
+        let mut guids: Vec<DeliveredGuid> = log
+            .guids
             .iter()
             .filter(|d| now_ms.saturating_sub(d.at_ms) <= window_ms)
             .cloned()
             .collect();
-        if kept.len() > MAX_DELIVERED_GUIDS {
-            kept.drain(..kept.len() - MAX_DELIVERED_GUIDS);
+        let mut watermark = log.evicted_upto_ms;
+        if guids.len() > MAX_DELIVERED_GUIDS {
+            let evicted = guids.len() - MAX_DELIVERED_GUIDS;
+            let newest = guids
+                .drain(..evicted)
+                .map(|d| d.date_ms.unwrap_or(d.at_ms))
+                .max();
+            watermark = watermark.max(newest);
         }
-        self.write(KV_IMESSAGE_DELIVERED, &kept)
-            .map_err(|_| CURSOR_SAVE_FAILED.to_string())
+        let stored = DeliveredLog {
+            guids,
+            evicted_upto_ms: watermark.filter(|&w| now_ms.saturating_sub(w) <= window_ms),
+        };
+        self.write(KV_IMESSAGE_DELIVERED, &stored)
+            .map_err(|_| CURSOR_SAVE_FAILED.to_string())?;
+        Ok(stored)
     }
 
     pub fn bot_stats(&self, bot_id: &str) -> BotChannelStats {
@@ -829,21 +888,27 @@ mod tests {
         assert_eq!((tg.ignored_unknown, tg.unsupported), (0, 1));
     }
 
+    fn guid(name: &str, at_ms: i64, date_ms: i64) -> DeliveredGuid {
+        DeliveredGuid {
+            guid: name.into(),
+            at_ms,
+            date_ms: Some(date_ms),
+        }
+    }
+
     #[test]
     fn delivered_guids_are_pruned_and_capped() {
         let dir = tempfile::tempdir().unwrap();
         let s = state(dir.path());
         assert!(s.try_imessage_delivered().unwrap().is_empty());
         let day = 24 * 3600 * 1000;
-        let mut list = vec![DeliveredGuid {
-            guid: "old".into(),
-            at_ms: 0,
-        }];
-        list.extend((0..600).map(|i| DeliveredGuid {
-            guid: format!("g{i}"),
-            at_ms: day + i,
-        }));
-        s.set_imessage_delivered(&list, day + 1000, day).unwrap();
+        let mut guids = vec![guid("old", 0, 0)];
+        guids.extend((0..600).map(|i| guid(&format!("g{i}"), day + i, day + i)));
+        let log = DeliveredLog {
+            guids,
+            evicted_upto_ms: None,
+        };
+        s.set_imessage_delivered_log(&log, day + 1000, day).unwrap();
         let kept = s.try_imessage_delivered().unwrap();
         assert_eq!(kept.len(), MAX_DELIVERED_GUIDS);
         assert!(kept.iter().all(|d| d.guid != "old"));
@@ -852,6 +917,72 @@ mod tests {
         assert_eq!(s.try_imessage_db_id().unwrap(), None);
         s.set_imessage_db_id("12-34.5").unwrap();
         assert_eq!(s.try_imessage_db_id().unwrap().as_deref(), Some("12-34.5"));
+    }
+
+    /// Re-review minor 2: guids evicted past the cap leave a watermark, persisted with the
+    /// list: a row dated at or before it is treated as already delivered.
+    #[test]
+    fn evicted_guids_leave_a_persisted_watermark() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = state(dir.path());
+        let now = 10_000_000;
+        // Message dates out of push order: the newest evicted date wins.
+        let mut guids = vec![guid("a", now - 10, 5_000), guid("b", now - 9, 7_000)];
+        guids.extend(
+            (0..MAX_DELIVERED_GUIDS as i64).map(|i| guid(&format!("g{i}"), now, 9_000 + i)),
+        );
+        let log = DeliveredLog {
+            guids,
+            evicted_upto_ms: Some(1_000),
+        };
+        let stored = s.set_imessage_delivered_log(&log, now, now).unwrap();
+        assert_eq!(stored.guids.len(), MAX_DELIVERED_GUIDS);
+        assert_eq!(stored.evicted_upto_ms, Some(7_000));
+        drop(s);
+        let s = state(dir.path());
+        let read = s.try_imessage_delivered_log().unwrap();
+        assert_eq!(read, stored);
+        // "a" was evicted: not in the list, but its date is under the watermark.
+        assert!(read.may_be_delivered("a", 5_000));
+        assert!(read.may_be_delivered("unknown", 7_000));
+        assert!(!read.may_be_delivered("unknown", 7_001));
+        assert!(read.may_be_delivered("g3", 9_003));
+        // The watermark goes once every row dated before it is stale.
+        let later = s
+            .set_imessage_delivered_log(&read, 7_000 + now + 1, now)
+            .unwrap();
+        assert_eq!(later.evicted_upto_ms, None);
+        // A list written by the previous build (a bare array) still reads, without watermark.
+        s.store
+            .put_kv(
+                KV_IMESSAGE_DELIVERED,
+                &serde_json::json!([{"guid": "x", "atMs": 1}]),
+                0,
+            )
+            .unwrap();
+        let legacy = s.try_imessage_delivered_log().unwrap();
+        assert_eq!(legacy.guids[0].guid, "x");
+        assert_eq!(legacy.evicted_upto_ms, None);
+    }
+
+    /// Re-review minor 1: a corrupt list is an error like a store failure, never empty.
+    #[test]
+    fn unreadable_delivered_list_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = state(dir.path());
+        for bad in [
+            serde_json::json!("bad"),
+            serde_json::json!({"guids": 3}),
+            serde_json::json!([1, 2]),
+        ] {
+            s.store.put_kv(KV_IMESSAGE_DELIVERED, &bad, 0).unwrap();
+            assert_eq!(
+                s.try_imessage_delivered_log().unwrap_err(),
+                CURSOR_READ_FAILED,
+                "{bad}"
+            );
+            assert!(s.try_imessage_delivered().is_err());
+        }
     }
 
     #[test]

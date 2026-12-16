@@ -499,9 +499,10 @@ impl IMessageRunner {
         if let Some(rebased) = self.rebase_if_recreated(cursor, &poll)? {
             return Ok(rebased);
         }
+        // Unreadable (store failure or corrupt value): nothing is pushed.
         let mut delivered = self
             .state
-            .try_imessage_delivered()
+            .try_imessage_delivered_log()
             .map_err(|_| ChannelError::Local(CURSOR_READ_TEXT.into()))?;
         let routes = self.routes.read().clone();
         let mut reached = cursor;
@@ -534,19 +535,22 @@ impl IMessageRunner {
                     handle,
                     text,
                 } => {
-                    // The same message under a new ROWID (a base filled again by iCloud).
-                    if delivered.iter().any(|d| d.guid == row.guid) {
+                    // The same message under a new ROWID (a base filled again by iCloud), or
+                    // one dated at or before the guids evicted past the cap.
+                    if delivered.may_be_delivered(&row.guid, row.date_ms) {
                         tracing::info!(bot_id = %bot_id, "bots_imessage_duplicate_skipped");
                         skipped += 1;
                         continue;
                     }
-                    delivered.push(DeliveredGuid {
+                    delivered.guids.push(DeliveredGuid {
                         guid: row.guid.clone(),
                         at_ms: now_ms(),
+                        date_ms: Some(row.date_ms),
                     });
                     // Remembered before the push, like the cursor.
-                    self.state
-                        .set_imessage_delivered(&delivered, now_ms(), DELIVERED_WINDOW_MS)
+                    delivered = self
+                        .state
+                        .set_imessage_delivered_log(&delivered, now_ms(), DELIVERED_WINDOW_MS)
                         .map_err(|_| ChannelError::Local(CURSOR_SAVE_TEXT.into()))?;
                     let body = channel_body(ChannelKind::Imessage, &handle, &text);
                     let result = self
@@ -688,6 +692,121 @@ impl IMessageRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::channels::config::DeliveredLog;
+    use crate::test_support::FakeHelper;
+    use fondation_store::FondationStore;
+
+    const ME: &str = "+33612345678";
+
+    #[derive(Default)]
+    struct Sink(Mutex<Vec<String>>);
+
+    #[async_trait]
+    impl InboxSink for Sink {
+        async fn push(
+            &self,
+            _: &str,
+            _: InboxSource,
+            _: String,
+            body: String,
+        ) -> Result<(), String> {
+            self.0.lock().push(body);
+            Ok(())
+        }
+    }
+
+    /// A runner whose cursor is at 10, on a fake helper that answers each poll in turn.
+    fn runner(
+        dir: &std::path::Path,
+        polls: Vec<Value>,
+    ) -> (IMessageRunner, Arc<Sink>, Arc<FondationStore>) {
+        let store = Arc::new(FondationStore::open(dir).unwrap());
+        let state = Arc::new(ChannelState::new(store.clone()));
+        state.set_imessage_cursor(10).unwrap();
+        let helper = Arc::new(FakeHelper::new());
+        for p in polls {
+            helper.push_reply(IMESSAGE_POLL, Ok(FakeHelper::ok_response("", p)));
+        }
+        let sink = Arc::new(Sink::default());
+        let routes = HashMap::from([(ME.to_string(), "b1".to_string())]);
+        let r = IMessageRunner {
+            helper,
+            state,
+            sink: sink.clone(),
+            status: Arc::new(Mutex::new(ChannelStatus::default())),
+            routes: Arc::new(RwLock::new(routes)),
+        };
+        (r, sink, store)
+    }
+
+    fn poll_of(rows: &[(i64, &str, i64)]) -> Value {
+        let rows: Vec<Value> = rows
+            .iter()
+            .map(|(rowid, guid, date)| {
+                json!({"rowid": rowid, "guid": guid, "handle": ME, "isGroup": false,
+                       "isFromMe": false, "service": "iMessage", "text": "go", "dateMs": date})
+            })
+            .collect();
+        let max = rows
+            .iter()
+            .filter_map(|r| r["rowid"].as_i64())
+            .max()
+            .unwrap_or(10);
+        json!({"maxRowid": max, "rows": rows, "dbMaxRowid": max})
+    }
+
+    /// Re-review minor 1: a corrupt delivered list stops the push, with the status error.
+    #[tokio::test]
+    async fn corrupt_delivered_list_pushes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = now_ms();
+        let (r, sink, store) = runner(dir.path(), vec![poll_of(&[(11, "g11", now)])]);
+        store
+            .put_kv(
+                crate::channels::config::KV_IMESSAGE_DELIVERED,
+                &json!("bad"),
+                0,
+            )
+            .unwrap();
+        let err = r.poll_once(now).await.unwrap_err();
+        assert!(matches!(&err, ChannelError::Local(t) if t == CURSOR_READ_TEXT));
+        assert!(sink.0.lock().is_empty());
+        let st = r.status.lock().clone();
+        assert_eq!(st.health, ChannelHealth::Error);
+        assert_eq!(st.last_error.as_deref(), Some(CURSOR_READ_TEXT));
+    }
+
+    /// Re-review minor 2: a row dated at or before the eviction watermark is never pushed,
+    /// even with a guid the list no longer holds.
+    #[tokio::test]
+    async fn row_at_or_before_the_watermark_is_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = now_ms();
+        let mark = now - 1000;
+        let (r, sink, _store) = runner(
+            dir.path(),
+            vec![poll_of(&[
+                (11, "evicted", mark - 5),
+                (12, "evicted-too", mark),
+                (13, "fresh", mark + 1),
+            ])],
+        );
+        let log = DeliveredLog {
+            guids: Vec::new(),
+            evicted_upto_ms: Some(mark),
+        };
+        r.state
+            .set_imessage_delivered_log(&log, now, DELIVERED_WINDOW_MS)
+            .unwrap();
+        assert_eq!(r.poll_once(now).await.unwrap(), 1);
+        assert_eq!(sink.0.lock().len(), 1);
+        assert_eq!(r.state.imessage_cursor(), Some(13));
+        // The watermark is kept with the list after the push.
+        let stored = r.state.try_imessage_delivered_log().unwrap();
+        assert_eq!(stored.evicted_upto_ms, Some(mark));
+        assert_eq!(stored.guids.len(), 1);
+        assert_eq!(stored.guids[0].date_ms, Some(mark + 1));
+    }
 
     #[test]
     fn helper_errors_map_to_fixed_texts() {

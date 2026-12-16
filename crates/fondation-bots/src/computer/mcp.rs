@@ -53,6 +53,10 @@ const TOOK_CONTROL_TEXT: &str = "user_took_control: The user took control of the
 const SOMEONE_ELSE: &str = "Another bot";
 const HELPER_UNAVAILABLE_TEXT: &str =
     "helper_unavailable: Fondation Computer Helper is not responding.";
+const SESSION_KEY_TEXT: &str = "key_refused: This shortcut logs out, locks, restarts or shuts \
+down the Mac. Bots never send it, in any mode.";
+const CAPTURE_KEY_TEXT: &str = "key_refused: Screenshot shortcuts save captures outside \
+Fondation, apps the user keeps out of captures included. Use the screenshot tool instead.";
 const DENIED_TEXT: &str = "The user denied this action.";
 const CARD_FAILED_TEXT: &str =
     "The approval card could not be shown: the action was not performed.";
@@ -1344,6 +1348,8 @@ fn refusal(reason: &RefuseReason) -> (JournalOutcome, String) {
             (JournalOutcome::Error, format!("limit_reached: {limit}"))
         }
         RefuseReason::ProtectedPath => (JournalOutcome::Error, "protected_path".into()),
+        RefuseReason::SessionKey => (JournalOutcome::Error, SESSION_KEY_TEXT.into()),
+        RefuseReason::CaptureKey => (JournalOutcome::Error, CAPTURE_KEY_TEXT.into()),
     }
 }
 
@@ -3652,6 +3658,55 @@ mod tests {
         let out = call_tool(&t.rt, &bot(&t), &turn, "key", &json!({"keys": "cmd+s"})).await;
         assert_eq!(out["isError"], false, "{out}");
         assert_eq!(t.host.cards.lock().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn session_and_screenshot_keys_are_refused_without_a_card() {
+        let (_d, t) = rig();
+        let turn = new_turn();
+        for (mode, keys, want) in [
+            (BotMode::FullAccess, "cmd+shift+q", SESSION_KEY_TEXT),
+            (BotMode::FullAccess, "cmd+a ctrl+cmd+q", SESSION_KEY_TEXT),
+            (BotMode::Supervised, "ctrl+opt+cmd+eject", SESSION_KEY_TEXT),
+            (BotMode::Auto, "cmd+shift+4", CAPTURE_KEY_TEXT),
+            (BotMode::Supervised, "cmd+ctrl+shift+3", CAPTURE_KEY_TEXT),
+        ] {
+            set_bot(&t, |b| {
+                b.mode = mode;
+                b.policy.allowed_apps = vec![NOTES.into()];
+            });
+            inspect_reply(&t, json!({"frontmostApp": NOTES}));
+            let out = call_tool(&t.rt, &bot(&t), &turn, "key", &json!({ "keys": keys })).await;
+            assert_eq!(out["isError"], true, "{out}");
+            assert_eq!(text_of(&out), want, "{keys}");
+        }
+        // A screenshot shortcut stays free in Full access.
+        set_bot(&t, |b| b.mode = BotMode::FullAccess);
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        let out = call_tool(
+            &t.rt,
+            &bot(&t),
+            &turn,
+            "key",
+            &json!({"keys": "cmd+shift+4"}),
+        )
+        .await;
+        assert_eq!(out["isError"], false, "{out}");
+        assert_eq!(t.helper.calls_for("key").len(), 1);
+        assert!(t.host.cards.lock().is_empty());
+        let rows = journal(&t);
+        assert_eq!(rows.len(), 6);
+        assert!(
+            rows.iter()
+                .filter(|e| e.decision == JournalDecision::Blocked)
+                .all(|e| e.outcome == JournalOutcome::Error)
+        );
+        assert_eq!(
+            rows.iter()
+                .filter(|e| e.decision == JournalDecision::Blocked)
+                .count(),
+            5
+        );
     }
 
     #[tokio::test]

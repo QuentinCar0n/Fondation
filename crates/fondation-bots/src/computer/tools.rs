@@ -42,9 +42,12 @@ const TYPE_DESC: &str = concat!(
 );
 const KEY_DESC: &str = concat!(
     "Press a key or a shortcut, written like `cmd+s` or `return`. Several steps separated by \
-     spaces (`cmd+a delete`) are pressed in order, at most 8 per call; a sequence, or a \
-     shortcut that switches apps (`cmd+tab`, `cmd+space`), needs the user's approval unless \
-     the bot has Full access. Put an app switch in its own call. ",
+     spaces (`cmd+a delete`) are pressed in order, at most 8 per call. Unless the bot has Full \
+     access, only one step per call runs without the user's approval, and only a character, \
+     a plain key (`return`, `tab`, `escape`, `delete`, arrows, `home`, `end`, `pageup`, \
+     `pagedown`, `space`) or `cmd+a/c/v/x/z/f/s` or `cmd+shift+z`. Put an app switch in its \
+     own call. Shortcuts that log out, lock, restart or shut down the Mac are always refused; \
+     screenshot shortcuts are refused unless the bot has Full access (use `screenshot`). ",
     ax_first_rule!()
 );
 const SCROLL_DESC: &str = "Scroll by `dx`, `dy` lines (mouse wheel notches) at a point of the last capture (pixels of the scaled image). Positive `dy` scrolls down, positive `dx` scrolls right.";
@@ -257,6 +260,7 @@ mod tests {
         assert!(spec("type").description.contains(&type_limit));
         let key_limit = format!("at most {} per call", crate::policy::MAX_KEY_STEPS);
         assert!(spec("key").description.contains(&key_limit));
+        assert!(spec("key").description.contains("always refused"));
     }
 
     #[test]

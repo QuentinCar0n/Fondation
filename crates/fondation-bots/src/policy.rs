@@ -54,6 +54,11 @@ pub enum RefuseReason {
     /// A Fondation secret file (token files, vault deliveries): no mode may read or write it.
     /// Native engine only (`engine_native::native_policy`).
     ProtectedPath,
+    /// A `key` step that logs out, locks, restarts or shuts down the Mac: refused in every mode.
+    SessionKey,
+    /// A screenshot shortcut: the capture lands outside the daemon, never-capture apps
+    /// included. Refused outside Full access.
+    CaptureKey,
 }
 
 /// Extensions that make `app_open` of a file always need a card (compared case-insensitively).
@@ -264,54 +269,153 @@ pub fn key_steps(keys: &str) -> Vec<&str> {
     keys.split_whitespace().collect()
 }
 
-/// A combination that moves the keyboard focus to another app or to system UI: the app
-/// switcher (`cmd+tab`), Spotlight (`cmd+space`), window cycling (`cmd+\``), Spaces and
-/// Mission Control (`ctrl+arrows`, F3, F11, `ctrl+F1..F12`), Launchpad (F4), Force Quit
-/// (`cmd+opt+esc`) and the globe key shortcuts (`fn+...`). A step that does not parse (an
-/// unknown modifier, no key) counts as one: it fails closed.
-pub fn is_app_switching_combo(step: &str) -> bool {
-    let text = step.trim().to_lowercase();
-    let parts: Vec<&str> = text.split('+').collect();
-    let Some((key, modifiers)) = parts.split_last() else {
-        return true;
-    };
-    let (mut cmd, mut ctrl, mut opt, mut globe) = (false, false, false, false);
-    for m in modifiers {
-        match *m {
-            "cmd" | "command" => cmd = true,
-            "ctrl" | "control" => ctrl = true,
-            "opt" | "option" | "alt" => opt = true,
-            "fn" => globe = true,
-            "shift" => {}
-            _ => return true,
+/// One `key` step parsed like the helper's `KeyCombo.parse`: modifiers (case ignored, the
+/// helper's aliases) and the key name. `None` for an unknown modifier or an empty key.
+struct KeyStep {
+    cmd: bool,
+    ctrl: bool,
+    opt: bool,
+    shift: bool,
+    globe: bool,
+    key: String,
+}
+
+impl KeyStep {
+    fn parse(step: &str) -> Option<Self> {
+        let text = step.trim().to_lowercase();
+        let parts: Vec<&str> = text.split('+').collect();
+        let (key, modifiers) = parts.split_last()?;
+        if key.is_empty() {
+            return None;
         }
+        let mut s = Self {
+            cmd: false,
+            ctrl: false,
+            opt: false,
+            shift: false,
+            globe: false,
+            key: (*key).to_string(),
+        };
+        for m in modifiers {
+            match *m {
+                "cmd" | "command" => s.cmd = true,
+                "ctrl" | "control" => s.ctrl = true,
+                "opt" | "option" | "alt" => s.opt = true,
+                "shift" => s.shift = true,
+                "fn" => s.globe = true,
+                _ => return None,
+            }
+        }
+        Some(s)
     }
-    let function_key = key
-        .strip_prefix('f')
-        .is_some_and(|n| n.parse::<u8>().is_ok_and(|n| (1..=24).contains(&n)));
-    match *key {
-        "" => true,
-        "tab" | "space" | "`" | "~" => cmd,
-        "left" | "right" | "up" | "down" => ctrl,
-        "escape" | "esc" => cmd && opt,
-        "f3" | "f4" | "f11" => true,
-        _ if function_key => ctrl || globe,
-        _ => globe,
+
+    /// One printable character, which the helper types through the keyboard layout.
+    fn is_character(&self) -> bool {
+        let mut chars = self.key.chars();
+        matches!((chars.next(), chars.next()), (Some(c), None) if !c.is_control())
     }
 }
 
-/// `key` with more than one step, or with a combination that switches apps: judged once on
-/// the frontmost app, it could act in another one. Always carded outside Full access, and a
-/// session grant never skips it. Missing or malformed `keys` fail closed.
+/// Named keys that run without a card on their own: typing, moving and leaving a field.
+const FREE_NAMED_KEYS: [&str; 17] = [
+    "return",
+    "enter",
+    "tab",
+    "escape",
+    "esc",
+    "delete",
+    "backspace",
+    "forwarddelete",
+    "left",
+    "right",
+    "up",
+    "down",
+    "home",
+    "end",
+    "pageup",
+    "pagedown",
+    "space",
+];
+
+/// `cmd+` editing shortcuts that act inside the frontmost app: select all, copy, paste, cut,
+/// undo, find, save (and `cmd+shift+z`, redo).
+const FREE_CMD_KEYS: [&str; 7] = ["a", "c", "v", "x", "z", "f", "s"];
+
+/// The `key` allowlist outside Full access: a printable character (with or without `shift`),
+/// a free named key alone, or an in-app editing shortcut. Anything else (another app's or the
+/// system's global shortcut, app switching, a step that does not parse) needs a card.
+fn is_free_key_step(step: &str) -> bool {
+    let Some(k) = KeyStep::parse(step) else {
+        return false;
+    };
+    if k.ctrl || k.opt || k.globe {
+        return false;
+    }
+    match (k.cmd, k.shift) {
+        (false, _) if k.is_character() => true,
+        (false, false) => FREE_NAMED_KEYS.contains(&k.key.as_str()),
+        (true, false) => FREE_CMD_KEYS.contains(&k.key.as_str()),
+        (true, true) => k.key == "z",
+        (false, true) => false,
+    }
+}
+
+/// Logs out (`cmd+shift+q`, `cmd+opt+shift+q`), locks (`ctrl+cmd+q`), restarts or shuts down
+/// (`ctrl+cmd+power`, `ctrl+opt+cmd+eject`): extra modifiers count too.
+fn ends_session(step: &str) -> bool {
+    KeyStep::parse(step).is_some_and(|k| match k.key.as_str() {
+        "q" => k.cmd && (k.shift || k.ctrl),
+        "power" | "eject" => k.cmd && k.ctrl,
+        _ => false,
+    })
+}
+
+/// Screenshot shortcuts: `cmd+shift+3/4/5/6` (with `ctrl` too), and the characters the helper
+/// types with `shift` on a US layout (`cmd+#`). On other layouts, other spellings get a card.
+fn writes_capture(step: &str) -> bool {
+    KeyStep::parse(step).is_some_and(|k| {
+        k.cmd
+            && match k.key.as_str() {
+                "3" | "4" | "5" | "6" => k.shift,
+                "#" | "$" | "%" | "^" => true,
+                _ => false,
+            }
+    })
+}
+
+/// The `keys` argument, `None` when missing or not a string.
+fn key_text(call: &ComputerCall) -> Option<&str> {
+    call.args.get("keys").and_then(serde_json::Value::as_str)
+}
+
+/// A `key` call refused whatever the card would say: a step that ends the session (every
+/// mode), a screenshot shortcut (outside Full access).
+fn refused_key(call: &ComputerCall, full_access: bool) -> Option<RefuseReason> {
+    if call.tool != "key" {
+        return None;
+    }
+    let steps = key_steps(key_text(call)?);
+    if steps.iter().any(|s| ends_session(s)) {
+        return Some(RefuseReason::SessionKey);
+    }
+    if !full_access && steps.iter().any(|s| writes_capture(s)) {
+        return Some(RefuseReason::CaptureKey);
+    }
+    None
+}
+
+/// `key` with more than one step, or with a step outside the allowlist: judged once on the
+/// frontmost app, it could act in another one or in the system. Always carded outside Full
+/// access, and a session grant never skips it. Missing or malformed `keys` fail closed.
 fn is_risky_key(call: &ComputerCall) -> bool {
     if call.tool != "key" {
         return false;
     }
-    let Some(keys) = call.args.get("keys").and_then(serde_json::Value::as_str) else {
+    let Some(keys) = key_text(call) else {
         return true;
     };
     let steps = key_steps(keys);
-    steps.len() != 1 || steps.iter().any(|s| is_app_switching_combo(s))
+    steps.len() != 1 || !steps.iter().all(|s| is_free_key_step(s))
 }
 
 /// `app_open` of a script or an executable (a session grant for that exact target applies).
@@ -351,7 +455,7 @@ fn in_allowed_lists(bot: &Bot, call: &ComputerCall) -> bool {
 }
 
 /// SPEC section 4. Order matters: global protections first (stop, lock, user takeover),
-/// then reads, Full access, always-carded actions, then the mode's own rule.
+/// then reads, refused keys, Full access, always-carded actions, then the mode's own rule.
 pub fn decide(bot: &Bot, call: &ComputerCall, state: &ComputerState) -> Decision {
     if state.stopped {
         return Decision::Refuse(RefuseReason::Stopped);
@@ -364,6 +468,9 @@ pub fn decide(bot: &Bot, call: &ComputerCall, state: &ComputerState) -> Decision
     }
     if !is_action(&call.tool) {
         return Decision::Execute;
+    }
+    if let Some(reason) = refused_key(call, bot.mode == BotMode::FullAccess) {
+        return Decision::Refuse(reason);
     }
     if bot.mode == BotMode::FullAccess {
         return Decision::Execute;
@@ -486,53 +593,192 @@ mod tests {
         }
     }
 
+    /// Single steps outside the allowlist: app switching, system and other apps' global
+    /// shortcuts, app shortcuts beyond editing, modified named keys, unparseable steps.
+    const CARDED_STEPS: [&str; 44] = [
+        "cmd+tab",
+        "CMD+Shift+Tab",
+        "command+space",
+        "opt+cmd+space",
+        "ctrl+cmd+space",
+        "opt+space",
+        "cmd+`",
+        "cmd+shift+~",
+        "ctrl+left",
+        "control+right",
+        "ctrl+up",
+        "ctrl+down",
+        "cmd+opt+esc",
+        "cmd+option+escape",
+        "cmd+esc",
+        "cmd+opt+d",
+        "cmd+\\",
+        "cmd+q",
+        "cmd+w",
+        "cmd+h",
+        "cmd+m",
+        "cmd+g",
+        "cmd+n",
+        "cmd+shift+a",
+        "cmd+shift+s",
+        "cmd+opt+z",
+        "cmd+left",
+        "ctrl+a",
+        "opt+a",
+        "fn+c",
+        "fn+f",
+        "shift+tab",
+        "shift+left",
+        "help",
+        "f3",
+        "f4",
+        "f5",
+        "f11",
+        "ctrl+f2",
+        "hyper+a",
+        "cmd+",
+        "+",
+        "ab",
+        "",
+    ];
+
+    /// Single steps that run without a card outside Full access (given the app is allowed).
+    const FREE_STEPS: [&str; 36] = [
+        "a",
+        "A",
+        "shift+a",
+        "7",
+        ";",
+        "shift+/",
+        "\u{e9}",
+        "return",
+        "enter",
+        "tab",
+        "escape",
+        "esc",
+        "delete",
+        "backspace",
+        "forwarddelete",
+        "left",
+        "right",
+        "up",
+        "down",
+        "home",
+        "end",
+        "pageup",
+        "pagedown",
+        "space",
+        "cmd+a",
+        "cmd+c",
+        "cmd+v",
+        "cmd+x",
+        "cmd+z",
+        "cmd+f",
+        "cmd+s",
+        "cmd+shift+z",
+        "shift+cmd+z",
+        "CMD+S",
+        "command+v",
+        "Return",
+    ];
+
     #[test]
-    fn app_switching_combos_are_recognized() {
-        for step in [
-            "cmd+tab",
-            "CMD+Shift+Tab",
-            "command+space",
-            "opt+cmd+space",
-            "cmd+`",
-            "cmd+shift+~",
-            "ctrl+left",
-            "control+right",
-            "ctrl+up",
-            "ctrl+down",
-            "cmd+opt+esc",
-            "cmd+option+escape",
-            "f3",
-            "f4",
-            "f11",
-            "ctrl+f2",
-            "fn+c",
-            "fn+f",
-            "hyper+a",
-            "cmd+",
-            "",
-        ] {
-            assert!(is_app_switching_combo(step), "{step:?}");
+    fn key_rule_is_an_allowlist_outside_full_access() {
+        let safari = "com.apple.Safari";
+        let s = ComputerState::default();
+        let auto = bot(BotMode::Auto, &[safari], &[]);
+        let sup = bot(BotMode::Supervised, &[], &[]);
+        let full = bot(BotMode::FullAccess, &[], &[]);
+        for k in FREE_STEPS {
+            let c = keys(k, safari);
+            assert_eq!(decide(&auto, &c, &s), Decision::Execute, "{k:?}");
+            assert_eq!(decide(&sup, &c, &s), Decision::AskCard, "{k:?}");
+            assert_eq!(decide(&sup, &c, &granted(&c)), Decision::Execute, "{k:?}");
+            // An app outside the list still gets its card.
+            let other = keys(k, "com.apple.Terminal");
+            assert_eq!(decide(&auto, &other, &s), Decision::AskCard, "{k:?}");
         }
-        for step in [
-            "cmd+s",
-            "return",
-            "tab",
-            "space",
-            "left",
-            "cmd+left",
-            "esc",
-            "cmd+esc",
-            "f5",
-            "shift+tab",
-            "cmd+a",
-            "delete",
-        ] {
-            assert!(!is_app_switching_combo(step), "{step:?}");
+        for k in CARDED_STEPS {
+            let c = keys(k, safari);
+            // A card in Auto, and in Supervised even with a session grant for the app.
+            assert_eq!(decide(&auto, &c, &granted(&c)), Decision::AskCard, "{k:?}");
+            assert_eq!(decide(&sup, &c, &granted(&c)), Decision::AskCard, "{k:?}");
+            assert_eq!(decide(&full, &c, &s), Decision::Execute, "{k:?}");
         }
         assert_eq!(
             key_steps(" cmd+a  delete\treturn "),
             ["cmd+a", "delete", "return"]
         );
+    }
+
+    #[test]
+    fn keys_that_end_the_session_are_refused_in_every_mode() {
+        let safari = "com.apple.Safari";
+        for mode in [BotMode::Supervised, BotMode::Auto, BotMode::FullAccess] {
+            let b = bot(mode, &[safari], &[]);
+            for k in [
+                "cmd+opt+shift+q",
+                "shift+option+command+Q",
+                "cmd+shift+q",
+                "ctrl+cmd+q",
+                "control+command+q",
+                "ctrl+opt+cmd+eject",
+                "ctrl+opt+cmd+power",
+                "ctrl+cmd+power",
+                "ctrl+cmd+eject",
+                "cmd+a cmd+shift+q",
+            ] {
+                let c = keys(k, safari);
+                assert_eq!(
+                    decide(&b, &c, &granted(&c)),
+                    Decision::Refuse(RefuseReason::SessionKey),
+                    "{mode:?} {k:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn screenshot_keys_are_refused_outside_full_access() {
+        let safari = "com.apple.Safari";
+        let full = bot(BotMode::FullAccess, &[], &[]);
+        for k in [
+            "cmd+shift+3",
+            "cmd+shift+4",
+            "cmd+shift+5",
+            "cmd+shift+6",
+            "shift+cmd+4",
+            "cmd+ctrl+shift+3",
+            "ctrl+shift+cmd+4",
+            "cmd+#",
+            "cmd+$",
+            "cmd+%",
+            "cmd+^",
+            "return cmd+shift+4",
+        ] {
+            let c = keys(k, safari);
+            for mode in [BotMode::Supervised, BotMode::Auto] {
+                let b = bot(mode, &[safari], &[]);
+                assert_eq!(
+                    decide(&b, &c, &granted(&c)),
+                    Decision::Refuse(RefuseReason::CaptureKey),
+                    "{mode:?} {k:?}"
+                );
+            }
+            assert_eq!(
+                decide(&full, &c, &ComputerState::default()),
+                Decision::Execute
+            );
+        }
+        // Digits without cmd+shift only type.
+        let auto = bot(BotMode::Auto, &[safari], &[]);
+        for k in ["3", "shift+4"] {
+            let c = keys(k, safari);
+            assert_eq!(
+                decide(&auto, &c, &ComputerState::default()),
+                Decision::Execute
+            );
+        }
     }
 
     #[test]

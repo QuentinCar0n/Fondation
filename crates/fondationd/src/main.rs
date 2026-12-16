@@ -317,6 +317,17 @@ fn spawn_sidecar_writer(
     });
 }
 
+/// A CLI command: the daemon's refusal goes to stderr and the process exits 1 (no panic).
+fn dispatch_or_exit(
+    rt: &Arc<FondationRuntime>,
+    envelope: CommandEnvelope,
+) -> fondation_protocol::CommandReceipt {
+    rt.dispatch(envelope).unwrap_or_else(|e| {
+        eprintln!("{e}");
+        std::process::exit(1);
+    })
+}
+
 fn init_runtime(data_dir: &Path, port: u16) -> Arc<FondationRuntime> {
     let identity =
         HostIdentity::load_or_create(&data_dir.join("identity.json")).expect("load host identity");
@@ -607,14 +618,16 @@ async fn async_main() {
                     }
                 }
                 ThreadAction::Settle { thread_id } => {
-                    rt.dispatch(CommandEnvelope {
-                        idempotency_key: format!("cli_settle_{thread_id}"),
-                        command: OrchestrationCommand::SettleThread {
-                            thread_id: thread_id.clone(),
-                            settled: true,
+                    dispatch_or_exit(
+                        &rt,
+                        CommandEnvelope {
+                            idempotency_key: format!("cli_settle_{thread_id}"),
+                            command: OrchestrationCommand::SettleThread {
+                                thread_id: thread_id.clone(),
+                                settled: true,
+                            },
                         },
-                    })
-                    .unwrap();
+                    );
                     println!("Settled {thread_id}");
                 }
             }
@@ -630,15 +643,17 @@ async fn async_main() {
                 }
                 ProjectAction::Add { name, root_path } => {
                     let pid = format!("prj_{}", uuid::Uuid::now_v7().simple());
-                    rt.dispatch(CommandEnvelope {
-                        idempotency_key: format!("cli_add_{pid}"),
-                        command: OrchestrationCommand::CreateProject {
-                            project_id: pid.clone(),
-                            name,
-                            root_path: root_path.display().to_string(),
+                    dispatch_or_exit(
+                        &rt,
+                        CommandEnvelope {
+                            idempotency_key: format!("cli_add_{pid}"),
+                            command: OrchestrationCommand::CreateProject {
+                                project_id: pid.clone(),
+                                name,
+                                root_path: root_path.display().to_string(),
+                            },
                         },
-                    })
-                    .unwrap();
+                    );
                     println!("Added project {pid}");
                 }
             }

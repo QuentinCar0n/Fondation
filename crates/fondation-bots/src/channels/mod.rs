@@ -5,6 +5,7 @@
 //! (spec 4.2), so the report goes out as plain text, split to the channel's limits.
 
 pub mod config;
+pub mod hub;
 pub mod imessage;
 pub mod telegram;
 pub mod telegram_api;

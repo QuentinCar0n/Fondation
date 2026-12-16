@@ -1,6 +1,7 @@
 //! `/api/bots` HTTP routes (SPEC section 7) and the `fondation-computer` MCP route.
 
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use axum::Json;
@@ -15,6 +16,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::BotsRuntime;
+use crate::channels::InboxSink;
 use crate::coded::Coded;
 use crate::computer::mcp::mcp_routes;
 use crate::computer::{CONTROL_STATUS, HelperRequest, HelperStatus};
@@ -22,12 +24,13 @@ use crate::engine_native::cost::MAX_COST_USD_PER_DAY;
 use crate::engine_native::{EngineRefusal, check_native_engine};
 use crate::error::BotsError;
 use crate::error_codes as codes;
-use crate::inbox::{InboxOrigin, InboxSource, NewInboxEntry, PushOutcome};
+use crate::inbox::{InboxEntry, InboxOrigin, InboxSource, NewInboxEntry, PushOutcome};
 use crate::model::{
     Bot, BotEngine, BotLimits, BotPatch, BotPolicy, BotStatus, BotWorkspace, NewBot,
 };
 use crate::paths::valid_bot_id;
-use crate::supervisor::PauseReason;
+use crate::store::BotStore;
+use crate::supervisor::{BotSupervisor, PauseReason};
 use crate::templates::template_defaults;
 use fondation_store::usage::load_model_prices;
 
@@ -439,21 +442,20 @@ async fn post_inbox(
     if p.body.trim().is_empty() {
         return Err(bad("Body is empty"));
     }
-    let out = rt
-        .store
-        .push_inbox(
-            NewInboxEntry {
-                bot_id: id.clone(),
-                source: p.source.unwrap_or(InboxSource::App),
-                source_ref: p.source_ref,
-                coalesce_key: p.coalesce_key,
-                body: p.body,
-                origin: InboxOrigin::Local,
-            },
-            now_ms(&rt),
-        )
-        .map_err(store_err)?;
-    rt.supervisor.notify(&id);
+    let out = push_and_wake(
+        &rt.store,
+        &rt.supervisor,
+        NewInboxEntry {
+            bot_id: id.clone(),
+            source: p.source.unwrap_or(InboxSource::App),
+            source_ref: p.source_ref,
+            coalesce_key: p.coalesce_key,
+            body: p.body,
+            origin: InboxOrigin::Local,
+        },
+        now_ms(&rt),
+    )
+    .map_err(store_err)?;
     let kind = match &out {
         PushOutcome::Created(_) => "created",
         PushOutcome::Coalesced(_) => "coalesced",
@@ -463,6 +465,114 @@ async fn post_inbox(
         StatusCode::ACCEPTED,
         Json(json!({ "entry": out.entry(), "outcome": kind })),
     ))
+}
+
+/// The inbox write of `POST /api/bots/{id}/inbox`: the entry is committed to the store, then
+/// the supervisor is woken.
+fn push_and_wake(
+    store: &BotStore,
+    supervisor: &BotSupervisor,
+    new: NewInboxEntry,
+    now: i64,
+) -> Result<PushOutcome, BotsError> {
+    let bot_id = new.bot_id.clone();
+    let out = store.push_inbox(new, now)?;
+    supervisor.notify(&bot_id);
+    Ok(out)
+}
+
+/// Fixed texts of [`enqueue`]: never the body, a sender or a store message.
+const ENQUEUE_NO_BOT: &str = "This bot does not exist.";
+const ENQUEUE_EMPTY: &str = "Body is empty";
+const ENQUEUE_FAILED: &str = "The message could not be saved.";
+
+fn enqueue_with(
+    store: &BotStore,
+    supervisor: &BotSupervisor,
+    bot_id: &str,
+    source: InboxSource,
+    source_ref: Option<String>,
+    body: String,
+) -> Result<InboxEntry, String> {
+    match store.get_bot(bot_id) {
+        Ok(Some(_)) => {}
+        Ok(None) => return Err(ENQUEUE_NO_BOT.to_string()),
+        Err(e) => {
+            tracing::warn!(bot_id, error = %e, "bot_enqueue_failed");
+            return Err(ENQUEUE_FAILED.to_string());
+        }
+    }
+    if body.trim().is_empty() {
+        return Err(ENQUEUE_EMPTY.to_string());
+    }
+    let new = NewInboxEntry {
+        bot_id: bot_id.to_string(),
+        source,
+        source_ref,
+        coalesce_key: None,
+        body,
+        origin: InboxOrigin::Local,
+    };
+    match push_and_wake(store, supervisor, new, supervisor.now_ms()) {
+        Ok(out) => Ok(out.entry().clone()),
+        Err(e) => {
+            tracing::warn!(bot_id, error = %e, "bot_enqueue_failed");
+            Err(ENQUEUE_FAILED.to_string())
+        }
+    }
+}
+
+/// Queues an entry for `bot_id` as `POST /api/bots/{id}/inbox` does (stored, then the
+/// supervisor woken). For the channels: the error is fixed text.
+pub async fn enqueue(
+    rt: &BotsRuntime,
+    bot_id: &str,
+    source: InboxSource,
+    source_ref: Option<String>,
+    body: String,
+) -> Result<InboxEntry, String> {
+    enqueue_with(&rt.store, &rt.supervisor, bot_id, source, source_ref, body)
+}
+
+/// The channels' [`InboxSink`]: [`enqueue`] on the bot store and supervisor. Holds the
+/// supervisor weakly: the supervisor holds the channel hub (its reply hook), which holds this
+/// sink.
+pub struct RuntimeInboxSink {
+    store: Arc<BotStore>,
+    supervisor: Weak<BotSupervisor>,
+}
+
+impl RuntimeInboxSink {
+    pub fn new(rt: &BotsRuntime) -> Self {
+        Self {
+            store: rt.store.clone(),
+            supervisor: Arc::downgrade(&rt.supervisor),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl InboxSink for RuntimeInboxSink {
+    async fn push(
+        &self,
+        bot_id: &str,
+        source: InboxSource,
+        source_ref: String,
+        body: String,
+    ) -> Result<(), String> {
+        let Some(supervisor) = self.supervisor.upgrade() else {
+            return Err(ENQUEUE_FAILED.to_string());
+        };
+        enqueue_with(
+            &self.store,
+            &supervisor,
+            bot_id,
+            source,
+            Some(source_ref),
+            body,
+        )
+        .map(|_| ())
+    }
 }
 
 /// Bot id a scheduled task's options aim at (`{"destination":{"kind":"bot","botId":...}}`,
@@ -1528,6 +1638,59 @@ mod tests {
             .0,
             StatusCode::NOT_FOUND
         );
+    }
+
+    #[tokio::test]
+    async fn enqueue_and_the_runtime_sink_store_then_wake() {
+        let (_d, t) = rig();
+        let e = enqueue(
+            &t.rt,
+            BOT,
+            InboxSource::Telegram,
+            Some("7".into()),
+            "hello".into(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(e.source, InboxSource::Telegram);
+        assert_eq!(e.source_ref.as_deref(), Some("7"));
+        assert_eq!(e.origin, InboxOrigin::Local);
+        assert_eq!(t.rt.store.get_inbox(&e.id).unwrap().unwrap().body, "hello");
+        assert_eq!(
+            enqueue(&t.rt, "bot_none", InboxSource::Telegram, None, "x".into())
+                .await
+                .unwrap_err(),
+            ENQUEUE_NO_BOT
+        );
+        assert_eq!(
+            enqueue(&t.rt, BOT, InboxSource::Telegram, None, " ".into())
+                .await
+                .unwrap_err(),
+            ENQUEUE_EMPTY
+        );
+        let sink = RuntimeInboxSink::new(&t.rt);
+        sink.push(
+            BOT,
+            InboxSource::Imessage,
+            "+33612345678".into(),
+            "hi".into(),
+        )
+        .await
+        .unwrap();
+        let pending = t.rt.store.pending(BOT).unwrap();
+        assert_eq!(pending.len(), 2);
+        assert_eq!(pending[1].source, InboxSource::Imessage);
+        assert_eq!(pending[1].source_ref.as_deref(), Some("+33612345678"));
+        // Started, the supervisor runs the queued entries.
+        t.rt.supervisor.start();
+        t.rt.supervisor.notify(BOT);
+        for _ in 0..500 {
+            if t.rt.store.pending(BOT).unwrap().is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(t.rt.store.pending(BOT).unwrap().is_empty());
     }
 
     #[tokio::test]

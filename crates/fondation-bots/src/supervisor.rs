@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
 use parking_lot::Mutex;
@@ -13,6 +13,7 @@ use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
 
 use crate::approvals::Approvals;
+use crate::channels::TurnReplyHook;
 use crate::computer::{
     CONTROL_ACK_USER_EVENTS, CONTROL_NEVER_CAPTURE, CONTROL_RESET_BANNERS, CONTROL_SET_BANNER,
     CONTROL_SET_STOPPED, HelperClient, HelperRequest, HelperStatus,
@@ -51,6 +52,10 @@ const IDLE_WAKE: Duration = Duration::from_secs(1);
 /// Longest wait of the bot loops for the startup status read (the helper's `status` timeout
 /// is 10 s): a dead or hung helper delays the first turns, never blocks them.
 pub const STARTUP_STATUS_WAIT: Duration = Duration::from_secs(11);
+
+/// Longest wait for the reply hook at the end of a turn: the bot's next entry waits for it.
+/// The hook only starts the reply (the send itself runs detached), so it returns at once.
+pub const REPLY_HOOK_WAIT: Duration = Duration::from_secs(60);
 /// Time an engine gets to return after its turn was cancelled.
 const CANCEL_GRACE: Duration = Duration::from_secs(10);
 const OVERHEAD_SAMPLES: usize = 512;
@@ -325,6 +330,9 @@ pub struct BotSupervisor {
     permission_blocked: Mutex<HashSet<String>>,
     helper_probe_ms: Mutex<Option<i64>>,
     overheads_us: Mutex<VecDeque<u64>>,
+    /// Told about every finished turn (`set_reply_hook`): sends the report back on the
+    /// channel the entry came from.
+    reply_hook: OnceLock<Arc<dyn TurnReplyHook>>,
 }
 
 fn engine_kind(engine: &BotEngine) -> &'static str {
@@ -474,7 +482,38 @@ impl BotSupervisor {
             permission_blocked: Mutex::default(),
             helper_probe_ms: Mutex::default(),
             overheads_us: Mutex::default(),
+            reply_hook: OnceLock::new(),
         })
+    }
+
+    /// Sets the hook called at the end of every turn whose entry reached a final state
+    /// (`done`, `failed`, `interrupted`), after that state is stored. Set once: a second call
+    /// is ignored.
+    pub fn set_reply_hook(&self, hook: Arc<dyn TurnReplyHook>) {
+        if self.reply_hook.set(hook).is_err() {
+            tracing::warn!("bot_reply_hook_already_set");
+        }
+    }
+
+    /// Calls the reply hook for a finished entry, in its own task (a panic stays there) and
+    /// for at most [`REPLY_HOOK_WAIT`].
+    async fn call_reply_hook(&self, bot: &Bot, entry: InboxEntry, outcome: &TurnOutcome) {
+        let Some(hook) = self.reply_hook.get().cloned() else {
+            return;
+        };
+        let bot_id = bot.id.clone();
+        let (bot, outcome) = (bot.clone(), outcome.clone());
+        let mut task = tokio::spawn(async move { hook.on_turn_end(&bot, &entry, &outcome).await });
+        match tokio::time::timeout(REPLY_HOOK_WAIT, &mut task).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => {
+                tracing::warn!(bot_id = %bot_id, panicked = e.is_panic(), "bot_reply_hook_failed");
+            }
+            Err(_) => {
+                task.abort();
+                tracing::warn!(bot_id = %bot_id, "bot_reply_hook_timed_out");
+            }
+        }
     }
 
     /// Ruling (T11): a native turn that failed before its run opened says why in the home
@@ -1460,9 +1499,14 @@ impl BotSupervisor {
         let mut launched = false;
         let mut awake = None;
         let mut before_engine = Duration::ZERO;
+        // The entry as the turn got it, for the reply hook (only when one is set).
+        let mut finished_entry: Option<InboxEntry> = None;
         let outcome = if started {
             awake = (self.config.keep_awake)();
             self.set_working(&turn, None);
+            if self.reply_hook.get().is_some() {
+                finished_entry = Some(entry.clone());
+            }
             let ctx = self.prepare(&bot, entry, turn.cancel.clone()).await;
             // Fresh list before the first tool call (a failure is retried by that call).
             let synced = self.sync_never_capture().await;
@@ -1511,12 +1555,13 @@ impl BotSupervisor {
         };
         // The entry is final (or queued again) before the turn leaves `turns`: a stop from now
         // on finds no running entry to interrupt.
+        let finished_now = self.now_ms();
         let written = if launched {
-            self.store
-                .finish_inbox(&turn.inbox_id, state, self.now_ms())
+            self.store.finish_inbox(&turn.inbox_id, state, finished_now)
         } else {
             self.store.requeue_unstarted(&turn.inbox_id)
         };
+        let final_written = launched && written.is_ok();
         if let Err(e) = written {
             tracing::warn!(bot_id = %bot.id, error = %e, "bot_inbox_finish_failed");
         }
@@ -1547,6 +1592,12 @@ impl BotSupervisor {
             duration_ms = turn.clock.active_elapsed().as_millis() as u64,
             "bot_turn_finished"
         );
+        // Only an entry that reached a final state: one queued again gets its reply later.
+        if final_written && let Some(mut entry) = finished_entry {
+            entry.state = state;
+            entry.finished_at = Some(finished_now);
+            self.call_reply_hook(&bot, entry, &outcome).await;
+        }
     }
 
     /// Tour de banc (`POST /api/bots/{id}/bench-turn`, servi seulement avec
@@ -3903,5 +3954,129 @@ mod tests {
             wait_until("entry ran", || r.state(&e.id) == InboxState::Done).await;
             wait_until("idle", || r.bot().status == BotStatus::Idle).await;
         }
+    }
+
+    /// Records every `on_turn_end` call with the entry's stored state at that moment.
+    #[derive(Default)]
+    struct RecordingHook {
+        calls: parking_lot::Mutex<Vec<(String, InboxEntry, TurnOutcome, InboxState)>>,
+        store: parking_lot::Mutex<Option<Arc<BotStore>>>,
+        /// Sleeps this long inside the hook (a hook that hangs).
+        hang: Option<Duration>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::channels::TurnReplyHook for RecordingHook {
+        async fn on_turn_end(&self, bot: &Bot, entry: &InboxEntry, outcome: &TurnOutcome) {
+            let store = self.store.lock().clone().unwrap();
+            let stored = store.get_inbox(&entry.id).unwrap().unwrap().state;
+            self.calls
+                .lock()
+                .push((bot.id.clone(), entry.clone(), outcome.clone(), stored));
+            if let Some(d) = self.hang {
+                tokio::time::sleep(d).await;
+            }
+        }
+    }
+
+    fn push_from(r: &Rig, source: InboxSource, source_ref: Option<&str>, body: &str) -> InboxEntry {
+        r.store
+            .push_inbox(
+                NewInboxEntry {
+                    bot_id: BOT.into(),
+                    source,
+                    source_ref: source_ref.map(str::to_string),
+                    coalesce_key: None,
+                    body: body.into(),
+                    origin: crate::inbox::InboxOrigin::Local,
+                },
+                1,
+            )
+            .unwrap()
+            .entry()
+            .clone()
+    }
+
+    fn hook_on(r: &Rig, hang: Option<Duration>) -> Arc<RecordingHook> {
+        let hook = Arc::new(RecordingHook {
+            hang,
+            ..RecordingHook::default()
+        });
+        *hook.store.lock() = Some(r.store.clone());
+        r.sup.set_reply_hook(hook.clone());
+        hook
+    }
+
+    #[tokio::test]
+    async fn reply_hook_runs_once_after_a_channel_turn() {
+        let r = rig();
+        let hook = hook_on(&r, None);
+        r.engine.script(vec![FakeStep::Outcome(TurnOutcome::Done {
+            report: "Saved.".into(),
+        })]);
+        let e = push_from(&r, InboxSource::Telegram, Some("7"), "save it");
+        r.sup.start();
+        r.sup.notify(BOT);
+        wait_until("hook called", || !hook.calls.lock().is_empty()).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let calls = hook.calls.lock().clone();
+        assert_eq!(calls.len(), 1);
+        let (bot_id, entry, outcome, stored) = &calls[0];
+        assert_eq!(bot_id, BOT);
+        assert_eq!(entry.id, e.id);
+        assert_eq!(entry.source, InboxSource::Telegram);
+        assert_eq!(entry.source_ref.as_deref(), Some("7"));
+        assert_eq!(entry.state, InboxState::Done);
+        assert_eq!(
+            outcome,
+            &TurnOutcome::Done {
+                report: "Saved.".into()
+            }
+        );
+        // Called once the entry is final in the store.
+        assert_eq!(*stored, InboxState::Done);
+    }
+
+    /// The hook is the hub's business (it ignores app entries); the supervisor calls it for
+    /// every finished turn, the native engine's included, and never for a re-queued entry.
+    #[tokio::test]
+    async fn reply_hook_sees_every_final_state_and_never_a_requeued_entry() {
+        let r = rig_with(native, |_| {});
+        let hook = hook_on(&r, None);
+        r.engine.script(vec![FakeStep::Outcome(TurnOutcome::Failed {
+            error: "boom".into(),
+        })]);
+        let a = push_from(&r, InboxSource::App, None, "a");
+        r.sup.start();
+        r.sup.notify(BOT);
+        wait_until("hook a", || hook.calls.lock().len() == 1).await;
+        let (_, entry, outcome, stored) = hook.calls.lock()[0].clone();
+        assert_eq!(entry.id, a.id);
+        assert_eq!(entry.state, InboxState::Failed);
+        assert_eq!(stored, InboxState::Failed);
+        assert!(matches!(outcome, TurnOutcome::Failed { .. }));
+
+        // Stopped before the engine got it: back to pending, no hook call.
+        r.sup.stop_all().await.unwrap();
+        let b = push_from(&r, InboxSource::Imessage, Some("+33612345678"), "b");
+        r.sup.notify(BOT);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(r.state(&b.id), InboxState::Pending);
+        assert_eq!(hook.calls.lock().len(), 1);
+    }
+
+    /// A hook that hangs holds the bot loop at most `REPLY_HOOK_WAIT`: the next entry runs.
+    #[tokio::test(start_paused = true)]
+    async fn reply_hook_wait_is_bounded() {
+        let r = rig();
+        let hook = hook_on(&r, Some(Duration::from_secs(3600)));
+        let a = push_from(&r, InboxSource::Telegram, Some("7"), "a");
+        let b = push_from(&r, InboxSource::Telegram, Some("7"), "b");
+        r.sup.start();
+        r.sup.notify(BOT);
+        wait_until("a done", || r.state(&a.id) == InboxState::Done).await;
+        tokio::time::sleep(REPLY_HOOK_WAIT + Duration::from_secs(1)).await;
+        wait_until("b done", || r.state(&b.id) == InboxState::Done).await;
+        assert_eq!(hook.calls.lock().len(), 2);
     }
 }

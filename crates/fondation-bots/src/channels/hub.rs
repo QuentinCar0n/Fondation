@@ -1,0 +1,980 @@
+//! The channel hub: one place that owns every channel of every bot. It stores a bot's channel
+//! settings (the Telegram token in the vault, never in the KV), runs one Telegram long poll per
+//! bot and the Mac's one iMessage poll, and sends a turn's report back through the channel its
+//! entry came from (`TurnReplyHook`).
+//!
+//! A reply is text only (`report_text`): a capture never leaves the Mac except toward the
+//! bot's model (spec 4.2). It goes only to a conversation still on the allow list of a channel
+//! still on, checked when the turn ends; a reply already on its way is cancelled when the
+//! sender leaves the list, the channel is turned off, the bot is removed or the hub shuts
+//! down. A reply runs detached from the turn end (a split reply can take minutes: 1 s between
+//! Telegram messages, 429 waits, up to 5 iMessage sends of up to 60 s each) and is bounded by
+//! [`REPLY_TIMEOUT`]. A failed reply sets the channel's `last_error` and is never sent again.
+//!
+//! Logs carry the bot id, the channel and an error kind: never a token, a handle, a chat id or
+//! a text.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Weak};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use fondation_store::FondationStore;
+use parking_lot::{Mutex, RwLock};
+use serde::{Deserialize, Serialize};
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+
+use super::config::{
+    BotChannelsConfig, ChannelState, ChannelStats, IMessageConfig, TelegramConfig, UnknownSender,
+    normalize_handle, telegram_offset_key, telegram_secret_name,
+};
+use super::imessage::{IMessageChannel, IMessageRunner};
+use super::telegram::{self, TelegramChannel, TelegramRunner};
+use super::telegram_api::{TelegramApi, TgError};
+use super::{
+    Channel, ChannelError, ChannelKind, ChannelStatus, InboxSink, SecretVault, TurnReplyHook,
+    imessage, report_text,
+};
+use crate::computer::HelperClient;
+use crate::inbox::InboxEntry;
+use crate::model::Bot;
+use crate::store::BotStore;
+use crate::supervisor::TurnOutcome;
+
+/// Longest time one reply may take, all its messages and waits included. Past it the reply is
+/// dropped and the channel shows [`REPLY_TIMEOUT_TEXT`].
+pub const REPLY_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+/// Telegram long poll length.
+const POLL_TIMEOUT_SECS: u32 = 50;
+/// Longest wait for a cancelled runner to finish the batch it was processing.
+const RUNNER_STOP_WAIT: Duration = Duration::from_secs(10);
+
+pub const TOKEN_REFUSED_TEXT: &str = "Telegram refused this token.";
+pub const NEED_TOKEN_TEXT: &str = "Add the bot token from @BotFather.";
+pub const NEEDS_MACOS_TEXT: &str = "iMessage needs macOS.";
+pub const NO_SENDER_TEXT: &str = "Add an allowed sender first.";
+pub const VAULT_TEXT: &str = "The Fondation vault is not available.";
+pub const REPLY_TIMEOUT_TEXT: &str = "The report took too long to send.";
+pub const SHUT_DOWN_TEXT: &str = "Fondation is shutting down.";
+const LIST_FAILED_TEXT: &str = "Could not read the bots.";
+const CURSOR_RESET_TEXT: &str = "Could not save the channel position.";
+
+/// What a channel needs from the daemon.
+pub struct ChannelDeps {
+    /// The daemon store: channel settings, cursors and counters (KV), and the bots.
+    pub store: Arc<FondationStore>,
+    pub sink: Arc<dyn InboxSink>,
+    pub vault: Arc<dyn SecretVault>,
+    pub helper: Arc<dyn HelperClient>,
+    /// [`super::telegram_api::TELEGRAM_API_URL`] outside tests.
+    pub telegram_api_url: String,
+    /// False off macOS: iMessage cannot be turned on.
+    pub imessage_supported: bool,
+}
+
+/// A bot's channels as the app shows them. Never the token.
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotChannelsView {
+    pub telegram: Option<TelegramView>,
+    pub imessage: Option<IMessageView>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TelegramView {
+    pub enabled: bool,
+    pub has_token: bool,
+    pub bot_username: Option<String>,
+    pub allowed_user_ids: Vec<i64>,
+    pub status: ChannelStatus,
+    pub recent_unknown: Vec<UnknownSender>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IMessageView {
+    pub enabled: bool,
+    pub allowed_handles: Vec<String>,
+    pub status: ChannelStatus,
+}
+
+/// New Telegram settings. `token: None` keeps the stored token. No `Debug`: it holds the
+/// token.
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TelegramInput {
+    pub enabled: bool,
+    #[serde(default)]
+    pub token: Option<String>,
+    #[serde(default)]
+    pub allowed_user_ids: Vec<i64>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IMessageInput {
+    pub enabled: bool,
+    #[serde(default)]
+    pub allowed_handles: Vec<String>,
+}
+
+/// A running poll and the way to stop it.
+struct Runner {
+    cancel: CancellationToken,
+    task: JoinHandle<()>,
+}
+
+impl Runner {
+    async fn stop(self) {
+        self.cancel.cancel();
+        let _ = tokio::time::timeout(RUNNER_STOP_WAIT, self.task).await;
+    }
+}
+
+struct TelegramSlot {
+    runner: Runner,
+    status: Arc<Mutex<ChannelStatus>>,
+    api: Arc<TelegramApi>,
+}
+
+/// A reply on its way.
+struct Reply {
+    bot_id: String,
+    kind: ChannelKind,
+    /// Normalised conversation (chat id or handle), to cancel the reply when it leaves the list.
+    conversation: String,
+    cancel: CancellationToken,
+}
+
+/// How one reply ended.
+#[derive(Debug)]
+enum Delivery {
+    Sent,
+    Failed(ChannelError),
+    TimedOut,
+    Cancelled,
+}
+
+/// Sends `text` to `conversation`, at most `limit` long, unless `cancel` fires first.
+async fn deliver(
+    channel: &dyn Channel,
+    conversation: &str,
+    text: &str,
+    cancel: &CancellationToken,
+    limit: Duration,
+) -> Delivery {
+    tokio::select! {
+        biased;
+        _ = cancel.cancelled() => Delivery::Cancelled,
+        r = tokio::time::timeout(limit, channel.send(conversation, text)) => match r {
+            Ok(Ok(())) => Delivery::Sent,
+            Ok(Err(e)) => Delivery::Failed(e),
+            Err(_) => Delivery::TimedOut,
+        },
+    }
+}
+
+fn error_kind(e: &ChannelError) -> &'static str {
+    match e {
+        ChannelError::Config(_) => "config",
+        ChannelError::PermissionMissing(_) => "permission_missing",
+        ChannelError::Remote(_) => "remote",
+        ChannelError::HelperUnavailable => "helper_unavailable",
+        ChannelError::NotAllowed => "not_allowed",
+        ChannelError::Local(_) => "local_store",
+    }
+}
+
+/// Fixed text of a failed reply, for `last_error`.
+fn failure_text(kind: ChannelKind, e: &ChannelError) -> String {
+    match kind {
+        ChannelKind::Imessage => imessage::status_text(e),
+        ChannelKind::Telegram => e.to_string(),
+    }
+}
+
+fn token_error(e: TgError) -> ChannelError {
+    match e {
+        TgError::Unauthorized => ChannelError::Config(TOKEN_REFUSED_TEXT.into()),
+        other => ChannelError::Remote(telegram::status_text(&other).into()),
+    }
+}
+
+/// Keeps the first occurrence of each item, in order.
+fn dedup<T: PartialEq>(items: Vec<T>) -> Vec<T> {
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        if !out.contains(&item) {
+            out.push(item);
+        }
+    }
+    out
+}
+
+/// The status shown: health and error of the running poll (or of the last reply), counters
+/// from the persisted stats (their one source).
+fn merged_status(
+    live: Option<ChannelStatus>,
+    enabled: bool,
+    stats: &ChannelStats,
+    reply_error: Option<String>,
+) -> ChannelStatus {
+    let mut st = if enabled {
+        live.unwrap_or_default()
+    } else {
+        ChannelStatus::default()
+    };
+    st.ignored_unknown = stats.ignored_unknown;
+    st.unsupported = stats.unsupported;
+    st.last_message_ms = st.last_message_ms.max(stats.last_message_ms);
+    if enabled && st.last_error.is_none() {
+        st.last_error = reply_error;
+    }
+    st
+}
+
+pub struct ChannelHub {
+    me: Weak<ChannelHub>,
+    deps: ChannelDeps,
+    state: Arc<ChannelState>,
+    bots: BotStore,
+    /// Cancelled by [`ChannelHub::shutdown`]: every runner and reply token is a child.
+    shutdown: CancellationToken,
+    /// Serialises configuration changes: one change of settings, runners and routes at a time.
+    config_gate: tokio::sync::Mutex<()>,
+    telegram: Mutex<HashMap<String, TelegramSlot>>,
+    imessage: Mutex<Option<Runner>>,
+    imessage_status: Arc<Mutex<ChannelStatus>>,
+    /// Normalised handle -> bot id, read by the iMessage runner at each poll.
+    routes: Arc<RwLock<HashMap<String, String>>>,
+    replies: Mutex<HashMap<u64, Reply>>,
+    next_reply: AtomicU64,
+    /// Fixed text of the last failed reply per bot and channel, cleared by the next one sent.
+    reply_errors: Mutex<HashMap<(String, ChannelKind), String>>,
+}
+
+impl ChannelHub {
+    pub fn new(deps: ChannelDeps) -> Arc<Self> {
+        let state = Arc::new(ChannelState::new(deps.store.clone()));
+        let bots = BotStore::new(deps.store.clone());
+        Arc::new_cyclic(|me| Self {
+            me: me.clone(),
+            deps,
+            state,
+            bots,
+            shutdown: CancellationToken::new(),
+            config_gate: tokio::sync::Mutex::new(()),
+            telegram: Mutex::default(),
+            imessage: Mutex::default(),
+            imessage_status: Arc::default(),
+            routes: Arc::default(),
+            replies: Mutex::default(),
+            next_reply: AtomicU64::new(0),
+            reply_errors: Mutex::default(),
+        })
+    }
+
+    /// The persisted channel state, shared with the runners (one instance per daemon).
+    pub fn state(&self) -> &Arc<ChannelState> {
+        &self.state
+    }
+
+    /// Starts the channels turned on in the settings of `bot_ids` (daemon start).
+    pub async fn start_all(self: &Arc<Self>, bot_ids: &[String]) {
+        let _g = self.config_gate.lock().await;
+        if self.shutdown.is_cancelled() {
+            return;
+        }
+        for bot_id in bot_ids {
+            let Some(tg) = self.state.config(bot_id).telegram.filter(|t| t.enabled) else {
+                continue;
+            };
+            match self.deps.vault.get(&tg.secret_name) {
+                Ok(Some(token)) => {
+                    let api = Arc::new(TelegramApi::new(&self.deps.telegram_api_url, token));
+                    self.start_telegram(bot_id, api).await;
+                }
+                Ok(None) => tracing::warn!(bot_id = %bot_id, "bots_telegram_token_missing"),
+                Err(_) => tracing::warn!(bot_id = %bot_id, "bots_telegram_vault_unavailable"),
+            }
+        }
+        if let Err(e) = self.sync_imessage().await {
+            tracing::warn!(error = error_kind(&e), "bots_imessage_start_failed");
+        }
+    }
+
+    /// Stops every runner and cancels every reply on its way. Nothing starts afterwards.
+    pub fn shutdown(&self) {
+        self.shutdown.cancel();
+    }
+
+    /// Replies still on their way.
+    pub fn replies_in_flight(&self) -> usize {
+        self.replies.lock().len()
+    }
+
+    /// Saves the Telegram settings of `bot`. A new `token` is checked with `getMe` first (a
+    /// refused one is never stored), stored in the vault, and erases the offset (a new token
+    /// may be another Telegram bot); the poll then (re)starts. Turning the channel on without
+    /// any token stored is refused.
+    pub async fn configure_telegram(
+        self: &Arc<Self>,
+        bot: &Bot,
+        input: TelegramInput,
+    ) -> Result<BotChannelsView, ChannelError> {
+        let _g = self.config_gate.lock().await;
+        if self.shutdown.is_cancelled() {
+            return Err(ChannelError::Local(SHUT_DOWN_TEXT.into()));
+        }
+        let secret = telegram_secret_name(&bot.id);
+        let mut cfg = self.state.config(&bot.id);
+        let old = cfg.telegram.clone().unwrap_or_default();
+        let token = input
+            .token
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty());
+        let mut username = old.bot_username.clone();
+        let new_api = match token {
+            Some(token) => {
+                let api = Arc::new(TelegramApi::new(&self.deps.telegram_api_url, token.clone()));
+                let info = api.get_me().await.map_err(|e| {
+                    tracing::warn!(bot_id = %bot.id, "bots_telegram_token_refused");
+                    token_error(e)
+                })?;
+                self.deps
+                    .store
+                    .delete_kv(&telegram_offset_key(&bot.id))
+                    .map_err(|_| ChannelError::Local(CURSOR_RESET_TEXT.into()))?;
+                self.deps
+                    .vault
+                    .put(
+                        &secret,
+                        &token,
+                        &format!("Telegram token of bot {}", bot.name),
+                    )
+                    .map_err(|_| {
+                        tracing::warn!(bot_id = %bot.id, "bots_telegram_vault_unavailable");
+                        ChannelError::Local(VAULT_TEXT.into())
+                    })?;
+                username = info.username;
+                Some(api)
+            }
+            None => None,
+        };
+        let has_token = new_api.is_some() || self.stored_token(&secret)?.is_some();
+        if input.enabled && !has_token {
+            return Err(ChannelError::Config(NEED_TOKEN_TEXT.into()));
+        }
+        cfg.telegram = Some(TelegramConfig {
+            enabled: input.enabled,
+            secret_name: secret.clone(),
+            allowed_user_ids: dedup(input.allowed_user_ids),
+            bot_username: username,
+        });
+        self.state
+            .save_config(&bot.id, &cfg)
+            .map_err(ChannelError::Local)?;
+        if new_api.is_some() {
+            // Replies on their way use the old token.
+            self.cancel_replies(|r| r.bot_id == bot.id && r.kind == ChannelKind::Telegram);
+        }
+        self.cancel_replies_not_allowed(&bot.id, &cfg);
+        let running = self.telegram.lock().contains_key(&bot.id);
+        if !input.enabled {
+            self.stop_telegram(&bot.id).await;
+        } else if let Some(api) = new_api {
+            self.start_telegram(&bot.id, api).await;
+        } else if !running && let Some(token) = self.stored_token(&secret)? {
+            let api = Arc::new(TelegramApi::new(&self.deps.telegram_api_url, token));
+            self.start_telegram(&bot.id, api).await;
+        }
+        tracing::info!(bot_id = %bot.id, enabled = input.enabled, "bots_telegram_configured");
+        Ok(self.view(&bot.id))
+    }
+
+    /// Saves the iMessage settings of `bot`. Handles are normalised; a handle another bot
+    /// already listed (channel on) is refused: the Mac has one Apple ID, so a handle routes
+    /// to one bot. The shared poll then follows the routes: started with the first one,
+    /// stopped with the last.
+    pub async fn configure_imessage(
+        self: &Arc<Self>,
+        bot: &Bot,
+        input: IMessageInput,
+    ) -> Result<BotChannelsView, ChannelError> {
+        let _g = self.config_gate.lock().await;
+        if self.shutdown.is_cancelled() {
+            return Err(ChannelError::Local(SHUT_DOWN_TEXT.into()));
+        }
+        if !self.deps.imessage_supported {
+            return Err(ChannelError::Config(NEEDS_MACOS_TEXT.into()));
+        }
+        let handles = input
+            .allowed_handles
+            .iter()
+            .map(|h| normalize_handle(h).map_err(ChannelError::Config))
+            .collect::<Result<Vec<_>, _>>()?;
+        let handles = dedup(handles);
+        if input.enabled {
+            let others = self.bots.list_bots().map_err(|e| {
+                tracing::warn!(error = %e, "bots_channel_list_failed");
+                ChannelError::Local(LIST_FAILED_TEXT.into())
+            })?;
+            for other in others.iter().filter(|o| o.id != bot.id) {
+                let Some(theirs) = self.state.config(&other.id).imessage.filter(|i| i.enabled)
+                else {
+                    continue;
+                };
+                if let Some(h) = handles.iter().find(|h| theirs.allowed_handles.contains(h)) {
+                    return Err(ChannelError::Config(format!(
+                        "{h} already talks to {}.",
+                        other.name
+                    )));
+                }
+            }
+        }
+        let mut cfg = self.state.config(&bot.id);
+        cfg.imessage = Some(IMessageConfig {
+            enabled: input.enabled,
+            allowed_handles: handles,
+        });
+        self.state
+            .save_config(&bot.id, &cfg)
+            .map_err(ChannelError::Local)?;
+        self.cancel_replies_not_allowed(&bot.id, &cfg);
+        self.sync_imessage().await?;
+        tracing::info!(bot_id = %bot.id, enabled = input.enabled, "bots_imessage_configured");
+        Ok(self.view(&bot.id))
+    }
+
+    /// Turns a channel off and cancels its replies on their way. Telegram also stops its poll
+    /// and deletes the token from the vault; iMessage keeps the list (the handles stay with
+    /// the bot only while the channel is on).
+    pub async fn disable(self: &Arc<Self>, bot_id: &str, kind: ChannelKind) -> BotChannelsView {
+        let _g = self.config_gate.lock().await;
+        self.cancel_replies(|r| r.bot_id == bot_id && r.kind == kind);
+        self.reply_errors.lock().remove(&(bot_id.to_string(), kind));
+        let mut cfg = self.state.config(bot_id);
+        match kind {
+            ChannelKind::Telegram => {
+                self.stop_telegram(bot_id).await;
+                self.delete_token(bot_id);
+                if let Some(tg) = cfg.telegram.as_mut() {
+                    tg.enabled = false;
+                    tg.bot_username = None;
+                }
+            }
+            ChannelKind::Imessage => {
+                if let Some(im) = cfg.imessage.as_mut() {
+                    im.enabled = false;
+                }
+            }
+        }
+        if let Err(e) = self.state.save_config(bot_id, &cfg) {
+            tracing::warn!(bot_id, error = %e, "bots_channel_disable_save_failed");
+        }
+        if kind == ChannelKind::Imessage
+            && let Err(e) = self.sync_imessage().await
+        {
+            tracing::warn!(error = error_kind(&e), "bots_imessage_sync_failed");
+        }
+        tracing::info!(bot_id, channel = kind.label(), "bots_channel_disabled");
+        self.view(bot_id)
+    }
+
+    /// A deleted bot: its poll stops, its replies are cancelled, its token leaves the vault and
+    /// its channel settings, counters and offset are erased.
+    pub async fn remove_bot(&self, bot_id: &str) {
+        let _g = self.config_gate.lock().await;
+        self.cancel_replies(|r| r.bot_id == bot_id);
+        self.reply_errors.lock().retain(|(b, _), _| b != bot_id);
+        self.stop_telegram(bot_id).await;
+        self.delete_token(bot_id);
+        self.state.forget_bot(bot_id);
+        if let Err(e) = self.sync_imessage().await {
+            tracing::warn!(error = error_kind(&e), "bots_imessage_sync_failed");
+        }
+        tracing::info!(bot_id, "bots_channels_removed");
+    }
+
+    pub fn view(&self, bot_id: &str) -> BotChannelsView {
+        let cfg = self.state.config(bot_id);
+        let reply_error = |kind| {
+            self.reply_errors
+                .lock()
+                .get(&(bot_id.to_string(), kind))
+                .cloned()
+        };
+        let telegram = cfg.telegram.map(|t| {
+            let stats = self.state.bot_stats(bot_id).telegram;
+            let live = self
+                .telegram
+                .lock()
+                .get(bot_id)
+                .map(|s| s.status.lock().clone());
+            let has_token = matches!(self.deps.vault.get(&t.secret_name), Ok(Some(_)));
+            TelegramView {
+                enabled: t.enabled,
+                has_token,
+                bot_username: t.bot_username,
+                allowed_user_ids: t.allowed_user_ids,
+                status: merged_status(live, t.enabled, &stats, reply_error(ChannelKind::Telegram)),
+                recent_unknown: stats.recent_unknown,
+            }
+        });
+        let imessage = cfg.imessage.map(|i| {
+            let stats = self.state.imessage_stats();
+            let live = self
+                .imessage
+                .lock()
+                .is_some()
+                .then(|| self.imessage_status.lock().clone());
+            IMessageView {
+                enabled: i.enabled,
+                allowed_handles: i.allowed_handles,
+                status: merged_status(live, i.enabled, &stats, reply_error(ChannelKind::Imessage)),
+            }
+        });
+        BotChannelsView { telegram, imessage }
+    }
+
+    /// Sends `Test message from <bot name> (Fondation).` to `to` when it is on the list, else
+    /// to the first allowed sender. Waits for the send (bounded by [`REPLY_TIMEOUT`]).
+    pub async fn send_test(
+        &self,
+        bot: &Bot,
+        kind: ChannelKind,
+        to: Option<String>,
+    ) -> Result<(), ChannelError> {
+        let cfg = self.state.config(&bot.id);
+        let allowed: Vec<String> = match kind {
+            ChannelKind::Telegram => cfg
+                .telegram
+                .map(|t| t.allowed_user_ids.iter().map(i64::to_string).collect())
+                .unwrap_or_default(),
+            ChannelKind::Imessage => cfg.imessage.map(|i| i.allowed_handles).unwrap_or_default(),
+        };
+        let wanted = to.and_then(|t| normalize_ref(kind, &t));
+        let target = wanted
+            .filter(|t| allowed.contains(t))
+            .or_else(|| allowed.first().cloned())
+            .ok_or_else(|| ChannelError::Config(NO_SENDER_TEXT.into()))?;
+        let channel = self.channel_for(&bot.id, kind)?;
+        let text = format!("Test message from {} (Fondation).", bot.name);
+        let cancel = self.shutdown.child_token();
+        match deliver(channel.as_ref(), &target, &text, &cancel, REPLY_TIMEOUT).await {
+            Delivery::Sent => Ok(()),
+            Delivery::Failed(e) => Err(e),
+            Delivery::TimedOut => Err(ChannelError::Remote(REPLY_TIMEOUT_TEXT.into())),
+            Delivery::Cancelled => Err(ChannelError::Local(SHUT_DOWN_TEXT.into())),
+        }
+    }
+
+    fn stored_token(&self, secret: &str) -> Result<Option<String>, ChannelError> {
+        self.deps
+            .vault
+            .get(secret)
+            .map_err(|_| ChannelError::Local(VAULT_TEXT.into()))
+    }
+
+    fn delete_token(&self, bot_id: &str) {
+        if self
+            .deps
+            .vault
+            .delete(&telegram_secret_name(bot_id))
+            .is_err()
+        {
+            tracing::warn!(bot_id, "bots_telegram_token_delete_failed");
+        }
+    }
+
+    /// Starts (or restarts) the bot's Telegram poll with `api`; the previous one is stopped
+    /// first, so two polls never process the same updates.
+    async fn start_telegram(&self, bot_id: &str, api: Arc<TelegramApi>) {
+        self.stop_telegram(bot_id).await;
+        if self.shutdown.is_cancelled() {
+            return;
+        }
+        let status = Arc::new(Mutex::new(ChannelStatus::default()));
+        let cancel = self.shutdown.child_token();
+        let runner = TelegramRunner {
+            bot_id: bot_id.to_string(),
+            api: api.clone(),
+            state: self.state.clone(),
+            sink: self.deps.sink.clone(),
+            status: status.clone(),
+            poll_timeout_secs: POLL_TIMEOUT_SECS,
+        };
+        let task = tokio::spawn(runner.run(cancel.clone()));
+        self.telegram.lock().insert(
+            bot_id.to_string(),
+            TelegramSlot {
+                runner: Runner { cancel, task },
+                status,
+                api,
+            },
+        );
+    }
+
+    async fn stop_telegram(&self, bot_id: &str) {
+        let slot = self.telegram.lock().remove(bot_id);
+        if let Some(slot) = slot {
+            slot.runner.stop().await;
+        }
+    }
+
+    /// Rebuilds the handle routes from the bots' settings (channel on), then starts the shared
+    /// iMessage poll when a route exists, or stops it when none is left.
+    async fn sync_imessage(&self) -> Result<(), ChannelError> {
+        if !self.deps.imessage_supported {
+            return Ok(());
+        }
+        let bots = self.bots.list_bots().map_err(|e| {
+            tracing::warn!(error = %e, "bots_channel_list_failed");
+            ChannelError::Local(LIST_FAILED_TEXT.into())
+        })?;
+        let mut routes = HashMap::new();
+        for b in &bots {
+            let Some(im) = self.state.config(&b.id).imessage.filter(|i| i.enabled) else {
+                continue;
+            };
+            for handle in im.allowed_handles {
+                // Keys normalised here too (an older setting may hold another form).
+                let Ok(handle) = normalize_handle(&handle) else {
+                    continue;
+                };
+                if routes.contains_key(&handle) {
+                    tracing::warn!(bot_id = %b.id, "bots_imessage_handle_shared");
+                    continue;
+                }
+                routes.insert(handle, b.id.clone());
+            }
+        }
+        let any = !routes.is_empty();
+        *self.routes.write() = routes;
+        let running = self.imessage.lock().is_some();
+        if any && !running && !self.shutdown.is_cancelled() {
+            let cancel = self.shutdown.child_token();
+            let runner = IMessageRunner {
+                helper: self.deps.helper.clone(),
+                state: self.state.clone(),
+                sink: self.deps.sink.clone(),
+                status: self.imessage_status.clone(),
+                routes: self.routes.clone(),
+            };
+            let task = tokio::spawn(runner.run(cancel.clone()));
+            *self.imessage.lock() = Some(Runner { cancel, task });
+        } else if !any && running {
+            let runner = self.imessage.lock().take();
+            if let Some(runner) = runner {
+                runner.stop().await;
+            }
+            *self.imessage_status.lock() = ChannelStatus::default();
+        }
+        Ok(())
+    }
+
+    /// The channel that sends a reply of `bot_id`: Telegram with the running poll's client
+    /// (else one built from the stored token), iMessage through the helper.
+    fn channel_for(
+        &self,
+        bot_id: &str,
+        kind: ChannelKind,
+    ) -> Result<Arc<dyn Channel>, ChannelError> {
+        match kind {
+            ChannelKind::Telegram => {
+                let api = self.telegram.lock().get(bot_id).map(|s| s.api.clone());
+                let api = match api {
+                    Some(api) => api,
+                    None => {
+                        let token = self
+                            .stored_token(&telegram_secret_name(bot_id))?
+                            .ok_or_else(|| ChannelError::Config(NEED_TOKEN_TEXT.into()))?;
+                        Arc::new(TelegramApi::new(&self.deps.telegram_api_url, token))
+                    }
+                };
+                Ok(Arc::new(TelegramChannel::new(bot_id, api)))
+            }
+            ChannelKind::Imessage => {
+                if !self.deps.imessage_supported {
+                    return Err(ChannelError::Config(NEEDS_MACOS_TEXT.into()));
+                }
+                Ok(Arc::new(IMessageChannel::new(self.deps.helper.clone())))
+            }
+        }
+    }
+
+    /// The normalised conversation when `kind` is on for the bot and `conversation` is on its
+    /// list.
+    fn allowed_target(
+        &self,
+        cfg: &BotChannelsConfig,
+        kind: ChannelKind,
+        conversation: &str,
+    ) -> Option<String> {
+        let target = normalize_ref(kind, conversation)?;
+        let allowed = match kind {
+            ChannelKind::Telegram => cfg.telegram.as_ref().is_some_and(|t| {
+                t.enabled && t.allowed_user_ids.iter().any(|id| id.to_string() == target)
+            }),
+            ChannelKind::Imessage => {
+                self.deps.imessage_supported
+                    && cfg
+                        .imessage
+                        .as_ref()
+                        .is_some_and(|i| i.enabled && i.allowed_handles.contains(&target))
+            }
+        };
+        allowed.then_some(target)
+    }
+
+    fn cancel_replies(&self, pick: impl Fn(&Reply) -> bool) {
+        for r in self.replies.lock().values().filter(|r| pick(r)) {
+            r.cancel.cancel();
+        }
+    }
+
+    /// Cancels the bot's replies whose conversation `cfg` no longer allows. Runs after the new
+    /// settings are saved; `on_turn_end` reads them under the same lock it registers a reply
+    /// with, so no reply starts toward a conversation just removed.
+    fn cancel_replies_not_allowed(&self, bot_id: &str, cfg: &BotChannelsConfig) {
+        for r in self.replies.lock().values() {
+            if r.bot_id == bot_id && self.allowed_target(cfg, r.kind, &r.conversation).is_none() {
+                r.cancel.cancel();
+            }
+        }
+    }
+
+    fn finish_reply(&self, id: u64, bot_id: &str, kind: ChannelKind, outcome: Delivery) {
+        self.replies.lock().remove(&id);
+        let key = (bot_id.to_string(), kind);
+        match outcome {
+            Delivery::Sent => {
+                self.reply_errors.lock().remove(&key);
+                tracing::info!(bot_id, channel = kind.label(), "bots_channel_reply_sent");
+            }
+            Delivery::Failed(e) => {
+                tracing::warn!(
+                    bot_id,
+                    channel = kind.label(),
+                    error = error_kind(&e),
+                    "bots_channel_reply_failed"
+                );
+                self.reply_errors.lock().insert(key, failure_text(kind, &e));
+            }
+            Delivery::TimedOut => {
+                tracing::warn!(
+                    bot_id,
+                    channel = kind.label(),
+                    "bots_channel_reply_timed_out"
+                );
+                self.reply_errors
+                    .lock()
+                    .insert(key, REPLY_TIMEOUT_TEXT.to_string());
+            }
+            Delivery::Cancelled => {
+                tracing::info!(
+                    bot_id,
+                    channel = kind.label(),
+                    "bots_channel_reply_cancelled"
+                );
+            }
+        }
+    }
+}
+
+/// A conversation reference in its stored form: a Telegram chat id as decimal, an iMessage
+/// handle normalised. `None` when it is not one.
+fn normalize_ref(kind: ChannelKind, conversation: &str) -> Option<String> {
+    match kind {
+        ChannelKind::Telegram => conversation
+            .trim()
+            .parse::<i64>()
+            .ok()
+            .map(|id| id.to_string()),
+        ChannelKind::Imessage => normalize_handle(conversation).ok(),
+    }
+}
+
+impl Drop for ChannelHub {
+    fn drop(&mut self) {
+        self.shutdown.cancel();
+    }
+}
+
+#[async_trait]
+impl TurnReplyHook for ChannelHub {
+    /// Starts the reply of a channel entry and returns: the send runs detached, bounded by
+    /// [`REPLY_TIMEOUT`]. Nothing for an entry from elsewhere, without a conversation, or whose
+    /// conversation the bot's settings no longer allow.
+    async fn on_turn_end(&self, bot: &Bot, entry: &InboxEntry, outcome: &TurnOutcome) {
+        let Some(kind) = ChannelKind::from_source(&entry.source) else {
+            return;
+        };
+        let Some(conversation) = entry.source_ref.as_deref() else {
+            return;
+        };
+        if self.shutdown.is_cancelled() {
+            return;
+        }
+        let channel = self.channel_for(&bot.id, kind);
+        let id = self.next_reply.fetch_add(1, Ordering::Relaxed);
+        let cancel = self.shutdown.child_token();
+        let (channel, target) = {
+            let mut replies = self.replies.lock();
+            let cfg = self.state.config(&bot.id);
+            let Some(target) = self.allowed_target(&cfg, kind, conversation) else {
+                tracing::info!(bot_id = %bot.id, channel = kind.label(), "bots_channel_reply_skipped");
+                return;
+            };
+            let channel = match channel {
+                Ok(c) => c,
+                Err(e) => {
+                    drop(replies);
+                    tracing::warn!(
+                        bot_id = %bot.id,
+                        channel = kind.label(),
+                        error = error_kind(&e),
+                        "bots_channel_reply_failed"
+                    );
+                    self.reply_errors
+                        .lock()
+                        .insert((bot.id.clone(), kind), failure_text(kind, &e));
+                    return;
+                }
+            };
+            replies.insert(
+                id,
+                Reply {
+                    bot_id: bot.id.clone(),
+                    kind,
+                    conversation: target.clone(),
+                    cancel: cancel.clone(),
+                },
+            );
+            (channel, target)
+        };
+        let text = report_text(outcome);
+        let me = self.me.clone();
+        let bot_id = bot.id.clone();
+        tokio::spawn(async move {
+            let outcome = deliver(channel.as_ref(), &target, &text, &cancel, REPLY_TIMEOUT).await;
+            if let Some(hub) = me.upgrade() {
+                hub.finish_reply(id, &bot_id, kind, outcome);
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::channels::ChannelHealth;
+
+    /// A channel that never answers, or records what it sent.
+    #[derive(Default)]
+    struct SlowChannel {
+        hang: bool,
+        sent: Mutex<Vec<(String, String)>>,
+    }
+
+    #[async_trait]
+    impl Channel for SlowChannel {
+        fn kind(&self) -> ChannelKind {
+            ChannelKind::Telegram
+        }
+        async fn send(&self, conversation_ref: &str, text: &str) -> Result<(), ChannelError> {
+            if self.hang {
+                std::future::pending::<()>().await;
+            }
+            self.sent
+                .lock()
+                .push((conversation_ref.to_string(), text.to_string()));
+            Ok(())
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reply_that_never_ends_is_dropped_at_the_bound() {
+        let ch = SlowChannel {
+            hang: true,
+            ..SlowChannel::default()
+        };
+        let cancel = CancellationToken::new();
+        let started = tokio::time::Instant::now();
+        let out = deliver(&ch, "7", "x", &cancel, REPLY_TIMEOUT).await;
+        assert!(matches!(out, Delivery::TimedOut), "{out:?}");
+        assert_eq!(started.elapsed(), REPLY_TIMEOUT);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_cancelled_reply_stops_at_once() {
+        let ch = SlowChannel {
+            hang: true,
+            ..SlowChannel::default()
+        };
+        let cancel = CancellationToken::new();
+        let c = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            c.cancel();
+        });
+        let started = tokio::time::Instant::now();
+        let out = deliver(&ch, "7", "x", &cancel, REPLY_TIMEOUT).await;
+        assert!(matches!(out, Delivery::Cancelled), "{out:?}");
+        assert_eq!(started.elapsed(), Duration::from_secs(5));
+    }
+
+    #[tokio::test]
+    async fn a_reply_is_sent_once() {
+        let ch = SlowChannel::default();
+        let out = deliver(&ch, "7", "Saved.", &CancellationToken::new(), REPLY_TIMEOUT).await;
+        assert!(matches!(out, Delivery::Sent));
+        assert_eq!(
+            *ch.sent.lock(),
+            vec![("7".to_string(), "Saved.".to_string())]
+        );
+    }
+
+    #[test]
+    fn references_are_normalised_per_channel() {
+        assert_eq!(
+            normalize_ref(ChannelKind::Telegram, " 7 ").as_deref(),
+            Some("7")
+        );
+        assert_eq!(normalize_ref(ChannelKind::Telegram, "+7"), Some("7".into()));
+        assert_eq!(normalize_ref(ChannelKind::Telegram, "abc"), None);
+        assert_eq!(
+            normalize_ref(ChannelKind::Imessage, "+33 6 12 34 56 78").as_deref(),
+            Some("+33612345678")
+        );
+        assert_eq!(normalize_ref(ChannelKind::Imessage, "0612"), None);
+    }
+
+    #[test]
+    fn view_counters_come_from_the_persisted_stats() {
+        let live = ChannelStatus {
+            health: ChannelHealth::Connected,
+            last_error: None,
+            ignored_unknown: 1,
+            unsupported: 1,
+            last_message_ms: Some(5),
+        };
+        let stats = ChannelStats {
+            ignored_unknown: 9,
+            unsupported: 4,
+            recent_unknown: Vec::new(),
+            last_message_ms: Some(7),
+        };
+        let st = merged_status(Some(live.clone()), true, &stats, Some("e".into()));
+        assert_eq!(st.health, ChannelHealth::Connected);
+        assert_eq!((st.ignored_unknown, st.unsupported), (9, 4));
+        assert_eq!(st.last_message_ms, Some(7));
+        assert_eq!(st.last_error.as_deref(), Some("e"));
+        let off = merged_status(Some(live), false, &stats, Some("e".into()));
+        assert_eq!(off.health, ChannelHealth::Disabled);
+        assert_eq!(off.last_error, None);
+    }
+}

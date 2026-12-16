@@ -1,0 +1,666 @@
+//! Channel hub (P3 Task 7): channel configuration, runners per bot, and the report sent back
+//! through the channel a message came from. Telegram against the fake Bot API server on
+//! 127.0.0.1, iMessage against the in-process fake helper.
+
+mod support;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use fondation_bots::channels::config::{ChannelState, telegram_secret_name};
+use fondation_bots::channels::hub::{ChannelDeps, ChannelHub, IMessageInput, TelegramInput};
+use fondation_bots::channels::{
+    ChannelError, ChannelHealth, ChannelKind, InboxSink, SecretVault, TurnReplyHook,
+};
+use fondation_bots::computer::IMESSAGE_SEND;
+use fondation_bots::{
+    Bot, BotEngine, BotLimits, BotMode, BotPolicy, BotStatus, BotStore, BotWorkspace, InboxEntry,
+    InboxOrigin, InboxSource, InboxState, TurnOutcome,
+};
+use fondation_store::FondationStore;
+use parking_lot::Mutex;
+use serde_json::json;
+use support::fake_helper::FakeHelper;
+use support::fake_telegram::FakeTelegram;
+
+const TOKEN: &str = "123456:SECRETpart";
+const ME: &str = "+33612345678";
+
+type Pushed = (String, InboxSource, String, String);
+
+#[derive(Default)]
+struct RecordingSink {
+    pushed: Mutex<Vec<Pushed>>,
+}
+
+#[async_trait]
+impl InboxSink for RecordingSink {
+    async fn push(
+        &self,
+        bot_id: &str,
+        source: InboxSource,
+        source_ref: String,
+        body: String,
+    ) -> Result<(), String> {
+        self.pushed
+            .lock()
+            .push((bot_id.to_string(), source, source_ref, body));
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct MemoryVault {
+    items: Mutex<HashMap<String, (String, String)>>,
+}
+
+impl SecretVault for MemoryVault {
+    fn get(&self, name: &str) -> Result<Option<String>, String> {
+        Ok(self.items.lock().get(name).map(|(v, _)| v.clone()))
+    }
+    fn put(&self, name: &str, value: &str, description: &str) -> Result<(), String> {
+        self.items.lock().insert(
+            name.to_string(),
+            (value.to_string(), description.to_string()),
+        );
+        Ok(())
+    }
+    fn delete(&self, name: &str) -> Result<(), String> {
+        self.items.lock().remove(name);
+        Ok(())
+    }
+}
+
+fn bot(id: &str, name: &str) -> Bot {
+    Bot {
+        id: id.into(),
+        name: name.into(),
+        avatar: "O".into(),
+        persona: "p".into(),
+        engine: BotEngine::Provider {
+            provider_instance_id: "claude".into(),
+            model: "m".into(),
+        },
+        mode: BotMode::Supervised,
+        workspace: BotWorkspace::Session,
+        policy: BotPolicy::default(),
+        limits: BotLimits::default(),
+        home_thread_id: format!("thread_{id}"),
+        status: BotStatus::Idle,
+        status_reason: None,
+        created_at: 1,
+        updated_at: 1,
+    }
+}
+
+fn entry(bot_id: &str, source: InboxSource, source_ref: Option<&str>) -> InboxEntry {
+    InboxEntry {
+        id: "inb_1".into(),
+        bot_id: bot_id.into(),
+        source,
+        source_ref: source_ref.map(str::to_string),
+        coalesce_key: None,
+        body: "b".into(),
+        state: InboxState::Done,
+        created_at: 1,
+        started_at: Some(2),
+        finished_at: Some(3),
+        relaunch_of: None,
+        origin: InboxOrigin::Local,
+    }
+}
+
+fn done(report: &str) -> TurnOutcome {
+    TurnOutcome::Done {
+        report: report.into(),
+    }
+}
+
+struct Rig {
+    tg: FakeTelegram,
+    helper: Arc<FakeHelper>,
+    vault: Arc<MemoryVault>,
+    sink: Arc<RecordingSink>,
+    state: ChannelState,
+    store: Arc<FondationStore>,
+    hub: Arc<ChannelHub>,
+    ops: Bot,
+    _dir: tempfile::TempDir,
+}
+
+impl Rig {
+    async fn new() -> Self {
+        Self::with_imessage(true).await
+    }
+
+    async fn with_imessage(imessage_supported: bool) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(FondationStore::open(dir.path()).unwrap());
+        let bots = BotStore::new(store.clone());
+        let ops = bot("bot_b1", "Ops");
+        bots.create_bot(&ops).unwrap();
+        bots.create_bot(&bot("bot_b2", "Scout")).unwrap();
+        let tg = FakeTelegram::start(TOKEN).await;
+        let helper = Arc::new(FakeHelper::new());
+        let vault = Arc::new(MemoryVault::default());
+        let sink = Arc::new(RecordingSink::default());
+        let hub = ChannelHub::new(ChannelDeps {
+            store: store.clone(),
+            sink: sink.clone(),
+            vault: vault.clone(),
+            helper: helper.clone(),
+            telegram_api_url: tg.url.clone(),
+            imessage_supported,
+        });
+        Self {
+            tg,
+            helper,
+            vault,
+            sink,
+            state: ChannelState::new(store.clone()),
+            store,
+            hub,
+            ops,
+            _dir: dir,
+        }
+    }
+
+    async fn telegram(&self, token: Option<&str>, ids: Vec<i64>) -> Result<(), ChannelError> {
+        self.hub
+            .configure_telegram(
+                &self.ops,
+                TelegramInput {
+                    enabled: true,
+                    token: token.map(str::to_string),
+                    allowed_user_ids: ids,
+                },
+            )
+            .await
+            .map(|_| ())
+    }
+
+    async fn imessage(&self, b: &Bot, handles: &[&str]) -> Result<(), ChannelError> {
+        self.hub
+            .configure_imessage(
+                b,
+                IMessageInput {
+                    enabled: true,
+                    allowed_handles: handles.iter().map(|h| h.to_string()).collect(),
+                },
+            )
+            .await
+            .map(|_| ())
+    }
+
+    /// Waits until no reply is in flight.
+    async fn settle(&self) {
+        wait_until("replies settled", || self.hub.replies_in_flight() == 0).await;
+    }
+}
+
+async fn wait_until(what: &str, mut f: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline {
+        if f() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("timed out waiting for {what}");
+}
+
+#[tokio::test]
+async fn telegram_round_trip_reply_goes_back_to_the_origin_chat() {
+    let r = Rig::new().await;
+    r.telegram(Some(TOKEN), vec![7]).await.unwrap();
+    // The first poll skips the backlog; then a message from 7 reaches the sink.
+    wait_until("first poll", || !r.tg.get_updates_calls().is_empty()).await;
+    wait_until("connected", || {
+        r.hub.view("bot_b1").telegram.unwrap().status.health == ChannelHealth::Connected
+    })
+    .await;
+    r.tg.push_text(7, "private", "What time is it?");
+    wait_until("pushed", || !r.sink.pushed.lock().is_empty()).await;
+    let (bot_id, source, source_ref, body) = r.sink.pushed.lock()[0].clone();
+    assert_eq!(bot_id, "bot_b1");
+    assert_eq!(source, InboxSource::Telegram);
+    assert_eq!(source_ref, "7");
+    assert!(body.contains("What time is it?"));
+
+    let started = Instant::now();
+    r.hub
+        .on_turn_end(
+            &r.ops,
+            &entry("bot_b1", InboxSource::Telegram, Some("7")),
+            &done("It is 9:00."),
+        )
+        .await;
+    // The turn end does not wait for the reply.
+    assert!(started.elapsed() < Duration::from_millis(500));
+    r.settle().await;
+    assert_eq!(r.tg.sent(), vec![(7, "It is 9:00.".to_string())]);
+    r.hub.shutdown();
+}
+
+#[tokio::test]
+async fn imessage_reply_goes_back_through_the_helper() {
+    let r = Rig::new().await;
+    r.imessage(&r.ops, &["+33 6 12 34 56 78"]).await.unwrap();
+    r.hub
+        .on_turn_end(
+            &r.ops,
+            &entry("bot_b1", InboxSource::Imessage, Some(ME)),
+            &done("It is 9:00."),
+        )
+        .await;
+    r.settle().await;
+    assert_eq!(
+        r.helper.sent(),
+        vec![json!({"handle": ME, "text": "It is 9:00."})]
+    );
+    let view = r.hub.view("bot_b1");
+    assert_eq!(view.imessage.unwrap().allowed_handles, vec![ME.to_string()]);
+    r.hub.shutdown();
+}
+
+#[tokio::test]
+async fn failed_and_interrupted_turns_send_their_report_text() {
+    let r = Rig::new().await;
+    r.imessage(&r.ops, &[ME]).await.unwrap();
+    let e = entry("bot_b1", InboxSource::Imessage, Some(ME));
+    r.hub
+        .on_turn_end(
+            &r.ops,
+            &e,
+            &TurnOutcome::Failed {
+                error: "no network".into(),
+            },
+        )
+        .await;
+    r.settle().await;
+    r.hub
+        .on_turn_end(&r.ops, &e, &TurnOutcome::Interrupted)
+        .await;
+    r.settle().await;
+    let texts: Vec<String> = r
+        .helper
+        .sent()
+        .iter()
+        .map(|v| v["text"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(
+        texts,
+        vec![
+            "The turn failed: no network".to_string(),
+            "Turn interrupted.".to_string()
+        ]
+    );
+    r.hub.shutdown();
+}
+
+#[tokio::test]
+async fn app_entry_gets_no_channel_reply() {
+    let r = Rig::new().await;
+    r.telegram(Some(TOKEN), vec![7]).await.unwrap();
+    r.imessage(&r.ops, &[ME]).await.unwrap();
+    for e in [
+        entry("bot_b1", InboxSource::App, Some("7")),
+        entry("bot_b1", InboxSource::Schedule, Some("7")),
+        // A channel entry without a conversation reference has nowhere to go.
+        entry("bot_b1", InboxSource::Telegram, None),
+        entry("bot_b1", InboxSource::Imessage, None),
+    ] {
+        r.hub.on_turn_end(&r.ops, &e, &done("x")).await;
+    }
+    assert_eq!(r.hub.replies_in_flight(), 0);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(r.tg.sent().is_empty());
+    assert!(r.helper.calls(IMESSAGE_SEND).is_empty());
+    r.hub.shutdown();
+}
+
+#[tokio::test]
+async fn reply_skipped_when_sender_no_longer_allowed() {
+    let r = Rig::new().await;
+    r.telegram(Some(TOKEN), vec![7]).await.unwrap();
+    // 7 is removed from the list while the turn runs.
+    r.telegram(None, vec![]).await.unwrap();
+    r.hub
+        .on_turn_end(
+            &r.ops,
+            &entry("bot_b1", InboxSource::Telegram, Some("7")),
+            &done("secret report"),
+        )
+        .await;
+    r.settle().await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(r.tg.sent().is_empty());
+
+    // Same for iMessage, and for a reference that was never on the list.
+    r.imessage(&r.ops, &[ME]).await.unwrap();
+    r.imessage(&r.ops, &[]).await.unwrap();
+    for e in [
+        entry("bot_b1", InboxSource::Imessage, Some(ME)),
+        entry("bot_b1", InboxSource::Imessage, Some("+14155550100")),
+        entry("bot_b1", InboxSource::Telegram, Some("8")),
+    ] {
+        r.hub.on_turn_end(&r.ops, &e, &done("secret report")).await;
+    }
+    r.settle().await;
+    assert!(r.helper.calls(IMESSAGE_SEND).is_empty());
+    assert!(r.tg.sent().is_empty());
+    r.hub.shutdown();
+}
+
+#[tokio::test]
+async fn reply_skipped_when_the_channel_is_disabled() {
+    let r = Rig::new().await;
+    r.telegram(Some(TOKEN), vec![7]).await.unwrap();
+    r.hub.disable("bot_b1", ChannelKind::Telegram).await;
+    r.hub
+        .on_turn_end(
+            &r.ops,
+            &entry("bot_b1", InboxSource::Telegram, Some("7")),
+            &done("x"),
+        )
+        .await;
+    r.settle().await;
+    assert!(r.tg.sent().is_empty());
+    r.hub.shutdown();
+}
+
+/// A reply waiting on a 429 when the sender is removed from the list is dropped, never sent.
+#[tokio::test]
+async fn reply_in_flight_is_cancelled_when_the_sender_is_removed() {
+    let r = Rig::new().await;
+    r.telegram(Some(TOKEN), vec![7, 8]).await.unwrap();
+    r.tg.fail_next(
+        "sendMessage",
+        429,
+        json!({"ok": false, "error_code": 429, "description": "Too Many Requests",
+               "parameters": {"retry_after": 2}}),
+    );
+    r.hub
+        .on_turn_end(
+            &r.ops,
+            &entry("bot_b1", InboxSource::Telegram, Some("7")),
+            &done("late report"),
+        )
+        .await;
+    wait_until("429 seen", || {
+        r.tg.methods().iter().any(|m| m == "sendMessage")
+    })
+    .await;
+    assert_eq!(r.hub.replies_in_flight(), 1);
+    r.telegram(None, vec![8]).await.unwrap();
+    r.settle().await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert!(r.tg.sent().is_empty());
+    r.hub.shutdown();
+}
+
+#[tokio::test]
+async fn shutdown_cancels_replies_and_runners() {
+    let r = Rig::new().await;
+    r.telegram(Some(TOKEN), vec![7]).await.unwrap();
+    r.tg.fail_next(
+        "sendMessage",
+        429,
+        json!({"ok": false, "error_code": 429, "description": "Too Many Requests",
+               "parameters": {"retry_after": 2}}),
+    );
+    r.hub
+        .on_turn_end(
+            &r.ops,
+            &entry("bot_b1", InboxSource::Telegram, Some("7")),
+            &done("late report"),
+        )
+        .await;
+    wait_until("429 seen", || {
+        r.tg.methods().iter().any(|m| m == "sendMessage")
+    })
+    .await;
+    r.hub.shutdown();
+    r.settle().await;
+    let polls = r.tg.get_updates_calls().len();
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert!(r.tg.sent().is_empty());
+    assert_eq!(r.tg.get_updates_calls().len(), polls);
+    // Nothing starts after a shutdown.
+    r.hub
+        .on_turn_end(
+            &r.ops,
+            &entry("bot_b1", InboxSource::Telegram, Some("7")),
+            &done("x"),
+        )
+        .await;
+    assert_eq!(r.hub.replies_in_flight(), 0);
+}
+
+#[tokio::test]
+async fn failed_reply_sets_last_error_and_is_not_retried() {
+    let r = Rig::new().await;
+    r.imessage(&r.ops, &[ME]).await.unwrap();
+    r.helper.fail_next(
+        IMESSAGE_SEND,
+        fondation_bots::computer::HelperError::PermissionMissing("automation_messages".into()),
+    );
+    r.hub
+        .on_turn_end(
+            &r.ops,
+            &entry("bot_b1", InboxSource::Imessage, Some(ME)),
+            &done("report"),
+        )
+        .await;
+    r.settle().await;
+    assert_eq!(r.helper.calls(IMESSAGE_SEND).len(), 1);
+    let err = r.hub.view("bot_b1").imessage.unwrap().status.last_error;
+    let err = err.expect("last_error set");
+    assert!(!err.contains("report"));
+    assert!(!err.contains(ME));
+    r.hub.shutdown();
+}
+
+#[tokio::test]
+async fn invalid_token_is_rejected_and_not_stored() {
+    let r = Rig::new().await;
+    r.tg.fail_next(
+        "getMe",
+        401,
+        json!({"ok": false, "error_code": 401, "description": "Unauthorized"}),
+    );
+    match r.telegram(Some(TOKEN), vec![7]).await {
+        Err(ChannelError::Config(text)) => assert_eq!(text, "Telegram refused this token."),
+        other => panic!("{other:?}"),
+    }
+    assert!(r.vault.items.lock().is_empty());
+    assert!(r.state.config("bot_b1").telegram.is_none());
+    // Enabling without any token asks for one.
+    match r.telegram(None, vec![7]).await {
+        Err(ChannelError::Config(text)) => {
+            assert_eq!(text, "Add the bot token from @BotFather.")
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(r.state.config("bot_b1").telegram.is_none());
+    r.hub.shutdown();
+}
+
+#[tokio::test]
+async fn token_never_appears_in_view() {
+    let r = Rig::new().await;
+    r.telegram(Some(TOKEN), vec![7]).await.unwrap();
+    let view = r.hub.view("bot_b1");
+    let text = serde_json::to_string(&view).unwrap();
+    assert!(!text.contains(TOKEN));
+    assert!(!text.contains("SECRETpart"));
+    let tg = view.telegram.unwrap();
+    assert!(tg.has_token);
+    assert_eq!(tg.bot_username.as_deref(), Some("fake_bot"));
+    assert_eq!(tg.allowed_user_ids, vec![7]);
+    // Stored under the daemon's own name, with the bot's name in the description.
+    let items = r.vault.items.lock().clone();
+    let (value, description) = items.get(&telegram_secret_name("bot_b1")).unwrap();
+    assert_eq!(value, TOKEN);
+    assert_eq!(description, "Telegram token of bot Ops");
+    // camelCase JSON.
+    let v = serde_json::to_value(r.hub.view("bot_b1")).unwrap();
+    assert_eq!(v["telegram"]["hasToken"], true);
+    assert_eq!(v["telegram"]["allowedUserIds"], json!([7]));
+    r.hub.shutdown();
+}
+
+#[tokio::test]
+async fn new_token_resets_the_offset_and_disable_clears_the_token() {
+    let r = Rig::new().await;
+    r.state.set_telegram_offset("bot_b1", 5000).unwrap();
+    r.telegram(Some(TOKEN), vec![7]).await.unwrap();
+    // The stored offset was erased: the first poll skips the backlog (offset -1).
+    wait_until("first poll", || !r.tg.get_updates_calls().is_empty()).await;
+    assert_eq!(r.tg.get_updates_calls()[0]["offset"], -1);
+    let view = r.hub.disable("bot_b1", ChannelKind::Telegram).await;
+    let tg = view.telegram.unwrap();
+    assert!(!tg.enabled);
+    assert!(!tg.has_token);
+    assert_eq!(tg.status.health, ChannelHealth::Disabled);
+    assert!(r.vault.items.lock().is_empty());
+    r.hub.shutdown();
+}
+
+#[tokio::test]
+async fn imessage_handle_belongs_to_one_bot() {
+    let r = Rig::new().await;
+    r.imessage(&r.ops, &[ME]).await.unwrap();
+    let scout = bot("bot_b2", "Scout");
+    match r.imessage(&scout, &["+33 6 12 34 56 78"]).await {
+        Err(ChannelError::Config(text)) => {
+            assert_eq!(text, format!("{ME} already talks to Ops."))
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(r.state.config("bot_b2").imessage.is_none());
+    // A bad handle is refused with fixed text, never echoed.
+    match r.imessage(&scout, &["0612"]).await {
+        Err(ChannelError::Config(text)) => assert!(!text.contains("0612")),
+        other => panic!("{other:?}"),
+    }
+    // Once Ops lets it go, Scout can take it.
+    r.hub.disable("bot_b1", ChannelKind::Imessage).await;
+    r.imessage(&scout, &[ME]).await.unwrap();
+    r.hub.shutdown();
+}
+
+#[tokio::test]
+async fn imessage_runner_follows_the_routes() {
+    let r = Rig::new().await;
+    r.imessage(&r.ops, &[ME]).await.unwrap();
+    wait_until("polling", || {
+        !r.helper
+            .calls(fondation_bots::computer::IMESSAGE_POLL)
+            .is_empty()
+    })
+    .await;
+    // No route left: the global runner stops.
+    r.hub.disable("bot_b1", ChannelKind::Imessage).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let polls = r
+        .helper
+        .calls(fondation_bots::computer::IMESSAGE_POLL)
+        .len();
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert_eq!(
+        r.helper
+            .calls(fondation_bots::computer::IMESSAGE_POLL)
+            .len(),
+        polls
+    );
+    assert_eq!(
+        r.hub.view("bot_b1").imessage.unwrap().status.health,
+        ChannelHealth::Disabled
+    );
+    r.hub.shutdown();
+}
+
+#[tokio::test]
+async fn imessage_needs_macos() {
+    let r = Rig::with_imessage(false).await;
+    match r.imessage(&r.ops, &[ME]).await {
+        Err(ChannelError::Config(text)) => assert_eq!(text, "iMessage needs macOS."),
+        other => panic!("{other:?}"),
+    }
+    r.hub.shutdown();
+}
+
+#[tokio::test]
+async fn remove_bot_stops_polling_and_deletes_token() {
+    let r = Rig::new().await;
+    r.telegram(Some(TOKEN), vec![7]).await.unwrap();
+    r.imessage(&r.ops, &[ME]).await.unwrap();
+    wait_until("polling", || r.tg.get_updates_calls().len() >= 2).await;
+    r.hub.remove_bot("bot_b1").await;
+    let polls = r.tg.get_updates_calls().len();
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert_eq!(r.tg.get_updates_calls().len(), polls);
+    assert_eq!(r.vault.get(&telegram_secret_name("bot_b1")).unwrap(), None);
+    assert_eq!(r.state.config("bot_b1"), Default::default());
+    let view = r.hub.view("bot_b1");
+    assert!(view.telegram.is_none() && view.imessage.is_none());
+    // Its handle is free again.
+    r.imessage(&bot("bot_b2", "Scout"), &[ME]).await.unwrap();
+    r.hub.shutdown();
+}
+
+#[tokio::test]
+async fn start_all_restarts_enabled_channels() {
+    let r = Rig::new().await;
+    r.telegram(Some(TOKEN), vec![7]).await.unwrap();
+    r.hub.shutdown();
+    let polls = r.tg.get_updates_calls().len();
+    // A new hub on the same store and vault, as after a daemon restart.
+    let hub = ChannelHub::new(ChannelDeps {
+        store: r.store.clone(),
+        sink: r.sink.clone(),
+        vault: r.vault.clone(),
+        helper: r.helper.clone(),
+        telegram_api_url: r.tg.url.clone(),
+        imessage_supported: true,
+    });
+    hub.start_all(&["bot_b1".to_string(), "bot_b2".to_string()])
+        .await;
+    wait_until("polling again", || r.tg.get_updates_calls().len() > polls).await;
+    hub.shutdown();
+}
+
+#[tokio::test]
+async fn send_test_uses_first_allowed_sender() {
+    let r = Rig::new().await;
+    r.telegram(Some(TOKEN), vec![7, 8]).await.unwrap();
+    r.hub
+        .send_test(&r.ops, ChannelKind::Telegram, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        r.tg.sent(),
+        vec![(7, "Test message from Ops (Fondation).".to_string())]
+    );
+    // An explicit target must be on the list; else the first allowed one is used.
+    r.hub
+        .send_test(&r.ops, ChannelKind::Telegram, Some("8".into()))
+        .await
+        .unwrap();
+    r.hub
+        .send_test(&r.ops, ChannelKind::Telegram, Some("99".into()))
+        .await
+        .unwrap();
+    let chats: Vec<i64> = r.tg.sent().iter().map(|(c, _)| *c).collect();
+    assert_eq!(chats, vec![7, 8, 7]);
+    // No allowed sender: nothing to send to.
+    r.imessage(&r.ops, &[]).await.unwrap();
+    match r.hub.send_test(&r.ops, ChannelKind::Imessage, None).await {
+        Err(ChannelError::Config(text)) => assert_eq!(text, "Add an allowed sender first."),
+        other => panic!("{other:?}"),
+    }
+    r.hub.shutdown();
+}

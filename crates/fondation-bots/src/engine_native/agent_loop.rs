@@ -47,10 +47,9 @@ use crate::supervisor::TurnOutcome;
 pub const MAX_MODEL_REQUESTS_PER_TURN: u32 = 400;
 /// New attempts after a rate limit, an overload or a server error.
 pub const MAX_RETRIES: u32 = 3;
-/// Result of a later call of a batch whose earlier call failed, for a computer call.
+/// Result of every later call of a batch (computer or local) once a computer call of the
+/// batch failed (Anthropic's batch rule). A failed local call does not stop the batch.
 pub const NOT_EXECUTED_COMPUTER: &str = NOT_EXECUTED_TEXT;
-/// Same, for a local tool call.
-pub const NOT_EXECUTED_OTHER: &str = "Not executed: an earlier action in this turn failed.";
 /// `LimitReached` of the daily cost cap (a `BotLimits` field: the supervisor posts
 /// "Limit reached: daily cost ($5.00)").
 pub const COST_LIMIT_LABEL: &str = "max_cost_usd_per_day";
@@ -388,11 +387,13 @@ impl Run<'_, '_> {
         }
     }
 
-    /// The calls of one reply, in order, one at a time. After the first error, later calls are
-    /// not run; after a stop, every later call answers `stopped`.
+    /// The calls of one reply, in order, one at a time. After the first failed computer call,
+    /// every later call answers [`NOT_EXECUTED_COMPUTER`] (a failed local call does not stop the
+    /// batch); once the action budget is spent, every later call answers `limit_reached`; after
+    /// a stop, every later call answers `stopped`.
     async fn run_calls(&mut self, calls: &[ToolCall]) -> (Vec<ToolOutput>, CallEnd) {
         let mut outputs = Vec::with_capacity(calls.len());
-        let mut failed = false;
+        let mut computer_failed = false;
         let mut end = CallEnd::Normal;
         for call in calls {
             let routed = route(call);
@@ -400,14 +401,14 @@ impl Run<'_, '_> {
                 self.stopped_row(&routed);
                 end = CallEnd::Stopped;
                 CallResult::stopped()
-            } else if failed {
-                CallResult::error(if is_computer(call, &routed) {
-                    NOT_EXECUTED_COMPUTER
-                } else {
-                    NOT_EXECUTED_OTHER
-                })
+            } else if let CallEnd::Limit(which) = &end {
+                CallResult::limit(which.clone())
+            } else if computer_failed {
+                CallResult::error(NOT_EXECUTED_COMPUTER)
             } else {
+                let computer = is_computer(call, &routed);
                 let r = self.run_call(routed).await;
+                computer_failed = computer && r.is_error;
                 match &r.end {
                     CallEnd::Normal => {}
                     CallEnd::Stopped => end = CallEnd::Stopped,
@@ -419,7 +420,6 @@ impl Run<'_, '_> {
                 }
                 r
             };
-            failed |= result.is_error;
             outputs.push(ToolOutput {
                 call_id: call.id.clone(),
                 toolset: call.toolset.clone(),
@@ -831,7 +831,8 @@ fn clip(s: &str, max: usize) -> String {
     out
 }
 
-/// A member of the computer toolset or a `fondation-computer` tool (for the batch texts).
+/// A member of the computer toolset or a `fondation-computer` tool (its failure stops the
+/// batch).
 fn is_computer(call: &ToolCall, routed: &Routed) -> bool {
     matches!(routed, Routed::Computer { .. } | Routed::Wait(_))
         || call.toolset.is_some()

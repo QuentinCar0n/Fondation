@@ -10,8 +10,8 @@ use async_trait::async_trait;
 use fondation_bots::computer::HelperResponse;
 use fondation_bots::engine_native::agent_loop::{
     ACTION_LIMIT_LABEL, COST_LIMIT_LABEL, DENIED_TEXT, LoopConfig, LoopDeps,
-    MAX_MODEL_REQUESTS_PER_TURN, NOT_EXECUTED_COMPUTER, NOT_EXECUTED_OTHER, REQUEST_LIMIT_LABEL,
-    first_user_message, run_loop,
+    MAX_MODEL_REQUESTS_PER_TURN, NOT_EXECUTED_COMPUTER, REQUEST_LIMIT_LABEL, first_user_message,
+    run_loop,
 };
 use fondation_bots::engine_native::cost::{CostLedger, ModelRates, Usage, cost_key, local_day};
 use fondation_bots::engine_native::gate::{
@@ -585,10 +585,12 @@ async fn cancel_during_card_wait_and_shell() {
     assert_eq!(r.gate.journal.lock()[0].outcome, JournalOutcome::Stopped);
 }
 
+/// A denied local call answers "Denied by the user" and does not stop the batch.
 #[tokio::test]
-async fn denial_is_returned_and_stops_the_batch() {
+async fn denial_is_returned_and_the_batch_goes_on() {
     let r = rig(BotMode::Supervised);
     *r.gate.approve_answer.lock() = Some(JournalDecision::Denied);
+    std::fs::write(r.cfg.bot_dir.join("MEMORY.md"), "notes").unwrap();
     let client = FakeClient::new(vec![
         tool_reply(vec![
             custom("t1", "shell", json!({"command": "echo hi"})),
@@ -603,18 +605,17 @@ async fn denial_is_returned_and_stops_the_batch() {
     let results = tool_results(&client.requests.lock()[1]);
     assert_eq!(results[0].text, DENIED_TEXT);
     assert!(results[0].is_error);
-    assert_eq!(results[1].text, NOT_EXECUTED_COMPUTER);
-    assert_eq!(results[2].text, NOT_EXECUTED_OTHER);
-    assert!(results.iter().all(|o| o.is_error));
-    assert!(r.gate.computer_calls.lock().is_empty());
+    assert!(!results[1].is_error, "{}", results[1].text);
+    assert_eq!(results[2].text, "notes");
+    assert_eq!(r.gate.computer_calls.lock().len(), 1);
     let j = r.gate.journal.lock();
-    assert_eq!(j.len(), 1);
+    assert_eq!(j.len(), 2);
     assert_eq!(j[0].decision, JournalDecision::Denied);
-    assert_eq!(r.gate.actions.load(Ordering::SeqCst), 0);
+    assert_eq!(j[1].outcome, JournalOutcome::Ok);
 }
 
-/// The Anthropic batch rule: after a failed computer action, every later member gets the
-/// exact text.
+/// The Anthropic batch rule: after a failed computer action, every later block, computer or
+/// local, gets the exact text and does not run.
 #[tokio::test]
 async fn failed_computer_action_skips_the_rest_of_the_batch() {
     let r = rig(BotMode::Auto);
@@ -625,20 +626,58 @@ async fn failed_computer_action_skips_the_rest_of_the_batch() {
     ));
     let client = FakeClient::new(vec![
         tool_reply(vec![
+            custom("t0", "shell", json!({"command": "exit 3"})),
             member("t1", "left_click", json!({"coordinate": [1, 2]})),
             member("t2", "type", json!({"text": "hello"})),
-            member("t3", "key", json!({"text": "Return"})),
+            custom("t3", "shell", json!({"command": "touch ran"})),
+            custom("t4", "read_file", json!({"path": "MEMORY.md"})),
         ]),
         end_reply("ok"),
     ]);
     r.run(&client, &CancellationToken::new()).await;
     let results = tool_results(&client.requests.lock()[1]);
-    assert!(results[0].text.starts_with("screen_locked"));
-    assert_eq!(
-        results[1].text,
-        "Not executed: an earlier computer action in this turn failed."
+    assert!(
+        results[0].text.starts_with("exit_code: 3"),
+        "{}",
+        results[0].text
     );
-    assert_eq!(results[2].text, NOT_EXECUTED_COMPUTER);
+    assert!(results[1].text.starts_with("screen_locked"));
+    for o in &results[2..] {
+        assert_eq!(
+            o.text,
+            "Not executed: an earlier computer action in this turn failed."
+        );
+        assert!(o.is_error);
+    }
+    assert_eq!(NOT_EXECUTED_COMPUTER, results[2].text);
+    assert_eq!(r.gate.computer_calls.lock().len(), 1);
+    assert!(!r.cfg.work_dir.join("ran").exists());
+    // Only the first shell ran.
+    assert_eq!(r.gate.journal.lock().len(), 1);
+}
+
+/// A failed local call (here a missing file) does not stop the batch.
+#[tokio::test]
+async fn failed_local_call_does_not_stop_the_batch() {
+    let r = rig(BotMode::Auto);
+    let client = FakeClient::new(vec![
+        tool_reply(vec![
+            custom("t1", "read_file", json!({"path": "missing.txt"})),
+            member("t2", "left_click", json!({"coordinate": [1, 2]})),
+            custom("t3", "shell", json!({"command": "echo after"})),
+        ]),
+        end_reply("ok"),
+    ]);
+    r.run(&client, &CancellationToken::new()).await;
+    let results = tool_results(&client.requests.lock()[1]);
+    assert!(results[0].is_error);
+    assert!(
+        results[0].text.starts_with("read_file:"),
+        "{}",
+        results[0].text
+    );
+    assert!(!results[1].is_error, "{}", results[1].text);
+    assert!(results[2].text.contains("after"), "{}", results[2].text);
     assert_eq!(r.gate.computer_calls.lock().len(), 1);
 }
 

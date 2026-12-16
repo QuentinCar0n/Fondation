@@ -1705,6 +1705,7 @@ async fn home_thread_cannot_be_deleted_or_moved() {
             json!({ "project_id": "prj_other" }),
         )
         .await;
+    assert_eq!(moved.0, 409, "a policy refusal (R4-m2): {}", moved.1);
     refused("shell move", moved, MOVED);
     // Turn into project.
     let turned = d
@@ -1862,7 +1863,7 @@ async fn deleting_the_bot_archives_its_project_and_frees_it() {
             json!({ "project_id": bot_project }),
         )
         .await;
-    assert!((400..500).contains(&status), "{status} {v}");
+    assert_eq!(status, 409, "{v}");
     assert!(
         v.to_string()
             .contains("A thread cannot be moved into a bot's project."),
@@ -1905,4 +1906,84 @@ async fn deleting_the_bot_archives_its_project_and_frees_it() {
     )
     .await;
     assert!(!state().projects.contains_key(&bot_project));
+}
+
+/// Bot projects and `bot:` threads are made by the bots runtime only: every client shape is
+/// refused, while creating a bot (the internal path) still makes both.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn bot_projects_are_reserved_for_their_bot() {
+    const RESERVED: &str = "Bot projects are reserved for their bot.";
+    let dir = tempfile::tempdir().unwrap();
+    let d = spawn_daemon(dir.path(), json!({})).await;
+    // The internal path: the bot gets its project and its `bot:` home thread.
+    let bot = d.create_bot("supervised", None).await;
+    let state = d.rt.store.load_orchestrator_state().unwrap();
+    let home_thread = &state.threads[home(&bot)];
+    let bot_project = home_thread.project_id.clone();
+    assert!(bot_project.starts_with("prj_bot_"));
+    assert_eq!(
+        home_thread.link_origin.as_deref(),
+        Some(format!("bot:{}", id(&bot)).as_str())
+    );
+    d.dispatch(
+        "plain_project",
+        OrchestrationCommand::CreateProject {
+            project_id: "prj_plain".into(),
+            name: "Plain".into(),
+            root_path: dir.path().display().to_string(),
+        },
+    )
+    .await;
+    let thread = |thread_id: &str, project_id: &str, link: Option<&str>| {
+        OrchestrationCommand::CreateThread {
+            thread_id: thread_id.into(),
+            project_id: project_id.into(),
+            title: "Mine".into(),
+            provider_instance_id: PROVIDER.into(),
+            model_id: None,
+            runtime_mode: fondation_protocol::RuntimeMode::Supervised,
+            interaction_mode: fondation_protocol::InteractionMode::Default,
+            use_worktree: false,
+            base_branch: None,
+            parent_thread_id: None,
+            link_origin: link.map(str::to_string),
+            is_side_chat: false,
+        }
+    };
+    let cases = [
+        // A thread in the bot's project.
+        ("thread_in_bot_project", thread("thr_a", &bot_project, None)),
+        // A `bot:` thread anywhere else.
+        (
+            "bot_link_thread",
+            thread("thr_b", "prj_plain", Some(&format!("bot:{}", id(&bot)))),
+        ),
+        // A project with a bot id of its own choosing.
+        (
+            "bot_project",
+            OrchestrationCommand::CreateProject {
+                project_id: "prj_bot_mine".into(),
+                name: "Mine".into(),
+                root_path: dir.path().display().to_string(),
+            },
+        ),
+    ];
+    for (key, command) in cases {
+        let env = CommandEnvelope {
+            idempotency_key: key.into(),
+            command,
+        };
+        let (status, v) = d
+            .post("/api/dispatch", serde_json::to_value(&env).unwrap())
+            .await;
+        assert_eq!(status, 400, "{key}: {v}");
+        assert!(v.to_string().contains(RESERVED), "{key}: {v}");
+    }
+    let state = d.rt.store.load_orchestrator_state().unwrap();
+    assert!(!state.threads.contains_key("thr_a"));
+    assert!(!state.threads.contains_key("thr_b"));
+    assert!(!state.projects.contains_key("prj_bot_mine"));
+    // A plain thread in a plain project is fine.
+    d.dispatch("plain_thread", thread("thr_c", "prj_plain", None))
+        .await;
 }

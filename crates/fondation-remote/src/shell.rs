@@ -151,6 +151,18 @@ pub struct MoveResult {
     pub project_id: String,
 }
 
+/// A move the bot rules refuse is a policy refusal (409, like Turn into project and the
+/// handoff); any other dispatch error stays a bad request.
+fn move_refusal_status(error: &str) -> StatusCode {
+    use fondation_orchestrator::OrchestratorError as E;
+    let policy = [E::BotHomeThreadMove, E::MoveIntoBotProject].map(|e| e.to_string());
+    if policy.iter().any(|m| m == error) {
+        StatusCode::CONFLICT
+    } else {
+        StatusCode::BAD_REQUEST
+    }
+}
+
 fn move_thread(
     rt: &Arc<FondationRuntime>,
     thread_id: &str,
@@ -191,7 +203,7 @@ fn move_thread(
             project_id: Some(project_id.to_string()),
         },
     })
-    .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    .map_err(|e| (move_refusal_status(&e), e))?;
     // L'index des emplacements (cwd des threads) est reconstruit au prochain accès.
     *rt.locations.lock() = None;
     Ok(())

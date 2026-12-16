@@ -612,6 +612,30 @@ impl FondationRuntime {
 
     /// Serializes decision + SQLite commit, notifies subscribers, and spawns outbox effects.
     pub fn dispatch(self: &Arc<Self>, envelope: CommandEnvelope) -> Result<CommandReceipt, String> {
+        self.dispatch_with(envelope, false)
+    }
+
+    /// `dispatch` for the bots runtime's own creation of a bot project and home thread: the only
+    /// caller allowed past `guard_bot_project_reserved` ("Bot projects are reserved for their
+    /// bot."). Clients only reach `dispatch`.
+    pub fn dispatch_bot_runtime(
+        self: &Arc<Self>,
+        envelope: CommandEnvelope,
+    ) -> Result<CommandReceipt, String> {
+        self.dispatch_with(envelope, true)
+    }
+
+    fn dispatch_with(
+        self: &Arc<Self>,
+        envelope: CommandEnvelope,
+        bot_runtime: bool,
+    ) -> Result<CommandReceipt, String> {
+        // `decide` below: the bots runtime path skips the bot project reservation only.
+        let decide = if bot_runtime {
+            fondation_orchestrator::decide_for_bot_runtime
+        } else {
+            decide
+        };
         // A message typed in a bot home thread goes to the bot inbox (bots_glue.rs).
         if let Some(r) = bots_glue::intercept(self, &envelope) {
             return r;

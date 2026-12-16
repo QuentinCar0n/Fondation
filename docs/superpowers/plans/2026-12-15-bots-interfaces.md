@@ -175,6 +175,16 @@ Chaque plan liste ses propres ajouts en fin de document. Points communs tranché
   machine ») rendent 409 avec ce même texte. Restent permis : renommer, épingler, snoozer,
   modèle, effort, mode (borné à chaque tour), fork, dé-settler, désarchiver (sauf un thread maison
   archivé).
+- Projets de bot réservés : `decide` (tout client) passe d'abord par
+  `guard_bot_project_reserved` et refuse `CreateProject` d'un id `prj_bot_`, `CreateThread` dans un
+  projet `prj_bot_` ou avec un `link_origin` `bot:` (`BotProjectReserved`, « Bot projects are
+  reserved for their bot. »). Seul `FondationRuntime::dispatch_bot_runtime` (qui appelle
+  `decide_for_bot_runtime`) les crée : `bots_glue` l'utilise pour le projet et le thread maison.
+  Fork et sous-agent d'un thread déjà dans le projet restent permis (`fork` / `delegate`). MCP
+  `t3_thread_launch` sans `project_id` ne choisit jamais un projet de bot. Un déplacement refusé
+  par les règles des bots (`BotHomeThreadMove`, `MoveIntoBotProject`) rend 409 sur
+  `/api/shell/threads/{id}/move`, comme turn-into-project et le handoff ; `/api/dispatch` garde
+  400 pour toute erreur de l'orchestrateur.
 - Suppression du bot : `delete_bot` annule d'abord son tour, puis envoie `ArchiveBotHomeThread`,
   commande interne (`#[serde(skip_deserializing)]` : aucun client ne peut l'envoyer). Son bras
   appelle `archive_thread` avec `force` : le thread maison et tous les autres threads de

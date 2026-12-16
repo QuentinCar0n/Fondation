@@ -208,10 +208,16 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                     .and_then(Value::as_str)
                     .map(String::from)
                     .or_else(|| {
+                        // A bot's project is reserved for its bot: never the default.
                         rt.store
                             .get_shell_snapshot(rt.descriptor())
                             .ok()
-                            .and_then(|s| s.projects.first().map(|p| p.id.clone()))
+                            .and_then(|s| {
+                                s.projects
+                                    .iter()
+                                    .find(|p| !fondation_orchestrator::is_bot_project(&p.id))
+                                    .map(|p| p.id.clone())
+                            })
                     })
                     .ok_or_else(|| "no project registered".to_string())?;
                 let title = args
@@ -967,5 +973,73 @@ mod device_access_tests {
             )
             .unwrap();
         assert_eq!(kept, raw, "the stored settings are left untouched");
+    }
+}
+
+#[cfg(test)]
+mod bot_project_tests {
+    use super::*;
+    use fondation_auth::{AssetStore, HostIdentity};
+    use fondation_providers::ProviderRegistry;
+    use fondation_store::FondationStore;
+
+    /// `t3_thread_launch` cannot open a thread in a bot's project, and never picks one by default.
+    #[tokio::test]
+    async fn thread_launch_refuses_a_bot_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = HostIdentity::load_or_create(&dir.path().join("id.json")).unwrap();
+        let store = Arc::new(FondationStore::open(dir.path()).unwrap());
+        let assets = Arc::new(AssetStore::new(dir.path().join("assets")).unwrap());
+        let rt = FondationRuntime::new(id, store, assets, Arc::new(ProviderRegistry::default()), 0);
+        rt.dispatch_bot_runtime(CommandEnvelope {
+            idempotency_key: "bot_project".into(),
+            command: OrchestrationCommand::CreateProject {
+                project_id: "prj_bot_a".into(),
+                name: "Scout".into(),
+                root_path: dir.path().display().to_string(),
+            },
+        })
+        .unwrap();
+        let bridge = RuntimeMcpBridge {
+            rt: Arc::clone(&rt),
+        };
+        let err = bridge
+            .call_tool("t3_thread_launch", json!({ "project_id": "prj_bot_a" }))
+            .await
+            .unwrap_err();
+        assert!(
+            err.contains("Bot projects are reserved for their bot."),
+            "{err}"
+        );
+        // Only a bot project: no default project to launch in.
+        let err = bridge
+            .call_tool("t3_thread_launch", json!({}))
+            .await
+            .unwrap_err();
+        assert_eq!(err, "no project registered");
+        rt.dispatch(CommandEnvelope {
+            idempotency_key: "plain_project".into(),
+            command: OrchestrationCommand::CreateProject {
+                project_id: "prj_plain".into(),
+                name: "Plain".into(),
+                root_path: dir.path().display().to_string(),
+            },
+        })
+        .unwrap();
+        let launched = bridge
+            .call_tool("t3_thread_launch", json!({}))
+            .await
+            .unwrap();
+        let tid = launched["thread_id"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let state = rt.store.load_orchestrator_state().unwrap();
+        let t = state
+            .threads
+            .values()
+            .find(|t| t.id == tid || t.link_origin.as_deref() == Some("mcp_launch"))
+            .expect("launched thread");
+        assert_eq!(t.project_id, "prj_plain");
     }
 }

@@ -385,7 +385,15 @@ mod tests {
     }
 
     fn thread(rt: &Arc<FondationRuntime>, dir: &Path, tid: &str) {
-        rt.dispatch(CommandEnvelope {
+        // A bot's project and home thread are made by the bots runtime only.
+        let dispatch = |env| {
+            if tid.starts_with("bot_") {
+                rt.dispatch_bot_runtime(env)
+            } else {
+                rt.dispatch(env)
+            }
+        };
+        dispatch(CommandEnvelope {
             idempotency_key: format!("cp_{tid}"),
             command: OrchestrationCommand::CreateProject {
                 project_id: format!("prj_{tid}"),
@@ -394,7 +402,7 @@ mod tests {
             },
         })
         .unwrap();
-        rt.dispatch(CommandEnvelope {
+        dispatch(CommandEnvelope {
             idempotency_key: format!("ct_{tid}"),
             command: OrchestrationCommand::CreateThread {
                 thread_id: tid.into(),

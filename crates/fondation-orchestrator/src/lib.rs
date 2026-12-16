@@ -54,6 +54,9 @@ pub enum OrchestratorError {
     /// An archived home thread means its bot was deleted: it stays archived.
     #[error("This thread belonged to a deleted bot and cannot be unarchived. Delete it instead.")]
     DeletedBotHomeThread,
+    /// A `prj_bot_` project, a thread in one, or a `bot:` thread, made by anyone but the bot.
+    #[error("Bot projects are reserved for their bot.")]
+    BotProjectReserved,
 }
 
 /// Whether a thread's run is in progress (archive refuses it, T3 "Interrupt it first").
@@ -382,7 +385,53 @@ fn archive_thread(
 }
 
 /// Pure decision function: `OrchestratorState + Command + Timestamp -> Result<Decision>`.
+/// Every client command comes here: bot projects are reserved (`guard_bot_project_reserved`).
 pub fn decide(
+    state: &OrchestratorState,
+    cmd: OrchestrationCommand,
+    now_ms: i64,
+) -> Result<Decision, OrchestratorError> {
+    guard_bot_project_reserved(&cmd)?;
+    decide_unreserved(state, cmd, now_ms)
+}
+
+/// `decide` for the bots runtime only (`FondationRuntime::dispatch_bot_runtime`): it creates the
+/// bot project and home thread, which the reservation refuses to everyone else. The home-thread
+/// guard still applies.
+pub fn decide_for_bot_runtime(
+    state: &OrchestratorState,
+    cmd: OrchestrationCommand,
+    now_ms: i64,
+) -> Result<Decision, OrchestratorError> {
+    decide_unreserved(state, cmd, now_ms)
+}
+
+/// A `prj_bot_` project and a `bot:` home thread are made by the bots runtime only. Refused to
+/// clients: `CreateProject` of a `prj_bot_` id, `CreateThread` in a `prj_bot_` project or with a
+/// `bot:` link (`BotProjectReserved`). Forks and subagents of a thread already there stay
+/// allowed: they carry `fork` / `delegate`.
+pub fn guard_bot_project_reserved(cmd: &OrchestrationCommand) -> Result<(), OrchestratorError> {
+    let reserved = match cmd {
+        OrchestrationCommand::CreateProject { project_id, .. } => is_bot_project(project_id),
+        OrchestrationCommand::CreateThread {
+            project_id,
+            link_origin,
+            ..
+        } => {
+            is_bot_project(project_id)
+                || link_origin
+                    .as_deref()
+                    .is_some_and(|o| o.starts_with("bot:"))
+        }
+        _ => false,
+    };
+    if reserved {
+        return Err(OrchestratorError::BotProjectReserved);
+    }
+    Ok(())
+}
+
+fn decide_unreserved(
     state: &OrchestratorState,
     cmd: OrchestrationCommand,
     now_ms: i64,
@@ -2569,7 +2618,7 @@ mod tests {
                 is_side_chat: false,
             },
         ] {
-            let d = decide(&s, cmd, 1500).unwrap();
+            let d = decide_for_bot_runtime(&s, cmd, 1500).unwrap();
             apply(&mut s, &d);
         }
         s
@@ -2741,6 +2790,49 @@ mod tests {
         );
         // A live bot's home thread is not archived: unarchive is a no-op there.
         assert!(decide(&home_state(), unarchive("home"), 3000).is_ok());
+    }
+
+    /// Only the bots runtime makes a bot project or a `bot:` thread; `decide` (every client)
+    /// refuses each shape, `decide_for_bot_runtime` accepts them. A fork stays allowed.
+    #[test]
+    fn bot_projects_are_reserved_for_the_bots_runtime() {
+        let mut s = home_state();
+        let thread =
+            |id: &str, project: &str, link: Option<&str>| OrchestrationCommand::CreateThread {
+                thread_id: id.into(),
+                project_id: project.into(),
+                title: "Mine".into(),
+                provider_instance_id: "claude-default".into(),
+                model_id: None,
+                runtime_mode: RuntimeMode::Auto,
+                interaction_mode: InteractionMode::Default,
+                use_worktree: false,
+                base_branch: None,
+                parent_thread_id: None,
+                link_origin: link.map(str::to_string),
+                is_side_chat: false,
+            };
+        let project = OrchestrationCommand::CreateProject {
+            project_id: "prj_bot_b".into(),
+            name: "Mine".into(),
+            root_path: "/tmp/mine".into(),
+        };
+        let refused = Some(OrchestratorError::BotProjectReserved);
+        assert_eq!(decide(&s, project.clone(), 2000).err(), refused);
+        let in_bot_project = thread("x1", "prj_bot_a", None);
+        assert_eq!(decide(&s, in_bot_project.clone(), 2000).err(), refused);
+        let bot_link = thread("x2", "p1", Some("bot:bot_a"));
+        assert_eq!(decide(&s, bot_link.clone(), 2000).err(), refused);
+        assert_eq!(
+            OrchestratorError::BotProjectReserved.to_string(),
+            "Bot projects are reserved for their bot."
+        );
+        assert!(decide(&s, thread("x3", "p1", Some("fork")), 2000).is_ok());
+        for cmd in [project, in_bot_project, bot_link] {
+            assert!(decide_for_bot_runtime(&s, cmd, 2000).is_ok());
+        }
+        fork_home(&mut s, "f1");
+        assert_eq!(s.threads["f1"].project_id, "prj_bot_a");
     }
 
     #[test]

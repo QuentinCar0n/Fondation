@@ -12,12 +12,13 @@ use fondation_remote::FondationRuntime;
 use fondation_store::FondationStore;
 
 /// The data directory layout of `init_runtime`, with a thread `tid` in project `project_id`.
+/// Seeded through the bots runtime path, the only one allowed to make a bot's project.
 fn seed_thread(dir: &Path, project_id: &str, tid: &str, link_origin: Option<&str>) {
     let id = HostIdentity::load_or_create(&dir.join("identity.json")).unwrap();
     let store = Arc::new(FondationStore::open(dir).unwrap());
     let assets = Arc::new(AssetStore::new(dir.join("assets")).unwrap());
     let rt = FondationRuntime::new(id, store, assets, Arc::new(ProviderRegistry::default()), 0);
-    rt.dispatch(CommandEnvelope {
+    rt.dispatch_bot_runtime(CommandEnvelope {
         idempotency_key: format!("cp_{tid}"),
         command: OrchestrationCommand::CreateProject {
             project_id: project_id.into(),
@@ -26,7 +27,7 @@ fn seed_thread(dir: &Path, project_id: &str, tid: &str, link_origin: Option<&str
         },
     })
     .unwrap();
-    rt.dispatch(CommandEnvelope {
+    rt.dispatch_bot_runtime(CommandEnvelope {
         idempotency_key: format!("ct_{tid}"),
         command: OrchestrationCommand::CreateThread {
             thread_id: tid.into(),

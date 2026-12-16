@@ -129,7 +129,7 @@ impl RuntimeBotHost {
         if state.projects.contains_key(&project_id) {
             return Ok(project_id);
         }
-        rt.dispatch(CommandEnvelope {
+        rt.dispatch_bot_runtime(CommandEnvelope {
             idempotency_key: new_key("bot_project", &bot.id),
             command: OrchestrationCommand::CreateProject {
                 project_id: project_id.clone(),
@@ -157,7 +157,7 @@ impl BotHost for RuntimeBotHost {
         let (provider, model) = provider_of(&bot.engine)?;
         let project_id = Self::ensure_project(&rt, bot, work_dir)?;
         let thread_id = format!("thr_{}", uuid::Uuid::now_v7().simple());
-        rt.dispatch(CommandEnvelope {
+        rt.dispatch_bot_runtime(CommandEnvelope {
             idempotency_key: new_key("bot_thread", &bot.id),
             command: OrchestrationCommand::CreateThread {
                 thread_id: thread_id.clone(),

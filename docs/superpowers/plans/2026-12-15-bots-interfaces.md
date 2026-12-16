@@ -154,8 +154,14 @@ Chaque plan liste ses propres ajouts en fin de document. Points communs tranché
   `bot:<id>`. Reconnu par `fondation_orchestrator::is_bot_home_thread` (lien `bot:` ou projet
   `prj_bot_`) :
   `auto_settle_eligibility` le refuse (« bot home thread »), `archive-settled` le saute et
-  `POST /api/threads/archive` le refuse (`BOT_HOME_REFUSAL`) ; la suppression du bot reste le seul
-  archivage.
+  `POST /api/threads/archive` le refuse (`BOT_HOME_REFUSAL`). Dans `decide`, `SettleThread`
+  (`settled: true`) et `ArchiveThread` (`archived: true`) rendent `OrchestratorError::BotHomeThread`
+  (« A bot's home thread cannot be settled or archived. Delete the bot instead. ») pour tout
+  appelant (`/api/dispatch`, MCP `t3_thread_organize`, CLI) ; désarchiver et dé-settler restent
+  permis. La suppression du bot archive par `ArchiveBotHomeThread`, commande interne
+  (`#[serde(skip_deserializing)]` : aucun client ne peut l'envoyer). Au démarrage,
+  `thread_bulk::unsettle_bot_home_threads` (appelé par `bots_glue::install_with`) dé-settle les
+  threads maison rangés avant cette garde.
 - `GET /api/bots/{id}/memory` rend `ETag` (sha256 hex entre guillemets) ; `PUT` accepte
   `If-Match` et rend 409 `{"error":"MEMORY.md changed since you opened it"}` sans rien écrire si
   le contenu a changé. Sans `If-Match`, le `PUT` reste sans condition.

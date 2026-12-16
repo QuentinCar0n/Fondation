@@ -209,9 +209,9 @@ impl BotHost for RuntimeBotHost {
         let rt = self.rt()?;
         rt.dispatch(CommandEnvelope {
             idempotency_key: new_key("bot_archive", thread_id),
-            command: OrchestrationCommand::ArchiveThread {
+            // The only archive of a home thread: `ArchiveThread` refuses it.
+            command: OrchestrationCommand::ArchiveBotHomeThread {
                 thread_id: thread_id.to_string(),
-                archived: true,
             },
         })
         .map(|_| ())
@@ -560,6 +560,8 @@ pub fn install_with(
             .map_or_else(Router::new, |b| bots_router(b.clone()));
     }
     let _ = rt.bot_host.set(host);
+    // Home threads settled before the orchestrator refused it come back to the list.
+    crate::thread_bulk::unsettle_bot_home_threads(rt);
     if tokio::runtime::Handle::try_current().is_ok() {
         bots.supervisor.start();
     } else {

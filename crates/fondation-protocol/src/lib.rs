@@ -1524,14 +1524,22 @@ pub enum OrchestrationCommand {
         tokens_after: u64,
         background_fork: bool,
     },
+    /// A bot's home thread is refused when `settled` is true (delete the bot instead).
     SettleThread {
         thread_id: String,
         settled: bool,
     },
     /// T3 `thread.archive` / `thread.unarchive`. A working thread is refused: interrupt it first.
+    /// A bot's home thread is refused when `archived` is true (delete the bot instead).
     ArchiveThread {
         thread_id: String,
         archived: bool,
+    },
+    /// Bot deletion archives the bot's home thread. Built by the daemon only: no client can
+    /// send it, so `/api/dispatch` and MCP cannot use it to get past the `ArchiveThread` guard.
+    #[serde(skip_deserializing)]
+    ArchiveBotHomeThread {
+        thread_id: String,
     },
     /// [threads-A] T3 `thread.move` (Arrange threads): `section` is "pinned" or "active";
     /// `thread_ids` lists that section top to bottom and each gets its rank.

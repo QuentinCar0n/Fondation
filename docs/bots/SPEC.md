@@ -337,7 +337,7 @@ l'iPhone.
 | Route | Rôle |
 |---|---|
 | `GET /api/bots` | Liste des bots avec statut et `screenHolder` (bot qui tient l'écran, section 4.4). |
-| `POST /api/bots` | Crée un bot (avec un modèle : `assistant`, `ops_night`, `app_operator`, ou vide). Crée le thread maison, que l'auto-settle ne range jamais et que « Archive settled » et l'archivage groupé sautent (seule la suppression du bot l'archive). |
+| `POST /api/bots` | Crée un bot (avec un modèle : `assistant`, `ops_night`, `app_operator`, ou vide). Crée le thread maison, que l'auto-settle ne range jamais et que « Archive settled » et l'archivage groupé sautent. L'orchestrateur refuse aussi de le settle ou de l'archiver à la main, pour tout client (« A bot's home thread cannot be settled or archived. Delete the bot instead. ») : seule la suppression du bot l'archive. Au démarrage, le démon dé-settle les threads maison rangés avant cette règle. |
 | `GET /api/bots/{id}` | Détail. |
 | `PATCH /api/bots/{id}` | Modifie nom, persona, moteur, mode, politique, limites, espace de travail. |
 | `DELETE /api/bots/{id}` | Supprime le bot ; le thread maison est archivé, pas supprimé. Publie `bot.deleted`. |

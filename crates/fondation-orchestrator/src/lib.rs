@@ -39,6 +39,9 @@ pub enum OrchestratorError {
     /// T3 archive of a running thread: the client must interrupt it first.
     #[error("This thread is working. Interrupt it first, then try again.")]
     ThreadWorking,
+    /// A bot's home thread lives as long as its bot: settle and archive are refused.
+    #[error("A bot's home thread cannot be settled or archived. Delete the bot instead.")]
+    BotHomeThread,
 }
 
 /// Whether a thread's run is in progress (archive refuses it, T3 "Interrupt it first").
@@ -64,7 +67,7 @@ pub const MAX_AUTO_SETTLE_AFTER_DAYS: i64 = 90;
 pub const DAY_MS: i64 = 86_400_000;
 
 /// A bot's home thread (`link_origin` `bot:<id>`, project `prj_bot_<id>`). It is never settled
-/// or bulk-archived: deleting the bot is the only path that archives it.
+/// or archived: deleting the bot is the only path that archives it (`ArchiveBotHomeThread`).
 pub fn is_bot_home_thread(thread: &ThreadSummary) -> bool {
     thread
         .link_origin
@@ -216,6 +219,38 @@ fn monogram_for(name: &str) -> String {
         )
         .to_uppercase(),
     }
+}
+
+/// `ArchiveThread`, and `ArchiveBotHomeThread` when `bot_deleted` (the only archive of a bot's
+/// home thread). A working thread is refused: interrupt it first.
+fn archive_thread(
+    state: &OrchestratorState,
+    thread_id: String,
+    archived: bool,
+    bot_deleted: bool,
+    now_ms: i64,
+) -> Result<Decision, OrchestratorError> {
+    let mut thread = state
+        .threads
+        .get(&thread_id)
+        .cloned()
+        .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+    if archived && !bot_deleted && is_bot_home_thread(&thread) {
+        return Err(OrchestratorError::BotHomeThread);
+    }
+    if archived && thread_is_working(&thread.run_state) {
+        return Err(OrchestratorError::ThreadWorking);
+    }
+    // Archiving again keeps the first date (T3 keeps `archivedAt`).
+    thread.archived_at_ms = if archived {
+        thread.archived_at_ms.or(Some(now_ms))
+    } else {
+        None
+    };
+    thread.updated_at_ms = now_ms;
+    let mut d = Decision::new(Some(thread_id));
+    d.events.push(DomainEvent::ThreadUpserted(thread));
+    Ok(d)
 }
 
 /// Pure decision function: `OrchestratorState + Command + Timestamp -> Result<Decision>`.
@@ -1962,6 +1997,9 @@ fn decide_inner(
                 .get(&thread_id)
                 .cloned()
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+            if settled && is_bot_home_thread(&thread) {
+                return Err(OrchestratorError::BotHomeThread);
+            }
             thread.settled_at_ms = if settled { Some(now_ms) } else { None };
             // T3 `thread.unsettle` reason "user" pins the thread active against auto-settle.
             thread.user_unsettled_at_ms = if settled { None } else { Some(now_ms) };
@@ -1974,25 +2012,10 @@ fn decide_inner(
         OrchestrationCommand::ArchiveThread {
             thread_id,
             archived,
-        } => {
-            let mut thread = state
-                .threads
-                .get(&thread_id)
-                .cloned()
-                .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
-            if archived && thread_is_working(&thread.run_state) {
-                return Err(OrchestratorError::ThreadWorking);
-            }
-            // Archiving again keeps the first date (T3 keeps `archivedAt`).
-            thread.archived_at_ms = if archived {
-                thread.archived_at_ms.or(Some(now_ms))
-            } else {
-                None
-            };
-            thread.updated_at_ms = now_ms;
-            let mut d = Decision::new(Some(thread_id));
-            d.events.push(DomainEvent::ThreadUpserted(thread));
-            Ok(d)
+        } => archive_thread(state, thread_id, archived, false, now_ms),
+
+        OrchestrationCommand::ArchiveBotHomeThread { thread_id } => {
+            archive_thread(state, thread_id, true, true, now_ms)
         }
 
         OrchestrationCommand::AutoSettleThread {
@@ -2339,6 +2362,54 @@ mod tests {
                 Err(OrchestratorError::AutoSettleRejected("bot home thread"))
             );
         }
+    }
+
+    /// Every caller (`/api/dispatch`, MCP `t3_thread_organize`, the CLI) goes through `decide`:
+    /// settle and archive of a bot's home thread are refused there. Unsettle and unarchive stay
+    /// open, and bot deletion archives through `ArchiveBotHomeThread`.
+    #[test]
+    fn settle_and_archive_refuse_a_bot_home_thread() {
+        let mut s = base_state();
+        let t = s.threads.get_mut("t1").unwrap();
+        t.link_origin = Some("bot:bot_a".into());
+        t.project_id = "prj_bot_a".into();
+        let settle = |settled| OrchestrationCommand::SettleThread {
+            thread_id: "t1".into(),
+            settled,
+        };
+        let archive = |archived| OrchestrationCommand::ArchiveThread {
+            thread_id: "t1".into(),
+            archived,
+        };
+        let refused = Some(OrchestratorError::BotHomeThread);
+        assert_eq!(decide(&s, settle(true), 2000).err(), refused);
+        assert_eq!(decide(&s, archive(true), 2000).err(), refused);
+        assert_eq!(
+            OrchestratorError::BotHomeThread.to_string(),
+            "A bot's home thread cannot be settled or archived. Delete the bot instead."
+        );
+
+        // A home thread settled before the guard: unsettle still works.
+        let mut t = s.threads["t1"].clone();
+        t.settled_at_ms = Some(1500);
+        s.threads.insert("t1".into(), t);
+        let d = decide(&s, settle(false), 2100).unwrap();
+        apply(&mut s, &d);
+        assert_eq!(s.threads["t1"].settled_at_ms, None);
+
+        let d = decide(
+            &s,
+            OrchestrationCommand::ArchiveBotHomeThread {
+                thread_id: "t1".into(),
+            },
+            3000,
+        )
+        .unwrap();
+        apply(&mut s, &d);
+        assert_eq!(s.threads["t1"].archived_at_ms, Some(3000));
+        let d = decide(&s, archive(false), 4000).unwrap();
+        apply(&mut s, &d);
+        assert_eq!(s.threads["t1"].archived_at_ms, None);
     }
 
     #[test]

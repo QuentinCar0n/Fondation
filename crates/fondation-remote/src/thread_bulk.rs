@@ -40,8 +40,9 @@ type ApiError = (StatusCode, String);
 
 pub const WORKING_REFUSAL: &str = "This thread is working. Interrupt it first, then try again.";
 pub const SCOPE_REFUSAL: &str = "This connection cannot change threads.";
-/// A bot's home thread is archived only by deleting the bot.
-pub const BOT_HOME_REFUSAL: &str = "This is a bot's home thread. Delete the bot to archive it.";
+/// A bot's home thread is archived only by deleting the bot (orchestrator `BotHomeThread`).
+pub const BOT_HOME_REFUSAL: &str =
+    "A bot's home thread cannot be settled or archived. Delete the bot instead.";
 pub const NO_MESSAGE_REFUSAL: &str = "This thread has no message to name it from yet.";
 const TITLE_MAX: usize = 60;
 
@@ -187,6 +188,37 @@ pub fn archive(
         done.push(id);
     }
     Ok((done, failures))
+}
+
+/// One pass at daemon start: un-settles the bot home threads settled before the orchestrator
+/// refused it (auto-settle, bulk or manual settle). Returns how many it un-settled.
+pub fn unsettle_bot_home_threads(rt: &Arc<FondationRuntime>) -> usize {
+    let Ok(all) = threads(rt) else {
+        return 0;
+    };
+    let mut ids: Vec<String> = all
+        .into_values()
+        .filter(|t| t.settled_at_ms.is_some() && fondation_orchestrator::is_bot_home_thread(t))
+        .map(|t| t.id)
+        .collect();
+    ids.sort();
+    let mut done = 0;
+    for id in ids {
+        match rt.dispatch(CommandEnvelope {
+            idempotency_key: format!("bot_home_unsettle_{}_{}", id, uuid::Uuid::now_v7().simple()),
+            command: OrchestrationCommand::SettleThread {
+                thread_id: id.clone(),
+                settled: false,
+            },
+        }) {
+            Ok(_) => done += 1,
+            Err(error) => tracing::warn!(thread_id = %id, %error, "bot_home_unsettle_failed"),
+        }
+    }
+    if done > 0 {
+        tracing::info!(count = done, "bot_home_threads_unsettled");
+    }
+    done
 }
 
 /// T3 "Archive settled": every settled, not yet archived, top-level thread (of one project).
@@ -407,6 +439,20 @@ mod tests {
         .unwrap();
     }
 
+    /// A thread settled the way it could be before the orchestrator guard (straight to the store).
+    fn settle_unguarded(rt: &Arc<FondationRuntime>, tid: &str) {
+        let mut t = rt.store.load_orchestrator_state().unwrap().threads[tid].clone();
+        t.settled_at_ms = Some(1_000);
+        let d = fondation_orchestrator::Decision {
+            events: vec![fondation_protocol::DomainEvent::ThreadUpserted(t)],
+            effects: vec![],
+            affected_thread_id: Some(tid.into()),
+        };
+        rt.store
+            .commit_decision(&format!("legacy_settle_{tid}"), &d, 1_000)
+            .unwrap();
+    }
+
     fn shell_ids(rt: &Arc<FondationRuntime>) -> Vec<String> {
         rt.store
             .get_shell_snapshot(rt.descriptor())
@@ -514,7 +560,7 @@ mod tests {
         thread(&rt, dir.path(), "a");
         thread(&rt, dir.path(), "bot_x");
         settle(&rt, "a");
-        settle(&rt, "bot_x");
+        settle_unguarded(&rt, "bot_x");
         let (done, failures) = archive_settled(&rt, None).unwrap();
         assert_eq!(done, vec!["a".to_string()]);
         assert!(failures.is_empty(), "{failures:?}");
@@ -529,6 +575,64 @@ mod tests {
         assert!(done.is_empty());
         assert_eq!(failures[0].message, BOT_HOME_REFUSAL);
         assert_eq!(archived_ids(&rt).unwrap(), vec!["a".to_string()]);
+    }
+
+    /// `/api/dispatch` and MCP `t3_thread_organize` reach the orchestrator guard; no client can
+    /// send the archive that bot deletion uses.
+    #[test]
+    fn settle_and_archive_of_a_bot_home_thread_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = runtime(dir.path());
+        thread(&rt, dir.path(), "bot_x");
+        for command in [
+            OrchestrationCommand::SettleThread {
+                thread_id: "bot_x".into(),
+                settled: true,
+            },
+            OrchestrationCommand::ArchiveThread {
+                thread_id: "bot_x".into(),
+                archived: true,
+            },
+        ] {
+            let e = rt
+                .dispatch(CommandEnvelope {
+                    idempotency_key: uuid::Uuid::now_v7().simple().to_string(),
+                    command,
+                })
+                .unwrap_err();
+            assert!(e.contains(BOT_HOME_REFUSAL), "{e}");
+        }
+        let t = &rt.store.load_orchestrator_state().unwrap().threads["bot_x"];
+        assert!(t.settled_at_ms.is_none() && t.archived_at_ms.is_none());
+        let v = json!({"type": "archive_bot_home_thread", "thread_id": "bot_x"});
+        assert!(serde_json::from_value::<OrchestrationCommand>(v).is_err());
+        let v = json!({
+            "idempotency_key": "k",
+            "command": {"type": "archive_bot_home_thread", "thread_id": "bot_x"},
+        });
+        assert!(serde_json::from_value::<CommandEnvelope>(v).is_err());
+    }
+
+    #[test]
+    fn start_pass_unsettles_bot_home_threads_settled_before_the_guard() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = runtime(dir.path());
+        thread(&rt, dir.path(), "a");
+        thread(&rt, dir.path(), "bot_x");
+        settle(&rt, "a");
+        settle_unguarded(&rt, "bot_x");
+        assert_eq!(unsettle_bot_home_threads(&rt), 1);
+        let s = rt.store.load_orchestrator_state().unwrap();
+        assert!(s.threads["bot_x"].settled_at_ms.is_none());
+        assert!(
+            s.threads["a"].settled_at_ms.is_some(),
+            "other threads stay settled"
+        );
+        assert_eq!(
+            unsettle_bot_home_threads(&rt),
+            0,
+            "a second start has nothing to do"
+        );
     }
 
     #[test]

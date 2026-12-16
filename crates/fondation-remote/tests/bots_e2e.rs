@@ -1573,3 +1573,59 @@ async fn webhook_turn_of_full_access_bot_runs_supervised() {
     assert_eq!(mode(&d), fondation_protocol::RuntimeMode::FullAccess);
     assert_eq!(bot_cards(&d.page(home(&bot)).await), 1);
 }
+
+/// `/api/dispatch` cannot settle or archive a bot's home thread; deleting the bot archives it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn home_thread_is_archived_only_by_deleting_the_bot() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = spawn_daemon(dir.path(), json!({})).await;
+    let bot = d.create_bot("supervised", None).await;
+    let thread = home(&bot).to_string();
+    for (key, command) in [
+        (
+            "settle_home",
+            OrchestrationCommand::SettleThread {
+                thread_id: thread.clone(),
+                settled: true,
+            },
+        ),
+        (
+            "archive_home",
+            OrchestrationCommand::ArchiveThread {
+                thread_id: thread.clone(),
+                archived: true,
+            },
+        ),
+    ] {
+        let env = CommandEnvelope {
+            idempotency_key: key.into(),
+            command,
+        };
+        let (status, v) = d
+            .post("/api/dispatch", serde_json::to_value(&env).unwrap())
+            .await;
+        assert_eq!(status, 400, "{key}: {v}");
+        assert!(
+            v.to_string().contains(
+                "A bot's home thread cannot be settled or archived. Delete the bot instead."
+            ),
+            "{key}: {v}"
+        );
+    }
+    let t = &d.rt.store.load_orchestrator_state().unwrap().threads[&thread];
+    assert!(t.settled_at_ms.is_none() && t.archived_at_ms.is_none());
+
+    let (status, v) = d
+        .request(
+            reqwest::Method::DELETE,
+            &format!("/api/bots/{}", id(&bot)),
+            None,
+        )
+        .await;
+    assert!(status < 300, "delete: {v}");
+    let t = &d.rt.store.load_orchestrator_state().unwrap().threads[&thread];
+    assert!(
+        t.archived_at_ms.is_some(),
+        "deleting the bot archives its home thread"
+    );
+}

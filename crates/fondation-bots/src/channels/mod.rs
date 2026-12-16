@@ -4,6 +4,8 @@
 //! A channel only ever sends text: captures never leave the Mac except toward the bot's model
 //! (spec 4.2), so the report goes out as plain text, split to the channel's limits.
 
+pub mod config;
+
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 

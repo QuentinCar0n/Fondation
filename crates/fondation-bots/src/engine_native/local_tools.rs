@@ -1,0 +1,894 @@
+//! The native engine's local tools: `shell`, `read_file`, `write_file` (plan decision 4).
+//!
+//! - `shell`: `/bin/zsh -c <command>`, stdin `/dev/null`, its own process group, stdout and stderr
+//!   merged on one pipe in arrival order. The environment is an allow list (no API key, no
+//!   token, no vault-derived variable is inherited; a kept variable whose value holds a secret is
+//!   dropped too). Every chunk goes through a [`StreamRedactor`] before `on_chunk` sees it, and
+//!   the result keeps the last [`SHELL_OUTPUT_TAIL`] bytes of the masked output. Time-out or
+//!   cancel: SIGTERM to the group, SIGKILL 2 s later if a member is left. zsh still reads
+//!   `~/.zshenv` (it does for every `-c`): what that file exports is the user's choice, and the
+//!   output is masked anyway.
+//! - `read_file` and `write_file` take the path the policy judged (`paths::resolve`, so free of
+//!   links) and open it by walking from `/` one component at a time with `openat(O_NOFOLLOW)`:
+//!   any symbolic link met at open time is refused, so a link swapped in after the decision
+//!   cannot redirect the call. `read_file` uses that no-follow walk (no re-check by `F_GETPATH`).
+//!   `write_file` writes a unique temporary file next to the target (mode 0600 for a new file,
+//!   the old mode otherwise), then `renameat` over it.
+//!
+//! The text these tools return is not masked here, except the shell output: the caller passes
+//! every tool result through the turn's `Redactor` (`redact.rs`).
+
+use super::redact::{Redactor, StreamRedactor};
+use std::ffi::{CString, OsStr, OsString};
+use std::io::{Read, Write};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Component, Path};
+use std::process::Stdio;
+use std::time::{Duration, Instant};
+use tokio::io::AsyncReadExt;
+use tokio_util::sync::CancellationToken;
+
+pub const SHELL_DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
+pub const SHELL_MAX_TIMEOUT: Duration = Duration::from_secs(600);
+pub const SHELL_OUTPUT_TAIL: usize = 32 * 1024;
+pub const READ_FILE_MAX: u64 = 256 * 1024;
+
+/// SIGTERM to SIGKILL.
+const KILL_GRACE: Duration = Duration::from_secs(2);
+/// After the shell exits, how long output from its leftover children is still read.
+const DRAIN_GRACE: Duration = Duration::from_millis(250);
+const DEFAULT_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
+
+/// Variables a shell inherits from the daemon (plus every `LC_*`). Nothing else: the daemon's
+/// environment may hold provider keys, tokens or values taken from the vault.
+const SHELL_ENV_ALLOW: [&str; 10] = [
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "TMPDIR",
+    "LANG",
+    "TZ",
+    "TERM",
+    "__CF_USER_TEXT_ENCODING",
+];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShellResult {
+    pub exit_code: Option<i32>,
+    pub output: String,
+    pub duration_ms: u64,
+    pub timed_out: bool,
+    pub cancelled: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileWrite {
+    pub created: bool,
+    pub added: u32,
+    pub removed: u32,
+}
+
+/// Runs `command` in `cwd`. `timeout` is capped at [`SHELL_MAX_TIMEOUT`] (zero means
+/// [`SHELL_DEFAULT_TIMEOUT`]). `redactor` masks the output and filters the environment.
+pub async fn run_shell(
+    command: &str,
+    cwd: &Path,
+    timeout: Duration,
+    cancel: &CancellationToken,
+    redactor: &Redactor,
+    on_chunk: &mut (dyn FnMut(&[u8]) + Send),
+) -> std::io::Result<ShellResult> {
+    run_shell_with_env(
+        command,
+        cwd,
+        timeout,
+        cancel,
+        redactor,
+        on_chunk,
+        std::env::vars_os(),
+    )
+    .await
+}
+
+async fn run_shell_with_env(
+    command: &str,
+    cwd: &Path,
+    timeout: Duration,
+    cancel: &CancellationToken,
+    redactor: &Redactor,
+    on_chunk: &mut (dyn FnMut(&[u8]) + Send),
+    base_env: impl IntoIterator<Item = (OsString, OsString)>,
+) -> std::io::Result<ShellResult> {
+    let started = Instant::now();
+    let (reader, writer) = std::io::pipe()?;
+    let writer_err = writer.try_clone()?;
+    let mut cmd = tokio::process::Command::new("/bin/zsh");
+    cmd.arg("-c")
+        .arg(command)
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(writer))
+        .stderr(Stdio::from(writer_err))
+        .process_group(0)
+        .env_clear()
+        .envs(shell_env(base_env, redactor));
+    let mut child = cmd.spawn()?;
+    // The command keeps copies of the pipe's write end: drop them, or the read never ends.
+    drop(cmd);
+    let pgid = child.id().and_then(|p| i32::try_from(p).ok());
+    let mut guard = GroupGuard(pgid);
+    let mut rx = tokio::net::unix::pipe::Receiver::from_owned_fd(OwnedFd::from(reader))?;
+    let mut out = Collector::new(redactor, on_chunk);
+    let mut buf = vec![0u8; 16 * 1024];
+    let sleep = tokio::time::sleep(effective_timeout(timeout));
+    tokio::pin!(sleep);
+    let (mut timed_out, mut cancelled, mut eof) = (false, false, false);
+    let mut status = None;
+    while status.is_none() {
+        tokio::select! {
+            r = rx.read(&mut buf), if !eof => match r {
+                Ok(0) | Err(_) => eof = true,
+                Ok(n) => out.feed(&buf[..n]),
+            },
+            s = child.wait() => status = Some(s?),
+            _ = &mut sleep => { timed_out = true; break; }
+            _ = cancel.cancelled() => { cancelled = true; break; }
+        }
+    }
+    if timed_out || cancelled {
+        if let Some(pgid) = pgid {
+            terminate_group(pgid, &mut child).await;
+        } else {
+            let _ = child.start_kill();
+        }
+        status = child.wait().await.ok();
+    }
+    // Output still in the pipe, and from children that outlive the shell, for a short while.
+    let drain_until = tokio::time::Instant::now() + DRAIN_GRACE;
+    while !eof {
+        match tokio::time::timeout_at(drain_until, rx.read(&mut buf)).await {
+            Ok(Ok(0)) | Ok(Err(_)) | Err(_) => eof = true,
+            Ok(Ok(n)) => out.feed(&buf[..n]),
+        }
+    }
+    guard.0 = None;
+    Ok(ShellResult {
+        exit_code: status.and_then(|s| s.code()),
+        output: out.finish(),
+        duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        timed_out,
+        cancelled,
+    })
+}
+
+/// Kills the group with SIGKILL if the future is dropped before the shell is done.
+struct GroupGuard(Option<i32>);
+
+impl Drop for GroupGuard {
+    fn drop(&mut self) {
+        if let Some(pgid) = self.0 {
+            signal_group(pgid, libc::SIGKILL);
+        }
+    }
+}
+
+fn signal_group(pgid: i32, signal: i32) {
+    // SAFETY: plain syscall; a negative pid names the process group the shell leads.
+    unsafe { libc::kill(-pgid, signal) };
+}
+
+fn group_alive(pgid: i32) -> bool {
+    // SAFETY: signal 0 only checks that a member of the group exists.
+    unsafe { libc::kill(-pgid, 0) == 0 }
+}
+
+/// SIGTERM to the group, then SIGKILL after [`KILL_GRACE`] if any member is left.
+async fn terminate_group(pgid: i32, child: &mut tokio::process::Child) {
+    signal_group(pgid, libc::SIGTERM);
+    let deadline = Instant::now() + KILL_GRACE;
+    loop {
+        // Reap the shell so it does not count as a member while a zombie.
+        let _ = child.try_wait();
+        if !group_alive(pgid) {
+            return;
+        }
+        if Instant::now() >= deadline {
+            signal_group(pgid, libc::SIGKILL);
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// Masks the stream, forwards it, keeps its tail.
+struct Collector<'a> {
+    stream: Option<StreamRedactor<'a>>,
+    on_chunk: &'a mut (dyn FnMut(&[u8]) + Send),
+    tail: Vec<u8>,
+    dropped: usize,
+}
+
+impl<'a> Collector<'a> {
+    fn new(redactor: &'a Redactor, on_chunk: &'a mut (dyn FnMut(&[u8]) + Send)) -> Self {
+        Self {
+            stream: Some(redactor.stream()),
+            on_chunk,
+            tail: Vec::new(),
+            dropped: 0,
+        }
+    }
+
+    fn feed(&mut self, bytes: &[u8]) {
+        let safe = self
+            .stream
+            .as_mut()
+            .map(|s| s.push(bytes))
+            .unwrap_or_default();
+        self.keep(&safe);
+    }
+
+    fn keep(&mut self, safe: &[u8]) {
+        if safe.is_empty() {
+            return;
+        }
+        (self.on_chunk)(safe);
+        self.tail.extend_from_slice(safe);
+        if self.tail.len() > 2 * SHELL_OUTPUT_TAIL {
+            let excess = self.tail.len() - SHELL_OUTPUT_TAIL;
+            self.tail.drain(..excess);
+            self.dropped += excess;
+        }
+    }
+
+    fn finish(mut self) -> String {
+        let rest = self
+            .stream
+            .take()
+            .map(StreamRedactor::finish)
+            .unwrap_or_default();
+        self.keep(&rest);
+        if self.tail.len() > SHELL_OUTPUT_TAIL {
+            let excess = self.tail.len() - SHELL_OUTPUT_TAIL;
+            self.tail.drain(..excess);
+            self.dropped += excess;
+        }
+        if self.dropped == 0 {
+            return String::from_utf8_lossy(&self.tail).into_owned();
+        }
+        // Do not start in the middle of a UTF-8 character.
+        let start = self
+            .tail
+            .iter()
+            .position(|&b| b & 0b1100_0000 != 0b1000_0000)
+            .unwrap_or(self.tail.len());
+        format!(
+            "[output truncated: {} earlier bytes not shown]\n{}",
+            self.dropped + start,
+            String::from_utf8_lossy(&self.tail[start..])
+        )
+    }
+}
+
+/// The shell's environment: [`SHELL_ENV_ALLOW`] and `LC_*` only, minus any value that holds a
+/// secret; `PATH` defaults to the system one.
+fn shell_env(
+    base: impl IntoIterator<Item = (OsString, OsString)>,
+    redactor: &Redactor,
+) -> Vec<(OsString, OsString)> {
+    let mut env: Vec<(OsString, OsString)> = base
+        .into_iter()
+        .filter(|(name, value)| {
+            let allowed = name
+                .to_str()
+                .is_some_and(|n| SHELL_ENV_ALLOW.contains(&n) || n.starts_with("LC_"));
+            allowed && !redactor.contains(value.as_bytes())
+        })
+        .collect();
+    if !env.iter().any(|(name, _)| name == "PATH") {
+        env.insert(0, (OsString::from("PATH"), OsString::from(DEFAULT_PATH)));
+    }
+    env
+}
+
+fn effective_timeout(timeout: Duration) -> Duration {
+    if timeout.is_zero() {
+        SHELL_DEFAULT_TIMEOUT
+    } else {
+        timeout.min(SHELL_MAX_TIMEOUT)
+    }
+}
+
+/// Reads a UTF-8 text file of at most [`READ_FILE_MAX`] bytes, opened without following any link.
+pub fn read_file(path: &Path) -> Result<String, String> {
+    let (dir, name) = open_parent(path, false)?;
+    let fd = openat(
+        &dir,
+        &name,
+        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK,
+        0,
+    )
+    .map_err(|e| open_error(&dir, &name, &e, "the file"))?;
+    let mut file = std::fs::File::from(fd);
+    let meta = file
+        .metadata()
+        .map_err(|e| format!("cannot read the file: {}", e.kind()))?;
+    if !meta.is_file() {
+        return Err("not a regular file".into());
+    }
+    if meta.len() > READ_FILE_MAX {
+        return Err(format!(
+            "the file has {} bytes, more than the {} KiB read_file returns",
+            meta.len(),
+            READ_FILE_MAX / 1024
+        ));
+    }
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    (&mut file)
+        .take(READ_FILE_MAX + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("cannot read the file: {}", e.kind()))?;
+    if bytes.len() as u64 > READ_FILE_MAX {
+        return Err(format!(
+            "the file is larger than {} KiB",
+            READ_FILE_MAX / 1024
+        ));
+    }
+    String::from_utf8(bytes).map_err(|_| "the file is not UTF-8 text".to_string())
+}
+
+/// Writes `content` to `path` (creating missing parent folders, mode 0700) through a temporary
+/// file and a rename, never following a link.
+pub fn write_file(path: &Path, content: &str) -> Result<FileWrite, String> {
+    let (dir, name) = open_parent(path, true)?;
+    let (created, removed, mode) = match openat(
+        &dir,
+        &name,
+        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK,
+        0,
+    ) {
+        Ok(fd) => {
+            let file = std::fs::File::from(fd);
+            let meta = file
+                .metadata()
+                .map_err(|e| format!("cannot read the old file: {}", e.kind()))?;
+            if !meta.is_file() {
+                return Err("the path exists and is not a regular file".into());
+            }
+            let removed = count_lines_in(file)?;
+            (false, removed, meta.permissions().mode() & 0o7777)
+        }
+        Err(e) if e.raw_os_error() == Some(libc::ENOENT) => (true, 0, 0o600),
+        Err(e) => return Err(open_error(&dir, &name, &e, "the file")),
+    };
+    let tmp = CString::new(format!(
+        ".fondation-write-{}.tmp",
+        uuid::Uuid::new_v4().simple()
+    ))
+    .map_err(|_| "temporary name".to_string())?;
+    let fd = openat(
+        &dir,
+        &tmp,
+        libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW,
+        0o600,
+    )
+    .map_err(|e| format!("cannot create a temporary file: {}", e.kind()))?;
+    let mut file = std::fs::File::from(fd);
+    let written = file
+        .write_all(content.as_bytes())
+        .and_then(|()| file.set_permissions(std::fs::Permissions::from_mode(mode)))
+        .and_then(|()| file.sync_all())
+        .and_then(|()| renameat(&dir, &tmp, &name));
+    if let Err(e) = written {
+        unlinkat(&dir, &tmp);
+        return Err(format!("cannot write the file: {}", e.kind()));
+    }
+    Ok(FileWrite {
+        created,
+        added: count_lines(content.as_bytes()),
+        removed,
+    })
+}
+
+/// Lines of a text: line feeds, plus one for a last line without one.
+fn count_lines(bytes: &[u8]) -> u32 {
+    let feeds = bytes.iter().filter(|&&b| b == b'\n').count();
+    let partial = usize::from(bytes.last().is_some_and(|&b| b != b'\n'));
+    u32::try_from(feeds + partial).unwrap_or(u32::MAX)
+}
+
+fn count_lines_in(mut file: std::fs::File) -> Result<u32, String> {
+    let mut buf = vec![0u8; 64 * 1024];
+    let (mut feeds, mut last) = (0usize, None);
+    loop {
+        let n = file
+            .read(&mut buf)
+            .map_err(|e| format!("cannot read the old file: {}", e.kind()))?;
+        if n == 0 {
+            break;
+        }
+        feeds += buf[..n].iter().filter(|&&b| b == b'\n').count();
+        last = Some(buf[n - 1]);
+    }
+    let partial = usize::from(last.is_some_and(|b| b != b'\n'));
+    Ok(u32::try_from(feeds + partial).unwrap_or(u32::MAX))
+}
+
+/// Opens the parent folder of `path` by walking from `/` with `O_DIRECTORY | O_NOFOLLOW` on each
+/// component (creating missing ones with mode 0700 when `create`). Returns it and the file name.
+fn open_parent(path: &Path, create: bool) -> Result<(OwnedFd, CString), String> {
+    if !path.is_absolute() {
+        return Err("the path must be absolute".into());
+    }
+    let mut names: Vec<&OsStr> = Vec::new();
+    for c in path.components() {
+        match c {
+            Component::RootDir | Component::CurDir => {}
+            Component::Normal(n) => names.push(n),
+            Component::ParentDir | Component::Prefix(_) => {
+                return Err("the path must be resolved (no ..)".into());
+            }
+        }
+    }
+    let file = names.pop().ok_or("the path names no file")?;
+    let root = CString::new("/").map_err(|_| "root".to_string())?;
+    // SAFETY: valid NUL-terminated path; the result is checked.
+    let fd = unsafe {
+        libc::open(
+            root.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return Err("cannot open /".into());
+    }
+    // SAFETY: `fd` was just opened and is owned here.
+    let mut dir = unsafe { OwnedFd::from_raw_fd(fd) };
+    for name in names {
+        let name = c_name(name)?;
+        let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW;
+        dir = match openat(&dir, &name, flags, 0) {
+            Ok(next) => next,
+            Err(e) if create && e.raw_os_error() == Some(libc::ENOENT) => {
+                // SAFETY: valid fd and NUL-terminated name.
+                let rc = unsafe { libc::mkdirat(dir.as_raw_fd(), name.as_ptr(), 0o700) };
+                if rc != 0 {
+                    let e = std::io::Error::last_os_error();
+                    if e.raw_os_error() != Some(libc::EEXIST) {
+                        return Err(format!("cannot create a folder: {}", e.kind()));
+                    }
+                }
+                openat(&dir, &name, flags, 0)
+                    .map_err(|e| open_error(&dir, &name, &e, "a folder of the path"))?
+            }
+            Err(e) => return Err(open_error(&dir, &name, &e, "a folder of the path")),
+        };
+    }
+    Ok((dir, c_name(file)?))
+}
+
+fn c_name(name: &OsStr) -> Result<CString, String> {
+    CString::new(name.as_bytes()).map_err(|_| "the path contains a NUL byte".to_string())
+}
+
+fn openat(
+    dir: &OwnedFd,
+    name: &CString,
+    flags: i32,
+    mode: libc::c_uint,
+) -> std::io::Result<OwnedFd> {
+    // SAFETY: valid fd and NUL-terminated name; the result is checked.
+    let fd: RawFd = unsafe {
+        libc::openat(
+            dir.as_raw_fd(),
+            name.as_ptr(),
+            flags | libc::O_CLOEXEC,
+            mode,
+        )
+    };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: `fd` was just opened and is owned here.
+    Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+}
+
+fn renameat(dir: &OwnedFd, from: &CString, to: &CString) -> std::io::Result<()> {
+    // SAFETY: valid fds and NUL-terminated names.
+    let rc =
+        unsafe { libc::renameat(dir.as_raw_fd(), from.as_ptr(), dir.as_raw_fd(), to.as_ptr()) };
+    if rc != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+fn unlinkat(dir: &OwnedFd, name: &CString) {
+    // SAFETY: valid fd and NUL-terminated name.
+    unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), 0) };
+}
+
+/// Names a refused link plainly; other errors by kind only.
+fn open_error(dir: &OwnedFd, name: &CString, e: &std::io::Error, what: &str) -> String {
+    if is_link_at(dir, name) {
+        return format!(
+            "refused: {what} is a symbolic link (pass the resolved path, and no link may be swapped in)"
+        );
+    }
+    format!("cannot open {what}: {}", e.kind())
+}
+
+fn is_link_at(dir: &OwnedFd, name: &CString) -> bool {
+    // SAFETY: zeroed stat is a valid out-buffer; valid fd and NUL-terminated name.
+    let mut st: libc::stat = unsafe { std::mem::zeroed() };
+    let rc = unsafe {
+        libc::fstatat(
+            dir.as_raw_fd(),
+            name.as_ptr(),
+            &mut st,
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
+    rc == 0 && (st.st_mode & libc::S_IFMT) == libc::S_IFLNK
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine_native::redact::REDACTED;
+    use std::fs;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
+
+    const KEY: &str = "sk-ant-api03-Zx9Qw7Lm2Pa5Tr8-0123456789abcdef";
+
+    /// A temp dir by its resolved path (`write_file` and `read_file` refuse any link).
+    fn canon_dir() -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let real = fs::canonicalize(dir.path()).unwrap();
+        (dir, real)
+    }
+
+    /// A minimal environment for test shells: no user `~/.zshenv` (HOME is a temp dir).
+    fn test_env(home: &Path, extra: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
+        let mut env = vec![
+            (
+                OsString::from("PATH"),
+                OsString::from("/usr/bin:/bin:/usr/sbin:/sbin"),
+            ),
+            (OsString::from("HOME"), home.as_os_str().to_owned()),
+        ];
+        env.extend(
+            extra
+                .iter()
+                .map(|(k, v)| (OsString::from(k), OsString::from(v))),
+        );
+        env
+    }
+
+    async fn sh(command: &str, cwd: &Path, timeout: Duration) -> ShellResult {
+        let r = Redactor::new([KEY]);
+        run_shell_with_env(
+            command,
+            cwd,
+            timeout,
+            &CancellationToken::new(),
+            &r,
+            &mut |_| {},
+            test_env(cwd, &[]),
+        )
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn shell_runs_in_cwd_and_reports_exit() {
+        let (_d, dir) = canon_dir();
+        let r = sh("pwd; exit 3", &dir, SHELL_DEFAULT_TIMEOUT).await;
+        assert_eq!(r.exit_code, Some(3));
+        assert!(r.output.contains(dir.to_str().unwrap()), "{}", r.output);
+        assert!(!r.timed_out && !r.cancelled);
+    }
+
+    #[tokio::test]
+    async fn shell_merges_stdout_and_stderr_in_order() {
+        let (_d, dir) = canon_dir();
+        let r = sh(
+            "echo one; echo two >&2; echo three",
+            &dir,
+            SHELL_DEFAULT_TIMEOUT,
+        )
+        .await;
+        assert_eq!(r.output, "one\ntwo\nthree\n");
+        assert_eq!(r.exit_code, Some(0));
+    }
+
+    #[tokio::test]
+    async fn shell_env_has_no_vendor_keys() {
+        let (_d, dir) = canon_dir();
+        let env = test_env(
+            &dir,
+            &[
+                ("OPENAI_API_KEY", "sk-env-leak-openai"),
+                ("ANTHROPIC_API_KEY", "sk-env-leak-anthropic"),
+                ("XAI_API_KEY", "sk-env-leak-xai"),
+                ("BOT_ANTHROPIC_API_KEY", "sk-env-leak-bot"),
+                ("GITHUB_TOKEN", "ghp-env-leak-vault"),
+                ("MY_VAULT_ENTRY", "env-leak-vault-derived"),
+                ("LANG", "en_US.UTF-8"),
+            ],
+        );
+        let r = run_shell_with_env(
+            "env",
+            &dir,
+            SHELL_DEFAULT_TIMEOUT,
+            &CancellationToken::new(),
+            &Redactor::new([KEY]),
+            &mut |_| {},
+            env,
+        )
+        .await
+        .unwrap();
+        assert!(!r.output.contains("env-leak"), "{}", r.output);
+        assert!(r.output.contains("LANG=en_US.UTF-8"));
+        assert!(r.output.contains("PATH="));
+    }
+
+    #[test]
+    fn shell_env_keeps_an_allow_list_and_drops_values_holding_the_key() {
+        let base = vec![
+            (OsString::from("PATH"), OsString::from("/usr/bin:/bin")),
+            (OsString::from("LC_ALL"), OsString::from(format!("x{KEY}"))),
+            (OsString::from("LC_CTYPE"), OsString::from("UTF-8")),
+            (OsString::from("OPENAI_API_KEY"), OsString::from("sk-x")),
+            (OsString::from("CLAUDECODE"), OsString::from("1")),
+        ];
+        let env = shell_env(base, &Redactor::new([KEY]));
+        let names: Vec<&str> = env.iter().map(|(k, _)| k.to_str().unwrap()).collect();
+        assert_eq!(names, ["PATH", "LC_CTYPE"]);
+        // No PATH at all: a default one.
+        let env = shell_env(Vec::new(), &Redactor::default());
+        assert_eq!(env[0].0, "PATH");
+    }
+
+    #[tokio::test]
+    async fn shell_output_and_chunks_are_redacted() {
+        let (_d, dir) = canon_dir();
+        let (a, b) = KEY.split_at(10);
+        let chunks = Arc::new(Mutex::new(Vec::<u8>::new()));
+        let sink = chunks.clone();
+        let mut on_chunk = move |c: &[u8]| sink.lock().unwrap().extend_from_slice(c);
+        // Split across two writes, on two lines, base64 and folded.
+        let command = format!(
+            "printf '{a}'; sleep 0.2; printf '{b}\\n'; printf '{a}\\n{b}\\n'; \
+             printf '%s' 'token={KEY}' | base64; printf '{KEY}' | fold -w 7; echo"
+        );
+        let r = run_shell_with_env(
+            &command,
+            &dir,
+            SHELL_DEFAULT_TIMEOUT,
+            &CancellationToken::new(),
+            &Redactor::new([KEY]),
+            &mut on_chunk,
+            test_env(&dir, &[]),
+        )
+        .await
+        .unwrap();
+        let streamed = String::from_utf8(chunks.lock().unwrap().clone()).unwrap();
+        for text in [&r.output, &streamed] {
+            assert!(!text.contains(a) || !text.contains(b), "{text}");
+            assert!(!text.contains(&KEY[..16]), "{text}");
+            assert_eq!(text.matches(REDACTED).count(), 4, "{text}");
+        }
+        assert_eq!(r.output, streamed);
+    }
+
+    #[tokio::test]
+    async fn shell_timeout_kills() {
+        let (_d, dir) = canon_dir();
+        let r = sh("sleep 30", &dir, Duration::from_millis(300)).await;
+        assert!(r.timed_out, "{r:?}");
+        assert!(r.duration_ms < 3_000, "{r:?}");
+        assert!(!r.cancelled);
+    }
+
+    #[test]
+    fn timeout_is_capped_at_the_maximum() {
+        assert_eq!(
+            effective_timeout(Duration::from_secs(3600)),
+            SHELL_MAX_TIMEOUT
+        );
+        assert_eq!(
+            effective_timeout(Duration::from_secs(5)),
+            Duration::from_secs(5)
+        );
+        assert_eq!(effective_timeout(Duration::ZERO), SHELL_DEFAULT_TIMEOUT);
+    }
+
+    fn alive(pid: i32) -> bool {
+        // SAFETY: signal 0 only checks that the process exists.
+        unsafe { libc::kill(pid, 0) == 0 }
+    }
+
+    #[tokio::test]
+    async fn shell_cancel_kills_process_group() {
+        let (_d, dir) = canon_dir();
+        let tok = CancellationToken::new();
+        let cancel = tok.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            cancel.cancel();
+        });
+        let r = run_shell_with_env(
+            "sleep 60 & echo $! > child.pid; wait",
+            &dir,
+            SHELL_DEFAULT_TIMEOUT,
+            &tok,
+            &Redactor::default(),
+            &mut |_| {},
+            test_env(&dir, &[]),
+        )
+        .await
+        .unwrap();
+        assert!(r.cancelled, "{r:?}");
+        assert!(r.duration_ms < 2_000, "{r:?}");
+        let pid: i32 = fs::read_to_string(dir.join("child.pid"))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        // The orphaned child is reaped by launchd shortly after it dies.
+        let mut gone = false;
+        for _ in 0..50 {
+            if !alive(pid) {
+                gone = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(gone, "background child {pid} survived the cancel");
+    }
+
+    #[tokio::test]
+    async fn shell_output_keeps_tail() {
+        let (_d, dir) = canon_dir();
+        let r = sh("yes x | head -c 100000", &dir, SHELL_DEFAULT_TIMEOUT).await;
+        assert!(
+            r.output.len() <= SHELL_OUTPUT_TAIL + 100,
+            "{}",
+            r.output.len()
+        );
+        assert!(r.output.len() >= SHELL_OUTPUT_TAIL);
+        assert!(r.output.starts_with("[output truncated"));
+        assert!(r.output.ends_with("x\n"));
+    }
+
+    #[test]
+    fn read_file_limits() {
+        let (_d, dir) = canon_dir();
+        fs::write(dir.join("big.txt"), "a".repeat(READ_FILE_MAX as usize + 1)).unwrap();
+        fs::write(dir.join("max.txt"), "a".repeat(READ_FILE_MAX as usize)).unwrap();
+        fs::write(dir.join("bin"), [0xff, 0xfe, 0x00, 0x80]).unwrap();
+        fs::write(dir.join("ok.md"), "hello\n").unwrap();
+        assert!(read_file(&dir.join("big.txt")).is_err());
+        assert_eq!(
+            read_file(&dir.join("max.txt")).unwrap().len(),
+            READ_FILE_MAX as usize
+        );
+        assert!(read_file(&dir.join("bin")).unwrap_err().contains("UTF-8"));
+        assert_eq!(read_file(&dir.join("ok.md")).unwrap(), "hello\n");
+        assert!(read_file(&dir.join("missing")).is_err());
+        assert!(read_file(&dir).is_err());
+    }
+
+    #[test]
+    fn read_file_never_follows_a_link() {
+        let (_d, dir) = canon_dir();
+        fs::create_dir_all(dir.join("real")).unwrap();
+        fs::write(dir.join("real/f.txt"), "secret").unwrap();
+        symlink(dir.join("real"), dir.join("linkdir")).unwrap();
+        symlink(dir.join("real/f.txt"), dir.join("link.txt")).unwrap();
+        for p in [dir.join("linkdir/f.txt"), dir.join("link.txt")] {
+            let e = read_file(&p).unwrap_err();
+            assert!(e.contains("symbolic link"), "{e}");
+        }
+        assert!(read_file(&dir.join("real/../real/f.txt")).is_err());
+        assert!(read_file(Path::new("real/f.txt")).is_err());
+    }
+
+    #[test]
+    fn read_file_of_a_fifo_does_not_block() {
+        let (_d, dir) = canon_dir();
+        let fifo = dir.join("pipe");
+        let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        // SAFETY: valid NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        assert!(read_file(&fifo).unwrap_err().contains("regular file"));
+    }
+
+    #[test]
+    fn read_file_result_is_redacted_as_a_tool_result() {
+        let (_d, dir) = canon_dir();
+        fs::write(dir.join(".env"), format!("ANTHROPIC_API_KEY={KEY}\n")).unwrap();
+        let text = read_file(&dir.join(".env")).unwrap();
+        let shown = Redactor::new([KEY]).redact(&text).into_owned();
+        assert_eq!(shown, "ANTHROPIC_API_KEY=[redacted]\n");
+    }
+
+    #[test]
+    fn write_file_creates_parents_and_counts() {
+        let (_d, dir) = canon_dir();
+        let w = write_file(&dir.join("a/b/MEMORY.md"), "l1\nl2\n").unwrap();
+        assert_eq!((w.created, w.added, w.removed), (true, 2, 0));
+        let w = write_file(&dir.join("a/b/MEMORY.md"), "l1\n").unwrap();
+        assert_eq!((w.created, w.added, w.removed), (false, 1, 2));
+        assert_eq!(
+            fs::read_to_string(dir.join("a/b/MEMORY.md")).unwrap(),
+            "l1\n"
+        );
+        let w = write_file(&dir.join("a/b/MEMORY.md"), "no newline").unwrap();
+        assert_eq!((w.added, w.removed), (1, 1));
+        // No temporary file is left behind.
+        let names: Vec<_> = fs::read_dir(dir.join("a/b")).unwrap().collect();
+        assert_eq!(names.len(), 1);
+    }
+
+    #[test]
+    fn write_file_modes() {
+        let (_d, dir) = canon_dir();
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        write_file(&dir.join("new/x.txt"), "x").unwrap();
+        assert_eq!(mode(&dir.join("new/x.txt")), 0o600);
+        assert_eq!(mode(&dir.join("new")), 0o700);
+        fs::write(dir.join("shared.txt"), "old").unwrap();
+        fs::set_permissions(dir.join("shared.txt"), fs::Permissions::from_mode(0o644)).unwrap();
+        write_file(&dir.join("shared.txt"), "new").unwrap();
+        assert_eq!(mode(&dir.join("shared.txt")), 0o644);
+    }
+
+    #[test]
+    fn write_file_refuses_every_link() {
+        let (_d, dir) = canon_dir();
+        let outside = dir.join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        fs::create_dir_all(dir.join("bot")).unwrap();
+        fs::write(outside.join("target.txt"), "keep").unwrap();
+        symlink(outside.join("target.txt"), dir.join("bot/MEMORY.md")).unwrap();
+        symlink(outside.join("new.txt"), dir.join("bot/dangling")).unwrap();
+        symlink(&outside, dir.join("bot/out")).unwrap();
+        for rel in [
+            "bot/MEMORY.md",
+            "bot/dangling",
+            "bot/out/x.txt",
+            "bot/out/sub/x.txt",
+        ] {
+            let e = write_file(&dir.join(rel), "pwned").unwrap_err();
+            assert!(e.contains("symbolic link"), "{rel}: {e}");
+        }
+        assert_eq!(
+            fs::read_to_string(outside.join("target.txt")).unwrap(),
+            "keep"
+        );
+        assert!(!outside.join("new.txt").exists());
+        assert!(!outside.join("x.txt").exists() && !outside.join("sub").exists());
+        // `..` and relative paths: the caller must pass the resolved path.
+        assert!(write_file(&dir.join("bot/../bot/a.txt"), "x").is_err());
+        assert!(write_file(Path::new("bot/a.txt"), "x").is_err());
+        assert!(write_file(&dir.join("bot"), "x").is_err());
+    }
+
+    #[test]
+    fn write_file_refuses_an_unresolved_temp_path() {
+        // macOS temp dirs sit behind `/var` or `/tmp`, both links to `/private/...`.
+        let d = tempfile::tempdir().unwrap();
+        if fs::canonicalize(d.path()).unwrap() == d.path() {
+            return;
+        }
+        let e = write_file(&d.path().join("x.txt"), "x").unwrap_err();
+        assert!(e.contains("symbolic link"), "{e}");
+    }
+}

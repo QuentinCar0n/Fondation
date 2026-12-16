@@ -2,8 +2,10 @@
 
 pub mod anthropic;
 pub mod cost;
+pub mod local_tools;
 pub mod native_policy;
 pub mod paths;
+pub mod redact;
 pub mod tools;
 pub mod vendor;
 pub mod wire;

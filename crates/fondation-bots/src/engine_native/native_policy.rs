@@ -100,10 +100,8 @@ pub const CREDENTIAL_PATHS: [&str; 34] = [
 /// A native tool call, with the path it acts on. Pass the path returned by
 /// [`super::paths::resolve`] and act on that same path, so the target judged is the one used.
 ///
-/// TODO(P2 Task 4): `write_file` must not reopen the judged path by name. Open it with
-/// `openat` one component at a time from the bot folder (or the judged parent), each with
-/// `O_NOFOLLOW` (and `O_NOFOLLOW | O_CREAT | O_EXCL` or `O_TRUNC` on the last one), so a link
-/// swapped in between this decision and the write cannot redirect it.
+/// `local_tools::read_file` and `write_file` open that path from `/` with `openat` and
+/// `O_NOFOLLOW` on every component, so a link swapped in after this decision is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NativeToolCall<'a> {
     Shell { cwd: &'a Path },

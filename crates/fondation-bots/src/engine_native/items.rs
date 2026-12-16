@@ -13,6 +13,7 @@ use crate::computer::gateway::sanitize_target;
 use crate::computer::mcp::SERVER_NAME;
 use crate::engine_native::gate::NativeTurnRef;
 use crate::engine_native::local_tools::FileWrite;
+use crate::policy::key_steps;
 
 /// Status of a row: `running`, `completed`, `failed`, `denied` or `stopped`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -158,8 +159,8 @@ pub fn set_status(
 }
 
 /// Short text of what a computer call targets, from the sanitized journal target: app and
-/// element, coordinates, keys, bundle ID or path. Typed text and field values never show:
-/// `type` and `ax_set_value` read `<n> characters`.
+/// element, coordinates, bundle ID or path. Typed text and field values never show:
+/// `type` and `ax_set_value` read `<n> characters`, `key` reads `<n> steps`.
 pub fn target_summary(tool: &str, args: &Value) -> String {
     let t = sanitize_target(tool, args, None);
     let get = |k: &str| match t.get(k) {
@@ -183,7 +184,14 @@ pub fn target_summary(tool: &str, args: &Value) -> String {
             f("toX"),
             f("toY")
         )),
-        "key" => in_app(f("keys")),
+        // Never the keys: a sequence of letters is typed text.
+        "key" => {
+            let n = args
+                .get("keys")
+                .and_then(Value::as_str)
+                .map_or(0, |k| key_steps(k).len());
+            in_app(format!("{n} {}", if n == 1 { "step" } else { "steps" }))
+        }
         "app_open" => match (get("bundleId"), get("path")) {
             (Some(b), Some(p)) => format!("{p} with {b}"),
             (Some(b), None) => b,
@@ -270,7 +278,9 @@ mod tests {
             target_summary("app_open", &json!({"bundleId":"com.apple.Notes"})),
             "com.apple.Notes"
         );
-        assert_eq!(target_summary("key", &json!({"keys":"cmd+s"})), "cmd+s");
+        assert_eq!(target_summary("key", &json!({"keys":"cmd+s"})), "1 step");
+        let s = target_summary("key", &json!({"keys":"h u n t e r"}));
+        assert_eq!(s, "6 steps");
         assert_eq!(target_summary("screenshot", &json!({})), "");
     }
 
@@ -279,7 +289,7 @@ mod tests {
         let t = turn();
         let leak = "sk-test-secret-123";
         let rows = [
-            computer_row(&t, "key", &json!({"keys": leak})),
+            computer_row(&t, "click", &json!({"app": leak, "x": 1, "y": 2})),
             shell_row(&t, "cmd_1", &format!("echo {leak}"), Path::new("/tmp")),
             read_file_row(&t, Path::new(&format!("/tmp/{leak}"))),
             file_change_row(

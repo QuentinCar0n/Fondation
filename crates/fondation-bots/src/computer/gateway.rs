@@ -50,10 +50,13 @@ tokio::task_local! {
 }
 
 /// Filled by the chain while one call runs: the journal row as saved (also by `Drop`), the
-/// helper reply that succeeded, the spent limit, and the redactor of journal targets.
+/// helper reply that succeeded (kept only when `want_response`: the native path, so an MCP
+/// call never copies its capture), the spent limit, and the redactor of journal targets and
+/// card texts.
 #[derive(Default)]
 struct CallReport {
     redactor: Option<Redactor>,
+    want_response: bool,
     inner: Mutex<Reported>,
 }
 
@@ -68,6 +71,21 @@ fn report(f: impl FnOnce(&mut Reported)) {
     let _ = REPORT.try_with(|r| f(&mut r.inner.lock()));
 }
 
+/// Whether the reporting call keeps the helper reply.
+fn wants_response() -> bool {
+    REPORT.try_with(|r| r.want_response).unwrap_or(false)
+}
+
+/// Card text masked with the reporting call's redactor, if any.
+fn masked_text(text: String) -> String {
+    REPORT
+        .try_with(|r| match &r.redactor {
+            Some(red) => red.redact(&text).into_owned(),
+            None => text.clone(),
+        })
+        .unwrap_or(text)
+}
+
 /// Journal target masked with the reporting call's redactor, if any.
 fn masked_target(target: &mut Value) {
     let _ = REPORT.try_with(|r| {
@@ -78,17 +96,20 @@ fn masked_target(target: &mut Value) {
 }
 
 /// [`call_tool`], with what it came to: decision and outcome of its journal row, the helper
-/// reply or the model-facing error text, the spent limit, and the MCP result itself.
+/// reply (native path only) or the model-facing error text, the spent limit, and the MCP
+/// result itself. `native`: the call of a native turn, whose redactor masks journal targets
+/// and card texts.
 pub(crate) async fn call_tool_reporting(
     rt: &BotsRuntime,
     bot: &Bot,
     turn: &ActiveTurn,
     name: &str,
     args: &Value,
-    redactor: Option<Redactor>,
+    native: Option<&NativeTurnRef>,
 ) -> GateOutcome {
     let report = Arc::new(CallReport {
-        redactor,
+        redactor: native.map(|n| n.redactor.clone()),
+        want_response: native.is_some(),
         ..CallReport::default()
     });
     let mcp = REPORT
@@ -125,21 +146,23 @@ fn not_run(text: &str) -> GateOutcome {
 
 /// One `fondation-computer` call in `thread_id`, the bot's home thread: the bot's running
 /// turn in that thread runs it, through the same chain for the MCP server and the native
-/// engine.
+/// engine. A native call runs only in the turn of its own inbox entry: a reference kept from
+/// an earlier turn never acts in a later one.
 pub(crate) async fn call_in_thread(
     rt: &BotsRuntime,
     bot: &Bot,
     thread_id: &str,
     name: &str,
     args: &Value,
-    redactor: Option<Redactor>,
+    native: Option<&NativeTurnRef>,
 ) -> GateOutcome {
-    let turn = rt
-        .supervisor
-        .active_turn(&bot.id)
-        .filter(|t| t.thread_id == thread_id && !t.cancel.is_cancelled());
+    let turn = rt.supervisor.active_turn(&bot.id).filter(|t| {
+        t.thread_id == thread_id
+            && !t.cancel.is_cancelled()
+            && native.is_none_or(|n| n.inbox_id == t.inbox_id)
+    });
     match turn {
-        Some(turn) => call_tool_reporting(rt, bot, &turn, name, args, redactor).await,
+        Some(turn) => call_tool_reporting(rt, bot, &turn, name, args, native).await,
         None => not_run(NO_TURN),
     }
 }
@@ -173,15 +196,7 @@ pub async fn execute_computer_call(
         bot.mode = turn.bot.mode;
     }
     let args = if args.is_object() { args } else { json!({}) };
-    let out = call_in_thread(
-        rt,
-        &bot,
-        &turn.thread_id,
-        tool,
-        &args,
-        Some(turn.redactor.clone()),
-    )
-    .await;
+    let out = call_in_thread(rt, &bot, &turn.thread_id, tool, &args, Some(turn)).await;
     redacted(out, &turn.redactor)
 }
 
@@ -320,11 +335,9 @@ async fn approve_native(
     if rt.supervisor.is_stopped() {
         return JournalDecision::Blocked;
     }
-    let Some(turn) = rt
-        .supervisor
-        .active_turn(&nt.bot.id)
-        .filter(|t| t.thread_id == nt.thread_id && !t.cancel.is_cancelled())
-    else {
+    let Some(turn) = rt.supervisor.active_turn(&nt.bot.id).filter(|t| {
+        t.thread_id == nt.thread_id && t.inbox_id == nt.inbox_id && !t.cancel.is_cancelled()
+    }) else {
         return JournalDecision::Blocked;
     };
     let key = native_grant_key(tool, &target);
@@ -727,7 +740,9 @@ impl Drop for CallRow<'_> {
 /// A helper call that worked: capture kept for the Screen tab, thumbnail, journal entry.
 pub(crate) async fn succeeded(mut row: CallRow<'_>, resp: HelperResponse) -> Value {
     let (rt, bot) = (row.rt, row.bot);
-    report(|r| r.response = Some(resp.clone()));
+    if wants_response() {
+        report(|r| r.response = Some(resp.clone()));
+    }
     let capture = resp
         .screenshot_jpeg_b64
         .and_then(|b64| decode_jpeg(&b64, bot).map(|bytes| (b64, bytes)));
@@ -1324,14 +1339,14 @@ pub(crate) async fn ask_card(
         bot_name: bot.name.clone(),
         thread_id: turn.thread_id.clone(),
         request_id: request_id.clone(),
-        title: format!(
+        title: masked_text(format!(
             "{} in {}",
             call.tool,
             call.target_app
                 .as_deref()
                 .map_or("an unknown app".into(), clip)
-        ),
-        detail: describe_target(call, target),
+        )),
+        detail: masked_text(describe_target(call, target)),
         preview_path,
         preview_target,
     };
@@ -1833,10 +1848,15 @@ mod tests {
         b.policy.allowed_apps = vec![TEXTEDIT.into()];
     }
 
+    /// The native reference of the running turn (`inbox_1` when none runs).
     fn native(t: &TestRuntime) -> NativeTurnRef {
+        let inbox_id =
+            t.rt.supervisor
+                .active_turn(BOT)
+                .map_or_else(|| "inbox_1".to_string(), |turn| turn.inbox_id.clone());
         NativeTurnRef {
             bot: bot(t),
-            inbox_id: "inbox_1".into(),
+            inbox_id,
             thread_id: THREAD.into(),
             run_id: "run_1".into(),
             redactor: Redactor::new([KEY]),
@@ -2156,5 +2176,100 @@ mod tests {
         assert_eq!(j[0].inbox_id, "inbox_1");
         assert_eq!(j[0].duration_ms, 7);
         assert_eq!(j[0].target["command"], "echo [redacted]");
+    }
+    #[tokio::test]
+    async fn stale_native_turn_never_acts() {
+        let (_d, t) = rig(auto_textedit);
+        let (_turn, _gate) = running_turn(&t).await;
+        let mut old = native(&t);
+        old.inbox_id = "inbox_of_an_earlier_turn".into();
+        inspect_textedit(&t);
+        let out = execute_computer_call(&t.rt, &old, "ax_press", json!({"elementId": "e1"})).await;
+        assert_eq!(out.result.unwrap_err(), NO_TURN);
+        let gate = SupervisorToolGate::with_runtime(t.rt.clone());
+        assert_eq!(
+            gate.approve(&old, "shell", &json!({"command": "ls"})).await,
+            JournalDecision::Blocked
+        );
+        assert!(t.host.cards.lock().is_empty());
+        assert!(t.helper.calls_for("inspect").is_empty());
+        assert!(t.helper.calls_for("ax_press").is_empty());
+        assert!(journal(&t).is_empty());
+    }
+
+    #[tokio::test]
+    async fn mcp_path_keeps_no_copy_of_the_reply() {
+        let (_d, t) = rig(auto_textedit);
+        let (_turn, _gate) = running_turn(&t).await;
+        inspect_textedit(&t);
+        let b = bot(&t);
+        let out = call_in_thread(
+            &t.rt,
+            &b,
+            THREAD,
+            "ax_press",
+            &json!({"elementId": "e1"}),
+            None,
+        )
+        .await;
+        assert_eq!(out.outcome, JournalOutcome::Ok);
+        assert_eq!(out.mcp["isError"], false);
+        assert!(out.result.is_err(), "the MCP path only reads `mcp`");
+    }
+
+    #[tokio::test]
+    async fn native_card_texts_mask_the_key() {
+        let (_d, t) = rig(|b| b.mode = BotMode::Supervised);
+        let (_turn, _gate) = running_turn(&t).await;
+        let nt = native(&t);
+        inspect_textedit(&t);
+        let rt = t.rt.clone();
+        let call = tokio::spawn(async move {
+            execute_computer_call(&rt, &nt, "ax_press", json!({ "elementId": KEY })).await
+        });
+        let card = wait_card(&t, 1).await;
+        assert!(!card.detail.contains(KEY), "{}", card.detail);
+        assert_eq!(card.detail, "Press element [redacted] (AXButton)");
+        assert!(t.host.answer_card(&card.request_id, false, None));
+        assert_eq!(call.await.unwrap().decision, JournalDecision::Denied);
+    }
+
+    /// The native path reaches the P1 protections: a session shortcut is refused without a
+    /// card, and an approved card is judged again on a fresh `inspect`.
+    #[tokio::test]
+    async fn native_path_keeps_the_p1_protections() {
+        let (_d, t) = rig(|b| b.mode = BotMode::FullAccess);
+        let (_turn, _gate) = running_turn(&t).await;
+        let nt = native(&t);
+        inspect_textedit(&t);
+        let out = execute_computer_call(&t.rt, &nt, "key", json!({"keys": "cmd+shift+q"})).await;
+        assert_eq!(out.result.unwrap_err(), SESSION_KEY_TEXT);
+        assert_eq!(out.decision, JournalDecision::Blocked);
+        assert!(t.host.cards.lock().is_empty());
+        assert!(t.helper.calls_for("key").is_empty());
+
+        let mut b = bot(&t);
+        b.mode = BotMode::Supervised;
+        t.rt.store.update_bot(&b).unwrap();
+        let nt = native(&t);
+        inspect_textedit(&t);
+        let rt = t.rt.clone();
+        let call = tokio::spawn(async move {
+            execute_computer_call(&rt, &nt, "type", json!({"text": "hello"})).await
+        });
+        let card = wait_card(&t, 1).await;
+        t.helper.push_reply(
+            "inspect",
+            Ok(FakeHelper::ok_response(
+                "",
+                json!({"frontmostApp": "com.apple.Terminal", "focusKnown": true}),
+            )),
+        );
+        assert!(t.host.answer_card(&card.request_id, true, None));
+        let out = call.await.unwrap();
+        let text = out.result.unwrap_err();
+        assert!(text.starts_with("target_changed:"), "{text}");
+        assert_eq!(t.helper.calls_for("inspect").len(), 3);
+        assert!(t.helper.calls_for("type").is_empty());
     }
 }

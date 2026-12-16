@@ -5,6 +5,7 @@
 //! (spec 4.2), so the report goes out as plain text, split to the channel's limits.
 
 pub mod config;
+pub mod telegram_api;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};

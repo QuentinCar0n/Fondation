@@ -40,9 +40,10 @@ use super::telegram::{self, TelegramChannel, TelegramRunner};
 use super::telegram_api::{TelegramApi, TgError};
 use super::{
     Channel, ChannelError, ChannelHealth, ChannelKind, ChannelStatus, InboxSink, SecretVault,
-    TurnReplyHook, imessage, report_text,
+    TurnReplyHook, imessage, report_text, status_code,
 };
 use crate::computer::HelperClient;
+use crate::error_codes::status as status_codes;
 use crate::inbox::InboxEntry;
 use crate::model::Bot;
 use crate::store::BotStore;
@@ -217,6 +218,16 @@ fn failure_text(kind: ChannelKind, e: &ChannelError) -> String {
     }
 }
 
+/// Status code of a failed reply, for `last_error_code`: a missing permission or an absent
+/// helper keeps its own code (the apps show how to fix it), any other failure is
+/// `reply_failed`.
+fn failure_code(e: &ChannelError) -> &'static str {
+    match e {
+        ChannelError::PermissionMissing(_) | ChannelError::HelperUnavailable => status_code(e),
+        _ => status_codes::REPLY_FAILED,
+    }
+}
+
 fn token_error(e: TgError) -> ChannelError {
     match e {
         TgError::Unauthorized => ChannelError::Config(TOKEN_REFUSED_TEXT.into()),
@@ -235,13 +246,16 @@ fn dedup<T: PartialEq>(items: Vec<T>) -> Vec<T> {
     out
 }
 
+/// A status error: its fixed text and its code (`error_codes::status`).
+type StatusError = (String, &'static str);
+
 /// The status shown: health and error of the running poll (or of the last reply), counters
 /// from the persisted stats (their one source).
 fn merged_status(
     live: Option<ChannelStatus>,
     enabled: bool,
     stats: &ChannelStats,
-    reply_error: Option<String>,
+    reply_error: Option<StatusError>,
 ) -> ChannelStatus {
     let mut st = if enabled {
         live.unwrap_or_default()
@@ -251,8 +265,11 @@ fn merged_status(
     st.ignored_unknown = stats.ignored_unknown;
     st.unsupported = stats.unsupported;
     st.last_message_ms = st.last_message_ms.max(stats.last_message_ms);
-    if enabled && st.last_error.is_none() {
-        st.last_error = reply_error;
+    if enabled
+        && st.last_error.is_none()
+        && let Some((text, code)) = reply_error
+    {
+        st.set_error(text, code);
     }
     st
 }
@@ -282,9 +299,9 @@ pub struct ChannelHub {
     lane_changed: Notify,
     /// Replies dropped because their bot already had [`MAX_REPLIES_PER_BOT`] in flight.
     dropped: AtomicU64,
-    /// Fixed text of the last failed reply (or unreadable settings) per bot and channel,
-    /// cleared by the next reply sent.
-    reply_errors: Mutex<HashMap<(String, ChannelKind), String>>,
+    /// Fixed text and status code of the last failed reply (or unreadable settings) per bot
+    /// and channel, cleared by the next reply sent.
+    reply_errors: Mutex<HashMap<(String, ChannelKind), StatusError>>,
     /// Bots removed by [`ChannelHub::remove_bot`]. The route deletes the bot from the store
     /// after that call: a configuration or a test arriving in between must not bring the bot's
     /// channels back. Bot ids are never reused.
@@ -569,9 +586,10 @@ impl ChannelHub {
                     Ok(()) => true,
                     Err(e) => {
                         tracing::warn!(bot_id, "bots_channel_disable_save_failed");
-                        self.reply_errors
-                            .lock()
-                            .insert((bot_id.to_string(), kind), e);
+                        self.reply_errors.lock().insert(
+                            (bot_id.to_string(), kind),
+                            (e, status_codes::CHANNEL_FAILED),
+                        );
                         false
                     }
                 }
@@ -757,9 +775,10 @@ impl ChannelHub {
     }
 
     fn note_unreadable(&self, bot_id: &str, kind: ChannelKind) {
-        self.reply_errors
-            .lock()
-            .insert((bot_id.to_string(), kind), CONFIG_READ_FAILED.to_string());
+        self.reply_errors.lock().insert(
+            (bot_id.to_string(), kind),
+            (CONFIG_READ_FAILED.to_string(), status_codes::CHANNEL_FAILED),
+        );
     }
 
     /// The vault, off the async workers (a Keychain call can block on a prompt).
@@ -1133,7 +1152,9 @@ impl ChannelHub {
                     error = error_kind(e),
                     "bots_channel_reply_failed"
                 );
-                self.reply_errors.lock().insert(key, failure_text(kind, e));
+                self.reply_errors
+                    .lock()
+                    .insert(key, (failure_text(kind, e), failure_code(e)));
             }
             Delivery::TimedOut => {
                 tracing::warn!(
@@ -1141,9 +1162,10 @@ impl ChannelHub {
                     channel = kind.label(),
                     "bots_channel_reply_timed_out"
                 );
-                self.reply_errors
-                    .lock()
-                    .insert(key, REPLY_TIMEOUT_TEXT.to_string());
+                self.reply_errors.lock().insert(
+                    key,
+                    (REPLY_TIMEOUT_TEXT.to_string(), status_codes::REPLY_FAILED),
+                );
             }
             Delivery::Cancelled => {
                 tracing::info!(
@@ -1158,11 +1180,11 @@ impl ChannelHub {
 
 /// Both channels off, with `error` in their status: settings that could not be read.
 fn unreadable_view(error: &str) -> BotChannelsView {
-    let status = ChannelStatus {
+    let mut status = ChannelStatus {
         health: ChannelHealth::Error,
-        last_error: Some(error.to_string()),
         ..ChannelStatus::default()
     };
+    status.set_error(error, status_codes::CHANNEL_FAILED);
     BotChannelsView {
         telegram: Some(TelegramView {
             enabled: false,
@@ -1326,6 +1348,7 @@ mod tests {
         let live = ChannelStatus {
             health: ChannelHealth::Connected,
             last_error: None,
+            last_error_code: None,
             ignored_unknown: 1,
             unsupported: 1,
             last_message_ms: Some(5),
@@ -1336,13 +1359,15 @@ mod tests {
             recent_unknown: Vec::new(),
             last_message_ms: Some(7),
         };
-        let st = merged_status(Some(live.clone()), true, &stats, Some("e".into()));
+        let failed = || Some(("e".to_string(), status_codes::REPLY_FAILED));
+        let st = merged_status(Some(live.clone()), true, &stats, failed());
         assert_eq!(st.health, ChannelHealth::Connected);
         assert_eq!((st.ignored_unknown, st.unsupported), (9, 4));
         assert_eq!(st.last_message_ms, Some(7));
         assert_eq!(st.last_error.as_deref(), Some("e"));
-        let off = merged_status(Some(live), false, &stats, Some("e".into()));
+        assert_eq!(st.last_error_code.as_deref(), Some("reply_failed"));
+        let off = merged_status(Some(live), false, &stats, failed());
         assert_eq!(off.health, ChannelHealth::Disabled);
-        assert_eq!(off.last_error, None);
+        assert_eq!((off.last_error, off.last_error_code), (None, None));
     }
 }

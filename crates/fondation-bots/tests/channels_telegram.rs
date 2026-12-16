@@ -571,6 +571,7 @@ async fn unauthorized_stops_the_runner_with_error_status() {
         st.last_error.as_deref(),
         Some(status_text(&TgError::Unauthorized))
     );
+    assert_eq!(st.last_error_code.as_deref(), Some("token_refused"));
     assert!(!st.last_error.unwrap().contains("WRONG"));
 }
 

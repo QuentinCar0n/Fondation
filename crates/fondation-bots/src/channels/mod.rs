@@ -14,6 +14,7 @@ pub mod telegram_api;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
+use crate::error_codes::status as status_codes;
 use crate::inbox::{InboxEntry, InboxSource};
 use crate::model::Bot;
 use crate::supervisor::TurnOutcome;
@@ -71,8 +72,9 @@ impl ChannelKind {
 pub enum ChannelError {
     #[error("{0}")]
     Config(String),
-    #[error("{0}")]
-    PermissionMissing(String),
+    /// A permission the helper names with its own code; the text is fixed per permission.
+    #[error("{}", .0.text())]
+    PermissionMissing(MissingPermission),
     #[error("{0}")]
     Remote(String),
     #[error("helper unavailable")]
@@ -91,6 +93,55 @@ pub enum ChannelError {
     /// The bot is gone, or on its way out (`remove_bot`): nothing is configured or sent.
     #[error("unknown bot")]
     UnknownBot,
+}
+
+/// A permission the Fondation helper reports missing, from its own code (never from a text).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MissingPermission {
+    /// `full_disk_access`: the helper cannot read the Messages history.
+    FullDiskAccess,
+    /// `automation_messages`: Fondation may not control Messages.
+    AutomationMessages,
+    /// `daemon_only` or any other code: the helper refused this daemon.
+    Other,
+}
+
+impl MissingPermission {
+    /// The helper's code (`permission_missing` message) to the permission.
+    pub fn from_helper_code(code: &str) -> Self {
+        match code {
+            "full_disk_access" => Self::FullDiskAccess,
+            "automation_messages" => Self::AutomationMessages,
+            _ => Self::Other,
+        }
+    }
+
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::FullDiskAccess => imessage::FULL_DISK_ACCESS_TEXT,
+            Self::AutomationMessages => imessage::AUTOMATION_TEXT,
+            Self::Other => imessage::DAEMON_REFUSED_TEXT,
+        }
+    }
+
+    /// The channel status code (`error_codes::status`).
+    pub fn status_code(self) -> &'static str {
+        match self {
+            Self::FullDiskAccess => status_codes::FULL_DISK_ACCESS,
+            Self::AutomationMessages => status_codes::AUTOMATION_MESSAGES,
+            Self::Other => status_codes::HELPER_REFUSED,
+        }
+    }
+}
+
+/// The status code of an error shown in a channel status: a missing permission and an absent
+/// helper keep their own, any other error is `channel_failed`.
+pub fn status_code(e: &ChannelError) -> &'static str {
+    match e {
+        ChannelError::PermissionMissing(p) => p.status_code(),
+        ChannelError::HelperUnavailable => status_codes::HELPER_UNAVAILABLE,
+        _ => status_codes::CHANNEL_FAILED,
+    }
 }
 
 #[async_trait]
@@ -113,10 +164,28 @@ pub enum ChannelHealth {
 #[serde(rename_all = "camelCase")]
 pub struct ChannelStatus {
     pub health: ChannelHealth,
+    /// Fixed text for people; set and cleared together with `last_error_code`.
     pub last_error: Option<String>,
+    /// Stable code of `last_error` (`error_codes::status`, `statusCodes` in
+    /// `docs/bots/error-codes.json`): the apps decide on it, never on the text.
+    pub last_error_code: Option<String>,
     pub ignored_unknown: u64,
     pub unsupported: u64,
     pub last_message_ms: Option<i64>,
+}
+
+impl ChannelStatus {
+    /// Sets the error text and its code together.
+    pub fn set_error(&mut self, text: impl Into<String>, code: &str) {
+        self.last_error = Some(text.into());
+        self.last_error_code = Some(code.to_string());
+    }
+
+    /// Clears the error text and its code together.
+    pub fn clear_error(&mut self) {
+        self.last_error = None;
+        self.last_error_code = None;
+    }
 }
 
 /// Where an accepted channel message goes: written to the store before anything else runs.

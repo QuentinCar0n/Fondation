@@ -225,6 +225,7 @@ async fn test_channel(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::channels::MissingPermission;
 
     #[test]
     fn token_format() {
@@ -290,7 +291,7 @@ mod tests {
             (ChannelError::Local("x".into()), 500, codes::INTERNAL),
             (ChannelError::Remote("x".into()), 502, codes::CHANNEL_FAILED),
             (
-                ChannelError::PermissionMissing("x".into()),
+                ChannelError::PermissionMissing(MissingPermission::FullDiskAccess),
                 502,
                 codes::CHANNEL_FAILED,
             ),

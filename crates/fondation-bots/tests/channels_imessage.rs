@@ -17,7 +17,7 @@ use fondation_bots::channels::imessage::{
     STOPPED_TEXT, classify,
 };
 use fondation_bots::channels::{
-    Channel, ChannelError, ChannelHealth, ChannelKind, ChannelStatus, InboxSink,
+    Channel, ChannelError, ChannelHealth, ChannelKind, ChannelStatus, InboxSink, MissingPermission,
 };
 use fondation_bots::computer::{HelperError, IMESSAGE_POLL, IMESSAGE_SEND};
 use fondation_store::FondationStore;
@@ -510,12 +510,14 @@ async fn cursor_is_written_before_the_inbox_push() {
     // The failure shows, with fixed text; the channel itself still works.
     let st = rig.status.lock().clone();
     assert_eq!(st.last_error.as_deref(), Some(PUSH_FAILED_TEXT));
+    assert_eq!(st.last_error_code.as_deref(), Some("channel_failed"));
     assert_eq!(st.health, ChannelHealth::Connected);
     assert_eq!(st.last_message_ms, None);
     // A later push that works clears it.
     rig.helper.add_row(row(12, ME, "y"));
     assert_eq!(rig.runner().poll_once(NOW).await.unwrap(), 1);
     assert_eq!(rig.status.lock().last_error, None);
+    assert_eq!(rig.status.lock().last_error_code, None);
 }
 
 #[tokio::test]
@@ -570,6 +572,13 @@ async fn missing_full_disk_access_sets_error_status() {
     let st = rig.status.lock().clone();
     assert_eq!(st.health, ChannelHealth::Error);
     assert_eq!(st.last_error.as_deref(), Some(FULL_DISK_ACCESS_TEXT));
+    // The apps decide on the code, never on the text.
+    assert_eq!(st.last_error_code.as_deref(), Some("full_disk_access"));
+    let json = serde_json::to_string(&st).unwrap();
+    assert!(
+        json.contains(r#""lastErrorCode":"full_disk_access""#),
+        "{json}"
+    );
     assert_eq!(rig.state.imessage_cursor(), Some(10), "cursor untouched");
     // The helper away has its own fixed text.
     rig.helper.fail_next(
@@ -581,11 +590,39 @@ async fn missing_full_disk_access_sets_error_status() {
         rig.status.lock().last_error.as_deref(),
         Some(HELPER_UNAVAILABLE_TEXT)
     );
-    // Once granted, the next poll works and clears the error.
+    assert_eq!(
+        rig.status.lock().last_error_code.as_deref(),
+        Some("helper_unavailable")
+    );
+    // Automation off has its own code; the helper's other codes say it refused this daemon.
+    rig.helper.fail_next(
+        IMESSAGE_POLL,
+        HelperError::PermissionMissing("automation_messages".into()),
+    );
+    rig.runner().poll_once(NOW).await.unwrap_err();
+    assert_eq!(
+        rig.status.lock().last_error_code.as_deref(),
+        Some("automation_messages")
+    );
+    rig.helper.fail_next(
+        IMESSAGE_POLL,
+        HelperError::PermissionMissing("daemon_only".into()),
+    );
+    rig.runner().poll_once(NOW).await.unwrap_err();
+    assert_eq!(
+        rig.status.lock().last_error_code.as_deref(),
+        Some("helper_refused")
+    );
+    // Once granted, the next poll works and clears the error and its code.
     rig.helper.add_row(row(11, ME, "a"));
     assert_eq!(rig.runner().poll_once(NOW).await.unwrap(), 1);
     let st = rig.status.lock().clone();
-    assert_eq!((st.health, st.last_error), (ChannelHealth::Connected, None));
+    assert_eq!(
+        (st.health, st.last_error.clone(), st.last_error_code.clone()),
+        (ChannelHealth::Connected, None, None)
+    );
+    let json = serde_json::to_string(&st).unwrap();
+    assert!(json.contains(r#""lastErrorCode":null"#), "{json}");
 }
 
 #[tokio::test]
@@ -716,7 +753,11 @@ async fn send_is_never_retried_after_a_failure() {
         HelperError::PermissionMissing("automation_messages".into()),
     );
     let err = ch.send(ME, "x").await.unwrap_err();
-    assert!(matches!(&err, ChannelError::PermissionMissing(t) if t == AUTOMATION_TEXT));
+    assert!(matches!(
+        err,
+        ChannelError::PermissionMissing(MissingPermission::AutomationMessages)
+    ));
+    assert_eq!(err.to_string(), AUTOMATION_TEXT);
 
     helper.fail_next(IMESSAGE_SEND, HelperError::Stopped);
     let err = ch.send(ME, "x").await.unwrap_err();
@@ -770,6 +811,7 @@ async fn recreated_database_with_old_messages_under_new_rowids_pushes_nothing_ag
     let st = rig.status.lock().clone();
     assert_eq!(st.health, ChannelHealth::Connected);
     assert_eq!(st.last_error.as_deref(), Some(RESYNC_TEXT));
+    assert_eq!(st.last_error_code.as_deref(), Some("history_changed"));
 
     // The resync goes on: the same message again above the old cursor, then a new one.
     rig.helper

@@ -49,6 +49,38 @@ pub const ALL: [(&str, u16); 20] = [
     (CHANNEL_FAILED, 502),
 ];
 
+/// Stable `lastErrorCode` of a channel status (`statusCodes` in `docs/bots/error-codes.json`),
+/// set and cleared together with `lastError`. The text is for people; the apps decide on this.
+pub mod status {
+    /// The helper cannot read the Messages history: Full Disk Access is off for it.
+    pub const FULL_DISK_ACCESS: &str = "full_disk_access";
+    /// Fondation is not allowed to control Messages (Automation).
+    pub const AUTOMATION_MESSAGES: &str = "automation_messages";
+    /// The helper refused this daemon, or named another missing permission.
+    pub const HELPER_REFUSED: &str = "helper_refused";
+    /// The helper is not running, refused the token, or did not answer.
+    pub const HELPER_UNAVAILABLE: &str = "helper_unavailable";
+    /// Telegram refused the stored token.
+    pub const TOKEN_REFUSED: &str = "token_refused";
+    /// The last reply could not be sent, or may not have been.
+    pub const REPLY_FAILED: &str = "reply_failed";
+    /// The Messages history was recreated: only new messages are read from now on (a note).
+    pub const HISTORY_CHANGED: &str = "history_changed";
+    /// Any other failure: Telegram, the helper, Messages or the daemon's store.
+    pub const CHANNEL_FAILED: &str = "channel_failed";
+
+    pub const ALL: [&str; 8] = [
+        FULL_DISK_ACCESS,
+        AUTOMATION_MESSAGES,
+        HELPER_REFUSED,
+        HELPER_UNAVAILABLE,
+        TOKEN_REFUSED,
+        REPLY_FAILED,
+        HISTORY_CHANGED,
+        CHANNEL_FAILED,
+    ];
+}
+
 /// Whether `(code, status)` is a pair of the contract.
 pub fn is_contract(code: &str, status: u16) -> bool {
     ALL.contains(&(code, status))
@@ -140,6 +172,22 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn status_codes_match_the_shared_contract() {
+        let doc: serde_json::Value =
+            serde_json::from_str(include_str!("../../../docs/bots/error-codes.json")).unwrap();
+        let mut contract: Vec<String> = doc["statusCodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["code"].as_str().unwrap().to_string())
+            .collect();
+        let mut ours: Vec<String> = status::ALL.iter().map(|c| c.to_string()).collect();
+        contract.sort();
+        ours.sort();
+        assert_eq!(ours, contract);
     }
 
     /// Every status a route may send maps to a contract pair.

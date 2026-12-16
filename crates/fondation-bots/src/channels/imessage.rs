@@ -26,9 +26,10 @@ use tokio_util::sync::CancellationToken;
 use super::config::{ChannelState, DeliveredGuid, normalize_handle};
 use super::{
     Channel, ChannelError, ChannelHealth, ChannelKind, ChannelStatus, InboxSink, MAX_CHUNK_UTF16,
-    MAX_CHUNKS, channel_body, split_message,
+    MAX_CHUNKS, MissingPermission, channel_body, split_message, status_code,
 };
 use crate::computer::{HelperClient, HelperError, HelperRequest, IMESSAGE_POLL, IMESSAGE_SEND};
+use crate::error_codes::status as status_codes;
 use crate::inbox::InboxSource;
 use crate::model::BotWorkspace;
 
@@ -237,18 +238,13 @@ fn request(tool: &str, args: Value) -> HelperRequest {
     }
 }
 
-/// Fixed text per helper error; the helper's own message only picks between the two
-/// permissions, it is never shown.
+/// Fixed text per helper error; the helper's own code only picks the permission (carried in
+/// the error, for the status code), it is never shown.
 fn helper_error(e: &HelperError) -> ChannelError {
     match e {
-        HelperError::PermissionMissing(m) => ChannelError::PermissionMissing(
-            match m.as_str() {
-                "full_disk_access" => FULL_DISK_ACCESS_TEXT,
-                "automation_messages" => AUTOMATION_TEXT,
-                _ => DAEMON_REFUSED_TEXT,
-            }
-            .into(),
-        ),
+        HelperError::PermissionMissing(m) => {
+            ChannelError::PermissionMissing(MissingPermission::from_helper_code(m))
+        }
         HelperError::HelperUnavailable(m) if m.starts_with("chat_db_unreadable") => {
             ChannelError::Remote(CHAT_DB_UNREADABLE_TEXT.into())
         }
@@ -566,7 +562,7 @@ impl IMessageRunner {
                             let mut st = self.status.lock();
                             st.last_message_ms = Some(at);
                             if is_note(st.last_error.as_deref()) {
-                                st.last_error = None;
+                                st.clear_error();
                             }
                         }
                         self.state.record_imessage_message(at);
@@ -575,7 +571,9 @@ impl IMessageRunner {
                         // Lost (at most once); the sink's error text is neither logged nor
                         // shown. The channel itself still works: health is left as it is.
                         tracing::warn!(bot_id = %bot_id, "bots_imessage_inbox_push_failed");
-                        self.status.lock().last_error = Some(PUSH_FAILED_TEXT.into());
+                        self.status
+                            .lock()
+                            .set_error(PUSH_FAILED_TEXT, status_codes::CHANNEL_FAILED);
                     }
                 }
                 RowVerdict::Unknown | RowVerdict::Group => {
@@ -644,7 +642,9 @@ impl IMessageRunner {
             self.save_db_id(id)?;
         }
         tracing::info!(new_file, below, "bots_imessage_cursor_rebased");
-        self.status.lock().last_error = Some(RESYNC_TEXT.into());
+        self.status
+            .lock()
+            .set_error(RESYNC_TEXT, status_codes::HISTORY_CHANGED);
         Ok(Some(Processed {
             pushed: 0,
             cursor: end,
@@ -670,10 +670,13 @@ impl IMessageRunner {
             .map_err(|_| ChannelError::Local(CURSOR_SAVE_TEXT.into()))
     }
 
-    fn set_status(&self, health: ChannelHealth, error: Option<String>) {
+    fn set_status(&self, health: ChannelHealth, error: Option<(String, &str)>) {
         let mut st = self.status.lock();
         st.health = health;
-        st.last_error = error;
+        match error {
+            Some((text, code)) => st.set_error(text, code),
+            None => st.clear_error(),
+        }
     }
 
     /// `Connected`; a push failure or a resync note stays shown until a later push works.
@@ -681,13 +684,13 @@ impl IMessageRunner {
         let mut st = self.status.lock();
         st.health = ChannelHealth::Connected;
         if !is_note(st.last_error.as_deref()) {
-            st.last_error = None;
+            st.clear_error();
         }
     }
 
     fn fail(&self, e: &ChannelError) {
         tracing::warn!(error = error_kind(e), "bots_imessage_poll_failed");
-        self.set_status(ChannelHealth::Error, Some(status_text(e)));
+        self.set_status(ChannelHealth::Error, Some((status_text(e), status_code(e))));
     }
 }
 

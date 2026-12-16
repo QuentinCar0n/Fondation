@@ -52,6 +52,33 @@ struct BotChannelsTests {
         let reply = BotChannelStatusDTO(health: "connected", lastError: "Reply not sent in time.")
         #expect(BotChannelHealth.label(reply, enabled: true) == ("Connected. Last reply not sent: Reply not sent in time.", true))
         #expect(BotChannelHealth.label(BotChannelStatusDTO(health: "connected"), enabled: false) == ("Off", false))
+        // The code, not the text, says what kind of line it is.
+        let note = BotChannelStatusDTO(health: "connected", lastError: "History changed.", lastErrorCode: "history_changed")
+        #expect(BotChannelHealth.label(note, enabled: true) == ("Connected. History changed.", false))
+        let lost = BotChannelStatusDTO(health: "connected", lastError: "A message could not be saved.", lastErrorCode: "channel_failed")
+        #expect(BotChannelHealth.label(lost, enabled: true) == ("Connected. A message could not be saved.", true))
+        let coded = BotChannelStatusDTO(health: "connected", lastError: "x", lastErrorCode: "reply_failed")
+        #expect(BotChannelHealth.label(coded, enabled: true) == ("Connected. Last reply not sent: x", true))
+    }
+
+    /// `lastErrorCode` decodes when the daemon sends it, and is nil from an older daemon that
+    /// does not; Full Disk Access is decided on the code only, never on the text.
+    @Test func decodesLastErrorCode() throws {
+        let coded = #"{"health":"error","lastError":"Reworded: allow the helper under Privacy.","lastErrorCode":"full_disk_access","ignoredUnknown":0,"unsupported":0,"lastMessageMs":null}"#
+        let st = try JSONDecoder().decode(BotChannelStatusDTO.self, from: Data(coded.utf8))
+        #expect(st.lastErrorCode == "full_disk_access")
+        #expect(st.needsFullDiskAccess)
+
+        let older = #"{"health":"error","lastError":"Full Disk Access is off for FondationComputerHelper.","ignoredUnknown":0,"unsupported":0,"lastMessageMs":null}"#
+        let old = try JSONDecoder().decode(BotChannelStatusDTO.self, from: Data(older.utf8))
+        #expect(old.lastErrorCode == nil)
+        #expect(!old.needsFullDiskAccess)
+
+        let cleared = #"{"health":"connected","lastError":null,"lastErrorCode":null,"ignoredUnknown":0,"unsupported":0,"lastMessageMs":null}"#
+        #expect(try JSONDecoder().decode(BotChannelStatusDTO.self, from: Data(cleared.utf8)).lastErrorCode == nil)
+
+        let other = BotChannelStatusDTO(health: "error", lastError: "x", lastErrorCode: "automation_messages")
+        #expect(!other.needsFullDiskAccess)
     }
 
     // MARK: Names

@@ -465,8 +465,13 @@ async fn failed_reply_sets_last_error_and_is_not_retried() {
         .await;
     r.settle().await;
     assert_eq!(r.helper.calls(IMESSAGE_SEND).len(), 1);
-    let err = r.hub.view("bot_b1").imessage.unwrap().status.last_error;
-    let err = err.expect("last_error set");
+    let status = r.hub.view("bot_b1").imessage.unwrap().status;
+    // A missing permission keeps its own code, so the apps can say how to fix it.
+    assert_eq!(
+        status.last_error_code.as_deref(),
+        Some("automation_messages")
+    );
+    let err = status.last_error.expect("last_error set");
     assert!(!err.contains("report"));
     assert!(!err.contains(ME));
     r.hub.shutdown();
@@ -839,6 +844,7 @@ async fn unreadable_settings_fail_closed() {
         tg.status.last_error.as_deref(),
         Some("Could not read the channel settings.")
     );
+    assert_eq!(tg.status.last_error_code.as_deref(), Some("channel_failed"));
     assert!(matches!(
         r.imessage(&r.ops, &[ME]).await,
         Err(ChannelError::Local(_))

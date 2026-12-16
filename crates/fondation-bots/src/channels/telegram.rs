@@ -24,6 +24,7 @@ use super::{
     Channel, ChannelError, ChannelHealth, ChannelKind, ChannelStatus, InboxSink, MAX_CHUNK_UTF16,
     MAX_CHUNKS, channel_body, split_message,
 };
+use crate::error_codes::status as status_codes;
 use crate::inbox::InboxSource;
 
 /// Status text of a 409: a webhook on the token, or another poller on the same token. No
@@ -63,6 +64,14 @@ pub fn status_text(e: &TgError) -> &'static str {
         TgError::Api { .. } => API_TEXT,
         TgError::Network(_) => NETWORK_TEXT,
         TgError::Local(text) => text,
+    }
+}
+
+/// Stable status code of an error (`error_codes::status`): a refused token has its own.
+pub fn status_code(e: &TgError) -> &'static str {
+    match e {
+        TgError::Unauthorized => status_codes::TOKEN_REFUSED,
+        _ => status_codes::CHANNEL_FAILED,
     }
 }
 
@@ -256,7 +265,7 @@ impl TelegramRunner {
                     let mut st = self.status.lock();
                     st.health = ChannelHealth::Connected;
                     if st.last_error.as_deref() != Some(PUSH_FAILED_TEXT) {
-                        st.last_error = None;
+                        st.clear_error();
                     }
                     backoff = FIRST_BACKOFF;
                     timeout = self.poll_timeout_secs;
@@ -370,7 +379,7 @@ impl TelegramRunner {
                             let mut st = self.status.lock();
                             st.last_message_ms = Some(at);
                             if st.last_error.as_deref() == Some(PUSH_FAILED_TEXT) {
-                                st.last_error = None;
+                                st.clear_error();
                             }
                         }
                         self.state.record_telegram_message(&self.bot_id, at);
@@ -378,7 +387,9 @@ impl TelegramRunner {
                         // Lost (at most once); the sink's error text is neither logged nor
                         // shown. The channel itself still works: health is left as it is.
                         tracing::warn!(bot_id = %self.bot_id, "bots_telegram_inbox_push_failed");
-                        self.status.lock().last_error = Some(PUSH_FAILED_TEXT.into());
+                        self.status
+                            .lock()
+                            .set_error(PUSH_FAILED_TEXT, status_codes::CHANNEL_FAILED);
                     }
                 }
                 Verdict::Unsupported => {
@@ -418,15 +429,18 @@ impl TelegramRunner {
             .map_err(|_| TgError::Local(CURSOR_SAVE_TEXT))
     }
 
-    fn set_status(&self, health: ChannelHealth, error: Option<&str>) {
+    fn set_status(&self, health: ChannelHealth, error: Option<(&str, &str)>) {
         let mut st = self.status.lock();
         st.health = health;
-        st.last_error = error.map(str::to_string);
+        match error {
+            Some((text, code)) => st.set_error(text, code),
+            None => st.clear_error(),
+        }
     }
 
     fn fail(&self, e: &TgError) {
         tracing::warn!(bot_id = %self.bot_id, error = error_kind(e), "bots_telegram_poll_failed");
-        self.set_status(ChannelHealth::Error, Some(status_text(e)));
+        self.set_status(ChannelHealth::Error, Some((status_text(e), status_code(e))));
     }
 }
 

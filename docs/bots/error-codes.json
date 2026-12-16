@@ -21,5 +21,16 @@
     {"code": "telegram_token_in_use", "status": 409, "swift": null, "meaning": "another bot already stores this Telegram token"},
     {"code": "sender_in_use", "status": 409, "swift": null, "meaning": "an iMessage sender in the list already talks to another bot"},
     {"code": "channel_failed", "status": 502, "swift": null, "meaning": "Telegram or the Fondation helper could not be reached, or refused the message"}
+  ],
+  "statusCodesAbout": "Stable lastErrorCode of a channel status (GET /api/bots/{id}/channels: telegram.status, imessage.status), set and cleared together with lastError. lastError is for people and may change; the apps decide on lastErrorCode. Absent (nil) when there is no error, or from an older daemon. Checked by crates/fondation-bots/src/error_codes.rs (status::ALL).",
+  "statusCodes": [
+    {"code": "full_disk_access", "meaning": "iMessage: the helper cannot read the Messages history, Full Disk Access is off for FondationComputerHelper"},
+    {"code": "automation_messages", "meaning": "iMessage: Fondation is not allowed to control Messages (Automation)"},
+    {"code": "helper_refused", "meaning": "iMessage: the helper refused this daemon, or named another missing permission"},
+    {"code": "helper_unavailable", "meaning": "iMessage: the Fondation Computer Helper is not running, refused the token, or did not answer"},
+    {"code": "token_refused", "meaning": "Telegram refused the stored token"},
+    {"code": "reply_failed", "meaning": "the last reply could not be sent, or may not have been (timeout); a missing permission keeps its own code"},
+    {"code": "history_changed", "meaning": "iMessage note: the Messages history was recreated, only new messages are read from now on"},
+    {"code": "channel_failed", "meaning": "any other failure: Telegram, the helper, Messages, or the daemon's store"}
   ]
 }

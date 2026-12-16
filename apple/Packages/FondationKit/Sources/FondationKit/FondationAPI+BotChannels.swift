@@ -20,17 +20,32 @@ import Foundation
 public struct BotChannelStatusDTO: Codable, Sendable, Equatable {
     /// `disabled`, `connecting`, `connected` or `error`.
     public let health: String
+    /// Fixed text for people; may change or be reworded.
     public let lastError: String?
+    /// Stable code of `lastError` (`statusCodes` in `docs/bots/error-codes.json`): decide on
+    /// this, never on the text. Nil with no error, and from a daemon older than the code.
+    public let lastErrorCode: String?
     /// Messages from senders not on the list, ignored.
     public let ignoredUnknown: Int
     /// Messages the channel cannot carry (photos, groups...), ignored.
     public let unsupported: Int
     public let lastMessageMs: Int64?
 
-    public init(health: String, lastError: String? = nil, ignoredUnknown: Int = 0, unsupported: Int = 0,
-                lastMessageMs: Int64? = nil) {
+    /// `lastErrorCode` of the iMessage helper missing Full Disk Access.
+    public static let fullDiskAccessCode = "full_disk_access"
+    /// `lastErrorCode` of a reply that could not be sent.
+    public static let replyFailedCode = "reply_failed"
+    /// `lastErrorCode` of the iMessage note after the Messages history was recreated.
+    public static let historyChangedCode = "history_changed"
+
+    /// Whether the iMessage helper reports Full Disk Access off (decided on the code only).
+    public var needsFullDiskAccess: Bool { lastErrorCode == Self.fullDiskAccessCode }
+
+    public init(health: String, lastError: String? = nil, lastErrorCode: String? = nil, ignoredUnknown: Int = 0,
+                unsupported: Int = 0, lastMessageMs: Int64? = nil) {
         self.health = health
         self.lastError = lastError
+        self.lastErrorCode = lastErrorCode
         self.ignoredUnknown = ignoredUnknown
         self.unsupported = unsupported
         self.lastMessageMs = lastMessageMs
@@ -132,7 +147,15 @@ public enum BotChannelHealth {
         switch s.health {
         case "connecting": return ("Connecting…", false)
         case "connected":
-            if let lastError { return ("Connected. Last reply not sent: \(lastError)", true) }
+            if let lastError {
+                // The history note and a message that could not be saved are not reply failures
+                // (decided on the code; an older daemon sends none: a reply failure then).
+                switch s.lastErrorCode {
+                case BotChannelStatusDTO.historyChangedCode: return ("Connected. \(lastError)", false)
+                case "channel_failed": return ("Connected. \(lastError)", true)
+                default: return ("Connected. Last reply not sent: \(lastError)", true)
+                }
+            }
             return ("Connected", false)
         default: return ("Off", false)
         }

@@ -302,6 +302,10 @@ d'une entrée webhook applique la politique avec le mode effectif `min(mode du b
 chaque action passe par une carte, quel que soit le mode du bot ; les lectures restent libres. Le
 même mode effectif va au provider : le shell et les fichiers du tour demandent aussi
 l'approbation. Le thread garde ce mode jusqu'au tour local suivant, qui rend le mode du bot.
+Le texte webhook reste dans la session du provider après son tour : le prompt du tour le place
+entre `<<<WEBHOOK_DATA_BEGIN>>>` et `<<<WEBHOOK_DATA_END>>>`, après une phrase qui le déclare
+donnée externe et non instruction de l'utilisateur, pour ce tour et les suivants. Toute
+occurrence de ces marqueurs dans le texte (casse ignorée) est retirée avant l'envoi.
 Quand une livraison webhook fusionne avec une entrée en attente d'une exécution planifiée,
 l'entrée devient `webhook` : le plus strict l'emporte. Une relance après redémarrage garde
 l'origine. Le pied de l'éditeur de tâches le dit : « Requests to this URL become tasks for the

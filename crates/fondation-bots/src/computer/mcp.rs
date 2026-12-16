@@ -640,14 +640,16 @@ async fn authorize(
         }
         Decision::AskCard => {
             let approved = ask_card(rt, bot, turn, call, info, target).await?;
-            // The world may have changed during the wait: stop, lock, takeover, budget, and
-            // the screen lease (a pause frees it, another bot may have taken it).
+            // The world may have changed during the wait: the screen lease (a pause frees it,
+            // another bot may have taken it), budget, stop, lock, takeover. The lease comes
+            // first: a pause landing after the take frees it and still refuses through
+            // `protection`, so no action runs without the lease.
+            if let Err(holder) = rt.supervisor.take_screen(turn) {
+                return Err(NotRun::screen_busy(rt, &holder));
+            }
             within_budget(rt, bot, turn)?;
             if let Some(reason) = protection(rt, turn) {
                 return Err(NotRun::refused(&reason));
-            }
-            if let Err(holder) = rt.supervisor.take_screen(turn) {
-                return Err(NotRun::screen_busy(rt, &holder));
             }
             Ok(approved)
         }
@@ -3235,6 +3237,29 @@ mod tests {
                 JournalOutcome::ScreenBusy
             )
         );
+        assert_eq!(a.actions.load(Ordering::SeqCst), 0);
+    }
+
+    /// After a card, the lease is checked before the global protections. A pause that lands
+    /// between the two then frees the lease and is still refused, so no action runs without
+    /// it. Pinned here with a bot that stays paused while another holds the screen: the lease
+    /// check answers first.
+    #[tokio::test]
+    async fn after_a_card_the_lease_is_checked_before_protections() {
+        let (_d, t) = rig();
+        let (a, b, _gates) = two_running(&t).await;
+        set_bot(&t, |b| b.mode = BotMode::Supervised);
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        let call = spawn_call(&t, &a, "click", json!({"x": 1, "y": 2}));
+        let card = wait_card(&t, 1).await;
+        t.rt.supervisor.pause(BOT, PauseReason::User).await;
+        let out = call_tool(&t.rt, &bot_b(&t), &b, "screenshot", &json!({})).await;
+        assert_eq!(out["isError"], false, "{out}");
+        assert!(t.host.answer_card(&card.request_id, true, None));
+        let out = call.await.unwrap();
+        assert_eq!(text_of(&out), screen_busy_text("Bea"));
+        assert_eq!(t.rt.supervisor.screen_holder().as_deref(), Some(BOT_B));
+        assert!(t.helper.calls_for("click").is_empty());
         assert_eq!(a.actions.load(Ordering::SeqCst), 0);
     }
 }

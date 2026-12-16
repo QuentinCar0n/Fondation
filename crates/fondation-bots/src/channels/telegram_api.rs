@@ -49,6 +49,10 @@ pub enum TgError {
     Api { code: i64, description: String },
     #[error("Network error: {0}")]
     Network(String),
+    /// A failure on the Mac (the store holding the channel position), never Telegram's. The
+    /// text is fixed.
+    #[error("{0}")]
+    Local(&'static str),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -67,6 +71,38 @@ pub struct TgMessage {
     pub date: i64,
     #[serde(default)]
     pub text: Option<String>,
+    /// Origin of a forwarded message (Bot API 7.0 and later). Kept raw: only its presence
+    /// matters, and a shape Fondation does not know must not hide the forward.
+    #[serde(default)]
+    pub forward_origin: Option<Value>,
+    /// Older forward fields, still sent by some servers.
+    #[serde(default)]
+    pub forward_from: Option<Value>,
+    #[serde(default)]
+    pub forward_from_chat: Option<Value>,
+    #[serde(default)]
+    pub forward_sender_name: Option<Value>,
+    #[serde(default)]
+    pub forward_date: Option<Value>,
+    /// The inline bot the message was sent through.
+    #[serde(default)]
+    pub via_bot: Option<Value>,
+}
+
+impl TgMessage {
+    /// Written by someone else than its sender: forwarded, or sent through an inline bot.
+    pub fn is_forwarded_or_via_bot(&self) -> bool {
+        [
+            &self.forward_origin,
+            &self.forward_from,
+            &self.forward_from_chat,
+            &self.forward_sender_name,
+            &self.forward_date,
+            &self.via_bot,
+        ]
+        .iter()
+        .any(|f| f.as_ref().is_some_and(|v| !v.is_null()))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

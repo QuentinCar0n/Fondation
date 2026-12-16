@@ -33,6 +33,7 @@ const BAD_HANDLE: &str = "Enter a phone number like +33612345678 or an email add
 const BAD_EMAIL: &str = "Enter an email address like name@example.com.";
 const SAVE_FAILED: &str = "Could not save the channel settings.";
 const CURSOR_SAVE_FAILED: &str = "Could not save the channel position.";
+const CURSOR_READ_FAILED: &str = "Could not read the channel position.";
 
 pub fn channels_key(bot_id: &str) -> String {
     format!("bots.{bot_id}.channels")
@@ -280,6 +281,19 @@ impl ChannelState {
 
     pub fn telegram_offset(&self, bot_id: &str) -> Option<i64> {
         self.read_i64(&telegram_offset_key(bot_id))
+    }
+
+    /// Like [`Self::telegram_offset`], but a store failure is an error, not "no offset": the
+    /// poller must not take a read failure for a fresh channel and skip the queue.
+    pub fn try_telegram_offset(&self, bot_id: &str) -> Result<Option<i64>, String> {
+        match self.store.get_kv(&telegram_offset_key(bot_id)) {
+            Ok(Some(Value::Number(n))) => Ok(n.as_i64()),
+            Ok(_) => Ok(None),
+            Err(e) => {
+                tracing::warn!(error = %e, "bots_channel_state_read_failed");
+                Err(CURSOR_READ_FAILED.to_string())
+            }
+        }
     }
 
     pub fn set_telegram_offset(&self, bot_id: &str, offset: i64) -> Result<(), String> {

@@ -437,7 +437,7 @@ const HELPER_OFF: &str = "none";
 
 #[derive(Debug, PartialEq, Eq)]
 enum HelperChoice {
-    /// `helper_client_from_env()`: the helper socket, or the process client for a path.
+    /// `helper_client_from_env(data_dir)`: the helper socket, or the process client for a path.
     FromEnv,
     Disabled,
 }
@@ -454,7 +454,7 @@ fn socket_helper_allowed() -> bool {
     !cfg!(test)
 }
 
-fn default_helper() -> Arc<dyn HelperClient> {
+fn default_helper(data_dir: &Path) -> Arc<dyn HelperClient> {
     let env = std::env::var("FONDATION_COMPUTER_HELPER").ok();
     match helper_choice(env.as_deref()) {
         HelperChoice::Disabled => Arc::new(NoHelper),
@@ -464,7 +464,7 @@ fn default_helper() -> Arc<dyn HelperClient> {
                 tracing::warn!("bot_helper_socket_refused_in_tests");
                 return Arc::new(NoHelper);
             }
-            helper_client_from_env()
+            helper_client_from_env(data_dir)
         }
     }
 }
@@ -522,7 +522,7 @@ pub fn install_with(
     if let Some(bots) = rt.bots.get() {
         return bots_router(bots.clone());
     }
-    let helper = helper.unwrap_or_else(default_helper);
+    let helper = helper.unwrap_or_else(|| default_helper(rt.store.data_dir()));
     let paths = BotPaths::new(bots_root.unwrap_or_else(BotPaths::default_root));
     let store = Arc::new(BotStore::new(Arc::clone(&rt.store)));
     let approvals = Arc::new(Approvals::new());

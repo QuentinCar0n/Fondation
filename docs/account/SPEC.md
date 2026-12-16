@@ -136,7 +136,14 @@ Mac (`apple/Apps/FondationMac/Sources/Account*.swift`) : page de réglages « Fo
 
 **Places de machines.** `MAX_HOSTS_PER_ACCOUNT` (10 par défaut). Enrôlement, approbation de demande ou de code au-delà : `409 host_limit`. `GET /v1/hosts` rend `host_limit` et `hosts_used`. Désenregistrer (`DELETE /v1/hosts/{id}` ou `DELETE /v1/hosts/me`) révoque le jeton d'hôte, vide sa file de webhooks, envoie `{"type":"host_removed"}` puis ferme le WebSocket hôte et toutes les sessions d'appareils ; le démon passe à `revoked` aussitôt.
 
-**Activité vers le mobile sans relais.** L'iPhone affiche notifications locales et une Live Activity (ActivityKit, `MobileTurnActivity.swift`, extension `FondationTurnLiveActivity`) tant que l'app reçoit l'activité par le tunnel ou le chemin direct. L'envoi APNs depuis le relais est prêt (`POST /v1/devices/push-token`, `POST /v1/hosts/me/push`, jeton ES256) mais éteint tant que `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC` et `APNS_PRIVATE_KEY` ne sont pas fournis : `503 push_not_configured`, et `GET /v1/hosts/me/connect` dit `push_configured: false`.
+**Notifications push vers le mobile (0.1.6).** Parité T3 Connect : un tour fini, échoué ou en attente d'approbation ou de réponse arrive sur l'iPhone même app fermée ou loin du Mac.
+
+- L'app iOS demande son jeton APNs et l'enregistre comme appareil connecté du compte (`POST /v1/devices/push-token {token, sandbox}`) ; `sandbox` vient du profil de l'app (`aps-environment`). Un jeton qui change remplace l'ancien ; un jeton vu sur une autre ligne d'appareil y est retiré. Déconnexion (`POST /v1/auth/logout`), révocation de l'appareil et `DELETE /v1/devices/push-token` l'effacent ; un appareil sans session vivante ne reçoit plus rien.
+- Une Live Activity en cours enregistre son propre jeton par fil (`POST /v1/devices/activity-token {thread_id, token, sandbox}`, 12 h au plus).
+- Le démon (`mobile_push.rs`) suit les états des fils comme `NoticeThreadWatcher`, se tait tant qu'une app est au premier plan (présence `notice_presence.rs` : Mac au premier plan et actif, ou téléphone ouvert), lit les préférences que chaque téléphone a enregistrées auprès de lui (`notifications.devices.<id>` : événements, « Only when a thread needs you », projets et fils en sourdine, heures calmes, « Show thread titles », identifiant d'appareil du compte), puis demande `POST /v1/hosts/me/push` avec son jeton d'hôte. Le texte est générique (« Turn finished in <projet> ») sauf si ce téléphone a choisi d'afficher les titres ; jamais de contenu de conversation ni de message d'erreur.
+- Le service envoie par APNs (HTTP/2, jeton ES256 de la clé .p8, renouvelé toutes les 50 min) : passerelle sandbox ou production selon le jeton, `apns-collapse-id` = clé de notice (`finished:<fil>`), `thread-id` = fil, catégorie avec actions (Approve, Deny, Reply). `410 Unregistered` ou `BadDeviceToken` sur les deux passerelles : jeton supprimé ; un jeton qui ne marche que sur l'autre passerelle y bascule. Les Live Activities reçoivent `apns-push-type: liveactivity` (mise à jour « Needs your answer », « Working », fin « Finished » ou « Failed »).
+- Le téléphone en arrière-plan laisse ces alertes au push (`NoticePreferences.remoteCategories`) quand le démon annonce `remote_push` dans sa présence : pas de double notification.
+- Éteint tant que `APNS_KEY_ID`, `APNS_TEAM_ID` et `APNS_KEY_P8` (le .p8, PEM ou PEM en base64 ; `APNS_PRIVATE_KEY` reste lu) ne sont pas fournis ; `APNS_TOPIC` vaut `com.ultra.fondation.mobile` par défaut. Sans clé : `503 push_not_configured`, `push_configured: false`, et les apps notifient en local tant qu'elles sont connectées. Mise en route : `services/account/infra/set-apns-key.sh <KEY_ID> <AuthKey.p8>`.
 
 ## 3. Sécurité
 
@@ -230,7 +237,8 @@ Migrations : `services/account/internal/db/migrations/`.
 - `audit_log` : compte, acteur, action, cible, IP, métadonnées, date.
 - `host_links` (0002) : code, machine, clés, hachage du jeton d'hôte, IP, expiration (10 min).
 - `webhook_queue` (0002) : id croissant, machine (suppression en cascade), scellé, taille, création, expiration.
-- `devices.push_token`, `devices.push_sandbox` (0002) : jeton APNs facultatif de l'appareil.
+- `devices.push_token`, `devices.push_sandbox` (0002) : jeton APNs facultatif de l'appareil ; `devices.push_updated_at` (0005).
+- `live_activity_tokens` (0005) : appareil (suppression en cascade), fil, jeton, passerelle, expiration (12 h).
 
 ## 6. API
 
@@ -270,8 +278,10 @@ Préfixe `/v1`, JSON. Authentification `Authorization: Bearer <jeton d'accès>` 
 | `DELETE /hosts/me` | (jeton d'hôte) `fondationd connect unlink` : révoque et libère la place |
 | `GET /hosts/me/connect` | (jeton d'hôte) base webhook, file, limites, places, `push_configured` |
 | `POST /hooks/{host}/{token}` | (public) webhook scellé pour la machine : `200 delivered`, `202 queued`, `404`, `413`, `429` |
-| `POST /devices/push-token` | Jeton APNs de l'appareil (facultatif) |
-| `POST /hosts/me/push` | (jeton d'hôte) notification aux appareils ; `503 push_not_configured` sans clé APNs |
+| `POST /devices/push-token` | `{token, sandbox}` : jeton APNs de l'appareil ; `token` vide l'efface → `{saved, push_configured}` |
+| `DELETE /devices/push-token` | Efface le jeton APNs de l'appareil |
+| `POST /devices/activity-token` | `{thread_id, token, sandbox}` : jeton de la Live Activity d'un fil ; `token` vide l'efface |
+| `POST /hosts/me/push` | (jeton d'hôte) `{kind, title, body, thread_id, notice_key, occurrence, devices[], silent, activity?}` → `{sent, devices, removed, activities_sent}` ; `503 push_not_configured` sans clé APNs, `429` au-delà de 120 par minute |
 | `GET /healthz` | Santé (sans authentification) |
 | `GET /auth/providers` | (sans authentification) méthodes offertes `{email, apple, github, passkey}` ; les apps masquent GitHub tant que `github` est faux (client id vide ou secret `not-configured`) |
 | `GET /test/mailbox?email=` | Mode test explicite seulement (`MAIL_TEST_DOMAIN` et `MAIL_TEST_KEY`, sinon 404) : dernier message gardé pour une adresse du domaine de test, avec `Authorization: Bearer <mail-test-key>`. Ces adresses ne passent jamais par ACS |
@@ -328,8 +338,8 @@ Le trafic relais sortant est facturé au-delà de 100 Gio par mois (environ 0,08
 Lignes aujourd'hui marquées VOLONTAIREMENT DIFFÉRENT ou IMPOSSIBLE à cause de l'absence de compte cloud, et que ce système permet de passer en IDENTIQUE une fois prouvées :
 
 - iOS (`ios-done.csv`) : IOS-0035 (SettingsAuth), IOS-0089 (ConnectOnboarding), IOS-0186 à IOS-0189 (ConnectOnboarding), IOS-0190 à IOS-0195 (Machines waiting to join), IOS-0196 à IOS-0202 (Registered servers, Deregister), IOS-0215 (Managed by <relay>), IOS-0250 (Welcome, Sign in once…), IOS-0706 (Refresh cloud environments), IOS-0769 (T3 Account dans Réglages). IOS-0701 relève de la politique gérée du démon (section 1.5), pas de ce service.
-- Restent différentes (fonctions qui dépendent des notifications push par relais, étape 2) : IOS-0721, IOS-0724, IOS-0725, IOS-0727, IOS-0729, IOS-0733. Depuis le 14 décembre 2026, la Live Activity et les notifications existent en local sur l'iPhone ; l'envoi APNs par le relais attend sa clé.
-- Mac réglages (`settings-done.csv`) : « T3 Connect: Enable T3 Connect, Sign in, Manage tunnels », « Require approval for new T3 Connect devices », « T3 Connect devices list (Approve / Deny / Revoke) ». « Hold webhook requests while offline » est fait (section 2.5). « Publish agent activity to mobile clients » : équivalent local sur l'iPhone, APNs éteint sans clé.
+- Notifications push par le relais (IOS-0721, IOS-0724, IOS-0725, IOS-0727, IOS-0729, IOS-0733) : construites le 15 décembre 2026 (service 0.1.6, `mobile_push.rs`, `MobilePush.swift`) ; elles restent éteintes jusqu'à la clé APNs, puis à prouver sur un iPhone.
+- Mac réglages (`settings-done.csv`) : « T3 Connect: Enable T3 Connect, Sign in, Manage tunnels », « Require approval for new T3 Connect devices », « T3 Connect devices list (Approve / Deny / Revoke) ». « Hold webhook requests while offline » est fait (section 2.5). « Publish agent activity to mobile clients » : push par le compte (`mobile_push.rs`), éteint sans clé APNs.
 - Mac premier lancement (`panels-pages-done.csv`) : « Sign in with GitHub / Google / email / passkey » (Google remplacé par Apple, décision de Quentin), « Check / Set up / Sign in to T3 Connect ».
 - Mac shell (`shell-done.csv`) : « T3 Connect onboarding: Publish / Connect devices / Require approval ».
 

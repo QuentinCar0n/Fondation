@@ -27,6 +27,10 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
     private var lastPRCheck: Date?
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     private let deliverer = SystemNoticeDeliverer()
+    /// [push] A notification tapped before the store was ready (cold launch from a push).
+    private var pendingTap: (action: String, key: String?, threadId: String?, text: String?)?
+    /// [push] Last registration body sent to the machine, to skip identical writes.
+    private var lastRegistration: Data?
 
     private enum Category {
         static let approval = "fondation.approval"
@@ -54,6 +58,15 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         center.setNotificationCategories(Self.categories)
         configureNoticeCenter(store)
         NoticePresenceSync.shared.start(platform: "ios") { [weak store] in store?.isConnected == true ? store?.baseURL : nil }
+        MSPush.shared.start()
+        if let tap = pendingTap {
+            pendingTap = nil
+            Task { [weak self] in
+                // Let the navigation stack appear before opening the thread.
+                try? await Task.sleep(for: .milliseconds(600))
+                await self?.handle(action: tap.action, key: tap.key, threadId: tap.threadId, text: tap.text)
+            }
+        }
         task?.cancel()
         task = Task { [weak self] in
             while !Task.isCancelled {
@@ -79,7 +92,15 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         nc.appActive = { UIApplication.shared.applicationState == .active }
         nc.viewingThreadId = { [weak store] in store?.selectedThreadId }
         nc.quiet = { MobileNotificationPrefs.inQuietHours() }
-        nc.preferences = { MobileNotificationPrefs.noticePreferences() }
+        nc.preferences = {
+            var p = MobileNotificationPrefs.noticePreferences()
+            // [push] The machine pushes thread alerts to this phone: in the background they come
+            // by push only, never twice.
+            if MSPush.shared.reachable && NoticePresenceSync.shared.remotePush {
+                p.remoteCategories = [.approval, .question, .failed, .turnFinished, .error]
+            }
+            return p
+        }
         nc.openThread = { id in NotificationCenter.default.post(name: .mobileB2PushThread, object: id) }
         nc.refreshBadge()
     }
@@ -167,6 +188,10 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
     /// Retour au premier plan : présence à jour tout de suite (l'autre appareil se tait).
     func didBecomeActive() {
         Task { await NoticePresenceSync.shared.report() }
+        Task {
+            await MSPush.shared.sync()
+            await refreshRegistration()
+        }
     }
 
     private func endBackgroundTask() {
@@ -200,9 +225,29 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         body["mutedProjects"] = Array(MobileNotificationPrefs.mutedProjects).sorted()
         if UserDefaults.standard.bool(forKey: MobileNotificationPrefs.quietKey) {
             body["quietHours"] = ["start": MobileNotificationPrefs.quietStart, "end": MobileNotificationPrefs.quietEnd,
-                                  "timeZone": TimeZone.current.identifier]
+                                  "timeZone": TimeZone.current.identifier,
+                                  "utcOffsetMinutes": TimeZone.current.secondsFromGMT() / 60]
         }
-        return await store.putKV("notifications.devices.\(id)", json: (try? JSONSerialization.data(withJSONObject: body)) ?? Data())
+        // [push] What the machine needs to push to this phone (daemon mobile_push.rs).
+        body["mutedThreads"] = Array(MobileNoticeCenter.shared.mutedThreads).sorted().prefix(200).map { $0 }
+        body["push"] = MSPush.shared.reachable
+        if let d = MSPush.shared.accountDeviceID { body["accountDeviceId"] = d }
+        body["pushTitles"] = MSPush.shared.showTitles
+        body["liveActivities"] = MSTurnActivity.enabled && MSTurnActivity.available
+        let data = (try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])) ?? Data()
+        let ok = await store.putKV("notifications.devices.\(id)", json: data)
+        if ok { lastRegistration = data }
+        return ok
+    }
+
+    /// [push] Registers again when something the machine reads changed (push reachability, a new
+    /// connection). Only with Device Notifications on, and only when the body changed.
+    func refreshRegistration() async {
+        guard let store, store.isConnected, UserDefaults.standard.bool(forKey: "fondation.mobile.deviceNotifications"),
+              await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .authorized else { return }
+        let before = lastRegistration
+        lastRegistration = nil
+        if !(await register(store)) { lastRegistration = before }
     }
 
     // MARK: Delegate
@@ -210,7 +255,14 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         // NoticeCenter posts system notifications only in the background; in front, the in-app
         // banner speaks. Other notifications (browser intervention) keep the full presentation.
-        notification.request.content.userInfo["noticeKey"] != nil ? [.list] : [.banner, .sound, .list]
+        // [push] A push about the thread on screen is not shown at all.
+        let info = notification.request.content.userInfo
+        guard info["noticeKey"] != nil else { return [.banner, .sound, .list] }
+        let thread = info["threadId"] as? String
+        let onScreen = await MainActor.run {
+            thread != nil && UIApplication.shared.applicationState == .active && self.store?.selectedThreadId == thread
+        }
+        return onScreen ? [] : [.list]
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
@@ -225,7 +277,12 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
     private func handle(action: String, key: String?, threadId: String?, text: String?) async {
         if let key { NoticeCenter.shared.setRead(key, true) }
         if let threadId { NoticeCenter.shared.markThreadReadLocally(threadId) }
-        guard let threadId, let store else { return }
+        guard let threadId else { return }
+        guard let store else {
+            // [push] Cold launch from a notification: replayed once the store starts.
+            pendingTap = (action, key, threadId, text)
+            return
+        }
         switch action {
         case UNNotificationDefaultActionIdentifier:
             NotificationCenter.default.post(name: .mobileB2PushThread, object: threadId)
@@ -303,6 +360,7 @@ struct MobileSettingsNotifications: View {
     @AppStorage("fondation.mobile.notify.pullRequest") private var pullRequest = true
     @AppStorage(MobileNotificationPrefs.soundKey) private var sound = true
     @AppStorage(MobileNotificationPrefs.inAppKey) private var inApp = true
+    @AppStorage(MSPush.titlesKey) private var pushTitles = false
     @AppStorage(MobileNotificationPrefs.quietKey) private var quiet = false
     @AppStorage(MobileNotificationPrefs.quietStartKey) private var quietStart = 22 * 60
     @AppStorage(MobileNotificationPrefs.quietEndKey) private var quietEnd = 7 * 60
@@ -343,9 +401,14 @@ struct MobileSettingsNotifications: View {
                 eventSwitch("exclamationmark.triangle", "Machine health", $hostHealth)
                 eventSwitch("arrow.triangle.pull", "Pull request and CI updates", $pullRequest)
             }
-            MSSection("Delivery", footer: "In-app banners show above the composer for other threads while Fondation is open. The thread on screen never notifies.") {
+            MSSection("Delivery", footer: "In-app banners show above the composer for other threads while Fondation is open. The thread on screen never notifies. When the machine is linked to your Fondation account, alerts also reach this iPhone by push while the app is closed.") {
                 MSSwitch(icon: "speaker.wave.2", label: "Sound", isOn: $sound)
                 MSSwitch(icon: "rectangle.topthird.inset.filled", label: "In-app banners", isOn: $inApp, separated: true)
+                // [push] Privacy of notifications that reach this iPhone by push through Fondation Connect.
+                MSSwitch(icon: "text.bubble", label: "Show thread titles",
+                         hint: "Notifications sent while Fondation is closed show the thread title. Off: \"Turn finished in <project>\".",
+                         isOn: Binding(get: { pushTitles }, set: { v in pushTitles = v; Task { await updateRegistration() } }),
+                         separated: true)
             }
             MSSection("Quiet hours", footer: "During quiet hours notifications arrive silently in Notification Center.") {
                 MSSwitch(icon: "moon", label: "Quiet hours", isOn: Binding(get: { quiet }, set: { quiet = $0; Task { await updateRegistration() } }))
@@ -443,7 +506,7 @@ struct MobileSettingsNotifications: View {
     private var statusIcon: String { status == .denied ? "bell.slash" : "bell" }
     private var statusTint: Color { status == .denied ? T3M.danger : status == .authorized ? T3M.emerald : T3M.muted }
 
-    /// Live Activities run on this iPhone, without Fondation Connect push (no APNs key yet).
+    /// Live Activities run on this iPhone; with Fondation Connect push they also move while the app is closed.
     private var liveSubtitle: String? {
         MSTurnActivity.available ? nil : "Live Activities unavailable"
     }

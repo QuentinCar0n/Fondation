@@ -94,6 +94,16 @@ struct TimelineFailureRowTests {
         #expect(!TimelineFailureRow.suggestsSwitch(code: "cli_option"))
     }
 
+    /// A daemon restart is not the agent's failure: compact "Interrupted by restart" row.
+    @MainActor @Test func restartRowSaysInterruptedByRestart() {
+        let k: [String: Any] = ["type": "error", "code": RestartResume.code,
+                                "message": "Fondation restarted while this turn was running."]
+        let row = TimelineFailureRow(item: item("e2", 4, k), providerName: "Claude")
+        #expect(row.title == "Interrupted by restart")
+        #expect(row.reason == "Fondation restarted while this turn was running.")
+        #expect(!TimelineFailureRow.suggestsSwitch(code: RestartResume.code))
+    }
+
     @Test func relativeTimeIsShort() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         #expect(TimelineFailureRow.relative(now.addingTimeInterval(-20), now: now) == "now")

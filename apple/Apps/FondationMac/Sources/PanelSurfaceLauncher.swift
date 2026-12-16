@@ -31,6 +31,10 @@ struct PanelSurfaceLauncher: View {
         .focusEffectDisabled()
         .focused($focused)
         .onAppear { focused = true; if highlight == nil { highlight = available.first } }
+        // Après la fermeture du dernier onglet, la vue retirée (terminal, navigateur) tient encore le
+        // premier répondeur au moment de onAppear : on reprend le focus au tour suivant pour que
+        // flèches, Entrée et lettres marchent sans clic.
+        .task { await Task.yield(); focused = true }
         .onKeyPress(.downArrow) { move(1); return .handled }
         .onKeyPress(.upArrow) { move(-1); return .handled }
         .onKeyPress(.return) {

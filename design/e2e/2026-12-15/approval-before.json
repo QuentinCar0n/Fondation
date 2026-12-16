@@ -1,0 +1,99 @@
+{
+  "thread": {
+    "id": "thr_21b3c5cd0736",
+    "project_id": "prj_e2e",
+    "parent_thread_id": null,
+    "link_origin": null,
+    "title": "E2E approval",
+    "branch": "main",
+    "worktree_path": null,
+    "provider_instance_id": "claude-default",
+    "model_id": null,
+    "provider_session_id": "523c8def-a269-4f50-b583-e0798f8c7c09",
+    "runtime_mode": "supervised",
+    "interaction_mode": "default",
+    "run_state": {
+      "kind": "awaiting_input",
+      "run_id": "run_4ff857d57c8e",
+      "request_id": "apr_01a27c2457f077bd832f882b0f239a43",
+      "started_at_ms": 1797379082138,
+      "queued_steers": []
+    },
+    "settled_at_ms": null,
+    "snoozed_until_ms": null,
+    "pinned": false,
+    "group_name": null,
+    "is_side_chat": false,
+    "queued_turns": 0,
+    "last_seq": 119,
+    "pending_approvals": 1,
+    "pending_request_kind": "approval",
+    "diff_added": 0,
+    "diff_removed": 0,
+    "updated_at_ms": 1797379086320
+  },
+  "items": [
+    {
+      "id": "itm_01a27c244796730ab51080708433e8b0",
+      "thread_id": "thr_21b3c5cd0736",
+      "run_id": "init",
+      "ordinal": 1,
+      "created_at_ms": 1797379082124,
+      "updated_at_ms": 1797379082124,
+      "kind": {
+        "type": "thread_created",
+        "initial_branch": "main"
+      }
+    },
+    {
+      "id": "itm_01a27c24479a76be9d880e12fbe3c462",
+      "thread_id": "thr_21b3c5cd0736",
+      "run_id": "run_4ff857d57c8e",
+      "ordinal": 2,
+      "created_at_ms": 1797379082138,
+      "updated_at_ms": 1797379082138,
+      "kind": {
+        "type": "user_message",
+        "text": "Run exactly this shell command with your Bash tool: `echo approved > approval-e2e.txt` and then answer 'written'.",
+        "attachments": [],
+        "is_steer": false
+      }
+    },
+    {
+      "id": "itm_01a27c24579976dcb0817cdb2ff0aa55",
+      "thread_id": "thr_21b3c5cd0736",
+      "run_id": "run_4ff857d57c8e",
+      "ordinal": 3,
+      "created_at_ms": 1797379086233,
+      "updated_at_ms": 1797379086233,
+      "kind": {
+        "type": "command_execution",
+        "command_id": "toolu_019DjUhaAHRLpQFHxyYca9UF",
+        "command": "echo approved > approval-e2e.txt",
+        "cwd": "/tmp/fondation-e2e-pilot/proj/notes-app",
+        "exit_code": null,
+        "duration_ms": null
+      }
+    },
+    {
+      "id": "itm_01a27c2457f077bd832f882cb3995112",
+      "thread_id": "thr_21b3c5cd0736",
+      "run_id": "run_4ff857d57c8e",
+      "ordinal": 4,
+      "created_at_ms": 1797379086320,
+      "updated_at_ms": 1797379086320,
+      "kind": {
+        "type": "approval_request",
+        "request_id": "apr_01a27c2457f077bd832f882b0f239a43",
+        "title": "Run command",
+        "command": "echo approved > approval-e2e.txt",
+        "hook_digest": null,
+        "subagent_name": null,
+        "decision": null
+      }
+    }
+  ],
+  "has_earlier": false,
+  "gap_before_ordinal": null,
+  "total_items": 4
+}

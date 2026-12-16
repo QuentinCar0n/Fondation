@@ -54,6 +54,8 @@ public final class AccountRelayTunnel: @unchecked Sendable {
     static let directTimeout: TimeInterval = 1.5
     static let directPingEvery: TimeInterval = 10
     static let ackDelay: TimeInterval = 0.15
+    /// Back from a suspension this long, the loopback listener is bound again (see `resume`).
+    static let rebindListenerAfterSilence: TimeInterval = 30
 
     private enum Link {
         case relay(URLSessionWebSocketTask)
@@ -100,6 +102,8 @@ public final class AccountRelayTunnel: @unchecked Sendable {
     private var relayPending = false
     /// Last reason a path of the current attempt gave up, reported if both do.
     private var attemptError: (msg: String, hostOffline: Bool)?
+    /// When a link that had been online for a while dropped (see `ReconnectBackoff.restartAware`).
+    private var stableLinkLostAt: Date?
     /// When the keepalive timer last fired: a much larger gap means the app was suspended.
     private var lastTick = Date()
     /// Streams attached while no link was up (their bytes never left the phone).
@@ -214,7 +218,13 @@ public final class AccountRelayTunnel: @unchecked Sendable {
         q.async {
             guard !self.stopped else { return }
             self.log("resume phase=\(self.phase) link=\(self.linkKind.rawValue) silent=\(Int(Date().timeIntervalSince(self.lastRx) * 1000)) ms")
-            if self.listener == nil { try? self.bindListener(fallbackToAnyPort: false) }
+            // After a long suspension iOS may have reclaimed the listening socket without telling
+            // the listener (15 Dec: tunnel online in 0.8 s, yet no request from the app reached
+            // it for 28 min). Binding the same port again is cheap and keeps open streams.
+            let silent = Date().timeIntervalSince(self.lastRx)
+            if self.listener == nil || silent > Self.rebindListenerAfterSilence {
+                try? self.bindListener(fallbackToAnyPort: false)
+            }
             switch self.phase {
             case .online:
                 self.probe(.resume)
@@ -304,14 +314,13 @@ public final class AccountRelayTunnel: @unchecked Sendable {
                 ready.signal()
             case .failed(let e):
                 ready.signal()
-                self?.q.async {
-                    guard let self, let l, self.listener === l, !self.stopped else { return }
-                    // iOS reclaims listening sockets of suspended apps: bind again.
-                    self.log("listener failed: \(e)")
-                    self.listener = nil
-                    l.cancel()
-                    self.scheduleListenerRebind()
-                }
+                self?.listenerLost(l, "failed: \(e)")
+            case .waiting(let e):
+                // A reclaimed socket can also leave the listener waiting instead of failed: the
+                // port then refuses the app's requests while the tunnel itself is online.
+                self?.listenerLost(l, "waiting: \(e)")
+            case .cancelled:
+                self?.listenerLost(l, "cancelled")
             default:
                 break
             }
@@ -328,6 +337,18 @@ public final class AccountRelayTunnel: @unchecked Sendable {
     }
 
     private final class BoundPort: @unchecked Sendable { var value: UInt16 = 0 }
+
+    /// The current listener stopped accepting (iOS reclaims listening sockets of suspended
+    /// apps): bind the same port again. A listener this tunnel replaced or stopped is ignored.
+    private func listenerLost(_ l: NWListener?, _ why: String) {
+        q.async {
+            guard let l, self.listener === l, !self.stopped else { return }
+            self.log("listener \(why)")
+            self.listener = nil
+            l.cancel()
+            self.scheduleListenerRebind()
+        }
+    }
 
     private func scheduleListenerRebind() {
         q.asyncAfter(deadline: .now() + 1) { [weak self] in
@@ -445,13 +466,17 @@ public final class AccountRelayTunnel: @unchecked Sendable {
         // suspended, a daemon restart) is replaced at once: the session resumes. Only a link
         // that dies right after coming up waits out the backoff, so it cannot spin.
         let stable = onlineAt.map { Date().timeIntervalSince($0) >= RelayLinkPolicy.stableLinkSeconds } ?? false
+        if stable { stableLinkLostAt = Date() }
         onlineAt = nil
         generation += 1
         closeLink()
         if !mux.resumable { dropStreams() }
         // The first retry after a working link is almost immediate: the session resumes. A Mac
         // that is restarting or waking is retried every ~2 s rather than up to 8 s.
-        let next = backoff.next(hostOffline: hostOffline)
+        // Within a few seconds of losing a working link (a daemon restart, typically) the next
+        // attempts stay 0.5 s apart: the phone is back right after the Mac's daemon.
+        let next = ReconnectBackoff.restartAware(backoff.next(hostOffline: hostOffline),
+                                                 sinceLost: stableLinkLostAt.map { Date().timeIntervalSince($0) })
         let delay = retryAfter ?? (stable && backoff.failures == 1 ? 0 : next)
         // A drop the next attempts are likely to repair reads as "connecting", not as an error.
         if case .approvalRequired = phase {} else {

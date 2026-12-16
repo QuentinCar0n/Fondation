@@ -423,7 +423,7 @@ struct LimitBar: View {
                     .overlay(shape.fill(accent.opacity(scheme == .dark ? 0.34 : 0.3)))
                     .frame(width: width * remaining * (shown ? 1 : 0))
                 if let pace {
-                    Rectangle().fill(Color.white).frame(width: 2, height: 22)
+                    Rectangle().fill(T3.fg(scheme)).frame(width: 2, height: 22)
                         .offset(x: min(width - 2, max(0, width * pace - 1)))
                         .help("Even pace")
                 }
@@ -439,7 +439,7 @@ struct LimitBar: View {
                         }
                         .foregroundStyle(T3.fg(scheme).opacity(0.85))
                         .padding(.horizontal, 6).frame(height: 20)
-                        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.black.opacity(0.55)))
+                        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(T3.canvas(scheme).opacity(0.55)))
                     }
                 }
                 .padding(.leading, 8).padding(.trailing, 6)

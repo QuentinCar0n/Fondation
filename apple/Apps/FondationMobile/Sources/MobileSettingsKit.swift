@@ -225,10 +225,17 @@ struct MSRowLayout<Accessory: View>: View {
     var body: some View {
         HStack(alignment: .center, spacing: MSMetrics.rowIconGap) {
             if let icon {
-                Image(systemName: icon)
-                    .font(.system(size: 17, weight: .regular))
-                    .foregroundStyle(danger ? T3M.danger : T3M.fg)
-                    .frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
+                Group {
+                    // "asset:<name>": monochrome vector glyph of the catalog (GitHub mark), template.
+                    if icon.hasPrefix("asset:") {
+                        Image(String(icon.dropFirst(6))).renderingMode(.template).resizable().scaledToFit()
+                            .frame(width: 18, height: 18)
+                    } else {
+                        Image(systemName: icon).font(.system(size: 17, weight: .regular))
+                    }
+                }
+                .foregroundStyle(danger ? T3M.danger : T3M.fg)
+                .frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
             }
             // Hauteurs de ligne T3 : body 16/23, footnote 14/19.
             VStack(alignment: .leading, spacing: 4) {
@@ -500,7 +507,7 @@ struct MSFilterMenu: View {
         }
         .accessibilityLabel("Filter settings environments and projects")
         .task(id: projects.map(\.id)) {
-            await prefs.load(store, bools: Dictionary(uniqueKeysWithValues: projects.map { ("project.\($0.id).archived", false) }))
+            await prefs.load(store, bools: Dictionary(projects.map { ("project.\($0.id).archived", false) }, uniquingKeysWith: { a, _ in a }))
         }
     }
 }

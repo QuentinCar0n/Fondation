@@ -2,6 +2,7 @@ pub mod bots;
 pub mod queue_ops;
 pub mod thread_archive;
 pub mod usage;
+pub mod usage_ledger;
 
 use std::collections::HashSet;
 use std::fs;
@@ -403,9 +404,17 @@ impl FondationStore {
     pub fn open(data_dir: &Path) -> Result<Self, StoreError> {
         fs::create_dir_all(data_dir)?;
         let db_path = data_dir.join("state.sqlite");
-        let conn = Connection::open(&db_path)?;
+        let mut conn = Connection::open(&db_path)?;
         conn.execute_batch(SCHEMA_SQL)?;
         thread_archive::migrate(&conn)?;
+        usage_ledger::migrate(&conn)?;
+        // The backfill never blocks the daemon start (a full disk, a corrupt payload): its
+        // transaction rolls back, the marker stays unwritten and the next start tries again.
+        match usage_ledger::backfill_once(&mut conn, usage::now_epoch_ms()) {
+            Ok(0) => {}
+            Ok(rows) => tracing::info!(rows, "usage_ledger_backfilled"),
+            Err(e) => tracing::warn!(error = %e, "usage_ledger_backfill_failed"),
+        }
         bots::migrate(&conn)?;
         let search = Arc::new(Mutex::new(SearchEngine::open(
             &data_dir.join("search_index"),
@@ -601,6 +610,7 @@ impl FondationStore {
         let mut committed = Vec::with_capacity(decision.events.len());
         let mut items_to_index: Vec<(String, TurnItem)> = Vec::new();
         let mut truncated_threads: Vec<String> = Vec::new();
+        let mut retitled_threads: Vec<String> = Vec::new();
         let mut title_cache: std::collections::HashMap<String, String> =
             std::collections::HashMap::new();
 
@@ -650,6 +660,24 @@ impl FondationStore {
                 DomainEvent::ThreadUpserted(t) => {
                     let mut updated = t.clone();
                     updated.last_seq = last_seq;
+                    // A renamed thread's search documents carry the old title: reindex it.
+                    let previous_title = match cache.as_ref() {
+                        Some(st) => st.threads.get(&updated.id).map(|p| p.title.clone()),
+                        None => tx
+                            .query_row(
+                                "SELECT payload FROM proj_threads WHERE id = ?1",
+                                params![updated.id],
+                                |r| r.get::<_, Vec<u8>>(0),
+                            )
+                            .optional()?
+                            .and_then(|b| rmp_serde::from_slice::<ThreadSummary>(&b).ok())
+                            .map(|p| p.title),
+                    };
+                    if previous_title.is_some_and(|old| old != updated.title)
+                        && !retitled_threads.contains(&updated.id)
+                    {
+                        retitled_threads.push(updated.id.clone());
+                    }
                     title_cache.insert(updated.id.clone(), updated.title.clone());
                     tx.execute(
                         "INSERT INTO proj_threads(id, project_id, settled_at, payload, updated_at, archived_at)
@@ -664,6 +692,11 @@ impl FondationStore {
                             updated.archived_at_ms
                         ],
                     )?;
+                    // Usage ledger: the turn's row starts or finishes here, in this
+                    // transaction. A ledger failure never blocks the thread event.
+                    if let Err(e) = usage_ledger::on_thread_upserted(&tx, &updated, now_ms) {
+                        tracing::warn!(error = %e, "usage_ledger_write_failed");
+                    }
                     delta.threads_upserted.push(updated);
                 }
                 DomainEvent::ThreadDeleted { thread_id } => {
@@ -721,6 +754,9 @@ impl FondationStore {
                                 item.created_at_ms
                             ],
                         )?;
+                        if let Err(e) = usage_ledger::on_checkpoint(&tx, item, *added, *removed) {
+                            tracing::warn!(error = %e, "usage_ledger_write_failed");
+                        }
                     }
                     // Intermediate streaming snapshots are not indexed: the final
                     // (`streaming: false`) version of the same message is.
@@ -845,6 +881,14 @@ impl FondationStore {
             for (title, item) in items_to_index {
                 let _ = se.index_item(&title, &item);
             }
+        }
+
+        // After the new documents: the reindex rewrites every document of the thread.
+        for tid in retitled_threads
+            .iter()
+            .filter(|t| !truncated_threads.contains(t))
+        {
+            let _ = self.reindex_thread_search(tid);
         }
 
         Ok((
@@ -1260,7 +1304,58 @@ impl FondationStore {
     }
 
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>, StoreError> {
-        self.search.lock().query(query, limit)
+        let mut hits = self.search.lock().query(query, limit)?;
+        // Documents indexed before a rename keep the old title: show the thread's current one.
+        let conn = self.conn.lock();
+        let mut titles: std::collections::HashMap<String, Option<String>> =
+            std::collections::HashMap::new();
+        for hit in &mut hits {
+            let title = titles.entry(hit.thread_id.clone()).or_insert_with(|| {
+                conn.query_row(
+                    "SELECT payload FROM proj_threads WHERE id = ?1",
+                    params![hit.thread_id],
+                    |r| r.get::<_, Vec<u8>>(0),
+                )
+                .optional()
+                .ok()
+                .flatten()
+                .and_then(|b| rmp_serde::from_slice::<ThreadSummary>(&b).ok())
+                .map(|t| t.title)
+            });
+            if let Some(t) = title {
+                hit.thread_title = t.clone();
+            }
+        }
+        Ok(hits)
+    }
+
+    /// Ordinal of the timeline item `item_id`, if it is stored.
+    pub fn item_ordinal(&self, item_id: &str) -> Result<Option<u64>, StoreError> {
+        let conn = self.conn.lock();
+        Ok(conn
+            .query_row(
+                "SELECT ordinal FROM proj_turn_items WHERE id = ?1",
+                params![item_id],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()?
+            .map(|o| o as u64))
+    }
+
+    /// Id of the item of `thread_id` stored at `ordinal`, if any.
+    pub fn item_id_at_ordinal(
+        &self,
+        thread_id: &str,
+        ordinal: u64,
+    ) -> Result<Option<String>, StoreError> {
+        let conn = self.conn.lock();
+        Ok(conn
+            .query_row(
+                "SELECT id FROM proj_turn_items WHERE thread_id = ?1 AND ordinal = ?2",
+                params![thread_id, ordinal as i64],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?)
     }
 
     /// Every project, most recently updated first.
@@ -2160,6 +2255,8 @@ mod tests {
             attachments: vec![],
             queued_at_ms: 1,
             sender: None,
+            provider_instance_id: None,
+            model_id: None,
         };
         {
             let conn = store.conn.lock();
@@ -2209,5 +2306,123 @@ mod tests {
         store.requeue_turn_front("t1", &good).unwrap();
         assert_eq!(store.pop_queued_turn("t1").unwrap(), Some(good));
         assert_eq!(store.pop_queued_turn("t1").unwrap(), Some(later));
+    }
+
+    /// Pilot 2026-12-15 bug 11: search hits kept the title the thread had when they were indexed.
+    #[test]
+    fn search_hits_show_the_title_after_a_rename() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = FondationStore::open(dir.path()).unwrap();
+        let mut n = 0;
+        let mut run = |cmd: OrchestrationCommand| {
+            n += 1;
+            let st = store.load_orchestrator_state().unwrap();
+            let d = decide(&st, cmd, 100 + n).unwrap();
+            store
+                .commit_decision(&format!("k{n}"), &d, 100 + n)
+                .unwrap();
+        };
+        run(OrchestrationCommand::CreateProject {
+            project_id: "p1".into(),
+            name: "Fondation".into(),
+            root_path: "/tmp/f".into(),
+        });
+        run(OrchestrationCommand::CreateThread {
+            thread_id: "t1".into(),
+            project_id: "p1".into(),
+            title: "Old name".into(),
+            provider_instance_id: "replay".into(),
+            model_id: None,
+            runtime_mode: RuntimeMode::Auto,
+            interaction_mode: InteractionMode::Default,
+            use_worktree: false,
+            base_branch: None,
+            parent_thread_id: None,
+            link_origin: None,
+            is_side_chat: false,
+        });
+        run(OrchestrationCommand::SendTurn {
+            sender: None,
+            model_options: None,
+            thread_id: "t1".into(),
+            run_id: "r1".into(),
+            text: "subtract numbers".into(),
+            attachments: vec![],
+            model_id: None,
+            provider_instance_id: None,
+            runtime_mode: None,
+            interaction_mode: None,
+        });
+        assert_eq!(
+            store.search("subtract", 5).unwrap()[0].thread_title,
+            "Old name"
+        );
+        run(OrchestrationCommand::UpdateThread {
+            thread_id: "t1".into(),
+            title: Some("Calculator fixes".into()),
+            provider_instance_id: None,
+            model_id: None,
+            runtime_mode: None,
+            interaction_mode: None,
+            pinned: None,
+            group_name: None,
+            project_id: None,
+        });
+        let hits = store.search("subtract", 5).unwrap();
+        assert_eq!(hits.len(), 1, "the rename does not duplicate documents");
+        assert_eq!(hits[0].thread_title, "Calculator fixes");
+        // The title field itself is reindexed: the new name finds the thread, the old one not.
+        assert_eq!(store.search("calculator", 5).unwrap().len(), 1);
+        assert!(store.search("old", 5).unwrap().is_empty());
+    }
+
+    #[test]
+    fn item_ordinal_lookups() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = FondationStore::open(dir.path()).unwrap();
+        let st = store.load_orchestrator_state().unwrap();
+        let d = decide(
+            &st,
+            OrchestrationCommand::CreateProject {
+                project_id: "p1".into(),
+                name: "F".into(),
+                root_path: "/tmp/f".into(),
+            },
+            1,
+        )
+        .unwrap();
+        store.commit_decision("p", &d, 1).unwrap();
+        let st = store.load_orchestrator_state().unwrap();
+        let d = decide(
+            &st,
+            OrchestrationCommand::CreateThread {
+                thread_id: "t1".into(),
+                project_id: "p1".into(),
+                title: "T".into(),
+                provider_instance_id: "replay".into(),
+                model_id: None,
+                runtime_mode: RuntimeMode::Auto,
+                interaction_mode: InteractionMode::Default,
+                use_worktree: false,
+                base_branch: None,
+                parent_thread_id: None,
+                link_origin: None,
+                is_side_chat: false,
+            },
+            2,
+        )
+        .unwrap();
+        store.commit_decision("t", &d, 2).unwrap();
+        let item = store.get_thread_page("t1", None, 10).unwrap().items[0].clone();
+        assert_eq!(store.item_ordinal(&item.id).unwrap(), Some(item.ordinal));
+        assert_eq!(
+            store
+                .item_id_at_ordinal("t1", item.ordinal)
+                .unwrap()
+                .as_deref(),
+            Some(item.id.as_str())
+        );
+        assert_eq!(store.item_ordinal("missing").unwrap(), None);
+        assert_eq!(store.item_id_at_ordinal("t1", 99).unwrap(), None);
     }
 }

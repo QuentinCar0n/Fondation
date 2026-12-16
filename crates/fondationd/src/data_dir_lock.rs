@@ -127,8 +127,7 @@ mod tests {
         let path = tmp.path().join(SIDECAR_FILE);
         let lock = DataDirLock::acquire(tmp.path()).unwrap();
         lock.write_sidecar(7480).unwrap();
-        let v: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(v["pid"], std::process::id());
         assert_eq!(v["port"], 7480);
         // No temp file left behind.

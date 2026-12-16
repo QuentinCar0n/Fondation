@@ -193,7 +193,26 @@ struct WorkedForRow: View {
     let render: (TurnItem) -> AnyView
     /// [threads-B] Run fold chip ("N agents", T3 ThreadFeed agentsLabel), at the end of the header row.
     var trailing: AnyView? = nil
+    /// Server start of the running turn (`runState.startedAtMs`): the header ticks from it each second.
+    var liveStartMs: Int64? = nil
     @State private var expanded = false
+
+    /// "Working for Xs": live from the turn start while running, else the fold's own duration.
+    @ViewBuilder private var workedLabel: some View {
+        if running, let start = liveStartMs {
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                workedText(max(durationMs, Int64(ctx.date.timeIntervalSince1970 * 1000) - start))
+            }
+        } else {
+            workedText(durationMs)
+        }
+    }
+
+    private func workedText(_ ms: Int64) -> some View {
+        Text(TimelineWorkLabels.worked(running: running, duration: T3.duration(ms)))
+            .font(T3.theme == .codex ? TimelineWorkLabels.statusFont(13) : T3.body)
+            .foregroundStyle(T3.textMuted(scheme))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -202,9 +221,7 @@ struct WorkedForRow: View {
                 withAnimation(.snappy(duration: 0.28)) { expanded.toggle() }
             } label: {
                 HStack(spacing: 6) {
-                    Text(TimelineWorkLabels.worked(running: running, duration: T3.duration(durationMs)))
-                        .font(T3.theme == .codex ? TimelineWorkLabels.statusFont(13) : T3.body)
-                        .foregroundStyle(T3.textMuted(scheme))
+                    workedLabel
                         .layoutPriority(1)
                     // [chat-ui] Résumé compact du pli (Claude Code / Codex) : commandes, fichiers, +/-, échecs.
                     WorkedForSummary(stats: .init(items))

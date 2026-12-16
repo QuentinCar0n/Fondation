@@ -650,7 +650,14 @@ public struct ConversationMemorySettingsView: View {
     }
 
     /// Captures hors écran (ImageRenderer ne dessine pas les contrôles AppKit) : contrôles dessinés.
-    static var offscreen: Bool { ProcessInfo.processInfo.environment["FONDATION_RENDER_DIR"] != nil }
+    /// Debug builds only: a Release build always draws the real controls.
+    static var offscreen: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["FONDATION_RENDER_DIR"] != nil
+        #else
+        false
+        #endif
+    }
 
     @ViewBuilder private func memorySwitch(_ b: Binding<Bool>) -> some View {
         if Self.offscreen {

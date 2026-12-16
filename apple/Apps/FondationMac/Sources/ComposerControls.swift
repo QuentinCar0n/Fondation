@@ -354,6 +354,9 @@ struct ModelPickerButton: View {
     var providerStatuses: [ProviderInstanceStatus] = []
 
     @State private var open = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "model"
+    /// Settings › Chat › Model picker (Full / Minimal) et Model label in composer (Full / Compact / Icon only).
+    @AppStorage(Pref.modelPickerStyle) private var pickerStyle = ModelPickerStyle.full.rawValue
+    @AppStorage(Pref.modelChipLabel) private var chipLabel = ModelChipLabelStyle.full.rawValue
 
     /// Modèles du daemon plus ceux simulés par FONDATION_EXTRA_MODELS (capture de parité).
     private var allModels: [ModelOption] { models + ModelOption.extraFromEnvironment }
@@ -372,8 +375,9 @@ struct ModelPickerButton: View {
     var buttonTitle: String {
         if multiIds.count > 1 { return MultiModelLabel.text(multiIds, models: models) }
         let name = current?.label ?? model ?? "Choose model"
-        if let c = current, c.appearance.showsBadge { return "\(name), \(c.groupName), \(effortValue.title)" }
-        return "\(name), \(effortValue.title)"
+        let tail = fastShown ? ", Fast" : ""
+        if let c = current, c.appearance.showsBadge { return "\(name), \(c.groupName), \(effortValue.title)\(tail)" }
+        return "\(name), \(effortValue.title)\(tail)"
     }
 
     var body: some View {
@@ -381,7 +385,8 @@ struct ModelPickerButton: View {
             ModelPickerLabel(provider: current?.provider ?? "Claude", account: current?.groupName ?? "Claude",
                              appearance: current?.appearance ?? ProviderAppearance(),
                              name: multiIds.count > 1 ? MultiModelLabel.text(multiIds, models: models) : (current?.shortLabel ?? model ?? "Choose model"),
-                             effort: multiIds.count > 1 ? "" : effortValue.title, active: open, fast: fastShown)
+                             effort: multiIds.count > 1 ? "" : effortValue.title, active: open, fast: fastShown,
+                             style: ModelChipLabelStyle(rawValue: chipLabel) ?? .full, effortLevel: effortValue)
         }
         .buttonStyle(.plain)
         .fixedSize()
@@ -392,14 +397,20 @@ struct ModelPickerButton: View {
         // T3 composer.effort (⌘⇧E) : ouvre le sélecteur de modèle et d'effort.
         .background(Button("") { open.toggle() }.keyboardShortcut("e", modifiers: [.command, .shift]).opacity(0).accessibilityHidden(true))
         .t3Popover(isPresented: $open, id: "model", placement: .aboveTrailing) {
-            ModelMenuPanel(model: $model, effort: $effort, fast: $fast, models: allModels,
-                           ultracode: ultracode, permission: permission, visibleCount: visibleCount,
-                           current: current, multi: multi,
-                           // FONDATION_SETUP_PROVIDERS=Cursor : provider indisponible simulé (capture de parité).
-                           setupProviders: setupProviders + (ProcessInfo.processInfo.environment["FONDATION_SETUP_PROVIDERS"]?
-                                .split(separator: ",").map(String.init) ?? []),
-                           providerStatuses: providerStatuses,
-                           onClose: { open = false })
+            if pickerStyle == ModelPickerStyle.minimal.rawValue {
+                ModelMenuMinimalPanel(model: $model, effort: $effort, fast: $fast, models: allModels,
+                                      ultracode: ultracode, current: current, multi: multi,
+                                      onClose: { open = false })
+            } else {
+                ModelMenuPanel(model: $model, effort: $effort, fast: $fast, models: allModels,
+                               ultracode: ultracode, permission: permission, visibleCount: visibleCount,
+                               current: current, multi: multi,
+                               // FONDATION_SETUP_PROVIDERS=Cursor : provider indisponible simulé (capture de parité).
+                               setupProviders: setupProviders + (ProcessInfo.processInfo.environment["FONDATION_SETUP_PROVIDERS"]?
+                                    .split(separator: ",").map(String.init) ?? []),
+                               providerStatuses: providerStatuses,
+                               onClose: { open = false })
+            }
         }
     }
 }
@@ -1029,23 +1040,32 @@ struct ModelPickerLabel: View {
     let effort: String
     var active = false
     var fast = false
+    /// Settings › Chat › Model label in composer : Full, Compact (sans effort) ou Icon only.
+    var style: ModelChipLabelStyle = .full
+    /// Effort pour le point du style Icon only.
+    var effortLevel: ReasoningEffort = .defaultEffort
     @State private var hover = false
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: style == .icon ? 4 : 6) {
             // T3 : logo du fournisseur + petit badge arrondi aux initiales du compte, dans sa couleur.
             ProviderAccountMark(name: account.isEmpty ? provider : account, appearance: appearance, badgeSize: 10) {
                 ProviderLogo(provider: provider, size: 16)
             }
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(name).font(.system(size: 13.5, weight: .medium)).foregroundStyle(T3.controlFg(scheme))
-                // Effort en libellé secondaire discret, l'éclair seulement en Fast.
-                if !effort.isEmpty {
-                    Text(effort).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme).opacity(0.85))
-                }
-                if fast { T3Icon(name: .zap, size: 11, color: T3.fgMuted(scheme)) }
+            .overlay(alignment: .topTrailing) {
+                if style == .icon && !effort.isEmpty { ModelEffortDot(effort: effortLevel).offset(x: 2, y: -1) }
             }
-            .lineLimit(1)
+            if style != .icon {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(name).font(.system(size: 13.5, weight: .medium)).foregroundStyle(T3.controlFg(scheme))
+                    // Effort en libellé secondaire discret, l'éclair seulement en Fast.
+                    if !effort.isEmpty && style == .full {
+                        Text(effort).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme).opacity(0.85))
+                    }
+                    if fast { T3Icon(name: .zap, size: 11, color: T3.fgMuted(scheme)) }
+                }
+                .lineLimit(1)
+            }
             Image(systemName: "chevron.down")
                 .font(.system(size: 8.5, weight: .semibold))
                 .foregroundStyle(T3.fgMuted(scheme).opacity(hover || active ? 1 : 0.6))

@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 
-use axum::extract::{Path as AxumPath, State};
+use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::FondationRuntime;
+use crate::git_scope::GitScope;
 
 pub fn git_actions_router() -> Router<Arc<FondationRuntime>> {
     Router::new()
@@ -58,7 +59,8 @@ async fn api_thread_worktree(
     let root = rt
         .thread_project_root(&thread_id)
         .ok_or_else(|| (StatusCode::NOT_FOUND, "thread not found".into()))?;
-    let path = crate::worktree_repositories::thread_workspace(&root, &thread_id);
+    let path =
+        crate::worktree_repositories::thread_workspace(&rt.worktrees_root(), &root, &thread_id);
     let git = Arc::clone(&rt.git);
     let (p, b) = (path.clone(), branch.clone());
     tokio::task::spawn_blocking(move || git.create_worktree(&root, &p, &b, Some(base.as_str())))
@@ -235,8 +237,9 @@ fn root_of(rt: &FondationRuntime, project_id: &str) -> Result<std::path::PathBuf
 async fn api_changed_files(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(project_id): AxumPath<String>,
+    Query(scope): Query<GitScope>,
 ) -> Result<Json<Vec<ChangedFile>>, ApiErr> {
-    let root = root_of(&rt, &project_id)?;
+    let root = crate::git_scope::root(&rt, &project_id, &scope)?;
     tokio::task::spawn_blocking(move || changed_files(&root))
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
@@ -247,9 +250,10 @@ async fn api_changed_files(
 async fn api_commit_selected(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(project_id): AxumPath<String>,
+    Query(scope): Query<GitScope>,
     Json(req): Json<CommitSelectedReq>,
 ) -> Result<Json<Value>, ApiErr> {
-    let root = root_of(&rt, &project_id)?;
+    let root = crate::git_scope::root(&rt, &project_id, &scope)?;
     let msg = tokio::task::spawn_blocking(move || commit_selected(&root, &req))
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
@@ -272,9 +276,10 @@ async fn api_init(
 async fn api_publish(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(project_id): AxumPath<String>,
+    Query(scope): Query<GitScope>,
     Json(req): Json<PublishReq>,
 ) -> Result<Json<Value>, ApiErr> {
-    let root = root_of(&rt, &project_id)?;
+    let root = crate::git_scope::root(&rt, &project_id, &scope)?;
     let url = tokio::task::spawn_blocking(move || publish(&root, &req))
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?

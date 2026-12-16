@@ -18,6 +18,13 @@ public final class FondationStoreViewModel {
     public var createThreadFailure: String?
     /// [threads-A] Reason of the last send_turn the daemon refused (managed policy maxRuntimeMode), nil after a success.
     public var sendTurnFailure: String?
+    /// A message this app sent (turn or steer), per send: the Mac timeline sticks to its end again then,
+    /// like T3, even when the reader had scrolled up.
+    public struct LocalSend: Equatable, Sendable {
+        public let threadId: String
+        public let count: Int
+    }
+    public private(set) var lastLocalSend: LocalSend?
     public var shell: ShellSnapshot? {
         // Icônes de projet : le magasin partagé suit le démon et la liste des projets.
         didSet { if let shell, shell.projects != oldValue?.projects { ProjectIconStore.shared.sync(base: baseURL, projects: shell.projects) } }
@@ -33,7 +40,13 @@ public final class FondationStoreViewModel {
     private var didAutoSelect = false
     /// Thread choisi d'après le cache disque (peut venir d'un autre démon) : oublié s'il n'existe pas ici.
     private var cacheSelectedId: String?
-    public var currentPage: TimelinePage?
+    public var currentPage: TimelinePage? {
+        didSet { currentPageDidChange() }
+    }
+    /// `currentPage` came from the on-device thread cache, not yet from the daemon.
+    public internal(set) var currentPageIsCached = false
+    @ObservationIgnored var settingCachedPage = false
+    @ObservationIgnored var pageCacheWrite: Task<Void, Never>?
     public var sideChatThreadId: String?
     public var sideChatPage: TimelinePage?
     /// Bots of this daemon (`GET /api/bots`, live `bot.*` events; FondationAPI+Bots.swift).
@@ -132,6 +145,12 @@ public final class FondationStoreViewModel {
     let session: URLSession
     private var cacheURL: URL
     private var wsTask: URLSessionWebSocketTask?
+    /// Bytes received on the event socket (perf probe).
+    @ObservationIgnored public internal(set) var wsBytesReceived = 0
+    /// Appends applied per streaming reply since its last whole snapshot (`stream_append` frames).
+    @ObservationIgnored var streamVersions: [String: UInt64] = [:]
+    /// Last `stream_resync` asked per item: at most one a second.
+    @ObservationIgnored var streamResyncAt: [String: Date] = [:]
     private var syncLoopTask: Task<Void, Never>?
     /// First retry after a lost stream is immediate: over Fondation Connect the tunnel holds the
     /// request until its link is back, so there is nothing to wait for.
@@ -195,6 +214,7 @@ public final class FondationStoreViewModel {
     private struct CachedShell: Codable { let baseURL: String; let snapshot: ShellSnapshot }
 
     private func loadCachedShell() {
+        loadCachedProviders()
         shell = nil
         shellSourceURL = nil
         shellIsStale = false
@@ -213,7 +233,7 @@ public final class FondationStoreViewModel {
 
     private func writeShellCache(_ snap: ShellSnapshot) {
         let entry = CachedShell(baseURL: baseURL.absoluteString, snapshot: snap)
-        if let data = try? JSONEncoder().encode(entry) { try? data.write(to: cacheURL, options: .atomic) }
+        if let data = try? JSONEncoder().encode(entry) { try? data.write(to: cacheURL, options: ThreadPageCache.writeOptions) }
     }
 
     /// Le démon actif ne répond plus : l'état affiché devient périmé.
@@ -224,6 +244,13 @@ public final class FondationStoreViewModel {
         lastError = message
         hasAttemptedConnection = true
         failedAttempts += 1
+        // Diagnostics: a failed attempt after launch or a return to the foreground is written to
+        // the tunnel log too (1st, 2nd, 4th, 8th... failure), so a stuck "Connecting" can be told
+        // apart from a dead tunnel. The message is the request error, never content.
+        if let m = latencyMark, !m.shell, failedAttempts & (failedAttempts - 1) == 0 {
+            let ms = Int(Date().timeIntervalSince(m.at) * 1000)
+            Self.diagnostic?("[store] attempt \(failedAttempts) failed \(ms) ms after \(m.reason): \(message)")
+        }
     }
 
     public var activeProject: Project? {
@@ -268,7 +295,10 @@ public final class FondationStoreViewModel {
                 }
                 self.isRealtimeStreaming = false
                 if Task.isCancelled { return }
-                await self.sleepUnlessKicked(self.syncBackoff.next())
+                // A live stream that just dropped is most often a daemon restart: retry every
+                // 0.5 s for a while so the app is back right after the daemon (ReconnectBackoff).
+                let sinceLost = self.streamLostAt.map { Date().timeIntervalSince($0) }
+                await self.sleepUnlessKicked(ReconnectBackoff.restartAware(self.syncBackoff.next(), sinceLost: sinceLost))
             }
         }
     }
@@ -479,9 +509,16 @@ public final class FondationStoreViewModel {
         guard var comps = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return }
         comps.scheme = (baseURL.scheme == "https") ? "wss" : "ws"
         comps.path = "/ws-json"
+        // Streaming replies as appended text (`stream_append`). An older daemon ignores the parameter
+        // and keeps sending whole items, which are still handled below.
+        if !ChatPerfFlags.streamBaseline {
+            comps.queryItems = (comps.queryItems ?? []) + [URLQueryItem(name: "stream_deltas", value: "1")]
+        }
         guard let wsURL = comps.url else { return }
 
         let task = session.webSocketTask(with: wsURL)
+        // The default (1 MiB) refused a large `shell` frame and the stream reconnected forever.
+        task.maximumMessageSize = StreamFrameLimit.maxBytes
         self.wsTask = task
         task.resume()
         self.isRealtimeStreaming = true
@@ -506,8 +543,10 @@ public final class FondationStoreViewModel {
                 staleGrace?.cancel()
                 switch message {
                 case .string(let text):
+                    wsBytesReceived &+= text.utf8.count
                     await handleWireFrameJSON(text)
                 case .data(let data):
+                    wsBytesReceived &+= data.count
                     if let text = String(data: data, encoding: .utf8) {
                         await handleWireFrameJSON(text)
                     }
@@ -518,6 +557,15 @@ public final class FondationStoreViewModel {
                 // Flux coupé : le démon est peut-être mort. L'état devient périmé s'il ne revient
                 // pas vite (`streamDropped`), sans faire clignoter « Reconnecting » pour une coupure
                 // que le tunnel répare en quelques centaines de millisecondes.
+                // A frame over the size limit is said once, not hidden behind a silent reconnect loop.
+                if !Task.isCancelled, !StreamFrameLimit.reported,
+                   StreamFrameLimit.isMessageTooLarge(error, closeCode: task.closeCode) {
+                    StreamFrameLimit.reported = true
+                    let message = StreamFrameLimit.message(error)
+                    lastError = message
+                    Self.diagnostic?("[store] \(message)")
+                    NSLog("[FondationStore] %@", message)
+                }
                 if !Task.isCancelled { streamDropped() }
                 break
             }
@@ -585,6 +633,9 @@ public final class FondationStoreViewModel {
                 break
             }
 
+        case "stream_append":
+            if let gap = applyStreamAppend(payload) { requestStreamResync(gap) }
+
         case "terminal_grid_diff":
             guard let termId = payload["terminal_id"] as? String,
                   let cols = payload["cols"] as? Int,
@@ -634,6 +685,21 @@ public final class FondationStoreViewModel {
         default:
             break
         }
+    }
+
+    /// Asks the daemon for the next snapshot of `itemId` whole: an append did not fit the text held here.
+    func requestStreamResync(_ itemId: String) {
+        streamVersions[itemId] = nil
+        let now = Date()
+        if let last = streamResyncAt[itemId], now.timeIntervalSince(last) < 1 { return }
+        streamResyncAt[itemId] = now
+        if streamResyncAt.count > 64 { streamResyncAt = streamResyncAt.filter { now.timeIntervalSince($0.value) < 10 } }
+        guard let task = wsTask else { return }
+        let frame: [String: Any] = ["protocol_version": 2, "request_id": NSNull(),
+                                    "payload": ["frame": "stream_resync", "item_id": itemId]]
+        guard let data = try? JSONSerialization.data(withJSONObject: frame),
+              let text = String(data: data, encoding: .utf8) else { return }
+        task.send(.string(text)) { _ in }
     }
 
     /// Publishes buffered command output after `CommandOutputBuffer.flushInterval`; chunks that
@@ -722,6 +788,8 @@ public final class FondationStoreViewModel {
 
     public func loadThread(_ threadId: String, includeDiff: Bool = true, beforeOrdinal: UInt64? = nil) async {
         selectedThreadId = threadId
+        // Offline-first: the transcript this device last saw shows at once, the daemon's page follows.
+        if beforeOrdinal == nil { showCachedPage(threadId: threadId) }
         do {
             var comps = URLComponents(url: baseURL.appendingPathComponent("api/threads/\(threadId)"), resolvingAgainstBaseURL: false)
             if let bo = beforeOrdinal {
@@ -740,6 +808,7 @@ public final class FondationStoreViewModel {
             // Thread absent du démon (id resté dans les préférences, thread supprimé) : pas d'erreur de
             // décodage affichée, l'app revient à la liste (notification `fondationThreadNotFound`).
             if let http = resp as? HTTPURLResponse, http.statusCode == 404 {
+                ThreadPageCache.remove(base: baseURL, threadId: threadId)
                 if selectedThreadId == threadId { selectedThreadId = nil; currentPage = nil }
                 NotificationCenter.default.post(name: .fondationThreadNotFound, object: threadId)
                 return
@@ -939,19 +1008,28 @@ public final class FondationStoreViewModel {
         thinking: Bool? = nil,
         fastMode: Bool? = nil,
         agent: String? = nil,
-        selects: [String: String]? = nil
+        selects: [String: String]? = nil,
+        runId: String? = nil,
+        idempotencyKey: String? = nil
     ) async {
         guard let tid = threadId ?? selectedThreadId,
               (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty) else { return }
 
+        lastLocalSend = LocalSend(threadId: tid, count: (lastLocalSend?.count ?? 0) + 1)
         let targetThread = (tid == sideChatThreadId) ? sideChatPage?.thread : selectedThread
         // If thread is already working, automatically steer or queue cleanly!
-        if targetThread?.runState.isWorking == true {
+        // A message to another provider cannot be steered into the running session (the steer
+        // dropped the switch): it goes out as a turn, which the daemon queues with its provider
+        // and starts there, with the handoff, once the current turn ends.
+        let switchesProvider = provider.map { !$0.isEmpty && $0 != targetThread?.providerInstanceId } ?? false
+        if targetThread?.runState.isWorking == true, !switchesProvider {
             await steerRun(threadId: tid, text: text, declinePending: false)
             return
         }
 
-        let rid = "run_\(UUID().uuidString.prefix(8).lowercased())"
+        // A message the device queued offline keeps its run id and idempotency key across retries,
+        // so a send whose answer was lost is not run twice by the daemon.
+        let rid = runId ?? "run_\(UUID().uuidString.prefix(8).lowercased())"
         let attDicts: [[String: Any]] = attachments.map {
             ["hash_blake3": $0.hashBlake3, "filename": $0.filename, "mime": $0.mime, "size_bytes": $0.sizeBytes]
         }
@@ -968,7 +1046,7 @@ public final class FondationStoreViewModel {
             "interaction_mode": interactionMode as Any,
             "model_options": TurnModelOptionsPayload.json(effort: effort, thinking: thinking, fastMode: fastMode, agent: agent,
                                                           selects: selects) as Any
-        ])
+        ], idempotencyKey: idempotencyKey)
         if tid == sideChatThreadId {
             await loadSideChat(tid)
         } else {
@@ -1087,13 +1165,32 @@ public final class FondationStoreViewModel {
         await loadThread(threadId, includeDiff: false)
     }
 
+    /// T3 checkpoint revert: files back to the checkpoint (git index untouched), timeline cut
+    /// after it, counters updated, provider session rewound. The daemon answers once done.
     public func rollbackCheckpoint(threadId: String, checkpointId: String) async {
-        await postDispatch([
-            "type": "rollback_checkpoint",
-            "thread_id": threadId,
-            "checkpoint_id": checkpointId,
-            "provider_can_rollback": true
-        ])
+        let (status, data) = await postJSONWithStatus("api/threads/\(threadId)/checkpoints/\(checkpointId)/revert", body: [:])
+        if status == 404 && data.isEmpty {
+            // Older daemon without the route: the dispatch command restores in the background.
+            await postDispatch([
+                "type": "rollback_checkpoint",
+                "thread_id": threadId,
+                "checkpoint_id": checkpointId,
+                "provider_can_rollback": true
+            ])
+        } else if (200..<300).contains(status),
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let from = (obj["truncated_from"] as? NSNumber)?.uint64Value,
+                  let page = currentPage, page.thread.id == threadId {
+            // Drop the reverted turns at once, before the reload from the daemon.
+            let kept = page.items.filter { $0.ordinal < from }
+            currentPage = TimelinePage(
+                thread: page.thread,
+                items: kept,
+                hasEarlier: page.hasEarlier,
+                gapBeforeOrdinal: page.gapBeforeOrdinal,
+                totalItems: page.totalItems - min(page.totalItems, UInt64(page.items.count - kept.count))
+            )
+        }
         await loadThread(threadId, includeDiff: true)
     }
 
@@ -1251,49 +1348,49 @@ public final class FondationStoreViewModel {
     }
 
     public func refreshGit(projectId: String) async {
-        if let (d, _) = try? await session.data(from: baseURL.appendingPathComponent("api/projects/\(projectId)/git/status")),
+        if let (d, _) = try? await session.data(from: gitURL("api/projects/\(projectId)/git/status", projectId: projectId)),
            let st = try? JSONDecoder().decode(GitStatusInfo.self, from: d) {
             gitStatus = st
             gitStatusProjectId = projectId
         }
-        if let (d, _) = try? await session.data(from: baseURL.appendingPathComponent("api/projects/\(projectId)/git/refs")),
+        if let (d, _) = try? await session.data(from: gitURL("api/projects/\(projectId)/git/refs", projectId: projectId)),
            let refs = try? JSONDecoder().decode([GitBranchRef].self, from: d) {
             gitRefs = refs
             gitRefsProjectId = projectId
         }
-        if let (d, _) = try? await session.data(from: baseURL.appendingPathComponent("api/projects/\(projectId)/git/commits")),
+        if let (d, _) = try? await session.data(from: gitURL("api/projects/\(projectId)/git/commits", projectId: projectId)),
            let commits = try? JSONDecoder().decode([GitCommitInfo].self, from: d) {
             gitCommits = commits
         }
-        if let (d, _) = try? await session.data(from: baseURL.appendingPathComponent("api/projects/\(projectId)/git/worktrees")),
+        if let (d, _) = try? await session.data(from: gitURL("api/projects/\(projectId)/git/worktrees", projectId: projectId)),
            let wts = try? JSONDecoder().decode([WorktreeInfo].self, from: d) {
             worktrees = wts
         }
     }
 
     public func switchBranch(projectId: String, name: String) async {
-        _ = await postJSON("api/projects/\(projectId)/git/switch", body: ["name": name])
+        _ = await postGit("api/projects/\(projectId)/git/switch", projectId: projectId, body: ["name": name])
         await refreshGit(projectId: projectId)
     }
 
     public func createBranch(projectId: String, name: String) async {
-        _ = await postJSON("api/projects/\(projectId)/git/branch", body: ["name": name])
+        _ = await postGit("api/projects/\(projectId)/git/branch", projectId: projectId, body: ["name": name])
         await refreshGit(projectId: projectId)
     }
 
     public func gitPull(projectId: String) async {
-        _ = await postJSON("api/projects/\(projectId)/git/pull", body: [:])
+        _ = await postGit("api/projects/\(projectId)/git/pull", projectId: projectId, body: [:])
         await refreshGit(projectId: projectId)
     }
 
     public func gitCommit(projectId: String, message: String) async {
-        _ = await postJSON("api/projects/\(projectId)/git/commit", body: ["message": message])
+        _ = await postGit("api/projects/\(projectId)/git/commit", projectId: projectId, body: ["message": message])
         await refreshGit(projectId: projectId)
         if let tid = selectedThreadId { await refreshDiff(threadId: tid) }
     }
 
     public func gitPush(projectId: String) async {
-        let (status, data) = await postJSONWithStatus("api/projects/\(projectId)/git/push", body: [:])
+        let (status, data) = await postGit("api/projects/\(projectId)/git/push", projectId: projectId, body: [:])
         if status == 428,
            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let digest = obj["digest"] as? String,
@@ -1307,12 +1404,12 @@ public final class FondationStoreViewModel {
     public func approvePushHooksAndRetry() async {
         guard let pending = pendingHookApproval else { return }
         pendingHookApproval = nil
-        _ = await postJSON("api/projects/\(pending.projectId)/git/approve-hooks", body: ["digest": pending.digest])
+        _ = await postGit("api/projects/\(pending.projectId)/git/approve-hooks", projectId: pending.projectId, body: ["digest": pending.digest])
         await gitPush(projectId: pending.projectId)
     }
 
     public func refreshPullRequestsAndIssues(projectId: String) async {
-        if let (d, _) = try? await session.data(from: baseURL.appendingPathComponent("api/projects/\(projectId)/prs")),
+        if let (d, _) = try? await session.data(from: gitURL("api/projects/\(projectId)/prs", projectId: projectId)),
            let prs = try? JSONDecoder().decode([PullRequestSummary].self, from: d) {
             pullRequests = prs
         }
@@ -1384,11 +1481,43 @@ public final class FondationStoreViewModel {
 
     // ── Providers, Settings, MCP, Schedules, Peers, Devices, Preview, Assets, Diagnostics ──
 
+    /// Delays before each `GET /api/providers` attempt: one try, then two retries with backoff.
+    nonisolated static let providersRetryDelays: [Duration] = [.zero, .milliseconds(500), .milliseconds(1500)]
+
+    /// `GET /api/providers`, retried with backoff (a slow or dropped call once left the picker empty).
+    /// A failure keeps the list already shown (from memory or the per-daemon disk cache).
     public func refreshProviders() async {
-        if let (d, _) = try? await session.data(from: baseURL.appendingPathComponent("api/providers")),
-           let list = try? JSONDecoder().decode([ProviderInstanceStatus].self, from: d) {
-            providers = list; MarkdownModelReferences.providers = list; MarkdownModelLabels.shared.version += 1
+        let base = baseURL
+        for delay in Self.providersRetryDelays {
+            if delay > .zero { try? await Task.sleep(for: delay) }
+            guard !Task.isCancelled, base == baseURL else { return }
+            if let (d, resp) = try? await session.data(from: base.appendingPathComponent("api/providers")),
+               (resp as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
+               let list = try? JSONDecoder().decode([ProviderInstanceStatus].self, from: d) {
+                guard base == baseURL else { return }
+                applyProviders(list)
+                try? d.write(to: Self.providersCacheURL(for: base), options: .atomic)
+                return
+            }
         }
+    }
+
+    private func applyProviders(_ list: [ProviderInstanceStatus]) {
+        providers = list; MarkdownModelReferences.providers = list; MarkdownModelLabels.shared.version += 1
+    }
+
+    /// Last `GET /api/providers` body of one daemon, beside its shell cache.
+    nonisolated static func providersCacheURL(for base: URL) -> URL {
+        let shell = shellCacheURL(for: base)
+        return shell.deletingLastPathComponent()
+            .appendingPathComponent(shell.lastPathComponent.replacingOccurrences(of: "fondation-shell-cache-v3-", with: "fondation-providers-cache-v1-"))
+    }
+
+    /// Shows the cached providers of this daemon until the first refresh answers.
+    private func loadCachedProviders() {
+        guard let d = try? Data(contentsOf: Self.providersCacheURL(for: baseURL)),
+              let list = try? JSONDecoder().decode([ProviderInstanceStatus].self, from: d) else { return }
+        applyProviders(list)
     }
 
     public func refreshSettings() async {
@@ -1643,8 +1772,8 @@ public final class FondationStoreViewModel {
     // ── Low-Level HTTP Helpers ──
 
     /// Like postDispatch, but keeps the daemon's refusal (HTTP 400 body) in `sendTurnFailure`.
-    private func postDispatchReportingRefusal(_ command: [String: Any]) async {
-        let envelope: [String: Any] = ["idempotency_key": "k_\(UUID().uuidString)", "command": command]
+    private func postDispatchReportingRefusal(_ command: [String: Any], idempotencyKey: String? = nil) async {
+        let envelope: [String: Any] = ["idempotency_key": idempotencyKey ?? "k_\(UUID().uuidString)", "command": command]
         var (status, data) = await postJSONWithStatus("api/dispatch", body: envelope)
         // Relais instable : même clé d'idempotence, le daemon ignore un doublon déjà reçu.
         var tries = 0

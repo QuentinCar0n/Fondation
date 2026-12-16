@@ -20,7 +20,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::body::Body;
@@ -79,12 +79,12 @@ fn is_exec(p: &Path) -> bool {
 /// daemon starts with a short PATH).
 pub fn find_node() -> Option<PathBuf> {
     static CACHE: Mutex<Option<PathBuf>> = Mutex::new(None);
-    if let Some(p) = CACHE.lock().unwrap().clone() {
+    if let Some(p) = CACHE.lock().unwrap_or_else(PoisonError::into_inner).clone() {
         return Some(p);
     }
     let found = find_node_uncached();
     if let Some(p) = &found {
-        *CACHE.lock().unwrap() = Some(p.clone());
+        *CACHE.lock().unwrap_or_else(PoisonError::into_inner) = Some(p.clone());
     }
     found
 }
@@ -192,7 +192,7 @@ pub fn resolve(data_dir: &Path) -> Result<Toolchain, String> {
 /// `npm install --prefix <staging> agent-device@<pinned>`, then an atomic rename (T3's steps).
 pub fn install(data_dir: &Path) -> Result<Toolchain, String> {
     static LOCK: Mutex<()> = Mutex::new(());
-    let _guard = LOCK.lock().unwrap();
+    let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     if let Ok(t) = resolve(data_dir) {
         return Ok(t);
     }
@@ -625,7 +625,11 @@ pub fn image_size(b: &[u8]) -> Option<(u32, u32)> {
 }
 
 fn frame_size(id: &str) -> Option<(u32, u32)> {
-    frames().lock().unwrap().get(id).and_then(|s| s.size)
+    frames()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(id)
+        .and_then(|s| s.size)
 }
 
 fn frames() -> &'static Mutex<HashMap<String, FrameSlot>> {
@@ -661,7 +665,7 @@ fn capture(platform: &str, id: &str) -> Result<Vec<u8>, String> {
 /// Starts (once) the capture workers of a device. They stop 15 s after the last viewer request.
 fn ensure_producer(id: &str) {
     {
-        let mut m = frames().lock().unwrap();
+        let mut m = frames().lock().unwrap_or_else(PoisonError::into_inner);
         let slot = m.entry(id.to_string()).or_default();
         slot.last_request = Some(Instant::now());
         if slot.running {
@@ -680,7 +684,7 @@ fn ensure_producer(id: &str) {
             std::thread::sleep(Duration::from_millis(worker * 140));
             loop {
                 let idle = {
-                    let m = frames().lock().unwrap();
+                    let m = frames().lock().unwrap_or_else(PoisonError::into_inner);
                     m.get(&id)
                         .and_then(|s| s.last_request)
                         .map(|t| t.elapsed() > Duration::from_secs(15))
@@ -693,7 +697,7 @@ fn ensure_producer(id: &str) {
                 let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let r = capture(&platform, &id);
                 {
-                    let mut m = frames().lock().unwrap();
+                    let mut m = frames().lock().unwrap_or_else(PoisonError::into_inner);
                     let slot = m.entry(id.clone()).or_default();
                     match r {
                         Ok(bytes) if seq > slot.seq => {
@@ -717,7 +721,10 @@ fn ensure_producer(id: &str) {
                 }
             }
             if alive.fetch_sub(1, std::sync::atomic::Ordering::AcqRel) == 1
-                && let Some(s) = frames().lock().unwrap().get_mut(&id)
+                && let Some(s) = frames()
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .get_mut(&id)
             {
                 s.running = false;
             }
@@ -735,7 +742,7 @@ async fn next_frame(
     loop {
         ensure_producer(id);
         {
-            let m = frames().lock().unwrap();
+            let m = frames().lock().unwrap_or_else(PoisonError::into_inner);
             if let Some(s) = m.get(id) {
                 if !s.etag.is_empty() && Some(s.etag.as_str()) != since {
                     return Ok(Some((Arc::clone(&s.jpeg), s.etag.clone())));
@@ -798,7 +805,11 @@ fn viewports() -> &'static Mutex<HashMap<String, (f64, f64)>> {
 }
 
 fn viewport(data_dir: &Path, platform: &str, id: &str) -> Result<(f64, f64), String> {
-    if let Some(v) = viewports().lock().unwrap().get(id) {
+    if let Some(v) = viewports()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(id)
+    {
         return Ok(*v);
     }
     let out = run_in_session(
@@ -816,7 +827,10 @@ fn viewport(data_dir: &Path, platform: &str, id: &str) -> Result<(f64, f64), Str
     if size.0 <= 0.0 || size.1 <= 0.0 {
         return Err("The device did not report its screen size.".into());
     }
-    viewports().lock().unwrap().insert(id.to_string(), size);
+    viewports()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(id.to_string(), size);
     Ok(size)
 }
 
@@ -920,7 +934,10 @@ fn needs_viewport(input: &PanelInput) -> bool {
 /// then Return must reach the device in that order.
 fn input_lock(id: &str) -> Arc<Mutex<()>> {
     static M: OnceLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> = OnceLock::new();
-    let mut m = M.get_or_init(Default::default).lock().unwrap();
+    let mut m = M
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
     Arc::clone(m.entry(id.to_string()).or_default())
 }
 
@@ -964,7 +981,10 @@ pub fn perform_input(data_dir: &Path, id: &str, input: &PanelInput) -> Result<St
     };
     let args = input_args(input, size)?;
     if matches!(input, PanelInput::Key { key } if key.starts_with("rotate") || key == "portrait") {
-        viewports().lock().unwrap().remove(id);
+        viewports()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
     }
     let mut r = if matches!(input, PanelInput::Open { .. }) {
         run_cli(data_dir, &platform, id, &args)

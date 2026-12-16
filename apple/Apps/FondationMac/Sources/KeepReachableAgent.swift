@@ -44,16 +44,42 @@ enum KeepReachableAgent {
         return try PropertyListSerialization.data(fromPropertyList: dict, format: .xml, options: 0)
     }
 
+    /// Runs launchctl off the main actor and returns its exit status (-1 when it cannot start).
+    /// `bootout` can take seconds (up to `ExitTimeOut`), so this never blocks the main thread:
+    /// the process reports its exit through `terminationHandler`, which resumes the continuation
+    /// exactly once (`run()` throwing means the handler never fires, so that path resumes
+    /// instead). Output goes to /dev/null: no pipe exists, so none can fill up and stall it.
     @discardableResult
-    private static func launchctl(_ args: [String]) -> Int32 {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-        p.arguments = args
-        p.standardOutput = FileHandle.nullDevice
-        p.standardError = FileHandle.nullDevice
-        do { try p.run() } catch { return -1 }
-        p.waitUntilExit()
-        return p.terminationStatus
+    private nonisolated static func launchctl(_ args: [String]) async -> Int32 {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Int32, Never>) in
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+            p.arguments = args
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            p.terminationHandler = makeTerminationHandler(resuming: continuation)
+            do {
+                try p.run()
+            } catch {
+                p.terminationHandler = nil
+                continuation.resume(returning: -1)
+            }
+        }
+    }
+
+    /// `terminationHandler` runs on a background queue: built in a nonisolated context and
+    /// `@Sendable`, so it is never inferred main-actor isolated (that traps at run time).
+    private nonisolated static func makeTerminationHandler(
+        resuming continuation: CheckedContinuation<Int32, Never>
+    ) -> @Sendable (Process) -> Void {
+        { proc in continuation.resume(returning: proc.terminationStatus) }
+    }
+
+    /// Launch point of the agent's daemon: rotates an oversized `fondationd.log` off the main
+    /// actor (launchd reopens StandardOutPath at every spawn, the old daemon keeps the renamed
+    /// file until it exits).
+    private nonisolated static func rotateLog() async {
+        DaemonLogRotation.rotateIfNeeded(in: DaemonSupervisor.appDataDirectory)
     }
 
     /// Installs and starts the agent, handing the daemon over from the app. Returns an error
@@ -72,11 +98,12 @@ enum KeepReachableAgent {
         for _ in 0..<40 where !DaemonSupervisor.isPortFree(port) {
             try? await Task.sleep(for: .milliseconds(125))
         }
-        launchctl(["bootout", "\(domain)/\(label)"])
-        let rc = launchctl(["bootstrap", domain, plistURL.path])
+        await launchctl(["bootout", "\(domain)/\(label)"])
+        await rotateLog()
+        let rc = await launchctl(["bootstrap", domain, plistURL.path])
         if rc != 0 {
             // Already loaded (same plist): kick it so it runs this binary.
-            launchctl(["kickstart", "-k", "\(domain)/\(label)"])
+            await launchctl(["kickstart", "-k", "\(domain)/\(label)"])
         }
         let ownId = DaemonSupervisor.storedEnvironmentId(in: dataDir)
         for _ in 0..<60 {
@@ -90,9 +117,10 @@ enum KeepReachableAgent {
     /// Returns true once the daemon answers on `port` again with this data directory's id.
     static func restartDaemon(port: Int) async -> Bool {
         guard isInstalled else { return false }
-        if launchctl(["kickstart", "-k", "\(domain)/\(label)"]) != 0 {
+        await rotateLog()
+        if await launchctl(["kickstart", "-k", "\(domain)/\(label)"]) != 0 {
             // Not loaded (agent file present but booted out): load it again.
-            launchctl(["bootstrap", domain, plistURL.path])
+            await launchctl(["bootstrap", domain, plistURL.path])
         }
         let ownId = DaemonSupervisor.storedEnvironmentId(in: DaemonSupervisor.appDataDirectory)
         for _ in 0..<80 {
@@ -104,7 +132,7 @@ enum KeepReachableAgent {
 
     /// Stops and removes the agent; the app starts its own daemon again.
     static func uninstall() async {
-        launchctl(["bootout", "\(domain)/\(label)"])
+        await launchctl(["bootout", "\(domain)/\(label)"])
         try? FileManager.default.removeItem(at: plistURL)
         _ = await DaemonSupervisor.current?.ensureDaemonRunning()
     }

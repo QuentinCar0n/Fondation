@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, OnceLock};
 
-use axum::extract::Path;
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
@@ -67,6 +67,10 @@ pub struct PresenceSnapshot {
     pub stale_ms: i64,
     pub devices: Vec<DevicePresence>,
     pub reads: BTreeMap<String, ReadMark>,
+    /// This machine pushes alerts to the registered phones through the account service
+    /// (`mobile_push`): a phone in the background leaves thread alerts to the push.
+    #[serde(default)]
+    pub remote_push: bool,
 }
 
 #[derive(Debug, Default)]
@@ -167,6 +171,7 @@ impl PresenceTable {
             stale_ms: STALE_MS,
             devices,
             reads,
+            remote_push: false,
         }
     }
 
@@ -188,20 +193,32 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-async fn api_snapshot() -> Json<PresenceSnapshot> {
-    Json(table().lock().snapshot(now_ms()))
+/// The snapshot now (used by `mobile_push` before it alerts a phone).
+pub fn current() -> PresenceSnapshot {
+    table().lock().snapshot(now_ms())
+}
+
+async fn api_snapshot(State(rt): State<Arc<FondationRuntime>>) -> Json<PresenceSnapshot> {
+    let mut s = current();
+    s.remote_push = crate::mobile_push::alerts_active(&rt);
+    Json(s)
 }
 
 async fn api_report(
+    State(rt): State<Arc<FondationRuntime>>,
     Path(device_id): Path<String>,
     Json(r): Json<PresenceReport>,
 ) -> Result<Json<PresenceSnapshot>, StatusCode> {
     let now = now_ms();
-    let mut t = table().lock();
-    if !t.report(&device_id, &r, now) {
-        return Err(StatusCode::BAD_REQUEST);
-    }
-    Ok(Json(t.snapshot(now)))
+    let mut s = {
+        let mut t = table().lock();
+        if !t.report(&device_id, &r, now) {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+        t.snapshot(now)
+    };
+    s.remote_push = crate::mobile_push::alerts_active(&rt);
+    Ok(Json(s))
 }
 
 async fn api_read(Json(r): Json<ReadReport>) -> StatusCode {

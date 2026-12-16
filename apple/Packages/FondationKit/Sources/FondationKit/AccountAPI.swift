@@ -61,9 +61,11 @@ public struct AccountProfile: Codable, Sendable, Equatable {
     public var device: CurrentDevice
     /// Profile image, nil when none is set (or the service predates profile images).
     public var avatar: AccountAvatarInfo?
+    /// Plan label of the account ("Ultra"), nil when the service sends none.
+    public var plan: String?
     enum CodingKeys: String, CodingKey {
         case id, displayName = "display_name", email, rootDeviceID = "root_device_id"
-        case rootFingerprint = "root_fingerprint", identities, device, avatar
+        case rootFingerprint = "root_fingerprint", identities, device, avatar, plan
     }
 }
 

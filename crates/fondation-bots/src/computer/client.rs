@@ -242,12 +242,13 @@ pub fn helper_client_with(
     }
 }
 
-pub fn helper_client_from(env_value: Option<String>) -> Arc<dyn HelperClient> {
-    helper_client_with(env_value, socket_path(), &token_path())
+/// Socket client on the helper files of the daemon that owns `data_dir`.
+pub fn helper_client_from(env_value: Option<String>, data_dir: &Path) -> Arc<dyn HelperClient> {
+    helper_client_with(env_value, socket_path(data_dir), &token_path(data_dir))
 }
 
-pub fn helper_client_from_env() -> Arc<dyn HelperClient> {
-    helper_client_from(std::env::var("FONDATION_COMPUTER_HELPER").ok())
+pub fn helper_client_from_env(data_dir: &Path) -> Arc<dyn HelperClient> {
+    helper_client_from(std::env::var("FONDATION_COMPUTER_HELPER").ok(), data_dir)
 }
 
 fn control_request(tool: &str, args: Value) -> HelperRequest {

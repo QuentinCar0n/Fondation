@@ -1,13 +1,18 @@
 pub mod acp_models;
 pub mod claude_permissions;
 pub mod claude_session;
+pub mod claude_tools;
+pub mod codex_approvals;
+pub mod codex_items;
 pub mod custom_models;
 pub mod line_reader;
 pub mod model_catalog;
 pub mod review_guide_replay;
 pub mod session_mcp;
+pub mod turn_usage;
 
 pub use session_mcp::{SessionMcp, SessionMcpServer, SessionMcpStdio};
+pub use turn_usage::TurnUsage;
 
 /// 96x54 PNG (four colour bands) used by the replay agent's `/image` answer.
 const REPLAY_CHART_PNG_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAAGAAAAA2CAYAAAA4T5zSAAAAiklEQVR42u3RMQ0AIAwAsElADJJIOFCBLGShYBjg3dejChp93ayUJ0q1s0vlmKVCgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIEPD3ALJCYI2ax7N6AAAAAElFTkSuQmCC";
@@ -65,6 +70,18 @@ pub struct TurnRequest {
     /// `--resume`): the retry then gets the conversation, like T3 Code. `None` when there is no
     /// session to lose or the caller has no history to give.
     pub lost_session_replay: Option<ReplayContext>,
+}
+
+impl TurnRequest {
+    /// Text sent to the agent: the handoff context (provider switch, rewind, fork or lost
+    /// session replay) before the user's message, else the message alone. Every adapter sends
+    /// this, so a thread that switches to any provider brings its conversation along.
+    pub fn prompt_text(&self) -> String {
+        match &self.handoff_context {
+            Some(h) if !h.trim().is_empty() => format!("{h}\n\n{}", self.text),
+            _ => self.text.clone(),
+        }
+    }
 }
 
 /// Lazily built replay text (see [`TurnRequest::lost_session_replay`]). Reading the thread's
@@ -125,6 +142,13 @@ pub enum ProviderEvent {
         message: String,
         /// Technical detail (exit code, stderr tail) behind `message`, for the row's "Details".
         detail: Option<String>,
+    },
+    /// Tokens and cost the provider reported for the turn (or one attempt of it): the daemon
+    /// adds them to the turn's usage ledger row.
+    TurnUsage {
+        thread_id: String,
+        run_id: String,
+        usage: TurnUsage,
     },
     /// T3 Pi `extension_ui_request` `setStatus` (provider-pi adapter.ts): a status line an
     /// extension keeps on the provider session; an empty text removes the key.
@@ -274,6 +298,116 @@ pub fn claude_option_args_for(model: Option<&str>, opts: Option<&TurnModelOption
     claude_option_args(adjusted.as_ref())
 }
 
+/// Request 2 of a Codex turn: `thread/resume` of the Codex thread named by
+/// `provider_session_id` when `resume`, else `thread/start`. Same cwd, model, approval policy
+/// and MCP config either way.
+pub fn codex_thread_open(req: &TurnRequest, model: &str, resume: bool) -> Value {
+    let mut params = json!({
+        "cwd": req.cwd.display().to_string(),
+        "model": model,
+        "approvalPolicy": match req.runtime_mode {
+            RuntimeMode::FullAccess => "never",
+            RuntimeMode::Auto | RuntimeMode::AutoAcceptEdits => "on-request",
+            RuntimeMode::Supervised => "untrusted",
+        }
+    });
+    if let Some(cfg) = session_mcp::codex_config(&req.session_mcp) {
+        params["config"] = cfg;
+    }
+    let method = match (resume, req.provider_session_id.as_deref()) {
+        (true, Some(sid)) => {
+            params["threadId"] = json!(sid);
+            // The turns stay in Codex; only the live thread is needed here.
+            params["excludeTurns"] = json!(true);
+            "thread/resume"
+        }
+        _ => "thread/start",
+    };
+    json!({ "jsonrpc": "2.0", "id": 2, "method": method, "params": params })
+}
+
+/// Why a Codex turn failed, read from one app-server message (see [`codex_turn_failure`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodexFailure {
+    pub code: String,
+    pub message: String,
+    pub detail: Option<String>,
+}
+
+/// A Codex app-server message that ends the turn in failure: a `turn/completed` whose turn
+/// `failed`, a final `error` notification (`willRetry: false`), or an error answer to
+/// `thread/start` / `turn/start`. A signed-out Codex (HTTP 401, `unauthorized`) says how to sign
+/// in. Before this, such a turn ended "completed" with an empty answer.
+pub fn codex_turn_failure(v: &Value) -> Option<CodexFailure> {
+    let err = match v.get("method").and_then(Value::as_str) {
+        Some("turn/completed") => {
+            let turn = v.pointer("/params/turn")?;
+            let failed = turn.get("status").and_then(Value::as_str) == Some("failed");
+            let err = turn.get("error").filter(|e| !e.is_null());
+            match (failed, err) {
+                (true, Some(e)) => e.clone(),
+                (true, None) => json!({ "message": "Codex reported the turn as failed." }),
+                _ => return None,
+            }
+        }
+        Some("error") => {
+            if v.pointer("/params/willRetry").and_then(Value::as_bool) == Some(true) {
+                return None;
+            }
+            v.pointer("/params/error")?.clone()
+        }
+        Some(_) => return None,
+        None => {
+            let id = v.get("id").and_then(Value::as_i64)?;
+            if !(id == 2 || id == 3) {
+                return None;
+            }
+            v.get("error")?.clone()
+        }
+    };
+    let raw = err
+        .get("message")
+        .and_then(Value::as_str)
+        .unwrap_or("Codex failed without a message.")
+        .trim()
+        .to_string();
+    let info = err.get("codexErrorInfo");
+    let info_is = |k: &str| info.and_then(Value::as_str) == Some(k);
+    let http_status = info
+        .and_then(|i| i.pointer("/httpConnectionFailed/httpStatusCode"))
+        .and_then(Value::as_u64);
+    let unauthorized = info_is("unauthorized")
+        || http_status == Some(401)
+        || raw.contains("401 Unauthorized")
+        || raw.to_ascii_lowercase().contains("not logged in");
+    let detail = err
+        .get("additionalDetails")
+        .and_then(Value::as_str)
+        .map(|d| format!("{raw}\n{d}"))
+        .or_else(|| Some(raw.clone()));
+    if unauthorized {
+        return Some(CodexFailure {
+            code: "provider_auth".into(),
+            message: "Codex is not signed in. Run `codex login` in a terminal, then send the message again.".into(),
+            detail,
+        });
+    }
+    let code = if info_is("usageLimitExceeded") {
+        "usage_limit"
+    } else if info_is("modelNotFound") {
+        "model_not_found"
+    } else if info_is("contextWindowExceeded") {
+        "context_window_exceeded"
+    } else {
+        "provider_error"
+    };
+    Some(CodexFailure {
+        code: code.into(),
+        message: format!("Codex: {raw}"),
+        detail,
+    })
+}
+
 /// Codex `turn/start` effort for a model whose catalog lists `supported` levels: the chosen level
 /// when the model has it (GPT-6 models accept `max`), else the next lower one. Unknown list: the
 /// historical mapping of [`codex_effort`].
@@ -389,6 +523,22 @@ pub fn replay_question_form(request_id: String) -> TurnItemKind {
         answers: Default::default(),
         dismissible: true,
     }
+}
+
+/// Visible text of the turn Fondation sends to resume a turn a daemon restart interrupted
+/// (fondation-remote restart_resume.rs). The replay agent recognizes it.
+pub const RESUME_AFTER_RESTART_TEXT: &str =
+    "Continue where you left off. Fondation restarted while you were working.";
+
+/// `/longturn N` (seconds, default 20, at most 600) of a replay prompt.
+fn replay_long_turn_secs(lower: &str) -> Option<u64> {
+    let rest = lower.split("/longturn").nth(1)?;
+    let n = rest
+        .split_whitespace()
+        .next()
+        .and_then(|w| w.parse::<u64>().ok())
+        .unwrap_or(20);
+    Some(n.clamp(1, 600))
 }
 
 pub struct ReplayAdapter {
@@ -538,6 +688,72 @@ impl ProviderAdapter for ReplayAdapter {
         });
 
         let lower = req.text.trim().to_lowercase();
+
+        // `/longturn N`: a turn with a native session that works N seconds, one streamed line per
+        // half second. Restart tests stop the daemon in the middle of it.
+        if let Some(secs) = replay_long_turn_secs(&lower) {
+            let session_id = format!("replay_sess_{}", req.thread_id);
+            let _ = tx.send(ProviderEvent::SessionBound {
+                thread_id: req.thread_id.clone(),
+                session_id,
+            });
+            let msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
+            let mut text = String::new();
+            for step in 1..=secs * 2 {
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                text.push_str(&format!("Step {step} done.\n"));
+                let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
+                    id: msg_id.clone(),
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                    ordinal: 0,
+                    created_at_ms: now,
+                    updated_at_ms: now_ms(),
+                    kind: TurnItemKind::AssistantMessage {
+                        text: text.clone(),
+                        streaming: step < secs * 2,
+                    },
+                }));
+            }
+            let _ = tx.send(ProviderEvent::TurnCompleted {
+                thread_id: req.thread_id,
+                run_id: req.run_id,
+            });
+            return Ok(());
+        }
+        // The turn Fondation sends after a restart: says which session it resumed and whether
+        // the "do not redo" instruction came with it.
+        if req.text == RESUME_AFTER_RESTART_TEXT {
+            let instructed = req
+                .handoff_context
+                .as_deref()
+                .is_some_and(|h| h.contains("before repeating a command"));
+            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
+                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+                ordinal: 0,
+                created_at_ms: now,
+                updated_at_ms: now,
+                kind: TurnItemKind::AssistantMessage {
+                    text: format!(
+                        "Resumed session {} after the restart{}.",
+                        req.provider_session_id.as_deref().unwrap_or("(new)"),
+                        if instructed {
+                            ", with the restart instructions"
+                        } else {
+                            ""
+                        }
+                    ),
+                    streaming: false,
+                },
+            }));
+            let _ = tx.send(ProviderEvent::TurnCompleted {
+                thread_id: req.thread_id,
+                run_id: req.run_id,
+            });
+            return Ok(());
+        }
 
         // T3 review guide prompt: answer with a deterministic tour built from the checkout's diff.
         if review_guide_replay::is_review_guide_prompt(&req.text) {
@@ -1381,6 +1597,22 @@ impl ProviderAdapter for ReplayAdapter {
                 streaming: false,
             },
         }));
+        // `/tokens`: the turn reports usage like a real provider (usage ledger tests).
+        if lower.contains("/tokens") {
+            let _ = tx.send(ProviderEvent::TurnUsage {
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+                usage: TurnUsage {
+                    input_tokens: 1_200,
+                    output_tokens: 340,
+                    cache_read_tokens: 8_000,
+                    cache_write_tokens: 500,
+                    reasoning_tokens: 0,
+                    cost_usd: 0.0,
+                    model: Some("claude-sonnet-4-5".into()),
+                },
+            });
+        }
 
         let _ = tx.send(ProviderEvent::TurnCompleted {
             thread_id: req.thread_id,
@@ -1505,10 +1737,7 @@ impl ClaudeCliAdapter {
             req.interaction_mode,
         ));
 
-        let prompt = match &req.handoff_context {
-            Some(h) => format!("{h}\n\n{}", req.text),
-            None => req.text.clone(),
-        };
+        let prompt = req.prompt_text();
 
         // An early return (`?` below) or a dropped turn future must not leave the CLI running.
         cmd.kill_on_drop(true);
@@ -1547,11 +1776,16 @@ impl ClaudeCliAdapter {
         let mut stdout = BufReader::new(stdout);
         let mut line_buf = Vec::new();
         let mut read_error = None;
-        let msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
+        // Text of the turn, one row per segment: a tool call closes the segment and the text
+        // after it opens a new row, so text and tools keep their true order (like T3). Text
+        // blocks of one segment are paragraphs of the same row.
+        let mut msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
         let mut accumulated = String::new();
+        let mut any_text = false;
         let mut rate_limited = false;
         let mut result_error: Option<String> = None;
         let mut resume_missing = false;
+        let mut usage = turn_usage::ClaudeUsageTracker::default();
 
         while let Some(line) = match line_reader::next_line_lossy(
             &mut stdout,
@@ -1570,6 +1804,7 @@ impl ClaudeCliAdapter {
                 continue;
             }
             if let Ok(val) = serde_json::from_str::<Value>(&line) {
+                usage.observe(&val);
                 // A failed `--resume` echoes the missing session id: never bind it again.
                 let resume_failed = val.get("type").and_then(Value::as_str) == Some("result")
                     && claude_session::is_resume_not_found(&val);
@@ -1601,8 +1836,11 @@ impl ClaudeCliAdapter {
                             for b in blocks {
                                 match b.get("type").and_then(Value::as_str) {
                                     Some("thinking") => {
-                                        if let Some(thinking) =
-                                            b.get("thinking").and_then(Value::as_str)
+                                        // Redacted or empty thinking blocks get no row.
+                                        if let Some(thinking) = b
+                                            .get("thinking")
+                                            .and_then(Value::as_str)
+                                            .filter(|t| !t.trim().is_empty())
                                         {
                                             let _ =
                                                 tx.send(ProviderEvent::ItemUpserted(TurnItem {
@@ -1625,7 +1863,14 @@ impl ClaudeCliAdapter {
                                     }
                                     Some("text") => {
                                         if let Some(t) = b.get("text").and_then(Value::as_str) {
+                                            // Each text block (before a tool, after it) is its
+                                            // own paragraph, not glued to the previous one
+                                            // ("relance sûre.La commande", pilot 2026-12-15).
+                                            if !accumulated.is_empty() && !t.is_empty() {
+                                                accumulated.push_str("\n\n");
+                                            }
                                             accumulated.push_str(t);
+                                            any_text |= !t.is_empty();
                                             let _ =
                                                 tx.send(ProviderEvent::ItemUpserted(TurnItem {
                                                     id: msg_id.clone(),
@@ -1642,6 +1887,25 @@ impl ClaudeCliAdapter {
                                         }
                                     }
                                     Some("tool_use") => {
+                                        // The text so far is done: its row stops streaming
+                                        // and the text after this tool gets its own row.
+                                        if !accumulated.is_empty() {
+                                            let _ =
+                                                tx.send(ProviderEvent::ItemUpserted(TurnItem {
+                                                    id: msg_id.clone(),
+                                                    thread_id: req.thread_id.clone(),
+                                                    run_id: req.run_id.clone(),
+                                                    ordinal: 0,
+                                                    created_at_ms: now_ms(),
+                                                    updated_at_ms: now_ms(),
+                                                    kind: TurnItemKind::AssistantMessage {
+                                                        text: std::mem::take(&mut accumulated),
+                                                        streaming: false,
+                                                    },
+                                                }));
+                                            msg_id =
+                                                format!("itm_{}", uuid::Uuid::now_v7().simple());
+                                        }
                                         let tool_name =
                                             b.get("name").and_then(Value::as_str).unwrap_or("tool");
                                         let tool_id = b
@@ -1664,14 +1928,18 @@ impl ClaudeCliAdapter {
                                                 duration_ms: None,
                                             },
                                             "Edit" | "Write" | "MultiEdit" => {
+                                                let (added, removed) =
+                                                    claude_tools::edit_line_counts(
+                                                        tool_name, &input,
+                                                    );
                                                 TurnItemKind::FileChange {
                                                     path: input
                                                         .get("file_path")
                                                         .and_then(Value::as_str)
                                                         .unwrap_or("file")
                                                         .to_string(),
-                                                    added: 0,
-                                                    removed: 0,
+                                                    added,
+                                                    removed,
                                                     status: "modified".into(),
                                                 }
                                             }
@@ -1726,16 +1994,25 @@ impl ClaudeCliAdapter {
                             val.pointer("/message/content").and_then(Value::as_array)
                         {
                             for b in blocks {
-                                if b.get("type").and_then(Value::as_str) == Some("tool_result")
-                                    && let (Some(cid), Some(content)) = (
-                                        b.get("tool_use_id").and_then(Value::as_str),
-                                        b.get("content").and_then(Value::as_str),
-                                    )
-                                {
+                                if b.get("type").and_then(Value::as_str) != Some("tool_result") {
+                                    continue;
+                                }
+                                let Some(cid) = b.get("tool_use_id").and_then(Value::as_str) else {
+                                    continue;
+                                };
+                                let content = claude_tools::result_text(b);
+                                if !content.is_empty() {
                                     let _ = tx.send(ProviderEvent::CommandOutput {
                                         command_id: cid.to_string(),
                                         data: content.as_bytes().to_vec(),
                                     });
+                                }
+                                // The call is over: exit code, duration, final status. The item
+                                // stays in `tool_items` so a denial can still mark it.
+                                if let Some(item) = tool_items.get_mut(cid)
+                                    && claude_tools::finish_item(item, b, &content, now_ms())
+                                {
+                                    let _ = tx.send(ProviderEvent::ItemUpserted(item.clone()));
                                 }
                             }
                         }
@@ -1752,6 +2029,12 @@ impl ClaudeCliAdapter {
                         // The turn is over: closing stdin lets the CLI exit.
                         claude_permissions::close(&stdin).await;
                         self.mark_denials(req, &val, &mut tool_items, tx);
+                        // Calls that never got a result (the turn ended first) stop spinning.
+                        for item in tool_items.values_mut() {
+                            if claude_tools::stop_unfinished(item, now_ms()) {
+                                let _ = tx.send(ProviderEvent::ItemUpserted(item.clone()));
+                            }
+                        }
                         if val.get("is_error").and_then(Value::as_bool) == Some(true) {
                             result_error = claude_session::result_error_text(&val);
                             let err_msg = result_error.as_deref().unwrap_or("Claude error");
@@ -1766,8 +2049,12 @@ impl ClaudeCliAdapter {
                                 });
                             }
                         } else if let Some(res) = val.get("result").and_then(Value::as_str) {
-                            if accumulated.is_empty() {
+                            // `result` repeats the last text: used only when nothing streamed.
+                            if !any_text {
                                 accumulated = res.to_string();
+                            }
+                            if accumulated.is_empty() {
+                                continue;
                             }
                             let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
                                 id: msg_id.clone(),
@@ -1814,6 +2101,13 @@ impl ClaudeCliAdapter {
         };
         if resume.is_some() && claude_session::text_says_resume_not_found(&stderr_tail) {
             resume_missing = true;
+        }
+        if let Some(usage) = usage.finish() {
+            let _ = tx.send(ProviderEvent::TurnUsage {
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+                usage,
+            });
         }
         Ok(ClaudeRunOutcome {
             success: status.success(),
@@ -2174,7 +2468,11 @@ impl ProviderAdapter for ClaudeCliAdapter {
 pub struct CodexAppServerAdapter {
     id: String,
     binary: PathBuf,
-    running_pids: Mutex<HashMap<String, u32>>,
+    running_pids: Arc<Mutex<HashMap<String, u32>>>,
+    /// Stdin, Codex thread and turn of each running Fondation thread (approvals, Stop).
+    live: Mutex<HashMap<String, CodexLive>>,
+    /// Approval cards waiting for the user.
+    approvals: codex_approvals::CodexApprovalRegistry,
     /// Catalog of the installed CLI (`codex debug models`, what `model/list` serves), read at the
     /// health check and kept 10 minutes. Empty until then: the manifest list stands in.
     catalog: Mutex<Option<(std::time::Instant, Vec<ModelDescriptor>)>>,
@@ -2185,7 +2483,9 @@ impl CodexAppServerAdapter {
         Self {
             id: id.into(),
             binary: binary.unwrap_or_else(|| PathBuf::from("codex")),
-            running_pids: Mutex::new(HashMap::new()),
+            running_pids: Arc::new(Mutex::new(HashMap::new())),
+            live: Mutex::new(HashMap::new()),
+            approvals: Default::default(),
             catalog: Mutex::new(None),
         }
     }
@@ -2306,6 +2606,11 @@ impl ProviderAdapter for CodexAppServerAdapter {
         req: TurnRequest,
         tx: mpsc::UnboundedSender<ProviderEvent>,
     ) -> Result<(), ProviderError> {
+        // The account's catalog (`codex debug models`, cached 10 minutes) must be loaded before
+        // the default is chosen: without it `default_model` falls back to the bundled manifest,
+        // whose default a ChatGPT account may not offer (first Codex turn after a daemon restart
+        // failed with "model is not supported", pilot 2026-12-15).
+        self.refresh_catalog().await;
         let model = req
             .model_id
             .clone()
@@ -2328,14 +2633,27 @@ impl ProviderAdapter for CodexAppServerAdapter {
         if let Some(pid) = child.id() {
             self.running_pids.lock().insert(req.thread_id.clone(), pid);
         }
-        let mut stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| ProviderError::Protocol("missing codex stdin".into()))?;
+        let stdin: codex_approvals::SharedStdin = Arc::new(tokio::sync::Mutex::new(Some(
+            child
+                .stdin
+                .take()
+                .ok_or_else(|| ProviderError::Protocol("missing codex stdin".into()))?,
+        )));
         let stdout = child
             .stdout
             .take()
             .ok_or_else(|| ProviderError::Protocol("missing codex stdout".into()))?;
+        // Approval answers (`resolve_request`) and Stop (`cancel_turn`) write to the same stdin.
+        let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.live.lock().insert(
+            req.thread_id.clone(),
+            CodexLive {
+                stdin: Arc::clone(&stdin),
+                codex_thread: None,
+                turn_id: None,
+                cancelled: Arc::clone(&cancelled),
+            },
+        );
 
         let init = json!({
             "jsonrpc": "2.0",
@@ -2343,27 +2661,18 @@ impl ProviderAdapter for CodexAppServerAdapter {
             "method": "initialize",
             "params": { "clientInfo": { "name": "fondation-ultra", "version": "0.1.0" } }
         });
-        stdin.write_all(format!("{init}\n").as_bytes()).await?;
+        claude_permissions::write_line(&stdin, &format!("{init}\n")).await;
 
-        let mut start = json!({
-            "jsonrpc": "2.0",
-            "id": 2,
-            "method": "thread/start",
-            "params": {
-                "cwd": req.cwd.display().to_string(),
-                "model": model,
-                "approvalPolicy": match req.runtime_mode {
-                    RuntimeMode::FullAccess => "never",
-                    RuntimeMode::Auto | RuntimeMode::AutoAcceptEdits => "on-request",
-                    RuntimeMode::Supervised => "untrusted",
-                }
-            }
-        });
-        if let Some(cfg) = session_mcp::codex_config(&req.session_mcp) {
-            start["params"]["config"] = cfg;
-        }
-        stdin.write_all(format!("{start}\n").as_bytes()).await?;
-        stdin.flush().await?;
+        // Same Fondation thread, same Codex thread: a turn resumes the Codex thread bound by the
+        // previous one (`provider_session_id`), so Codex keeps its own memory of the thread. A
+        // resume Codex refuses falls back to a fresh thread that gets the conversation replayed.
+        let mut req = req;
+        let mut resuming = req
+            .provider_session_id
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty());
+        let start = codex_thread_open(&req, &model, resuming);
+        claude_permissions::write_line(&stdin, &format!("{start}\n")).await;
 
         let _ = tx.send(ProviderEvent::TurnStarted {
             thread_id: req.thread_id.clone(),
@@ -2372,87 +2681,174 @@ impl ProviderAdapter for CodexAppServerAdapter {
 
         let mut reader = BufReader::new(stdout);
         let mut line_buf = Vec::new();
-        let msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
-        let mut acc = String::new();
+        let mut timeline = codex_items::CodexTimeline::new(
+            &req.thread_id,
+            &req.run_id,
+            &req.cwd.display().to_string(),
+        );
         let mut sent_turn = false;
+        // The turn ended (`turn/completed`) or failed; a read that just stops did neither.
+        let mut finished = false;
+        let mut failure: Option<CodexFailure> = None;
+        let mut usage = turn_usage::CodexUsageTracker::default();
 
         // Lossy and bounded: one bad line must not stop the read and strand the process.
         while let Ok(Some(line)) =
             line_reader::next_line_lossy(&mut reader, &mut line_buf, line_reader::MAX_LINE_BYTES)
                 .await
         {
-            if let Ok(v) = serde_json::from_str::<Value>(&line) {
-                if !sent_turn && v.get("id") == Some(&json!(2)) {
-                    let codex_tid = v
-                        .pointer("/result/thread/id")
-                        .and_then(Value::as_str)
-                        .unwrap_or(&req.thread_id)
-                        .to_string();
-                    let _ = tx.send(ProviderEvent::SessionBound {
-                        thread_id: req.thread_id.clone(),
-                        session_id: codex_tid.clone(),
-                    });
-                    let turn = json!({
-                        "jsonrpc": "2.0",
-                        "id": 3,
-                        "method": "turn/start",
-                        "params": {
-                            "threadId": codex_tid,
-                            "input": [{ "type": "text", "text": req.text }]
-                        }
-                    });
-                    let mut turn = turn;
-                    if let Some(e) = codex_effort_for(req.model_options.as_ref(), &efforts) {
-                        turn["params"]["effort"] = json!(e);
-                    }
-                    if let Some(tier) = codex_service_tier(req.model_options.as_ref()) {
-                        turn["params"]["serviceTier"] = json!(tier);
-                    }
-                    // A dead agent must fail the turn, not leave it waiting for an answer.
-                    stdin.write_all(format!("{turn}\n").as_bytes()).await?;
-                    stdin.flush().await?;
-                    sent_turn = true;
+            let Ok(v) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
+            usage.observe(&v);
+            if resuming && v.get("id") == Some(&json!(2)) && v.get("error").is_some() {
+                tracing::warn!(thread_id = %req.thread_id, "codex thread not resumable, starting a fresh one with the conversation replayed");
+                resuming = false;
+                with_lost_session_replay(&mut req);
+                let start = codex_thread_open(&req, &model, false);
+                claude_permissions::write_line(&stdin, &format!("{start}\n")).await;
+                continue;
+            }
+            // A request of the app-server (it waits for the answer): approvals become cards,
+            // anything else is answered at once so Codex never waits on it.
+            if let (Some(method), Some(rpc_id)) =
+                (v.get("method").and_then(Value::as_str), v.get("id"))
+            {
+                self.on_server_request(
+                    &req, method, rpc_id, &v, &stdin, &timeline, &cancelled, &tx,
+                )
+                .await;
+                continue;
+            }
+            if let Some(f) = codex_turn_failure(&v) {
+                failure = Some(f);
+                finished = true;
+                break;
+            }
+            if !sent_turn && v.get("id") == Some(&json!(2)) {
+                let codex_tid = v
+                    .pointer("/result/thread/id")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&req.thread_id)
+                    .to_string();
+                if let Some(l) = self.live.lock().get_mut(&req.thread_id) {
+                    l.codex_thread = Some(codex_tid.clone());
                 }
-                match v.get("method").and_then(Value::as_str) {
-                    Some("item/agentMessage/delta") => {
-                        if let Some(delta) = v.pointer("/params/delta").and_then(Value::as_str) {
-                            acc.push_str(delta);
-                            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                                id: msg_id.clone(),
-                                thread_id: req.thread_id.clone(),
-                                run_id: req.run_id.clone(),
-                                ordinal: 0,
-                                created_at_ms: now_ms(),
-                                updated_at_ms: now_ms(),
-                                kind: TurnItemKind::AssistantMessage {
-                                    text: acc.clone(),
-                                    streaming: true,
-                                },
-                            }));
-                        }
+                let _ = tx.send(ProviderEvent::SessionBound {
+                    thread_id: req.thread_id.clone(),
+                    session_id: codex_tid.clone(),
+                });
+                let mut turn = json!({
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "turn/start",
+                    "params": {
+                        "threadId": codex_tid,
+                        "input": [{ "type": "text", "text": req.prompt_text() }]
                     }
-                    Some("turn/completed") => {
-                        let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                            id: msg_id.clone(),
-                            thread_id: req.thread_id.clone(),
-                            run_id: req.run_id.clone(),
-                            ordinal: 0,
-                            created_at_ms: now_ms(),
-                            updated_at_ms: now_ms(),
-                            kind: TurnItemKind::AssistantMessage {
-                                text: acc.clone(),
-                                streaming: false,
-                            },
-                        }));
-                        break;
-                    }
-                    _ => {}
+                });
+                if let Some(e) = codex_effort_for(req.model_options.as_ref(), &efforts) {
+                    turn["params"]["effort"] = json!(e);
                 }
+                if let Some(tier) = codex_service_tier(req.model_options.as_ref()) {
+                    turn["params"]["serviceTier"] = json!(tier);
+                }
+                // A dead agent fails the turn: the read below ends and `finished` stays false.
+                claude_permissions::write_line(&stdin, &format!("{turn}\n")).await;
+                sent_turn = true;
+                continue;
+            }
+            // The turn id, for `turn/interrupt` on Stop.
+            let turn_id = if v.get("id") == Some(&json!(3)) {
+                v.pointer("/result/turn/id")
+            } else if v.get("method").and_then(Value::as_str) == Some("turn/started") {
+                v.pointer("/params/turn/id")
+            } else {
+                None
+            };
+            if let Some(t) = turn_id.and_then(Value::as_str) {
+                let interrupt = {
+                    let mut live = self.live.lock();
+                    live.get_mut(&req.thread_id).and_then(|l| {
+                        l.turn_id = Some(t.to_string());
+                        // Stop pressed before the turn had an id: interrupt it now.
+                        cancelled
+                            .load(std::sync::atomic::Ordering::SeqCst)
+                            .then(|| l.codex_thread.clone())
+                            .flatten()
+                    })
+                };
+                if let Some(ct) = interrupt {
+                    claude_permissions::write_line(
+                        &stdin,
+                        &codex_approvals::interrupt_line(&ct, t),
+                    )
+                    .await;
+                }
+            }
+            match v.get("method").and_then(Value::as_str) {
+                Some("serverRequest/resolved") => {
+                    if let Some(id) = v.pointer("/params/requestId") {
+                        self.approvals.forget_rpc(&req.thread_id, id);
+                    }
+                }
+                Some("turn/completed") => {
+                    if v.pointer("/params/turn/status").and_then(Value::as_str)
+                        == Some("interrupted")
+                    {
+                        // Like a stopped Claude turn: a failure the orchestrator ignores once the
+                        // run is cancelled, never a "completed" turn.
+                        failure = Some(CodexFailure {
+                            code: "interrupted".into(),
+                            message: "Codex stopped the turn.".into(),
+                            detail: None,
+                        });
+                    }
+                    finished = true;
+                    break;
+                }
+                _ => {}
+            }
+            for ev in timeline.observe(&v, now_ms()) {
+                let _ = tx.send(ev);
             }
         }
 
+        // Text streamed so far stays, closed, above any failure row; unfinished tools stop.
+        for ev in timeline.finish(now_ms()) {
+            let _ = tx.send(ev);
+        }
+        claude_permissions::close(&stdin).await;
         let _ = child.kill().await;
         self.running_pids.lock().remove(&req.thread_id);
+        self.live.lock().remove(&req.thread_id);
+        // Cards still open belong to a process that is gone: answers to them go nowhere.
+        self.approvals.drain_thread(&req.thread_id);
+        if let Some(usage) = usage.finish() {
+            let _ = tx.send(ProviderEvent::TurnUsage {
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+                usage,
+            });
+        }
+        // A Codex that stops before `turn/completed` (crash, closed pipe) failed the turn.
+        if failure.is_none() && !finished {
+            failure = Some(CodexFailure {
+                code: "provider_exited".into(),
+                message: "Codex stopped before finishing the turn.".into(),
+                detail: None,
+            });
+        }
+        if let Some(f) = failure {
+            let _ = tx.send(ProviderEvent::TurnFailed {
+                thread_id: req.thread_id,
+                run_id: req.run_id,
+                code: f.code,
+                message: f.message,
+                detail: f.detail,
+            });
+            return Ok(());
+        }
         let _ = tx.send(ProviderEvent::TurnCompleted {
             thread_id: req.thread_id,
             run_id: req.run_id,
@@ -2460,20 +2856,92 @@ impl ProviderAdapter for CodexAppServerAdapter {
         Ok(())
     }
 
+    async fn resolve_request(
+        &self,
+        _thread_id: &str,
+        request_id: &str,
+        approved: bool,
+        text: Option<String>,
+    ) -> Result<(), ProviderError> {
+        let Some(p) = self.approvals.take(request_id) else {
+            return Ok(());
+        };
+        let decision = codex_approvals::CodexDecision::from_answer(approved, text.as_deref());
+        let result = codex_approvals::decision_result(&p.method, &p.params, decision);
+        claude_permissions::write_line(
+            &p.stdin,
+            &codex_approvals::response_line(&p.rpc_id, result),
+        )
+        .await;
+        Ok(())
+    }
+
     async fn cancel_turn(&self, thread_id: &str) -> Result<(), ProviderError> {
-        // The pid stays registered until the process exits (end of `run_turn`), so a process that
-        // ignores SIGTERM can still be force-stopped.
+        // T3 Stop: open cards are answered `cancel` and the turn is interrupted, so Codex ends it
+        // itself (`turn/completed`, status interrupted). A Codex that does not end it within
+        // 5 seconds, or a turn without an id yet, gets SIGTERM. The pid stays registered until
+        // the process exits (end of `run_turn`), so it can still be force-stopped.
+        let live = self.live.lock().get(thread_id).cloned();
         let pid = { self.running_pids.lock().get(thread_id).copied() };
-        if let Some(pid) = pid {
-            let _ = Command::new("kill")
-                .args(["-TERM", &pid.to_string()])
-                .status()
-                .await;
+        let Some(live) = live else {
+            if let Some(pid) = pid {
+                let _ = Command::new("kill")
+                    .args(["-TERM", &pid.to_string()])
+                    .status()
+                    .await;
+            }
+            return Ok(());
+        };
+        live.cancelled
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        for p in self.approvals.drain_thread(thread_id) {
+            let result = codex_approvals::decision_result(
+                &p.method,
+                &p.params,
+                codex_approvals::CodexDecision::Cancel,
+            );
+            claude_permissions::write_line(
+                &p.stdin,
+                &codex_approvals::response_line(&p.rpc_id, result),
+            )
+            .await;
         }
+        let interrupted = match (&live.codex_thread, &live.turn_id) {
+            (Some(ct), Some(t)) => {
+                claude_permissions::write_line(
+                    &live.stdin,
+                    &codex_approvals::interrupt_line(ct, t),
+                )
+                .await;
+                true
+            }
+            _ => false,
+        };
+        let Some(pid) = pid else {
+            return Ok(());
+        };
+        let pids = Arc::clone(&self.running_pids);
+        let tid = thread_id.to_string();
+        let grace = if interrupted {
+            CODEX_INTERRUPT_GRACE
+        } else {
+            std::time::Duration::ZERO
+        };
+        tokio::spawn(async move {
+            tokio::time::sleep(grace).await;
+            let still = pids.lock().get(&tid).copied() == Some(pid);
+            if still {
+                let _ = Command::new("kill")
+                    .args(["-TERM", &pid.to_string()])
+                    .status()
+                    .await;
+            }
+        });
         Ok(())
     }
 
     async fn force_stop(&self, thread_id: &str) -> Result<(), ProviderError> {
+        self.approvals.drain_thread(thread_id);
         let pid = { self.running_pids.lock().remove(thread_id) };
         if let Some(pid) = pid {
             let _ = Command::new("kill")
@@ -2482,6 +2950,93 @@ impl ProviderAdapter for CodexAppServerAdapter {
                 .await;
         }
         Ok(())
+    }
+}
+
+/// How long Stop waits for Codex to end an interrupted turn before SIGTERM.
+const CODEX_INTERRUPT_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Live state of a running Codex turn, shared with approval answers and Stop.
+#[derive(Clone)]
+struct CodexLive {
+    stdin: codex_approvals::SharedStdin,
+    codex_thread: Option<String>,
+    turn_id: Option<String>,
+    cancelled: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl CodexAppServerAdapter {
+    /// A JSON-RPC request of the app-server. Approvals open a card (answered by
+    /// `resolve_request`, or `cancel` at once when Stop was already pressed); other requests get
+    /// an immediate answer.
+    #[allow(clippy::too_many_arguments)]
+    async fn on_server_request(
+        &self,
+        req: &TurnRequest,
+        method: &str,
+        rpc_id: &Value,
+        v: &Value,
+        stdin: &codex_approvals::SharedStdin,
+        timeline: &codex_items::CodexTimeline,
+        cancelled: &std::sync::atomic::AtomicBool,
+        tx: &mpsc::UnboundedSender<ProviderEvent>,
+    ) {
+        let params = v.get("params").cloned().unwrap_or(json!({}));
+        if !codex_approvals::is_approval_method(method) {
+            tracing::info!(thread_id = %req.thread_id, method, "codex_server_request_unsupported");
+            claude_permissions::write_line(
+                stdin,
+                &codex_approvals::unsupported_answer_line(rpc_id, method),
+            )
+            .await;
+            return;
+        }
+        if cancelled.load(std::sync::atomic::Ordering::SeqCst) {
+            let result = codex_approvals::decision_result(
+                method,
+                &params,
+                codex_approvals::CodexDecision::Cancel,
+            );
+            claude_permissions::write_line(stdin, &codex_approvals::response_line(rpc_id, result))
+                .await;
+            return;
+        }
+        let files = params
+            .get("itemId")
+            .and_then(Value::as_str)
+            .map(|id| timeline.file_paths(id))
+            .unwrap_or_default();
+        let card_id = format!("apr_{}", uuid::Uuid::now_v7().simple());
+        let kind = codex_approvals::approval_kind(&card_id, method, &params, &files);
+        self.approvals.insert(
+            card_id,
+            codex_approvals::PendingCodexApproval {
+                thread_id: req.thread_id.clone(),
+                rpc_id: rpc_id.clone(),
+                method: method.to_string(),
+                params,
+                stdin: Arc::clone(stdin),
+            },
+        );
+        let now = now_ms();
+        let _ = tx.send(ProviderEvent::RequestOpened {
+            thread_id: req.thread_id.clone(),
+            run_id: req.run_id.clone(),
+            item: TurnItem {
+                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+                ordinal: 0,
+                created_at_ms: now,
+                updated_at_ms: now,
+                kind,
+            },
+        });
+    }
+
+    /// Open approval cards of a thread (tests and diagnostics).
+    pub fn open_approvals(&self, thread_id: &str) -> usize {
+        self.approvals.open_count(thread_id)
     }
 }
 
@@ -2816,13 +3371,20 @@ impl ProviderAdapter for AcpStdioAdapter {
                         "method": "session/prompt",
                         "params": {
                             "sessionId": sid,
-                            "prompt": [{ "type": "text", "text": req.text }]
+                            "prompt": [{ "type": "text", "text": req.prompt_text() }]
                         }
                     });
                     // A dead agent must fail the turn, not leave it waiting for an answer.
                     stdin.write_all(format!("{prompt}\n").as_bytes()).await?;
                     stdin.flush().await?;
                 } else if v.get("id") == Some(&json!(3)) && v.get("method").is_none() {
+                    if let Some(usage) = turn_usage::acp_usage(&v) {
+                        let _ = tx.send(ProviderEvent::TurnUsage {
+                            thread_id: req.thread_id.clone(),
+                            run_id: req.run_id.clone(),
+                            usage,
+                        });
+                    }
                     break;
                 } else if v.get("method").and_then(Value::as_str) == Some("session/update")
                     && let Some(chunk) = v

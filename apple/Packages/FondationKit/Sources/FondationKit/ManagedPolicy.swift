@@ -158,7 +158,7 @@ extension View {
     /// Liquid Glass, sauf pour les captures hors écran (ImageRenderer ne dessine pas le verre).
     @ViewBuilder
     func policySurface<S: Shape>(_ shape: S, fallback: Color, border: Color) -> some View {
-        if ProcessInfo.processInfo.environment["FONDATION_RENDER_DIR"] != nil {
+        if ConversationMemorySettingsView.offscreen {
             self.background(fallback, in: shape).overlay(shape.stroke(border, lineWidth: 1))
         } else {
             self.fondationGlass(shape, fallback: fallback, border: border)

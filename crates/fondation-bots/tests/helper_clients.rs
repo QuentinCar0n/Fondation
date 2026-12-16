@@ -226,10 +226,10 @@ async fn missing_socket_is_helper_unavailable() {
 
 #[tokio::test]
 async fn env_selects_process_client() {
-    let c = helper_client_from(Some(fake().display().to_string()));
+    let dir = tempfile::tempdir().unwrap();
+    let c = helper_client_from(Some(fake().display().to_string()), dir.path());
     assert!(c.call(req("ax_tree", json!({}))).await.unwrap().ok);
 
-    let dir = tempfile::tempdir().unwrap();
     let c = helper_client_with(None, dir.path().join("x.sock"), &dir.path().join("x.token"));
     assert!(dir.path().join("x.token").exists());
     assert!(matches!(
@@ -258,5 +258,20 @@ fn protocol_matches_interface_lines() {
     assert_eq!(
         HelperError::from_body(c.error.as_ref().unwrap()).code(),
         "screen_locked"
+    );
+}
+
+/// A daemon with its own `--data-dir` writes its token there, never in another daemon's folder.
+#[tokio::test]
+async fn socket_client_token_follows_the_data_dir() {
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let _ca = helper_client_from(None, a.path());
+    let before = std::fs::read(a.path().join("computer.token")).unwrap();
+    let _cb = helper_client_from(None, b.path());
+    assert!(b.path().join("computer.token").exists());
+    assert_eq!(
+        std::fs::read(a.path().join("computer.token")).unwrap(),
+        before
     );
 }

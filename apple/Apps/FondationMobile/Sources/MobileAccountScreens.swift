@@ -12,6 +12,11 @@ import SwiftUI
 @MainActor
 enum MobileAccountPresentation {
     static func settingsValue(_ a: AccountStore) -> String {
+        // Keychain unreadable: the saved session is kept, so never "Sign in" here.
+        if a.unavailable != nil { return "Unavailable" }
+        #if DEBUG
+        if !a.isSignedIn && a.isEphemeralBuild { return "Dev build: not persisted" }
+        #endif
         guard a.isSignedIn else { return "Sign in" }
         guard let p = a.profile else { return "Checking" }
         return p.email.isEmpty ? "Signed in" : p.email
@@ -53,7 +58,9 @@ struct MobileAccountScreen: View {
 
     var body: some View {
         Group {
-            if !account.isSignedIn {
+            if account.unavailable != nil {
+                MobileAccountUnavailable()
+            } else if !account.isSignedIn {
                 MobileAccountSignIn()
             } else if !account.isApproved {
                 MobileAccountWaiting()
@@ -64,6 +71,57 @@ struct MobileAccountScreen: View {
         .navigationTitle("Fondation Account")
         .navigationBarTitleDisplayMode(.inline)
         .task { await account.reload() }
+    }
+}
+
+// MARK: - Unavailable
+
+/// The Keychain could not be read (locked before the first unlock, access refused, a build
+/// signed without the keychain entitlement). The saved sign-in is kept: the last known profile
+/// shows dimmed, with Try again, and Start over only when the cause cannot go away by itself.
+struct MobileAccountUnavailable: View {
+    @State private var account = AccountStore.shared
+    @State private var confirmStartOver = false
+
+    var body: some View {
+        MSPage(spacing: 20) {
+            if let p = account.cachedProfile {
+                HStack(spacing: 12) {
+                    AccountAvatarBadge(image: account.cachedAvatarImage,
+                                       initials: AccountAvatarInitials.from(name: p.displayName, email: p.email),
+                                       seed: p.id, size: 44)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(p.displayName.isEmpty ? p.email : p.displayName)
+                            .font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.fg)
+                        if !p.email.isEmpty && !p.displayName.isEmpty {
+                            Text(p.email).font(MSType.footnote).foregroundStyle(T3M.muted)
+                        }
+                    }
+                }
+                .opacity(0.5)
+                .padding(.horizontal, MSMetrics.hig.textInset)
+                .accessibilityElement(children: .combine)
+            }
+            MSSection("Account unavailable", footer: account.unavailable?.explanation) {
+                MSTextButton(label: account.rechecking ? "Checking..." : "Try again", disabled: account.rechecking, fullWidth: true) {
+                    Task { await account.retryUnavailable() }
+                }
+                .accessibilityIdentifier("account.retry")
+                if account.unavailable?.allowsStartOver == true {
+                    MSSeparator()
+                    MSTextButton(label: "Start over", fullWidth: true) { confirmStartOver = true }
+                }
+            }
+            if let error = account.errorMessage, error != account.unavailable?.explanation {
+                Text(error).font(MSType.footnote).foregroundStyle(T3M.danger).padding(.horizontal, MSMetrics.hig.textInset)
+            }
+        }
+        .confirmationDialog("Start over on this iPhone?", isPresented: $confirmStartOver, titleVisibility: .visible) {
+            Button("Start over", role: .destructive) { account.startOver() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This iPhone gets a new identity and you sign in again. It then needs approval from one of your other devices.")
+        }
     }
 }
 
@@ -81,6 +139,12 @@ struct MobileAccountSignIn: View {
             Text("Sign in once to connect to all your computers.")
                 .font(.system(size: 22, weight: .semibold)).foregroundStyle(T3M.fg)
                 .padding(.horizontal, MSMetrics.hig.textInset)
+            #if DEBUG
+            if account.isEphemeralBuild {
+                Text("Dev build: account not persisted. This build keeps the account in memory until it quits.")
+                    .font(MSType.footnote).foregroundStyle(T3M.warning).padding(.horizontal, MSMetrics.hig.textInset)
+            }
+            #endif
             if let error = account.errorMessage {
                 Text(error).font(MSType.footnote).foregroundStyle(T3M.danger).padding(.horizontal, MSMetrics.hig.textInset)
                     .accessibilityIdentifier("account.error")
@@ -115,18 +179,22 @@ struct MobileAccountSignIn: View {
                     }
                 }
             }
-            MSSection("Other methods", footer: "Your keys never leave this iPhone.") {
-                MSActionRow(icon: "apple.logo", label: "Sign in with Apple", chevron: false) {
-                    Task {
-                        guard let r = try? await auth.signInWithApple() else { return }
-                        await account.signInWithApple(identityToken: r.identityToken, rawNonce: r.rawNonce, fullName: r.fullName)
-                    }
+            if account.providers.apple {
+                // Apple's own button (HIG): its mark, wording and full-width shape.
+                AccountAppleSignInButton(.signIn) { result in
+                    Task { await account.signInWithApple { try result.get() } }
                 }
-                MSActionRow(icon: "person.badge.key", label: "Sign in with passkey", separated: true, chevron: false) {
+                .frame(height: 50)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(.horizontal, MSMetrics.hig.textInset)
+                .disabled(account.busy)
+            }
+            MSSection("Other methods", footer: "Your keys never leave this iPhone.") {
+                MSActionRow(icon: AccountProviderStyle.iconToken("passkey"), label: "Sign in with passkey", chevron: false) {
                     Task { await account.signInWithPasskey { try await auth.assertPasskey(options: $0) } }
                 }
                 if account.providers.github {
-                    MSActionRow(icon: "chevron.left.forwardslash.chevron.right", label: "Sign in with GitHub", separated: true, chevron: false) {
+                    MSActionRow(icon: AccountProviderStyle.iconToken("github"), label: "Sign in with GitHub", separated: true, chevron: false) {
                         Task {
                             guard let back = try? await auth.webSignIn(account.api.githubStartURL) else { return }
                             await account.handle(url: back)
@@ -178,23 +246,32 @@ struct MobileAccountProfile: View {
     @State private var deregistering: AccountHostRecord?
     @State private var revoking: AccountDeviceRecord?
     @State private var linking = false
+    @State private var auth = AccountAuthorization()
 
     var body: some View {
         MSPage(spacing: 24) {
-            if let error = AccountDeviceKeys.loadError {
-                Text(error).font(MSType.footnote).foregroundStyle(T3M.danger).padding(.horizontal, MSMetrics.hig.textInset)
-            }
             if let error = account.errorMessage {
                 Text(error).font(MSType.footnote).foregroundStyle(T3M.danger).padding(.horizontal, MSMetrics.hig.textInset)
             }
             if let p = account.profile {
                 MobileAccountHeader(account: account, profile: p)
                     .padding(.top, 4)
-                MSSection("Sign-in methods") {
+                MSSection("Sign-in methods", footer: AccountProviderStyle.isLinked("apple", in: p) || !account.providers.apple ? nil
+                          : "Link your Apple ID to sign in on a new iPhone, iPad or Mac with Face ID or Touch ID.") {
                     ForEach(Array(p.identities.enumerated()), id: \.element.id) { i, id in
                         if i > 0 { MSSeparator(icon: true) }
                         MSRowLayout(icon: Self.icon(id.provider), label: Self.name(id.provider),
+                                    description: AccountProviderStyle.note(id),
                                     detail: Self.identityDetail(id, profile: p))
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("account.method.\(id.provider)")
+                    }
+                    if account.providers.apple && !AccountProviderStyle.isLinked("apple", in: p) {
+                        MSActionRow(icon: AccountProviderStyle.iconToken("apple"), label: "Link Apple", separated: !p.identities.isEmpty,
+                                    disabled: account.busy, chevron: false) {
+                            Task { await account.linkApple { try await auth.signInWithApple() } }
+                        }
+                        .accessibilityIdentifier("account.linkApple")
                     }
                 }
             }
@@ -264,20 +341,13 @@ struct MobileAccountProfile: View {
         }
     }
 
-    static func icon(_ p: String) -> String {
-        switch p { case "apple": "apple.logo"; case "passkey": "person.badge.key"; case "github": "chevron.left.forwardslash.chevron.right"; default: "envelope" }
-    }
+    static func icon(_ p: String) -> String { AccountProviderStyle.iconToken(p) }
 
-    static func name(_ p: String) -> String {
-        switch p { case "email": "E-mail"; case "apple": "Apple"; case "github": "GitHub"; case "passkey": "Passkey"; default: p.capitalized }
-    }
+    static func name(_ p: String) -> String { AccountProviderStyle.name(p) }
 
-    /// The identity's label, unless it only repeats the address the header already shows.
+    /// The connected Apple ID or GitHub account; the e-mail method does not repeat the header.
     static func identityDetail(_ id: AccountIdentity, profile p: AccountProfile) -> String? {
-        let label = id.label.isEmpty ? (id.email ?? "") : id.label
-        if label.isEmpty { return nil }
-        if label.caseInsensitiveCompare(p.email) == .orderedSame { return nil }  // shown in the header
-        return label
+        AccountProviderStyle.detail(id, accountEmail: p.email)
     }
 }
 

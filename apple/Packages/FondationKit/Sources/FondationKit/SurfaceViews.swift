@@ -4261,6 +4261,10 @@ public struct DeviceSurfaceView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 80)
                 } else {
+                    if !running.isEmpty {
+                        DeviceWallView(store: store, devices: running) { store.openDeviceId = $0.id }
+                            .padding(.top, 24)
+                    }
                     HStack {
                         Label("iOS Simulators", systemImage: "iphone")
                             .font(.system(size: 14))
@@ -4273,7 +4277,7 @@ public struct DeviceSurfaceView: View {
                             .accessibilityLabel("Device host")
                             .accessibilityValue("This machine")
                     }
-                    .padding(.top, 33)
+                    .padding(.top, running.isEmpty ? 33 : 8)
                     VStack(spacing: 0) {
                         ForEach(Array(store.devices.enumerated()), id: \.element.id) { i, dev in
                             if i > 0 { Rectangle().fill(T3.divider(scheme)).frame(height: 1) }
@@ -4398,6 +4402,15 @@ private struct DeviceOpenView: View {
     private var settings: DeviceSettings? { store.deviceDetails[device.id]?.settings }
 
     var body: some View {
+        VStack(spacing: 0) {
+            if DeviceWall.live(store.devices).count > 1 {
+                DeviceJumpBar(store: store, current: device) { store.openDeviceId = nil }
+            }
+            screenAndRail
+        }
+    }
+
+    private var screenAndRail: some View {
         GeometryReader { geo in
             let wide = geo.size.width >= 700
             HStack(spacing: 0) {

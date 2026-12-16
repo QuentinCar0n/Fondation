@@ -846,18 +846,20 @@ public final class BrowserInterventionNotifier {
         task?.cancel()
         task = Task { [weak self, weak store] in
             var first = true
+            var watch: LongPoll?
+            // Long polled: the daemon answers when the list changes (LongPoll).
             while !Task.isCancelled {
-                if let store { await self?.poll(store.baseURL, quiet: first, store: store) }
+                guard let url = store?.baseURL.appendingPathComponent("api/preview-stream/interventions") else { return }
+                if watch?.url != url { watch = LongPoll(url, fallback: .seconds(4)); first = true }
+                guard let d = await watch?.next() else { return }
+                if let store { await self?.apply(d, quiet: first, store: store) }
                 first = false
-                try? await Task.sleep(for: .seconds(4))
             }
         }
     }
 
-    private func poll(_ base: URL, quiet: Bool, store: FondationStoreViewModel) async {
-        guard let (d, r) = try? await URLSession.shared.data(from: base.appendingPathComponent("api/preview-stream/interventions")),
-              (r as? HTTPURLResponse)?.statusCode == 200,
-              let list = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]] else { return }
+    private func apply(_ d: Data, quiet: Bool, store: FondationStoreViewModel) async {
+        guard let list = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]] else { return }
         pending = list.compactMap { $0["request_id"] as? String }
         for item in list {
             guard let rid = item["request_id"] as? String, !seen.contains(rid) else { continue }

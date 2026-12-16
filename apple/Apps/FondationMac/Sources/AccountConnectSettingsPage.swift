@@ -87,6 +87,15 @@ struct AccountConnectSettingsPage: View {
         }
     }
 
+    /// Captures de preuve (Debug) : `FONDATION_SETTINGS_ACCOUNT_UNAVAILABLE=1` montre l'état indisponible.
+    private static var previewUnavailable: AccountUnavailableReason? {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["FONDATION_SETTINGS_ACCOUNT_UNAVAILABLE"] == "1" ? .unreadableIdentity : nil
+        #else
+        nil
+        #endif
+    }
+
     private func refreshDaemon() async {
         daemon = await AccountStore.daemonCloudStatus(daemon: store.baseURL) ?? [:]
     }
@@ -94,13 +103,16 @@ struct AccountConnectSettingsPage: View {
     // MARK: Account
 
     @ViewBuilder private var accountSection: some View {
-        SSection("Fondation Connect", subtitle: account.isSignedIn ? "" : "Reach this Mac and your other machines from anywhere. Threads stay end-to-end encrypted: the relay only sees sealed traffic.") {
-            if let error = account.errorMessage {
+        SSection("Fondation Connect", subtitle: account.isSignedIn || account.unavailable != nil ? "" : "Reach this Mac and your other machines from anywhere. Threads stay end-to-end encrypted: the relay only sees sealed traffic.") {
+            if let error = account.errorMessage, account.unavailable == nil {
                 SRow("Something went wrong", error) {
                     SSmallButton("Dismiss") { account.errorMessage = nil }
                 }
             }
-            if !account.isSignedIn {
+            if let why = account.unavailable ?? Self.previewUnavailable {
+                // Trousseau illisible : la session est gardée, jamais « Sign in » ici.
+                MacAccountUnavailableRow(account: account, why: why)
+            } else if !account.isSignedIn {
                 signIn
             } else if !account.isApproved {
                 SRow("Waiting for approval", "Approve this device on a device already signed in to your Fondation account. It shows code \(account.approvalCode).") {
@@ -115,22 +127,34 @@ struct AccountConnectSettingsPage: View {
                 SStackRow("Sign-in methods") {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(p.identities) { id in
-                            HStack {
-                                Text(providerName(id.provider)).font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
-                                // The address is already in the header: not repeated here.
-                                if id.label.caseInsensitiveCompare(p.email) != .orderedSame {
-                                    SMuted(id.label)
+                            HStack(spacing: 8) {
+                                AccountProviderIcon(id.provider, size: 16).foregroundStyle(SettingsColors.strong(scheme))
+                                Text(AccountProviderStyle.name(id.provider)).font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                                // The e-mail method does not repeat the header address; Apple and
+                                // GitHub always name the connected Apple ID or GitHub account.
+                                if let detail = AccountProviderStyle.detail(id, accountEmail: p.email) {
+                                    SMuted(detail).lineLimit(1).truncationMode(.middle)
+                                        .help(AccountProviderStyle.note(id) ?? detail)
                                 }
                                 Spacer()
+                                SMuted("Connected")
                                 if p.identities.count > 1 {
                                     SSmallButton("Remove", destructive: true) { Task { await account.unlink(id) } }
                                 }
                             }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("account.method.\(id.provider)")
                         }
                         HStack(spacing: 8) {
-                            SSmallButton("Add passkey") { Task { await account.addPasskey { try await auth.registerPasskey(options: $0) } } }
-                            if account.providers.github {
-                                SSmallButton("Link GitHub") {
+                            if account.providers.apple && !AccountProviderStyle.isLinked("apple", in: p) {
+                                SSmallButton("Link Apple", icon: "apple.logo") {
+                                    Task { await account.linkApple { try await auth.signInWithApple() } }
+                                }
+                                .accessibilityIdentifier("account.linkApple")
+                            }
+                            SSmallButton("Add passkey", icon: "person.badge.key") { Task { await account.addPasskey { try await auth.registerPasskey(options: $0) } } }
+                            if account.providers.github && !AccountProviderStyle.isLinked("github", in: p) {
+                                SSmallButton("Link GitHub", icon: AccountProviderStyle.iconToken("github")) {
                                     Task {
                                         guard let u = await account.linkGitHubURL(), let back = try? await auth.webSignIn(u) else { return }
                                         await account.handle(url: back)
@@ -166,17 +190,18 @@ struct AccountConnectSettingsPage: View {
         }
         SStackRow("Other methods", "Your devices keep their own keys; signing in never moves them.") {
             HStack(spacing: 8) {
-                SButton("Sign in with Apple", systemImage: "apple.logo") {
-                    Task {
-                        guard let r = try? await auth.signInWithApple() else { return }
-                        await account.signInWithApple(identityToken: r.identityToken, rawNonce: r.rawNonce, fullName: r.fullName)
+                if account.providers.apple {
+                    // Apple's own button (HIG): its mark and wording, not a custom one.
+                    AccountAppleSignInButton(.signIn) { result in
+                        Task { await account.signInWithApple { try result.get() } }
                     }
+                    .frame(width: 180, height: 28)
                 }
-                SButton("Sign in with passkey", systemImage: "person.badge.key") {
+                SButton("Sign in with passkey", systemImage: AccountProviderStyle.iconToken("passkey")) {
                     Task { await account.signInWithPasskey { try await auth.assertPasskey(options: $0) } }
                 }
                 if account.providers.github {
-                    SButton("Sign in with GitHub") {
+                    SButton("Sign in with GitHub", systemImage: AccountProviderStyle.iconToken("github")) {
                         Task {
                             guard let back = try? await auth.webSignIn(account.api.githubStartURL) else { return }
                             await account.handle(url: back)
@@ -197,10 +222,6 @@ struct AccountConnectSettingsPage: View {
         let c = code.filter(\.isNumber)
         guard c.count == 8 else { return }
         Task { await account.verifyEmail(code: c); code = "" }
-    }
-
-    private func providerName(_ p: String) -> String {
-        switch p { case "email": "E-mail"; case "apple": "Apple"; case "github": "GitHub"; case "passkey": "Passkey"; default: p.capitalized }
     }
 
     // MARK: This environment
@@ -613,4 +634,81 @@ struct MacAccountLinkSheet: View {
     }
 
     private func find() { Task { candidate = await account.lookupLinkCode(code) } }
+}
+
+/// Compte indisponible (Trousseau verrouillé, accès refusé, signature sans le droit au Trousseau) :
+/// dernier profil connu estompé, badge « Unavailable », raison, « Try again » et, seulement quand
+/// la cause ne peut pas disparaître seule, « Start over... » avec confirmation. Rien n'est effacé ici.
+struct MacAccountUnavailableRow: View {
+    @Environment(\.colorScheme) private var scheme
+    let account: AccountStore
+    let why: AccountUnavailableReason
+    @State private var retrying = false
+    @State private var confirmStartOver = false
+
+    private var name: String {
+        let p = account.cachedProfile
+        let display = p?.displayName.trimmingCharacters(in: .whitespaces) ?? ""
+        if !display.isEmpty { return display }
+        return p?.email.isEmpty == false ? p!.email : "Account unavailable"
+    }
+
+    private var initials: String {
+        guard let p = account.cachedProfile else { return "" }
+        return T3.monogram(p.displayName.isEmpty ? p.email : p.displayName)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 14) {
+                ZStack {
+                    Circle().fill(SettingsColors.fillStrong(scheme))
+                    if let img = account.cachedAvatarImage {
+                        Image(decorative: img, scale: 1).resizable().interpolation(.high).scaledToFill().clipShape(Circle())
+                    } else if initials.isEmpty {
+                        Image(systemName: "person.fill").font(.system(size: 18, weight: .medium))
+                    } else {
+                        Text(initials).font(.system(size: 18, weight: .semibold))
+                    }
+                }
+                .foregroundStyle(SettingsColors.strong(scheme))
+                .frame(width: 56, height: 56)
+                .opacity(0.5)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 7) {
+                        Text(name).font(SFont.ui(15, .semibold)).foregroundStyle(SettingsColors.strong(scheme).opacity(0.55))
+                            .lineLimit(1).truncationMode(.middle)
+                        SBadge("Unavailable")
+                    }
+                    if let email = account.cachedProfile?.email, !email.isEmpty, email != name {
+                        Text(email).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme).opacity(0.7))
+                            .lineLimit(1).truncationMode(.middle)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            Text(why.explanation).font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                SButton(retrying ? "Checking..." : "Try again") {
+                    retrying = true
+                    Task { _ = await account.retryUnavailable(); retrying = false }
+                }
+                .disabled(retrying)
+                if why.allowsStartOver {
+                    SButton("Start over...") { confirmStartOver = true }
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Account unavailable")
+        .confirmationDialog("Start over on this Mac?", isPresented: $confirmStartOver) {
+            Button("Start over", role: .destructive) { _ = account.startOver() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This Mac gets a new identity and you sign in again. It then needs approval from one of your other devices.")
+        }
+    }
 }

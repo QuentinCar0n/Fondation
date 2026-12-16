@@ -230,7 +230,8 @@ struct DictationJournalTests {
         let journal = DictationJournal(root: root)
         let rec = DictationRecording(originKey: "thread-1", originLabel: "Fix bug", language: .fr)
         var writer: DictationAudioWriter? = try DictationAudioWriter(journal: journal, recording: rec, partSeconds: 10)
-        let signal = (0..<(25 * 16_000)).map { 0.3 * sin(Float($0) * 2 * .pi * 440 / 16_000) }
+        let step: Float = 2 * Float.pi * 440 / 16_000
+        let signal: [Float] = (0..<(25 * 16_000)).map { (i: Int) -> Float in 0.3 * sin(Float(i) * step) }
         for i in stride(from: 0, to: signal.count, by: 1600) { writer?.append(Array(signal[i..<min(i + 1600, signal.count)])) }
         writer?.flush()
         writer = nil   // « kill » : aucune fermeture, aucun manifeste final

@@ -13,12 +13,13 @@ struct MacWorkingIndicatorPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SText(text: "Working indicator", size: 16, weight: .semibold, lineHeight: 24)
+            SText(text: "Working indicator", size: 15, weight: .semibold, lineHeight: 24)
                 .foregroundStyle(SettingsColors.strong(scheme))
                 .padding(.horizontal, 16)
             LazyVGrid(columns: columns, alignment: .leading, spacing: 11.5) {
                 ForEach(WorkingIndicatorStyle.allCases) { s in card(s) }
             }
+            .padding(.horizontal, 16)
         }
         .padding(.bottom, 28)
         .accessibilityIdentifier("working-indicator-picker")

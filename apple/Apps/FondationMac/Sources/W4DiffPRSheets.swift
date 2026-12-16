@@ -32,8 +32,10 @@ func w4ParsePullRequestReference(_ raw: String) -> UInt64? {
 }
 
 /// `POST /api/projects/{pid}/prs` : crée la PR de la branche courante. Renvoie l'URL, ou l'erreur du démon.
-func w4CreatePullRequest(base: URL, projectId: String, title: String, body: String, baseRef: String?, draft: Bool) async -> Result<String, W4PullRequestError> {
-    var req = URLRequest(url: base.appendingPathComponent("api/projects/\(projectId)/prs"))
+/// `threadId` : la PR part du dossier de travail de ce fil (son worktree et sa branche).
+func w4CreatePullRequest(base: URL, projectId: String, threadId: String?, title: String, body: String, baseRef: String?, draft: Bool) async -> Result<String, W4PullRequestError> {
+    let url = FondationStoreViewModel.gitURL(baseURL: base, path: "api/projects/\(projectId)/prs", threadId: threadId)
+    var req = URLRequest(url: url)
     req.httpMethod = "POST"
     req.timeoutInterval = 120
     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -48,8 +50,8 @@ func w4CreatePullRequest(base: URL, projectId: String, title: String, body: Stri
         let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return .failure(W4PullRequestError(message: text.isEmpty ? "HTTP \(status)" : text))
     }
-    let url = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["url"] as? String ?? ""
-    return .success(url.trimmingCharacters(in: .whitespacesAndNewlines))
+    let prURL = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["url"] as? String ?? ""
+    return .success(prURL.trimmingCharacters(in: .whitespacesAndNewlines))
 }
 
 struct W4PullRequestError: Error { let message: String }
@@ -261,7 +263,7 @@ struct W4CreatePullRequestSheet: View {
         busy = true
         error = nil
         Task {
-            let r = await w4CreatePullRequest(base: store.baseURL, projectId: projectId, title: title.trimmingCharacters(in: .whitespaces),
+            let r = await w4CreatePullRequest(base: store.baseURL, projectId: projectId, threadId: store.gitScopeThreadId(projectId: projectId), title: title.trimmingCharacters(in: .whitespaces),
                                               body: bodyText, baseRef: baseRef.trimmingCharacters(in: .whitespaces), draft: draft)
             busy = false
             switch r {

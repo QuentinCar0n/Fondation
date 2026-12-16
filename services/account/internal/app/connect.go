@@ -14,14 +14,11 @@ package app
 //   machine's Noise key (package sealed), stored at most 24 h, then sent in order on the
 //   machine's relay socket. The machine acknowledges each one; an acknowledged request is
 //   deleted. The machine keeps the ids it already ran, so a replay never runs twice.
-// - Push: APNs is wired but stays off until its key is configured.
+// - Push: see push.go (APNs, off until its key is configured).
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/x509"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -31,10 +28,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/rs/zerolog"
 
+	"fondation-ultra/services/account/internal/apns"
 	"fondation-ultra/services/account/internal/certs"
 	"fondation-ultra/services/account/internal/ratelimit"
 	"fondation-ultra/services/account/internal/sealed"
@@ -67,7 +64,8 @@ type connectState struct {
 	hookRate   *ratelimit.Limiter // per machine
 	linkLookup *ratelimit.Limiter // per account: codes cannot be enumerated
 	ackWait    time.Duration
-	apns       *apnsSender
+	apns       *apns.Client
+	pushRate   *ratelimit.Limiter // per machine
 }
 
 // initConnect wires the relay callbacks and the hourly cleanup.
@@ -78,15 +76,9 @@ func (s *Server) initConnect() {
 		hookRate:   ratelimit.New(120, time.Minute),
 		linkLookup: ratelimit.New(20, time.Minute),
 		ackWait:    8 * time.Second,
+		pushRate:   ratelimit.New(120, time.Minute),
 	}
-	if s.cfg.PushEnabled() {
-		a, err := newAPNs(s.cfg.APNsKeyID, s.cfg.APNsTeamID, s.cfg.APNsTopic, s.cfg.APNsPrivateKey)
-		if err != nil {
-			s.log.Error().Err(err).Msg("apns_key_invalid")
-		} else {
-			s.connect.apns = a
-		}
-	}
+	s.initPush()
 	s.relay.OnHostReady = func(hostID string) { s.kickWebhooks(hostID, true) }
 	s.relay.OnHostText = s.onHostText
 	go s.connectJanitor()
@@ -98,9 +90,8 @@ func (s *Server) connectRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/host-links/{code}/approve", s.authed(true, s.approveHostLink))
 	mux.HandleFunc("DELETE /v1/hosts/me", s.unlinkSelf)
 	mux.HandleFunc("GET /v1/hosts/me/connect", s.hostConnectInfo)
-	mux.HandleFunc("POST /v1/hosts/me/push", s.hostPush)
 	mux.HandleFunc("POST /v1/hooks/{host}/{token}", s.receiveWebhook)
-	mux.HandleFunc("POST /v1/devices/push-token", s.authed(true, s.registerPushToken))
+	s.pushRoutes(mux)
 }
 
 func (s *Server) connectJanitor() {
@@ -110,6 +101,7 @@ func (s *Server) connectJanitor() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		_, _ = s.db.Exec(ctx, `DELETE FROM webhook_queue WHERE expires_at < now()`)
 		_, _ = s.db.Exec(ctx, `DELETE FROM host_links WHERE expires_at < now()`)
+		_, _ = s.db.Exec(ctx, `DELETE FROM live_activity_tokens WHERE expires_at < now()`)
 		cancel()
 	}
 }
@@ -576,153 +568,4 @@ func (s *Server) onHostText(hostID string, data []byte) {
 	if ch != nil {
 		ch <- a
 	}
-}
-
-// ── Activity push (APNs, off until configured) ──
-
-var pushTokenRe = regexp.MustCompile(`^[0-9a-fA-F]{64,200}$`)
-
-func (s *Server) registerPushToken(w http.ResponseWriter, r *http.Request) {
-	p := principalFrom(r.Context())
-	var body struct {
-		Token   string `json:"token"`
-		Sandbox bool   `json:"sandbox"`
-	}
-	if err := readJSON(r, &body); err != nil || (body.Token != "" && !pushTokenRe.MatchString(body.Token)) {
-		writeErr(w, http.StatusBadRequest, "bad_request", "A hex APNs device token is required.")
-		return
-	}
-	var tok *string
-	if body.Token != "" {
-		tok = &body.Token
-	}
-	if _, err := s.db.Exec(r.Context(), `UPDATE devices SET push_token = $3, push_sandbox = $4 WHERE id = $1 AND account_id = $2`,
-		p.DeviceID, p.AccountID, tok, body.Sandbox); err != nil {
-		s.internalErr(w, r, err, "push_token_failed")
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"saved": tok != nil, "push_configured": s.connect.apns != nil})
-}
-
-// pushNotConfigured is the clear message the daemon and the apps show.
-const pushNotConfigured = "Push to mobile is off: the account service has no APNs key. Set APNS_KEY_ID, APNS_TEAM_ID, APNS_TOPIC and APNS_PRIVATE_KEY. Until then the apps notify locally while they are connected to the machine."
-
-// hostPush sends a short activity alert to the account's devices. The machine decides the
-// text and never sends thread content (a title such as "Turn finished on Mac mini").
-func (s *Server) hostPush(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	h, err := s.hostByToken(ctx, hostToken(r))
-	if err != nil || h.Status != "approved" {
-		writeErr(w, http.StatusUnauthorized, "auth_invalid", "This machine is not linked.")
-		return
-	}
-	if s.connect.apns == nil {
-		writeErr(w, http.StatusServiceUnavailable, "push_not_configured", pushNotConfigured)
-		return
-	}
-	var body struct {
-		Title  string `json:"title"`
-		Body   string `json:"body"`
-		Thread string `json:"thread_id"`
-	}
-	if err := readJSON(r, &body); err != nil || strings.TrimSpace(body.Title) == "" {
-		writeErr(w, http.StatusBadRequest, "bad_request", "title is required.")
-		return
-	}
-	rows, err := s.db.Query(ctx, `SELECT push_token, push_sandbox FROM devices WHERE account_id = $1 AND status = 'approved' AND push_token IS NOT NULL`, h.AccountID)
-	if err != nil {
-		s.internalErr(w, r, err, "host_push_failed")
-		return
-	}
-	type target struct {
-		token   string
-		sandbox bool
-	}
-	var targets []target
-	for rows.Next() {
-		var t target
-		if rows.Scan(&t.token, &t.sandbox) == nil {
-			targets = append(targets, t)
-		}
-	}
-	rows.Close()
-	payload, _ := json.Marshal(map[string]any{
-		"aps":       map[string]any{"alert": map[string]string{"title": truncate(body.Title, 120), "body": truncate(body.Body, 240)}, "sound": "default", "thread-id": body.Thread},
-		"fondation": map[string]string{"host": h.ID, "thread": body.Thread},
-	})
-	sent := 0
-	for _, t := range targets {
-		if err := s.connect.apns.send(ctx, t.token, t.sandbox, payload); err == nil {
-			sent++
-		} else {
-			zerolog.Ctx(ctx).Info().Err(err).Msg("apns_send_failed")
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"sent": sent, "devices": len(targets)})
-}
-
-type apnsSender struct {
-	keyID, teamID, topic string
-	key                  *ecdsa.PrivateKey
-	base                 map[bool]string // sandbox → base URL
-	http                 *http.Client
-	mu                   sync.Mutex
-	jwt                  string
-	jwtAt                time.Time
-}
-
-func newAPNs(keyID, teamID, topic, pemKey string) (*apnsSender, error) {
-	block, _ := pem.Decode([]byte(pemKey))
-	if block == nil {
-		return nil, errors.New("apns key: no PEM block")
-	}
-	k, err := x509.ParsePKCS8PrivateKey(block.Bytes)
-	if err != nil {
-		return nil, fmt.Errorf("apns key: %w", err)
-	}
-	ec, ok := k.(*ecdsa.PrivateKey)
-	if !ok {
-		return nil, errors.New("apns key: not an EC key")
-	}
-	return &apnsSender{keyID: keyID, teamID: teamID, topic: topic, key: ec,
-		base: map[bool]string{false: "https://api.push.apple.com", true: "https://api.sandbox.push.apple.com"},
-		http: &http.Client{Timeout: 10 * time.Second}}, nil
-}
-
-// bearer returns the provider token, renewed every 50 minutes (Apple refuses older than 1 h).
-func (a *apnsSender) bearer(now time.Time) (string, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.jwt != "" && now.Sub(a.jwtAt) < 50*time.Minute {
-		return a.jwt, nil
-	}
-	t := jwt.NewWithClaims(jwt.SigningMethodES256, jwt.MapClaims{"iss": a.teamID, "iat": now.Unix()})
-	t.Header["kid"] = a.keyID
-	s, err := t.SignedString(a.key)
-	if err != nil {
-		return "", err
-	}
-	a.jwt, a.jwtAt = s, now
-	return s, nil
-}
-
-func (a *apnsSender) send(ctx context.Context, deviceToken string, sandbox bool, payload []byte) error {
-	tok, err := a.bearer(time.Now())
-	if err != nil {
-		return err
-	}
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, a.base[sandbox]+"/3/device/"+deviceToken, strings.NewReader(string(payload)))
-	req.Header.Set("authorization", "bearer "+tok)
-	req.Header.Set("apns-topic", a.topic)
-	req.Header.Set("apns-push-type", "alert")
-	resp, err := a.http.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("apns %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
-	}
-	return nil
 }

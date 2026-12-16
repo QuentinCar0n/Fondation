@@ -101,13 +101,18 @@ pub fn send_now_command(
             run_id: q.run_id.clone(),
             text: q.text.clone(),
             attachments: q.attachments.clone(),
-            model_id: None,
-            provider_instance_id: None,
+            model_id: q.model_id.clone(),
+            provider_instance_id: q.provider_instance_id.clone(),
             runtime_mode: None,
             interaction_mode: None,
         }),
-        // A steer carries text only: a message with attachments waits for its own turn.
-        SendNowMode::Steer if q.attachments.is_empty() && !q.text.trim().is_empty() => {
+        // A steer carries text only: a message with attachments waits for its own turn, and so
+        // does one sent to another provider (the running session cannot take it).
+        SendNowMode::Steer
+            if q.attachments.is_empty()
+                && !q.text.trim().is_empty()
+                && q.provider_instance_id.is_none() =>
+        {
             Some(OrchestrationCommand::SteerRun {
                 thread_id: thread_id.into(),
                 steer_id: format!("str_{}", q.run_id),
@@ -564,6 +569,8 @@ mod tests {
             attachments: vec![],
             queued_at_ms: 0,
             sender: None,
+            provider_instance_id: None,
+            model_id: None,
         };
         match send_now_command("t1", &q, &RunState::Idle) {
             Some(OrchestrationCommand::SendTurn {

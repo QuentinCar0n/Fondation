@@ -219,7 +219,7 @@ struct WorktreesSettingsPage: View {
         // Politique gérée : « <org>'s policy does not allow project worktree layout commands. »
         ManagedPolicyNote("worktreeLayoutCommands", base: store.baseURL).padding(.horizontal, 16)
         SSection("Creation") {
-            SRow("Worktree location", "Folder where new worktrees are created, on any drive, such as ~/worktrees. Existing worktrees stay where they are. Leave empty to use the project's .fondation-worktrees folder.") {
+            SRow("Worktree location", "Folder where new worktrees are created, on any drive, such as ~/worktrees. Existing worktrees stay where they are. Leave empty to use Fondation's worktrees folder, outside the repository.") {
                 STextField(placeholder: "Default", text: $location, width: 176)
                     .accessibilityLabel("Worktree location")
                     .overlay(alignment: .trailing) { SResetIcon(!location.isEmpty, label: "Reset worktree location to default") { location = "" }.padding(.trailing, 4) }
@@ -366,7 +366,7 @@ struct EnvironmentsSettingsPage: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            SText(text: "Environments", size: 16, weight: .semibold, lineHeight: 24).foregroundStyle(SettingsColors.strong(scheme))
+            SText(text: "Environments", size: 15, weight: .semibold, lineHeight: 24).foregroundStyle(SettingsColors.strong(scheme))
             HStack(spacing: 1) {
                 segment("Map", "map")
                 segment("List", "list")
@@ -538,7 +538,7 @@ struct EnvironmentsSettingsPage: View {
                 }
                 .padding(2)
                 .background(RoundedRectangle(cornerRadius: 8).fill(nodeBg.opacity(0.9)))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.white.opacity(0.048), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(scheme == .dark ? 0.048 : 0.08), lineWidth: 1))
             }
             .padding(.horizontal, 12)
             .frame(height: 38)
@@ -789,7 +789,8 @@ struct MaintenanceSettingsPage: View {
     @Bindable var store: FondationStoreViewModel
     @Binding var scopeProject: String
     @AppStorage(Pref.providerUpdateChecks) private var updateChecks = true
-    @AppStorage(Pref.continueAfterRestart) private var continueAfterRestart = true
+    /// Daemon setting (`settings.continueAfterRestart`, default on), read by fondationd at boot.
+    @State private var restartResume = RestartResumeSetting()
     @AppStorage(Pref.deleteBrowserArtifactsDays) private var artifactDays = 0
     @AppStorage(Pref.deleteLogsDays) private var logDays = 0
     @AppStorage(Pref.lastCleanup) private var lastCleanup = "0 removed, 0 kept"
@@ -804,10 +805,15 @@ struct MaintenanceSettingsPage: View {
             SRow("Provider update checks", "Check installed provider CLIs for newer available versions and fetch model catalog updates. When off, new models may not appear.") {
                 SSwitch(isOn: $updateChecks, label: "Check provider versions")
             }
-            SRow("Continue threads after restarts", "Automatically resume interrupted threads after an update, crash, or machine restart on the selected environments.") {
-                SSwitch(isOn: $continueAfterRestart, label: "Continue threads after restarts")
+            SRow("Resume interrupted turns after restart", "When Fondation restarts during a turn (update, crash, machine restart), continue the agent's session where it stopped. Off: the turn shows Retry instead.") {
+                SSwitch(isOn: Binding(get: { restartResume.on }, set: { v in
+                    ProjectOverrideIndex.shared.noteWrite([RestartResume.settingKey], scopeProject)
+                    restartResume.set(store, scopeProject, v)
+                }), label: "Resume interrupted turns after restart")
             }
+            .titleExtra { SProvenanceButton(environment: store.shell?.environment.name ?? "This Mac", value: restartResume.on ? "On" : "Off", builtIn: "On", isSet: restartResume.isSet) }
         }
+        .task(id: "\(store.baseURL.absoluteString)|\(scopeProject)") { await restartResume.load(store, scopeProject) }
         SSection("Background activity") {
             BackgroundActivityRow(scopeProject: scopeProject)
             SRow("Keep awake while agents work", "Stop the computer from going to sleep while agents are working, and let it sleep once they finish. Closing a laptop lid still puts it to sleep.") {
@@ -1125,6 +1131,8 @@ struct ArchiveSettingsPage: View {
                 SButton("Unarchive all", systemImage: "arrow.uturn.backward") { unarchive(threads) }
             }
         }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 24)
         if groups.isEmpty {
             SSection("Archived threads") {
                 if loading {

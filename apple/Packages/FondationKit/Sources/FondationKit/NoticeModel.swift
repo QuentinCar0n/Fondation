@@ -217,6 +217,9 @@ public struct NoticePreferences: Equatable, Sendable {
     public var mutedProjects: Set<String>
     /// Finer switches inside a setting (iOS keeps "Questions" apart from "Approval requests").
     public var disabledCategories: Set<NoticeCategory>
+    /// Categories a push from the machine delivers while the app is in the background (iOS with
+    /// push to mobile on): the local watcher records them without a second system alert.
+    public var remoteCategories: Set<NoticeCategory> = []
 
     public init(enabled: [NoticeSetting: Bool] = [:], system: Bool = true, sound: Bool = true, inApp: Bool = true,
                 mutedThreads: Set<String> = [], mutedProjects: Set<String> = [], disabledCategories: Set<NoticeCategory> = []) {
@@ -281,6 +284,8 @@ public struct NoticeContext: Equatable, Sendable {
 /// Why a submission reached the surfaces it did.
 public enum NoticeReason: String, Codable, Sendable {
     case delivered, duplicate, viewingThread, coalesced, dismissed, disabled, muted, peerActive, rateLimited
+    /// In the background, a push from the machine brings this alert: history and badge only here.
+    case remotePush
 }
 
 public struct NoticeDecision: Equatable, Sendable {
@@ -474,6 +479,10 @@ public struct NoticeEngine: Equatable, Sendable {
             if let t = d.threadId, c.peers.contains(where: { $0.active && $0.viewingThreadId == t }) { record.read = true }
             insertHistory(record)
             return NoticeDecision(surfaces: [.history, .badge], reason: .peerActive, record: record)
+        }
+        if p.remoteCategories.contains(d.category) {
+            insertHistory(record)
+            return NoticeDecision(surfaces: [.history, .badge], reason: .remotePush, record: record)
         }
         insertHistory(record)
         let wantsSound = p.sound && !c.quiet

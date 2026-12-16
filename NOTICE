@@ -47,5 +47,14 @@ The macOS app links Sparkle (https://sparkle-project.org), MIT License,
 Copyright (c) 2006-2013 Andy Matuschak and the Sparkle Project contributors.
 The full license ships inside Sparkle.framework.
 
+-------------------------------------------------------------------------------
+Third-party artwork: GitHub mark (Primer Octicons)
+-------------------------------------------------------------------------------
+
+The GitHub mark in the apps' asset catalogs (GitHubMark.imageset) is the mark-github icon of
+Primer Octicons (https://github.com/primer/octicons), MIT License, Copyright (c) 2026 GitHub
+Inc. GitHub and the GitHub mark are trademarks of GitHub, Inc., used only to label the GitHub
+sign-in method.
+
 Rust crates and Swift packages used by Fondation keep their own licenses (mostly MIT or
 Apache-2.0); see Cargo.lock and the Swift package manifests for the full list.

@@ -379,6 +379,95 @@ func TestSignInWithApple(t *testing.T) {
 	}
 }
 
+// Links Sign in with Apple to an account made with e-mail, then signs in with Apple on a new
+// device. Apple may leave the address out of later tokens: the first one stays on the row.
+func TestLinkAppleToExistingAccount(t *testing.T) {
+	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	jwks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]string{{
+			"kty": "RSA", "kid": "test-kid", "alg": "RS256",
+			"n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()),
+			"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes()),
+		}}})
+	}))
+	defer jwks.Close()
+	e := newEnv(t, func(c *config.Config) { c.AppleJWKSURL = jwks.URL })
+	e.s.apple = NewAppleVerifier(jwks.URL, []string{"dev.fondation.test"})
+	sub := "001234.link-" + uniqueEmail("s")
+	mint := func(nonce, email string) string {
+		sum := sha256.Sum256([]byte(nonce))
+		claims := jwt.MapClaims{
+			"iss": "https://appleid.apple.com", "aud": "dev.fondation.test", "sub": sub,
+			"iat": time.Now().Unix(), "exp": time.Now().Add(5 * time.Minute).Unix(), "nonce": hex.EncodeToString(sum[:]),
+		}
+		if email != "" {
+			claims["email"], claims["email_verified"], claims["is_private_email"] = email, "true", "true"
+		}
+		tok := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+		tok.Header["kid"] = "test-kid"
+		s, _ := tok.SignedString(key)
+		return s
+	}
+	appleRow := func(sess map[string]any) map[string]any {
+		_, acc := e.do("GET", "/v1/account", bearer(sess), nil)
+		for _, raw := range acc["identities"].([]any) {
+			if id := raw.(map[string]any); id["provider"] == "apple" {
+				return id
+			}
+		}
+		return nil
+	}
+
+	root := newDev(t)
+	st, sess := e.signInEmail(uniqueEmail("apple-owner"), root, false)
+	if st != 200 {
+		t.Fatalf("email sign-in: %d %v", st, sess)
+	}
+	// Wrong nonce: refused, nothing linked.
+	if st, _ := e.do("POST", "/v1/account/link/apple", bearer(sess), map[string]string{"identity_token": mint("n1", ""), "nonce": "other"}); st != 401 {
+		t.Fatalf("wrong nonce linked: %d", st)
+	}
+	relay := "abc123@privaterelay.appleid.com"
+	if st, body := e.do("POST", "/v1/account/link/apple", bearer(sess), map[string]string{"identity_token": mint("n2", relay), "nonce": "n2"}); st != 200 || body["provider"] != "apple" {
+		t.Fatalf("link apple: %d %v", st, body)
+	}
+	row := appleRow(sess)
+	if row == nil || row["email"] != relay || row["label"] != relay {
+		t.Fatalf("apple row after link: %v", row)
+	}
+	// Linking again with a token without an address keeps the stored one.
+	if st, _ := e.do("POST", "/v1/account/link/apple", bearer(sess), map[string]string{"identity_token": mint("n3", ""), "nonce": "n3"}); st != 200 {
+		t.Fatalf("relink: %d", st)
+	}
+	if row := appleRow(sess); row["email"] != relay {
+		t.Fatalf("relink lost the address: %v", row)
+	}
+	// Another account cannot take this Apple ID, and does not change its row.
+	_, other := e.signInEmail(uniqueEmail("apple-other"), newDev(t), false)
+	if st, _ := e.do("POST", "/v1/account/link/apple", bearer(other), map[string]string{"identity_token": mint("n4", "x@example.test"), "nonce": "n4"}); st != 409 {
+		t.Fatalf("apple id taken by another account: %d", st)
+	}
+	if row := appleRow(sess); row["email"] != relay {
+		t.Fatalf("other account changed the row: %v", row)
+	}
+	// Sign in with Apple on a new device lands in the same account, waiting for approval.
+	fresh := newDev(t)
+	tok := mint("n5", "")
+	st, s2 := e.do("POST", "/v1/auth/apple", "", map[string]any{"identity_token": tok, "nonce": "n5", "device": fresh.input(tok, "New Mac")})
+	if st != 200 || s2["account_id"] != sess["account_id"] || s2["device_status"] != "pending" {
+		t.Fatalf("apple sign-in on a new device: %d %v", st, s2)
+	}
+}
+
+// Every account, new or made before plans existed, reads as Ultra: there is a single tier.
+func TestAccountPlan(t *testing.T) {
+	e := newEnv(t, nil)
+	_, sess := e.signInEmail(uniqueEmail("plan"), newDev(t), false)
+	if _, acc := e.do("GET", "/v1/account", bearer(sess), nil); acc["plan"] != "Ultra" {
+		t.Fatalf("plan of a new account: %v", acc["plan"])
+	}
+}
+
 func TestGitHubOAuth(t *testing.T) {
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

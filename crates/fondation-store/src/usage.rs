@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
 
-use fondation_protocol::{Project, ThreadSummary, TurnItem, TurnItemKind};
+use fondation_protocol::{Project, ThreadSummary};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -139,6 +139,14 @@ impl SourceAmount {
     }
 }
 
+fn merge_sources(into: &mut BTreeMap<String, SourceAmount>, from: BTreeMap<String, SourceAmount>) {
+    for (k, v) in from {
+        let e = into.entry(k).or_default();
+        e.cost_usd += v.cost_usd;
+        e.total_tokens += v.total_tokens;
+    }
+}
+
 /// Une heure UTC ("AAAA-MM-JJTHH"), pour la vue "Past 24h" (graphique et ventilation horaires).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct HourUsage {
@@ -210,6 +218,10 @@ pub struct UsageReport {
     pub by_hour: Vec<HourUsage>,
     pub by_model: Vec<ModelUsage>,
     pub by_project: Vec<ProjectUsage>,
+    /// Conversations (Fondation threads) of the period from the usage ledger, deleted ones
+    /// included ("Deleted conversation").
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub by_thread: Vec<ThreadUsage>,
     pub agent_scan: Option<AgentScanInfo>,
     /// Rapport servi depuis le cache de la page Usage : heure de calcul (ms epoch).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -226,6 +238,9 @@ pub struct UsageReport {
     /// jours locaux. Les heures (`by_hour`) restent en UTC ; le client les affiche en local.
     #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub tz_offset_min: i32,
+    /// Ledger tokens per turn, for `apply_ledger_tokens` (not sent to clients).
+    #[serde(skip)]
+    pub ledger_tokens: Vec<LedgerTokens>,
 }
 
 fn is_zero_i32(v: &i32) -> bool {
@@ -389,6 +404,47 @@ fn cost_of(model: &str, t: &TokenCounts) -> f64 {
         / 1_000_000.0
 }
 
+/// Tokens of one Fondation turn from the usage ledger, kept on the report (not serialized) so
+/// the agent-log merge can drop the turns its logs already count (same provider session).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LedgerTokens {
+    pub thread_id: String,
+    pub session_id: Option<String>,
+    /// Driver kind ("claude", "codex"...): key of the per-agent split of days and hours.
+    pub provider_kind: String,
+    pub provider: String,
+    pub model: String,
+    pub hour: String,
+    pub day: String,
+    pub tokens: TokenCounts,
+    /// Cost the provider reported, used when the model has no price.
+    pub reported_cost_usd: f64,
+}
+
+/// Usage of one conversation (Fondation thread), from the ledger. A deleted thread keeps its
+/// numbers and shows as "Deleted conversation".
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ThreadUsage {
+    pub thread_id: String,
+    pub title: String,
+    #[serde(default)]
+    pub deleted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    pub runs: u64,
+    pub messages: u64,
+    pub last_active_ms: i64,
+    #[serde(flatten)]
+    pub tokens: TokenCounts,
+}
+
+/// Title shown for a thread that no longer exists.
+pub const DELETED_THREAD_TITLE: &str = "Deleted conversation";
+/// Name shown for a project that no longer exists.
+pub const DELETED_PROJECT_NAME: &str = "Deleted project";
+/// Conversations listed in `by_thread`, most expensive first.
+const MAX_THREADS: usize = 100;
+
 impl FondationStore {
     /// Statistiques Fondation depuis `since_ms` (threads, messages utilisateur, runs, lignes).
     pub fn usage_report(&self, since_ms: i64) -> Result<UsageReport, StoreError> {
@@ -396,90 +452,129 @@ impl FondationStore {
     }
 
     /// Comme `usage_report`, avec des jours locaux pour un fuseau à `offset_min` minutes d'UTC.
+    /// Les chiffres viennent du registre d'usage (`usage_ledger`) : un thread supprimé, archivé
+    /// puis purgé, ou un projet supprimé garde ses tours, messages, lignes et tokens.
     pub fn usage_report_tz(
         &self,
         since_ms: i64,
         offset_min: i32,
     ) -> Result<UsageReport, StoreError> {
-        let conn = self.conn.lock();
-        let mut projects: HashMap<String, String> = HashMap::new();
-        {
-            let mut stmt = conn.prepare("SELECT payload FROM proj_projects")?;
-            for r in stmt.query_map([], |r| r.get::<_, Vec<u8>>(0))? {
-                let p: Project = rmp_serde::from_slice(&r?)?;
-                projects.insert(p.id, p.name);
-            }
-        }
-        let mut threads: HashMap<String, ThreadSummary> = HashMap::new();
-        {
-            let mut stmt = conn.prepare("SELECT payload FROM proj_threads")?;
-            for r in stmt.query_map([], |r| r.get::<_, Vec<u8>>(0))? {
-                if let Ok(t) = rmp_serde::from_slice::<ThreadSummary>(&r?) {
-                    threads.insert(t.id.clone(), t);
+        let (projects, titles, rows) = {
+            let conn = self.conn.lock();
+            let mut projects: HashMap<String, String> = HashMap::new();
+            {
+                let mut stmt = conn.prepare("SELECT payload FROM proj_projects")?;
+                for r in stmt.query_map([], |r| r.get::<_, Vec<u8>>(0))? {
+                    let p: Project = rmp_serde::from_slice(&r?)?;
+                    projects.insert(p.id, p.name);
                 }
             }
-        }
+            let mut titles: HashMap<String, String> = HashMap::new();
+            {
+                let mut stmt = conn.prepare("SELECT payload FROM proj_threads")?;
+                for r in stmt.query_map([], |r| r.get::<_, Vec<u8>>(0))? {
+                    if let Ok(t) = rmp_serde::from_slice::<ThreadSummary>(&r?) {
+                        titles.insert(t.id, t.title);
+                    }
+                }
+            }
+            let rows = crate::usage_ledger::ledger_rows_since(&conn, since_ms)?;
+            (projects, titles, rows)
+        };
 
         let mut by_day: BTreeMap<String, DayUsage> = BTreeMap::new();
         let mut by_hour: BTreeMap<String, HourUsage> = BTreeMap::new();
         let mut by_model: HashMap<(String, String), (HashSet<String>, u64)> = HashMap::new();
         let mut by_project: HashMap<String, (HashSet<String>, u64)> = HashMap::new();
-        let mut runs_seen: HashSet<String> = HashSet::new();
+        let mut by_thread: HashMap<String, ThreadUsage> = HashMap::new();
         let mut active_threads: HashSet<String> = HashSet::new();
+        let mut ledger_tokens: Vec<LedgerTokens> = Vec::new();
         let mut totals = UsageTotals::default();
-        {
-            let mut stmt =
-                conn.prepare("SELECT payload FROM proj_turn_items WHERE updated_at >= ?1")?;
-            for r in stmt.query_map([since_ms], |r| r.get::<_, Vec<u8>>(0))? {
-                let Ok(item) = rmp_serde::from_slice::<TurnItem>(&r?) else {
-                    continue;
-                };
-                if item.created_at_ms < since_ms {
-                    continue;
-                }
-                let day = local_day_from_ms(item.created_at_ms, offset_min);
-                let du = by_day.entry(day.clone()).or_insert_with(|| DayUsage {
-                    day,
+        for row in &rows {
+            let day = local_day_from_ms(row.started_at_ms, offset_min);
+            let hour = hour_from_ms(row.started_at_ms);
+            let msgs = row.user_messages;
+            let du = by_day.entry(day.clone()).or_insert_with(|| DayUsage {
+                day: day.clone(),
+                ..Default::default()
+            });
+            du.runs += 1;
+            du.messages += msgs;
+            by_hour
+                .entry(hour.clone())
+                .or_insert_with(|| HourUsage {
+                    hour: hour.clone(),
                     ..Default::default()
-                });
-                if runs_seen.insert(item.run_id.clone()) {
-                    du.runs += 1;
-                    totals.runs += 1;
-                }
-                if matches!(item.kind, TurnItemKind::UserMessage { .. }) {
-                    let hour = hour_from_ms(item.created_at_ms);
-                    by_hour
-                        .entry(hour.clone())
-                        .or_insert_with(|| HourUsage {
-                            hour,
-                            ..Default::default()
-                        })
-                        .messages += 1;
-                    du.messages += 1;
-                    totals.messages += 1;
-                    active_threads.insert(item.thread_id.clone());
-                    if let Some(t) = threads.get(&item.thread_id) {
-                        let key = (
-                            t.provider_instance_id.clone(),
-                            t.model_id.clone().unwrap_or_else(|| "default".into()),
-                        );
-                        let e = by_model.entry(key).or_default();
-                        e.0.insert(t.id.clone());
-                        e.1 += 1;
-                        let p = by_project.entry(t.project_id.clone()).or_default();
-                        p.0.insert(t.id.clone());
-                        p.1 += 1;
-                    }
-                }
+                })
+                .messages += msgs;
+            totals.runs += 1;
+            totals.messages += msgs;
+            totals.lines_added += row.lines_added;
+            totals.lines_removed += row.lines_removed;
+            active_threads.insert(row.thread_id.clone());
+            let provider = if row.provider_instance_id.is_empty() {
+                row.provider_kind.clone()
+            } else {
+                row.provider_instance_id.clone()
+            };
+            let model = row
+                .model
+                .clone()
+                .filter(|m| !m.is_empty())
+                .unwrap_or_else(|| "default".into());
+            let e = by_model
+                .entry((provider.clone(), model.clone()))
+                .or_default();
+            e.0.insert(row.thread_id.clone());
+            e.1 += msgs;
+            if let Some(pid) = row.project_id.as_ref().filter(|p| !p.is_empty()) {
+                let p = by_project.entry(pid.clone()).or_default();
+                p.0.insert(row.thread_id.clone());
+                p.1 += msgs;
             }
-        }
-        {
-            let mut stmt = conn.prepare(
-                "SELECT COALESCE(SUM(added),0), COALESCE(SUM(removed),0) FROM checkpoints WHERE created_at >= ?1",
-            )?;
-            let (a, r): (i64, i64) = stmt.query_row([since_ms], |r| Ok((r.get(0)?, r.get(1)?)))?;
-            totals.lines_added = a.max(0) as u64;
-            totals.lines_removed = r.max(0) as u64;
+            let tu = by_thread.entry(row.thread_id.clone()).or_insert_with(|| {
+                match titles.get(&row.thread_id) {
+                    Some(t) => ThreadUsage {
+                        thread_id: row.thread_id.clone(),
+                        title: t.clone(),
+                        ..Default::default()
+                    },
+                    None => ThreadUsage {
+                        thread_id: row.thread_id.clone(),
+                        title: DELETED_THREAD_TITLE.into(),
+                        deleted: true,
+                        ..Default::default()
+                    },
+                }
+            });
+            tu.runs += 1;
+            tu.messages += msgs;
+            tu.last_active_ms = tu
+                .last_active_ms
+                .max(row.finished_at_ms.unwrap_or(row.started_at_ms));
+            if tu.project_id.is_none() {
+                tu.project_id = row.project_id.clone();
+            }
+            if row.has_tokens() {
+                ledger_tokens.push(LedgerTokens {
+                    thread_id: row.thread_id.clone(),
+                    session_id: row.session_id.clone().filter(|s| !s.is_empty()),
+                    provider_kind: row.provider_kind.clone(),
+                    provider,
+                    model,
+                    hour,
+                    day,
+                    tokens: TokenCounts {
+                        input_tokens: row.input_tokens,
+                        output_tokens: row.output_tokens,
+                        cache_read_tokens: row.cache_read_tokens,
+                        cache_write_tokens: row.cache_write_tokens,
+                        reasoning_tokens: row.reasoning_tokens,
+                        ..Default::default()
+                    },
+                    reported_cost_usd: row.cost_usd,
+                });
+            }
         }
         totals.threads = active_threads.len() as u64;
 
@@ -500,7 +595,10 @@ impl FondationStore {
         let mut projs: Vec<ProjectUsage> = by_project
             .into_iter()
             .map(|(pid, (ts, msgs))| ProjectUsage {
-                name: projects.get(&pid).cloned().unwrap_or_else(|| pid.clone()),
+                name: projects
+                    .get(&pid)
+                    .cloned()
+                    .unwrap_or_else(|| DELETED_PROJECT_NAME.into()),
                 project_id: pid,
                 threads: ts.len() as u64,
                 messages: msgs,
@@ -508,7 +606,7 @@ impl FondationStore {
             .collect();
         projs.sort_by_key(|p| std::cmp::Reverse(p.messages));
 
-        Ok(UsageReport {
+        let mut report = UsageReport {
             since_ms,
             since_day: local_day_from_ms(since_ms, offset_min),
             tz_offset_min: offset_min,
@@ -517,8 +615,112 @@ impl FondationStore {
             by_hour: by_hour.into_values().collect(),
             by_model: models,
             by_project: projs,
+            by_thread: by_thread.into_values().collect(),
+            ledger_tokens,
             ..Default::default()
-        })
+        };
+        apply_ledger_tokens(&mut report, &HashSet::new(), &[]);
+        Ok(report)
+    }
+}
+
+/// (Re)prices the ledger tokens of the report with `prices` and adds them to the totals, days,
+/// hours and Fondation models, leaving out the turns whose provider session is in `covered`
+/// (their agent log is merged separately, so they would count twice). Per-conversation
+/// numbers (`by_thread`) always keep every turn. Safe to call again: token fields that come
+/// from the ledger are reset first.
+pub fn apply_ledger_tokens(
+    report: &mut UsageReport,
+    covered: &HashSet<String>,
+    prices: &[ModelPrice],
+) {
+    report.totals.tokens = TokenCounts::default();
+    for d in &mut report.by_day {
+        d.tokens = TokenCounts::default();
+        d.sources.clear();
+    }
+    for h in &mut report.by_hour {
+        h.tokens = TokenCounts::default();
+        h.sources.clear();
+    }
+    for m in report
+        .by_model
+        .iter_mut()
+        .filter(|m| m.source == "fondation")
+    {
+        m.tokens = TokenCounts::default();
+    }
+    for t in &mut report.by_thread {
+        t.tokens = TokenCounts::default();
+    }
+    let mut rates_of: HashMap<String, ModelRates> = HashMap::new();
+    let ledger = std::mem::take(&mut report.ledger_tokens);
+    for lt in &ledger {
+        let rates = *rates_of
+            .entry(lt.model.clone())
+            .or_insert_with(|| effective_rates(&lt.model, prices));
+        let mut t = lt.tokens.clone();
+        t.price(rates.0);
+        if rates.1 == "unpriced" && lt.reported_cost_usd > 0.0 {
+            t.cost_usd = lt.reported_cost_usd;
+        }
+        if let Some(tu) = report
+            .by_thread
+            .iter_mut()
+            .find(|x| x.thread_id == lt.thread_id)
+        {
+            tu.tokens.add(&t);
+        }
+        if lt.session_id.as_ref().is_some_and(|s| covered.contains(s)) {
+            continue;
+        }
+        report.totals.tokens.add(&t);
+        let src = if lt.provider_kind.is_empty() {
+            "fondation".to_string()
+        } else {
+            lt.provider_kind.clone()
+        };
+        if let Some(d) = report.by_day.iter_mut().find(|d| d.day == lt.day) {
+            d.tokens.add(&t);
+            d.sources.entry(src.clone()).or_default().add(&t);
+        }
+        if let Some(h) = report.by_hour.iter_mut().find(|h| h.hour == lt.hour) {
+            h.tokens.add(&t);
+            h.sources.entry(src).or_default().add(&t);
+        }
+        if let Some(m) = report
+            .by_model
+            .iter_mut()
+            .find(|m| m.source == "fondation" && m.provider == lt.provider && m.model == lt.model)
+        {
+            m.tokens.add(&t);
+            m.rates = Some([rates.0.0, rates.0.1, rates.0.2, rates.0.3]);
+            m.price_source = rates.1.to_string();
+        }
+    }
+    report.ledger_tokens = ledger;
+    report.by_thread.sort_by(|a, b| {
+        b.tokens
+            .cost_usd
+            .total_cmp(&a.tokens.cost_usd)
+            .then(b.runs.cmp(&a.runs))
+            .then(b.last_active_ms.cmp(&a.last_active_ms))
+    });
+    report.by_thread.truncate(MAX_THREADS);
+}
+
+/// Provider session of an agent log file: a Claude Code transcript is `<session>.jsonl`, a
+/// Codex session is `rollout-<time>-<thread uuid>.jsonl(.zst)`.
+fn log_session_id(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_str()?;
+    let stem = name
+        .strip_suffix(".jsonl.zst")
+        .or_else(|| name.strip_suffix(".jsonl"))?;
+    if stem.starts_with("rollout-") {
+        let n = stem.len();
+        (n > 36).then(|| stem[n - 36..].to_string())
+    } else {
+        Some(stem.to_string())
     }
 }
 
@@ -721,7 +923,7 @@ fn save_index(ix: &ScanIndex) {
     }
 }
 
-fn now_epoch_ms() -> i64 {
+pub(crate) fn now_epoch_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
@@ -1368,6 +1570,12 @@ pub fn merge_agent_usage(
     let since_hour = hour_from_ms(since_ms);
     let _scan = scan_lock().lock();
     let (files, info) = refresh_index(home, codex, since_ms);
+    // Fondation turns whose provider session has a log here are counted from that log only.
+    let covered: HashSet<String> = files
+        .iter()
+        .filter_map(|(p, _)| log_session_id(p))
+        .collect();
+    apply_ledger_tokens(report, &covered, prices);
 
     let ix = index().lock();
     let mut day_tokens: BTreeMap<String, (TokenCounts, BTreeMap<String, SourceAmount>)> =
@@ -1412,7 +1620,7 @@ pub fn merge_agent_usage(
         match report.by_day.iter_mut().find(|d| d.day == day) {
             Some(d) => {
                 d.tokens.add(&t);
-                d.sources = sources;
+                merge_sources(&mut d.sources, sources);
             }
             None => report.by_day.push(DayUsage {
                 day,
@@ -1427,7 +1635,7 @@ pub fn merge_agent_usage(
         match report.by_hour.iter_mut().find(|h| h.hour == hour) {
             Some(h) => {
                 h.tokens.add(&t);
-                h.sources = sources;
+                merge_sources(&mut h.sources, sources);
             }
             None => report.by_hour.push(HourUsage {
                 hour,

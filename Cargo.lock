@@ -1227,6 +1227,7 @@ dependencies = [
  "fondation-store",
  "fondation-update",
  "futures-util",
+ "jumpspace-policy",
  "parking_lot",
  "quinn",
  "rand 0.8.8",
@@ -2731,6 +2732,10 @@ dependencies = [
  "futures-util",
  "wasm-bindgen",
 ]
+
+[[package]]
+name = "jumpspace-policy"
+version = "0.1.0"
 
 [[package]]
 name = "kstring"

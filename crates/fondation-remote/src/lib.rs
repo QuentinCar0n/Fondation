@@ -4,6 +4,7 @@ pub mod agent_devices;
 pub mod auto_settle;
 pub mod boot_recovery;
 pub mod bots_glue;
+pub mod checkpoint_revert;
 pub mod child_approvals;
 pub mod clone_to_machine;
 pub mod cloud_certs;
@@ -22,23 +23,29 @@ pub mod faults;
 pub mod force_stop;
 pub mod forge_cache;
 pub mod git_actions;
+pub mod git_scope;
 pub mod github_app;
 pub mod guest_share;
 pub mod host_app;
 pub mod host_pressure;
+mod item_ordinal;
 pub mod linked_threads;
 pub mod local_guard;
+pub mod long_poll;
 pub mod managed_policy;
 pub mod mcp_bridge;
 pub mod mcp_oauth;
+pub mod media;
 pub mod memory_backup;
 pub mod merge_conflicts;
 pub mod mobile_pr;
+pub mod mobile_push;
 pub mod models_refresh;
 pub mod native_child_work;
 pub mod no_project;
 pub mod notice_presence;
 pub mod observability;
+pub mod panic_guard;
 pub mod peer_link_map;
 pub mod peer_threads;
 pub mod pr_code;
@@ -56,6 +63,7 @@ pub mod quic;
 pub mod repository_status;
 pub mod requests;
 pub mod resource_telemetry;
+pub mod restart_resume;
 pub mod review_guide;
 pub mod schedule_options;
 pub mod scm_discovery;
@@ -67,6 +75,7 @@ pub mod settings_extras;
 pub mod shell;
 pub mod sim_stream;
 pub mod speech_models;
+pub mod stream_deltas;
 pub mod t3_import;
 pub mod thread_branch;
 pub mod thread_bulk;
@@ -81,6 +90,7 @@ pub mod timeline;
 pub mod triage;
 mod turn_options;
 pub mod turn_queue;
+pub mod turn_watchdog;
 pub mod usage_limit;
 pub mod usage_limit_sources;
 pub mod usage_limits;
@@ -91,9 +101,12 @@ pub mod voice_openrouter;
 pub mod webhook_deliveries;
 // Custom Home Screen widgets ("Make your own widgets"): spec, store, sources, MCP tools.
 pub mod widgets;
+// Health: daily Apple Health summaries synced from the phone, `fondation-health` MCP tools.
+pub mod health;
 pub mod workflows_labs;
 pub mod workspace_folder;
 pub mod worktree_layout;
+pub mod worktree_migration;
 pub mod worktree_repositories;
 pub mod worktree_setup;
 mod ws_outbound;
@@ -293,6 +306,8 @@ pub struct FondationRuntime {
     secret_vault: Mutex<HashMap<String, String>>,
     /// Lazily built; `None` until the first lookup.
     locations: Mutex<Option<LocationIndex>>,
+    /// Shutdown stage: a restart drains, then freezes the dispatch path (restart_resume.rs).
+    pub lifecycle: restart_resume::Lifecycle,
 }
 
 impl FondationRuntime {
@@ -341,6 +356,7 @@ impl FondationRuntime {
             dispatch_lock: Mutex::new(()),
             secret_vault: Mutex::new(HashMap::new()),
             locations: Mutex::new(None),
+            lifecycle: restart_resume::Lifecycle::default(),
         })
     }
 
@@ -667,6 +683,12 @@ impl FondationRuntime {
             let now = now_ms();
             title_hook = TitleHook::of(&state, &envelope);
             let mut command = envelope.command;
+            // A restart in progress: no new turn while draining, nothing at all once frozen,
+            // so the turns it interrupts stay in flight for the next boot to resume.
+            if let Some(reason) = restart_resume::refusal(&self.lifecycle, &command) {
+                return Err(reason.to_string());
+            }
+            item_ordinal::normalize(&self.store, &state, &mut command);
             thread_branch::fill_initial_branch(&state, &mut command);
             let decision = decide(&state, command, now).map_err(|e| e.to_string())?;
             let (receipt, committed) = self
@@ -677,6 +699,18 @@ impl FondationRuntime {
                 let _ = self.store.copy_items_for_fork(&src, &dst, ord);
                 // Session neuve sur le fork : son premier tour reçoit la conversation copiée.
                 timeline::mark_context_replay(&self.store, &dst);
+            }
+            // Provider switch: the fresh session on the new provider gets the conversation so
+            // far (the old provider's native session cannot carry over).
+            for ev in &decision.events {
+                if let fondation_protocol::DomainEvent::ContextHandoffCreated {
+                    thread_id,
+                    summary,
+                    ..
+                } = ev
+                {
+                    timeline::mark_handoff_replay(&self.store, thread_id, summary);
+                }
             }
             if let Some(idx) = self.locations.lock().as_mut() {
                 for (_, ev) in &committed {
@@ -744,6 +778,9 @@ impl FondationRuntime {
                     .resolve_thread_cwd(&thread_id)
                     .unwrap_or_else(|| PathBuf::from("."));
                 let (tx, mut rx) = mpsc::unbounded_channel();
+                // First-event watchdog: a turn whose agent never answers fails with a reason.
+                let progress = turn_watchdog::Progress::default();
+                let feed_progress = progress.clone();
                 let rt_feed = Arc::clone(&self);
                 let settings = self.store.get_settings().unwrap_or_default();
                 // `stream_reasoning = false`: reasoning items keep their ordinal but are only
@@ -782,6 +819,7 @@ impl FondationRuntime {
                             None => rx.recv().await,
                         };
                         let Some(ev) = ev else { break };
+                        feed_progress.observe(&ev);
                         // Keep event order: anything but an item upsert first commits the
                         // pending snapshot.
                         if !matches!(ev, ProviderEvent::ItemUpserted(_))
@@ -916,6 +954,30 @@ impl FondationRuntime {
                                     },
                                 });
                             }
+                            ProviderEvent::TurnUsage {
+                                thread_id,
+                                run_id,
+                                usage,
+                            } => {
+                                // Usage ledger: kept when the thread is deleted.
+                                let tokens = fondation_store::usage_ledger::TurnTokens {
+                                    input_tokens: usage.input_tokens,
+                                    output_tokens: usage.output_tokens,
+                                    cache_read_tokens: usage.cache_read_tokens,
+                                    cache_write_tokens: usage.cache_write_tokens,
+                                    reasoning_tokens: usage.reasoning_tokens,
+                                    cost_usd: usage.cost_usd,
+                                    model: usage.model,
+                                };
+                                if let Err(e) = rt_feed.store.record_turn_usage(
+                                    &thread_id,
+                                    &run_id,
+                                    &tokens,
+                                    now_ms(),
+                                ) {
+                                    tracing::warn!(error = %e, run_id = %run_id, "usage_ledger_record_failed");
+                                }
+                            }
                             ProviderEvent::ExtensionStatus {
                                 thread_id,
                                 key,
@@ -983,11 +1045,21 @@ impl FondationRuntime {
                         timeline::lost_session_context(&self.store, &thread_id, &run_id)
                     }
                     (None, None) => timeline::take_replay_context(&self.store, &thread_id, &run_id),
+                    // Provider switch: the handoff note alone gave the new provider no history.
+                    (None, Some(h)) => Some(timeline::take_handoff_context(
+                        &self.store,
+                        &thread_id,
+                        &run_id,
+                        &h,
+                    )),
                     (_, h) => h,
                 };
                 // "Merge back to source" : le dernier tour d'un fork passe avant le prompt.
                 let handoff_context =
                     thread_merge_back::take_context(&self.store, &thread_id, handoff_context);
+                // A turn resuming one a restart interrupted: the "do not redo" instruction.
+                let handoff_context =
+                    restart_resume::take_context(&self.store, &thread_id, handoff_context);
                 let provider_session_id_for_replay = provider_session_id.is_some();
                 let req = TurnRequest {
                     thread_id: thread_id.clone(),
@@ -1034,6 +1106,14 @@ impl FondationRuntime {
                         let w = widgets::mcp::session_for(self.http_port, &thread_id);
                         s.servers.extend(w.servers);
                         s.notes.extend(w.notes);
+                        // `fondation-health`: only while Health is on and a category is allowed.
+                        let h = health::mcp::session_for(
+                            &health::shared(self.store.data_dir()),
+                            self.http_port,
+                            &thread_id,
+                        );
+                        s.servers.extend(h.servers);
+                        s.notes.extend(h.notes);
                         s
                     },
                     handoff_context,
@@ -1049,7 +1129,18 @@ impl FondationRuntime {
                         })
                     }),
                 };
-                if let Err(e) = adapter.run_turn(req, tx).await {
+                let watchdog = turn_watchdog::spawn(
+                    &self,
+                    &progress,
+                    &thread_id,
+                    &run_id,
+                    &provider_instance_id,
+                );
+                let result = adapter.run_turn(req, tx).await;
+                if let Some(w) = watchdog {
+                    w.abort();
+                }
+                if let Err(e) = result {
                     let _ = self.dispatch(CommandEnvelope {
                         idempotency_key: format!("runerr_{run_id}"),
                         command: OrchestrationCommand::ProviderTurnFailed {
@@ -1162,14 +1253,9 @@ impl FondationRuntime {
                 thread_id,
                 checkpoint_id,
             } => {
-                if let Ok(Some(git_ref)) = self.store.get_checkpoint_git_ref(&checkpoint_id)
-                    && git_ref != "none"
-                    && let Some(cwd) = self.resolve_thread_cwd(&thread_id)
-                {
-                    let git = Arc::clone(&self.git);
-                    let _ =
-                        tokio::task::spawn_blocking(move || git.restore_checkpoint(&cwd, &git_ref))
-                            .await;
+                // Files, timeline, counters and provider session (checkpoint_revert.rs).
+                if let Err((_, e)) = self.revert_to_checkpoint(&thread_id, &checkpoint_id).await {
+                    warn!(thread_id = %thread_id, checkpoint_id = %checkpoint_id, error = %e, "checkpoint_revert_failed");
                 }
             }
             OutboxEffect::RunCompaction { thread_id, .. } => {
@@ -1201,8 +1287,9 @@ impl FondationRuntime {
                         run_id: q.run_id.clone(),
                         text: q.text.clone(),
                         attachments: q.attachments.clone(),
-                        model_id: None,
-                        provider_instance_id: None,
+                        // A provider switch sent while the last turn ran starts here.
+                        model_id: q.model_id.clone(),
+                        provider_instance_id: q.provider_instance_id.clone(),
                         runtime_mode: None,
                         interaction_mode: None,
                     },
@@ -1231,7 +1318,10 @@ impl FondationRuntime {
             } => {
                 // Projet multi-dépôts : un worktree par dépôt choisi (worktree_repositories.rs).
                 let chosen = self.worktree_repositories_for_thread(&thread_id);
+                // Hors du dépôt (T3 `~/.t3/worktrees`) : la copie principale reste propre.
+                let worktrees_root = self.worktrees_root();
                 let wt_path = worktree_repositories::thread_workspace(
+                    &worktrees_root,
                     std::path::Path::new(&project_root),
                     &thread_id,
                 );
@@ -1303,6 +1393,7 @@ impl FondationRuntime {
                     } else {
                         worktree_repositories::create_thread_worktrees(
                             &git,
+                            &worktrees_root,
                             &root,
                             &tid,
                             &br_clone,
@@ -1458,6 +1549,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     let usage_limit = usage_limit::usage_limit_router(Arc::clone(&rt));
     auto_settle::spawn_ticker(Arc::clone(&rt));
     let force_stop = force_stop::force_stop_router(Arc::clone(&rt));
+    let restart_resume_routes = restart_resume::restart_resume_router(Arc::clone(&rt));
     let host_pressure = host_pressure::host_pressure_router(Arc::clone(&rt));
     let usage_prices = usage_prices::usage_prices_router(Arc::clone(&rt));
     let settings_extras = settings_extras::settings_extras_router(Arc::clone(&rt));
@@ -1481,6 +1573,8 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     let github_app_routes = github_app::github_app_router(Arc::clone(&rt));
     let memory_backup_routes = memory_backup::memory_backup_router(Arc::clone(&rt));
     let widgets_routes = widgets::widgets_router(Arc::clone(&rt));
+    let health_routes = health::health_router(Arc::clone(&rt));
+    let media_routes = media::media_router(Arc::clone(&rt));
     let mcp = mcp_router(McpState {
         bridge: Arc::new(RuntimeMcpBridge {
             rt: Arc::clone(&rt),
@@ -1494,11 +1588,17 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .route("/api/diagnostics/reclaim", post(api_reclaim_db))
         .route("/api/pair", get(api_pair))
         // Orchestration & Threads
-        .route("/api/shell", get(api_shell))
-        .route("/api/shell/archived", get(api_archived_threads))
+        .route("/api/shell", get(api_shell).layer(page_compression()))
+        .route(
+            "/api/shell/archived",
+            get(api_archived_threads).layer(page_compression()),
+        )
         .route("/api/dispatch", post(api_dispatch))
         .route("/api/search", get(api_search))
-        .route("/api/threads/{thread_id}", get(api_thread_page))
+        .route(
+            "/api/threads/{thread_id}",
+            get(api_thread_page).layer(page_compression()),
+        )
         .route("/api/threads/{thread_id}/family", get(api_thread_family))
         .route(
             "/api/threads/{thread_id}/native-child-work",
@@ -1682,6 +1782,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(models_refresh::models_refresh_router())
         .merge(provider_sign_out::provider_sign_out_router())
         .merge(git_actions::git_actions_router())
+        .merge(checkpoint_revert::checkpoint_revert_router())
         .merge(clone_to_machine::clone_to_machine_router())
         .merge(thread_handoff::thread_handoff_router())
         .merge(thread_remote_agents::thread_remote_agents_router())
@@ -1717,6 +1818,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(triage)
         .merge(usage_limit)
         .merge(force_stop)
+        .merge(restart_resume_routes)
         .merge(host_pressure)
         .merge(devices::devices_router())
         .merge(device_approval)
@@ -1742,7 +1844,10 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(github_app_routes)
         .merge(memory_backup_routes)
         .merge(widgets_routes)
+        .merge(health_routes)
+        .merge(media_routes)
         .merge(managed_policy::policy_router())
+        .layer(axum::middleware::from_fn(long_poll::no_store_by_default))
         .layer(axum::middleware::from_fn(managed_policy::enforce))
         .layer(axum::middleware::from_fn(faults::inject_faults))
         .layer(axum::middleware::from_fn(observability::trace_http))
@@ -1752,6 +1857,17 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
             guard,
             local_guard::enforce,
         ))
+        // Outermost: a handler that panics answers 500 and the daemon keeps serving.
+        .layer(axum::middleware::from_fn(panic_guard::catch_panics))
+}
+
+/// Gzip for the JSON pages the clients fetch most (a long thread's first page is about 130 KB, 60 KB
+/// gzipped). Only on these routes: streamed answers (previews, events) must not wait in an encoder.
+/// Clients that do not send `Accept-Encoding: gzip` get the plain body.
+fn page_compression() -> tower_http::compression::CompressionLayer {
+    tower_http::compression::CompressionLayer::new()
+        .gzip(true)
+        .quality(tower_http::CompressionLevel::Fastest)
 }
 
 /// Prevents idle sleep while a provider turn runs (macOS `caffeinate -i`).
@@ -2423,10 +2539,9 @@ async fn api_open_editor(
 async fn api_git_status(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(project_id): AxumPath<String>,
+    Query(scope): Query<git_scope::GitScope>,
 ) -> Result<Json<GitStatusInfo>, (StatusCode, String)> {
-    let root = rt
-        .resolve_project_root(&project_id)
-        .ok_or_else(|| (StatusCode::NOT_FOUND, "project not found".into()))?;
+    let root = git_scope::root(&rt, &project_id, &scope)?;
     let root_str = root.display().to_string();
     let git = Arc::clone(&rt.git);
     // Hooks are read once (inside `full_status`); approval is then looked up for that digest.
@@ -2445,10 +2560,9 @@ async fn api_git_status(
 async fn api_git_refs(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(project_id): AxumPath<String>,
+    Query(scope): Query<git_scope::GitScope>,
 ) -> Result<Json<Vec<GitBranchRef>>, (StatusCode, String)> {
-    let root = rt
-        .resolve_project_root(&project_id)
-        .ok_or_else(|| (StatusCode::NOT_FOUND, "project not found".into()))?;
+    let root = git_scope::root(&rt, &project_id, &scope)?;
     let git = Arc::clone(&rt.git);
     tokio::task::spawn_blocking(move || git.list_refs(&root))
         .await
@@ -2466,11 +2580,10 @@ struct BranchReq {
 async fn api_git_switch(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(project_id): AxumPath<String>,
+    Query(scope): Query<git_scope::GitScope>,
     Json(req): Json<BranchReq>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
-    let root = rt
-        .resolve_project_root(&project_id)
-        .ok_or_else(|| (StatusCode::NOT_FOUND, "project not found".into()))?;
+    let root = git_scope::root(&rt, &project_id, &scope)?;
     let git = Arc::clone(&rt.git);
     tokio::task::spawn_blocking(move || git.switch_branch(&root, &req.name))
         .await
@@ -2482,11 +2595,10 @@ async fn api_git_switch(
 async fn api_git_branch(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(project_id): AxumPath<String>,
+    Query(scope): Query<git_scope::GitScope>,
     Json(req): Json<BranchReq>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
-    let root = rt
-        .resolve_project_root(&project_id)
-        .ok_or_else(|| (StatusCode::NOT_FOUND, "project not found".into()))?;
+    let root = git_scope::root(&rt, &project_id, &scope)?;
     let git = Arc::clone(&rt.git);
     tokio::task::spawn_blocking(move || git.create_branch(&root, &req.name, req.base.as_deref()))
         .await
@@ -2498,10 +2610,9 @@ async fn api_git_branch(
 async fn api_git_pull(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(project_id): AxumPath<String>,
+    Query(scope): Query<git_scope::GitScope>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
-    let root = rt
-        .resolve_project_root(&project_id)
-        .ok_or_else(|| (StatusCode::NOT_FOUND, "project not found".into()))?;
+    let root = git_scope::root(&rt, &project_id, &scope)?;
     let git = Arc::clone(&rt.git);
     let out = tokio::task::spawn_blocking(move || git.pull_summary(&root))
         .await
@@ -2523,11 +2634,10 @@ struct CommitReq {
 async fn api_git_commit(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(project_id): AxumPath<String>,
+    Query(scope): Query<git_scope::GitScope>,
     Json(req): Json<CommitReq>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
-    let root = rt
-        .resolve_project_root(&project_id)
-        .ok_or_else(|| (StatusCode::NOT_FOUND, "project not found".into()))?;
+    let root = git_scope::root(&rt, &project_id, &scope)?;
     let git = Arc::clone(&rt.git);
     let out = tokio::task::spawn_blocking(move || git.commit_all(&root, &req.message))
         .await
@@ -2539,10 +2649,9 @@ async fn api_git_commit(
 async fn api_git_push(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(project_id): AxumPath<String>,
+    Query(scope): Query<git_scope::GitScope>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
-    let root = rt
-        .resolve_project_root(&project_id)
-        .ok_or_else(|| (StatusCode::NOT_FOUND, "project not found".into()))?;
+    let root = git_scope::root(&rt, &project_id, &scope)?;
     let root_str = root.display().to_string();
     let hooks = rt.git.inspect_push_hooks(&root).ok().flatten();
     let approved = hooks.as_ref().and_then(|(d, _)| {
@@ -2581,11 +2690,10 @@ struct ApproveHooksReq {
 async fn api_git_approve_hooks(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(project_id): AxumPath<String>,
+    Query(scope): Query<git_scope::GitScope>,
     Json(req): Json<ApproveHooksReq>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
-    let root = rt
-        .resolve_project_root(&project_id)
-        .ok_or_else(|| (StatusCode::NOT_FOUND, "project not found".into()))?;
+    let root = git_scope::root(&rt, &project_id, &scope)?;
     rt.store
         .approve_push_hook(&root.display().to_string(), &req.digest, now_ms())
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -2595,10 +2703,9 @@ async fn api_git_approve_hooks(
 async fn api_git_commits(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(project_id): AxumPath<String>,
+    Query(scope): Query<git_scope::GitScope>,
 ) -> Result<Json<Vec<GitCommitInfo>>, (StatusCode, String)> {
-    let root = rt
-        .resolve_project_root(&project_id)
-        .ok_or_else(|| (StatusCode::NOT_FOUND, "project not found".into()))?;
+    let root = git_scope::root(&rt, &project_id, &scope)?;
     let git = Arc::clone(&rt.git);
     tokio::task::spawn_blocking(move || git.branch_commits(&root, 25))
         .await
@@ -2610,10 +2717,9 @@ async fn api_git_commits(
 async fn api_git_worktrees(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(project_id): AxumPath<String>,
+    Query(scope): Query<git_scope::GitScope>,
 ) -> Result<Json<Vec<WorktreeInfo>>, (StatusCode, String)> {
-    let root = rt
-        .resolve_project_root(&project_id)
-        .ok_or_else(|| (StatusCode::NOT_FOUND, "project not found".into()))?;
+    let root = git_scope::root(&rt, &project_id, &scope)?;
     let git = Arc::clone(&rt.git);
     tokio::task::spawn_blocking(move || git.list_worktrees(&root))
         .await
@@ -2632,11 +2738,10 @@ struct StateQuery {
 async fn api_list_prs(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(project_id): AxumPath<String>,
+    Query(scope): Query<git_scope::GitScope>,
     Query(q): Query<StateQuery>,
 ) -> Result<Json<Vec<PullRequestSummary>>, (StatusCode, String)> {
-    let root = rt
-        .resolve_project_root(&project_id)
-        .ok_or_else(|| (StatusCode::NOT_FOUND, "project not found".into()))?;
+    let root = git_scope::root(&rt, &project_id, &scope)?;
     let git = Arc::clone(&rt.git);
     let st = q.state.unwrap_or_else(|| "open".into());
     tokio::task::spawn_blocking(move || git.list_pull_requests(&root, &st, 25))
@@ -2657,11 +2762,10 @@ struct CreatePrReq {
 async fn api_create_pr(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(project_id): AxumPath<String>,
+    Query(scope): Query<git_scope::GitScope>,
     Json(req): Json<CreatePrReq>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
-    let root = rt
-        .resolve_project_root(&project_id)
-        .ok_or_else(|| (StatusCode::NOT_FOUND, "project not found".into()))?;
+    let root = git_scope::root(&rt, &project_id, &scope)?;
     let git = Arc::clone(&rt.git);
     let url = tokio::task::spawn_blocking(move || {
         git.create_pull_request(
@@ -2681,10 +2785,9 @@ async fn api_create_pr(
 async fn api_get_pr(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath((project_id, number)): AxumPath<(String, u64)>,
+    Query(scope): Query<git_scope::GitScope>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
-    let root = rt
-        .resolve_project_root(&project_id)
-        .ok_or_else(|| (StatusCode::NOT_FOUND, "project not found".into()))?;
+    let root = git_scope::root(&rt, &project_id, &scope)?;
     let git = Arc::clone(&rt.git);
     let (detail, extras) = tokio::task::spawn_blocking(move || {
         let d = git.get_pull_request(&root, number);
@@ -3323,7 +3426,17 @@ async fn api_get_asset(
         .assets
         .get_bytes(&hash)
         .map_err(|e| (StatusCode::NOT_FOUND, e.to_string()))?;
-    Ok(([(header::CONTENT_TYPE, "application/octet-stream")], bytes))
+    // Content addressed: the bytes behind a hash never change.
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/octet-stream"),
+            (
+                header::CACHE_CONTROL,
+                "private, max-age=31536000, immutable",
+            ),
+        ],
+        bytes,
+    ))
 }
 
 async fn api_list_devices() -> Json<Vec<DeviceInfo>> {
@@ -3363,8 +3476,14 @@ async fn api_device_screenshot(
     Ok(([(header::CONTENT_TYPE, "image/png")], png))
 }
 
-async fn api_list_preview(State(rt): State<Arc<FondationRuntime>>) -> Json<Vec<PreviewTabInfo>> {
-    Json(rt.preview_tabs.lock().clone())
+/// Daemon browser tabs. Long polled (`?wait=` + `If-None-Match`, see [`long_poll`]): the Mac
+/// app watches it to open the Browser panel when an agent opens a page.
+async fn api_list_preview(
+    State(rt): State<Arc<FondationRuntime>>,
+    headers: axum::http::HeaderMap,
+    Query(wait): Query<long_poll::WaitQuery>,
+) -> axum::response::Response {
+    long_poll::respond(&headers, &wait, || rt.preview_tabs.lock().clone()).await
 }
 
 async fn api_open_preview(
@@ -3392,15 +3511,19 @@ async fn api_close_preview(
 async fn ws_binary_upgrade(
     ws: WebSocketUpgrade,
     State(rt): State<Arc<FondationRuntime>>,
+    Query(q): Query<HashMap<String, String>>,
 ) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_ws(socket, rt, false))
+    let deltas = stream_deltas::wants_deltas(&q);
+    ws.on_upgrade(move |socket| handle_ws(socket, rt, false, deltas))
 }
 
 async fn ws_json_upgrade(
     ws: WebSocketUpgrade,
     State(rt): State<Arc<FondationRuntime>>,
+    Query(q): Query<HashMap<String, String>>,
 ) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_ws(socket, rt, true))
+    let deltas = stream_deltas::wants_deltas(&q);
+    ws.on_upgrade(move |socket| handle_ws(socket, rt, true, deltas))
 }
 
 /// Next item of a broadcast subscription. A receiver that fell behind gets `Err(missed)` and
@@ -3417,7 +3540,13 @@ pub(crate) async fn recv_or_lag<T: Clone>(
     }
 }
 
-async fn handle_ws(socket: WebSocket, rt: Arc<FondationRuntime>, json_mode: bool) {
+/// `stream_deltas`: the client asked for `StreamAppend` frames (see `stream_deltas`).
+async fn handle_ws(
+    socket: WebSocket,
+    rt: Arc<FondationRuntime>,
+    json_mode: bool,
+    stream_deltas: bool,
+) {
     let (mut ws_tx, mut ws_rx) = socket.split();
     // Bounded, and a producer never waits on it: a client that stops reading sheds terminal and
     // command output frames, then is cut and resyncs on reconnect (see `ws_outbound`).
@@ -3467,14 +3596,24 @@ async fn handle_ws(socket: WebSocket, rt: Arc<FondationRuntime>, json_mode: bool
     let mut ev_rx = rt.events_tx.subscribe();
     let out_ev = out_tx.clone();
     let rt_ev = Arc::clone(&rt);
+    // Text of the streaming replies as this connection last sent it (only when asked for).
+    let deltas =
+        stream_deltas.then(|| Arc::new(Mutex::new(stream_deltas::StreamDeltas::default())));
+    let deltas_ev = deltas.clone();
     let ev_task = tokio::spawn(async move {
         while let Some(next) = recv_or_lag(&mut ev_rx).await {
             let payload = match next {
-                Ok((seq, event)) => FramePayload::EventDelta { seq, event },
+                Ok((seq, event)) => match &deltas_ev {
+                    Some(d) => d.lock().frame(seq, event),
+                    None => FramePayload::EventDelta { seq, event },
+                },
                 // Events were skipped: a fresh shell makes the client reload what it shows
                 // instead of silently missing them.
                 Err(missed) => {
                     warn!(missed, "ws_events_lagged");
+                    if let Some(d) = &deltas_ev {
+                        d.lock().reset();
+                    }
                     match rt_ev.store.get_shell_snapshot(rt_ev.descriptor()) {
                         Ok(snapshot) => FramePayload::Shell { snapshot },
                         Err(_) => continue,
@@ -3603,6 +3742,11 @@ async fn handle_ws(socket: WebSocket, rt: Arc<FondationRuntime>, json_mode: bool
                     FramePayload::TerminalClose { terminal_id } => {
                         rt.pty.close(&terminal_id);
                     }
+                    FramePayload::StreamResync { item_id } => {
+                        if let Some(d) = &deltas {
+                            d.lock().resync(&item_id);
+                        }
+                    }
                     FramePayload::SubscribeCommandOutput { command_id } => {
                         let snap = rt.output_hub.snapshot(&command_id);
                         if !snap.is_empty() {
@@ -3654,6 +3798,7 @@ pub async fn serve_http(rt: Arc<FondationRuntime>, addr: SocketAddr) -> std::io:
     rt.spawn_background_scheduler();
     schedule_options::spawn_time_scheduler(Arc::clone(&rt));
     cloud_relay::spawn(Arc::clone(&rt));
+    mobile_push::spawn(Arc::clone(&rt));
     if let Some(qport) = rt.quic_port {
         // QUIC frames carry no authentication yet (report F-1): loopback only, even with
         // `--share`.

@@ -1077,6 +1077,12 @@ struct MobileDevicesSurface: View {
                         .font(.system(size: 14)).foregroundStyle(T3M.muted)
                         .frame(maxWidth: .infinity).padding(.top, 40)
                 } else {
+                    // Mur en direct : vignettes à faible cadence (8 i/s via le relais), un toucher ouvre.
+                    let live = DeviceWall.live(store.devices)
+                    if !live.isEmpty {
+                        DeviceWallView(store: store, devices: live) { MobileScreens.push(.device(deviceId: $0.id)) }
+                            .padding(.bottom, 6)
+                    }
                     VStack(spacing: 0) {
                         ForEach(Array(store.devices.enumerated()), id: \.element.id) { i, d in
                             if i > 0 { Rectangle().fill(T3M.border).frame(height: 1).padding(.leading, 56) }

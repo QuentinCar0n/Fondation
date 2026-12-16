@@ -336,6 +336,21 @@ async fn codex_gets_model_effort_and_tier_from_its_catalog() {
     assert_eq!(rpc(&r, "turn/start")["params"]["effort"], "low");
 }
 
+/// First Codex turn after a daemon restart, before anything asked for the provider list: the
+/// account's catalog (here a ChatGPT account without the manifest default) picks the model, not
+/// the bundled manifest (pilot 2026-12-15: "The 'gpt-6.3-astra' model is not supported").
+#[tokio::test]
+async fn codex_first_turn_without_health_check_uses_the_account_catalog() {
+    let dir = TempDir::new();
+    let bin = fake(&dir.0, "codex");
+    let luna_only = r#"{"models":[{"slug":"gpt-6-luna","display_name":"GPT-6-Luna","visibility":"list",
+      "priority":8,"default_reasoning_level":"medium","supported_reasoning_levels":[{"effort":"low"}]}]}"#;
+    std::fs::write(dir.0.join("catalog.json"), luna_only).unwrap();
+    let codex = CodexAppServerAdapter::new("codex-default", Some(bin));
+    let r = turn(&dir.0, &codex, request(&dir.0, None, effort("low"))).await;
+    assert_eq!(rpc(&r, "thread/start")["params"]["model"], "gpt-6-luna");
+}
+
 #[test]
 fn codex_without_catalog_falls_back_to_the_manifest() {
     let codex = CodexAppServerAdapter::new("codex-x", Some(PathBuf::from("/nonexistent/codex")));

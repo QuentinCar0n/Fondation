@@ -380,9 +380,11 @@ final class MobileScreensRenderFailures {
     private(set) var failures: [String: String] = [:]
 
     init() {
+        #if DEBUG // test setting: a value left in the saved defaults must never break a real run
         if let zone = UserDefaults.standard.string(forKey: "FONDATION_RENDER_FAIL"), !zone.isEmpty {
             for z in zone.split(separator: ",") { failures[String(z)] = "RenderError: test failure in \(z)" }
         }
+        #endif
     }
 
     func report(_ zone: String, _ details: String) { failures[zone] = details }

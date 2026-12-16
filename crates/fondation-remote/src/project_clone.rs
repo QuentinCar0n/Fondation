@@ -21,7 +21,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use axum::extract::{Path as AxumPath, State};
@@ -72,7 +72,7 @@ fn hook(name: &str) -> bool {
 /// Starts (or restarts) the clone of `project_id`. The worker runs on a plain thread.
 fn start(project_id: &str, url: &str, target: &Path) {
     let run = {
-        let mut map = jobs().lock().unwrap();
+        let mut map = jobs().lock().unwrap_or_else(PoisonError::into_inner);
         let job = map
             .entry(project_id.to_string())
             .or_insert_with(|| CloneJob {
@@ -157,7 +157,7 @@ fn run_clone(pid: &str, run: u64, url: &str, target: &Path) {
         }
     };
     {
-        let mut map = jobs().lock().unwrap();
+        let mut map = jobs().lock().unwrap_or_else(PoisonError::into_inner);
         match map.get_mut(pid) {
             Some(job) if job.run == run && !job.cancelled => job.child = Some(child),
             _ => {
@@ -170,7 +170,7 @@ fn run_clone(pid: &str, run: u64, url: &str, target: &Path) {
     }
     loop {
         std::thread::sleep(Duration::from_millis(100));
-        let mut map = jobs().lock().unwrap();
+        let mut map = jobs().lock().unwrap_or_else(PoisonError::into_inner);
         let Some(job) = map.get_mut(pid) else { return };
         if job.run != run {
             return;

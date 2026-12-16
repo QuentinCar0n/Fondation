@@ -265,9 +265,14 @@ final class SlowRequestWatch {
 
     func start(base: @escaping () -> URL) {
         guard timer == nil else { return }
+        // Probe only while the app is frontmost: in the background nobody sees the toast, and
+        // the two GETs every 20 s were a third of the app's idle traffic.
         let probe = { [weak self] in
             guard let self else { return }
-            Task { @MainActor in await self.check(base()) }
+            Task { @MainActor in
+                guard NSApp.isActive else { return }
+                await self.check(base())
+            }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: probe)
         timer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in probe() }

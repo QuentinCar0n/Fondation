@@ -23,7 +23,7 @@ extension FondationStoreViewModel {
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         let ids = (body["thread_ids"] as? [String]) ?? []
         guard let (data, resp) = try? await session.data(for: req) else {
-            return (ThreadBulkResult(failures: Dictionary(uniqueKeysWithValues: ids.map { ($0, "Check the connection and try again.") })), [:])
+            return (ThreadBulkResult(failures: Dictionary(ids.map { ($0, "Check the connection and try again.") }, uniquingKeysWith: { a, _ in a })), [:])
         }
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard code == 200, let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -31,7 +31,7 @@ extension FondationStoreViewModel {
             let message = code == 404
                 ? "This environment's server does not support this action yet. Update the server to use it."
                 : (text.isEmpty ? "The request failed (\(code))." : text)
-            return (ThreadBulkResult(failures: Dictionary(uniqueKeysWithValues: ids.map { ($0, message) })), [:])
+            return (ThreadBulkResult(failures: Dictionary(ids.map { ($0, message) }, uniquingKeysWith: { a, _ in a })), [:])
         }
         var result = ThreadBulkResult()
         var titles: [String: String] = [:]

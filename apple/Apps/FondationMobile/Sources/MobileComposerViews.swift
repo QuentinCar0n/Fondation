@@ -281,6 +281,8 @@ struct MobileModelPicker: View {
     let onClose: () -> Void
 
     @AppStorage("fondation.mobile.favoriteModels") private var favoritesRaw = ""
+    /// Settings › Chat › Model picker : "minimal" = sans rail, une liste (favoris d'abord, puis le reste).
+    @AppStorage(MobileModelPickerPrefs.style) private var pickerStyle = "full"
     @State private var query = ""
     @State private var providerFilter: String?
     @State private var favoritesOnly = false
@@ -308,13 +310,17 @@ struct MobileModelPicker: View {
         let q = query.trimmingCharacters(in: .whitespaces)
         if !q.isEmpty { return models.filter { $0.label.localizedCaseInsensitiveContains(q) } }
         if favoritesOnly { return models.filter { favorites.contains($0.id) } }
+        if pickerStyle == "minimal" {
+            let first = models.filter { $0.id == current?.id || favorites.contains($0.id) }
+            return first + models.filter { m in !first.contains { $0.id == m.id } }
+        }
         return models.filter { $0.groupName == selectedProvider }
     }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                rail
+                if pickerStyle != "minimal" { rail }
                 list
             }
             .frame(height: 224)
@@ -385,16 +391,17 @@ struct MobileModelPicker: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     let all = filtered
-                    let visible = (query.isEmpty && !showMore) ? Array(all.prefix(1)) : all
+                    let head = pickerStyle == "minimal" ? 4 : 1
+                    let visible = (query.isEmpty && !showMore) ? Array(all.prefix(head)) : all
                     if all.isEmpty {
                         Text(favoritesOnly ? "No favorite models" : "No models found.")
                             .font(.system(size: 13)).foregroundStyle(T3.fgMuted(scheme))
                             .padding(8)
                     }
                     ForEach(visible) { m in modelRow(m) }
-                    if query.isEmpty && all.count > 1 {
+                    if query.isEmpty && all.count > head {
                         Button { showMore.toggle() } label: {
-                            Text(showMore ? "Show less" : "Show more")
+                            Text(showMore ? "Show less" : pickerStyle == "minimal" ? "More models" : "Show more")
                                 .font(.system(size: 14))
                                 .foregroundStyle(T3.fgMuted(scheme))
                                 .padding(.horizontal, 8)
@@ -566,6 +573,8 @@ struct MobileComposerModelChip: View {
     let effort: String
     var fast = false
     var showsDetail = false
+    /// Settings › Chat › Model label : "icon" = logo seul avec un point d'effort.
+    var iconOnly = false
 
     private var name: String { option?.shortLabel ?? MobileModelOption.short(ComposerSendTarget.split(fallback).model) }
 
@@ -580,10 +589,15 @@ struct MobileComposerModelChip: View {
         HStack(spacing: 6) {
             // Logo plus grand : la pastille du compte (« CA ») reste lisible et facile à viser.
             MobileOptionLogo(option: option, fallback: fallback, size: 20)
-            Text(name)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(T3M.fg)
-            if showsDetail {
+                .overlay(alignment: .topTrailing) {
+                    if iconOnly { MobileEffortDot(effort: option.map { $0.effortKeeping(effort) } ?? effort).offset(x: 2, y: -2) }
+                }
+            if !iconOnly {
+                Text(name)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(T3M.fg)
+            }
+            if showsDetail && !iconOnly {
                 Text(detail)
                     .font(.system(size: 12))
                     .foregroundStyle(T3M.muted)
@@ -876,6 +890,9 @@ struct MobileThreadSettingsSheet: View {
     @AppStorage("fondation.mobile.fastMode") private var fastMode = false
     @AppStorage("fondation.mobile.thinking") private var thinking = true
     @AppStorage("fondation.mobile.agent") private var agentPick = ""
+    /// Settings › Chat › Model picker : "minimal" = favoris et récents, autres modèles derrière "More models".
+    @AppStorage(MobileModelPickerPrefs.style) private var pickerStyle = "full"
+    @State private var showAllModels = false
     @State private var draftModel: String?
     @State private var draftEffort = "medium"
     @State private var draftPermission = "full_access"
@@ -928,6 +945,25 @@ struct MobileThreadSettingsSheet: View {
     }
 
     private var hasLegacyModels: Bool { !legacyIds.isEmpty }
+
+    private var minimal: Bool { pickerStyle == "minimal" }
+
+    /// Mode minimal : comptes visibles seulement après "More models" ou pendant une recherche.
+    private var showsProviderSections: Bool { !minimal || showAllModels || !isUnfiltered }
+
+    /// Mode minimal : modèle choisi, favoris, récents ; sans eux, les premiers modèles de son compte.
+    private var suggestedModels: [MobileModelOption] {
+        guard isUnfiltered else { return [] }
+        var out: [MobileModelOption] = []
+        func add(_ m: MobileModelOption) { if !out.contains(where: { $0.id == m.id }) { out.append(m) } }
+        if let s = selectedOption { add(s) }
+        favoriteModels.forEach(add)
+        recentModels.forEach(add)
+        if out.count < 2, let g = selectedOption?.groupName ?? models.first?.groupName {
+            for m in models where m.groupName == g && out.count < 4 && !hidden.contains(m.id) { add(m) }
+        }
+        return out
+    }
 
     private var isUnfiltered: Bool {
         !favoritesOnly && providerFilter == nil && query.trimmingCharacters(in: .whitespaces).isEmpty
@@ -1014,10 +1050,32 @@ struct MobileThreadSettingsSheet: View {
     var body: some View {
         NavigationStack {
             List {
+                if !minimal {
                 Section { summaryCard }
                     .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                     .listRowBackground(Color.clear)
-                if !favoriteModels.isEmpty {
+                }
+                if minimal && isUnfiltered {
+                    Section {
+                        ForEach(suggestedModels) { m in modelRow(m, showProvider: true) }
+                        Button {
+                            withAnimation(.snappy(duration: 0.2)) { showAllModels.toggle() }
+                        } label: {
+                            HStack {
+                                Text(showAllModels ? "Fewer models" : "More models").foregroundStyle(T3M.fg)
+                                Spacer()
+                                Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(T3M.muted)
+                                    .rotationEffect(.degrees(showAllModels ? 180 : 0))
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .listRowBackground(T3M.groupedCard)
+                        .accessibilityLabel(showAllModels ? "Fewer models" : "More models")
+                    }
+                }
+                if !minimal && !favoriteModels.isEmpty {
                     Section {
                         if !collapsed.contains("__favorites") {
                             ForEach(favoriteModels) { m in modelRow(m, showProvider: true) }
@@ -1029,7 +1087,7 @@ struct MobileThreadSettingsSheet: View {
                         }
                     }
                 }
-                if !recentModels.isEmpty {
+                if !minimal && !recentModels.isEmpty {
                     Section {
                         if !collapsed.contains("__recent") {
                             ForEach(recentModels) { m in modelRow(m, showProvider: true) }
@@ -1042,7 +1100,7 @@ struct MobileThreadSettingsSheet: View {
                     }
                 }
                 // [threads-B2] T3 ThreadSettingsSheet.tsx 1259-1270 : liste vide.
-                if favoriteModels.isEmpty && providers.allSatisfy({ visible($0).isEmpty }) {
+                if favoriteModels.isEmpty && providers.allSatisfy({ visible($0).isEmpty }) && !(minimal && isUnfiltered) {
                     Section {
                         Text(favoritesOnly && providerFilter == nil && query.trimmingCharacters(in: .whitespaces).isEmpty
                              ? "No favorite models"
@@ -1052,7 +1110,7 @@ struct MobileThreadSettingsSheet: View {
                     }
                     .listRowBackground(Color.clear)
                 }
-                ForEach(providers, id: \.self) { p in
+                ForEach(showsProviderSections ? providers : [], id: \.self) { p in
                     let rows = visible(p)
                     if !rows.isEmpty {
                         Section {
@@ -1111,6 +1169,7 @@ struct MobileThreadSettingsSheet: View {
                     // [wave19] T3 ThreadSettingsSheet : descripteurs select génériques du modèle (écran de choix titré
                     // par le libellé, « Option » sans libellé).
                     MobileWave19ModelSelectRows(descriptors: selectedOption?.selects ?? [])
+                    if !minimal {
                     NavigationLink {
                         MobileSettingsChoiceList(title: "Runtime",
                                                  options: [("supervised", "Supervised"), ("auto_accept_edits", "Auto-accept edits"),
@@ -1119,13 +1178,16 @@ struct MobileThreadSettingsSheet: View {
                     } label: {
                         LabeledContent("Runtime", value: runtimeLabel)
                     }
+                    }
                 } header: {
                     Text("Options").textCase(nil)
                 }
+                if !minimal {
                 Section {
                     Toggle("Manage hidden models", isOn: $manageHidden).toggleStyle(.mobileRow)
                 } header: {
                     Text("Catalog").textCase(nil)
+                }
                 }
             }
             .listStyle(.insetGrouped)
@@ -1167,6 +1229,7 @@ struct MobileThreadSettingsSheet: View {
                 }
             }
         }
+        .presentationDetents(minimal ? [.medium, .large] : [.large])
         .presentationDragIndicator(.visible)
         .preferredColorScheme(.dark)
         .onAppear {

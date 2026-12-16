@@ -55,6 +55,8 @@ enum Pref {
 
     // Chat
     static let richTextComposer = "pref.chat.richTextComposer"    // Bool
+    static let modelPickerStyle = "pref.chat.modelPicker"         // "full" | "minimal"
+    static let modelChipLabel = "pref.chat.modelChipLabel"        // "full" | "compact" | "icon"
     static let sendShortcut = "pref.chat.sendShortcut"            // "enter" | "cmdEnter"
     static let composerSpellcheck = "pref.chat.spellcheck"        // Bool
     static let followUpBehavior = "pref.chat.followUpBehavior"    // "steer" | "queue"

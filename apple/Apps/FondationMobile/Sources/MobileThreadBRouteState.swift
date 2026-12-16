@@ -7,8 +7,10 @@ import SwiftUI
 //   "Client not supported" / "Use compatible versions of the app and server to connect." (Connections),
 //   "<environment> is switched off" / "Turn it on to open this thread." (Turn on, Connections),
 //   "Thread not found" / "It may be deleted or not on <environment>." (Reconnect, Connections);
-// - ThreadConnectionWaitScreen: "Connecting to <>" / "Can't reach <>", "The thread opens once it
-//   connects." (Retrying… / Retry, Connections).
+// The T3 ThreadConnectionWaitScreen ("Connecting to <>", "The thread opens once it connects.") is
+// gone on purpose: a thread never waits for its environment. It opens at once on its cached
+// transcript (ThreadPageCache) or a skeleton, with a non-blocking status pill above the composer
+// (MobileThreadConnectionStatus) and an outbox for messages typed offline.
 // Every message sits in a 256 pt column under an app bar "Thread" with the environment as subtitle.
 // A thread route keeps the environment it was opened on (T3 route param environmentId): Fondation
 // records it per thread, and the launch default FONDATION_THREAD_ENV sets it for FONDATION_THREAD.
@@ -57,7 +59,6 @@ final class MobileThreadBRouteState {
         case unsupported(String)
         case switchedOff(String, url: String)
         case notFound(String)
-        case waiting(String, connecting: Bool)
     }
 
     /// nil: the thread opens (or shows "Opening thread…" while its first page loads).
@@ -78,10 +79,7 @@ final class MobileThreadBRouteState {
             return .unsupported(label)
         }
         if notFound.contains(threadId) { return .notFound(label) }
-        let phase = MobileConnectionPhase.of(store)
-        if phase != .connected, store.currentPage?.thread.id != threadId {
-            return .waiting(label, connecting: phase != .unavailable)
-        }
+        // Offline-first: not being connected never blocks the thread (see the header comment).
         return nil
     }
 }
@@ -117,12 +115,6 @@ struct MobileThreadBUnavailableScreen: View {
                     }
                     button("Connections", primary: false) { MobileScreens.push(.environments) }
                 }
-            case .waiting(let env, let connecting):
-                message(title: connecting ? "Connecting to \(env)" : "Can't reach \(env)",
-                        detail: "The thread opens once it connects.") {
-                    button(connecting ? "Retrying…" : "Retry", primary: true, busy: connecting) { store.retryConnectionNow() }
-                    button("Connections", primary: false) { MobileScreens.push(.environments) }
-                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -144,7 +136,7 @@ struct MobileThreadBUnavailableScreen: View {
     private var subtitle: String? {
         switch reason {
         case .unknownEnvironment: nil
-        case .unsupported(let e), .notFound(let e), .switchedOff(let e, _), .waiting(let e, _): e
+        case .unsupported(let e), .notFound(let e), .switchedOff(let e, _): e
         }
     }
 

@@ -26,9 +26,14 @@ enum DeviceApprovalToasts {
 
     static func run(store: FondationStoreViewModel) async {
         let every = Double(ProcessInfo.processInfo.environment["FONDATION_DEVICE_POLL_S"] ?? "") ?? 3
+        // Long polled: the daemon answers when a request is filed or decided (LongPoll);
+        // `every` is the pace against an older daemon.
+        var watch: LongPoll?
         while !Task.isCancelled {
-            await poll(store: store)
-            try? await Task.sleep(for: .seconds(every))
+            let url = store.baseURL.appendingPathComponent("api/pair/requests")
+            if watch?.url != url { watch = LongPoll(url, fallback: .seconds(every)) }
+            guard let data = await watch?.next() else { return }
+            apply(data, store: store)
         }
     }
 
@@ -36,11 +41,8 @@ enum DeviceApprovalToasts {
         store.shell?.environment.name ?? Host.current().localizedName ?? "this machine"
     }
 
-    private static func poll(store: FondationStoreViewModel) async {
-        let url = store.baseURL.appendingPathComponent("api/pair/requests")
-        guard let (data, resp) = try? await URLSession.shared.data(from: url),
-              (resp as? HTTPURLResponse)?.statusCode == 200,
-              let list = try? JSONDecoder().decode(List.self, from: data) else { return }
+    private static func apply(_ data: Data, store: FondationStoreViewModel) {
+        guard let list = try? JSONDecoder().decode(List.self, from: data) else { return }
         let live = Set(list.requests.map(\.id))
         // Decided elsewhere or expired: close the toast.
         for (rid, tid) in shown where !live.contains(rid) {

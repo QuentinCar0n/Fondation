@@ -1,19 +1,25 @@
 # Fondation brand assets
 
-The mark is a blade split into two indigo glass halves, the left half lit along its top edge.
+The mark is a blade split into two neutral glass halves (silver and white), the left half lit
+along its top edge. In the app icons the blade fills 80 % of the tile height.
 It is drawn on a 100 by 100 grid; every file here comes from that one definition in
 `tools/generate.py`.
 
 | File | Use |
 | --- | --- |
 | `fondation-mark.svg` | The mark alone, transparent background. |
-| `fondation-icon.svg` | The full navy tile with rounded corners (brand icon, README logo). |
+| `fondation-icon.svg` | The full graphite tile with rounded corners (brand icon, README logo). |
 | `fondation-icon-macos.svg` | The tile on the macOS icon grid (824 body on a 1024 canvas). The drop shadow is added to the PNGs only. |
-| `fondation-mark-mono-dark.svg` | Single ink (#0b0e22) for light backgrounds. |
+| `fondation-mark-mono-dark.svg` | Single ink (#0a0a0c) for light backgrounds. |
 | `fondation-mark-mono-light.svg` | Single ink (white) for dark backgrounds. |
 | `*-1024.png` | 1024 px renders of the files above. |
 
 Generated elsewhere by the same script:
+
+- `apple/Apps/FondationMac/AppIcon.icon` and `apple/Apps/FondationMobile/AppIcon.icon`: Icon
+  Composer documents used on iOS 26 and macOS 26 and later. The two blade halves are Liquid Glass
+  layers; Default is a white tile, Dark a graphite tile, and the system derives Clear and Tinted.
+  Check a rendition with `ictool` (inside Icon Composer.app) and `--export-image`.
 
 - `apple/Apps/FondationMobile/Assets.xcassets/AppIcon.appiconset`: iOS single-size 1024 icon with
   Default, Dark (mark on transparent) and Tinted (grayscale) appearances.
@@ -34,7 +40,9 @@ It needs Python 3 with Pillow and the Xcode command line tools (`swift`), nothin
 
 | Role | Value |
 | --- | --- |
-| Left glass half | #9aa6ff to #3a3fd0, top to bottom |
-| Right glass half | #e3e7ff to #7d82f5, top to bottom |
+| Left glass half | #d9dde3 to #6b717c, top to bottom |
+| Right glass half | #ffffff to #a9afb9, top to bottom |
 | Lit edge | white at 55 % |
-| Tile | #141a3a to #05060f at 160 degrees; #0b0e22 flat at small sizes |
+| Tile | #2c2e33 to #0a0a0c at 160 degrees; #1a1b1e flat at small sizes |
+| Liquid Glass tile, Default | white, #fafafc to #dbdee3 |
+| Liquid Glass tile, Dark | graphite, #33363b to #0a0a0d |

@@ -173,6 +173,7 @@ struct MobileUsageScreen: View {
                 totals(r)
                 byType(r)
                 byModel(r)
+                byConversation(r)
             } else if let error {
                 errorCard(error)
             } else {
@@ -527,6 +528,35 @@ struct MobileUsageScreen: View {
                         }
                     }
                     .padding(16)
+                }
+            }
+        }
+    }
+
+    // MARK: By conversation
+
+    /// Conversations de la période (registre d'usage du daemon) : un fil supprimé garde ses
+    /// chiffres et s'affiche "Deleted conversation".
+    @ViewBuilder
+    private func byConversation(_ r: UsageReport) -> some View {
+        let threads = Array((r.byThread ?? []).prefix(20))
+        if !threads.isEmpty {
+            section("By conversation") {
+                VStack(spacing: 0) {
+                    ForEach(Array(threads.enumerated()), id: \.element.id) { i, t in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(t.title).font(.system(size: 16)).foregroundStyle(t.isDeleted ? T3M.muted : T3M.fg).lineLimit(1)
+                                Text("\(t.runs) \(t.runs == 1 ? "turn" : "turns") · \(Self.compact(t.totalTokens)) tokens")
+                                    .font(.system(size: 13)).monospacedDigit().foregroundStyle(T3M.muted)
+                            }
+                            Spacer()
+                            Text(Self.usd(t.costUsd)).font(.system(size: 16)).monospacedDigit().foregroundStyle(T3M.fg)
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 12)
+                        .overlay(alignment: .top) { if i > 0 { Divider().overlay(T3M.borderSubtle) } }
+                        .accessibilityElement(children: .combine)
+                    }
                 }
             }
         }

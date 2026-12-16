@@ -1,0 +1,190 @@
+[
+  {
+    "path": "CHANGES.md",
+    "status": "added",
+    "added": 1,
+    "removed": 0,
+    "hunks": [
+      {
+        "header": "@@ -0,0 +1 @@",
+        "lines": [
+          {
+            "kind": "add",
+            "old_line": null,
+            "new_line": 1,
+            "content": "- add mul"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "path": "calc.py",
+    "status": "modified",
+    "added": 4,
+    "removed": 0,
+    "hunks": [
+      {
+        "header": "@@ -7,3 +7,7 @@ def add(a, b):",
+        "lines": [
+          {
+            "kind": "context",
+            "old_line": 7,
+            "new_line": 7,
+            "content": ""
+          },
+          {
+            "kind": "context",
+            "old_line": 8,
+            "new_line": 8,
+            "content": "def sub(a, b):"
+          },
+          {
+            "kind": "context",
+            "old_line": 9,
+            "new_line": 9,
+            "content": "    return a - b"
+          },
+          {
+            "kind": "add",
+            "old_line": null,
+            "new_line": 10,
+            "content": ""
+          },
+          {
+            "kind": "add",
+            "old_line": null,
+            "new_line": 11,
+            "content": ""
+          },
+          {
+            "kind": "add",
+            "old_line": null,
+            "new_line": 12,
+            "content": "def mul(a, b):"
+          },
+          {
+            "kind": "add",
+            "old_line": null,
+            "new_line": 13,
+            "content": "    return a * b"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "path": "test_calc.py",
+    "status": "modified",
+    "added": 4,
+    "removed": 1,
+    "hunks": [
+      {
+        "header": "@@ -1,6 +1,6 @@",
+        "lines": [
+          {
+            "kind": "context",
+            "old_line": 1,
+            "new_line": 1,
+            "content": "import unittest"
+          },
+          {
+            "kind": "context",
+            "old_line": 2,
+            "new_line": 2,
+            "content": ""
+          },
+          {
+            "kind": "del",
+            "old_line": 3,
+            "new_line": null,
+            "content": "from calc import add, sub"
+          },
+          {
+            "kind": "add",
+            "old_line": null,
+            "new_line": 3,
+            "content": "from calc import add, mul, sub"
+          },
+          {
+            "kind": "context",
+            "old_line": 4,
+            "new_line": 4,
+            "content": ""
+          },
+          {
+            "kind": "context",
+            "old_line": 5,
+            "new_line": 5,
+            "content": ""
+          },
+          {
+            "kind": "context",
+            "old_line": 6,
+            "new_line": 6,
+            "content": "class CalcTest(unittest.TestCase):"
+          }
+        ]
+      },
+      {
+        "header": "@@ -10,6 +10,9 @@ class CalcTest(unittest.TestCase):",
+        "lines": [
+          {
+            "kind": "context",
+            "old_line": 10,
+            "new_line": 10,
+            "content": "    def test_sub(self):"
+          },
+          {
+            "kind": "context",
+            "old_line": 11,
+            "new_line": 11,
+            "content": "        self.assertEqual(sub(5, 3), 2)"
+          },
+          {
+            "kind": "context",
+            "old_line": 12,
+            "new_line": 12,
+            "content": ""
+          },
+          {
+            "kind": "add",
+            "old_line": null,
+            "new_line": 13,
+            "content": "    def test_mul(self):"
+          },
+          {
+            "kind": "add",
+            "old_line": null,
+            "new_line": 14,
+            "content": "        self.assertEqual(mul(4, 3), 12)"
+          },
+          {
+            "kind": "add",
+            "old_line": null,
+            "new_line": 15,
+            "content": ""
+          },
+          {
+            "kind": "context",
+            "old_line": 13,
+            "new_line": 16,
+            "content": ""
+          },
+          {
+            "kind": "context",
+            "old_line": 14,
+            "new_line": 17,
+            "content": "if __name__ == \"__main__\":"
+          },
+          {
+            "kind": "context",
+            "old_line": 15,
+            "new_line": 18,
+            "content": "    unittest.main()"
+          }
+        ]
+      }
+    ]
+  }
+]

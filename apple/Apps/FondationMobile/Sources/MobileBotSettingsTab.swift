@@ -40,6 +40,7 @@ struct MobileBotSettingsTab: View {
             modeSection
             accessSection
             limitsSection
+            channelsSection
             memorySection
             schedulesSection
             deleteSection
@@ -355,6 +356,17 @@ struct MobileBotSettingsTab: View {
                                              hint: "Enter whole dollars, at least $1.") { d in await applyNow(.maxCostUsdPerDay(Double(d))) }
                     }
                 }
+            }
+        }
+    }
+
+    // MARK: Channels
+
+    /// Telegram and iMessage (P3), on their own page inside this sheet's navigation.
+    private var channelsSection: some View {
+        MSSection("Channels", footer: "Talk to the bot from Telegram or iMessage.") {
+            MSLinkRow(icon: "bubble.left.and.bubble.right", label: "Channels", hint: "Telegram and iMessage settings") {
+                MobileBotChannels(store: store, botId: bot.id)
             }
         }
     }

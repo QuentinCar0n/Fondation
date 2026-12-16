@@ -169,6 +169,9 @@ du bot.
 - **Listes autorisées (mode Auto).** Apps par bundle ID ; dossiers pour `app_open` d'un fichier et
   pour le shell du moteur natif. Une action vise l'app au premier plan au moment de l'appel, ou
   l'app propriétaire de l'élément pour `ax_press` et `ax_set_value`.
+- **Shell du moteur natif (mode Auto).** Seul le dossier de travail est vérifié (`work/` du bot ou
+  un dossier autorisé) ; la commande elle-même peut lire ou écrire n'importe quel chemin, comme
+  le shell d'un thread provider en Auto. C'est voulu.
 - **Actions toujours soumises à une carte** (sauf Full access) : saisie ou `ax_set_value` dans un
   champ `AXSecureTextField` ; toute action dans Réglages Système, Trousseau d'accès ou Fondation
   lui-même ; `app_open` d'un script ou d'un exécutable.

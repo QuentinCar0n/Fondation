@@ -44,6 +44,9 @@ pub enum RefuseReason {
     ScreenLocked,
     UserTookControl,
     LimitReached(String),
+    /// A Fondation secret file (token files, vault deliveries): no mode may read or write it.
+    /// Native engine only (`engine_native::native_policy`).
+    ProtectedPath,
 }
 
 /// Extensions that make `app_open` of a file always need a card (compared case-insensitively).

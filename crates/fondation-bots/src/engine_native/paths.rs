@@ -43,13 +43,19 @@ pub fn resolve(base: &Path, raw: &str, home: &Path) -> Result<PathBuf, String> {
 /// compared component by component: `/a/bc` is not inside `/a/b`. A relative path or root, or
 /// one that cannot be resolved, is never inside.
 pub fn is_within(path: &Path, root: &Path) -> bool {
-    if !path.is_absolute() || !root.is_absolute() {
-        return false;
-    }
-    match (real_path(path), real_path(root)) {
-        (Ok(path), Ok(root)) => path.starts_with(root),
+    match (canonical(path), canonical(root)) {
+        (Some(path), Some(root)) => path.starts_with(root),
         _ => false,
     }
+}
+
+/// An absolute path resolved like [`resolve`] (links and `..`), or `None` when it is relative
+/// or cannot be resolved (a link loop, a folder that cannot be read).
+pub(crate) fn canonical(path: &Path) -> Option<PathBuf> {
+    if !path.is_absolute() {
+        return None;
+    }
+    real_path(path).ok()
 }
 
 /// Walks an absolute path one component at a time. `out` holds only real folders (no link,

@@ -1102,6 +1102,7 @@ fn refusal(reason: &RefuseReason) -> (JournalOutcome, String) {
         RefuseReason::LimitReached(limit) => {
             (JournalOutcome::Error, format!("limit_reached: {limit}"))
         }
+        RefuseReason::ProtectedPath => (JournalOutcome::Error, "protected_path".into()),
     }
 }
 

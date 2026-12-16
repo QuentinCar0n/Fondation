@@ -19,6 +19,7 @@ pub mod mcp_tokens;
 pub mod model;
 pub mod paths;
 pub mod policy;
+pub mod proactive;
 pub mod screen;
 pub mod secrets;
 pub mod store;

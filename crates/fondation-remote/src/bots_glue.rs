@@ -1071,7 +1071,13 @@ pub fn install_full(
         )),
         Arc::clone(&helper),
     );
-    supervisor.set_reply_hook(channels.clone());
+    // Heartbeat and briefing entries end in the proactive hook (SPEC 13.2); every other entry
+    // goes on to the channels.
+    supervisor.set_reply_hook(fondation_bots::proactive::hook(
+        Arc::clone(&store),
+        paths.clone(),
+        channels.clone(),
+    ));
     let bots = BotsRuntime {
         store,
         helper,
@@ -1101,6 +1107,7 @@ pub fn install_full(
         bots.supervisor.start();
         spawn_journal_sweep(bots.clone());
         start_channels(&bots);
+        fondation_bots::proactive::start(&bots);
     } else {
         tracing::warn!("bot_supervisor_not_started");
     }
@@ -1278,6 +1285,11 @@ pub fn needs_local_token(method: &Method, path: &str) -> bool {
         ["", "api", "bots", _] => method == Method::PATCH || method == Method::DELETE,
         ["", "api", "bots", _, "inbox" | "resume"] => method == Method::POST,
         ["", "api", "bots", _, "memory"] => method == Method::PUT,
+        // Proactive (SPEC 13.6): the settings, USER.md and an accepted memory suggestion.
+        ["", "api", "bots", _, "proactive"] | ["", "api", "bots", _, "memory", "user"] => {
+            method == Method::PUT
+        }
+        ["", "api", "bots", _, "memory", "suggestions", _, "accept"] => method == Method::POST,
         ["", "api", "bots", "native", "keys", _] => {
             method == Method::PUT || method == Method::DELETE
         }

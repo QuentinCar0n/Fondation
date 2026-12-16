@@ -1338,6 +1338,12 @@ pub(crate) async fn wait_card_answer(
             rt.supervisor
                 .set_status(&bot.id, BotStatus::WaitingApproval, None);
         }
+        rt.approvals.describe(
+            &card.request_id,
+            &card.title,
+            &card.detail,
+            rt.supervisor.now_ms(),
+        );
         if let Err(e) = rt.host.open_card(card) {
             tracing::warn!(bot_id = %bot.id, error = %e, "bot_card_open_failed");
             // `wait` drops unanswered: the card is closed as `Stopped`.

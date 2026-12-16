@@ -41,6 +41,13 @@ public enum HelperLaunch {
             .appendingPathComponent(NeverCaptureStore.fileName).path
     }
 
+    /// The app daemon's `daemon.lock`: `imessage_*` are served only to the process holding
+    /// its POSIX lock (`DaemonLockFile`, `DaemonPeerCheck.holdsDaemonLock`).
+    public static func daemonLockPath(applicationSupport: URL) -> String {
+        computerDir(applicationSupport: applicationSupport)
+            .appendingPathComponent(DaemonLockFile.fileName).path
+    }
+
     /// `InstanceLock` file: one socket helper per data folder.
     public static func lockPath(applicationSupport: URL) -> String {
         computerDir(applicationSupport: applicationSupport)

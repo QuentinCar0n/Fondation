@@ -107,6 +107,74 @@ struct DaemonPeerTests {
         #expect(!never.isDaemon(peer))
     }
 
+    /// Final review I2: the peer must also be the pid holding the app daemon's `daemon.lock`.
+    @Test func lockHolderMustBeThePeer() {
+        let peer = ConnectionPeer(pid: 10, auditToken: Array(repeating: 0, count: 8))
+        let policy = DaemonPeerPolicy.signed(teamId: Self.team, signingId: DaemonPeerPolicy.daemonSigningId)
+        func check(_ holder: pid_t?) -> DaemonPeerCheck {
+            DaemonPeerCheck(policy: policy, lockHolder: { holder }) { _, _ in Self.daemon }
+        }
+        #expect(check(10).holdsDaemonLock(peer))
+        #expect(!check(11).holdsDaemonLock(peer))
+        #expect(!check(nil).holdsDaemonLock(peer))
+        #expect(!check(10).holdsDaemonLock(nil))
+        // Default lookup: nobody holds it.
+        #expect(!DaemonPeerCheck(policy: policy) { _, _ in Self.daemon }.holdsDaemonLock(peer))
+        // refuseAll never asks.
+        let never = DaemonPeerCheck(policy: .refuseAll, lockHolder: {
+            Issue.record("lock looked up under refuseAll")
+            return 10
+        }) { _, _ in nil }
+        #expect(!never.holdsDaemonLock(peer))
+    }
+
+    /// The real `F_GETLK` lookup: missing file, unlocked file, symlink, hard link and directory
+    /// give no holder; a lock held by another process gives that process's pid.
+    @Test func daemonLockFileHolder() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("daemon-lock-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let lock = dir.appendingPathComponent("daemon.lock").path
+        #expect(DaemonLockFile.holder(path: lock) == nil)
+        FileManager.default.createFile(atPath: lock, contents: Data())
+        #expect(DaemonLockFile.holder(path: lock) == nil)
+        #expect(DaemonLockFile.holder(path: dir.path) == nil)
+
+        // Another process takes the POSIX write lock (perl: struct flock of Darwin is
+        // l_start, l_len (off_t), l_pid (int32), l_type, l_whence (int16)).
+        let perl = "/usr/bin/perl"
+        guard FileManager.default.isExecutableFile(atPath: perl) else { return }
+        let holder = Process()
+        holder.executableURL = URL(fileURLWithPath: perl)
+        holder.arguments = [
+            "-e",
+            #"use Fcntl; open(F, "+<", $ARGV[0]) or die; fcntl(F, F_SETLK, pack("qqlss", 0, 0, 0, F_WRLCK, SEEK_SET)) or die "lock: $!"; $| = 1; print "held\n"; <STDIN>;"#,
+            lock,
+        ]
+        let input = Pipe()
+        let output = Pipe()
+        holder.standardInput = input
+        holder.standardOutput = output
+        try holder.run()
+        defer {
+            try? input.fileHandleForWriting.close()
+            holder.waitUntilExit()
+        }
+        let line = String(decoding: output.fileHandleForReading.availableData, as: UTF8.self)
+        try #require(line.hasPrefix("held"))
+        #expect(DaemonLockFile.holder(path: lock) == holder.processIdentifier)
+
+        // Through a symlink or a second name: refused even though the file is locked.
+        let link = dir.appendingPathComponent("link.lock").path
+        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: lock)
+        #expect(DaemonLockFile.holder(path: link) == nil)
+        let hard = dir.appendingPathComponent("hard.lock").path
+        try FileManager.default.linkItem(atPath: lock, toPath: hard)
+        #expect(DaemonLockFile.holder(path: hard) == nil)
+        #expect(DaemonLockFile.holder(path: lock) == nil)
+    }
+
     /// The kernel's view of a real connection: this test process, by pid and audit token.
     @Test func socketPeerIsReadFromTheKernel() throws {
         var fds: [Int32] = [-1, -1]

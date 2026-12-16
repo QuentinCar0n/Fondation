@@ -109,16 +109,29 @@ public enum DaemonPeerPolicy: Sendable, Equatable {
 
 /// Decides whether a connection comes from the daemon. `nil` peer (stdio transport, or the
 /// kernel gave nothing): never the daemon.
+///
+/// Two checks, both needed for `imessage_*`:
+/// - `isDaemon`: the peer's code is the signed `fondationd` (`DaemonPeerPolicy`).
+/// - `holdsDaemonLock`: the peer is the process holding the POSIX write lock on the app's
+///   `<Application Support>/Fondation/daemon.lock` (`lockHolder`, `DaemonLockFile.holder`).
+///   Any `fondationd` passes the first check, including one a bot shell started on another data
+///   directory with symlinks to `computer.sock` and `computer.token` (final review I2). Only the
+///   app's daemon holds that lock.
 public struct DaemonPeerCheck: Sendable {
     private let policy: DaemonPeerPolicy
     private let inspect: @Sendable (ConnectionPeer, DaemonPeerPolicy) -> PeerCode?
+    private let lockHolder: @Sendable () -> pid_t?
 
+    /// `lockHolder`: the pid holding the POSIX lock on the app daemon's `daemon.lock`, `nil`
+    /// when nobody does or the file cannot be checked. The default refuses every peer.
     public init(
         policy: DaemonPeerPolicy,
+        lockHolder: @escaping @Sendable () -> pid_t? = { nil },
         inspect: @escaping @Sendable (ConnectionPeer, DaemonPeerPolicy) -> PeerCode?
     ) {
         self.policy = policy
         self.inspect = inspect
+        self.lockHolder = lockHolder
     }
 
     /// Refuses every peer (stdio mode, tests).
@@ -127,5 +140,41 @@ public struct DaemonPeerCheck: Sendable {
     public func isDaemon(_ peer: ConnectionPeer?) -> Bool {
         guard let peer, policy != .refuseAll else { return false }
         return policy.accepts(inspect(peer, policy))
+    }
+
+    /// The peer pid is the holder of the app daemon's lock. Looked up at every call: the daemon
+    /// restarts with a new pid.
+    public func holdsDaemonLock(_ peer: ConnectionPeer?) -> Bool {
+        guard let peer, policy != .refuseAll, let holder = lockHolder() else { return false }
+        return holder == peer.pid
+    }
+}
+
+/// `daemon.lock` of the app's daemon: `fondationd up` keeps a POSIX write lock (`F_SETLK`,
+/// whole file) on it for its lifetime (`crates/fondationd/src/data_dir_lock.rs`).
+public enum DaemonLockFile {
+    public static let fileName = "daemon.lock"
+
+    /// `F_GETLK` on `path`: the pid of the process holding a POSIX lock on it, `nil` when
+    /// nobody does, or when the path is missing, a symlink (`O_NOFOLLOW`), not a regular file,
+    /// or has another name (a hard link). Opening and closing the file here never releases a
+    /// lock of another process.
+    public static func holder(path: String) -> pid_t? {
+        let fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        var st = stat()
+        guard fstat(fd, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG, st.st_nlink == 1 else {
+            return nil
+        }
+        var fl = flock()
+        fl.l_type = Int16(F_WRLCK)
+        fl.l_whence = Int16(SEEK_SET)
+        fl.l_start = 0
+        fl.l_len = 0
+        guard fcntl(fd, F_GETLK, &fl) == 0, fl.l_type != Int16(F_UNLCK), fl.l_pid > 0 else {
+            return nil
+        }
+        return fl.l_pid
     }
 }

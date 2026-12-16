@@ -46,11 +46,13 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
         let auth = HelperLaunch.auth(
             for: mode, tokenPath: HelperLaunch.tokenPath(applicationSupport: support))
         // `imessage_poll` and `imessage_send` (P3): not tools, outside the policy; accepted
-        // only from the daemon process (socket peer check; never on stdio); they never log a
-        // text or a handle.
+        // only from the daemon process (socket peer check: signed fondationd holding the app
+        // daemon's daemon.lock; never on stdio); they never log a text or a handle.
         let peerCheck =
             mode == .socket
-            ? PeerCodeInspector.daemonCheck(helperBundlePath: Bundle.main.bundleURL.path)
+            ? PeerCodeInspector.daemonCheck(
+                helperBundlePath: Bundle.main.bundleURL.path,
+                daemonLockPath: HelperLaunch.daemonLockPath(applicationSupport: support))
             : DaemonPeerCheck.refuseAll
         let router = RequestRouter(
             backend: backend, state: state, auth: auth, extra: MessagesRequests().routerHandler,

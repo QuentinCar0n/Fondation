@@ -287,6 +287,7 @@ struct HelperLaunchMinorTests {
         #expect(again != nil)
         again?.release()
         #expect(HelperLaunch.lockPath(applicationSupport: URL(fileURLWithPath: "/S")) == "/S/Fondation/computer.lock")
+        #expect(HelperLaunch.daemonLockPath(applicationSupport: URL(fileURLWithPath: "/S")) == "/S/Fondation/daemon.lock")
     }
 
     /// m3: rows with the same keys are updated in place (a held press survives).

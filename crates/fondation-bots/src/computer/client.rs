@@ -63,7 +63,13 @@ pub struct SocketHelperClient {
 
 impl SocketHelperClient {
     /// Writes a fresh 64 hex token (file 0600, parent folder 0700).
+    ///
+    /// Never through a link: a token path that is a symlink (`O_NOFOLLOW`), a hard link (more
+    /// than one name) or not a regular file is refused before anything is written, so a daemon
+    /// on another data directory cannot overwrite the token of the app's daemon (final review
+    /// I2, defence in depth; the helper's kernel lock check is the real gate).
     pub fn new(socket: PathBuf, token_path: &Path) -> io::Result<Self> {
+        use std::os::unix::fs::MetadataExt;
         let mut bytes = [0u8; 32];
         rand::thread_rng().fill_bytes(&mut bytes);
         let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
@@ -71,14 +77,24 @@ impl SocketHelperClient {
             std::fs::create_dir_all(dir)?;
             std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
         }
+        // No truncation at open: the checks below run on the opened file first.
         let mut f = std::fs::OpenOptions::new()
             .write(true)
             .create(true)
-            .truncate(true)
+            .truncate(false)
             .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
             .open(token_path)?;
+        let meta = f.metadata()?;
+        if !meta.file_type().is_file() || meta.nlink() != 1 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "computer.token is not a plain file",
+            ));
+        }
+        f.set_len(0)?;
         std::io::Write::write_all(&mut f, token.as_bytes())?;
-        std::fs::set_permissions(token_path, std::fs::Permissions::from_mode(0o600))?;
+        f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
         Ok(Self { socket, token })
     }
 
@@ -283,4 +299,63 @@ pub async fn inspect(
 ) -> Result<InspectResult, HelperError> {
     let body = json!({ "tool": tool, "args": args });
     decode(client.call(control_request(CONTROL_INSPECT, body)).await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fresh(dir: &Path) -> io::Result<SocketHelperClient> {
+        SocketHelperClient::new(dir.join("computer.sock"), &dir.join("computer.token"))
+    }
+
+    #[test]
+    fn writes_a_fresh_token_file_0600() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("computer.token");
+        std::fs::write(&path, "a much longer previous content than any token").unwrap();
+        let c = fresh(tmp.path()).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), c.token);
+        assert_eq!(c.token.len(), 64);
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+
+    #[test]
+    fn refuses_a_symlinked_token_and_leaves_the_target_alone() {
+        let real = tempfile::tempdir().unwrap();
+        let target = real.path().join("computer.token");
+        std::fs::write(&target, "real-daemon-token").unwrap();
+        let other = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(&target, other.path().join("computer.token")).unwrap();
+        assert!(fresh(other.path()).is_err());
+        assert_eq!(
+            std::fs::read_to_string(&target).unwrap(),
+            "real-daemon-token"
+        );
+    }
+
+    #[test]
+    fn refuses_a_hard_linked_token_and_leaves_the_other_name_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real");
+        let other = tmp.path().join("other");
+        std::fs::create_dir_all(&real).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        let target = real.join("computer.token");
+        std::fs::write(&target, "real-daemon-token").unwrap();
+        std::fs::hard_link(&target, other.join("computer.token")).unwrap();
+        assert!(fresh(&other).is_err());
+        assert_eq!(
+            std::fs::read_to_string(&target).unwrap(),
+            "real-daemon-token"
+        );
+    }
+
+    #[test]
+    fn refuses_a_token_path_that_is_a_directory() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(tmp.path().join("computer.token")).unwrap();
+        assert!(fresh(tmp.path()).is_err());
+    }
 }

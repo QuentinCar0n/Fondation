@@ -60,11 +60,14 @@ public enum PeerCodeInspector {
         return (infoRef as? [String: Any])?[kSecCodeInfoTeamIdentifier as String] as? String
     }
 
-    /// The check the app wires for the socket transport.
-    public static func daemonCheck(helperBundlePath: String?) -> DaemonPeerCheck {
+    /// The check the app wires for the socket transport. `daemonLockPath`: the app daemon's
+    /// `daemon.lock` (`HelperLaunch.daemonLockPath`).
+    public static func daemonCheck(helperBundlePath: String?, daemonLockPath: String) -> DaemonPeerCheck {
         let policy = DaemonPeerPolicy.expectation(
             ownTeamId: ownTeamId(), helperBundlePath: helperBundlePath)
-        return DaemonPeerCheck(policy: policy) { peer, policy in inspect(peer, policy: policy) }
+        return DaemonPeerCheck(
+            policy: policy, lockHolder: { DaemonLockFile.holder(path: daemonLockPath) }
+        ) { peer, policy in inspect(peer, policy: policy) }
     }
 
     private static func satisfies(_ code: SecCode, _ requirementText: String) -> Bool {

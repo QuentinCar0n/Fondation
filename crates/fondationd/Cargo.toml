@@ -25,6 +25,8 @@ serde_json.workspace = true
 reqwest.workspace = true
 chrono.workspace = true
 uuid.workspace = true
+# fcntl F_SETLK on daemon.lock (data_dir_lock.rs).
+libc = "0.2"
 
 [dev-dependencies]
 futures-util.workspace = true

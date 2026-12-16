@@ -14,8 +14,8 @@ public enum MessagesReply: Equatable, Sendable {
 /// the policy checks (plan decision 10). Only the daemon process may call them (socket peer
 /// check, the token alone is not enough), and `imessage_send` honours the global stop.
 ///
-/// Error messages are fixed words (`full_disk_access`, `automation_messages`, ...): never a
-/// message text, a handle or osascript's output.
+/// Error messages are fixed words (`full_disk_access`, `automation_messages`, `daemon_only`,
+/// `daemon_lock`, ...): never a message text, a handle or osascript's output.
 public struct MessagesRequests: Sendable {
     public static let poll = "imessage_poll"
     public static let send = "imessage_send"
@@ -45,9 +45,13 @@ public struct MessagesRequests: Sendable {
 
     /// Refusal for a caller that is not the Fondation daemon (fixed text).
     public static let notDaemon = RequestRouter.ExtraReply.failure(.permissionMissing, "daemon_only")
+    /// Refusal for a signed `fondationd` that does not hold the app daemon's `daemon.lock`
+    /// (a second daemon on another data directory, final review I2), or when nobody holds it.
+    public static let notLockHolder = RequestRouter.ExtraReply.failure(.permissionMissing, "daemon_lock")
 
     /// The router's extra handler. In order: only the two `imessage_*` names; only from the
-    /// daemon (`context.fromDaemon`, a bot shell holding the token is refused); `imessage_send`
+    /// daemon (`context.fromDaemon`, a bot shell holding the token is refused); only from the
+    /// holder of the app daemon's `daemon.lock` (`context.holdsDaemonLock`); `imessage_send`
     /// refused while the global stop is on (`imessage_poll` is not). The blocking work
     /// (SQLite, osascript) runs on a global queue, never on the router's task. An unknown
     /// code (none today) becomes `invalid_args`.
@@ -56,6 +60,7 @@ public struct MessagesRequests: Sendable {
         return { tool, args, context in
             guard Self.tools.contains(tool) else { return nil }
             guard context.fromDaemon else { return Self.notDaemon }
+            guard context.holdsDaemonLock else { return Self.notLockHolder }
             if tool == Self.send, context.stopped {
                 return .failure(HelperFailure.stopped.code, HelperFailure.stopped.message)
             }

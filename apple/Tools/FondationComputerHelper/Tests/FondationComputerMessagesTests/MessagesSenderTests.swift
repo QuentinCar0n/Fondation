@@ -207,17 +207,57 @@ struct MessagesRequestsTests {
     /// A peer check that trusts exactly one fake pid (mock identity, no Security call).
     static let daemonPeer = ConnectionPeer(pid: 4242, auditToken: Array(repeating: 1, count: 8))
     static let shellPeer = ConnectionPeer(pid: 777, auditToken: Array(repeating: 2, count: 8))
-    static let mockCheck = DaemonPeerCheck(policy: .signed(teamId: "ABCDE12345", signingId: "fondationd")) {
-        peer, _ in
-        peer.pid == 4242
-            ? PeerCode(signatureValid: true, signingId: "fondationd", verifiedTeamId: "ABCDE12345", executablePath: "/A/fondationd")
-            : PeerCode(signatureValid: true, signingId: "com.apple.bash", verifiedTeamId: nil, executablePath: "/bin/bash")
+    static let mockCheck = peerCheck(lockHolder: { 4242 })
+
+    /// `lockHolder`: who holds the app daemon's `daemon.lock` in this test.
+    static func peerCheck(lockHolder: @escaping @Sendable () -> pid_t?) -> DaemonPeerCheck {
+        DaemonPeerCheck(policy: .signed(teamId: "ABCDE12345", signingId: "fondationd"), lockHolder: lockHolder) {
+            peer, _ in
+            // Two signed daemons (4242 the app's, 5151 a second one on another data directory).
+            peer.pid == 4242 || peer.pid == 5151
+                ? PeerCode(signatureValid: true, signingId: "fondationd", verifiedTeamId: "ABCDE12345", executablePath: "/A/fondationd")
+                : PeerCode(signatureValid: true, signingId: "com.apple.bash", verifiedTeamId: nil, executablePath: "/bin/bash")
+        }
     }
 
-    func router(_ f: FixtureDB, _ rec: RecordingRunner, state: HelperState = HelperState()) -> RequestRouter {
+    func router(
+        _ f: FixtureDB, _ rec: RecordingRunner, state: HelperState = HelperState(),
+        check: DaemonPeerCheck = MessagesRequestsTests.mockCheck
+    ) -> RequestRouter {
         RequestRouter(
             backend: NoBackend(), state: state, auth: .token({ "tok" }),
-            extra: requests(f, rec).routerHandler, peerCheck: Self.mockCheck)
+            extra: requests(f, rec).routerHandler, peerCheck: check)
+    }
+
+    /// Final review I2: a signed fondationd is served only if it holds the app daemon's
+    /// `daemon.lock`. Holder == peer: served. Another pid, no holder, a missing lock file:
+    /// `daemon_lock`, nothing read or sent.
+    @Test func onlyTheLockHolderIsServed() async throws {
+        let f = try FixtureDB()
+        try f.insert(rowid: 5)
+        let rec = RecordingRunner()
+        let secondDaemon = ConnectionPeer(pid: 5151, auditToken: Array(repeating: 3, count: 8))
+        let served = try decode(await router(f, rec).handle(line: Self.pollLine, peer: Self.daemonPeer))
+        #expect(served.ok)
+        let missing = NSTemporaryDirectory() + "fondation-no-such-dir-\(UUID().uuidString)/daemon.lock"
+        let refusals: [(DaemonPeerCheck, ConnectionPeer)] = [
+            (Self.mockCheck, secondDaemon),
+            (Self.peerCheck(lockHolder: { 5151 }), Self.daemonPeer),
+            (Self.peerCheck(lockHolder: { nil }), Self.daemonPeer),
+            (Self.peerCheck(lockHolder: { DaemonLockFile.holder(path: missing) }), Self.daemonPeer),
+        ]
+        for (check, peer) in refusals {
+            for line in [Self.pollLine, Self.sendLine] {
+                let reply = try decode(await router(f, rec, check: check).handle(line: line, peer: peer))
+                #expect(reply.error == HelperErrorBody(code: .permissionMissing, message: "daemon_lock"))
+                #expect(reply.result == nil)
+            }
+        }
+        #expect(rec.calls.isEmpty)
+        // A bot shell is still refused as not the daemon, even when it holds the lock.
+        let shell = try decode(await router(f, rec, check: Self.peerCheck(lockHolder: { 777 }))
+            .handle(line: Self.pollLine, peer: Self.shellPeer))
+        #expect(shell.error?.message == "daemon_only")
     }
 
     static let pollLine =
@@ -321,7 +361,7 @@ struct MessagesRequestsTests {
         // And the Messages handler never answers for one of the twelve tools.
         let f = try FixtureDB()
         let handler = requests(f).routerHandler
-        let ctx = RequestRouter.ExtraContext(fromDaemon: true, stopped: false)
+        let ctx = RequestRouter.ExtraContext(fromDaemon: true, stopped: false, holdsDaemonLock: true)
         for tool in HelperTools.all + Array(HelperTools.control) + ["IMESSAGE_SEND", "imessage_send ", "imessage"] {
             #expect(await handler(tool, .emptyObject, ctx) == nil)
         }

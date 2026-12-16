@@ -20,14 +20,19 @@ public final class RequestRouter: Sendable {
 
     /// What an extra request knows about its caller and the helper.
     public struct ExtraContext: Sendable, Equatable {
-        /// The socket peer is the Fondation daemon (`DaemonPeerCheck`). Always false on stdio.
+        /// The socket peer is the Fondation daemon (`DaemonPeerCheck.isDaemon`). Always false
+        /// on stdio.
         public var fromDaemon: Bool
         /// The global stop is on, or the user asked to stop and the daemon has not answered.
         public var stopped: Bool
+        /// The socket peer holds the app daemon's `daemon.lock`
+        /// (`DaemonPeerCheck.holdsDaemonLock`). Checked only for a peer that is the daemon.
+        public var holdsDaemonLock: Bool
 
-        public init(fromDaemon: Bool, stopped: Bool) {
+        public init(fromDaemon: Bool, stopped: Bool, holdsDaemonLock: Bool = false) {
             self.fromDaemon = fromDaemon
             self.stopped = stopped
+            self.holdsDaemonLock = holdsDaemonLock
         }
     }
 
@@ -178,8 +183,10 @@ public final class RequestRouter: Sendable {
         let clock = ContinuousClock()
         let start = clock.now
         let snap = await state.snapshot()
+        let fromDaemon = peerCheck.isDaemon(peer)
         let context = ExtraContext(
-            fromDaemon: peerCheck.isDaemon(peer), stopped: snap.stopped || snap.stopRequested)
+            fromDaemon: fromDaemon, stopped: snap.stopped || snap.stopRequested,
+            holdsDaemonLock: fromDaemon && peerCheck.holdsDaemonLock(peer))
         guard let reply = await extra(req.tool, req.args, context) else { return nil }
         switch reply {
         case .ok(let result):

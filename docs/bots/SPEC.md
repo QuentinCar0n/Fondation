@@ -76,7 +76,8 @@ d'écran : le helper, une app signée Developer ID, les reçoit une fois pour to
 - Lancé par l'app Mac à l'ouverture de session (login item) ; relancé par le démon s'il disparaît.
 - Parle au démon par une socket Unix propriétaire seule
   (`~/Library/Application Support/Fondation/computer.sock`), JSON ligne par ligne, authentifiée
-  par un jeton lu dans un fichier `0600` écrit par le démon.
+  par un jeton lu dans un fichier `0600` écrit par le démon. Un jeton refusé rend
+  `unauthorized`, que le démon lit comme `helper_unavailable`.
 - Une requête = un outil ; la réponse porte le résultat, la capture prise après l'action et la
   durée mesurée.
 - `FONDATION_COMPUTER_HELPER` remplace le helper par un autre exécutable qui parle le même
@@ -97,7 +98,7 @@ reçoit pas.
 | `ax_press` | Presse un élément désigné par son identifiant de `ax_tree`, sans bouger le curseur. | oui |
 | `ax_set_value` | Écrit la valeur d'un champ, sans clavier. | oui |
 | `click` | Clic aux coordonnées (CGEvent), simple, double ou droit. | oui |
-| `type` | Saisie de texte (CGEvent). | oui |
+| `type` | Saisie de texte (CGEvent), 2000 caractères au plus par appel (`invalid_args` au-delà, avant l'envoi au helper). | oui |
 | `key` | Raccourci clavier (`cmd+s`, `return`). | oui |
 | `scroll` | Défilement à une position. | oui |
 | `drag` | Glisser d'un point à un autre. | oui |
@@ -399,12 +400,12 @@ Parité avec le Mac, en SwiftUI natif :
 
 | Cas | Comportement |
 |---|---|
-| Permission Accessibilité ou Enregistrement d'écran manquante | Statut `blocked`, raison affichée, bouton « Ouvrir Réglages ». Les outils rendent `permission_missing`. |
-| Helper absent ou planté | Le démon le relance (`open -g -j` sur l'app) dès le premier échec, au plus une fois toutes les 10 s, jamais quand `FONDATION_COMPUTER_HELPER` est défini ; l'appel en cours rend `helper_unavailable`. Trois échecs de suite, et au moins 5 s après le premier : statut `blocked`. Tant qu'un bot est bloqué pour cette raison, le démon interroge le helper (`status`) toutes les 10 s, même hors tour ; dès qu'il répond, le bot revient au repos (`bot.updated`) et sa file reprend. |
+| Permission Accessibilité, Enregistrement d'écran ou Surveillance de l'entrée manquante | Statut `blocked`, raison affichée, bouton « Ouvrir Réglages ». Les outils rendent `permission_missing`. Le démon interroge le helper (`status`) toutes les 10 s tant qu'un bot est bloqué pour cette raison et lève le blocage dès que la permission est rapportée accordée ; la reprise du bot (« Try again ») le lève aussi. |
+| Helper absent ou planté | Le démon le relance (`open -g -j` sur l'app) dès le premier échec, au plus une fois toutes les 10 s, jamais quand `FONDATION_COMPUTER_HELPER` est défini ; l'appel en cours rend `helper_unavailable`. Trois échecs de suite, et au moins 5 s après le premier : statut `blocked`. Tant qu'un bot est bloqué pour cette raison, le démon interroge le helper (`status`) toutes les 10 s, même hors tour ; dès qu'il répond, le bot revient au repos (`bot.updated`) et sa file reprend. Un helper relancé n'a ni bandeau ni état d'arrêt : il publie un `bootId` neuf dans `status`. Après toute reconnexion, tout nouveau `bootId` ou un `stopped` qui diffère du démon, celui-ci le resynchronise : `reset_banners` (bandeaux, marque de prise de main, demandes Reprendre et Stop), `set_stopped`, puis un bandeau par tour en cours. Il fait de même à son démarrage, après avoir lu `status` (un Stop pressé sur le bandeau pendant son absence est honoré). |
 | Écran verrouillé | Outils GUI : `screen_locked` (section 4.3). |
 | Utilisateur à la souris | `user_took_control`, pause (section 4.2). |
-| Stop global | `stopped`, tour annulé, entrée `interrupted`. |
-| Redémarrage du démon pendant un tour | Au démarrage, les entrées `running` passent à `interrupted` puis sont relancées avec la note « Turn interrupted by a daemon restart. Resume from the journal. » en tête du texte. La relance est marquée par `relaunch_of` (id de l'entrée interrompue), jamais par le texte. |
+| Stop global | `stopped`, tour annulé, entrée `interrupted`. Une entrée prise dont le moteur n'a pas encore démarré revient `pending`. Un bot mis en pause par l'utilisateur garde sa pause pendant le stop et après « Reprendre tout ». |
+| Redémarrage du démon pendant un tour | Au démarrage, les entrées `running` passent à `interrupted` puis sont relancées avec la note « Turn interrupted by a daemon restart. Resume from the journal. » en tête du texte. La relance est marquée par `relaunch_of` (id de l'entrée interrompue), jamais par le texte ; la note n'est jamais répétée. Deux relances au plus par demande : une entrée interrompue alors qu'elle était déjà la deuxième relance passe à `failed`. Un bot en pause choisie par l'utilisateur le reste (une pause de prise de main aussi quand « Reprendre seul » est coupé) ; sa relance attend sa reprise. |
 | Quota du provider atteint | Attente existante de `usage_limits.rs`, statut affiché. |
 | Limite du bot dépassée | Tour arrêté, rapport « limite atteinte : <laquelle> ». |
 

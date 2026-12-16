@@ -31,6 +31,10 @@ pub const KV_IMESSAGE_DELIVERED: &str = "bots.imessage.delivered";
 /// Most delivered guids kept, the oldest dropped first.
 pub const MAX_DELIVERED_GUIDS: usize = 500;
 const VAULT_PREFIX: &str = "TELEGRAM_BOT_";
+/// Marks the hashed form of a vault name (`H` never appears in hex).
+const HASHED_MARK: u8 = b'H';
+/// Hex digits of the hashed form (the first 16 bytes of a SHA-256).
+const HASHED_HEX: usize = 32;
 /// Longest vault name (`valid_secret_name` in the daemon).
 const MAX_SECRET_NAME: usize = 64;
 
@@ -250,17 +254,35 @@ pub fn telegram_secret_name(bot_id: &str) -> String {
         return format!("{VAULT_PREFIX}{}", rest.to_ascii_uppercase());
     }
     let digest = Sha256::digest(bot_id.as_bytes());
-    let hex: String = digest.iter().take(16).map(|b| format!("{b:02X}")).collect();
-    format!("{VAULT_PREFIX}H{hex}")
+    let hex: String = digest
+        .iter()
+        .take(HASHED_HEX / 2)
+        .map(|b| format!("{b:02X}"))
+        .collect();
+    format!("{VAULT_PREFIX}{}{hex}", HASHED_MARK as char)
 }
 
-/// Whether a vault name belongs to the Telegram channel ([`telegram_secret_name`]), in any
-/// case. Those entries are the channel hub's alone: the generic vault routes refuse to write or
-/// delete them and the agents' vault tools never list or hand them out.
+/// Whether a vault name has one of the two forms [`telegram_secret_name`] produces, in any
+/// case: the prefix then 1 to 51 hex digits (a canonical bot id), or the prefix, `H` and 32 hex
+/// digits (any other id, hashed). Those entries are the channel hub's alone: the generic vault
+/// routes refuse to write or delete them, and the apps' and agents' vault lists never show
+/// them. A free name such as `TELEGRAM_BOT_TOKEN` is the user's and stays out of this rule.
 pub fn is_telegram_secret_name(name: &str) -> bool {
-    name.as_bytes()
+    let bytes = name.as_bytes();
+    let Some(rest) = bytes
         .get(..VAULT_PREFIX.len())
-        .is_some_and(|start| start.eq_ignore_ascii_case(VAULT_PREFIX.as_bytes()))
+        .filter(|start| start.eq_ignore_ascii_case(VAULT_PREFIX.as_bytes()))
+        .map(|_| &bytes[VAULT_PREFIX.len()..])
+    else {
+        return false;
+    };
+    let all_hex = |s: &[u8]| s.iter().all(u8::is_ascii_hexdigit);
+    let canonical =
+        !rest.is_empty() && VAULT_PREFIX.len() + rest.len() <= MAX_SECRET_NAME && all_hex(rest);
+    let hashed = rest.len() == 1 + HASHED_HEX
+        && rest[0].eq_ignore_ascii_case(&HASHED_MARK)
+        && all_hex(&rest[1..]);
+    canonical || hashed
 }
 
 /// Control characters and newlines become spaces, then the field is trimmed and capped.
@@ -760,17 +782,28 @@ mod tests {
         for name in [
             telegram_secret_name("bot_ab"),
             telegram_secret_name("ab"),
-            "telegram_bot_x".into(),
-            "Telegram_Bot_".into(),
+            telegram_secret_name(&format!("bot_{}", "a".repeat(51))),
+            telegram_secret_name("bot_0190f3a9c2177aa4e009d1e000000000"),
+            "telegram_bot_ab12".into(),
+            telegram_secret_name("ab").to_ascii_lowercase(),
         ] {
             assert!(is_telegram_secret_name(&name), "{name}");
         }
+        let hashed = telegram_secret_name("ab");
         for name in [
             "TELEGRAM_BOT",
             "TELEGRAM_BOTX",
-            "MY_TELEGRAM_BOT_X",
+            "TELEGRAM_BOT_",
+            "TELEGRAM_BOT_TOKEN",
+            "TELEGRAM_BOT_X",
+            "TELEGRAM_BOT_AB_12",
+            "MY_TELEGRAM_BOT_AB",
             "",
             "é",
+            &format!("TELEGRAM_BOT_{}", "A".repeat(52)),
+            &hashed[..hashed.len() - 1],
+            &format!("{hashed}0"),
+            &format!("TELEGRAM_BOT_G{}", "0".repeat(32)),
         ] {
             assert!(!is_telegram_secret_name(name), "{name}");
         }

@@ -544,6 +544,11 @@ impl ChannelHub {
     /// Telegram poll stop all the same.
     pub async fn disable(self: &Arc<Self>, bot_id: &str, kind: ChannelKind) -> BotChannelsView {
         let _g = self.config_gate.lock().await;
+        if self.removed.lock().contains(bot_id) {
+            // `remove_bot` already stopped and erased everything: writing settings now would
+            // leave them behind the deleted bot.
+            return self.view(bot_id);
+        }
         self.reply_errors.lock().remove(&(bot_id.to_string(), kind));
         let written = match self.read_config(bot_id, kind) {
             Ok(mut cfg) => {

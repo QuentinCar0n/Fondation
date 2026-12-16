@@ -623,7 +623,12 @@ impl Hub {
     }
 
     fn vault_tools_on(&self) -> bool {
-        *self.vault_enabled.lock() && !self.visible_vault_list().is_empty()
+        *self.vault_enabled.lock()
+            && self
+                .vault_index
+                .lock()
+                .iter()
+                .any(|e| !is_telegram_secret_name(&e.name))
     }
 
     /// 1Password tools: the source is on and the `op` CLI is installed.
@@ -2445,7 +2450,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let h = hub();
         let app = vault_app(&h, dir.path());
-        for name in ["TELEGRAM_BOT_AB12", "telegram_bot_ab12", " Telegram_Bot_X "] {
+        for name in [
+            "TELEGRAM_BOT_AB12",
+            "telegram_bot_ab12",
+            " Telegram_Bot_Ab12 ",
+        ] {
             let body = json!({ "name": name, "value": "123:not-a-real-token" });
             let (status, text) =
                 send(app.clone(), "POST", "/api/device-connectors/vault", body).await;
@@ -2515,6 +2524,62 @@ mod tests {
         assert_eq!(h.vault_list().len(), 2);
         assert!(h.vault_secret("TELEGRAM_BOT_AB12").unwrap().is_some());
         assert_eq!(h.overview()["vault"]["items"], 1);
+    }
+
+    /// Only the names the channel hub makes are its own: a user secret with a free name such
+    /// as `TELEGRAM_BOT_TOKEN` is listed, written and deleted through the vault routes and seen
+    /// by the agents, while a real hub name next to it stays hidden and refused.
+    #[tokio::test]
+    async fn a_free_telegram_name_stays_the_users() {
+        let dir = tempfile::tempdir().unwrap();
+        let h = hub();
+        let hub_name = fondation_bots::channels::config::telegram_secret_name("bot_ab12");
+        h.vault_put(&hub_name, "123:not-a-real-token", "Telegram token")
+            .unwrap();
+        let app = vault_app(&h, dir.path());
+        let names = |text: &str| -> Vec<String> {
+            let v: Value = serde_json::from_str(text).unwrap();
+            v["secrets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| e["name"].as_str().unwrap().to_string())
+                .collect()
+        };
+        let body = json!({ "name": "TELEGRAM_BOT_TOKEN", "value": "user-token-not-real" });
+        let (status, text) = send(app.clone(), "POST", "/api/device-connectors/vault", body).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        assert_eq!(names(&text), vec!["TELEGRAM_BOT_TOKEN"]);
+        let (_, text) = send(
+            app.clone(),
+            "GET",
+            "/api/device-connectors/vault",
+            json!({}),
+        )
+        .await;
+        assert_eq!(names(&text), vec!["TELEGRAM_BOT_TOKEN"]);
+
+        let v = rpc(&h, json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"secret_list","arguments":{}}})).await;
+        let text = v["result"]["content"][0]["text"].as_str().unwrap();
+        let out: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(out["count"], 1);
+        assert_eq!(out["secrets"][0]["name"], "TELEGRAM_BOT_TOKEN");
+        let v = rpc(&h, json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"secret_get","arguments":{"name":hub_name}}})).await;
+        assert_eq!(v["result"]["isError"], true);
+
+        let uri = format!("/api/device-connectors/vault/{hub_name}");
+        let (status, _) = send(app.clone(), "DELETE", &uri, json!({})).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, text) = send(
+            app,
+            "DELETE",
+            "/api/device-connectors/vault/TELEGRAM_BOT_TOKEN",
+            json!({}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(names(&text).is_empty());
+        assert_eq!(h.vault_list().len(), 1, "the hub's token stays");
     }
 
     /// The vault route cannot delete a bot's Telegram token either: the entry and its value

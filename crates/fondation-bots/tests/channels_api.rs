@@ -14,7 +14,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use fondation_bots::api::RuntimeInboxSink;
 use fondation_bots::channels::SecretVault;
-use fondation_bots::channels::config::telegram_secret_name;
+use fondation_bots::channels::config::{channels_key, telegram_secret_name};
 use fondation_bots::channels::hub::{ChannelDeps, ChannelHub};
 use fondation_bots::engine_native::cost::CostLedger;
 use fondation_bots::{
@@ -118,6 +118,7 @@ fn bot(id: &str, name: &str) -> Bot {
 struct Rig {
     tg: FakeTelegram,
     vault: Arc<MemoryVault>,
+    fs: Arc<FondationStore>,
     rt: BotsRuntime,
     _dir: tempfile::TempDir,
 }
@@ -166,12 +167,13 @@ impl Rig {
             mcp_tokens: Arc::new(McpTokens::new()),
             approvals,
             screens: Arc::new(ScreenSlots::new()),
-            ledger: Arc::new(CostLedger::new(fs)),
+            ledger: Arc::new(CostLedger::new(fs.clone())),
             channels,
         };
         Self {
             tg,
             vault,
+            fs,
             rt,
             _dir: dir,
         }
@@ -623,4 +625,23 @@ async fn configure_after_remove_is_404() {
     assert!(view.telegram.is_none() && view.imessage.is_none());
     // The other bot is untouched.
     assert_eq!(r.put_telegram(SCOUT, Some(TOKEN)).await.0, StatusCode::OK);
+}
+
+/// Turning a channel off in the same window (after `remove_bot`, before the bot leaves the
+/// store) writes nothing: no settings are left behind the deleted bot.
+#[tokio::test]
+async fn disable_after_remove_writes_nothing() {
+    let r = Rig::new(true).await;
+    assert_eq!(r.put_telegram(OPS, Some(TOKEN)).await.0, StatusCode::OK);
+    r.rt.channels.remove_bot(OPS).await;
+    assert_eq!(r.fs.get_kv(&channels_key(OPS)).unwrap(), None);
+    for kind in ["telegram", "imessage"] {
+        let (s, v) = r
+            .call("DELETE", &format!("/api/bots/{OPS}/channels/{kind}"), None)
+            .await;
+        assert_eq!(s, StatusCode::OK, "{kind}");
+        assert!(v["telegram"].is_null() && v["imessage"].is_null(), "{v}");
+    }
+    assert_eq!(r.fs.get_kv(&channels_key(OPS)).unwrap(), None);
+    assert!(r.vault.items.lock().is_empty());
 }

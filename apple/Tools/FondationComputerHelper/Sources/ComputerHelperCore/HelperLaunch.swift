@@ -1,0 +1,94 @@
+import Foundation
+
+/// How the helper app starts: its transport, its files and the auth of each transport.
+public enum HelperLaunch {
+    public enum Mode: Sendable, Equatable {
+        /// Default: a login item serving `computer.sock`, token read from `computer.token`.
+        case socket
+        /// `--stdio`: one JSON line per request on stdin, one reply per line on stdout
+        /// (`ProcessHelperClient`, which sends an empty token).
+        case stdio
+    }
+
+    public static let stdioFlag = "--stdio"
+
+    /// `arguments` is `CommandLine.arguments` (the program path first, never a flag).
+    public static func mode(arguments: [String]) -> Mode {
+        arguments.dropFirst().contains(stdioFlag) ? .stdio : .socket
+    }
+
+    /// The Mac app daemon's data directory, `<Application Support>/Fondation`.
+    public static func computerDir(applicationSupport: URL) -> URL {
+        applicationSupport.appendingPathComponent("Fondation", isDirectory: true)
+    }
+
+    public static func socketPath(applicationSupport: URL) -> String {
+        computerDir(applicationSupport: applicationSupport)
+            .appendingPathComponent("computer.sock").path
+    }
+
+    public static func tokenPath(applicationSupport: URL) -> String {
+        computerDir(applicationSupport: applicationSupport)
+            .appendingPathComponent("computer.token").path
+    }
+
+    /// `~/Library/Application Support` of the user (the helper is not sandboxed).
+    public static var applicationSupport: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support", isDirectory: true)
+    }
+
+    /// Socket: the token file is read again at every request (the daemon rewrites it at each
+    /// start); a missing or empty file refuses everything. Stdio: only the empty token.
+    public static func auth(for mode: Mode, tokenPath: String) -> HelperAuth {
+        switch mode {
+        case .socket: return .token { TokenAuth.readTokenFile(at: tokenPath) }
+        case .stdio: return .stdioNoToken
+        }
+    }
+
+    /// Stdio loop: each non-blank line goes through the router, its reply is written as one
+    /// line. Lines are answered in order (the process client sends one request at a time).
+    /// Returns when `lines` ends (the daemon closed stdin).
+    public static func serve<Lines: AsyncSequence>(
+        lines: Lines, router: RequestRouter, write: @Sendable (String) -> Void
+    ) async where Lines.Element == String {
+        do {
+            for try await line in lines {
+                if line.allSatisfy(\.isWhitespace) { continue }
+                let reply = await router.handle(line: line)
+                write(reply.replacingOccurrences(of: "\n", with: ""))
+            }
+        } catch {
+            return
+        }
+    }
+
+    /// Names of the permissions `status` reports missing, in a fixed order. The helper never
+    /// asks for them: the user grants them in System Settings.
+    public static func missingPermissions(_ status: HelperStatusDTO) -> [String] {
+        var missing: [String] = []
+        if !status.accessibility { missing.append("accessibility") }
+        if !status.screenRecording { missing.append("screenRecording") }
+        if !status.inputMonitoring { missing.append("inputMonitoring") }
+        return missing
+    }
+}
+
+/// Whether the app registers itself as a login item (`SMAppService.mainApp`) at launch.
+public enum LoginItemPlan {
+    /// Mirror of `SMAppService.Status`, so the decision is testable without ServiceManagement.
+    public enum Status: Sendable, Equatable {
+        case notRegistered, enabled, requiresApproval, notFound
+    }
+
+    /// Registers only when absent. `requiresApproval` waits for the user in System Settings:
+    /// registering again would only repeat the system notice.
+    public static func shouldRegister(_ status: Status) -> Bool {
+        switch status {
+        case .notRegistered, .notFound: return true
+        case .enabled, .requiresApproval: return false
+        }
+    }
+}

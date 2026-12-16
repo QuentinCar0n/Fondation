@@ -12,6 +12,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 APP="${1:?path to Fondation.app}"
 ID="${MAC_SIGN_IDENTITY:--}"
 ENT="$ROOT/apple/Apps/FondationMac/Fondation.entitlements"
+HELPER_ENT="$ROOT/apple/Tools/FondationComputerHelper/Support/FondationComputerHelper.entitlements"
 TEAM_ID="${APPLE_TEAM_ID:-M968YV4J8W}"
 if [ -n "${MAC_PROVISIONING_PROFILE:-}" ]; then
   cp "$MAC_PROVISIONING_PROFILE" "$APP/Contents/embedded.provisionprofile"
@@ -47,6 +48,11 @@ for f in "$APP"/Contents/Frameworks/*.framework "$APP"/Contents/Frameworks/*.dyl
   [ -e "$f" ] && [ "$f" != "$SPARKLE" ] && sign "$f"
 done
 sign "$APP/Contents/Helpers/fondationd"
+# Nested app before the outer one: its own identifier, entitlements and hardened runtime.
+COMPUTER_HELPER="$APP/Contents/Helpers/FondationComputerHelper.app"
+if [ -d "$COMPUTER_HELPER" ]; then
+  sign --entitlements "$HELPER_ENT" "$COMPUTER_HELPER"
+fi
 sign --entitlements "$ENT" "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
 if [ "$ID" = "-" ]; then

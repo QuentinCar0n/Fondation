@@ -130,11 +130,15 @@ jobs:
         with:
           name: daemon-macos
           path: daemon
-      - name: Build app (Release, universal, fondationd in Contents/Helpers)
+      - name: Build FondationComputerHelper.app (Release, universal)
+        run: |
+          HELPER_APP="$(scripts/release/build-computer-helper.sh)"
+          echo "COMPUTER_HELPER_APP=$HELPER_APP" >> "$GITHUB_ENV"
+      - name: Build app (Release, universal, fondationd and the computer helper in Contents/Helpers)
         run: |
           chmod +x daemon/fondationd-macos-universal
           scripts/release/build-mac-app.sh --daemon daemon/fondationd-macos-universal --out out \
-            --derived-data "$RUNNER_TEMP/dd"
+            --computer-helper "$COMPUTER_HELPER_APP" --derived-data "$RUNNER_TEMP/dd"
       - name: Import Developer ID certificate
         if: env.HAS_CERT == 'true'
         env:

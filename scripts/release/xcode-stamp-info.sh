@@ -5,6 +5,7 @@
 #   packaging/update-public-key.txt). Without a key, the app keeps Sparkle off.
 # - SUFeedURL: overridden by FONDATION_APPCAST_URL (local release rehearsals).
 # - FONDATION_EMBED_DAEMON=<path>: copies that fondationd into Contents/Helpers.
+# - FONDATION_EMBED_COMPUTER_HELPER=<path>: copies FondationComputerHelper.app into Contents/Helpers.
 set -euo pipefail
 
 ROOT="$(cd "$SRCROOT/../../.." && pwd)"
@@ -54,4 +55,17 @@ if [ -n "${FONDATION_EMBED_SPEECH:-}" ]; then
   rm -rf "$FRAMEWORKS/whisper.framework"
   cp -R "$FONDATION_EMBED_SPEECH/whisper.framework" "$FRAMEWORKS/whisper.framework"
   echo "embedded speech helper from $FONDATION_EMBED_SPEECH"
+fi
+
+# FONDATION_EMBED_COMPUTER_HELPER=<path to FondationComputerHelper.app>
+# (scripts/release/build-computer-helper.sh): copied into Contents/Helpers, where fondationd looks
+# for it to relaunch it (helper_launcher.rs). sign-mac-app.sh signs it before the app.
+if [ -n "${FONDATION_EMBED_COMPUTER_HELPER:-}" ]; then
+  HELPERS="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers"
+  mkdir -p "$HELPERS"
+  # New files, never an in-place overwrite: a copy over a bundle that already ran keeps its
+  # inodes, and the kernel then refuses the next launch ("Code Signature Invalid").
+  rm -rf "$HELPERS/FondationComputerHelper.app"
+  ditto "$FONDATION_EMBED_COMPUTER_HELPER" "$HELPERS/FondationComputerHelper.app"
+  echo "embedded $FONDATION_EMBED_COMPUTER_HELPER"
 fi

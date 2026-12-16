@@ -76,12 +76,16 @@ enum CaptureTarget: Sendable, Equatable {
 /// once and only read afterwards. ScreenCaptureKit does not annotate them `Sendable`.
 struct ContentSnapshot: @unchecked Sendable {
     let content: SCShareableContent
+    /// `OwnWindows.shared.generation` read before the fetch: a later change (the banner shown
+    /// or hidden) makes the snapshot stale.
+    var ownWindowsGeneration: UInt64 = 0
 }
 
 /// `SCShareableContent` kept between captures (a fetch costs tens of ms). The display filter
 /// excludes whole apps, so new windows of known apps need no refetch. The cache is dropped at
-/// every turn start or resume (`SystemBackend` follows `ToolContext.turnGeneration`) and when
-/// an app launches or quits (NSWorkspace), and refetched when a window, app or display is
+/// every turn start or resume (`SystemBackend` follows `ToolContext.turnGeneration`), when
+/// an app launches or quits (NSWorkspace) and when the helper's own windows change
+/// (`OwnWindows`), and refetched when a window, app or display is
 /// missing or when it cannot exclude a running never captured app (see
 /// `ScreenCapture.contentMissesNeverCaptured`).
 final class ContentCache: Sendable {
@@ -92,7 +96,11 @@ final class ContentCache: Sendable {
     }
 
     func get(refresh: Bool = false) async throws -> ContentSnapshot {
-        if !refresh, let snapshot = cached.withLock({ $0 }) { return snapshot }
+        if !refresh, let snapshot = cached.withLock({ $0 }),
+            snapshot.ownWindowsGeneration == OwnWindows.shared.generation
+        {
+            return snapshot
+        }
         let snapshot = try await ScreenCapture.fetchContent()
         cached.withLock { $0 = snapshot }
         return snapshot
@@ -130,15 +138,38 @@ enum ScreenCapture {
         return NeverCapture.contains(bundleId, in: neverCapture)
     }
 
+    /// A window target that is one of the helper's own windows (the banner) or belongs to the
+    /// helper process.
+    static func isExcludedWindow(
+        id: CGWindowID, ownerPid: pid_t, ownPid: pid_t, ownWindows: Set<CGWindowID>
+    ) -> Bool {
+        ownerPid == ownPid || ownWindows.contains(id)
+    }
+
+    /// Pids owning one of `ownWindows`, from the content's window to owner map.
+    static func ownerPids(of ownWindows: Set<CGWindowID>, windowOwners: [CGWindowID: pid_t])
+        -> Set<pid_t>
+    {
+        Set(ownWindows.compactMap { windowOwners[$0] })
+    }
+
     /// The one exclusion list of display captures, used by `capture` and by the gated test.
     /// `neverCapturePids` (the running never captured apps, from Launch Services) are left out
-    /// by pid too, whatever bundle ID the content reports for them.
+    /// by pid too, whatever bundle ID the content reports for them, and so are the owners of
+    /// the helper's own windows (`ownWindows`, the banner).
     static func displayExclusions(
         _ content: SCShareableContent, neverCapture: [String], ownPid: pid_t,
-        neverCapturePids: Set<pid_t> = []
+        neverCapturePids: Set<pid_t> = [], ownWindows: Set<CGWindowID> = []
     ) -> [SCRunningApplication] {
-        content.applications.filter {
-            neverCapturePids.contains($0.processID)
+        var owners: [CGWindowID: pid_t] = [:]
+        if !ownWindows.isEmpty {
+            for window in content.windows where ownWindows.contains(window.windowID) {
+                if let pid = window.owningApplication?.processID { owners[window.windowID] = pid }
+            }
+        }
+        let ownerPids = ownerPids(of: ownWindows, windowOwners: owners)
+        return content.applications.filter {
+            neverCapturePids.contains($0.processID) || ownerPids.contains($0.processID)
                 || isExcluded(
                     bundleId: $0.bundleIdentifier, pid: $0.processID, neverCapture: neverCapture,
                     ownPid: ownPid)
@@ -186,9 +217,11 @@ enum ScreenCapture {
     /// after the fetch is then still known and excluded.
     static func fetchContent() async throws -> ContentSnapshot {
         do {
+            let generation = OwnWindows.shared.generation
             return ContentSnapshot(
                 content: try await SCShareableContent.excludingDesktopWindows(
-                    false, onScreenWindowsOnly: false))
+                    false, onScreenWindowsOnly: false),
+                ownWindowsGeneration: generation)
         } catch {
             throw captureFailure()
         }
@@ -228,6 +261,12 @@ enum ScreenCapture {
                     target, width: width, context: context, content: snapshot.content,
                     neverCapturePids: guarded)
                 if filtered {
+                    // The banner appeared or went away during the capture: take it again
+                    // with content that knows it (once).
+                    if !refreshed, snapshot.ownWindowsGeneration != OwnWindows.shared.generation {
+                        refreshed = true
+                        continue
+                    }
                     let after = await WorkspaceControl.runningPids(bundleIds: context.neverCapture)
                     if misses(after, snapshot) {
                         // Only thrown once refreshed, so the retry below never catches it.
@@ -278,7 +317,7 @@ enum ScreenCapture {
         guard let app else {
             let excluded = displayExclusions(
                 content, neverCapture: context.neverCapture, ownPid: own,
-                neverCapturePids: neverCapturePids)
+                neverCapturePids: neverCapturePids, ownWindows: OwnWindows.shared.ids)
             let filter = SCContentFilter(
                 display: display, excludingApplications: excluded, exceptingWindows: [])
             return (filter, frame, wanted)
@@ -307,7 +346,9 @@ enum ScreenCapture {
         case .window(let id):
             guard let window = content.windows.first(where: { $0.windowID == id }),
                 let owner = window.owningApplication, !owner.bundleIdentifier.isEmpty,
-                owner.processID != own
+                !isExcludedWindow(
+                    id: id, ownerPid: owner.processID, ownPid: own,
+                    ownWindows: OwnWindows.shared.ids)
             else { throw HelperFailure(.notFound, "window not found") }
             try context.ensureCapturable(bundleId: owner.bundleIdentifier)
             filter = SCContentFilter(desktopIndependentWindow: window)

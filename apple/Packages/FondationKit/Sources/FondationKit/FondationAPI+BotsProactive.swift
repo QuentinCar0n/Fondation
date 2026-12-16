@@ -147,6 +147,8 @@ public final class BotProactiveStore {
     public private(set) var hidden: Set<String> = []
     @ObservationIgnored private var inFlight: Set<String> = []
     @ObservationIgnored private var pollTask: Task<Void, Never>?
+    /// Per bot, what the last notice decision accounted for (`BotProactiveNotice.Base`).
+    @ObservationIgnored private var noticeBases: [String: BotProactiveNotice.Base] = [:]
 
     public init() {}
 
@@ -169,6 +171,7 @@ public final class BotProactiveStore {
         defer { inFlight.remove(botId) }
         guard let f = await store.botToday(botId) else { return nil }
         if feeds[botId] != f { feeds[botId] = f }
+        if noticeBases[botId] == nil { noticeBases[botId] = .init(feed: f) }
         hidden = hidden.filter { id in f.needsYou.contains { $0.id == id } }
         return f
     }
@@ -209,14 +212,36 @@ public final class BotProactiveStore {
     public func hide(_ itemId: String) { hidden.insert(itemId) }
     public func unhide(_ itemId: String) { hidden.remove(itemId) }
 
+    /// The notice of a finished turn in a proactive bot's home thread (SPEC 13.2): nil for a
+    /// quiet check, "✦ <bot>" with the bot's own words for a proactive message or a briefing, the
+    /// draft as it is otherwise.
+    public func shape(_ draft: NoticeDraft, bots: [Bot], store: FondationStoreViewModel) async -> NoticeDraft? {
+        guard draft.category == .turnFinished, let threadId = draft.threadId,
+              let bot = bots.first(where: { $0.homeThreadId == threadId }) else { return draft }
+        switch await noticeForFinishedTurn(botId: bot.id, store: store) {
+        case .quiet:
+            return nil
+        case .message(let title, let body):
+            var d = draft
+            d.title = title == "Proactive" ? "✦ \(bot.name)" : "✦ \(bot.name) · \(title)"
+            d.body = String(body.trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: "✦ ", with: "").prefix(240))
+            return d
+        case .ordinary:
+            return draft
+        }
+    }
+
     /// What a finished home-thread turn means: waits briefly for the daemon's reply hook, then
     /// compares the feed with the one before (SPEC 13.2). `.ordinary` for a bot that is not
     /// proactive.
     public func noticeForFinishedTurn(botId: String, store: FondationStoreViewModel,
                                       delay: Duration = .milliseconds(1500)) async -> BotProactiveNotice {
-        guard let before = feeds[botId], before.proactive.enabled else { return .ordinary }
+        guard let known = feeds[botId], known.proactive.enabled else { return .ordinary }
+        let base = noticeBases[botId] ?? .init(feed: known)
         try? await Task.sleep(for: delay)
         guard let after = await refresh(botId, store: store) else { return .ordinary }
-        return BotProactiveNotice.decide(before: before, after: after)
+        noticeBases[botId] = .init(feed: after)
+        return BotProactiveNotice.decide(base: base, after: after)
     }
 }

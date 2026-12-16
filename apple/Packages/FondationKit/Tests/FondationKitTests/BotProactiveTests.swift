@@ -118,6 +118,29 @@ struct BotProactiveTests {
         #expect(BotProactiveNotice.decide(before: after, after: after) == .ordinary)
     }
 
+    /// The notice is decided against what was accounted for, not the feed on screen: a Today
+    /// refresh between the end of the turn and the decision does not turn a quiet check into an
+    /// ordinary notice. Old items (more than 3 minutes) are never notified again.
+    @Test func noticeAgainstBase() throws {
+        let after = try JSONDecoder().decode(BotTodayFeed.self, from: Self.feedJSON)
+        let justAfter = Date(timeIntervalSince1970: 1_765_880_060)
+        var base = BotProactiveNotice.Base(feed: after)
+        base.notified.remove("pro_1")
+        #expect(BotProactiveNotice.decide(base: base, after: after, now: justAfter)
+                == .message(title: "Proactive", body: "Ops finished the build. 2 flaky tests."))
+        // Same item, an hour later: too old to notify.
+        #expect(BotProactiveNotice.decide(base: base, after: after, now: justAfter.addingTimeInterval(3600)) == .ordinary)
+        var quiet = BotProactiveNotice.Base(feed: after)
+        quiet.quietCount = 5
+        #expect(BotProactiveNotice.decide(base: quiet, after: after, now: justAfter) == .quiet)
+        // A new day: the count starts again, the first quiet check is still quiet.
+        var newDay = BotProactiveNotice.Base(feed: after)
+        newDay.quietCount = 9
+        newDay.quietSince = 1_765_700_000_000
+        #expect(BotProactiveNotice.decide(base: newDay, after: after, now: justAfter) == .quiet)
+        #expect(BotProactiveNotice.decide(base: .init(feed: after), after: after, now: justAfter) == .ordinary)
+    }
+
     // MARK: Requests
 
     func store() throws -> (FondationStoreViewModel, URLSession) {

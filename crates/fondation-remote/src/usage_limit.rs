@@ -7,7 +7,8 @@
 //! - `POST /api/shell/usage-limit/auto-resume` `{ "thread_id", "auto_resume" }`: changes the flag
 //!   of a paused thread (409 when the thread is not paused on a usage limit).
 //! - A background ticker (every 15 s) sends "Continue" to paused threads whose reset time has
-//!   passed and whose auto-resume is on, unless the thread is snoozed.
+//!   passed and whose auto-resume is on, unless the thread is snoozed. Bot home threads are
+//!   left to their bot's engine (`fondation_bots::engine_provider`).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -86,6 +87,10 @@ pub fn resume_due(rt: &Arc<FondationRuntime>, now_ms: i64) -> Vec<String> {
         else {
             continue;
         };
+        // A bot home thread: its bot's engine sends the turn on itself at the reset time.
+        if fondation_orchestrator::is_bot_home_thread(thread) {
+            continue;
+        }
         let thread_snoozed = thread.snoozed_until_ms.is_some_and(|until| until > now_ms);
         if !auto_resume || *snoozed || thread_snoozed || *reset_at_ms > now_ms {
             continue;
@@ -153,8 +158,20 @@ mod tests {
     }
 
     fn paused_thread(rt: &Arc<FondationRuntime>, tid: &str, reset_at_ms: i64, auto_resume: bool) {
+        paused_thread_with(rt, tid, reset_at_ms, auto_resume, None);
+    }
+
+    /// `paused_thread` with a link origin (`bot:<id>` makes a bot home thread, which only the
+    /// bots runtime path may create).
+    fn paused_thread_with(
+        rt: &Arc<FondationRuntime>,
+        tid: &str,
+        reset_at_ms: i64,
+        auto_resume: bool,
+        link_origin: Option<&str>,
+    ) {
         let repo = tempfile::tempdir().unwrap();
-        rt.dispatch(CommandEnvelope {
+        rt.dispatch_bot_runtime(CommandEnvelope {
             idempotency_key: format!("cp_{tid}"),
             command: OrchestrationCommand::CreateProject {
                 project_id: format!("prj_{tid}"),
@@ -163,7 +180,7 @@ mod tests {
             },
         })
         .unwrap();
-        rt.dispatch(CommandEnvelope {
+        rt.dispatch_bot_runtime(CommandEnvelope {
             idempotency_key: format!("ct_{tid}"),
             command: OrchestrationCommand::CreateThread {
                 thread_id: tid.into(),
@@ -176,7 +193,7 @@ mod tests {
                 use_worktree: false,
                 base_branch: None,
                 parent_thread_id: None,
-                link_origin: None,
+                link_origin: link_origin.map(str::to_string),
                 is_side_chat: false,
             },
         })
@@ -242,6 +259,22 @@ mod tests {
         assert_eq!(auto_resume_of(&rt, "thr_off"), Some(false));
         // Once resumed it is no longer paused: a second pass does nothing.
         assert!(resume_due(&rt, crate::now_ms()).is_empty());
+    }
+
+    /// I2: a bot home thread is resumed by its bot's engine (its own key, mode and run id),
+    /// never by this ticker: a "Continue" here would land in the bot inbox every 15 s.
+    #[tokio::test]
+    async fn bot_home_threads_are_left_to_their_bot() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = runtime(dir.path());
+        let past = crate::now_ms() - 1_000;
+        paused_thread_with(&rt, "thr_home", past, true, Some("bot:bot_x"));
+        paused_thread(&rt, "thr_plain", past, true);
+        assert_eq!(
+            resume_due(&rt, crate::now_ms()),
+            vec!["thr_plain".to_string()]
+        );
+        assert_eq!(auto_resume_of(&rt, "thr_home"), Some(true), "still paused");
     }
 
     #[tokio::test]

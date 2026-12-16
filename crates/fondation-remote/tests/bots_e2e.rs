@@ -3,7 +3,7 @@
 //! A fake `claude` (Python) reads the `--mcp-config` the daemon gave the bot's home thread, then,
 //! like Claude Code would, calls `initialize`, `tools/list` and each call of `calls.json` on the
 //! `fondation-computer` server; every result goes to its `log`, then it prints the final
-//! `report: done`. The Fondation Computer Helper is the fake one of `fondation-bots`
+//! `report: done` (or, once, a usage limit when a `limit` file exists). The Fondation Computer Helper is the fake one of `fondation-bots`
 //! (`tests/support/fake_computer_helper.py`), injected with `bots_glue::install_with`: the
 //! repository's cargo config turns the default helper off (`FONDATION_COMPUTER_HELPER=none`).
 //! No real provider, helper or `~/.fondation/bots` folder is touched.
@@ -73,6 +73,12 @@ if os.path.exists(hang):
     log("HANG", None)
     while os.path.exists(hang):
         time.sleep(0.1)
+limit = os.path.join(here, "limit")
+if os.path.exists(limit):
+    os.remove(limit)
+    log("LIMIT", None)
+    print(json.dumps({"type": "result", "subtype": "error_during_execution", "is_error": True, "result": "Claude AI usage limit reached", "session_id": "s1"}))
+    sys.exit(0)
 print(json.dumps({"type": "result", "subtype": "success", "result": "report: done", "session_id": "s1"}))
 "#;
 
@@ -2165,4 +2171,117 @@ async fn helper_relaunched_mid_turn_gets_its_banner_and_takeover_back() {
     let v = d.get(&format!("/api/bots/{}", id(&bot))).await;
     assert_eq!(v["bot"]["statusReason"], "You took control", "{v}");
     drop(hang);
+}
+
+/// Run state of the bot's home thread.
+fn home_run_state(d: &Daemon, bot: &Value) -> fondation_protocol::RunState {
+    d.rt.store
+        .get_thread_page(home(bot), None, 1)
+        .unwrap()
+        .thread
+        .run_state
+}
+
+/// Moves the usage-limit reset of `run_id` on the bot's home thread to the past, as if the
+/// provider's 5 minutes were over.
+fn rewind_reset(d: &Daemon, bot: &Value, run_id: &str) {
+    d.rt.dispatch(CommandEnvelope {
+        idempotency_key: format!("rewind_{run_id}"),
+        command: OrchestrationCommand::ProviderUsageLimited {
+            thread_id: home(bot).into(),
+            run_id: run_id.into(),
+            reset_at_ms: wall_ms() - 1_000,
+            auto_resume: true,
+        },
+    })
+    .unwrap();
+}
+
+/// I2: the provider announces a usage limit in a bot turn. The engine sends the turn on itself
+/// once the limit resets (a new run of the same turn, in the bot's mode), and the turn ends
+/// with its report; nothing reaches the inbox meanwhile.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn usage_limit_in_a_bot_turn_resumes_after_the_reset() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = spawn_daemon(dir.path(), json!({})).await;
+    std::fs::write(d.agent_dir.join("limit"), b"").unwrap();
+    let bot = d.create_bot("supervised", None).await;
+    d.send_home(&bot, "run_quota", "Do the work").await;
+    let inbox_id = active_inbox(&d, &bot).await;
+    wait_until("usage limit pause", || async {
+        matches!(
+            home_run_state(&d, &bot),
+            fondation_protocol::RunState::PausedUsageLimit { ref run_id, .. } if run_id == "run_quota"
+        )
+        .then_some(())
+    })
+    .await;
+    wait_until("quota reason", || async {
+        let v = d.get(&format!("/api/bots/{}", id(&bot))).await;
+        v["bot"]["statusReason"]
+            .as_str()
+            .is_some_and(|r| r.starts_with("Waiting for provider quota"))
+            .then_some(())
+    })
+    .await;
+    // Before the reset nothing more runs.
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(argvs(&d).len(), 1);
+
+    rewind_reset(&d, &bot, "run_quota");
+    wait_turn_end(&d, &bot, &inbox_id, InboxState::Done).await;
+    let all = argvs(&d);
+    assert_eq!(all.len(), 2, "one relaunch");
+    assert!(
+        all[1].join(" ").contains("--permission-mode default"),
+        "the bot's mode"
+    );
+    let prompts: Vec<Value> = d
+        .agent_log()
+        .into_iter()
+        .filter(|(t, _)| t == "PROMPT")
+        .map(|(_, v)| v)
+        .collect();
+    assert_eq!(prompts.last(), Some(&json!("Continue")));
+    match home_run_state(&d, &bot) {
+        fondation_protocol::RunState::Completed { run_id, .. } => assert_ne!(run_id, "run_quota"),
+        other => panic!("{other:?}"),
+    }
+    let entries = all_entries(&d, &bot);
+    assert_eq!(entries.len(), 1, "no Continue entry in the inbox");
+    assert_eq!(entries[0].state, InboxState::Done);
+}
+
+/// I2: a global stop during the quota wait ends the paused run (`Cancelled`) and the turn
+/// (`interrupted`); the usage-limit ticker never resumes a home thread.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn global_stop_ends_a_quota_wait() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = spawn_daemon(dir.path(), json!({})).await;
+    std::fs::write(d.agent_dir.join("limit"), b"").unwrap();
+    let bot = d.create_bot("supervised", None).await;
+    d.send_home(&bot, "run_quota_stop", "Do the work").await;
+    let inbox_id = active_inbox(&d, &bot).await;
+    wait_until("usage limit pause", || async {
+        matches!(
+            home_run_state(&d, &bot),
+            fondation_protocol::RunState::PausedUsageLimit { .. }
+        )
+        .then_some(())
+    })
+    .await;
+    let (status, v) = d.post("/api/bots/stop-all", json!({})).await;
+    assert_eq!(status, 204, "{v}");
+    wait_turn_end(&d, &bot, &inbox_id, InboxState::Interrupted).await;
+    wait_until("paused run cancelled", || async {
+        matches!(
+            home_run_state(&d, &bot),
+            fondation_protocol::RunState::Cancelled { ref run_id } if run_id == "run_quota_stop"
+        )
+        .then_some(())
+    })
+    .await;
+    // Past the provider's reset time: nothing resumes it.
+    assert!(fondation_remote::usage_limit::resume_due(&d.rt, wall_ms() + 600_000).is_empty());
+    assert_eq!(argvs(&d).len(), 1);
 }

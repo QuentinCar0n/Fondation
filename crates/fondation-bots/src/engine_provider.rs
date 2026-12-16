@@ -16,6 +16,13 @@ const CONDENSE_NOTE: &str = "MEMORY.md is over 32 KB: condense it during this tu
 const LOCKED_NOTE: &str = "The screen is locked: GUI tools return screen_locked. Keep working with the shell and other tools, and list in your report the GUI steps you could not do.";
 const REPORT_NOTE: &str = "End the turn with a short report for the user, including every action that was refused or timed out.";
 const POLL_EVERY: Duration = Duration::from_millis(250);
+/// Text of the turn the engine sends once a provider usage limit has reset (same word as the
+/// daemon's usage-limit ticker, which leaves home threads to the engine).
+pub const QUOTA_RESUME_TEXT: &str = "Continue";
+/// Wait before a relaunch when the provider gave no reset time.
+const QUOTA_UNKNOWN_RESET_MS: i64 = 15 * 60 * 1000;
+/// Shortest time between two relaunches of one turn (a limit hit again at once).
+const QUOTA_RELAUNCH_GAP_MS: i64 = 60 * 1000;
 
 /// Put before the text of a webhook-origin entry. The webhook route wraps every value taken
 /// from the request between [`WEBHOOK_BEGIN`] and [`WEBHOOK_END`]; the template the user
@@ -150,14 +157,65 @@ fn sender_for(ctx: &TurnContext) -> Option<QueuedSender> {
     }
 }
 
+fn wall_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+/// When a turn waiting for the provider quota is sent on again: at the reset time (or
+/// [`QUOTA_UNKNOWN_RESET_MS`] after the wait began when the provider gave none), and never
+/// sooner than [`QUOTA_RELAUNCH_GAP_MS`] after the previous relaunch.
+fn quota_relaunch_at(reset_at_ms: i64, waiting_since: i64, last_relaunch: Option<i64>) -> i64 {
+    let due = if reset_at_ms > 0 {
+        reset_at_ms
+    } else {
+        waiting_since.saturating_add(QUOTA_UNKNOWN_RESET_MS)
+    };
+    last_relaunch.map_or(due, |at| due.max(at.saturating_add(QUOTA_RELAUNCH_GAP_MS)))
+}
+
+impl ProviderEngine {
+    /// The turn sent on after a usage limit reset: a new run on the home thread (its own
+    /// `bot_turn_` key), with the turn's effective mode and, for a webhook entry, the preamble
+    /// again (the daemon gives such a turn no session MCP server but `fondation-computer`).
+    fn relaunch_after_quota(&self, ctx: &TurnContext, thread_id: &str) -> Result<String, String> {
+        let run_id = format!("run_{}", uuid::Uuid::now_v7());
+        let text = if ctx.entry.origin == InboxOrigin::Webhook {
+            format!("{WEBHOOK_PREAMBLE}\n\n{QUOTA_RESUME_TEXT}")
+        } else {
+            QUOTA_RESUME_TEXT.to_string()
+        };
+        self.host.start_home_turn(HomeTurn {
+            thread_id: thread_id.to_string(),
+            run_id: run_id.clone(),
+            text,
+            sender: sender_for(ctx),
+            system_notes: system_notes(ctx, &self.paths),
+            mode: crate::policy::effective_mode(ctx.bot.mode, ctx.entry.origin),
+        })?;
+        tracing::info!(bot_id = %ctx.bot.id, "bot_turn_quota_relaunched");
+        Ok(run_id)
+    }
+
+    /// End of the turn, whatever its outcome: `cancel_turn` stops the home run if it still
+    /// goes and every thread the turn left running under it (subagents, forks).
+    fn end(&self, thread_id: &str, outcome: TurnOutcome) -> TurnOutcome {
+        self.host.cancel_turn(thread_id);
+        outcome
+    }
+}
+
 #[async_trait::async_trait]
 impl TurnEngine for ProviderEngine {
     async fn run_turn(&self, ctx: TurnContext) -> TurnOutcome {
+        // Stopped while the supervisor prepared the turn (helper calls can take seconds).
+        if ctx.cancel.is_cancelled() {
+            return TurnOutcome::Interrupted;
+        }
         let thread_id = ctx.bot.home_thread_id.clone();
         // A message typed in the app runs under the client's own run id. Its relaunch after a
         // daemon restart (`relaunch_of` set) gets a new one: the client's run ended with the
         // old daemon and its `bot_turn_<run>` key already has a receipt.
-        let run_id = match (&ctx.entry.source, &ctx.entry.source_ref) {
+        let mut run_id = match (&ctx.entry.source, &ctx.entry.source_ref) {
             (InboxSource::App, Some(r)) if ctx.entry.relaunch_of.is_none() => r.clone(),
             _ => format!("run_{}", uuid::Uuid::now_v7()),
         };
@@ -173,21 +231,41 @@ impl TurnEngine for ProviderEngine {
             tracing::warn!(bot_id = %ctx.bot.id, "bot_turn_start_failed");
             return TurnOutcome::Failed { error: code };
         }
+        let mut quota_since: Option<i64> = None;
+        let mut last_relaunch: Option<i64> = None;
         loop {
             match self.host.poll_turn(&thread_id, &run_id) {
                 TurnPoll::Done { report } => {
-                    return TurnOutcome::Done {
-                        report: report.unwrap_or_default(),
-                    };
+                    let report = report.unwrap_or_default();
+                    return self.end(&thread_id, TurnOutcome::Done { report });
                 }
-                TurnPoll::Failed { code } => return TurnOutcome::Failed { error: code },
-                TurnPoll::Cancelled => return TurnOutcome::Interrupted,
-                TurnPoll::Running | TurnPoll::WaitingQuota { .. } => {}
+                TurnPoll::Failed { code } => {
+                    return self.end(&thread_id, TurnOutcome::Failed { error: code });
+                }
+                TurnPoll::Cancelled => return self.end(&thread_id, TurnOutcome::Interrupted),
+                TurnPoll::WaitingQuota { reset_at_ms } => {
+                    let now = wall_ms();
+                    let since = *quota_since.get_or_insert(now);
+                    if now >= quota_relaunch_at(reset_at_ms, since, last_relaunch) {
+                        match self.relaunch_after_quota(&ctx, &thread_id) {
+                            // The supervisor follows the thread's current run by itself.
+                            Ok(next) => {
+                                run_id = next;
+                                last_relaunch = Some(now);
+                                quota_since = None;
+                            }
+                            Err(code) => {
+                                tracing::warn!(bot_id = %ctx.bot.id, "bot_turn_start_failed");
+                                return self.end(&thread_id, TurnOutcome::Failed { error: code });
+                            }
+                        }
+                    }
+                }
+                TurnPoll::Running => {}
             }
             tokio::select! {
                 () = ctx.cancel.cancelled() => {
-                    self.host.cancel_turn(&thread_id);
-                    return TurnOutcome::Interrupted;
+                    return self.end(&thread_id, TurnOutcome::Interrupted);
                 }
                 () = tokio::time::sleep(POLL_EVERY) => {}
             }
@@ -464,6 +542,96 @@ mod tests {
         cancel.cancel();
         assert_eq!(t.await.unwrap(), TurnOutcome::Interrupted);
         assert_eq!(*host.cancelled.lock(), vec!["thread_0".to_string()]);
+    }
+
+    /// Task 8: a stop that lands while the supervisor prepares the turn (helper calls can take
+    /// seconds) starts no provider turn.
+    #[tokio::test(start_paused = true)]
+    async fn stop_during_prepare_starts_no_turn() {
+        let (host, eng) = engine();
+        let c = ctx(InboxSource::App, Some("run_client"));
+        c.cancel.cancel();
+        assert_eq!(eng.run_turn(c).await, TurnOutcome::Interrupted);
+        assert!(host.turns.lock().is_empty());
+    }
+
+    /// I2: once the usage limit resets, the engine sends the turn on again itself (new run id,
+    /// the turn's own mode and webhook preamble) and follows the new run to its end.
+    #[tokio::test(start_paused = true)]
+    async fn quota_wait_relaunches_at_reset_and_follows_the_new_run() {
+        for origin in [InboxOrigin::Local, InboxOrigin::Webhook] {
+            let (host, eng) = engine();
+            let h = host.clone();
+            let mut c = ctx(InboxSource::Schedule, Some("task_q"));
+            c.bot.mode = BotMode::FullAccess;
+            c.entry.origin = origin;
+            let t = tokio::spawn(async move { eng.run_turn(c).await });
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            let first = h.turns.lock()[0].clone();
+            // The reset time is already past: the next poll relaunches.
+            h.set_poll("thread_0", TurnPoll::WaitingQuota { reset_at_ms: 1 });
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            let turns = h.turns.lock().clone();
+            assert_eq!(turns.len(), 2, "{origin:?}: one relaunch");
+            let again = &turns[1];
+            assert_ne!(again.run_id, first.run_id);
+            assert!(again.run_id.starts_with("run_"));
+            assert_eq!(again.mode, first.mode, "{origin:?}");
+            assert_eq!(again.sender, first.sender);
+            assert!(again.text.ends_with(QUOTA_RESUME_TEXT));
+            assert_eq!(
+                again.text.starts_with(WEBHOOK_PREAMBLE),
+                origin == InboxOrigin::Webhook,
+                "{origin:?}"
+            );
+            assert!(again.system_notes.contains(&SECURITY_NOTE.to_string()));
+            h.set_poll(
+                "thread_0",
+                TurnPoll::Done {
+                    report: Some("r".into()),
+                },
+            );
+            assert_eq!(t.await.unwrap(), TurnOutcome::Done { report: "r".into() });
+        }
+    }
+
+    /// Before the reset time nothing is sent; a reset time the provider did not give waits a
+    /// default delay instead of relaunching at once.
+    #[tokio::test(start_paused = true)]
+    async fn quota_wait_before_reset_sends_nothing() {
+        for reset in [chrono::Utc::now().timestamp_millis() + 3_600_000, 0] {
+            let (host, eng) = engine();
+            let h = host.clone();
+            let c = ctx(InboxSource::App, None);
+            let cancel = c.cancel.clone();
+            let t = tokio::spawn(async move { eng.run_turn(c).await });
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            h.set_poll("thread_0", TurnPoll::WaitingQuota { reset_at_ms: reset });
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            assert_eq!(h.turns.lock().len(), 1, "reset {reset}");
+            cancel.cancel();
+            assert_eq!(t.await.unwrap(), TurnOutcome::Interrupted);
+        }
+    }
+
+    /// I6: whatever the outcome, the turn's end goes through `cancel_turn`, which stops the
+    /// threads the turn left running (subagents, forks) in the daemon.
+    #[tokio::test(start_paused = true)]
+    async fn turn_end_stops_the_threads_it_left_running() {
+        for end in [
+            TurnPoll::Done { report: None },
+            TurnPoll::Failed { code: "x".into() },
+            TurnPoll::Cancelled,
+        ] {
+            let (host, eng) = engine();
+            let h = host.clone();
+            let t = tokio::spawn(async move { eng.run_turn(ctx(InboxSource::App, None)).await });
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            assert!(h.cancelled.lock().is_empty());
+            h.set_poll("thread_0", end.clone());
+            t.await.unwrap();
+            assert_eq!(*h.cancelled.lock(), vec!["thread_0".to_string()], "{end:?}");
+        }
     }
 
     #[tokio::test(start_paused = true)]

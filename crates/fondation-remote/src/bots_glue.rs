@@ -844,7 +844,9 @@ pub fn install_with(
 }
 
 /// `install_with` whose native bots build their model clients with `native_clients` instead
-/// of [`default_client_factory`] (tests: a fake vendor, without any environment variable).
+/// of [`default_client_factory`]. Test only (a fake vendor, without any environment variable):
+/// the daemon calls `install`.
+#[doc(hidden)]
 pub fn install_full(
     rt: &Arc<FondationRuntime>,
     helper: Option<Arc<dyn HelperClient>>,
@@ -876,9 +878,12 @@ pub fn install_full(
             gate: gate.clone(),
             store: Arc::clone(&rt.store),
             bots_root: paths.root().to_path_buf(),
-            home: std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("/")),
+            // Unset `HOME`: an empty path, so every native turn fails (`home_unavailable`)
+            // and says so in its home thread; never another folder in its place.
+            home: native_home(std::env::var_os("HOME")).unwrap_or_else(|| {
+                tracing::error!("bot_native_home_unset");
+                PathBuf::new()
+            }),
             clients: native_clients.unwrap_or_else(default_client_factory),
         })),
     );
@@ -921,6 +926,11 @@ pub fn install_full(
         tracing::warn!("bot_supervisor_not_started");
     }
     guarded_router(rt, bots)
+}
+
+/// The native engine's home folder: `HOME` when it is an absolute path, else `None`.
+fn native_home(home: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    home.map(PathBuf::from).filter(|p| p.is_absolute())
 }
 
 /// How often `journal/` files are swept (as often as the supervisor purges journal rows).
@@ -2088,6 +2098,17 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(ok.status(), StatusCode::NO_CONTENT);
+    }
+
+    #[test]
+    fn native_home_needs_an_absolute_home() {
+        assert_eq!(
+            native_home(Some("/Users/q".into())),
+            Some(PathBuf::from("/Users/q"))
+        );
+        for bad in [None, Some("".into()), Some("relative/home".into())] {
+            assert_eq!(native_home(bad.clone()), None, "{bad:?}");
+        }
     }
 
     #[test]

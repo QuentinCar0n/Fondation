@@ -5,8 +5,8 @@
 //! environment variable is set. The Fondation Computer Helper is the fake one of
 //! `fondation-bots`. The device connectors hub is installed first with a memory vault
 //! (`device_connectors::install_with_vault`): the login Keychain is never touched. The hub is
-//! one per process, so the tests share its vault: only `native_bot_turn_shows_in_home_thread`
-//! and the stop tests store the Anthropic key, only the native turn test touches the xAI entry
+//! one per process, so the tests share its vault: the Anthropic key (always the same value) is
+//! stored by the turn, stop and cost cap tests, only the native turn test touches the xAI entry
 //! and only `missing_key_marks_turn_failed` the OpenAI one.
 
 use std::collections::HashMap;
@@ -303,23 +303,33 @@ impl Daemon {
 
     /// `POST /api/bots`, native engine of `vendor` with its default model, full access.
     async fn create_native_bot(&self, vendor: NativeVendor) -> Value {
-        let (status, bot) = self
-            .post(
-                "/api/bots",
-                json!({
-                    "name": "Native",
-                    "avatar": "N",
-                    "engine": {
-                        "kind": "native",
-                        "vendor": vendor.slug(),
-                        "model": vendor.default_model(),
-                        "secretId": vendor.vault_name(),
-                    },
-                    "mode": "full_access",
-                    "template": "empty",
-                }),
-            )
-            .await;
+        self.create_native_bot_with(vendor, vendor.default_model(), None)
+            .await
+    }
+
+    /// `create_native_bot` with its own model and limits.
+    async fn create_native_bot_with(
+        &self,
+        vendor: NativeVendor,
+        model: &str,
+        limits: Option<Value>,
+    ) -> Value {
+        let mut body = json!({
+            "name": "Native",
+            "avatar": "N",
+            "engine": {
+                "kind": "native",
+                "vendor": vendor.slug(),
+                "model": model,
+                "secretId": vendor.vault_name(),
+            },
+            "mode": "full_access",
+            "template": "empty",
+        });
+        if let Some(l) = limits {
+            body["limits"] = l;
+        }
+        let (status, bot) = self.post("/api/bots", body).await;
         assert_eq!(status, 201, "{bot}");
         bot
     }
@@ -414,6 +424,32 @@ async fn wait_state(d: &Daemon, inbox_id: &str, state: InboxState) {
     .await;
 }
 
+/// Final assistant messages of the page, in order.
+fn assistant_texts(page: &TimelinePage) -> Vec<String> {
+    page.items
+        .iter()
+        .filter_map(|i| match &i.kind {
+            TurnItemKind::AssistantMessage {
+                text,
+                streaming: false,
+            } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Waits for `text` among the home thread's assistant messages; returns the page.
+async fn wait_message(d: &Daemon, bot: &Value, text: &str) -> TimelinePage {
+    wait_until("assistant message", || async {
+        let page = d.page(home(bot)).await;
+        assistant_texts(&page)
+            .iter()
+            .any(|t| t == text)
+            .then_some(page)
+    })
+    .await
+}
+
 fn interrupt_reasons(page: &TimelinePage) -> Vec<String> {
     page.items
         .iter()
@@ -434,8 +470,21 @@ async fn native_bot_turn_shows_in_home_thread() {
     .await;
     let d = spawn_daemon(dir.path(), &vendor).await;
 
-    // Keys: stored under the vendor's entry, never echoed.
-    let (status, body) = d.put_key("anthropic", ANTHROPIC_KEY).await;
+    // Keys: stored under the vendor's entry, never echoed. A paste's outer spaces go; a space
+    // or a control character inside is refused without the value.
+    for bad in [
+        format!("sk-ant {ANTHROPIC_KEY}"),
+        format!("{ANTHROPIC_KEY}\nx"),
+        format!("{ANTHROPIC_KEY}\u{7}"),
+        format!("{ANTHROPIC_KEY}\u{e9}"),
+    ] {
+        let (status, body) = d.put_key("anthropic", &bad).await;
+        assert_eq!(status, 400, "{body}");
+        assert!(!body.contains(ANTHROPIC_KEY), "{body}");
+    }
+    let (status, body) = d
+        .put_key("anthropic", &format!("  {ANTHROPIC_KEY}\n"))
+        .await;
     assert_eq!(status, 204, "{body}");
     assert!(body.is_empty(), "{body}");
     let (status, body) = d.put_key("mistral", ANTHROPIC_KEY).await;
@@ -652,7 +701,10 @@ async fn missing_key_marks_turn_failed() {
     let inbox_id = d.push(&bot, "Fais quelque chose").await;
     wait_state(&d, &inbox_id, InboxState::Failed).await;
     assert!(vendor.requests().is_empty());
-    let page = d.page(home(&bot)).await;
+    // Ruling (T11): the failure says why in the home thread, once; no run opens.
+    let report = "Turn not started: missing_api_key. Add the OpenAI API key in the bot settings.";
+    let page = wait_message(&d, &bot, report).await;
+    assert_eq!(assistant_texts(&page), [report]);
     assert!(
         !page
             .items
@@ -678,4 +730,69 @@ async fn missing_key_marks_turn_failed() {
         requests[0].headers.get("authorization").cloned(),
         Some(format!("Bearer {OPENAI_KEY}"))
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn model_of_another_vendor_is_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let vendor = FakeVendor::start(vec![(anthropic_done("never"), None)]).await;
+    let d = spawn_daemon(dir.path(), &vendor).await;
+    let bot = d
+        .create_native_bot_with(NativeVendor::Anthropic, "gpt-6.2-sol", None)
+        .await;
+    let inbox_id = d.push(&bot, "Fais quelque chose").await;
+    wait_state(&d, &inbox_id, InboxState::Failed).await;
+    let report =
+        "Turn not started: model_vendor_mismatch. The model is not one of Anthropic's models.";
+    let page = wait_message(&d, &bot, report).await;
+    assert_eq!(assistant_texts(&page), [report]);
+    assert!(vendor.requests().is_empty());
+}
+
+/// I1: a native turn at an exhausted daily cost cap opens and closes its run without any
+/// request, then the supervisor's limit report shows in the home thread.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cost_cap_reached_reports_the_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let vendor = FakeVendor::start(vec![(anthropic_done("never"), None)]).await;
+    let d = spawn_daemon(dir.path(), &vendor).await;
+    let (status, body) = d.put_key("anthropic", ANTHROPIC_KEY).await;
+    assert_eq!(status, 204, "{body}");
+    let bot = d
+        .create_native_bot_with(
+            NativeVendor::Anthropic,
+            "claude-opus-5-5",
+            Some(json!({ "maxCostUsdPerDay": 0.0 })),
+        )
+        .await;
+    let inbox_id = d.push(&bot, "Prends une capture").await;
+    wait_state(&d, &inbox_id, InboxState::Done).await;
+    let report = "Limit reached: daily cost ($0.00)";
+    let page = wait_message(&d, &bot, report).await;
+    assert_eq!(assistant_texts(&page), [report]);
+    assert!(
+        matches!(page.thread.run_state, RunState::Completed { .. }),
+        "{:?}",
+        page.thread.run_state
+    );
+    let users: Vec<&TurnItemKind> = page
+        .items
+        .iter()
+        .filter(|i| matches!(i.kind, TurnItemKind::UserMessage { .. }))
+        .map(|i| &i.kind)
+        .collect();
+    assert_eq!(users.len(), 1, "{:?}", page.items);
+    // The report belongs to the turn's run.
+    let run_of = |want: &str| {
+        page.items
+            .iter()
+            .find(|i| match &i.kind {
+                TurnItemKind::AssistantMessage { text, .. } => text == want,
+                TurnItemKind::UserMessage { .. } => want.is_empty(),
+                _ => false,
+            })
+            .map(|i| i.run_id.clone())
+    };
+    assert_eq!(run_of(report), run_of(""));
+    assert!(vendor.requests().is_empty());
 }

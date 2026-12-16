@@ -14,7 +14,7 @@
 //!   /api/bots/native/keys/{vendor}`, merged by `bots_glue` behind the bots gate. A key is
 //!   written only under its vendor's fixed vault entry and is never logged, echoed or returned.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -25,7 +25,9 @@ use axum::extract::{Path as AxPath, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, put};
-use fondation_bots::engine_native::{NativeJob, NativeRunHost, SecretVault};
+use fondation_bots::engine_native::{
+    NATIVE_TURN_NOT_SENT, NATIVE_TURN_NOT_STARTED, NativeJob, NativeRunHost, SecretVault,
+};
 use fondation_bots::{Bot, BotEngine, NativeVendor, TurnOutcome};
 use fondation_protocol::{
     CommandEnvelope, ModelDescriptor, OrchestrationCommand, ProviderCapabilities, RuntimeMode,
@@ -53,22 +55,40 @@ const DAEMON_GONE: &str = "daemon_unavailable";
 pub const STOP_REASON: &str = "bot_stopped";
 /// How long a stopped turn may take to hand its outcome back.
 const STOP_GRACE: Duration = Duration::from_secs(5);
+/// How long the orchestrator may take to start a native run once `SendTurn` is accepted.
+const START_TIMEOUT: Duration = Duration::from_secs(120);
+/// Most runs remembered as stopped before they started (see [`Slots::stopped`]).
+const MAX_STOPPED: usize = 64;
 /// Prefix of the idempotency key of the engine's own `SendTurn` (`bots_glue` P1 marker).
 const BOT_TURN_KEY_PREFIX: &str = "bot_turn_";
 
-/// A job waiting for its run: the run id it was sent with, the job and where its outcome goes.
+/// A job waiting for its run: the run id it was sent with, the job, where its outcome goes and
+/// who to tell once the run starts.
 struct Staged {
     run_id: String,
     job: NativeJob,
     done: oneshot::Sender<TurnOutcome>,
+    started: oneshot::Sender<()>,
 }
 
 #[derive(Default)]
 struct Slots {
     /// Jobs staged by the run host, by home thread, until the orchestrator starts their run.
     pending: HashMap<String, Staged>,
-    /// Cancel token of each running job, by home thread.
-    running: HashMap<String, CancellationToken>,
+    /// Run id and cancel token of each running job, by home thread.
+    running: HashMap<String, (String, CancellationToken)>,
+    /// Runs stopped (or given up) while their job was still staged: when the orchestrator
+    /// starts one anyway, it ends in silence instead of a `native_job_missing` row.
+    stopped: HashSet<String>,
+}
+
+impl Slots {
+    fn remember_stopped(&mut self, run_id: String) {
+        if self.stopped.len() >= MAX_STOPPED {
+            self.stopped.clear();
+        }
+        self.stopped.insert(run_id);
+    }
 }
 
 /// The hidden provider adapter of native bot turns: runs the job the run host staged for the
@@ -97,19 +117,41 @@ impl NativeBotAdapter {
         self.slots.lock().pending.remove(thread_id);
     }
 
-    /// Stops the thread's turn: cancels its running job, or ends a staged one as `Interrupted`.
+    /// Stops the thread's turn: cancels its running job, or ends a staged one as `Interrupted`
+    /// (its run, if the orchestrator starts it later, then ends in silence).
     fn stop(&self, thread_id: &str) {
         let staged = {
             let mut slots = self.slots.lock();
-            if let Some(token) = slots.running.get(thread_id) {
+            if let Some((_, token)) = slots.running.get(thread_id) {
                 token.cancel();
                 None
             } else {
-                slots.pending.remove(thread_id)
+                let staged = slots.pending.remove(thread_id);
+                if let Some(s) = &staged {
+                    slots.remember_stopped(s.run_id.clone());
+                }
+                staged
             }
         };
         if let Some(s) = staged {
             let _ = s.done.send(TurnOutcome::Interrupted);
+        }
+    }
+
+    /// Gives up the job staged for `run_id` on `thread_id` when its run has not started: `true`
+    /// when it was still staged (its run, if started later, ends in silence).
+    fn abandon(&self, thread_id: &str, run_id: &str) -> bool {
+        let mut slots = self.slots.lock();
+        if slots
+            .pending
+            .get(thread_id)
+            .is_some_and(|s| s.run_id == run_id)
+        {
+            slots.pending.remove(thread_id);
+            slots.remember_stopped(run_id.to_string());
+            true
+        } else {
+            false
         }
     }
 
@@ -165,11 +207,13 @@ impl ProviderAdapter for NativeBotAdapter {
             thread_id, run_id, ..
         } = req;
         let token = CancellationToken::new();
-        let staged = {
+        let (staged, stopped) = {
             let mut slots = self.slots.lock();
-            match slots.pending.remove(&thread_id) {
+            let staged = match slots.pending.remove(&thread_id) {
                 Some(s) if s.run_id == run_id => {
-                    slots.running.insert(thread_id.clone(), token.clone());
+                    slots
+                        .running
+                        .insert(thread_id.clone(), (run_id.clone(), token.clone()));
                     Some(s)
                 }
                 // Another run's job stays staged for its own run.
@@ -178,9 +222,20 @@ impl ProviderAdapter for NativeBotAdapter {
                     None
                 }
                 None => None,
-            }
+            };
+            let stopped = staged.is_none() && slots.stopped.remove(&run_id);
+            (staged, stopped)
         };
-        let Some(Staged { job, done, .. }) = staged else {
+        if stopped {
+            // Stopped before it started: the start lets a `Starting` run end `Cancelled` (the
+            // `CancelRun` already asked for it); nothing else to show.
+            let _ = events_tx.send(ProviderEvent::TurnStarted { thread_id, run_id });
+            return Ok(());
+        }
+        let Some(Staged {
+            job, done, started, ..
+        }) = staged
+        else {
             tracing::warn!("bot_native_job_missing");
             let _ = events_tx.send(ProviderEvent::TurnFailed {
                 thread_id,
@@ -191,12 +246,23 @@ impl ProviderAdapter for NativeBotAdapter {
             });
             return Ok(());
         };
+        let _ = started.send(());
         let _ = events_tx.send(ProviderEvent::TurnStarted {
             thread_id: thread_id.clone(),
             run_id: run_id.clone(),
         });
         let outcome = job(run_id.clone(), events_tx.clone(), token.child_token()).await;
-        self.slots.lock().running.remove(&thread_id);
+        {
+            // A job that outlived its stop must not take the next run's token with it.
+            let mut slots = self.slots.lock();
+            if slots
+                .running
+                .get(&thread_id)
+                .is_some_and(|(r, _)| *r == run_id)
+            {
+                slots.running.remove(&thread_id);
+            }
+        }
         match &outcome {
             // The supervisor posts the limit's report itself (`limit_report`) once the turn
             // is back: the run only ends here.
@@ -233,6 +299,8 @@ pub struct RemoteNativeRunHost {
     /// Weak: the runtime holds the bots runtime, which holds the engine and this host.
     rt: Weak<FondationRuntime>,
     adapter: Arc<NativeBotAdapter>,
+    /// [`START_TIMEOUT`] (tests shorten it).
+    start_timeout: Duration,
 }
 
 impl RemoteNativeRunHost {
@@ -240,6 +308,7 @@ impl RemoteNativeRunHost {
         Self {
             rt: Arc::downgrade(rt),
             adapter,
+            start_timeout: START_TIMEOUT,
         }
     }
 
@@ -279,19 +348,21 @@ impl NativeRunHost for RemoteNativeRunHost {
         let thread_id = bot.home_thread_id.clone();
         let run_id = format!("run_{}", uuid::Uuid::now_v7().simple());
         let (done, mut outcome_rx) = oneshot::channel();
+        let (started, mut started_rx) = oneshot::channel();
         self.adapter.stage(
             &thread_id,
             Staged {
                 run_id: run_id.clone(),
                 job,
                 done,
+                started,
             },
         );
         let sent = rt.dispatch_bot_runtime(CommandEnvelope {
             idempotency_key: format!("{BOT_TURN_KEY_PREFIX}{}", uuid::Uuid::now_v7().simple()),
             command: OrchestrationCommand::SendTurn {
                 thread_id: thread_id.clone(),
-                run_id,
+                run_id: run_id.clone(),
                 text: entry_text.to_string(),
                 attachments: vec![],
                 model_id: Some(model.clone()),
@@ -302,25 +373,48 @@ impl NativeRunHost for RemoteNativeRunHost {
                 sender: None,
             },
         });
-        if let Err(error) = sent {
+        if let Err(e) = sent {
             self.adapter.unstage(&thread_id);
             tracing::warn!(bot_id = %bot.id, "bot_native_send_turn_failed");
-            return TurnOutcome::Failed { error };
+            return TurnOutcome::Failed {
+                error: format!("{NATIVE_TURN_NOT_SENT}: {e}"),
+            };
         }
-        let outcome = tokio::select! {
-            got = &mut outcome_rx => {
-                let got: Result<TurnOutcome, oneshot::error::RecvError> = got;
-                got.unwrap_or_else(|_| TurnOutcome::Failed {
-                    error: NATIVE_TURN_LOST.into(),
-                })
-            }
-            () = cancel.cancelled() => {
-                self.adapter.stop(&thread_id);
-                Self::cancel_run(&rt, &thread_id);
-                if tokio::time::timeout(STOP_GRACE, outcome_rx).await.is_err() {
-                    tracing::warn!(bot_id = %bot.id, "bot_native_stop_slow");
+        let start_deadline = tokio::time::sleep(self.start_timeout);
+        tokio::pin!(start_deadline);
+        let mut started = false;
+        let outcome = loop {
+            tokio::select! {
+                got = &mut outcome_rx => {
+                    let got: Result<TurnOutcome, oneshot::error::RecvError> = got;
+                    break got.unwrap_or_else(|_| TurnOutcome::Failed {
+                        error: NATIVE_TURN_LOST.into(),
+                    });
                 }
-                return TurnOutcome::Interrupted;
+                () = cancel.cancelled() => {
+                    self.adapter.stop(&thread_id);
+                    Self::cancel_run(&rt, &thread_id);
+                    if tokio::time::timeout(STOP_GRACE, outcome_rx).await.is_err() {
+                        tracing::warn!(bot_id = %bot.id, "bot_native_stop_slow");
+                    }
+                    return TurnOutcome::Interrupted;
+                }
+                // Any answer ends the wait for the start: a dropped job also ends `outcome_rx`.
+                _ = &mut started_rx, if !started => started = true,
+                () = &mut start_deadline, if !started => {
+                    if self.adapter.abandon(&thread_id, &run_id) {
+                        tracing::warn!(bot_id = %bot.id, "bot_native_run_not_started");
+                        Self::cancel_run(&rt, &thread_id);
+                        return TurnOutcome::Failed {
+                            error: format!(
+                                "{NATIVE_TURN_NOT_STARTED}: the run did not start in {} s",
+                                self.start_timeout.as_secs()
+                            ),
+                        };
+                    }
+                    // Taken by its run just now.
+                    started = true;
+                }
             }
         };
         // A run the loop ended on its own stop (turn token) is still open: close it. After a
@@ -381,6 +475,7 @@ fn error(status: StatusCode, msg: &str) -> Response {
 const UNKNOWN_VENDOR: &str = "Unknown vendor";
 const NO_VAULT: &str = "The vault is not ready yet";
 const BAD_KEY_BODY: &str = "The body must be {\"key\": \"...\"}";
+const BAD_KEY_CHARS: &str = "The key must be one line of printable characters, without spaces";
 
 /// `GET /api/bots/native/vendors`: each vendor, its models and whether its key is stored
 /// (from the vault's names, never a value).
@@ -421,12 +516,18 @@ async fn put_key(
         },
         _ => return error(StatusCode::BAD_REQUEST, BAD_KEY_BODY),
     };
+    // Pasted keys may come with spaces or a line break around them, never inside: each turn
+    // sends the key in a header, where a control character or a space would break it.
+    let key = key.trim();
+    if !key.bytes().all(|b| b.is_ascii_graphic()) {
+        return error(StatusCode::BAD_REQUEST, BAD_KEY_CHARS);
+    }
     let Some(hub) = device_connectors::installed() else {
         return error(StatusCode::SERVICE_UNAVAILABLE, NO_VAULT);
     };
     let description = format!("Bot API key ({})", vendor.label());
     // `vault_put` messages name the rule broken, never the value.
-    match hub.vault_put(vendor.vault_name(), key.trim(), &description) {
+    match hub.vault_put(vendor.vault_name(), key, &description) {
         Ok(()) => {
             tracing::info!(vendor = vendor.slug(), "bot_native_key_saved");
             StatusCode::NO_CONTENT.into_response()
@@ -487,14 +588,194 @@ mod tests {
 
     fn staged(run_id: &str, job: NativeJob) -> (Staged, oneshot::Receiver<TurnOutcome>) {
         let (done, rx) = oneshot::channel();
+        let (started, _) = oneshot::channel();
         (
             Staged {
                 run_id: run_id.into(),
                 job,
                 done,
+                started,
             },
             rx,
         )
+    }
+
+    async fn wait_running(a: &NativeBotAdapter, run_id: &str) {
+        for _ in 0..2000 {
+            if a.slots.lock().running.values().any(|(r, _)| r == run_id) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        panic!("{run_id} never ran");
+    }
+
+    /// M1: a stop right after `SendTurn` (job still staged) leaves no `native_job_missing` row
+    /// when the orchestrator starts the run anyway: only the start, which ends it cancelled.
+    #[tokio::test]
+    async fn run_stopped_before_it_started_ends_in_silence() {
+        let a = NativeBotAdapter::new();
+        let (s, done) = staged(
+            "run_1",
+            Box::new(|_, _, _| async { panic!("must not run") }.boxed()),
+        );
+        a.stage("thr_1", s);
+        a.stop("thr_1");
+        assert_eq!(done.await.unwrap(), TurnOutcome::Interrupted);
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        a.run_turn(req("thr_1", "run_1"), tx).await.unwrap();
+        let events = drain(&mut rx);
+        assert_eq!(events.len(), 1, "{events:?}");
+        assert!(
+            matches!(&events[0], ProviderEvent::TurnStarted { run_id, .. } if run_id == "run_1")
+        );
+        // Remembered once: a second start of the same run is a missing job again.
+        assert!(a.slots.lock().stopped.is_empty());
+    }
+
+    /// M2: a job that outlives its stop (the host gave up after `STOP_GRACE`) does not take the
+    /// next run's token with it: a later stop still reaches the next run.
+    #[tokio::test]
+    async fn stale_job_keeps_the_next_runs_token() {
+        let a = Arc::new(NativeBotAdapter::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+        let held = release.clone();
+        let (s1, done1) = staged(
+            "run_1",
+            Box::new(move |_, _, _| {
+                async move {
+                    held.notified().await;
+                    TurnOutcome::Interrupted
+                }
+                .boxed()
+            }),
+        );
+        a.stage("thr_1", s1);
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let first = {
+            let (a, tx) = (a.clone(), tx.clone());
+            tokio::spawn(async move { a.run_turn(req("thr_1", "run_1"), tx).await })
+        };
+        wait_running(&a, "run_1").await;
+        a.stop("thr_1");
+
+        let (s2, done2) = staged(
+            "run_2",
+            Box::new(|_, _, cancel| {
+                async move {
+                    cancel.cancelled().await;
+                    TurnOutcome::Interrupted
+                }
+                .boxed()
+            }),
+        );
+        a.stage("thr_1", s2);
+        let second = {
+            let a = a.clone();
+            tokio::spawn(async move { a.run_turn(req("thr_1", "run_2"), tx).await })
+        };
+        wait_running(&a, "run_2").await;
+        release.notify_one();
+        first.await.unwrap().unwrap();
+        assert_eq!(done1.await.unwrap(), TurnOutcome::Interrupted);
+
+        a.stop("thr_1");
+        tokio::time::timeout(Duration::from_secs(5), second)
+            .await
+            .expect("the next run's job got the stop")
+            .unwrap()
+            .unwrap();
+        assert_eq!(done2.await.unwrap(), TurnOutcome::Interrupted);
+        assert!(a.is_idle("thr_1"));
+    }
+
+    fn native_bot(home: &str) -> Bot {
+        Bot {
+            id: "bot_n".into(),
+            name: "Native".into(),
+            avatar: "N".into(),
+            persona: "p".into(),
+            engine: BotEngine::Native {
+                vendor: NativeVendor::Anthropic,
+                model: "claude-opus-5-5".into(),
+                secret_id: "BOT_ANTHROPIC_API_KEY".into(),
+            },
+            mode: fondation_bots::BotMode::FullAccess,
+            workspace: fondation_bots::BotWorkspace::Session,
+            policy: Default::default(),
+            limits: Default::default(),
+            home_thread_id: home.into(),
+            status: fondation_bots::BotStatus::Idle,
+            status_reason: None,
+            created_at: 1,
+            updated_at: 1,
+        }
+    }
+
+    /// M5: `SendTurn` accepted but the run never reaches the adapter (here: no adapter under
+    /// the native id): the host gives the job up after its start timeout and fails the turn.
+    #[tokio::test]
+    async fn run_that_never_starts_fails_and_is_cleaned_up() {
+        use fondation_auth::{AssetStore, HostIdentity};
+        let dir = tempfile::tempdir().unwrap();
+        let id = HostIdentity::load_or_create(&dir.path().join("id.json")).unwrap();
+        let store =
+            Arc::new(fondation_store::FondationStore::open(&dir.path().join("db")).unwrap());
+        let assets = Arc::new(AssetStore::new(dir.path().join("assets")).unwrap());
+        let reg = Arc::new(fondation_providers::ProviderRegistry::default());
+        let rt = FondationRuntime::new(id, store, assets, reg, 4321);
+        rt.dispatch_bot_runtime(CommandEnvelope {
+            idempotency_key: "p".into(),
+            command: OrchestrationCommand::CreateProject {
+                project_id: "prj_n".into(),
+                name: "N".into(),
+                root_path: dir.path().display().to_string(),
+            },
+        })
+        .unwrap();
+        rt.dispatch_bot_runtime(CommandEnvelope {
+            idempotency_key: "t".into(),
+            command: OrchestrationCommand::CreateThread {
+                thread_id: "thr_n".into(),
+                project_id: "prj_n".into(),
+                title: "N".into(),
+                provider_instance_id: NATIVE_INSTANCE_ID.into(),
+                model_id: Some("claude-opus-5-5".into()),
+                runtime_mode: RuntimeMode::FullAccess,
+                interaction_mode: Default::default(),
+                use_worktree: false,
+                base_branch: None,
+                parent_thread_id: None,
+                link_origin: None,
+                is_side_chat: false,
+            },
+        })
+        .unwrap();
+        let adapter = Arc::new(NativeBotAdapter::new());
+        let mut host = RemoteNativeRunHost::new(&rt, adapter.clone());
+        host.start_timeout = Duration::from_millis(300);
+        let out = host
+            .run(
+                &native_bot("thr_n"),
+                "go",
+                CancellationToken::new(),
+                Box::new(|_, _, _| async { panic!("must not run") }.boxed()),
+            )
+            .await;
+        let TurnOutcome::Failed { error } = out else {
+            panic!("{out:?}")
+        };
+        assert!(error.starts_with(NATIVE_TURN_NOT_STARTED), "{error}");
+        assert!(adapter.is_idle("thr_n"));
+        // A late start of that run ends in silence.
+        let run_id = adapter.slots.lock().stopped.iter().next().cloned().unwrap();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        adapter.run_turn(req("thr_n", &run_id), tx).await.unwrap();
+        let events = drain(&mut rx);
+        assert!(
+            matches!(events.as_slice(), [ProviderEvent::TurnStarted { .. }]),
+            "{events:?}"
+        );
     }
 
     fn drain(rx: &mut mpsc::UnboundedReceiver<ProviderEvent>) -> Vec<ProviderEvent> {

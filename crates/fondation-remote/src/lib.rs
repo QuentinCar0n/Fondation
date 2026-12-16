@@ -1063,8 +1063,19 @@ impl FondationRuntime {
                 let provider_session_id_for_replay = provider_session_id.is_some();
                 // Bot home threads: a webhook turn gets no primary Fondation MCP server, and a
                 // bot turn reaches it on its own path (bots_glue.rs, C-1 and C-3).
-                let bot_turn = bots_glue::session_for_turn(self.as_ref(), &thread_id);
-                let mcp_endpoint_url = bot_turn.primary_mcp_url(self.http_port, &thread_id);
+                // A native bot turn runs inside the daemon (bots_native.rs): no MCP session,
+                // so no `fondation-computer` token is issued for it.
+                let native = provider_instance_id == bots_native::NATIVE_INSTANCE_ID;
+                let bot_turn = if native {
+                    bots_glue::BotTurnSession::default()
+                } else {
+                    bots_glue::session_for_turn(self.as_ref(), &thread_id)
+                };
+                let mcp_endpoint_url = if native {
+                    None
+                } else {
+                    bot_turn.primary_mcp_url(self.http_port, &thread_id)
+                };
                 let req = TurnRequest {
                     thread_id: thread_id.clone(),
                     run_id: run_id.clone(),
@@ -1080,6 +1091,9 @@ impl FondationRuntime {
                     // access, agent_browser.rs) or an "off" note; `fondation-device` (device
                     // connectors and secrets vault) joins only when the user enabled a connector.
                     session_mcp: 'session: {
+                        if native {
+                            break 'session fondation_providers::SessionMcp::default();
+                        }
                         // `fondation-computer` and the bot's notes: bot home threads only. A
                         // webhook turn of a bot gets that alone (Ruling I10): no browser,
                         // devices, connectors, memory or widgets for webhook data to reach.

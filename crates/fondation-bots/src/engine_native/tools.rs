@@ -66,6 +66,8 @@ pub const SHELL_DEFAULT_TIMEOUT_SECS: u64 = 120;
 pub const SHELL_MAX_TIMEOUT_SECS: u64 = 600;
 /// Longest `wait` member.
 pub const MAX_WAIT: Duration = Duration::from_secs(300);
+/// Largest `scroll_amount` (lines): the helper's own limit.
+pub const MAX_SCROLL_AMOUNT: u64 = 200;
 /// Most repeats of one `key` member.
 pub const MAX_KEY_REPEAT: u64 = 100;
 
@@ -189,8 +191,9 @@ pub fn not_executed(call: &ToolCall) -> ToolOutput {
     }
 }
 
-/// What a tool call does once validated.
-#[derive(Debug, Clone, PartialEq)]
+/// What a tool call does once validated. `Debug` shows the variant, tool, argument keys and
+/// sizes only (never typed text, commands, paths or file content).
+#[derive(Clone, PartialEq)]
 pub enum Routed {
     /// A `fondation-computer` tool with arguments in its P1 schema, run `repeat` times.
     Computer {
@@ -214,6 +217,41 @@ pub enum Routed {
     },
     /// Refused before running; the text goes back to the model as an error result.
     Invalid(String),
+}
+
+impl std::fmt::Debug for Routed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use super::wire::{chars, keys};
+        match self {
+            Routed::Computer { tool, args, repeat } => f
+                .debug_struct("Computer")
+                .field("tool", tool)
+                .field("arg_keys", &keys(args))
+                .field("repeat", repeat)
+                .finish(),
+            Routed::Wait(d) => f.debug_tuple("Wait").field(d).finish(),
+            Routed::Shell {
+                command,
+                cwd,
+                timeout,
+            } => f
+                .debug_struct("Shell")
+                .field("command", &chars(command))
+                .field("cwd", &cwd.as_deref().map(chars))
+                .field("timeout", timeout)
+                .finish(),
+            Routed::ReadFile { path } => f
+                .debug_struct("ReadFile")
+                .field("path", &chars(path))
+                .finish(),
+            Routed::WriteFile { path, content } => f
+                .debug_struct("WriteFile")
+                .field("path", &chars(path))
+                .field("content", &chars(content))
+                .finish(),
+            Routed::Invalid(m) => f.debug_tuple("Invalid").field(&chars(m)).finish(),
+        }
+    }
 }
 
 /// Validates a tool call and turns it into what the engine runs.
@@ -301,8 +339,8 @@ fn route_member(name: &str, input: &Value) -> Result<Routed, String> {
             let amount = o
                 .get("scroll_amount")
                 .and_then(Value::as_u64)
-                .filter(|a| *a <= 1000)
-                .ok_or("scroll: `scroll_amount` must be an integer from 0 to 1000")?
+                .filter(|a| *a <= MAX_SCROLL_AMOUNT)
+                .ok_or("scroll: `scroll_amount` must be an integer from 0 to 200")?
                 as i64;
             let (dx, dy) = match o.get("scroll_direction").and_then(Value::as_str) {
                 Some("down") => (0, amount),
@@ -341,6 +379,9 @@ fn route_member(name: &str, input: &Value) -> Result<Routed, String> {
                     .filter(|r| (1..=MAX_KEY_REPEAT).contains(r))
                     .ok_or("key: `repeat` must be an integer from 1 to 100")?,
             };
+            // TODO(Task 9): the loop runs `key` `repeat` times and counts every repeat toward
+            // the 300 actions of the turn (policy judged once per call; stop and cancel checked
+            // between repeats; first helper error ends the batch).
             Ok(Routed::Computer {
                 tool: "key".into(),
                 args: json!({ "keys": keys }),
@@ -425,31 +466,49 @@ fn route_custom(name: &str, input: &Value) -> Result<Routed, String> {
     }
 }
 
-/// xdotool key names (Anthropic's `key` member) to the `fondation-computer` form: lower case,
-/// joined with `+`, `super`/`command`/`meta` as `cmd`, `control` as `ctrl`, `alt` as `option`,
-/// `Return`/`KP_Enter` as `return`, `BackSpace` as `delete`, `Delete` as `forwarddelete`,
-/// `Escape` as `escape`, `Page_Up`/`Page_Down` as `pageup`/`pagedown`.
+/// xdotool key names (Anthropic's `key` member) to the `fondation-computer` form. Steps of a
+/// sequence are separated by spaces (`super+a super+c` gives `cmd+a cmd+c`); in each step keys
+/// are lower case, joined with `+`, `super`/`command`/`meta` as `cmd`, `control` as `ctrl`,
+/// `alt` as `option`, `Return`/`KP_Enter` as `return`, `BackSpace` as `delete`, `Delete` as
+/// `forwarddelete`, `Escape` as `escape`, `Page_Up`/`Page_Down` as `pageup`/`pagedown`. An
+/// upper-case letter alone (xdotool keysym `S`) adds `shift`.
 pub fn xdotool_to_mac_keys(s: &str) -> String {
-    s.split('+')
-        .map(str::trim)
-        .filter(|k| !k.is_empty())
-        .map(|k| {
-            let lower = k.to_ascii_lowercase();
-            match lower.as_str() {
-                "super" | "command" | "meta" | "cmd" => "cmd".to_string(),
-                "control" | "ctrl" => "ctrl".to_string(),
-                "alt" | "option" => "option".to_string(),
-                "return" | "kp_enter" | "enter" => "return".to_string(),
-                "backspace" => "delete".to_string(),
-                "delete" => "forwarddelete".to_string(),
-                "escape" | "esc" => "escape".to_string(),
-                "page_up" | "prior" => "pageup".to_string(),
-                "page_down" | "next" => "pagedown".to_string(),
-                _ => lower,
-            }
-        })
+    s.split_whitespace()
+        .map(translate_step)
+        .filter(|step| !step.is_empty())
         .collect::<Vec<_>>()
-        .join("+")
+        .join(" ")
+}
+
+fn translate_step(step: &str) -> String {
+    let mut keys: Vec<String> = Vec::new();
+    let mut shifted = false;
+    for k in step.split('+').map(str::trim).filter(|k| !k.is_empty()) {
+        if k.len() == 1 && k.chars().all(|c| c.is_ascii_uppercase()) {
+            shifted = true;
+        }
+        let lower = k.to_ascii_lowercase();
+        keys.push(
+            match lower.as_str() {
+                "super" | "command" | "meta" | "cmd" => "cmd",
+                "control" | "ctrl" => "ctrl",
+                "alt" | "option" => "option",
+                "return" | "kp_enter" | "enter" => "return",
+                "backspace" => "delete",
+                "delete" => "forwarddelete",
+                "escape" | "esc" => "escape",
+                "page_up" | "prior" => "pageup",
+                "page_down" | "next" => "pagedown",
+                other => other,
+            }
+            .to_string(),
+        );
+    }
+    if shifted && !keys.iter().any(|k| k == "shift") {
+        let at = keys.len().saturating_sub(1);
+        keys.insert(at, "shift".into());
+    }
+    keys.join("+")
 }
 
 #[cfg(test)]
@@ -737,7 +796,7 @@ mod tests {
         assert_eq!(xdotool_to_mac_keys("Page_Down"), "pagedown");
         assert_eq!(xdotool_to_mac_keys("Up"), "up");
         assert_eq!(xdotool_to_mac_keys("shift+Left"), "shift+left");
-        assert_eq!(xdotool_to_mac_keys(" cmd + Tab "), "cmd+tab");
+        assert_eq!(xdotool_to_mac_keys(" cmd+Tab "), "cmd+tab");
     }
 
     #[test]
@@ -844,6 +903,101 @@ mod tests {
         assert_eq!(
             to_openai_tool(spec),
             json!({"type": "function", "function": {"name": "read_file", "description": spec.description, "parameters": spec.input_schema}})
+        );
+    }
+
+    #[test]
+    fn key_sequences_translate_each_step() {
+        assert_eq!(xdotool_to_mac_keys("super+a super+c"), "cmd+a cmd+c");
+        assert_eq!(
+            xdotool_to_mac_keys("  ctrl+a   BackSpace "),
+            "ctrl+a delete"
+        );
+        assert_eq!(
+            args_of(member("key", json!({"text": "super+a super+c"}))).1,
+            json!({"keys": "cmd+a cmd+c"})
+        );
+        // An upper-case letter alone means shift (xdotool keysym).
+        assert_eq!(xdotool_to_mac_keys("S"), "shift+s");
+        assert_eq!(xdotool_to_mac_keys("ctrl+S"), "ctrl+shift+s");
+        assert_eq!(xdotool_to_mac_keys("shift+S"), "shift+s");
+        assert_eq!(xdotool_to_mac_keys("F5"), "f5");
+    }
+
+    #[test]
+    fn scroll_amount_is_capped_at_the_helper_limit() {
+        let s = |n: u64| {
+            member(
+                "scroll",
+                json!({"coordinate": [1, 1], "scroll_direction": "down", "scroll_amount": n}),
+            )
+        };
+        assert_eq!(args_of(s(200)).1["dy"], 200);
+        match s(201) {
+            Routed::Invalid(m) => assert!(m.contains("200"), "{m}"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn tool_names_fit_every_vendor() {
+        for v in [
+            NativeVendor::Anthropic,
+            NativeVendor::Openai,
+            NativeVendor::Xai,
+        ] {
+            for s in catalog_for(v).custom {
+                assert!(
+                    !s.name.is_empty()
+                        && s.name.len() <= 64
+                        && s.name
+                            .chars()
+                            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'),
+                    "{}",
+                    s.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn routed_debug_shows_no_content() {
+        let cases = [
+            Routed::Computer {
+                tool: "type".into(),
+                args: json!({"text": "hunter2-secret"}),
+                repeat: 1,
+            },
+            Routed::Shell {
+                command: "echo hunter2-secret".into(),
+                cwd: Some("work".into()),
+                timeout: Duration::from_secs(5),
+            },
+            Routed::ReadFile {
+                path: "notes/hunter2-secret.txt".into(),
+            },
+            Routed::WriteFile {
+                path: "MEMORY.md".into(),
+                content: "hunter2-secret".into(),
+            },
+            Routed::Invalid("type: hunter2-secret".into()),
+            Routed::Wait(Duration::from_secs(2)),
+        ];
+        for r in cases {
+            let shown = format!("{r:?}");
+            assert!(!shown.contains("hunter2"), "{shown}");
+        }
+        let shown = format!(
+            "{:?}",
+            Routed::Computer {
+                tool: "type".into(),
+                args: json!({"text": "hunter2-secret"}),
+                repeat: 3
+            }
+        );
+        assert!(
+            shown.contains("type") && shown.contains("text") && shown.contains('3'),
+            "{shown}"
         );
     }
 

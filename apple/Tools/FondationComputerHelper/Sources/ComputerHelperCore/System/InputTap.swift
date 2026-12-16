@@ -23,13 +23,14 @@ public final class InputTap: Sendable {
     /// True when already running; false while another `start()` is in progress. Blocks the
     /// caller until the tap thread answers (a few ms; called once at launch).
     public func start() -> Bool {
+        let claim: UInt64
         switch context.claimStart() {
         case .running: return true
         case .busy: return false
-        case .claimed: break
+        case .claimed(let token): claim = token
         }
         guard Permissions.inputMonitoring else {
-            context.abandonStart()
+            context.abandonStart(claim)
             return false
         }
         let ready = DispatchSemaphore(value: 0)
@@ -41,20 +42,20 @@ public final class InputTap: Sendable {
                     eventsOfInterest: TapContext.mask, callback: inputTapCallback,
                     userInfo: Unmanaged.passUnretained(ctx).toOpaque())
             else {
-                ctx.abandonStart()
+                ctx.abandonStart(claim)
                 ready.signal()
                 return
             }
             guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0) else {
                 CFMachPortInvalidate(port)
-                ctx.abandonStart()
+                ctx.abandonStart(claim)
                 ready.signal()
                 return
             }
             let loop: CFRunLoop = CFRunLoopGetCurrent()
             CFRunLoopAddSource(loop, source, .commonModes)
             CGEvent.tapEnable(tap: port, enable: true)
-            let generation = ctx.attach(TapHandle(port: port, loop: loop))
+            let generation = ctx.attach(TapHandle(port: port, loop: loop), claim: claim)
             ready.signal()
             guard let generation else { return }
             CFRunLoopRun()
@@ -92,11 +93,13 @@ private struct TapHandle: @unchecked Sendable {
 }
 
 private final class TapContext: Sendable {
-    enum Claim { case claimed, running, busy }
+    enum Claim { case claimed(UInt64), running, busy }
 
+    /// `starting` carries the claim's generation: a start that `shutdown()` overtook cannot
+    /// attach to, or abandon, a later start's claim.
     private enum Phase {
         case idle
-        case starting
+        case starting(UInt64)
         case running(TapHandle, generation: UInt64)
     }
 
@@ -126,38 +129,38 @@ private final class TapContext: Sendable {
 
     /// Check and claim in one step, so two callers cannot both create a tap.
     func claimStart() -> Claim {
-        phase.withLock { p in
-            switch p {
-            case .running: return .running
-            case .starting: return .busy
-            case .idle:
-                p = .starting
-                return .claimed
-            }
-        }
-    }
-
-    func abandonStart() {
-        phase.withLock { p in
-            if case .starting = p { p = .idle }
-        }
-    }
-
-    /// The tap's generation, or nil when `shutdown()` came first (the new tap is then torn
-    /// down at once).
-    func attach(_ handle: TapHandle) -> UInt64? {
-        let generation = generations.withLock { g in
+        let token = generations.withLock { g in
             g += 1
             return g
         }
         return phase.withLock { p in
-            guard case .starting = p else {
+            switch p {
+            case .running: return .running
+            case .starting: return .busy
+            case .idle:
+                p = .starting(token)
+                return .claimed(token)
+            }
+        }
+    }
+
+    func abandonStart(_ claim: UInt64) {
+        phase.withLock { p in
+            if case .starting(let current) = p, current == claim { p = .idle }
+        }
+    }
+
+    /// The tap's generation (its claim), or nil when `shutdown()` or a later claim came first
+    /// (the new tap is then torn down at once).
+    func attach(_ handle: TapHandle, claim: UInt64) -> UInt64? {
+        phase.withLock { p in
+            guard case .starting(let current) = p, current == claim else {
                 CGEvent.tapEnable(tap: handle.port, enable: false)
                 CFMachPortInvalidate(handle.port)
                 return nil
             }
-            p = .running(handle, generation: generation)
-            return generation
+            p = .running(handle, generation: claim)
+            return claim
         }
     }
 

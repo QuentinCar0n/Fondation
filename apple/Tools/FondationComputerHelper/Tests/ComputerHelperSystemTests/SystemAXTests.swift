@@ -172,14 +172,15 @@ final class SystemAXTests: Sendable {
         try await focusFixture(backend, fixture)
         // A pointer move where the pointer already is, and a bare shift (types nothing).
         EventSynth.post(EventSynth.mouseMove(to: EventSynth.pointerLocation()))
-        if let shift = CGEvent(keyboardEventSource: nil, virtualKey: 56, keyDown: true) {
-            shift.type = .flagsChanged
-            shift.flags = .maskShift
-            let release = CGEvent(keyboardEventSource: nil, virtualKey: 56, keyDown: false)
-            release?.type = .flagsChanged
-            release?.flags = []
-            EventSynth.post([shift] + (release.map { [$0] } ?? []))
-        }
+        // Both built before either is posted: a press without its release would leave shift
+        // held on the user's Mac.
+        let shift = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 56, keyDown: true))
+        let release = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 56, keyDown: false))
+        shift.type = .flagsChanged
+        shift.flags = .maskShift
+        release.type = .flagsChanged
+        release.flags = []
+        EventSynth.post([shift, release])
         #expect(await eventually { seen.all.filter { $0 == EventMarker.value }.count >= 2 })
         // Through the backend's own stream: no takeover.
         try await Task.sleep(for: .milliseconds(200))

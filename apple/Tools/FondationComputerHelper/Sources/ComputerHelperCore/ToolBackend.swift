@@ -30,10 +30,17 @@ extension ToolBackend {
 public struct ToolContext: Sendable {
     /// Apps in force for this call (`never_capture`): screenshots leave their windows out.
     public let neverCapture: [String]
+    /// `HelperState.turnGeneration` when the call was admitted. A change tells the backend a
+    /// turn started or resumed since its last call (it then drops cached screen content).
+    public let turnGeneration: UInt64
     private let check: @Sendable () async -> HelperFailure?
 
-    public init(neverCapture: [String], check: @escaping @Sendable () async -> HelperFailure?) {
+    public init(
+        neverCapture: [String], turnGeneration: UInt64 = 0,
+        check: @escaping @Sendable () async -> HelperFailure?
+    ) {
         self.neverCapture = neverCapture
+        self.turnGeneration = turnGeneration
         self.check = check
     }
 
@@ -94,6 +101,7 @@ public struct HelperStateSnapshot: Sendable, Equatable {
 public struct Admission: Sendable {
     public var refusal: HelperFailure?
     public var neverCapture: [String]
+    public var turnGeneration: UInt64 = 0
 }
 
 /// Helper state shared by the router, the event tap and the banner.
@@ -123,6 +131,9 @@ public actor HelperState {
     /// Set by a banner's Stop button or the stop hotkey while not stopped; cleared by
     /// `set_stopped true`.
     public private(set) var stopRequested: Bool = false
+    /// Counts turn starts and resumes: a banner moving to `running` from any other phase, and
+    /// `ack_user_events`. The backend drops its cached ScreenCaptureKit content when it changes.
+    public private(set) var turnGeneration: UInt64 = 0
 
     public init(stopped: Bool = false, screenLocked: Bool = false) {
         self.stopped = stopped
@@ -151,6 +162,7 @@ public actor HelperState {
 
     public func setBanner(_ value: BannerState) {
         let key = value.key
+        if value.phase == .running, banners[key]?.phase != .running { turnGeneration &+= 1 }
         if value.phase == .hidden {
             banners[key] = nil
         } else {
@@ -186,6 +198,7 @@ public actor HelperState {
     /// when other bots run; `lastUserEvent` is kept for the idle count.
     public func ackUserEvents() {
         takeover.clear()
+        turnGeneration &+= 1
     }
 
     /// Event tap entry point. Returns true when the event starts a takeover.
@@ -217,14 +230,15 @@ public actor HelperState {
     /// list in force, in one hop.
     public func admit(tool: String, args: JSONValue) -> Admission {
         if let refusal = refusal(forTool: tool) {
-            return Admission(refusal: refusal, neverCapture: neverCapture)
+            return Admission(refusal: refusal, neverCapture: neverCapture, turnGeneration: turnGeneration)
         }
         if tool == "ax_tree" || tool == "screenshot", let app = args["app"]?.stringValue,
             NeverCapture.contains(app, in: neverCapture)
         {
-            return Admission(refusal: .neverCaptured, neverCapture: neverCapture)
+            return Admission(
+                refusal: .neverCaptured, neverCapture: neverCapture, turnGeneration: turnGeneration)
         }
-        return Admission(refusal: nil, neverCapture: neverCapture)
+        return Admission(refusal: nil, neverCapture: neverCapture, turnGeneration: turnGeneration)
     }
 
     public func snapshot() -> HelperStateSnapshot {

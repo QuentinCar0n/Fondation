@@ -1,5 +1,7 @@
+import ApplicationServices
 import CoreGraphics
 import Foundation
+import Synchronization
 import Testing
 
 @testable import ComputerHelperCore
@@ -60,26 +62,114 @@ struct SystemPureTests {
 
     /// A fake AZERTY layout: shortcuts follow the character, not the ANSI key position.
     @Test func layoutTableResolvesShortcutsByCharacter() {
-        let azerty: [CGKeyCode: (plain: String, shifted: String)] = [
-            12: ("a", "A"), 0: ("q", "Q"), 13: ("z", "Z"), 6: ("w", "W"), 1: ("s", "S"),
-            18: ("&", "1"), 47: (";", "."), 83: ("1", "1"), 36: ("\r", "\r"),
+        // (plain, shifted, with cmd). Like Apple's French layout, cmd gives digits.
+        let azerty: [CGKeyCode: (String, String, String)] = [
+            12: ("a", "A", "a"), 0: ("q", "Q", "q"), 13: ("z", "Z", "z"), 6: ("w", "W", "w"),
+            1: ("s", "S", "s"), 18: ("&", "1", "1"), 47: (";", ".", ";"), 83: ("1", "1", "1"),
+            36: ("\r", "\r", "\r"),
         ]
-        let table = LayoutTable.build(id: "test.azerty") { code, shift in
-            azerty[code].map { shift ? $0.shifted : $0.plain }
+        let table = LayoutTable.build(id: "test.azerty") { code, modifier in
+            azerty[code].map {
+                switch modifier {
+                case .none: $0.0
+                case .shift: $0.1
+                case .command: $0.2
+                }
+            }
         }
         // cmd+a is the key that types "a" (12), not ANSI A (0, which types "q": cmd+Q).
         #expect(KeyCombo.parse("cmd+a", layout: table)?.keyCode == 12)
         #expect(KeyCombo.parse("cmd+q", layout: table)?.keyCode == 0)
-        // A digit that needs shift gets it; the keypad does not win over the main row.
-        let one = KeyCombo.parse("cmd+1", layout: table)
-        #expect(one?.keyCode == 18)
-        #expect(one?.flags == [.maskCommand, .maskShift])
+        // Under cmd the cmd keymap wins: cmd+1 is the "&" key without shift.
+        let cmdOne = KeyCombo.parse("cmd+1", layout: table)
+        #expect(cmdOne?.keyCode == 18)
+        #expect(cmdOne?.flags == [.maskCommand])
+        // Without cmd, a digit that needs shift gets it; the keypad never wins.
+        let ctrlOne = KeyCombo.parse("ctrl+1", layout: table)
+        #expect(ctrlOne?.keyCode == 18)
+        #expect(ctrlOne?.flags == [.maskControl, .maskShift])
         // Named keys keep their fixed codes; characters the layout lacks are refused.
         #expect(KeyCombo.parse("return", layout: table)?.keyCode == 36)
         #expect(KeyCombo.parse("cmd+x", layout: table) == nil)
-        // Control characters never enter the table.
+        // Control characters never enter the tables.
         #expect(table.keys["\r"] == nil)
+        #expect(table.commandKeys["\r"] == nil)
         #expect(table.keys["a"] == LayoutKey(keyCode: 12, shift: false))
+    }
+
+    /// R2-I1: a cached content that lacks a running never captured app's window owner cannot
+    /// leave it out, so it is refetched. Owners come from every window layer.
+    @Test func neverCapturedOwnerMissingFromContentForcesRefetch() {
+        let guarded: Set<pid_t> = [100, 200]
+        // A never captured app with no window: nothing to leave out, the cache is fine.
+        #expect(!ScreenCapture.contentMissesNeverCaptured(
+            neverCapturePids: guarded, windowOwners: [1, 2], contentPids: [1, 2]))
+        // Its floating panel appeared after the cache was read: refetch.
+        #expect(ScreenCapture.contentMissesNeverCaptured(
+            neverCapturePids: guarded, windowOwners: [1, 100], contentPids: [1]))
+        // The cache knows the app: it can be excluded.
+        #expect(!ScreenCapture.contentMissesNeverCaptured(
+            neverCapturePids: guarded, windowOwners: [1, 100, 200], contentPids: [1, 100, 200]))
+        // One of two is missing.
+        #expect(ScreenCapture.contentMissesNeverCaptured(
+            neverCapturePids: guarded, windowOwners: [100, 200], contentPids: [100]))
+        // Other unknown owners do not matter; no never captured app running, nothing to do.
+        #expect(!ScreenCapture.contentMissesNeverCaptured(
+            neverCapturePids: guarded, windowOwners: [7, 100], contentPids: [100]))
+        #expect(!ScreenCapture.contentMissesNeverCaptured(
+            neverCapturePids: [], windowOwners: [7, 8], contentPids: []))
+    }
+
+    /// R2-I2: the value is read only when the role is known and the subrole was read or is
+    /// reported absent. Any failed read keeps the value out.
+    @Test func valueReadFailsClosed() {
+        func axError(_ code: AXError) -> AnyObject {
+            var raw = code
+            return AXValueCreate(.axError, &raw)!
+        }
+        let role = "AXTextField" as AnyObject
+        let secure = AXTree.secureRole as AnyObject
+        // Read normally, with or without a subrole.
+        #expect(AccessibilityReader.mayReadValue(
+            batchError: .success, roleSlot: role, subroleSlot: "AXSearchField" as AnyObject))
+        #expect(AccessibilityReader.mayReadValue(
+            batchError: .success, roleSlot: role, subroleSlot: axError(.noValue)))
+        #expect(AccessibilityReader.mayReadValue(
+            batchError: .success, roleSlot: role, subroleSlot: axError(.attributeUnsupported)))
+        // Secure role or subrole.
+        #expect(!AccessibilityReader.mayReadValue(
+            batchError: .success, roleSlot: secure, subroleSlot: axError(.noValue)))
+        #expect(!AccessibilityReader.mayReadValue(
+            batchError: .success, roleSlot: role, subroleSlot: secure))
+        // The batched read failed.
+        #expect(!AccessibilityReader.mayReadValue(
+            batchError: .cannotComplete, roleSlot: role, subroleSlot: "AXSearchField" as AnyObject))
+        #expect(!AccessibilityReader.mayReadValue(
+            batchError: .failure, roleSlot: nil, subroleSlot: nil))
+        // The role was not read.
+        #expect(!AccessibilityReader.mayReadValue(
+            batchError: .success, roleSlot: axError(.cannotComplete), subroleSlot: axError(.noValue)))
+        #expect(!AccessibilityReader.mayReadValue(
+            batchError: .success, roleSlot: nil, subroleSlot: axError(.noValue)))
+        #expect(!AccessibilityReader.mayReadValue(
+            batchError: .success, roleSlot: "" as AnyObject, subroleSlot: axError(.noValue)))
+        // The subrole read failed (not "absent"), is missing, or is not a string.
+        for code in [AXError.cannotComplete, .failure, .apiDisabled, .invalidUIElement] {
+            #expect(!AccessibilityReader.mayReadValue(
+                batchError: .success, roleSlot: role, subroleSlot: axError(code)))
+        }
+        #expect(!AccessibilityReader.mayReadValue(batchError: .success, roleSlot: role, subroleSlot: nil))
+        #expect(!AccessibilityReader.mayReadValue(
+            batchError: .success, roleSlot: role, subroleSlot: 3 as NSNumber))
+    }
+
+    /// R2-m3: an action brings a down takeover tap back at most once every 5 s.
+    @Test func tapRetryIsRateLimited() {
+        let last = Mutex<ContinuousClock.Instant?>(nil)
+        let start = ContinuousClock.now
+        let offsets: [Duration] = [.zero, .seconds(1), .milliseconds(4999), .seconds(5), .seconds(6)]
+        let claimed = offsets.map { SystemBackend.claimRetry(last, now: start + $0) }
+        #expect(claimed == [true, false, false, true, false])
     }
 
     @Test func scrollUsesLinesAndPositiveDyScrollsDown() throws {

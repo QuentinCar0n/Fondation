@@ -22,6 +22,12 @@ public final class SystemBackend: ToolBackend {
     private let last = Mutex<LastCapture?>(nil)
     private let monitors = Mutex<Monitors>(Monitors())
     private let content = ContentCache()
+    /// Last `ToolContext.turnGeneration` seen: a new turn or a resume drops the cached
+    /// ScreenCaptureKit content.
+    private let seenTurn = Mutex<UInt64?>(nil)
+    /// Last time an action tried to bring the takeover tap back up.
+    private let tapRetry = Mutex<ContinuousClock.Instant?>(nil)
+    static let tapRetryInterval: Duration = .seconds(5)
 
     /// Delay between typed characters and between drag steps.
     static let stepDelay: Duration = .milliseconds(8)
@@ -52,7 +58,7 @@ public final class SystemBackend: ToolBackend {
         AccessibilityReader.setGlobalTimeout()
         let cache = content
         Task { @MainActor in
-            WorkspaceControl.observeLaunches { cache.invalidate() }
+            WorkspaceControl.observeLaunches(cache)
         }
     }
 
@@ -89,7 +95,7 @@ public final class SystemBackend: ToolBackend {
         let tapStarted = tap.start()
         monitors.withLock {
             $0 = Monitors(
-                state: state, tap: tapStarted ? tap : nil, lock: lock, consumer: consumer,
+                state: state, tap: tap, lock: lock, consumer: consumer,
                 finish: {
                     eventSink.finish()
                     lockSink.finish()
@@ -109,18 +115,39 @@ public final class SystemBackend: ToolBackend {
         old.consumer?.cancel()
     }
 
+    /// Drops the cached capture content when the turn generation changed.
+    func noteTurn(_ generation: UInt64) {
+        let changed = seenTurn.withLock { seen in
+            defer { seen = generation }
+            return seen != generation
+        }
+        if changed { content.invalidate() }
+    }
+
     /// Whether the takeover tap runs now.
     public var takeoverWatchRunning: Bool { monitors.withLock { $0.tap?.isRunning ?? false } }
 
     /// Actions need the takeover tap. If it is down (Input Monitoring was granted after
-    /// launch), monitoring is restarted once with the last state; still down: refused.
+    /// launch), only the tap is started again, at most once every 5 s; the lock monitor and
+    /// the event stream keep running. Still down: refused.
     private func requireTakeoverWatch() throws {
-        if takeoverWatchRunning { return }
-        if Permissions.inputMonitoring, let state = monitors.withLock({ $0.state }) {
-            startMonitoring(state: state)
-            if takeoverWatchRunning { return }
+        guard let tap = monitors.withLock({ $0.tap }) else {
+            throw Permissions.failure(.inputMonitoring)
         }
+        if tap.isRunning { return }
+        if Permissions.inputMonitoring, Self.claimRetry(tapRetry, now: .now), tap.start() { return }
         throw Permissions.failure(.inputMonitoring)
+    }
+
+    /// True (and records `now`) when no retry happened in the last `tapRetryInterval`.
+    static func claimRetry(
+        _ last: borrowing Mutex<ContinuousClock.Instant?>, now: ContinuousClock.Instant
+    ) -> Bool {
+        last.withLock { previous in
+            if let previous, now - previous < tapRetryInterval { return false }
+            previous = now
+            return true
+        }
     }
 
     // MARK: ToolBackend
@@ -131,6 +158,7 @@ public final class SystemBackend: ToolBackend {
 
     public func run(tool: String, args: JSONValue, context: ToolContext) async throws -> ToolOutput {
         try await context.checkInterrupted()
+        noteTurn(context.turnGeneration)
         guard HelperTools.all.contains(tool) else {
             throw HelperFailure(.invalidArgs, "unknown tool")
         }

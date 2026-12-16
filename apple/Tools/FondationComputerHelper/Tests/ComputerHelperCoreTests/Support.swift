@@ -29,6 +29,8 @@ func encodeLine<T: Encodable>(_ value: T) throws -> String {
 final class FakeBackend: ToolBackend {
     let calls = Mutex<[String]>([])
     let typed = Mutex<String>("")
+    /// `ToolContext.turnGeneration` of each call that reached the backend.
+    let generations = Mutex<[UInt64]>([])
     let holdAfter: Int?
     let reached: AsyncStream<Void>
     let proceed: AsyncStream<Void>
@@ -57,6 +59,7 @@ final class FakeBackend: ToolBackend {
     }
 
     func run(tool: String, args: JSONValue, context: ToolContext) async throws -> ToolOutput {
+        generations.withLock { $0.append(context.turnGeneration) }
         guard tool == "type" else { return try await run(tool: tool, args: args) }
         calls.withLock { $0.append(tool) }
         let text = args["text"]?.stringValue ?? ""

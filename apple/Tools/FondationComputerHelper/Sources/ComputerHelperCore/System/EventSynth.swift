@@ -61,6 +61,11 @@ public enum KeyCombo {
             flags.insert(flag)
         }
         if let code = namedKeys[name] { return (code, flags) }
+        // Under cmd, some layouts switch keymap (French gives digits on the number row,
+        // "Dvorak - QWERTY ⌘" gives QWERTY): use the key that types `name` with cmd held.
+        if let layout, flags.contains(.maskCommand), let code = layout.commandKeys[name] {
+            return (code, flags)
+        }
         if let layout {
             guard let key = layout.keys[name] else { return nil }
             if key.shift { flags.insert(.maskShift) }
@@ -96,34 +101,53 @@ struct LayoutKey: Sendable, Equatable {
     var shift: Bool
 }
 
+/// Modifier state a layout is read with.
+enum LayoutModifier: Sendable {
+    case none, shift, command
+}
+
 /// Reverse table of one keyboard layout: character to the key (and shift) that types it.
 struct LayoutTable: Sendable, Equatable {
     var id: String
     var keys: [String: LayoutKey]
+    /// Character to the key that types it while cmd is held (no shift), for shortcuts.
+    var commandKeys: [String: CGKeyCode] = [:]
 
     /// Keypad keys (`kVK_ANSI_Keypad*`): left out so digits and signs map to the main row.
     static let keypadCodes: Set<CGKeyCode> = [
         65, 67, 69, 71, 75, 76, 78, 81, 82, 83, 84, 85, 86, 87, 88, 89, 91, 92,
     ]
 
-    /// Builds the table from `translate(keyCode, shift)`, the character a key types. Key
+    /// Builds the table from `translate(keyCode, modifier)`, the character a key types. Key
     /// codes 0 to 127, unshifted first: the first key that types a character wins, so a
-    /// character reachable without shift never needs it. Only single printable characters
-    /// are kept, lowercased the way `KeyCombo.parse` lowercases its input.
-    static func build(id: String, translate: (CGKeyCode, Bool) -> String?) -> LayoutTable {
+    /// character reachable without shift never needs it. The cmd state fills
+    /// `commandKeys`. Only single printable characters are kept, lowercased the way
+    /// `KeyCombo.parse` lowercases its input.
+    static func build(id: String, translate: (CGKeyCode, LayoutModifier) -> String?)
+        -> LayoutTable
+    {
+        func name(_ code: CGKeyCode, _ modifier: LayoutModifier) -> String? {
+            guard let typed = translate(code, modifier), typed.count == 1,
+                let scalar = typed.unicodeScalars.first,
+                !CharacterSet.controlCharacters.contains(scalar),
+                !CharacterSet.whitespacesAndNewlines.contains(scalar)
+            else { return nil }
+            return typed.lowercased()
+        }
+        let codes = (CGKeyCode(0)..<128).filter { !keypadCodes.contains($0) }
         var keys: [String: LayoutKey] = [:]
-        for shift in [false, true] {
-            for code in CGKeyCode(0)..<128 where !keypadCodes.contains(code) {
-                guard let typed = translate(code, shift), typed.count == 1,
-                    let scalar = typed.unicodeScalars.first,
-                    !CharacterSet.controlCharacters.contains(scalar),
-                    !CharacterSet.whitespacesAndNewlines.contains(scalar)
-                else { continue }
-                let name = typed.lowercased()
-                if keys[name] == nil { keys[name] = LayoutKey(keyCode: code, shift: shift) }
+        for modifier in [LayoutModifier.none, .shift] {
+            for code in codes {
+                guard let n = name(code, modifier), keys[n] == nil else { continue }
+                keys[n] = LayoutKey(keyCode: code, shift: modifier == .shift)
             }
         }
-        return LayoutTable(id: id, keys: keys)
+        var commandKeys: [String: CGKeyCode] = [:]
+        for code in codes {
+            guard let n = name(code, .command), commandKeys[n] == nil else { continue }
+            commandKeys[n] = code
+        }
+        return LayoutTable(id: id, keys: keys, commandKeys: commandKeys)
     }
 }
 
@@ -153,20 +177,26 @@ enum KeyLayout {
         let table: LayoutTable? = withExtendedLifetime(data) {
             guard let bytes = CFDataGetBytePtr(data) else { return nil }
             let layout = UnsafeRawPointer(bytes).assumingMemoryBound(to: UCKeyboardLayout.self)
-            return LayoutTable.build(id: id) { code, shift in
-                translate(layout, code: code, shift: shift, kbdType: kbdType)
+            return LayoutTable.build(id: id) { code, modifier in
+                translate(layout, code: code, modifier: modifier, kbdType: kbdType)
             }
         }
         current.withLock { $0 = table }
     }
 
     private static func translate(
-        _ layout: UnsafePointer<UCKeyboardLayout>, code: CGKeyCode, shift: Bool, kbdType: UInt32
+        _ layout: UnsafePointer<UCKeyboardLayout>, code: CGKeyCode, modifier: LayoutModifier,
+        kbdType: UInt32
     ) -> String? {
         var dead: UInt32 = 0
         var length = 0
         var chars = [UniChar](repeating: 0, count: 8)
-        let modifiers: UInt32 = shift ? UInt32((shiftKey >> 8) & 0xFF) : 0
+        let modifiers: UInt32
+        switch modifier {
+        case .none: modifiers = 0
+        case .shift: modifiers = UInt32((shiftKey >> 8) & 0xFF)
+        case .command: modifiers = UInt32((cmdKey >> 8) & 0xFF)
+        }
         let status = UCKeyTranslate(
             layout, UInt16(code), UInt16(kUCKeyActionDown), modifiers, kbdType,
             OptionBits(kUCKeyTranslateNoDeadKeysMask), &dead, chars.count, &length, &chars)

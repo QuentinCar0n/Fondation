@@ -157,19 +157,52 @@ enum WorkspaceControl {
         return .object(out)
     }
 
-    /// Calls `onChange` whenever an app launches or quits (ScreenCaptureKit's content then
-    /// changes). The observers live as long as the process: the helper has one backend.
-    static func observeLaunches(_ onChange: @escaping @Sendable () -> Void) {
+    /// Pids of the running apps with these bundle IDs: the Launch Services query for each
+    /// ID (exact, always fresh), plus a case-insensitive scan of `runningApplications`.
+    static func runningPids(bundleIds: [String]) -> Set<pid_t> {
+        var pids: Set<pid_t> = []
+        for id in bundleIds {
+            for app in NSRunningApplication.runningApplications(withBundleIdentifier: id)
+            where !app.isTerminated {
+                pids.insert(app.processIdentifier)
+            }
+        }
+        for app in NSWorkspace.shared.runningApplications where !app.isTerminated {
+            if let id = app.bundleIdentifier, NeverCapture.contains(id, in: bundleIds) {
+                pids.insert(app.processIdentifier)
+            }
+        }
+        return pids
+    }
+
+    /// Drops `cache` whenever an app launches or quits (ScreenCaptureKit's content then
+    /// changes). The two observers are registered once per process and fan out to the
+    /// caches, which are held weakly. Delivery needs the main run loop (the helper app runs
+    /// `NSApplication`); the never captured check in `ScreenCapture.capture` covers its
+    /// absence.
+    static func observeLaunches(_ cache: ContentCache) {
+        caches.removeAll { $0.cache == nil }
+        caches.append(WeakCache(cache: cache))
+        guard launchObservers.isEmpty else { return }
         let center = NSWorkspace.shared.notificationCenter
         for name in [
             NSWorkspace.didLaunchApplicationNotification,
             NSWorkspace.didTerminateApplicationNotification,
         ] {
             launchObservers.append(
-                center.addObserver(forName: name, object: nil, queue: nil) { _ in onChange() })
+                center.addObserver(forName: name, object: nil, queue: .main) { _ in
+                    MainActor.assumeIsolated {
+                        for entry in caches { entry.cache?.invalidate() }
+                    }
+                })
         }
     }
 
+    private struct WeakCache {
+        weak var cache: ContentCache?
+    }
+
+    private static var caches: [WeakCache] = []
     private static var launchObservers: [any NSObjectProtocol] = []
 
     private static func ref(_ app: NSRunningApplication) -> AppRef? {

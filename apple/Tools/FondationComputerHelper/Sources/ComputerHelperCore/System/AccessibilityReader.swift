@@ -127,6 +127,11 @@ enum AccessibilityReader {
             var node = describe(element, budget: budget)
             if index == 0 { node.bundleId = bundleId }
             nodes.append(node)
+            // A stall or time-out during this node: no further calls on it.
+            if index > 0 && budget.expired {
+                truncated = true
+                continue
+            }
             if depth < maxDepth {
                 for child in children(element, budget: budget) {
                     queue.append((child, index, depth + 1))
@@ -153,16 +158,17 @@ enum AccessibilityReader {
     ]
 
     /// Role, subrole, title, identifier and frame in one `AXUIElementCopyMultipleAttributeValues`
-    /// round trip; the value in a second one, never for a password field.
+    /// round trip; the value in a second one, only when `mayReadValue` allows it (never for a
+    /// password field, nor when the field kind could not be established).
     static func describe(_ element: AXUIElement, budget: AXBudget? = nil) -> AXNode {
         var raw: CFArray?
         let err = AXUIElementCopyMultipleAttributeValues(
             element, describeAttributes as CFArray, AXCopyMultipleAttributeOptions(rawValue: 0),
             &raw)
         budget?.note(err)
-        let values: [AnyObject?] =
-            err == .success ? ((raw as? [AnyObject]) ?? []).map(present) : []
-        func at(_ i: Int) -> AnyObject? { i < values.count ? values[i] : nil }
+        let slots: [AnyObject] = err == .success ? ((raw as? [AnyObject]) ?? []) : []
+        func slot(_ i: Int) -> AnyObject? { i < slots.count ? slots[i] : nil }
+        func at(_ i: Int) -> AnyObject? { slot(i).flatMap(present) }
         let role = (at(0) as? String) ?? ""
         let subrole = at(1) as? String
         var title = at(2) as? String
@@ -170,11 +176,40 @@ enum AccessibilityReader {
         if title?.isEmpty ?? true { title = nil }
         let identifier = at(4) as? String
         let frame = frameFrom(position: at(5), size: at(6))
-        let secure = role == AXTree.secureRole || subrole == AXTree.secureRole
+        let readValue =
+            mayReadValue(batchError: err, roleSlot: slot(0), subroleSlot: slot(1))
+            && !(budget?.expired ?? false)
         return AXNode(
             role: role, subrole: subrole, title: title.map(clip),
-            value: secure ? nil : valueText(element, budget: budget),
+            value: readValue ? valueText(element, budget: budget) : nil,
             identifier: identifier, frame: frame)
+    }
+
+    /// Fail closed: the value is read only when the batch succeeded, the role is a known
+    /// non-empty string, the subrole slot is a string or an attribute the element reports as
+    /// absent (`noValue`, `attributeUnsupported`), and neither is `AXSecureTextField`. A
+    /// failed or partial read emits no value: an unknown field may be a password field.
+    static func mayReadValue(batchError: AXError, roleSlot: AnyObject?, subroleSlot: AnyObject?)
+        -> Bool
+    {
+        guard batchError == .success, let role = roleSlot as? String, !role.isEmpty,
+            role != AXTree.secureRole
+        else { return false }
+        if let subrole = subroleSlot as? String { return subrole != AXTree.secureRole }
+        guard let subroleSlot, let code = axErrorCode(subroleSlot) else { return false }
+        return code == .noValue || code == .attributeUnsupported
+    }
+
+    /// The error code carried by a slot of `AXUIElementCopyMultipleAttributeValues`, nil when
+    /// the slot is a real value.
+    static func axErrorCode(_ slot: AnyObject) -> AXError? {
+        let cf = slot as CFTypeRef
+        guard CFGetTypeID(cf) == AXValueGetTypeID() else { return nil }
+        let value = cf as! AXValue
+        guard AXValueGetType(value) == .axError else { return nil }
+        var code = AXError.success
+        guard AXValueGetValue(value, .axError, &code) else { return .failure }
+        return code
     }
 
     // MARK: Elements
@@ -353,11 +388,7 @@ enum AccessibilityReader {
     /// One slot of `AXUIElementCopyMultipleAttributeValues`: a missing attribute comes back
     /// as an `AXValue` of type `.axError`.
     private static func present(_ value: AnyObject) -> AnyObject? {
-        let cf = value as CFTypeRef
-        if CFGetTypeID(cf) == AXValueGetTypeID(), AXValueGetType(cf as! AXValue) == .axError {
-            return nil
-        }
-        return value
+        axErrorCode(value) == nil ? value : nil
     }
 
     private static func frame(_ el: AXUIElement) -> [Double]? {

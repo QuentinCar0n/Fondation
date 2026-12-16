@@ -361,4 +361,32 @@ struct RouterTests {
         #expect(r.ok && r.result == .object(["typed": .int(5)]))
         #expect(backend.typed.withLock { $0 } == "hello")
     }
+
+    /// R2-I1: the turn generation moves on a turn start, a resume and an approval answer, and
+    /// reaches the backend so it drops its cached capture content.
+    @Test func turnGenerationCountsTurnStartsAndReachesBackend() async throws {
+        let (router, backend, state) = makeRouter()
+        #expect(await state.turnGeneration == 0)
+        await state.setBanner(BannerState(botName: "Ada", phase: .running))
+        #expect(await state.turnGeneration == 1)
+        // Running again (no phase change) is not a new turn.
+        await state.setBanner(BannerState(botName: "Ada", phase: .running))
+        #expect(await state.turnGeneration == 1)
+        _ = try decodeResponse(await router.handle(line: requestLine("app_list")))
+        // Pause then resume, another bot, an approval answer: each counts.
+        await state.setBanner(BannerState(botName: "Ada", phase: .paused))
+        #expect(await state.turnGeneration == 1)
+        await state.setBanner(BannerState(botName: "Ada", phase: .running))
+        #expect(await state.turnGeneration == 2)
+        await state.setBanner(BannerState(botName: "Bob", phase: .running))
+        #expect(await state.turnGeneration == 3)
+        await state.ackUserEvents()
+        #expect(await state.turnGeneration == 4)
+        // Hidden then running is a new turn too.
+        await state.setBanner(BannerState(botName: "Ada", phase: .hidden))
+        await state.setBanner(BannerState(botName: "Ada", phase: .running))
+        #expect(await state.turnGeneration == 5)
+        _ = try decodeResponse(await router.handle(line: requestLine("app_list")))
+        #expect(backend.generations.withLock { $0 } == [1, 5])
+    }
 }

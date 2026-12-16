@@ -101,7 +101,9 @@ public final class RequestRouter: Sendable {
             return fail(req.id, refusal)
         }
         let tool = req.tool
-        let context = ToolContext(neverCapture: admission.neverCapture) { [state] in
+        let context = ToolContext(
+            neverCapture: admission.neverCapture, turnGeneration: admission.turnGeneration
+        ) { [state] in
             await state.refusal(forTool: tool)
         }
         let clock = ContinuousClock()

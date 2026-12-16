@@ -221,6 +221,13 @@ async fn api_turn_into_project(
         .threads
         .get(&thread_id)
         .ok_or_else(|| (StatusCode::NOT_FOUND, "thread not found".to_string()))?;
+    // Checked before a project is created for its folder (`UpdateThread` refuses it as well).
+    if fondation_orchestrator::is_bot_home_thread(t) {
+        return Err((
+            StatusCode::CONFLICT,
+            fondation_orchestrator::OrchestratorError::BotHomeThreadMove.to_string(),
+        ));
+    }
     let folder = t
         .worktree_path
         .clone()

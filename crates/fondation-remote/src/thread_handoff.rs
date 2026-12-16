@@ -159,6 +159,15 @@ fn turn_running(rt: &FondationRuntime, thread_id: &str) -> Option<bool> {
     ))
 }
 
+/// A bot's home thread stays on this machine: the bot runs it here, in its own folder.
+fn is_bot_home(rt: &FondationRuntime, thread_id: &str) -> bool {
+    rt.store.load_orchestrator_state().is_ok_and(|s| {
+        s.threads
+            .get(thread_id)
+            .is_some_and(fondation_orchestrator::is_bot_home_thread)
+    })
+}
+
 fn peer(rt: &FondationRuntime, env_id: &str) -> Option<fondation_protocol::PeerLink> {
     rt.store
         .list_peer_links()
@@ -321,6 +330,12 @@ async fn api_start(
         StatusCode::NOT_FOUND,
         format!("Thread not found: {thread_id}"),
     ))?;
+    if is_bot_home(&rt, &thread_id) {
+        return Err((
+            StatusCode::CONFLICT,
+            fondation_orchestrator::OrchestratorError::BotHomeThreadMove.to_string(),
+        ));
+    }
     if let Some(h) = load(&rt, &thread_id)
         && h.state != "failed"
     {

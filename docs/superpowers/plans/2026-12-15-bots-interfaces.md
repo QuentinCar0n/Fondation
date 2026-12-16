@@ -154,11 +154,21 @@ Chaque plan liste ses propres ajouts en fin de document. Points communs tranché
   `bot:<id>`. Reconnu par `fondation_orchestrator::is_bot_home_thread` (lien `bot:` ou projet
   `prj_bot_`) :
   `auto_settle_eligibility` le refuse (« bot home thread »), `archive-settled` le saute et
-  `POST /api/threads/archive` le refuse (`BOT_HOME_REFUSAL`). Dans `decide`, `SettleThread`
-  (`settled: true`) et `ArchiveThread` (`archived: true`) rendent `OrchestratorError::BotHomeThread`
-  (« A bot's home thread cannot be settled or archived. Delete the bot instead. ») pour tout
-  appelant (`/api/dispatch`, MCP `t3_thread_organize`, CLI) ; désarchiver et dé-settler restent
-  permis. La suppression du bot archive par `ArchiveBotHomeThread`, commande interne
+  `POST /api/threads/archive` le refuse (`BOT_HOME_REFUSAL`). `decide` passe chaque commande par
+  `fondation_orchestrator::guard_bot_home_thread`, pour tout appelant (`/api/dispatch`, MCP, CLI,
+  routes du shell) :
+  - `SettleThread` (`settled: true`), `ArchiveThread` (`archived: true`) : `BotHomeThread`
+    (« A bot's home thread cannot be settled or archived. Delete the bot instead. ») ;
+  - `DeleteThread` tant que le thread n'est pas archivé, `DeleteProject` d'un projet qui en garde
+    un non archivé : `BotHomeThreadDelete` (« A bot's home thread cannot be deleted. Delete the
+    bot instead. ») ;
+  - `UpdateThread` vers un autre projet (« Move to project », `/api/shell/threads/{id}/move`),
+    `WorktreeBound` (mode `directory` de `workspace-folder`, worktrees), `UpdateProject` avec un
+    nouveau dossier pour un projet `prj_bot_` (mode `project-directory`) : `BotHomeThreadMove`
+    (« A bot's home thread cannot be moved. »).
+  Hors `decide`, `turn-into-project` et `POST /api/threads/{id}/handoff` (« Continue on another
+  machine ») rendent 409 avec ce même texte. Restent permis : renommer, épingler, snoozer,
+  modèle, effort, mode (borné à chaque tour), fork, dé-settler, désarchiver. La suppression du bot archive par `ArchiveBotHomeThread`, commande interne
   (`#[serde(skip_deserializing)]` : aucun client ne peut l'envoyer). Au démarrage,
   `thread_bulk::unsettle_bot_home_threads` (appelé par `bots_glue::install_with`) dé-settle les
   threads maison rangés avant cette garde.

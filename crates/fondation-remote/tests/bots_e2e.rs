@@ -1629,3 +1629,154 @@ async fn home_thread_is_archived_only_by_deleting_the_bot() {
         "deleting the bot archives its home thread"
     );
 }
+
+/// Every client path that would delete a home thread, move it or change where it runs is
+/// refused; rename, model and fork stay allowed. Deleting the bot then frees the thread.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn home_thread_cannot_be_deleted_or_moved() {
+    const MOVED: &str = "A bot's home thread cannot be moved.";
+    const DELETED: &str = "A bot's home thread cannot be deleted. Delete the bot instead.";
+    let dir = tempfile::tempdir().unwrap();
+    let d = spawn_daemon(dir.path(), json!({})).await;
+    let bot = d.create_bot("supervised", None).await;
+    let thread = home(&bot).to_string();
+    let home_project = d.rt.store.load_orchestrator_state().unwrap().threads[&thread]
+        .project_id
+        .clone();
+    d.dispatch(
+        "other_project",
+        OrchestrationCommand::CreateProject {
+            project_id: "prj_other".into(),
+            name: "Other".into(),
+            root_path: dir.path().display().to_string(),
+        },
+    )
+    .await;
+    let refused = |what: &str, (status, v): (u16, Value), text: &str| {
+        assert!((400..500).contains(&status), "{what}: {status} {v}");
+        assert!(v.to_string().contains(text), "{what}: {v}");
+    };
+    let dispatch_body = |key: &str, command: OrchestrationCommand| {
+        serde_json::to_value(CommandEnvelope {
+            idempotency_key: key.into(),
+            command,
+        })
+        .unwrap()
+    };
+    let update =
+        |project_id: Option<&str>, title: Option<&str>| OrchestrationCommand::UpdateThread {
+            thread_id: thread.clone(),
+            title: title.map(str::to_string),
+            provider_instance_id: None,
+            model_id: None,
+            runtime_mode: None,
+            interaction_mode: None,
+            pinned: None,
+            group_name: None,
+            project_id: project_id.map(str::to_string),
+        };
+
+    // DeleteThread.
+    let body = dispatch_body(
+        "delete_home",
+        OrchestrationCommand::DeleteThread {
+            thread_id: thread.clone(),
+        },
+    );
+    refused("delete", d.post("/api/dispatch", body).await, DELETED);
+    // DeleteProject of the bot project.
+    let body = dispatch_body(
+        "delete_home_project",
+        OrchestrationCommand::DeleteProject {
+            project_id: home_project.clone(),
+        },
+    );
+    refused(
+        "delete project",
+        d.post("/api/dispatch", body).await,
+        DELETED,
+    );
+    // UpdateThread to another project, from `/api/dispatch` and from the shell "Move to project".
+    let body = dispatch_body("move_home", update(Some("prj_other"), None));
+    refused("move", d.post("/api/dispatch", body).await, MOVED);
+    let moved = d
+        .post(
+            &format!("/api/shell/threads/{thread}/move"),
+            json!({ "project_id": "prj_other" }),
+        )
+        .await;
+    refused("shell move", moved, MOVED);
+    // Turn into project.
+    let turned = d
+        .post(
+            &format!("/api/shell/threads/{thread}/turn-into-project"),
+            json!({}),
+        )
+        .await;
+    refused("turn into project", turned, MOVED);
+    // WorktreeBound, from `/api/dispatch` and from "Change folder" in both modes.
+    let body = dispatch_body(
+        "bind_home",
+        OrchestrationCommand::WorktreeBound {
+            thread_id: thread.clone(),
+            branch: "fondation/x".into(),
+            worktree_path: dir.path().display().to_string(),
+        },
+    );
+    refused("worktree bound", d.post("/api/dispatch", body).await, MOVED);
+    let folder = tempfile::Builder::new().prefix("wsf").tempdir().unwrap();
+    for mode in ["directory", "project-directory"] {
+        let changed = d
+            .post(
+                &format!("/api/threads/{thread}/workspace-folder"),
+                json!({ "mode": mode, "path": folder.path().display().to_string() }),
+            )
+            .await;
+        refused(mode, changed, MOVED);
+    }
+    // Continue on another machine.
+    let handoff = d
+        .post(
+            &format!("/api/threads/{thread}/handoff"),
+            json!({ "environment_id": "env_other" }),
+        )
+        .await;
+    refused("handoff", handoff, MOVED);
+
+    let t = &d.rt.store.load_orchestrator_state().unwrap().threads[&thread];
+    assert_eq!(t.project_id, home_project);
+    assert!(t.worktree_path.is_none());
+    let p = &d.rt.store.load_orchestrator_state().unwrap().projects[&home_project];
+    assert_ne!(p.root_path, folder.path().display().to_string());
+
+    // Rename and fork stay allowed.
+    d.dispatch("rename_home", update(None, Some("Renamed")))
+        .await;
+    d.dispatch(
+        "fork_home",
+        OrchestrationCommand::ForkThread {
+            new_thread_id: "thr_fork".into(),
+            source_thread_id: thread.clone(),
+            up_to_ordinal: None,
+            title: None,
+        },
+    )
+    .await;
+
+    // Once the bot is deleted its archived home thread can be deleted.
+    let (status, v) = d
+        .request(
+            reqwest::Method::DELETE,
+            &format!("/api/bots/{}", id(&bot)),
+            None,
+        )
+        .await;
+    assert!(status < 300, "delete bot: {v}");
+    d.dispatch(
+        "delete_archived_home",
+        OrchestrationCommand::DeleteThread {
+            thread_id: thread.clone(),
+        },
+    )
+    .await;
+}

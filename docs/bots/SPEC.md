@@ -337,7 +337,7 @@ l'iPhone.
 | Route | Rôle |
 |---|---|
 | `GET /api/bots` | Liste des bots avec statut et `screenHolder` (bot qui tient l'écran, section 4.4). |
-| `POST /api/bots` | Crée un bot (avec un modèle : `assistant`, `ops_night`, `app_operator`, ou vide). Crée le thread maison, que l'auto-settle ne range jamais et que « Archive settled » et l'archivage groupé sautent. L'orchestrateur refuse aussi de le settle ou de l'archiver à la main, pour tout client (« A bot's home thread cannot be settled or archived. Delete the bot instead. ») : seule la suppression du bot l'archive. Au démarrage, le démon dé-settle les threads maison rangés avant cette règle. |
+| `POST /api/bots` | Crée un bot (avec un modèle : `assistant`, `ops_night`, `app_operator`, ou vide). Crée le thread maison, que l'auto-settle ne range jamais et que « Archive settled » et l'archivage groupé sautent. L'orchestrateur refuse aussi, pour tout client, de le settle, de l'archiver, de le supprimer, de le déplacer vers un autre projet, une autre machine, un worktree ou un autre dossier (« A bot's home thread cannot be deleted. Delete the bot instead. », « A bot's home thread cannot be moved. ») : seule la suppression du bot l'archive, et il peut ensuite être supprimé depuis les archives. Renommer, changer de modèle ou forker restent permis. Au démarrage, le démon dé-settle les threads maison rangés avant cette règle. |
 | `GET /api/bots/{id}` | Détail. |
 | `PATCH /api/bots/{id}` | Modifie nom, persona, moteur, mode, politique, limites, espace de travail. |
 | `DELETE /api/bots/{id}` | Supprime le bot ; le thread maison est archivé, pas supprimé. Publie `bot.deleted`. |

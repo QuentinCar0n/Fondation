@@ -42,6 +42,12 @@ pub enum OrchestratorError {
     /// A bot's home thread lives as long as its bot: settle and archive are refused.
     #[error("A bot's home thread cannot be settled or archived. Delete the bot instead.")]
     BotHomeThread,
+    /// Delete of a bot's home thread (or of its project) while the bot still uses it.
+    #[error("A bot's home thread cannot be deleted. Delete the bot instead.")]
+    BotHomeThreadDelete,
+    /// Move to another project, a worktree or another folder: the bot runs in its own folder.
+    #[error("A bot's home thread cannot be moved.")]
+    BotHomeThreadMove,
 }
 
 /// Whether a thread's run is in progress (archive refuses it, T3 "Interrupt it first").
@@ -221,13 +227,81 @@ fn monogram_for(name: &str) -> String {
     }
 }
 
-/// `ArchiveThread`, and `ArchiveBotHomeThread` when `bot_deleted` (the only archive of a bot's
-/// home thread). A working thread is refused: interrupt it first.
+/// The one guard of a bot's home thread, run by `decide` before any command. A client command
+/// that would remove the home thread, re-home it or change where it runs is refused:
+/// - `SettleThread { settled: true }`, `ArchiveThread { archived: true }`: `BotHomeThread`;
+/// - `DeleteThread` while not archived, `DeleteProject` of a project holding one that is not
+///   archived: `BotHomeThreadDelete` (a deleted bot leaves it archived, so it can go then);
+/// - `UpdateThread` to another project, `WorktreeBound`, `UpdateProject` with a new folder of a
+///   `prj_bot_` project: `BotHomeThreadMove`.
+///
+/// Everything else stays allowed: rename, pin, snooze, model, effort, runtime mode (clamped per
+/// turn by the bot), fork, unsettle, unarchive. Bot deletion archives with `ArchiveBotHomeThread`,
+/// which no client can send.
+pub fn guard_bot_home_thread(
+    state: &OrchestratorState,
+    cmd: &OrchestrationCommand,
+) -> Result<(), OrchestratorError> {
+    let home = |thread_id: &str| {
+        state
+            .threads
+            .get(thread_id)
+            .filter(|t| is_bot_home_thread(t))
+    };
+    match cmd {
+        OrchestrationCommand::SettleThread {
+            thread_id,
+            settled: true,
+        }
+        | OrchestrationCommand::ArchiveThread {
+            thread_id,
+            archived: true,
+        } if home(thread_id).is_some() => Err(OrchestratorError::BotHomeThread),
+        OrchestrationCommand::DeleteThread { thread_id }
+            if home(thread_id).is_some_and(|t| t.archived_at_ms.is_none()) =>
+        {
+            Err(OrchestratorError::BotHomeThreadDelete)
+        }
+        OrchestrationCommand::DeleteProject { project_id }
+            if state.threads.values().any(|t| {
+                &t.project_id == project_id && is_bot_home_thread(t) && t.archived_at_ms.is_none()
+            }) =>
+        {
+            Err(OrchestratorError::BotHomeThreadDelete)
+        }
+        OrchestrationCommand::UpdateThread {
+            thread_id,
+            project_id: Some(to),
+            ..
+        } if home(thread_id).is_some_and(|t| &t.project_id != to) => {
+            Err(OrchestratorError::BotHomeThreadMove)
+        }
+        OrchestrationCommand::WorktreeBound { thread_id, .. } if home(thread_id).is_some() => {
+            Err(OrchestratorError::BotHomeThreadMove)
+        }
+        OrchestrationCommand::UpdateProject {
+            project_id,
+            root_path: Some(root),
+            ..
+        } if project_id.starts_with("prj_bot_")
+            && !root.trim().is_empty()
+            && state
+                .projects
+                .get(project_id)
+                .is_some_and(|p| &p.root_path != root) =>
+        {
+            Err(OrchestratorError::BotHomeThreadMove)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// `ArchiveThread` and `ArchiveBotHomeThread` (the only archive of a bot's home thread, see
+/// `guard_bot_home_thread`). A working thread is refused: interrupt it first.
 fn archive_thread(
     state: &OrchestratorState,
     thread_id: String,
     archived: bool,
-    bot_deleted: bool,
     now_ms: i64,
 ) -> Result<Decision, OrchestratorError> {
     let mut thread = state
@@ -235,9 +309,6 @@ fn archive_thread(
         .get(&thread_id)
         .cloned()
         .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
-    if archived && !bot_deleted && is_bot_home_thread(&thread) {
-        return Err(OrchestratorError::BotHomeThread);
-    }
     if archived && thread_is_working(&thread.run_state) {
         return Err(OrchestratorError::ThreadWorking);
     }
@@ -276,6 +347,7 @@ fn decide_inner(
     cmd: OrchestrationCommand,
     now_ms: i64,
 ) -> Result<Decision, OrchestratorError> {
+    guard_bot_home_thread(state, &cmd)?;
     match cmd {
         OrchestrationCommand::CreateProject {
             project_id,
@@ -1997,9 +2069,6 @@ fn decide_inner(
                 .get(&thread_id)
                 .cloned()
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
-            if settled && is_bot_home_thread(&thread) {
-                return Err(OrchestratorError::BotHomeThread);
-            }
             thread.settled_at_ms = if settled { Some(now_ms) } else { None };
             // T3 `thread.unsettle` reason "user" pins the thread active against auto-settle.
             thread.user_unsettled_at_ms = if settled { None } else { Some(now_ms) };
@@ -2012,10 +2081,10 @@ fn decide_inner(
         OrchestrationCommand::ArchiveThread {
             thread_id,
             archived,
-        } => archive_thread(state, thread_id, archived, false, now_ms),
+        } => archive_thread(state, thread_id, archived, now_ms),
 
         OrchestrationCommand::ArchiveBotHomeThread { thread_id } => {
-            archive_thread(state, thread_id, true, true, now_ms)
+            archive_thread(state, thread_id, true, now_ms)
         }
 
         OrchestrationCommand::AutoSettleThread {
@@ -2410,6 +2479,172 @@ mod tests {
         let d = decide(&s, archive(false), 4000).unwrap();
         apply(&mut s, &d);
         assert_eq!(s.threads["t1"].archived_at_ms, None);
+    }
+
+    /// `base_state` plus a bot project `prj_bot_a` and its home thread `home`.
+    fn home_state() -> OrchestratorState {
+        let mut s = base_state();
+        for cmd in [
+            OrchestrationCommand::CreateProject {
+                project_id: "prj_bot_a".into(),
+                name: "Scout".into(),
+                root_path: "/tmp/bots/a/work".into(),
+            },
+            OrchestrationCommand::CreateThread {
+                thread_id: "home".into(),
+                project_id: "prj_bot_a".into(),
+                title: "Scout".into(),
+                provider_instance_id: "claude-default".into(),
+                model_id: None,
+                runtime_mode: RuntimeMode::Auto,
+                interaction_mode: InteractionMode::Default,
+                use_worktree: false,
+                base_branch: None,
+                parent_thread_id: None,
+                link_origin: Some("bot:bot_a".into()),
+                is_side_chat: false,
+            },
+        ] {
+            let d = decide(&s, cmd, 1500).unwrap();
+            apply(&mut s, &d);
+        }
+        s
+    }
+
+    /// "Move to project…": `UpdateThread` with only `project_id`.
+    fn move_thread(thread_id: &str, project_id: &str) -> OrchestrationCommand {
+        OrchestrationCommand::UpdateThread {
+            thread_id: thread_id.into(),
+            title: None,
+            provider_instance_id: None,
+            model_id: None,
+            runtime_mode: None,
+            interaction_mode: None,
+            pinned: None,
+            group_name: None,
+            project_id: Some(project_id.into()),
+        }
+    }
+
+    fn archive_home(s: &mut OrchestratorState) {
+        let cmd = OrchestrationCommand::ArchiveBotHomeThread {
+            thread_id: "home".into(),
+        };
+        let d = decide(s, cmd, 2500).unwrap();
+        apply(s, &d);
+    }
+
+    #[test]
+    fn delete_thread_refuses_a_bot_home_thread_until_the_bot_archived_it() {
+        let mut s = home_state();
+        let delete = |id: &str| OrchestrationCommand::DeleteThread {
+            thread_id: id.into(),
+        };
+        assert_eq!(
+            decide(&s, delete("home"), 2000).err(),
+            Some(OrchestratorError::BotHomeThreadDelete)
+        );
+        assert_eq!(
+            OrchestratorError::BotHomeThreadDelete.to_string(),
+            "A bot's home thread cannot be deleted. Delete the bot instead."
+        );
+        assert!(decide(&s, delete("t1"), 2000).is_ok(), "plain thread");
+        archive_home(&mut s);
+        assert!(decide(&s, delete("home"), 3000).is_ok(), "deleted bot");
+    }
+
+    #[test]
+    fn delete_project_refuses_a_project_holding_a_live_bot_home_thread() {
+        let mut s = home_state();
+        let delete = OrchestrationCommand::DeleteProject {
+            project_id: "prj_bot_a".into(),
+        };
+        assert_eq!(
+            decide(&s, delete.clone(), 2000).err(),
+            Some(OrchestratorError::BotHomeThreadDelete)
+        );
+        archive_home(&mut s);
+        assert!(decide(&s, delete, 3000).is_ok());
+    }
+
+    #[test]
+    fn update_thread_refuses_to_move_a_bot_home_thread_and_keeps_the_rest() {
+        let s = home_state();
+        let to = |pid: &str| move_thread("home", pid);
+        assert_eq!(
+            decide(&s, to("p1"), 2000).err(),
+            Some(OrchestratorError::BotHomeThreadMove)
+        );
+        assert_eq!(
+            OrchestratorError::BotHomeThreadMove.to_string(),
+            "A bot's home thread cannot be moved."
+        );
+        assert!(decide(&s, to("prj_bot_a"), 2000).is_ok(), "same project");
+        let rename = OrchestrationCommand::UpdateThread {
+            thread_id: "home".into(),
+            title: Some("Renamed".into()),
+            provider_instance_id: None,
+            model_id: Some("claude-opus-4-6".into()),
+            runtime_mode: Some(RuntimeMode::Supervised),
+            interaction_mode: Some(InteractionMode::Plan),
+            pinned: Some(true),
+            group_name: None,
+            project_id: None,
+        };
+        assert!(decide(&s, rename, 2000).is_ok(), "rename, model, mode, pin");
+        let fork = OrchestrationCommand::ForkThread {
+            new_thread_id: "f1".into(),
+            source_thread_id: "home".into(),
+            up_to_ordinal: None,
+            title: None,
+        };
+        assert!(decide(&s, fork, 2000).is_ok(), "fork");
+    }
+
+    #[test]
+    fn worktree_bound_refuses_a_bot_home_thread() {
+        let s = home_state();
+        let bind = |id: &str| OrchestrationCommand::WorktreeBound {
+            thread_id: id.into(),
+            branch: "fondation/x".into(),
+            worktree_path: "/tmp/elsewhere".into(),
+        };
+        assert_eq!(
+            decide(&s, bind("home"), 2000).err(),
+            Some(OrchestratorError::BotHomeThreadMove)
+        );
+        assert!(decide(&s, bind("t1"), 2000).is_ok(), "plain thread");
+    }
+
+    #[test]
+    fn update_project_refuses_a_new_folder_for_a_bot_project() {
+        let s = home_state();
+        let update = |pid: &str, name: Option<&str>, root: Option<&str>| {
+            OrchestrationCommand::UpdateProject {
+                project_id: pid.into(),
+                name: name.map(str::to_string),
+                default_branch: None,
+                default_provider_instance_id: None,
+                default_runtime_mode: None,
+                setup_script: None,
+                auto_pull: None,
+                root_path: root.map(str::to_string),
+            }
+        };
+        assert_eq!(
+            decide(&s, update("prj_bot_a", None, Some("/Users/me/code")), 2000).err(),
+            Some(OrchestratorError::BotHomeThreadMove)
+        );
+        assert!(decide(&s, update("prj_bot_a", Some("Scout 2"), None), 2000).is_ok());
+        assert!(
+            decide(
+                &s,
+                update("prj_bot_a", None, Some("/tmp/bots/a/work")),
+                2000
+            )
+            .is_ok()
+        );
+        assert!(decide(&s, update("p1", None, Some("/tmp/other")), 2000).is_ok());
     }
 
     #[test]

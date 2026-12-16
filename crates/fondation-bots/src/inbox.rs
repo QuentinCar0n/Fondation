@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 /// Heads the body of an entry re-queued after a daemon restart. Text for the model only: the
 /// relaunch itself is marked by [`InboxEntry::relaunch_of`].
 pub const RESTART_NOTE: &str = "Turn interrupted by a daemon restart. Resume from the journal.";
+/// Relaunches one request gets across daemon restarts. An entry interrupted by a restart while
+/// it already was the last allowed relaunch is marked `failed` instead of queued again.
+pub const MAX_RELAUNCHES: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -320,6 +323,24 @@ impl BotStore {
         rows.into_iter().map(Raw::into_entry).collect()
     }
 
+    /// Puts back to `pending` an entry taken (`running`) whose turn never reached its engine:
+    /// a global stop or a removal came between the take and the turn start. A stop may already
+    /// have marked it `interrupted`; that state is undone too, as nothing of it ran. Any other
+    /// state is left alone.
+    pub fn requeue_unstarted(&self, id: &str) -> BotsResult<()> {
+        let n = self.fondation().with_bot_tables(|tx| {
+            tx.execute(
+                "UPDATE bot_inbox SET state = 'pending', started_at = NULL, finished_at = NULL \
+                 WHERE id = ?1 AND state IN ('running', 'interrupted')",
+                params![id],
+            )
+        })?;
+        if n == 0 {
+            tracing::debug!(inbox_id = %id, "bot_inbox_requeue_skipped");
+        }
+        Ok(())
+    }
+
     /// Marks the bot's `pending` entries `failed`; returns how many changed.
     pub fn fail_pending(&self, bot_id: &str, now: i64) -> BotsResult<usize> {
         Ok(self.fondation().with_bot_tables(|tx| {
@@ -332,15 +353,32 @@ impl BotStore {
     }
 
     /// Interrupts every `running` entry (all bots) and re-queues each as a new `pending`
-    /// entry carrying the restart note, with the original `created_at` and origin. Atomic.
-    /// Returns the new pending entries.
+    /// entry carrying the restart note (once, however many restarts), with the original
+    /// `created_at` and origin. An entry that already is the [`MAX_RELAUNCHES`]th relaunch is
+    /// marked `failed` instead. Atomic. Returns the new pending entries.
     pub fn recover_after_restart(&self, now: i64) -> BotsResult<Vec<InboxEntry>> {
         let rows = self.fondation().with_bot_tables(|tx| {
             let interrupted = interrupt(tx, None, now)?;
             let mut out = Vec::with_capacity(interrupted.len());
             for old in interrupted {
+                if relaunch_depth(tx, &old)? >= MAX_RELAUNCHES {
+                    tx.execute(
+                        "UPDATE bot_inbox SET state = 'failed' WHERE id = ?1",
+                        params![old.id],
+                    )?;
+                    tracing::warn!(
+                        inbox_id = %old.id,
+                        bot_id = %old.bot_id,
+                        "bot_inbox_relaunch_limit"
+                    );
+                    continue;
+                }
                 let id = new_id();
-                let body = format!("{RESTART_NOTE}\n\n{}", old.body);
+                let body = if old.body.starts_with(RESTART_NOTE) {
+                    old.body.clone()
+                } else {
+                    format!("{RESTART_NOTE}\n\n{}", old.body)
+                };
                 tx.execute(
                     &format!(
                         "INSERT INTO bot_inbox({COLS}) \
@@ -366,6 +404,28 @@ impl BotStore {
         }
         rows.into_iter().map(Raw::into_entry).collect()
     }
+}
+
+/// How many restart relaunches lead to `entry`: 0 for an original entry, 1 for its first
+/// relaunch, and so on (stops counting past [`MAX_RELAUNCHES`]).
+fn relaunch_depth(tx: &Transaction<'_>, entry: &Raw) -> rusqlite::Result<usize> {
+    let mut depth = 0;
+    let mut parent = entry.relaunch_of.clone();
+    while let Some(id) = parent {
+        depth += 1;
+        if depth >= MAX_RELAUNCHES {
+            break;
+        }
+        parent = tx
+            .query_row(
+                "SELECT relaunch_of FROM bot_inbox WHERE id = ?1",
+                params![id],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten();
+    }
+    Ok(depth)
 }
 
 fn interrupt(tx: &Transaction<'_>, bot_id: Option<&str>, now: i64) -> rusqlite::Result<Vec<Raw>> {
@@ -579,6 +639,51 @@ mod tests {
         s.mark_running(&next.id, 11).unwrap();
         s.finish_inbox(&next.id, InboxState::Done, 12).unwrap();
         assert_eq!(s.next_pending("bot_a").unwrap().unwrap().id, b.id);
+    }
+
+    /// A request survives two restarts, not three: the third interruption marks it failed. The
+    /// restart note is never stacked.
+    #[test]
+    fn restart_relaunches_an_entry_at_most_twice() {
+        let (_d, s) = store();
+        let a = s.push_inbox(new(None, "a"), 1).unwrap().entry().clone();
+        let mut current = a.id.clone();
+        for round in 1..=MAX_RELAUNCHES {
+            s.mark_running(&current, 2).unwrap();
+            let fresh = s.recover_after_restart(3).unwrap();
+            assert_eq!(fresh.len(), 1, "round {round}");
+            assert_eq!(fresh[0].relaunch_of.as_deref(), Some(current.as_str()));
+            assert_eq!(fresh[0].body, format!("{RESTART_NOTE}\n\na"));
+            current = fresh[0].id.clone();
+        }
+        s.mark_running(&current, 4).unwrap();
+        assert!(s.recover_after_restart(5).unwrap().is_empty());
+        assert_eq!(
+            s.get_inbox(&current).unwrap().unwrap().state,
+            InboxState::Failed
+        );
+        assert!(s.pending("bot_a").unwrap().is_empty());
+    }
+
+    /// A taken entry whose turn never started goes back to `pending`, even after a stop marked
+    /// it `interrupted`; a finished one stays as it is.
+    #[test]
+    fn unstarted_entry_goes_back_to_pending() {
+        let (_d, s) = store();
+        let a = s.push_inbox(new(None, "a"), 1).unwrap().entry().clone();
+        s.mark_running(&a.id, 2).unwrap();
+        s.requeue_unstarted(&a.id).unwrap();
+        let e = s.get_inbox(&a.id).unwrap().unwrap();
+        assert_eq!(e.state, InboxState::Pending);
+        assert_eq!((e.started_at, e.finished_at), (None, None));
+        s.mark_running(&a.id, 3).unwrap();
+        s.interrupt_running("bot_a", 4).unwrap();
+        s.requeue_unstarted(&a.id).unwrap();
+        assert_eq!(s.next_pending("bot_a").unwrap().unwrap().id, a.id);
+        s.mark_running(&a.id, 5).unwrap();
+        s.finish_inbox(&a.id, InboxState::Done, 6).unwrap();
+        s.requeue_unstarted(&a.id).unwrap();
+        assert_eq!(s.get_inbox(&a.id).unwrap().unwrap().state, InboxState::Done);
     }
 
     #[test]

@@ -264,10 +264,16 @@ impl BotStore {
         }
     }
 
+    /// The global stop (`bots.stopped`). A key never written reads as not stopped; a failed
+    /// read reads as stopped: a daemon that cannot tell must not start bots on its own.
     pub fn stopped(&self) -> bool {
-        self.kv(KV_STOPPED)
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false)
+        match self.store.get_kv(KV_STOPPED) {
+            Ok(v) => v.and_then(|v| v.as_bool()).unwrap_or(false),
+            Err(_) => {
+                tracing::warn!(key = KV_STOPPED, "bot_setting_read_failed");
+                true
+            }
+        }
     }
 
     pub fn set_stopped(&self, stopped: bool, now: i64) -> BotsResult<()> {
@@ -308,6 +314,26 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let s = Arc::new(FondationStore::open(dir.path()).unwrap());
         (dir, BotStore::new(s))
+    }
+
+    /// Never written: not stopped. Unreadable: stopped (a daemon that cannot tell does not
+    /// start bots on its own).
+    #[test]
+    fn stopped_fails_closed_on_a_read_error() {
+        let (_d, s) = open();
+        assert!(!s.stopped());
+        s.set_stopped(false, 1).unwrap();
+        assert!(!s.stopped());
+        s.fondation()
+            .with_bot_tables(|tx| {
+                tx.execute(
+                    "UPDATE kv_settings SET json = 'not json' WHERE key = ?1",
+                    params![format!("kv:{KV_STOPPED}")],
+                )
+            })
+            .unwrap();
+        assert!(s.fondation().get_kv(KV_STOPPED).is_err());
+        assert!(s.stopped());
     }
 
     fn bot(id: &str, thread: &str, created_at: i64) -> Bot {

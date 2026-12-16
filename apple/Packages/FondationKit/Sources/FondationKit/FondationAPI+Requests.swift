@@ -101,7 +101,7 @@ public extension FondationStoreViewModel {
         req.timeoutInterval = 20
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await daemonData(for: req, via: .shared),
               let http = resp as? HTTPURLResponse else { return (0, Data()) }
         return (http.statusCode, data)
     }

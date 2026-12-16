@@ -949,6 +949,7 @@ enum SidebarAPI {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["idempotency_key": "k_\(UUID().uuidString)", "command": command])
+        LocalDaemonAuth.shared.authorize(&req) // the local daemon's API token (I11); nothing for another daemon
         guard let (_, resp) = try? await URLSession.shared.data(for: req), let http = resp as? HTTPURLResponse else { return false }
         return (200..<300).contains(http.statusCode)
     }

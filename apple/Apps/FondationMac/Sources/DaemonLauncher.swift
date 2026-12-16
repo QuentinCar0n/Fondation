@@ -43,7 +43,10 @@ final class DaemonSupervisor {
     private var consecutiveFailures = 0
     private var childStartedAt: ContinuousClock.Instant?
 
-    init() { if Self.current == nil { Self.current = self } }
+    init() {
+        if Self.current == nil { Self.current = self }
+        Self.registerLocalDaemonToken() // I11: the store sends this daemon's API token
+    }
 
     nonisolated static let preferredPort = 7480
     private nonisolated static let portDefaultsKey = "fondation.app.daemonPort"

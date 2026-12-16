@@ -129,7 +129,10 @@ public final class FondationStoreViewModel {
     nonisolated static let streamPingEvery: TimeInterval = 20
     nonisolated static let streamPingTimeout: TimeInterval = 8
 
-    let session: URLSession
+    /// Rebuilt by `applyLocalAuth` when the local daemon's token header changes (I11).
+    @ObservationIgnored var session: URLSession
+    /// The local daemon's API token, for the bot actions that need it on loopback (I11).
+    @ObservationIgnored let localAuth: LocalDaemonAuth
     private var cacheURL: URL
     private var wsTask: URLSessionWebSocketTask?
     private var syncLoopTask: Task<Void, Never>?
@@ -171,11 +174,10 @@ public final class FondationStoreViewModel {
             .flatMap(URL.init(string:)) ?? URL(string: "http://127.0.0.1:7433")!
     }
 
-    public init(baseURL: URL = FondationStoreViewModel.defaultBaseURL) {
+    public init(baseURL: URL = FondationStoreViewModel.defaultBaseURL, localAuth: LocalDaemonAuth = .shared) {
         self.baseURL = baseURL
-        let cfg = URLSessionConfiguration.default
-        cfg.timeoutIntervalForRequest = 15
-        self.session = URLSession(configuration: cfg)
+        self.localAuth = localAuth
+        self.session = Self.makeSession(for: baseURL, auth: localAuth)
         self.cacheURL = Self.shellCacheURL(for: baseURL)
         // Ancien cache global (v2) : il ne dit pas de quel démon il vient, on l'oublie.
         if let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
@@ -244,6 +246,7 @@ public final class FondationStoreViewModel {
     // ── Real-Time WebSocket Lifecycle (Zero Polling) ──
 
     public func startSync() {
+        applyLocalAuth() // new base URL, or the local daemon's token now readable
         syncLoopTask?.cancel()
         startLifecycleObservers()
         markLatency("start")
@@ -1105,12 +1108,18 @@ public final class FondationStoreViewModel {
         case "once": decision = "approve_once"
         default: decision = ["deny": ["feedback": feedback as Any]]
         }
-        await postDispatch([
-            "type": "respond_approval",
-            "thread_id": tid,
-            "request_id": requestId,
-            "decision": decision
+        let (status, body) = await postJSONWithStatus("api/dispatch", body: [
+            "idempotency_key": "k_\(UUID().uuidString)",
+            "command": [
+                "type": "respond_approval",
+                "thread_id": tid,
+                "request_id": requestId,
+                "decision": decision
+            ] as [String: Any]
         ])
+        // A bot card answer refused for want of the local API token (I11, after one re-read and
+        // retry): the daemon's text, as it is, where the thread shows refusals.
+        if status == 401 { sendTurnFailure = Self.dispatchFailureMessage(status: status, body: body) }
         await loadThread(tid, includeDiff: false)
     }
 
@@ -1687,7 +1696,7 @@ public final class FondationStoreViewModel {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        if let (data, resp) = try? await session.data(for: req),
+        if let (data, resp) = try? await daemonData(for: req),
            let http = resp as? HTTPURLResponse {
             return (http.statusCode, data)
         }

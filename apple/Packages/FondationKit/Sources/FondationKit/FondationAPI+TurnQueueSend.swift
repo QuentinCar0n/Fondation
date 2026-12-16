@@ -25,7 +25,7 @@ extension FondationStoreViewModel {
             "idempotency_key": "k_\(UUID().uuidString)",
             "command": command,
         ])
-        guard let (_, resp) = try? await session.data(for: req),
+        guard let (_, resp) = try? await daemonData(for: req),
               let code = (resp as? HTTPURLResponse)?.statusCode, (200..<300).contains(code) else { return nil }
         await refreshShell()
         return rid

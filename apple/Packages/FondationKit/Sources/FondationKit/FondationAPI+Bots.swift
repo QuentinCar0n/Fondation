@@ -411,7 +411,8 @@ public extension FondationStoreViewModel {
             req.setValue(contentType, forHTTPHeaderField: "Content-Type")
             req.httpBody = body
         }
-        guard let (data, resp) = try? await session.data(for: req),
+        // Local daemon: its API token, re-read and retried once after a 401 (I11).
+        guard let (data, resp) = try? await daemonData(for: req),
               let http = resp as? HTTPURLResponse else { return (0, Data(), [:]) }
         var headers: [String: String] = [:]
         for (k, v) in http.allHeaderFields {

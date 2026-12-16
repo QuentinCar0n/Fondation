@@ -697,19 +697,26 @@ fn count_nodes(result: Option<&Value>) -> u64 {
 }
 
 /// Variable d'environnement qui monte la route de banc (`POST /api/bots/{id}/bench-turn`),
-/// lue une fois quand le routeur est construit. Valeur attendue : `1`.
+/// lue une fois quand le routeur est construit. Seule la valeur exacte `1` la monte.
 pub const BENCH_ENV: &str = "FONDATION_BOTS_BENCH";
+/// La route de banc existe dans ce binaire : build debug, ou release avec la feature `bench`.
+/// Une build release ordinaire ne la contient pas, quelle que soit la variable.
+pub const BENCH_COMPILED: bool = cfg!(any(debug_assertions, feature = "bench"));
+#[cfg(any(debug_assertions, feature = "bench"))]
 const BENCH_DEFAULT_SECS: u64 = 600;
+#[cfg(any(debug_assertions, feature = "bench"))]
 const BENCH_MAX_SECS: u64 = 3600;
 
-fn bench_enabled() -> bool {
-    std::env::var(BENCH_ENV).is_ok_and(|v| v.trim() == "1")
+/// Valeur de `FONDATION_BOTS_BENCH` qui demande la route : exactement `1`.
+fn bench_requested(value: Option<&str>) -> bool {
+    value == Some("1")
 }
 
 /// Banc de latence (`scripts/perf/bench_bots.mjs`) : ouvre pour `secs` secondes (600 par
 /// défaut, 3600 au plus) un tour sans moteur et rend de quoi appeler `/mcp/computer` pendant
 /// ce tour : le fil maison et son jeton porteur. 409 quand le bot a déjà un tour, est en pause
 /// ou sous le stop global.
+#[cfg(any(debug_assertions, feature = "bench"))]
 async fn bench_turn(
     State(rt): State<BotsRuntime>,
     AxPath(id): AxPath<String>,
@@ -745,23 +752,29 @@ async fn bench_turn(
 }
 
 /// All `/api/bots` routes plus `POST /mcp/computer/{thread_id}`.
-/// La route de banc s'y ajoute seulement si le démon tourne avec `FONDATION_BOTS_BENCH=1`.
+/// La route de banc s'y ajoute seulement si le binaire la contient (`BENCH_COMPILED`) et que le
+/// démon tourne avec `FONDATION_BOTS_BENCH=1`.
 pub fn bots_router(rt: BotsRuntime) -> Router {
-    let bench = bench_enabled();
-    if bench {
+    let bench = bench_requested(std::env::var(BENCH_ENV).ok().as_deref());
+    if bench && BENCH_COMPILED {
         tracing::warn!("bots_bench_route_enabled");
+    } else if bench {
+        tracing::warn!("bots_bench_route_not_compiled");
     }
     bots_router_with(rt, bench)
 }
 
-/// `bots_router`, la route de banc montée selon `bench`.
+/// `bots_router`, la route de banc montée selon `bench` (sans effet hors `BENCH_COMPILED`).
 pub(crate) fn bots_router_with(rt: BotsRuntime, bench: bool) -> Router {
     let routes = Router::new();
+    #[cfg(any(debug_assertions, feature = "bench"))]
     let routes = if bench {
         routes.route("/api/bots/{id}/bench-turn", post(bench_turn))
     } else {
         routes
     };
+    #[cfg(not(any(debug_assertions, feature = "bench")))]
+    let _ = bench;
     routes
         .route("/api/bots", get(list_bots).post(create_bot))
         .route("/api/bots/state", get(bots_state))
@@ -1633,30 +1646,36 @@ mod tests {
         assert_eq!(v["nodes"], 0);
     }
 
-    /// Sans `FONDATION_BOTS_BENCH=1`, la route de banc n'existe pas : 404, aucun tour ouvert.
-    #[tokio::test]
-    async fn bench_turn_route_is_hidden_without_env() {
-        assert_ne!(std::env::var(BENCH_ENV).as_deref(), Ok("1"));
-        let (_d, t) = rig();
-        let (s, _) = call(
-            &t,
-            "POST",
-            &format!("/api/bots/{BOT}/bench-turn"),
-            Some(json!({ "secs": 1 })),
-        )
-        .await;
-        assert_eq!(s, StatusCode::NOT_FOUND);
-        assert!(t.rt.supervisor.active_turn(BOT).is_none());
+    /// Seule la valeur exacte `1` demande la route de banc.
+    #[test]
+    fn bench_requested_needs_exactly_1() {
+        assert!(bench_requested(Some("1")));
+        for v in [
+            None,
+            Some(""),
+            Some("0"),
+            Some(" 1"),
+            Some("1 "),
+            Some("true"),
+            Some("yes"),
+        ] {
+            assert!(!bench_requested(v), "{v:?}");
+        }
     }
 
-    async fn bench_call(t: &TestRuntime, uri: &str, body: Value) -> (StatusCode, Value) {
+    async fn bench_call(
+        t: &TestRuntime,
+        bench: bool,
+        uri: &str,
+        body: Value,
+    ) -> (StatusCode, Value) {
         let req = Request::builder()
             .method("POST")
             .uri(uri)
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(body.to_string()))
             .unwrap();
-        let resp = bots_router_with(t.rt.clone(), true)
+        let resp = bots_router_with(t.rt.clone(), bench)
             .oneshot(req)
             .await
             .unwrap();
@@ -1667,16 +1686,58 @@ mod tests {
         (status, as_json(&bytes))
     }
 
+    /// Route non demandée (variable absente ou différente de `1`) : 404, aucun tour ouvert.
+    #[tokio::test]
+    async fn bench_turn_route_is_hidden_without_env() {
+        let (_d, t) = rig();
+        let (s, _) = bench_call(
+            &t,
+            false,
+            &format!("/api/bots/{BOT}/bench-turn"),
+            json!({ "secs": 1 }),
+        )
+        .await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        assert!(t.rt.supervisor.active_turn(BOT).is_none());
+    }
+
+    /// La route n'existe que dans une build debug ou avec la feature `bench` : une build release
+    /// ordinaire répond 404 même quand la route est demandée
+    /// (`cargo test --release -p fondation-bots --lib bench` le vérifie).
+    #[tokio::test]
+    async fn bench_route_exists_only_when_compiled_in() {
+        assert_eq!(
+            BENCH_COMPILED,
+            cfg!(debug_assertions) || cfg!(feature = "bench")
+        );
+        let (_d, t) = rig();
+        let (s, _) = bench_call(
+            &t,
+            true,
+            &format!("/api/bots/{BOT}/bench-turn"),
+            json!({ "secs": 1 }),
+        )
+        .await;
+        if BENCH_COMPILED {
+            assert_eq!(s, StatusCode::OK);
+        } else {
+            assert_eq!(s, StatusCode::NOT_FOUND);
+            assert!(t.rt.supervisor.active_turn(BOT).is_none());
+        }
+    }
+
     /// Avec la route montée : un tour sans moteur s'ouvre pour `secs`, le jeton rendu ouvre
     /// `/mcp/computer` du fil maison (appel journalisé sous l'id du tour de banc), un second
     /// tour est refusé (409), puis le tour se ferme seul et le bot revient au repos.
+    #[cfg(any(debug_assertions, feature = "bench"))]
     #[tokio::test]
     async fn bench_turn_opens_an_engineless_turn_for_secs() {
         let (_d, t) = rig();
-        let (s, _) = bench_call(&t, "/api/bots/bot_missing/bench-turn", json!({})).await;
+        let (s, _) = bench_call(&t, true, "/api/bots/bot_missing/bench-turn", json!({})).await;
         assert_eq!(s, StatusCode::NOT_FOUND);
         let (s, _) = bench_call(
             &t,
+            true,
             &format!("/api/bots/{BOT}/bench-turn"),
             json!({ "secs": "x" }),
         )
@@ -1685,6 +1746,7 @@ mod tests {
 
         let (s, v) = bench_call(
             &t,
+            true,
             &format!("/api/bots/{BOT}/bench-turn"),
             json!({ "secs": 1 }),
         )
@@ -1699,7 +1761,7 @@ mod tests {
         assert_eq!(v["inboxId"], turn.inbox_id.as_str());
         assert!(turn.inbox_id.starts_with("bench_"));
 
-        let (s, _) = bench_call(&t, &format!("/api/bots/{BOT}/bench-turn"), json!({})).await;
+        let (s, _) = bench_call(&t, true, &format!("/api/bots/{BOT}/bench-turn"), json!({})).await;
         assert_eq!(s, StatusCode::CONFLICT);
 
         let req = Request::builder()

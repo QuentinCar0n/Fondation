@@ -1186,6 +1186,8 @@ impl BotSupervisor {
     /// `dur` ou jusqu'à son annulation (stop global, suppression du bot). Le banc de latence
     /// passe ainsi par le vrai chemin de `/mcp/computer` (politique, bail d'écran, journal,
     /// helper). `Err` sous le stop global, en pause, ou quand le bot a déjà un tour.
+    /// Absent d'une build release sans la feature `bench`, comme la route.
+    #[cfg(any(debug_assertions, feature = "bench"))]
     pub fn open_bench_turn(
         &self,
         bot: &Bot,
@@ -1217,6 +1219,7 @@ impl BotSupervisor {
 
     /// Corps du tour de banc : comme `run_one` (keep-awake, statut, liste never-capture,
     /// bandeau, bail d'écran libéré à la fin) mais sans moteur ; le tour attend `dur`.
+    #[cfg(any(debug_assertions, feature = "bench"))]
     async fn run_bench_turn(&self, turn: Arc<ActiveTurn>, dur: Duration) {
         let screen = ScreenRelease::new(self, &turn.bot_id, &turn.inbox_id);
         let awake = (self.config.keep_awake)();

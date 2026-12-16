@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# Route de banc `POST /api/bots/{id}/bench-turn` dans une build release (toujours présente en
+# debug, toujours derrière FONDATION_BOTS_BENCH=1). Voir scripts/perf/bench_bots.mjs.
+bench = []
+
 [dependencies]
 fondation-protocol = { path = "../fondation-protocol" }
 fondation-store = { path = "../fondation-store" }

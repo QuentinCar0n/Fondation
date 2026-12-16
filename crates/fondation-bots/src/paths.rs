@@ -10,11 +10,13 @@ impl BotPaths {
         Self { root }
     }
 
+    /// `FONDATION_BOTS_ROOT` quand la variable donne un chemin absolu (démon jetable du banc :
+    /// ses bots restent dans son dossier de données), sinon `~/.fondation/bots`.
     pub fn default_root() -> PathBuf {
-        dirs::home_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join(".fondation")
-            .join("bots")
+        root_from(
+            std::env::var_os(BOTS_ROOT_ENV).map(PathBuf::from),
+            dirs::home_dir(),
+        )
     }
 
     pub fn bot_dir(&self, id: &str) -> PathBuf {
@@ -43,6 +45,21 @@ impl BotPaths {
         }
         std::fs::create_dir_all(self.work(id))?;
         std::fs::create_dir_all(self.journal_dir(id))
+    }
+}
+
+/// Variable qui déplace la racine des dossiers de bots (`BotPaths::default_root`).
+pub const BOTS_ROOT_ENV: &str = "FONDATION_BOTS_ROOT";
+
+/// Racine des bots : `env` s'il est absolu, sinon `<home>/.fondation/bots` (`.` sans home).
+/// Une valeur vide ou relative est ignorée.
+fn root_from(env: Option<PathBuf>, home: Option<PathBuf>) -> PathBuf {
+    match env.filter(|p| p.is_absolute()) {
+        Some(root) => root,
+        None => home
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join(".fondation")
+            .join("bots"),
     }
 }
 
@@ -89,5 +106,23 @@ mod tests {
         for bad in ["", "../x", "a/b", "bot_.", "bot_ x"] {
             assert!(!valid_bot_id(bad));
         }
+    }
+
+    /// `FONDATION_BOTS_ROOT` absolu remplace `~/.fondation/bots` ; vide ou relatif, il est
+    /// ignoré.
+    #[test]
+    fn bots_root_env_overrides_only_with_an_absolute_path() {
+        let home = Some(PathBuf::from("/Users/u"));
+        assert_eq!(
+            root_from(Some("/tmp/bench/bots".into()), home.clone()),
+            PathBuf::from("/tmp/bench/bots")
+        );
+        for ignored in [None, Some(PathBuf::new()), Some("rel/bots".into())] {
+            assert_eq!(
+                root_from(ignored, home.clone()),
+                PathBuf::from("/Users/u/.fondation/bots")
+            );
+        }
+        assert_eq!(root_from(None, None), PathBuf::from("./.fondation/bots"));
     }
 }

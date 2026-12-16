@@ -1169,3 +1169,213 @@ async fn removed_sender_entries_are_dropped() {
     assert_eq!(inbox_state(&r, &kept), InboxState::Pending);
     r.hub.shutdown();
 }
+
+/// Makes every delete of `key` (a KV key, without the `kv:` prefix) fail from now on: a store
+/// that can still write the settings but cannot erase a cursor or an offset.
+fn refuse_delete(r: &Rig, key: &str) {
+    let conn = rusqlite::Connection::open(r._dir.path().join("state.sqlite")).unwrap();
+    conn.execute_batch(&format!(
+        "CREATE TRIGGER refuse_delete BEFORE DELETE ON kv_settings \
+         WHEN old.key = 'kv:{key}' BEGIN SELECT RAISE(ABORT, 'refused'); END;"
+    ))
+    .unwrap();
+}
+
+/// Final fix minor 2: Telegram turned on again erases the offset before the settings are
+/// written. An erase that fails leaves the channel saved as off, so a daemon restart cannot
+/// resume from the old offset and push what came while it was off.
+#[tokio::test]
+async fn telegram_reset_failure_leaves_the_channel_off() {
+    let r = Rig::new().await;
+    r.telegram(Some(TOKEN), vec![7]).await.unwrap();
+    wait_until("connected", || {
+        r.hub.view("bot_b1").telegram.unwrap().status.health == ChannelHealth::Connected
+    })
+    .await;
+    r.tg.push_text(7, "private", "one");
+    wait_until("pushed", || !r.sink.pushed.lock().is_empty()).await;
+    telegram_enabled(&r, false).await;
+    refuse_delete(
+        &r,
+        &fondation_bots::channels::config::telegram_offset_key("bot_b1"),
+    );
+    let res = r
+        .hub
+        .configure_telegram(
+            &r.ops,
+            TelegramInput {
+                enabled: true,
+                token: None,
+                allowed_user_ids: vec![7],
+            },
+        )
+        .await;
+    assert!(matches!(res, Err(ChannelError::Local(_))));
+    let tg = r.state.config("bot_b1").telegram.unwrap();
+    assert!(
+        !tg.enabled,
+        "saved as on although the offset was not erased"
+    );
+    assert!(!r.hub.view("bot_b1").telegram.unwrap().enabled);
+    r.hub.shutdown();
+}
+
+/// Final fix minor 2: same for iMessage: a cursor that cannot be erased leaves the channel
+/// saved as off and the poll stopped.
+#[tokio::test]
+async fn imessage_reset_failure_leaves_the_channel_off() {
+    let r = Rig::new().await;
+    r.imessage(&r.ops, &[ME]).await.unwrap();
+    wait_until("cursor saved", || r.state.imessage_cursor().is_some()).await;
+    r.hub.disable("bot_b1", ChannelKind::Imessage).await;
+    refuse_delete(&r, fondation_bots::channels::config::KV_IMESSAGE_CURSOR);
+    assert!(matches!(
+        r.imessage(&r.ops, &[ME]).await,
+        Err(ChannelError::Local(_))
+    ));
+    let im = r.state.config("bot_b1").imessage.unwrap();
+    assert!(
+        !im.enabled,
+        "saved as on although the cursor was not erased"
+    );
+    let before = imessage_polls(&r);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(imessage_polls(&r), before, "the poll started");
+    r.hub.shutdown();
+}
+
+/// Holds every push until released, then writes the entry to the bots' inbox: a batch still
+/// on its way while the channel is turned off.
+struct HoldingSink {
+    store: Arc<FondationStore>,
+    entered: tokio::sync::Notify,
+    release: tokio::sync::Notify,
+    pushed: AtomicUsize,
+}
+
+#[async_trait]
+impl InboxSink for HoldingSink {
+    async fn push(
+        &self,
+        bot_id: &str,
+        source: InboxSource,
+        source_ref: String,
+        body: String,
+    ) -> Result<(), String> {
+        self.entered.notify_one();
+        self.release.notified().await;
+        BotStore::new(self.store.clone())
+            .push_inbox(
+                fondation_bots::NewInboxEntry {
+                    bot_id: bot_id.into(),
+                    source,
+                    source_ref: Some(source_ref),
+                    coalesce_key: None,
+                    body,
+                    origin: InboxOrigin::Local,
+                },
+                1,
+            )
+            .map_err(|e| e.to_string())?;
+        self.pushed.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+/// A hub whose Telegram poll (allowed: `ids`) is connected and whose first push from `from`
+/// is held in a [`HoldingSink`].
+async fn hub_with_a_held_push(
+    r: &Rig,
+    ids: Vec<i64>,
+    from: i64,
+) -> (Arc<ChannelHub>, Arc<HoldingSink>) {
+    let sink = Arc::new(HoldingSink {
+        store: r.store.clone(),
+        entered: tokio::sync::Notify::new(),
+        release: tokio::sync::Notify::new(),
+        pushed: AtomicUsize::new(0),
+    });
+    let hub = ChannelHub::new(ChannelDeps {
+        store: r.store.clone(),
+        sink: sink.clone(),
+        vault: r.vault.clone(),
+        helper: r.helper.clone(),
+        telegram_api_url: r.tg.url.clone(),
+        imessage_supported: true,
+    });
+    hub.configure_telegram(
+        &r.ops,
+        TelegramInput {
+            enabled: true,
+            token: Some(TOKEN.into()),
+            allowed_user_ids: ids,
+        },
+    )
+    .await
+    .unwrap();
+    wait_until("connected", || {
+        hub.view("bot_b1").telegram.unwrap().status.health == ChannelHealth::Connected
+    })
+    .await;
+    r.tg.push_text(from, "private", "order");
+    tokio::time::timeout(Duration::from_secs(10), sink.entered.notified())
+        .await
+        .expect("push started");
+    (hub, sink)
+}
+
+/// Final fix minor 1: an entry pushed by a batch still on its way when the channel is turned
+/// off is dropped too: the queue is emptied once the poll has stopped.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn disable_drops_an_entry_pushed_while_the_poll_stops() {
+    let r = Rig::new().await;
+    let (hub, sink) = hub_with_a_held_push(&r, vec![7], 7).await;
+    let disabling = {
+        let hub = hub.clone();
+        tokio::spawn(async move { hub.disable("bot_b1", ChannelKind::Telegram).await })
+    };
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    sink.release.notify_one();
+    disabling.await.unwrap();
+    assert_eq!(sink.pushed.load(Ordering::SeqCst), 1);
+    let pending = BotStore::new(r.store.clone()).pending("bot_b1").unwrap();
+    assert!(
+        pending.is_empty(),
+        "an entry pushed while the poll stopped is still pending"
+    );
+    hub.shutdown();
+}
+
+/// Final fix minor 1: a sender removed while the poll keeps running: an entry its batch was
+/// pushing at that moment does not stay queued either.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn removed_sender_entry_pushed_meanwhile_is_dropped() {
+    let r = Rig::new().await;
+    let (hub, sink) = hub_with_a_held_push(&r, vec![7, 8], 8).await;
+    let configuring = {
+        let hub = hub.clone();
+        let ops = r.ops.clone();
+        tokio::spawn(async move {
+            hub.configure_telegram(
+                &ops,
+                TelegramInput {
+                    enabled: true,
+                    token: None,
+                    allowed_user_ids: vec![7],
+                },
+            )
+            .await
+            .map(|_| ())
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    sink.release.notify_one();
+    configuring.await.unwrap().unwrap();
+    wait_until("push done", || sink.pushed.load(Ordering::SeqCst) == 1).await;
+    let pending = BotStore::new(r.store.clone()).pending("bot_b1").unwrap();
+    assert!(
+        pending.is_empty(),
+        "an entry of the removed sender is still pending"
+    );
+    hub.shutdown();
+}

@@ -532,11 +532,17 @@ Captures de chaque écran (Mac, iPhone, iPad) pour la preuve, comme pour la pari
 - Les canaux externes (P3) n'acceptent que les expéditeurs listés ; un message d'un inconnu est
   ignoré et compté, jamais transmis au bot.
 - Un canal rallumé après avoir été éteint (poll arrêté, pas un redémarrage du démon) repart
-  sans historique : iMessage pose son curseur sur `MAX(ROWID)` avant le premier poll, Telegram
-  repart avec l'offset `-1`. Rien de ce qu'un expéditeur listé a écrit pendant l'arrêt n'arrive
-  au bot. Un redémarrage du démon garde le curseur et l'offset enregistrés (au plus une fois).
+  sans historique : iMessage efface son curseur, puis le pose sur `MAX(ROWID)` au premier poll
+  réussi ; Telegram repart avec l'offset `-1`. Rien de ce qu'un expéditeur listé a écrit avant
+  ce premier poll réussi n'arrive au bot : ni pendant l'arrêt, ni entre la réactivation et ce
+  poll (par exemple tant que le helper n'a pas l'accès complet au disque). Le curseur ou
+  l'offset est effacé avant que le réglage soit enregistré : si l'effacement échoue, le canal
+  reste enregistré éteint. Un redémarrage du démon garde le curseur et l'offset enregistrés
+  (au plus une fois).
 - Éteindre un canal, ou retirer un expéditeur de sa liste, abandonne aussi (état `failed`) les
-  entrées de ce canal ou de cet expéditeur encore en attente dans l'inbox. Une entrée déjà en
+  entrées de ce canal ou de cet expéditeur encore en attente dans l'inbox, une fois le poll
+  arrêté. Chaque entrée poussée par un poll est vérifiée à nouveau contre le réglage enregistré,
+  si bien qu'un lot lu avant le changement ne peut plus en ajouter après. Une entrée déjà en
   cours finit son tour, mais sa réponse est annulée.
 - Sous l'arrêt global, un tour interrompu ne répond pas de la même façon selon le canal :
   Telegram envoie encore « Turn interrupted. » à l'expéditeur (Ruling T7), iMessage n'envoie

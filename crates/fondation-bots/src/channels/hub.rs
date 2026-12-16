@@ -45,7 +45,7 @@ use super::{
 };
 use crate::computer::HelperClient;
 use crate::error_codes::status as status_codes;
-use crate::inbox::InboxEntry;
+use crate::inbox::{InboxEntry, InboxSource};
 use crate::model::Bot;
 use crate::store::BotStore;
 use crate::supervisor::TurnOutcome;
@@ -160,6 +160,43 @@ impl Runner {
             task.abort();
             let _ = task.await;
         }
+    }
+}
+
+/// The sink the runners push to. A runner reads its allow list once per batch, so a batch
+/// read before a change of settings could still push an entry the new settings refuse. Each
+/// push is checked again against the saved settings, under the read side of `gate`; a change
+/// of settings is written under its write side. So a push either ends before the write (the
+/// change then drops that entry from the queue, see [`ChannelHub::drop_queued`]) or starts
+/// after it and is checked against the new settings. A refused push is dropped (at most
+/// once: the runner already moved its cursor past it) and reported as done to the runner.
+struct GatedSink {
+    inner: Arc<dyn InboxSink>,
+    state: Arc<ChannelState>,
+    imessage_supported: bool,
+    gate: Arc<tokio::sync::RwLock<()>>,
+}
+
+#[async_trait]
+impl InboxSink for GatedSink {
+    async fn push(
+        &self,
+        bot_id: &str,
+        source: InboxSource,
+        source_ref: String,
+        body: String,
+    ) -> Result<(), String> {
+        let _push = self.gate.read().await;
+        let allowed = ChannelKind::from_source(&source).is_some_and(|kind| {
+            self.state.try_config(bot_id).is_ok_and(|cfg| {
+                allowed_target(&cfg, kind, &source_ref, self.imessage_supported).is_some()
+            })
+        });
+        if !allowed {
+            tracing::info!(bot_id, "bots_channel_push_refused");
+            return Ok(());
+        }
+        self.inner.push(bot_id, source, source_ref, body).await
     }
 }
 
@@ -294,6 +331,11 @@ pub struct ChannelHub {
     shutdown: CancellationToken,
     /// Serialises configuration changes: one change of settings, runners and routes at a time.
     config_gate: tokio::sync::Mutex<()>,
+    /// Held for writing while channel settings are written; each runner push holds it for
+    /// reading (see [`GatedSink`]).
+    push_gate: Arc<tokio::sync::RwLock<()>>,
+    /// [`GatedSink`] around `deps.sink`: the sink every runner gets.
+    sink: Arc<dyn InboxSink>,
     telegram: Mutex<HashMap<String, TelegramSlot>>,
     /// Whether the vault holds the bot's Telegram token, as last seen by this hub (start,
     /// configure, disable): `view` never reads the vault.
@@ -333,6 +375,13 @@ impl ChannelHub {
     pub fn new(deps: ChannelDeps) -> Arc<Self> {
         let state = Arc::new(ChannelState::new(deps.store.clone()));
         let bots = BotStore::new(deps.store.clone());
+        let push_gate = Arc::new(tokio::sync::RwLock::new(()));
+        let sink: Arc<dyn InboxSink> = Arc::new(GatedSink {
+            inner: deps.sink.clone(),
+            state: state.clone(),
+            imessage_supported: deps.imessage_supported,
+            gate: push_gate.clone(),
+        });
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
             deps,
@@ -340,6 +389,8 @@ impl ChannelHub {
             bots,
             shutdown: CancellationToken::new(),
             config_gate: tokio::sync::Mutex::new(()),
+            push_gate,
+            sink,
             telegram: Mutex::default(),
             tokens: Mutex::default(),
             imessage: Mutex::default(),
@@ -418,8 +469,10 @@ impl ChannelHub {
     /// refused one is never stored); the old poll is stopped and awaited, then the token is
     /// stored and the offset erased (a new token may be another Telegram bot, and the old poll
     /// can no longer write its offset), and the poll restarts. Turning the channel on again
-    /// after `enabled: false` erases the offset too: updates sent while it was off are skipped.
-    /// Queued entries of a sender no longer allowed (or of a channel turned off) are dropped.
+    /// after `enabled: false` erases the offset too, before the settings are written (a failed
+    /// erase leaves the channel off): updates sent while it was off are skipped. Queued entries
+    /// of a sender no longer allowed (or of a channel turned off) are dropped once the poll has
+    /// stopped or follows the new settings.
     /// Turning the channel on without any token stored is refused. Settings that cannot be read
     /// are never rewritten.
     pub async fn configure_telegram(
@@ -471,14 +524,22 @@ impl ChannelHub {
         if input.enabled && !has_token {
             return Err(ChannelError::Config(NEED_TOKEN_TEXT.into()));
         }
+        let running = self.telegram.lock().contains_key(&bot.id);
+        if input.enabled && new_api.is_none() && !running {
+            // Turned on again after being off: the updates sent meanwhile are skipped, as on a
+            // first enable (offset -1). A daemon restart resumes instead (`start_all`). Erased
+            // before the settings are written: if the erase fails the channel stays saved as
+            // off, so a daemon restart cannot resume from the old offset.
+            self.reset_telegram_offset(&bot.id)?;
+        }
         cfg.telegram = Some(TelegramConfig {
             enabled: input.enabled,
             secret_name: secret.clone(),
             allowed_user_ids: dedup(input.allowed_user_ids),
             bot_username: username,
         });
-        self.state
-            .save_config(&bot.id, &cfg)
+        self.save_config(&bot.id, &cfg)
+            .await
             .map_err(ChannelError::Local)?;
         // Written first, cancelled second: a turn ending from now on reads the new settings.
         if new_api.is_some() {
@@ -486,18 +547,15 @@ impl ChannelHub {
             self.cancel_replies(|r| r.bot_id == bot.id && r.kind == ChannelKind::Telegram);
         }
         self.cancel_replies_not_allowed(&bot.id, &cfg);
-        self.drop_queued_not_allowed(&bot.id, &cfg);
-        let running = self.telegram.lock().contains_key(&bot.id);
         if !input.enabled {
             self.stop_telegram(&bot.id).await;
         } else if let Some(api) = new_api {
             self.start_telegram(&bot.id, api).await;
         } else if !running {
-            // Turned on again after being off: the updates sent meanwhile are skipped, as on a
-            // first enable (offset -1). A daemon restart resumes instead (`start_all`).
-            self.reset_telegram_offset(&bot.id)?;
             self.restart_from_vault(&bot.id, true).await;
         }
+        // Once the old poll has stopped: an entry its last batch pushed is dropped too.
+        self.drop_queued_not_allowed(&bot.id, &cfg);
         tracing::info!(bot_id = %bot.id, enabled = input.enabled, "bots_telegram_configured");
         Ok(self.view(&bot.id))
     }
@@ -505,9 +563,11 @@ impl ChannelHub {
     /// Saves the iMessage settings of `bot`. Handles are normalised; a handle another bot
     /// already listed (channel on) is refused: the Mac has one Apple ID, so a handle routes
     /// to one bot. The shared poll then follows the routes: started with the first one (from
-    /// the base's end, see [`Self::sync_imessage`]), stopped with the last. Queued entries of a
-    /// handle no longer allowed are dropped. Settings that cannot be read (this bot's or
-    /// another's) refuse the change.
+    /// the base's end, see [`Self::sync_imessage`]), stopped with the last. When the poll is
+    /// about to start, the saved cursor is erased before the settings are written (a failed
+    /// erase leaves the channel as it was). Queued entries of a handle no longer allowed are
+    /// dropped once the poll has stopped or follows the new routes. Settings that cannot be
+    /// read (this bot's or another's) refuse the change.
     pub async fn configure_imessage(
         self: &Arc<Self>,
         bot: &Bot,
@@ -552,23 +612,36 @@ impl ChannelHub {
                 }
             }
         }
+        let starts = input.enabled
+            && !handles.is_empty()
+            && self.imessage.lock().is_none()
+            && !self.shutdown.is_cancelled();
+        if starts {
+            // The poll starts from the base's end (see `sync_imessage`). Erased before the
+            // settings are written: if the erase fails the channel stays saved as it was, so a
+            // daemon restart cannot resume from the old cursor.
+            self.reset_imessage_cursor()?;
+        }
         cfg.imessage = Some(IMessageConfig {
             enabled: input.enabled,
             allowed_handles: handles,
         });
-        self.state
-            .save_config(&bot.id, &cfg)
+        self.save_config(&bot.id, &cfg)
+            .await
             .map_err(ChannelError::Local)?;
         self.cancel_replies_not_allowed(&bot.id, &cfg);
+        let synced = self.sync_imessage(false).await;
+        // Once the routes follow the new settings (or the poll has stopped): an entry a batch
+        // pushed meanwhile is dropped too.
         self.drop_queued_not_allowed(&bot.id, &cfg);
-        self.sync_imessage(false).await?;
+        synced?;
         tracing::info!(bot_id = %bot.id, enabled = input.enabled, "bots_imessage_configured");
         Ok(self.view(&bot.id))
     }
 
     /// Turns a channel off. The settings are written first, then the replies on their way
-    /// (test messages included) are cancelled and the channel's entries not yet started are
-    /// dropped: a turn ending meanwhile reads the channel off.
+    /// (test messages included) are cancelled: a turn ending meanwhile reads the channel off.
+    /// Once the poll has stopped, the channel's entries not yet started are dropped.
     /// Telegram then stops its poll and deletes the token from the vault; iMessage keeps the
     /// list (the handles stay with the bot only while the channel is on). Settings that cannot
     /// be read are not rewritten: the error goes in the status, and the replies and the
@@ -596,7 +669,7 @@ impl ChannelHub {
                         }
                     }
                 }
-                match self.state.save_config(bot_id, &cfg) {
+                match self.save_config(bot_id, &cfg).await {
                     Ok(()) => true,
                     Err(e) => {
                         tracing::warn!(bot_id, "bots_channel_disable_save_failed");
@@ -611,7 +684,6 @@ impl ChannelHub {
             Err(_) => false,
         };
         self.cancel_replies(|r| r.bot_id == bot_id && r.kind == kind);
-        self.drop_queued(bot_id, |k, _| k == kind);
         match kind {
             ChannelKind::Telegram => {
                 self.stop_telegram(bot_id).await;
@@ -625,18 +697,23 @@ impl ChannelHub {
                 }
             }
         }
+        // After the poll stopped: an entry its last batch pushed is dropped too.
+        self.drop_queued(bot_id, |k, _| k == kind);
         tracing::info!(bot_id, channel = kind.label(), "bots_channel_disabled");
         self.view(bot_id)
     }
 
     /// A deleted bot: its channel settings, counters and offset are erased first, then its
-    /// replies are cancelled, its poll stops and its token leaves the vault.
+    /// replies are cancelled, its poll stops and its token leaves the vault; then its channel
+    /// entries not yet started are dropped.
     pub async fn remove_bot(&self, bot_id: &str) {
         let _g = self.config_gate.lock().await;
         self.removed.lock().insert(bot_id.to_string());
-        self.state.forget_bot(bot_id);
+        {
+            let _w = self.push_gate.write().await;
+            self.state.forget_bot(bot_id);
+        }
         self.cancel_replies(|r| r.bot_id == bot_id);
-        self.drop_queued(bot_id, |_, _| true);
         self.reply_errors.lock().retain(|(b, _), _| b != bot_id);
         self.stop_telegram(bot_id).await;
         self.delete_token(bot_id).await;
@@ -644,6 +721,7 @@ impl ChannelHub {
         if let Err(e) = self.sync_imessage(false).await {
             tracing::warn!(error = error_kind(&e), "bots_imessage_sync_failed");
         }
+        self.drop_queued(bot_id, |_, _| true);
         tracing::info!(bot_id, "bots_channels_removed");
     }
 
@@ -891,7 +969,7 @@ impl ChannelHub {
             bot_id: bot_id.to_string(),
             api: api.clone(),
             state: self.state.clone(),
-            sink: self.deps.sink.clone(),
+            sink: self.sink.clone(),
             status: status.clone(),
             poll_timeout_secs: POLL_TIMEOUT_SECS,
         };
@@ -904,6 +982,23 @@ impl ChannelHub {
                 api,
             },
         );
+    }
+
+    /// Writes the bot's channel settings under the write side of `push_gate`: a runner push
+    /// on its way ends first, any later one is checked against these settings ([`GatedSink`]).
+    async fn save_config(&self, bot_id: &str, cfg: &BotChannelsConfig) -> Result<(), String> {
+        let _w = self.push_gate.write().await;
+        self.state.save_config(bot_id, cfg)
+    }
+
+    /// Erases the shared iMessage cursor: the next poll starts as a first one and puts it on
+    /// `MAX(ROWID)`, so nothing written before reaches a bot.
+    fn reset_imessage_cursor(&self) -> Result<(), ChannelError> {
+        if self.deps.store.delete_kv(KV_IMESSAGE_CURSOR).is_err() {
+            tracing::warn!("bots_imessage_cursor_reset_failed");
+            return Err(ChannelError::Local(CURSOR_RESET_TEXT.into()));
+        }
+        Ok(())
     }
 
     /// Erases the bot's Telegram offset: its next poll starts as a first one (`offset = -1`)
@@ -1006,15 +1101,14 @@ impl ChannelHub {
         *self.routes.write() = routes;
         let running = self.imessage.lock().is_some();
         if any && !running && !self.shutdown.is_cancelled() {
-            if !resume && self.deps.store.delete_kv(KV_IMESSAGE_CURSOR).is_err() {
-                tracing::warn!("bots_imessage_cursor_reset_failed");
-                return Err(ChannelError::Local(CURSOR_RESET_TEXT.into()));
+            if !resume {
+                self.reset_imessage_cursor()?;
             }
             let cancel = self.shutdown.child_token();
             let runner = IMessageRunner {
                 helper: self.deps.helper.clone(),
                 state: self.state.clone(),
-                sink: self.deps.sink.clone(),
+                sink: self.sink.clone(),
                 status: self.imessage_status.clone(),
                 routes: self.routes.clone(),
             };
@@ -1062,28 +1156,14 @@ impl ChannelHub {
         }
     }
 
-    /// The normalised conversation when `kind` is on for the bot and `conversation` is on its
-    /// list.
+    /// [`allowed_target`] on this Mac.
     fn allowed_target(
         &self,
         cfg: &BotChannelsConfig,
         kind: ChannelKind,
         conversation: &str,
     ) -> Option<String> {
-        let target = normalize_ref(kind, conversation)?;
-        let allowed = match kind {
-            ChannelKind::Telegram => cfg.telegram.as_ref().is_some_and(|t| {
-                t.enabled && t.allowed_user_ids.iter().any(|id| id.to_string() == target)
-            }),
-            ChannelKind::Imessage => {
-                self.deps.imessage_supported
-                    && cfg
-                        .imessage
-                        .as_ref()
-                        .is_some_and(|i| i.enabled && i.allowed_handles.contains(&target))
-            }
-        };
-        allowed.then_some(target)
+        allowed_target(cfg, kind, conversation, self.deps.imessage_supported)
     }
 
     /// Registers a reply after reading the bot's settings under the `replies` lock: a change
@@ -1253,6 +1333,30 @@ impl ChannelHub {
             }
         }
     }
+}
+
+/// The normalised conversation when `kind` is on in `cfg` and `conversation` is on its list
+/// (iMessage only where `imessage_supported`).
+fn allowed_target(
+    cfg: &BotChannelsConfig,
+    kind: ChannelKind,
+    conversation: &str,
+    imessage_supported: bool,
+) -> Option<String> {
+    let target = normalize_ref(kind, conversation)?;
+    let allowed = match kind {
+        ChannelKind::Telegram => cfg.telegram.as_ref().is_some_and(|t| {
+            t.enabled && t.allowed_user_ids.iter().any(|id| id.to_string() == target)
+        }),
+        ChannelKind::Imessage => {
+            imessage_supported
+                && cfg
+                    .imessage
+                    .as_ref()
+                    .is_some_and(|i| i.enabled && i.allowed_handles.contains(&target))
+        }
+    };
+    allowed.then_some(target)
 }
 
 fn wall_ms() -> i64 {

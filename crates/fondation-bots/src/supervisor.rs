@@ -309,7 +309,7 @@ pub struct BotSupervisor {
     quota_waits: Mutex<HashMap<String, String>>,
     /// When each `(bot, code)` not-started report was last posted, with the fingerprint of the
     /// bot's settings then (`report_not_started`).
-    pub(crate) not_started_posted: Mutex<HashMap<(String, &'static str), PostedReport>>,
+    not_started_posted: Mutex<HashMap<(String, &'static str), PostedReport>>,
     /// `last_user_event_ms` acknowledged by the last resume: the same takeover does not
     /// pause the bots again.
     takeover_ack: Mutex<Option<i64>>,

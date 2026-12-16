@@ -22,7 +22,9 @@ use crate::engine_native::{EngineRefusal, check_native_engine};
 use crate::error::BotsError;
 use crate::error_codes as codes;
 use crate::inbox::{InboxOrigin, InboxSource, NewInboxEntry, PushOutcome};
-use crate::model::{Bot, BotEngine, BotPatch, BotPolicy, BotStatus, BotWorkspace, NewBot};
+use crate::model::{
+    Bot, BotEngine, BotLimits, BotPatch, BotPolicy, BotStatus, BotWorkspace, NewBot,
+};
 use crate::paths::valid_bot_id;
 use crate::supervisor::PauseReason;
 use crate::templates::template_defaults;
@@ -34,9 +36,11 @@ const DEFAULT_JOURNAL_LIMIT: u32 = 50;
 const DEFAULT_SCREEN_WAIT_MS: u64 = 1500;
 const MAX_SCREEN_WAIT_MS: u64 = 5000;
 const ENGINE_UNAVAILABLE: &str = "Engine not available yet";
+/// Highest daily cost cap, in dollars (the apps' field goes from $1 to $1000; 0 stops all spend).
+const MAX_COST_USD_PER_DAY: f64 = 1000.0;
 /// `error` of `GET /api/bots/{id}/cost` when today's stored spend cannot be read (the bot's
 /// native turns are refused until it can).
-pub const COST_UNREADABLE: &str = "Today's spend could not be read";
+const COST_UNREADABLE: &str = "Today's spend could not be read";
 
 type ApiErr = (StatusCode, Json<Value>);
 type ApiResult<T> = Result<T, ApiErr>;
@@ -163,6 +167,16 @@ fn check_name(name: &str) -> ApiResult<String> {
     Ok(name.to_string())
 }
 
+/// The daily cost cap is a finite number of dollars from 0 to [`MAX_COST_USD_PER_DAY`] (the
+/// apps' maximum). A huge value would saturate `limit_cents` and leave no cap at all.
+fn check_limits(limits: &BotLimits) -> ApiResult<()> {
+    let usd = limits.max_cost_usd_per_day;
+    if !usd.is_finite() || !(0.0..=MAX_COST_USD_PER_DAY).contains(&usd) {
+        return Err(bad("The daily cost limit must be from $0 to $1000"));
+    }
+    Ok(())
+}
+
 /// `~` and `~/x` become absolute under the home folder; anything else must be absolute.
 fn normalize_folders(policy: &mut BotPolicy) -> ApiResult<()> {
     let home = dirs::home_dir();
@@ -230,6 +244,8 @@ async fn create_bot(
         ..BotPolicy::default()
     });
     normalize_folders(&mut policy)?;
+    let limits = new.limits.unwrap_or_default();
+    check_limits(&limits)?;
     let id = format!("bot_{}", uuid::Uuid::now_v7().simple());
     let now = now_ms(&rt);
     let mut bot = Bot {
@@ -241,7 +257,7 @@ async fn create_bot(
         mode: new.mode.unwrap_or(defaults.mode),
         workspace: BotWorkspace::Session,
         policy,
-        limits: new.limits.unwrap_or_default(),
+        limits,
         home_thread_id: String::new(),
         status: BotStatus::Idle,
         status_reason: None,
@@ -326,6 +342,7 @@ async fn patch_bot(
         bot.policy = p;
     }
     if let Some(l) = patch.limits {
+        check_limits(&l)?;
         bot.limits = l;
     }
     bot.updated_at = now_ms(&rt);
@@ -1646,6 +1663,31 @@ mod tests {
         assert!(!journal.exists());
         assert!(kept.exists());
         assert!(t.rt.paths.memory(BOT).exists());
+    }
+
+    /// The daily cost cap is checked here too: a huge value would saturate to no cap at all.
+    #[tokio::test]
+    async fn cost_cap_must_be_between_0_and_1000_dollars() {
+        let (_d, t) = rig();
+        let uri = format!("/api/bots/{BOT}");
+        let limits = |usd: Value| json!({"limits": {"maxTurnSecs": 1800, "maxActionsPerTurn": 300, "maxCostUsdPerDay": usd}});
+        for usd in [json!(1e300), json!(-1.0), json!(1000.01)] {
+            let (s, v) = call(&t, "PATCH", &uri, Some(limits(usd.clone()))).await;
+            assert_eq!(s, StatusCode::BAD_REQUEST, "{usd} {v}");
+            assert_eq!(v["code"], "bad_request", "{v}");
+            assert_eq!(
+                t.rt.store.get_bot(BOT).unwrap().unwrap().limits,
+                BotLimits::default()
+            );
+            let mut body = new_bot_body("assistant");
+            body["limits"] = limits(usd.clone())["limits"].clone();
+            let (s, _) = call(&t, "POST", "/api/bots", Some(body)).await;
+            assert_eq!(s, StatusCode::BAD_REQUEST, "{usd}");
+        }
+        for usd in [0.0, 0.01, 1000.0] {
+            let (s, v) = call(&t, "PATCH", &uri, Some(limits(json!(usd)))).await;
+            assert_eq!(s, StatusCode::OK, "{usd} {v}");
+        }
     }
 
     /// M17: P1 has only the session workspace.

@@ -207,10 +207,6 @@ impl ProviderEngine {
 #[async_trait::async_trait]
 impl TurnEngine for ProviderEngine {
     async fn run_turn(&self, ctx: TurnContext) -> TurnOutcome {
-        // Stopped while the supervisor prepared the turn (helper calls can take seconds).
-        if ctx.cancel.is_cancelled() {
-            return TurnOutcome::Interrupted;
-        }
         let thread_id = ctx.bot.home_thread_id.clone();
         // A message typed in the app runs under the client's own run id. Its relaunch after a
         // daemon restart (`relaunch_of` set) gets a new one: the client's run ended with the
@@ -227,6 +223,11 @@ impl TurnEngine for ProviderEngine {
             system_notes: system_notes(&ctx, &self.paths),
             mode: crate::policy::effective_mode(ctx.bot.mode, ctx.entry.origin),
         };
+        // Stopped while the supervisor prepared the turn (helper calls can take seconds): the
+        // last check sits right before the start, so no stop slips in between.
+        if ctx.cancel.is_cancelled() {
+            return TurnOutcome::Interrupted;
+        }
         if let Err(code) = self.host.start_home_turn(turn) {
             tracing::warn!(bot_id = %ctx.bot.id, "bot_turn_start_failed");
             return TurnOutcome::Failed { error: code };

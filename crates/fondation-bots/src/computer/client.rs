@@ -119,7 +119,8 @@ struct Running {
 }
 
 /// Talks JSON lines to a child process; calls are serialized, a dead child
-/// is respawned on the next call. The token is always empty.
+/// is respawned on the next call. The token is always empty. The child gets `--stdio`: the
+/// real helper binary serves stdin and stdout only with it (socket mode otherwise).
 pub struct ProcessHelperClient {
     path: PathBuf,
     env: Vec<(String, String)>,
@@ -137,6 +138,7 @@ impl ProcessHelperClient {
 
     fn start(&self) -> Result<Running, HelperError> {
         let mut child = Command::new(&self.path)
+            .arg("--stdio")
             .envs(self.env.iter().map(|(k, v)| (k, v)))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

@@ -49,6 +49,8 @@ def handle(req):
     perms = script.get("permissions", {})
     if tool == "fake_exit":
         sys.exit(0)
+    if tool == "fake_argv":
+        return {"id": rid, "ok": True, "result": {"argv": sys.argv[1:]}}
     if tool == "status":
         return {"id": rid, "ok": True, "result": {
             "running": True,

@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -332,6 +332,8 @@ pub struct TestRuntime {
     pub helper: Arc<FakeHelper>,
     pub host: Arc<FakeHost>,
     pub engine: Arc<FakeEngine>,
+    /// Milliseconds added to the supervisor's wall clock (`now`), to move time forward.
+    pub clock_skew_ms: Arc<AtomicI64>,
 }
 
 /// Supervised provider bot with the given id and home thread.
@@ -368,8 +370,11 @@ pub fn runtime(dir: &Path) -> TestRuntime {
     let engine = FakeEngine::new();
     let mut engines: HashMap<&'static str, Arc<dyn TurnEngine>> = HashMap::new();
     engines.insert("provider", engine.clone());
+    let clock_skew_ms = Arc::new(AtomicI64::new(0));
+    let skew = clock_skew_ms.clone();
     let config = SupervisorConfig {
         keep_awake: Arc::new(|| None),
+        now: Arc::new(move || chrono::Utc::now().timestamp_millis() + skew.load(Ordering::SeqCst)),
         ..SupervisorConfig::default()
     };
     let supervisor = BotSupervisor::new(
@@ -397,6 +402,7 @@ pub fn runtime(dir: &Path) -> TestRuntime {
         helper,
         host,
         engine,
+        clock_skew_ms,
     }
 }
 

@@ -49,6 +49,16 @@ async fn process_client_round_trips_a_tool_call() {
     assert!(!log.contains("token"));
 }
 
+/// The real helper binary serves JSON lines on stdin and stdout only with `--stdio`; without
+/// it, it starts in socket mode and never reads stdin.
+#[tokio::test]
+async fn process_client_starts_the_helper_in_stdio_mode() {
+    let dir = tempfile::tempdir().unwrap();
+    let c = process_client(&dir, json!({}));
+    let resp = c.call(req("fake_argv", json!({}))).await.unwrap();
+    assert_eq!(resp.result.unwrap()["argv"], json!(["--stdio"]));
+}
+
 #[tokio::test]
 async fn process_client_maps_error_codes() {
     let dir = tempfile::tempdir().unwrap();

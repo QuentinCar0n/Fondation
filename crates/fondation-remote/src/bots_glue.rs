@@ -468,6 +468,27 @@ fn default_helper() -> Arc<dyn HelperClient> {
     }
 }
 
+/// Helper relaunches asked by the daemon's supervisor (tests only).
+#[cfg(test)]
+static RELAUNCH_CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// `SupervisorConfig::relaunch_helper` of the daemon: opens the helper app from the first
+/// helper failure on, at most once every 10 s, never when `FONDATION_COMPUTER_HELPER` is set.
+fn relaunch_helper() {
+    #[cfg(test)]
+    RELAUNCH_CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    fondation_bots::helper_launcher::relaunch_default();
+}
+
+/// Supervisor settings of the daemon. Nothing else starts the helper on a fresh install
+/// (it registers its login item at its first launch), so the relaunch is wired here.
+fn supervisor_config() -> SupervisorConfig {
+    SupervisorConfig {
+        relaunch_helper: Arc::new(relaunch_helper),
+        ..SupervisorConfig::default()
+    }
+}
+
 /// Builds the bots runtime once, starts its supervisor and returns the bot routes.
 /// `helper` replaces the default client (`FONDATION_COMPUTER_HELPER` or the helper socket).
 pub fn install(rt: &Arc<FondationRuntime>, helper: Option<Arc<dyn HelperClient>>) -> Router {
@@ -502,7 +523,7 @@ pub fn install_with(
         Arc::clone(&approvals),
         paths.clone(),
         engines.clone(),
-        SupervisorConfig::default(),
+        supervisor_config(),
     );
     let bots = BotsRuntime {
         store,
@@ -723,6 +744,21 @@ mod tests {
     use std::sync::Arc;
     use tokio::sync::mpsc;
     use tower::ServiceExt;
+
+    /// The daemon's supervisor relaunches the helper app on a helper failure, not the default
+    /// no-op. `relaunch_default` itself does nothing here: the cargo config sets
+    /// `FONDATION_COMPUTER_HELPER=none`, so the real `open` never runs in tests.
+    #[test]
+    fn daemon_supervisor_relaunches_the_helper() {
+        let env = std::env::var("FONDATION_COMPUTER_HELPER").ok();
+        assert!(
+            fondation_bots::helper_launcher::relaunch_disabled(env.as_deref()),
+            "tests must keep the real helper off"
+        );
+        let before = RELAUNCH_CALLS.load(std::sync::atomic::Ordering::SeqCst);
+        (supervisor_config().relaunch_helper)();
+        assert!(RELAUNCH_CALLS.load(std::sync::atomic::Ordering::SeqCst) > before);
+    }
 
     const PROVIDER: &str = "fake-prov";
     const BOT: &str = "bot_a";

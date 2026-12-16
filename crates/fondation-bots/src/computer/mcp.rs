@@ -2327,6 +2327,11 @@ mod tests {
             t.helper.push_reply("click", down());
         }
         for n in 1..=3 {
+            if n == 3 {
+                // The block waits for the relaunch grace after the first failure.
+                let grace = i64::try_from(crate::supervisor::HELPER_BLOCK_GRACE.as_millis());
+                t.clock_skew_ms.store(grace.unwrap(), Ordering::SeqCst);
+            }
             let out = call_tool(&t.rt, &bot(&t), &turn, "click", &json!({"x": 1, "y": 2})).await;
             assert_eq!(out["isError"], true);
             assert!(text_of(&out).starts_with("helper_unavailable"), "{out}");

@@ -80,7 +80,8 @@ d'écran : le helper, une app signée Developer ID, les reçoit une fois pour to
 - Une requête = un outil ; la réponse porte le résultat, la capture prise après l'action et la
   durée mesurée.
 - `FONDATION_COMPUTER_HELPER` remplace le helper par un autre exécutable qui parle le même
-  protocole sur stdin et stdout (tests de bout en bout, comme `FONDATION_SIMCTL`).
+  protocole sur stdin et stdout (tests de bout en bout, comme `FONDATION_SIMCTL`). Le démon le
+  lance avec `--stdio`, l'argument qui met le vrai binaire du helper dans ce mode.
 
 ### 2.3 Serveur MCP `fondation-computer`
 
@@ -381,7 +382,7 @@ Parité avec le Mac, en SwiftUI natif :
 | Cas | Comportement |
 |---|---|
 | Permission Accessibilité ou Enregistrement d'écran manquante | Statut `blocked`, raison affichée, bouton « Ouvrir Réglages ». Les outils rendent `permission_missing`. |
-| Helper absent ou planté | Le démon le relance ; l'appel en cours rend `helper_unavailable`. Trois échecs de suite : statut `blocked`. |
+| Helper absent ou planté | Le démon le relance (`open -g -j` sur l'app) dès le premier échec, au plus une fois toutes les 10 s, jamais quand `FONDATION_COMPUTER_HELPER` est défini ; l'appel en cours rend `helper_unavailable`. Trois échecs de suite, et au moins 5 s après le premier : statut `blocked`. |
 | Écran verrouillé | Outils GUI : `screen_locked` (section 4.3). |
 | Utilisateur à la souris | `user_took_control`, pause (section 4.2). |
 | Stop global | `stopped`, tour annulé, entrée `interrupted`. |

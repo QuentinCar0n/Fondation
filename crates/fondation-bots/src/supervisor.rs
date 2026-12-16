@@ -32,6 +32,9 @@ use crate::store::BotStore;
 /// Status reason once the helper failed three times in a row.
 pub const HELPER_BLOCKED_REASON: &str = "Fondation Computer Helper is not responding";
 const HELPER_FAILURES_TO_BLOCK: u32 = 3;
+/// A failure streak blocks the bot only this long after its first failure: that failure
+/// asked for a relaunch, and the helper app needs a moment to come up.
+pub const HELPER_BLOCK_GRACE: Duration = Duration::from_secs(5);
 const TAKEOVER_REASON: &str = "You took control";
 const USER_PAUSE_REASON: &str = "Paused by you";
 const ENGINE_MISSING: &str = "engine not available";
@@ -252,7 +255,8 @@ pub struct BotSupervisor {
     takeover_ack: Mutex<Option<i64>>,
     /// Per bot, `last_user_event_ms` up to which user events were the answer to a card.
     card_acks: Mutex<HashMap<String, i64>>,
-    helper_failures: Mutex<HashMap<String, u32>>,
+    /// Per bot: failures in a row and the wall time (ms) of the first one.
+    helper_failures: Mutex<HashMap<String, (u32, i64)>>,
     overheads_us: Mutex<VecDeque<u64>>,
 }
 
@@ -663,17 +667,21 @@ impl BotSupervisor {
         }
     }
 
-    /// The helper did not answer: relaunch it; three failures in a row block the bot.
+    /// The helper did not answer: relaunch it (from the first failure on; the daemon's closure
+    /// rate-limits it). Three failures in a row block the bot, once [`HELPER_BLOCK_GRACE`] has
+    /// passed since the first one.
     pub fn helper_failed(&self, bot_id: &str) {
         (self.config.relaunch_helper)();
-        let n = {
+        let now = self.now_ms();
+        let (n, since_ms) = {
             let mut f = self.helper_failures.lock();
-            let n = f.entry(bot_id.to_string()).or_insert(0);
+            let (n, first) = f.entry(bot_id.to_string()).or_insert((0, now));
             *n = n.saturating_add(1);
-            *n
+            (*n, now.saturating_sub(*first))
         };
-        tracing::warn!(bot_id, failures = n, "bot_helper_failed");
-        if n >= HELPER_FAILURES_TO_BLOCK {
+        tracing::warn!(bot_id, failures = n, since_ms, "bot_helper_failed");
+        let grace_ms = i64::try_from(HELPER_BLOCK_GRACE.as_millis()).unwrap_or(i64::MAX);
+        if n >= HELPER_FAILURES_TO_BLOCK && since_ms >= grace_ms {
             self.set_status(
                 bot_id,
                 BotStatus::Blocked,
@@ -1899,7 +1907,34 @@ mod tests {
         assert_eq!(pids.lock().len(), 1);
     }
 
-    #[tokio::test]
+    /// Every failure asks for a relaunch (the daemon's closure rate-limits it), the first one
+    /// included. Three failures in a row block the bot, but never before the grace that lets a
+    /// relaunched helper come up.
+    #[tokio::test(start_paused = true)]
+    async fn helper_failures_block_only_after_a_relaunch_and_a_grace() {
+        let r = rig();
+        r.sup.helper_failed(BOT);
+        assert_eq!(r.relaunches.load(Ordering::SeqCst), 1);
+        r.sup.helper_failed(BOT);
+        r.sup.helper_failed(BOT);
+        r.sup.helper_failed(BOT);
+        assert_ne!(r.bot().status, BotStatus::Blocked);
+        tokio::time::sleep(HELPER_BLOCK_GRACE - Duration::from_millis(100)).await;
+        r.sup.helper_failed(BOT);
+        assert_ne!(r.bot().status, BotStatus::Blocked);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        r.sup.helper_failed(BOT);
+        assert_eq!(r.bot().status, BotStatus::Blocked);
+        // A success starts a new streak, with its own grace.
+        r.sup.resume(BOT).await;
+        r.sup.helper_ok(BOT);
+        for _ in 0..3 {
+            r.sup.helper_failed(BOT);
+        }
+        assert_ne!(r.bot().status, BotStatus::Blocked);
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn three_helper_failures_block_bot() {
         let r = rig();
         r.sup.helper_failed(BOT);
@@ -1908,6 +1943,7 @@ mod tests {
         r.sup.helper_failed(BOT);
         r.sup.helper_failed(BOT);
         assert_ne!(r.bot().status, BotStatus::Blocked);
+        tokio::time::sleep(HELPER_BLOCK_GRACE).await;
         r.sup.helper_failed(BOT);
         assert_eq!(r.relaunches.load(Ordering::SeqCst), 5);
         let bot = r.bot();

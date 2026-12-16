@@ -18,8 +18,9 @@ use fondation_bots::engine_native::gate::{
 use fondation_bots::engine_native::openai_compat::OpenAiCompatClient;
 use fondation_bots::engine_native::wire::ModelClient;
 use fondation_bots::engine_native::{
-    ClientFactory, INVALID_BOT_ID_ERROR, INVALID_SECRET_ID_ERROR, MISSING_KEY_ERROR,
-    MODEL_VENDOR_ERROR, NativeEngine, NativeEngineDeps, NativeJob, NativeRunHost, SecretVault,
+    ClientFactory, HOME_UNAVAILABLE_ERROR, INVALID_BOT_ID_ERROR, INVALID_SECRET_ID_ERROR,
+    MISSING_KEY_ERROR, MODEL_VENDOR_ERROR, NativeEngine, NativeEngineDeps, NativeJob,
+    NativeRunHost, SecretVault,
 };
 use fondation_bots::{
     Bot, BotEngine, BotLimits, BotMode, BotPolicy, BotStatus, BotWorkspace, InboxEntry,
@@ -204,6 +205,16 @@ fn rig_with(
     clients: ClientFactory,
     host_token: Option<CancellationToken>,
 ) -> Rig {
+    rig_at_home(vault, clients, host_token, None)
+}
+
+/// `rig_with` whose engine gets `home` instead of a folder of the rig.
+fn rig_at_home(
+    vault: Arc<MemorySecrets>,
+    clients: ClientFactory,
+    host_token: Option<CancellationToken>,
+    home_override: Option<PathBuf>,
+) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let data = root.join("data");
@@ -224,7 +235,7 @@ fn rig_with(
         gate: gate.clone(),
         store: store.clone(),
         bots_root: bots_root.clone(),
-        home,
+        home: home_override.unwrap_or(home),
         clients,
     });
     Rig {
@@ -853,4 +864,24 @@ async fn refused_models_are_not_echoed() {
         assert!(shown.starts_with("Failed"), "{shown}");
         assert!(!shown.contains(KEY), "{shown}");
     }
+}
+
+#[tokio::test]
+async fn turn_without_a_home_folder_fails_before_any_request() {
+    let fake = FakeVendor::start(vec![(200, fixture("anthropic_end_turn"), None)]).await;
+    let r = rig_at_home(
+        key_vault(),
+        factory(&fake.base_url),
+        None,
+        Some(PathBuf::new()),
+    );
+    let out = r
+        .engine
+        .run_turn(ctx(native_bot(NativeVendor::Anthropic)))
+        .await;
+    let TurnOutcome::Failed { error } = out else {
+        panic!("{out:?}")
+    };
+    assert!(error.starts_with(HOME_UNAVAILABLE_ERROR), "{error}");
+    assert_eq!(fake.requests.lock().len(), 0);
 }

@@ -1434,7 +1434,13 @@ impl BotSupervisor {
         let state = match &outcome {
             _ if !launched => InboxState::Pending,
             TurnOutcome::Done { .. } => InboxState::Done,
-            TurnOutcome::Failed { .. } => InboxState::Failed,
+            TurnOutcome::Failed { error } => {
+                // Ruling (T11): a failure before the run opened is shown nowhere else.
+                if let Some(report) = crate::engine_native::not_started_report(error) {
+                    self.host.post_report(&bot.home_thread_id, &report);
+                }
+                InboxState::Failed
+            }
             TurnOutcome::Interrupted => InboxState::Interrupted,
             TurnOutcome::LimitReached(which) => {
                 self.host
@@ -2636,6 +2642,33 @@ mod tests {
         assert_eq!(
             r.host.reports.lock()[0].1,
             limit_report("max_actions_per_turn", &r.bot().limits)
+        );
+    }
+
+    /// Ruling (T11): a turn that fails before its run opens says why in the home thread; any
+    /// other failure is already shown by the thread's failed run, so nothing more is posted.
+    #[tokio::test]
+    async fn failure_before_the_run_is_reported_once() {
+        let r = rig();
+        r.engine.script(vec![FakeStep::Outcome(TurnOutcome::Failed {
+            error: "missing_api_key: add the Anthropic API key in the bot settings".into(),
+        })]);
+        r.engine.script(vec![FakeStep::Outcome(TurnOutcome::Failed {
+            error: "provider_failed".into(),
+        })]);
+        let first = r.push("x");
+        let second = r.push("y");
+        r.sup.start();
+        wait_until("failed", || r.state(&second.id) == InboxState::Failed).await;
+        assert_eq!(r.state(&first.id), InboxState::Failed);
+        let reports = r.host.reports.lock().clone();
+        assert_eq!(
+            reports,
+            [(
+                r.bot().home_thread_id,
+                "Turn not started: missing_api_key. Add the Anthropic API key in the bot settings."
+                    .to_string()
+            )]
         );
     }
 

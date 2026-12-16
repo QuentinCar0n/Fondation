@@ -250,7 +250,9 @@ impl SupervisorToolGate {
         gate
     }
 
-    /// Sets the runtime once; later calls are ignored.
+    /// Sets the runtime once; later calls are ignored. The daemon's native engine holds this
+    /// gate and the runtime holds the engine, so the two keep each other alive: an `Arc`
+    /// cycle that lasts as long as the daemon (each test runtime leaks it).
     pub fn install(&self, rt: BotsRuntime) {
         let _ = self.rt.set(rt);
     }

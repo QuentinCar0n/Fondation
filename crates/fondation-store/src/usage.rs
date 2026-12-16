@@ -384,12 +384,24 @@ pub fn native_model_price(model: &str) -> Option<ModelPrice> {
     })
 }
 
+/// Prix d'un modèle du moteur natif après les renvois et surcharges de l'utilisateur.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NativePrice {
+    /// Prix appliqués (les quatre en `Some`) ; `model_id` est le modèle demandé.
+    pub price: ModelPrice,
+    /// Identifiant du catalogue atteint par les renvois (le modèle demandé s'il n'y en a pas).
+    pub resolved_model: String,
+    /// Seuil de doublement de la ligne résolue : `native_long_context_tokens(resolved_model)`.
+    pub long_context_tokens: Option<u64>,
+}
+
 /// [`native_model_price`] avec les prix personnalisés (`load_model_prices`), comparés eux aussi
 /// par identifiant exact. Un renvoi (`map_to`, 8 sauts au plus, sans boucle) doit aboutir à un
 /// modèle du catalogue, sinon `None` : des prix seuls ne rendent pas un modèle inconnu connu.
+/// Le seuil de doublement suit la ligne résolue (`grok-9` renvoyé vers `grok-4.7` le garde).
 /// Un prix personnalisé nul, négatif ou non fini est ignoré (le prix du catalogue reste), pour
 /// qu'une surcharge ne désactive jamais le plafond de coût.
-pub fn native_model_price_with(model: &str, overrides: &[ModelPrice]) -> Option<ModelPrice> {
+pub fn native_model_price_with(model: &str, overrides: &[ModelPrice]) -> Option<NativePrice> {
     let mut target = model;
     let mut row = None;
     let mut hops = 0;
@@ -423,11 +435,16 @@ pub fn native_model_price_with(model: &str, overrides: &[ModelPrice]) -> Option<
         price.cache_read = pick(p.cache_read, price.cache_read);
         price.cache_write = pick(p.cache_write, price.cache_write);
     }
-    Some(price)
+    Some(NativePrice {
+        price,
+        resolved_model: target.to_string(),
+        long_context_tokens: native_long_context_tokens(target),
+    })
 }
 
-/// Seuil de doublement des prix d'un modèle natif ([`XAI_LONG_CONTEXT_TOKENS`] pour les Grok du
-/// catalogue), `None` sinon. Le calcul du coût (tâche 2 de P2) l'applique.
+/// Seuil de doublement des prix d'un identifiant du catalogue ([`XAI_LONG_CONTEXT_TOKENS`] pour
+/// les Grok), `None` sinon. Sur un modèle renvoyé par une surcharge, lire plutôt
+/// [`NativePrice::long_context_tokens`]. Le calcul du coût (tâche 2 de P2) l'applique.
 pub fn native_long_context_tokens(model: &str) -> Option<u64> {
     (model.starts_with("grok-") && native_rates(model).is_some()).then_some(XAI_LONG_CONTEXT_TOKENS)
 }
@@ -1674,15 +1691,21 @@ mod tests {
             ..Default::default()
         };
         // Exact override of one field; the others keep the catalog price.
-        let p = native_model_price_with("grok-4.7", &[row("grok-4.7", None, Some(3.0))]).unwrap();
+        let p = native_model_price_with("grok-4.7", &[row("grok-4.7", None, Some(3.0))])
+            .unwrap()
+            .price;
         assert_eq!(
             (p.input, p.output, p.cache_read, p.cache_write),
             (Some(3.0), Some(6.0), Some(0.5), Some(2.0))
         );
         // No prefix or case match on the override id.
-        let p = native_model_price_with("grok-4.7", &[row("grok-4", None, Some(3.0))]).unwrap();
+        let p = native_model_price_with("grok-4.7", &[row("grok-4", None, Some(3.0))])
+            .unwrap()
+            .price;
         assert_eq!(p.input, Some(2.0));
-        let p = native_model_price_with("grok-4.7", &[row("GROK-4.7", None, Some(3.0))]).unwrap();
+        let p = native_model_price_with("grok-4.7", &[row("GROK-4.7", None, Some(3.0))])
+            .unwrap()
+            .price;
         assert_eq!(p.input, Some(2.0));
         // A mapping to a catalog id prices an unknown model; to an unknown id it does not.
         let p = native_model_price_with(
@@ -1690,8 +1713,10 @@ mod tests {
             &[row("gpt-6.3-astra-pro", Some("gpt-6.3-astra"), None)],
         )
         .unwrap();
-        assert_eq!(p.model_id, "gpt-6.3-astra-pro");
-        assert_eq!((p.input, p.output), (Some(8.0), Some(40.0)));
+        assert_eq!(p.price.model_id, "gpt-6.3-astra-pro");
+        assert_eq!(p.resolved_model, "gpt-6.3-astra");
+        assert_eq!(p.long_context_tokens, None);
+        assert_eq!((p.price.input, p.price.output), (Some(8.0), Some(40.0)));
         assert_eq!(
             native_model_price_with("x", &[row("x", Some("gpt-6.3"), None)]),
             None
@@ -1709,7 +1734,58 @@ mod tests {
         // A zero override never disables the cap: the catalog price stays.
         let p =
             native_model_price_with("gpt-6.2-sol", &[row("gpt-6.2-sol", None, Some(0.0))]).unwrap();
-        assert_eq!(p.input, Some(2.0));
+        assert_eq!(p.price.input, Some(2.0));
+        assert_eq!(p.resolved_model, "gpt-6.2-sol");
+    }
+
+    #[test]
+    fn mapped_grok_keeps_the_long_context_threshold() {
+        let rows = [ModelPrice {
+            model_id: "grok-9".into(),
+            map_to: Some("grok-4.7".into()),
+            ..Default::default()
+        }];
+        let p = native_model_price_with("grok-9", &rows).unwrap();
+        assert_eq!(p.price.model_id, "grok-9");
+        assert_eq!(p.resolved_model, "grok-4.7");
+        assert_eq!(p.long_context_tokens, Some(XAI_LONG_CONTEXT_TOKENS));
+        assert_eq!(
+            (
+                p.price.input,
+                p.price.output,
+                p.price.cache_read,
+                p.price.cache_write
+            ),
+            (Some(2.0), Some(6.0), Some(0.5), Some(2.0))
+        );
+        // Two hops, then the target's own override row.
+        let rows = [
+            ModelPrice {
+                model_id: "my-grok".into(),
+                map_to: Some("grok-latest".into()),
+                ..Default::default()
+            },
+            ModelPrice {
+                model_id: "grok-latest".into(),
+                map_to: Some("grok-4.3".into()),
+                ..Default::default()
+            },
+            ModelPrice {
+                model_id: "grok-4.3".into(),
+                output: Some(3.0),
+                ..Default::default()
+            },
+        ];
+        let p = native_model_price_with("my-grok", &rows).unwrap();
+        assert_eq!(p.resolved_model, "grok-4.3");
+        assert_eq!(p.long_context_tokens, Some(XAI_LONG_CONTEXT_TOKENS));
+        assert_eq!((p.price.input, p.price.output), (Some(1.25), Some(3.0)));
+        // Without overrides the requested id is the resolved one.
+        let p = native_model_price_with("grok-4.7", &[]).unwrap();
+        assert_eq!(p.resolved_model, "grok-4.7");
+        assert_eq!(p.long_context_tokens, Some(XAI_LONG_CONTEXT_TOKENS));
+        let p = native_model_price_with("claude-opus-5-5", &[]).unwrap();
+        assert_eq!(p.long_context_tokens, None);
     }
 
     #[test]

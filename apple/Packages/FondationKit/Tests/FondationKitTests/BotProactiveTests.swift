@@ -170,14 +170,14 @@ struct BotProactiveTests {
         let auth = LocalDaemonAuth()
         auth.setProvider { LocalDaemonRegistration(baseURL: Self.local, dataDirectory: dir) }
         let cfg = URLSessionConfiguration.ephemeral
-        cfg.protocolClasses = [ChannelStub.self]
+        cfg.protocolClasses = [ProactiveStub.self]
         return (FondationStoreViewModel(baseURL: Self.local, localAuth: auth), URLSession(configuration: cfg))
     }
 
     @Test func routesAndMethods() async throws {
         let (s, session) = try store()
         let settingsJSON = Data(#"{"enabled":true,"heartbeatMinutes":20}"#.utf8)
-        ChannelStub.reset { r in
+        ProactiveStub.reset { r in
             switch (r.method, r.path) {
             case ("GET", "/api/bots/bot_a/today"): return (200, Self.feedJSON)
             case (_, "/api/bots/bot_a/proactive"): return (200, settingsJSON)
@@ -202,7 +202,7 @@ struct BotProactiveTests {
             #expect(await s.botLoopAction("bot_a", loopId: "loop_9", .done) != nil)
             _ = try #require(feed)
         }
-        let sent = ChannelStub.lock.withLock { ChannelStub.requests }
+        let sent = ProactiveStub.lock.withLock { ProactiveStub.requests }
         let put = try #require(sent.first { $0.method == "PUT" })
         #expect(put.authorization == "Bearer t0k3n")
         let body = try JSONSerialization.jsonObject(with: put.body) as? [String: Any]
@@ -210,4 +210,38 @@ struct BotProactiveTests {
         let snooze = try #require(sent.first { $0.path.hasSuffix("/snooze") })
         #expect((try JSONSerialization.jsonObject(with: snooze.body) as? [String: Any])?["until"] as? Int == 42)
     }
+}
+
+/// Own stub for this suite: suites run in parallel, and `ChannelStub`'s handler is shared state.
+final class ProactiveStub: URLProtocol, @unchecked Sendable {
+    typealias Sent = ChannelStub.Sent
+    nonisolated(unsafe) static var handler: (Sent) -> (Int, Data) = { _ in (500, Data()) }
+    nonisolated(unsafe) static var requests: [Sent] = []
+    static let lock = NSLock()
+
+    static func reset(_ handler: @escaping (Sent) -> (Int, Data)) {
+        lock.withLock {
+            self.handler = handler
+            requests = []
+        }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let sent = Sent(method: request.httpMethod ?? "GET", host: request.url?.host ?? "", path: request.url?.path ?? "",
+                        authorization: request.value(forHTTPHeaderField: "Authorization"),
+                        cachePolicy: request.cachePolicy, body: StubProtocol.body(of: request))
+        let (code, data) = Self.lock.withLock {
+            Self.requests.append(sent)
+            return Self.handler(sent)
+        }
+        let resp = HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }

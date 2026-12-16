@@ -401,7 +401,6 @@ fn home(bot: &Value) -> &str {
     bot["homeThreadId"].as_str().unwrap()
 }
 
-/// Polls `check` every 50 ms until it gives a value; panics after `STEP`.
 /// `code` of a bots error body (`docs/bots/error-codes.json`).
 fn code_of(body: &str) -> String {
     serde_json::from_str::<Value>(body).unwrap()["code"]
@@ -410,12 +409,22 @@ fn code_of(body: &str) -> String {
         .to_string()
 }
 
-async fn wait_until<T, F, Fut>(what: &str, mut check: F) -> T
+/// Polls `check` every 50 ms until it gives a value; panics after `STEP`.
+async fn wait_until<T, F, Fut>(what: &str, check: F) -> T
 where
     F: FnMut() -> Fut,
     Fut: Future<Output = Option<T>>,
 {
-    let deadline = Instant::now() + STEP;
+    wait_within(what, STEP, check).await
+}
+
+/// `wait_until` that panics after `limit`.
+async fn wait_within<T, F, Fut>(what: &str, limit: Duration, mut check: F) -> T
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Option<T>>,
+{
+    let deadline = Instant::now() + limit;
     loop {
         if let Some(v) = check().await {
             return v;
@@ -444,6 +453,25 @@ fn assistant_texts(page: &TimelinePage) -> Vec<String> {
             _ => None,
         })
         .collect()
+}
+
+/// Longest wait for a home thread's run to reach its final state once the turn's message or
+/// inbox state is seen: the run closes just after, on another task.
+const RUN_STATE_WAIT: Duration = Duration::from_secs(10);
+
+/// Polls the bot's home thread until `done` holds for its run state (`what` names it in the
+/// panic), within `RUN_STATE_WAIT`; returns that page.
+async fn wait_run_state(
+    d: &Daemon,
+    bot: &Value,
+    what: &str,
+    done: fn(&RunState) -> bool,
+) -> TimelinePage {
+    wait_within(what, RUN_STATE_WAIT, || async {
+        let page = d.page(home(bot)).await;
+        done(&page.thread.run_state).then_some(page)
+    })
+    .await
 }
 
 /// Waits for `text` among the home thread's assistant messages; returns the page.
@@ -544,7 +572,11 @@ async fn native_bot_turn_shows_in_home_thread() {
     })
     .await;
 
-    let page = d.page(home(&bot)).await;
+    // The run closes just after the turn: wait for it, never read it once (load race).
+    let page = wait_run_state(&d, &bot, "run completed", |s| {
+        matches!(s, RunState::Completed { .. })
+    })
+    .await;
     let users: Vec<&str> = page
         .items
         .iter()
@@ -583,11 +615,6 @@ async fn native_bot_turn_shows_in_home_thread() {
         _ => None,
     });
     assert_eq!(last_text.as_deref(), Some("Captured: a TextEdit window."));
-    assert!(
-        matches!(page.thread.run_state, RunState::Completed { .. }),
-        "{:?}",
-        page.thread.run_state
-    );
     assert_eq!(page.thread.provider_instance_id, NATIVE_INSTANCE_ID);
     let page_text = serde_json::to_string(&page.items).unwrap();
     assert!(!page_text.contains(ANTHROPIC_KEY));
@@ -670,12 +697,10 @@ async fn stop_button_cancels_native_turn() {
         "{:?}",
         started.elapsed()
     );
-    let page = d.page(home(&bot)).await;
-    assert!(
-        matches!(page.thread.run_state, RunState::Cancelled { .. }),
-        "{:?}",
-        page.thread.run_state
-    );
+    let page = wait_run_state(&d, &bot, "run cancelled", |s| {
+        matches!(s, RunState::Cancelled { .. })
+    })
+    .await;
     assert_eq!(interrupt_reasons(&page), ["user_stop"]);
     assert_eq!(vendor.requests().len(), 1);
 }
@@ -693,9 +718,8 @@ async fn stop_all_cancels_native_turn() {
         "{:?}",
         started.elapsed()
     );
-    let page = wait_until("run cancelled", || async {
-        let page = d.page(home(&bot)).await;
-        matches!(page.thread.run_state, RunState::Cancelled { .. }).then_some(page)
+    let page = wait_run_state(&d, &bot, "run cancelled", |s| {
+        matches!(s, RunState::Cancelled { .. })
     })
     .await;
     // The run host stopped the run itself.
@@ -815,11 +839,10 @@ async fn cost_cap_reached_reports_the_limit() {
     let report = "Limit reached: daily cost ($0.00)";
     let page = wait_message(&d, &bot, report).await;
     assert_eq!(assistant_texts(&page), [report]);
-    assert!(
-        matches!(page.thread.run_state, RunState::Completed { .. }),
-        "{:?}",
-        page.thread.run_state
-    );
+    let page = wait_run_state(&d, &bot, "run completed", |s| {
+        matches!(s, RunState::Completed { .. })
+    })
+    .await;
     let users: Vec<&TurnItemKind> = page
         .items
         .iter()

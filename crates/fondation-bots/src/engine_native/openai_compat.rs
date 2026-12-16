@@ -18,6 +18,7 @@ use tokio_util::sync::CancellationToken;
 pub use super::client_common::{REQUEST_TIMEOUT, RetryPolicy};
 use super::client_common::{
     estimated_usage, has_counts, http_client, post_json, secret_header, send_with_retries,
+    unusable_reply,
 };
 use super::cost::Usage;
 use super::redact::{REDACTED, Redactor};
@@ -101,7 +102,7 @@ impl OpenAiCompatClient {
         let url = format!("{}/chat/completions", self.base_url);
         let v = post_json(&self.http, &url, headers, body, &self.redactor).await?;
         let has_usage = has_counts(&v["usage"], "prompt_tokens", "completion_tokens");
-        let mut reply = parse_reply(v, self.vendor)?;
+        let mut reply = parse_reply(v, self.vendor).map_err(unusable_reply)?;
         if !has_usage {
             reply.usage = estimated_usage(self.vendor.slug(), model, body, MAX_COMPLETION_TOKENS);
         }

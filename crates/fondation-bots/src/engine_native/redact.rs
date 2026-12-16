@@ -1,4 +1,6 @@
-//! Masking of the bot's API key (and any other secret) in everything the native engine shows:
+//! Masking of the turn's API key in everything the native engine shows (a [`Redactor`] masks
+//! the secrets it is built with; a native turn builds it with its vendor key only, the other
+//! vault entries are not loaded):
 //! tool results, `TurnItem`s, command output, the journal, `TurnOutcome` and provider error
 //! bodies. Every place that turns native-engine data into text for the model, the thread, the
 //! journal or a log passes it through a [`Redactor`] first.
@@ -92,10 +94,6 @@ impl Redactor {
             String::from_utf8(out)
                 .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()),
         )
-    }
-
-    pub fn redact_bytes(&self, bytes: &[u8]) -> Vec<u8> {
-        self.scan(bytes, true).0
     }
 
     /// True when `bytes` holds a secret in any of its forms.

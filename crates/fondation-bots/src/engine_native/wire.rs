@@ -100,6 +100,11 @@ pub enum ModelError {
     Transport(String),
     #[error("decode error: {0}")]
     Decode(String),
+    /// The request went out and then failed (a 200 unread or not decoded, the connection cut
+    /// or timed out after the send): the vendor may have billed it. Never retried; the loop
+    /// charges its estimate.
+    #[error("reply lost after the request was sent: {0}")]
+    MaybeBilled(String),
 }
 
 /// `<n chars>` or `<n bytes>` in a `Debug` output, in place of the content.

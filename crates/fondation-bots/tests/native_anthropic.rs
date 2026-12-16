@@ -11,7 +11,7 @@ use fondation_bots::engine_native::wire::{
     ConvItem, ModelClient, ModelError, ModelRequest, ReplyBlock, StopKind, ToolCall, ToolOutput,
 };
 use serde_json::json;
-use support::fake_vendor::{FakeVendor, Reply, fixture};
+use support::fake_vendor::{FakeVendor, Reply, broken_vendor, closed_port, fixture};
 use tokio_util::sync::CancellationToken;
 
 const KEY: &str = "sk-ant-test-0000";
@@ -275,9 +275,50 @@ async fn refusal_and_errors_map() {
     );
     assert_eq!(fake.requests.lock().len(), 1, "400 is not retried");
 
+    // A 200 the client cannot read may still be billed by the vendor.
     let fake = FakeVendor::start(vec![(200, json!({"not": "a message"}), None)]).await;
-    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into(), CancellationToken::new());
-    assert!(matches!(c.send(&hi()).await, Err(ModelError::Decode(_))));
+    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into(), CancellationToken::new())
+        .with_retry(fast_retries(3));
+    assert!(matches!(
+        c.send(&hi()).await,
+        Err(ModelError::MaybeBilled(_))
+    ));
+    assert_eq!(
+        fake.requests.lock().len(),
+        1,
+        "a maybe billed request is not retried"
+    );
+}
+
+#[tokio::test]
+async fn failures_after_the_request_went_out_may_be_billed() {
+    let cases: [(&[u8], &str); 3] = [
+        // 200 whose body is cut short.
+        (
+            b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 500\r\n\r\n{\"type\":",
+            "cut body",
+        ),
+        // 200 that is not JSON.
+        (
+            b"HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: 9\r\n\r\nnot json!",
+            "not JSON",
+        ),
+        // The request was read, then the connection closed without an answer.
+        (b"", "no answer"),
+    ];
+    for (answer, what) in cases {
+        let (base, count) = broken_vendor(answer).await;
+        let c = AnthropicClient::new(base, KEY.into(), CancellationToken::new())
+            .with_retry(fast_retries(3));
+        let err = c.send(&hi()).await.unwrap_err();
+        assert!(matches!(err, ModelError::MaybeBilled(_)), "{what}: {err:?}");
+        assert!(!format!("{err} {err:?}").contains(KEY), "{what}");
+        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 1, "{what}");
+    }
+    // Nothing listening: the request never left, nothing is billed.
+    let c = AnthropicClient::new(closed_port().await, KEY.into(), CancellationToken::new())
+        .with_retry(fast_retries(0));
+    assert!(matches!(c.send(&hi()).await, Err(ModelError::Transport(_))));
 }
 
 #[tokio::test]

@@ -40,12 +40,14 @@ impl Default for RetryPolicy {
 
 pub(crate) fn http_client() -> reqwest::Client {
     // No redirect is followed: reqwest drops `Authorization` on one but would resend
-    // `x-api-key` to wherever the vendor points.
+    // `x-api-key` to wherever the vendor points. No fallback client either: a default one
+    // follows redirects and has no time-out. A build failure (no TLS backend) panics inside the
+    // turn's job, which ends the turn as `engine_panicked`.
     reqwest::Client::builder()
         .timeout(REQUEST_TIMEOUT)
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .unwrap_or_else(|_| reqwest::Client::new())
+        .expect("the vendor HTTP client builds (fixed settings)")
 }
 
 /// A header value marked sensitive (never printed by reqwest or hyper).
@@ -57,7 +59,9 @@ pub(crate) fn secret_header(value: &str) -> Result<HeaderValue, ModelError> {
 }
 
 /// POSTs `body` and returns the JSON of a 200 answer; any other status becomes a
-/// [`ModelError`] whose message is the provider's, redacted.
+/// [`ModelError`] whose message is the provider's, redacted. A failure once the request may
+/// have reached the vendor (no reply after the connection, a 200 unread or not JSON) is
+/// [`ModelError::MaybeBilled`].
 pub(crate) async fn post_json(
     http: &reqwest::Client,
     url: &str,
@@ -65,25 +69,36 @@ pub(crate) async fn post_json(
     body: &Value,
     redactor: &Redactor,
 ) -> Result<Value, ModelError> {
-    let transport = |e: reqwest::Error| {
-        ModelError::Transport(redact_secret(&e.without_url().to_string(), redactor))
-    };
+    let text_of = |e: reqwest::Error| redact_secret(&e.without_url().to_string(), redactor);
     let mut req = http.post(url).json(body);
     for (name, value) in headers {
         req = req.header(name, value);
     }
-    let resp = req.send().await.map_err(transport)?;
+    // Only a request that never left (no connection, or not built) is surely not billed; a
+    // timeout or a cut after the connection may come once the vendor has worked.
+    let resp = req.send().await.map_err(|e| {
+        if e.is_connect() || e.is_builder() {
+            ModelError::Transport(text_of(e))
+        } else {
+            ModelError::MaybeBilled(text_of(e))
+        }
+    })?;
     let status = resp.status().as_u16();
     let retry_after_ms = resp
         .headers()
         .get("retry-after")
         .and_then(|v| v.to_str().ok())
         .and_then(parse_retry_after_ms);
-    let text = resp.text().await.map_err(transport)?;
     if status == 200 {
+        let text = resp
+            .text()
+            .await
+            .map_err(|e| ModelError::MaybeBilled(text_of(e)))?;
         return serde_json::from_str(&text)
-            .map_err(|_| ModelError::Decode("the reply is not JSON".into()));
+            .map_err(|_| ModelError::MaybeBilled("the reply is not JSON".into()));
     }
+    // Any other status is judged on its code; an unreadable error body only loses the message.
+    let text = resp.text().await.unwrap_or_default();
     let message = || {
         let v = serde_json::from_str::<Value>(&text).ok();
         let m = v
@@ -106,6 +121,14 @@ pub(crate) async fn post_json(
         500..=599 => ModelError::Server(status),
         _ => ModelError::BadRequest(message()),
     })
+}
+
+/// A 200 reply the client cannot use (`parse_reply` refused it): the vendor billed it anyway.
+pub(crate) fn unusable_reply(e: ModelError) -> ModelError {
+    match e {
+        ModelError::Decode(m) => ModelError::MaybeBilled(m),
+        other => ModelError::MaybeBilled(other.to_string()),
+    }
 }
 
 /// Runs `once` until it succeeds, fails for good, or `cancel` fires. A cancelled turn abandons

@@ -11,7 +11,7 @@ use fondation_bots::engine_native::wire::{
     ConvItem, ModelClient, ModelError, ModelRequest, ReplyBlock, StopKind, ToolCall, ToolOutput,
 };
 use serde_json::{Value, json};
-use support::fake_vendor::{FakeVendor, Reply, fixture};
+use support::fake_vendor::{FakeVendor, Reply, broken_vendor, closed_port, fixture};
 use tokio_util::sync::CancellationToken;
 
 const KEY: &str = "sk-oa-test";
@@ -363,12 +363,32 @@ async fn errors_map_and_retry() {
         let fake = FakeVendor::start(vec![(200, bad.clone(), None)]).await;
         assert!(
             matches!(
-                openai(&fake.base_url).send(&hi()).await,
-                Err(ModelError::Decode(_))
+                openai(&fake.base_url)
+                    .with_retry(fast_retries(3))
+                    .send(&hi())
+                    .await,
+                Err(ModelError::MaybeBilled(_))
             ),
             "{bad}"
         );
+        assert_eq!(fake.requests.lock().len(), 1, "{bad}");
     }
+
+    // The request went out, then the connection closed without an answer.
+    let (base, count) = broken_vendor(b"").await;
+    assert!(matches!(
+        openai(&base).with_retry(fast_retries(3)).send(&hi()).await,
+        Err(ModelError::MaybeBilled(_))
+    ));
+    assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 1);
+    // Nothing listening: never billed.
+    assert!(matches!(
+        openai(&closed_port().await)
+            .with_retry(fast_retries(0))
+            .send(&hi())
+            .await,
+        Err(ModelError::Transport(_))
+    ));
 }
 
 #[tokio::test]

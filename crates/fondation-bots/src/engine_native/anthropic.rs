@@ -18,6 +18,7 @@ pub use super::client_common::{
 };
 use super::client_common::{
     estimated_usage, has_counts, http_client, post_json, secret_header, send_with_retries,
+    unusable_reply,
 };
 use super::cost::Usage;
 use super::redact::{REDACTED, Redactor};
@@ -99,7 +100,7 @@ impl AnthropicClient {
         let url = format!("{}/v1/messages", self.base_url);
         let v = post_json(&self.http, &url, headers, body, &self.redactor).await?;
         let has_usage = has_counts(&v["usage"], "input_tokens", "output_tokens");
-        let mut reply = parse_reply(v)?;
+        let mut reply = parse_reply(v).map_err(unusable_reply)?;
         if !has_usage {
             reply.usage = estimated_usage("anthropic", model, body, MAX_TOKENS);
         }

@@ -345,9 +345,13 @@ fn openai_price(m: &str) -> Option<(f64, f64, f64, f64)> {
 type Rates = (f64, f64, f64, f64);
 
 /// Prix des modèles du moteur natif des bots (USD par million de tokens : entrée, sortie,
-/// lecture cache, écriture cache), vérifiés le 15 décembre 2026. Le cache lu de
-/// `claude-haiku-5-5`, `gpt-6.3-astra` et `gpt-6.1-terra` est une estimation (0,1 et 0,05 fois
-/// l'entrée). Prix de base des Grok : voir [`native_long_context_tokens`].
+/// lecture cache, écriture cache), vérifiés le 16 décembre 2026 sur les pages publiques :
+/// platform.claude.com/docs/en/about-claude/pricing, docs.grok.com/docs/models et
+/// developers.openai.com/api/docs/pricing. xAI et OpenAI ne facturent pas l'écriture du cache :
+/// la colonne reprend l'entrée et n'est pas utilisée pour eux. Prix de base seulement : le
+/// palier long de Claude Haiku 5.5 (prompt de plus de 100 000 tokens) et celui des GPT-6 (plus
+/// de 272 000 tokens) ne sont pas appliqués. Prix de base des Grok : voir
+/// [`native_long_context_tokens`].
 const NATIVE_PRICES: [(&str, Rates); 8] = [
     ("claude-opus-5-5", (4.0, 20.0, 0.2, 5.0)),
     ("claude-sonnet-5-5", (2.0, 10.0, 0.1, 2.5)),

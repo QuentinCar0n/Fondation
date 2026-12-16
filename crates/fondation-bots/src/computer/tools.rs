@@ -44,8 +44,7 @@ const KEY_DESC: &str = concat!(
     "Press a key or a shortcut, written like `cmd+s` or `return`. ",
     ax_first_rule!()
 );
-const SCROLL_DESC: &str =
-    "Scroll by `dx`, `dy` at a point of the last capture (pixels of the scaled image).";
+const SCROLL_DESC: &str = "Scroll by `dx`, `dy` lines (mouse wheel notches) at a point of the last capture (pixels of the scaled image). Positive `dy` scrolls down, positive `dx` scrolls right.";
 const DRAG_DESC: &str = concat!(
     "Drag from one point to another (pixels of the last capture's scaled image). ",
     ax_first_rule!()

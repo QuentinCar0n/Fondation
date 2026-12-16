@@ -72,31 +72,67 @@ public struct BotDayCost: Codable, Equatable, Sendable {
 }
 
 /// A refusal of the native engine routes (key routes, bot create and patch) the apps can name.
-/// Matched on the daemon's fixed messages, never on anything the user typed.
-public enum NativeRefusal: Equatable, Sendable {
-    /// The engine's `secretId` is not a `BOT_` vault name (`Invalid secretId: ...`).
+/// Decoded from the daemon's stable `code` (`docs/bots/error-codes.json`); the daemon's fixed
+/// texts are the fallback of an older daemon. Never matched on anything the user typed.
+public enum NativeRefusal: Equatable, Sendable, CaseIterable {
+    /// The engine's `secretId` is not a key name this vendor may use (`invalid_secret_id`).
     case invalidSecretId
-    /// The model is not one of the vendor's models (`model_vendor_mismatch: ...`).
+    /// The model is another vendor's (`model_vendor_mismatch`).
     case modelVendorMismatch
-    /// The key is not one line of printable characters, or the body was not `{"key": ...}`.
+    /// Neither the catalog nor a price row prices the model (`unpriced_model`).
+    case unpricedModel
+    /// The key is empty, too long or not one line of printable characters (`bad_key`,
+    /// `bad_key_body`).
     case badKey
-    /// The daemon does not know this vendor (404 of the key routes).
+    /// The daemon does not know this vendor (`unknown_vendor`).
     case unknownVendor
-    /// The daemon's vault is not ready yet (503 of the key routes).
+    /// The daemon's vault is not ready, or the keychain failed (`vault_unavailable`).
     case vaultNotReady
-    /// The daemon cannot run this kind of engine.
+    /// The daemon cannot run this kind of engine (`engine_unavailable`).
     case engineUnavailable
+    /// The request needs the daemon's API token, even on its Mac (`local_token_required`).
+    case localTokenRequired
 
-    // The daemon's fixed texts (`bots_native.rs`, `api.rs`, `engine_native/mod.rs`).
+    /// The case of a daemon `code`; nil for a code the apps show as text.
+    public init?(code: String) {
+        switch code {
+        case "invalid_secret_id": self = .invalidSecretId
+        case "model_vendor_mismatch": self = .modelVendorMismatch
+        case "unpriced_model": self = .unpricedModel
+        case "bad_key", "bad_key_body": self = .badKey
+        case "unknown_vendor": self = .unknownVendor
+        case "vault_unavailable": self = .vaultNotReady
+        case "engine_unavailable": self = .engineUnavailable
+        case "local_token_required": self = .localTokenRequired
+        default: return nil
+        }
+    }
+
+    // Fixed texts of daemons from before the `code` field (`bots_native.rs`, `api.rs`,
+    // `bots_glue.rs`).
     static let badKeyChars = "The key must be one line of printable characters, without spaces"
     static let badKeyBody = #"The body must be {"key": "..."}"#
+    static let localTokenText = "This bot action needs the Fondation API token"
 
+    /// The daemon's `code` when it sent one (it decides alone), else its fixed text.
+    public init?(status: Int, message: String, code: String?) {
+        if let code {
+            guard let refusal = NativeRefusal(code: code) else { return nil }
+            self = refusal
+        } else {
+            self.init(status: status, message: message)
+        }
+    }
+
+    /// From the text alone (an older daemon, or `updateBot`'s message).
     public init?(status: Int, message: String) {
         let m = message.trimmingCharacters(in: .whitespacesAndNewlines)
         if m.hasPrefix("Invalid secretId") || m.hasPrefix("invalid_secret_id") {
             self = .invalidSecretId
         } else if m.hasPrefix("model_vendor_mismatch") {
             self = .modelVendorMismatch
+        } else if m.hasPrefix("unpriced_model") {
+            self = .unpricedModel
         } else if m == Self.badKeyChars || m == Self.badKeyBody {
             self = .badKey
         } else if status == 404, m == "Unknown vendor" {
@@ -105,6 +141,8 @@ public enum NativeRefusal: Equatable, Sendable {
             self = .vaultNotReady
         } else if m == "Engine not available yet" {
             self = .engineUnavailable
+        } else if m.hasPrefix(Self.localTokenText) {
+            self = .localTokenRequired
         } else {
             return nil
         }
@@ -113,19 +151,21 @@ public enum NativeRefusal: Equatable, Sendable {
     /// What the apps show for it.
     public var message: String {
         switch self {
-        case .invalidSecretId: "Store the key under the vendor's BOT_ name."
+        case .invalidSecretId: "Store the key under this vendor's BOT_ name."
         case .modelVendorMismatch: "Pick one of the vendor's models."
+        case .unpricedModel: "Pick a model from the list, or add its price in the usage settings."
         case .badKey: "Paste the key as one line, without spaces."
         case .unknownVendor: "This daemon does not know this vendor. Update Fondation."
-        case .vaultNotReady: "The daemon's key vault is not ready yet. Try again in a moment."
+        case .vaultNotReady: "The daemon's key vault is not available right now. Try again in a moment."
         case .engineUnavailable: "This daemon cannot run native bots yet. Update Fondation."
+        case .localTokenRequired: "Change bot keys from the Fondation app on the Mac that runs the daemon."
         }
     }
 }
 
 public extension BotsAPIError {
-    /// The refusal this error names, when the daemon sent one of the native engine's.
-    var nativeRefusal: NativeRefusal? { NativeRefusal(status: status, message: message) }
+    /// The refusal this error names: from the daemon's `code`, else from its text.
+    var nativeRefusal: NativeRefusal? { NativeRefusal(status: status, message: message, code: code) }
 
     /// Text for the apps: the refusal's own text, else the daemon's message.
     var displayMessage: String { nativeRefusal?.message ?? message }
@@ -169,20 +209,26 @@ extension FondationStoreViewModel {
 
     func putNativeKey(vendor: String, key: String, via session: URLSession?) async throws(BotsAPIError) {
         let slug = try Self.vendorSlug(vendor)
+        // The daemon refuses it too: an empty key never leaves the app.
+        guard !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw BotsAPIError(status: 400, message: "Enter the API key.", code: "bad_key")
+        }
         // Built here and dropped on return: the body is the only copy of the key in the request.
-        let body = try? JSONEncoder().encode(["key": key])
+        guard let body = try? JSONEncoder().encode(["key": key]) else {
+            throw BotsAPIError(status: 0, message: "The key could not be prepared for sending.")
+        }
         let (code, data) = await nativeRequest("api/bots/native/keys/\(slug)", method: "PUT", body: body, via: session)
-        try Self.checkNative(code, data)
+        try Self.checkKeyRoute(code, data)
     }
 
     func deleteNativeKey(vendor: String, via session: URLSession?) async throws(BotsAPIError) {
         let slug = try Self.vendorSlug(vendor)
         let (code, data) = await nativeRequest("api/bots/native/keys/\(slug)", method: "DELETE", via: session)
-        try Self.checkNative(code, data)
+        try Self.checkKeyRoute(code, data)
     }
 
     func botCost(botId: String, via session: URLSession?) async throws(BotsAPIError) -> BotDayCost {
-        guard Self.isPathSafe(botId) else { throw BotsAPIError(status: 400, message: "Invalid bot id") }
+        guard Self.isPathSafe(botId) else { throw BotsAPIError(status: 400, message: "Invalid bot id", code: "invalid_bot_id") }
         let (code, data) = await nativeRequest("api/bots/\(botId)/cost", via: session)
         try Self.checkNative(code, data)
         guard let cost = try? JSONDecoder().decode(BotDayCost.self, from: data) else { throw Self.unexpectedAnswer(code) }
@@ -207,9 +253,16 @@ extension FondationStoreViewModel {
     }
 
     nonisolated static func checkNative(_ code: Int, _ data: Data) throws(BotsAPIError) {
-        guard (200..<300).contains(code) else {
-            throw BotsAPIError(status: code, message: botsErrorMessage(code, data))
+        guard (200..<300).contains(code) else { throw botsAPIError(code, data) }
+    }
+
+    /// `checkNative` for the key routes: a 404 with no body is a daemon without them (no
+    /// native engine), never an unknown vendor.
+    nonisolated static func checkKeyRoute(_ code: Int, _ data: Data) throws(BotsAPIError) {
+        if code == 404, data.isEmpty {
+            throw BotsAPIError(status: 404, message: "This daemon has no native bot engine.", code: "engine_unavailable")
         }
+        try checkNative(code, data)
     }
 
     nonisolated static func unexpectedAnswer(_ code: Int) -> BotsAPIError {
@@ -219,7 +272,7 @@ extension FondationStoreViewModel {
     /// A vendor slug safe in a path (`anthropic`, `xai`...); anything else is an unknown vendor
     /// and never reaches the daemon.
     nonisolated static func vendorSlug(_ vendor: String) throws(BotsAPIError) -> String {
-        guard isPathSafe(vendor) else { throw BotsAPIError(status: 404, message: "Unknown vendor") }
+        guard isPathSafe(vendor) else { throw BotsAPIError(status: 404, message: "Unknown vendor", code: "unknown_vendor") }
         return vendor
     }
 

@@ -181,7 +181,7 @@ public extension FondationStoreViewModel {
         let body = try? JSONEncoder().encode(request)
         let (code, data) = await botsRequest("api/bots", method: "POST", body: body)
         guard (200..<300).contains(code) else {
-            return .failure(BotsAPIError(status: code, message: Self.botsErrorMessage(code, data)))
+            return .failure(Self.botsAPIError(code, data))
         }
         guard let bot = try? JSONDecoder().decode(Bot.self, from: data) else {
             return .failure(BotsAPIError(status: code, message: "Unexpected answer from the daemon"))
@@ -425,6 +425,18 @@ public extension FondationStoreViewModel {
     /// A second DELETE (another device, a double tap) answers 404: the bot is gone either way.
     nonisolated static func botDeleteSucceeded(_ code: Int) -> Bool {
         (200..<300).contains(code) || code == 404
+    }
+
+    /// The refusal of a bots route: status, message and the daemon's stable `code`.
+    nonisolated static func botsAPIError(_ code: Int, _ data: Data) -> BotsAPIError {
+        BotsAPIError(status: code, message: botsErrorMessage(code, data), code: botsErrorCode(data))
+    }
+
+    /// `code` of the daemon's `{"error": "...", "code": "..."}`; nil without one.
+    nonisolated static func botsErrorCode(_ data: Data) -> String? {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let code = obj["code"] as? String, !code.isEmpty else { return nil }
+        return code
     }
 
     /// `{"error": "..."}` of the daemon, else its text, else a generic message.

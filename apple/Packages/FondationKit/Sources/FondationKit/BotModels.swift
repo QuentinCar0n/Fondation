@@ -444,14 +444,17 @@ public struct BotCreateRequest: Encodable, Sendable {
     }
 }
 
-/// A refused bot request: HTTP status (0 when the daemon did not answer) and its message.
+/// A refused bot request: HTTP status (0 when the daemon did not answer), its message and the
+/// daemon's stable `code` (`docs/bots/error-codes.json`; nil from an older daemon).
 public struct BotsAPIError: Error, Equatable, Sendable {
     public let status: Int
     public let message: String
+    public let code: String?
 
-    public init(status: Int, message: String) {
+    public init(status: Int, message: String, code: String? = nil) {
         self.status = status
         self.message = message
+        self.code = code
     }
 }
 

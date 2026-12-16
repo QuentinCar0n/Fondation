@@ -72,6 +72,18 @@ struct BotsNativeTests {
             #expect(e.displayMessage == (want?.message ?? message), "\(message)")
         }
         #expect(NativeRefusal(status: 400, message: "Invalid secretId: x") == .invalidSecretId)
+        #expect(NativeRefusal(status: 401, message: "This bot action needs the Fondation API token (Authorization: Bearer), even on this Mac.") == .localTokenRequired)
+    }
+
+    /// The daemon's `code` comes first; the text is only the fallback of an older daemon.
+    @Test func codeWinsOverText() {
+        #expect(NativeRefusal(status: 400, message: "Invalid model: the model has no price", code: "unpriced_model") == .unpricedModel)
+        // A code the apps do not name keeps a matching text from deciding.
+        #expect(NativeRefusal(status: 404, message: "Unknown vendor", code: "not_found") == nil)
+        #expect(NativeRefusal(status: 503, message: "Engine not available yet", code: "a_code_from_later") == nil)
+        #expect(NativeRefusal(status: 401, message: "", code: "local_token_required") == .localTokenRequired)
+        #expect(NativeRefusal(status: 400, message: "Invalid secretId: x", code: nil) == .invalidSecretId)
+        #expect(NativeRefusal(status: 400, message: "x", code: "a_code_from_later") == nil)
     }
 
     // MARK: Requests
@@ -123,6 +135,59 @@ struct BotsNativeTests {
             try await s.putNativeKey(vendor: "../x", key: "k", via: session)
         }
         #expect(StubProtocol.requests.isEmpty)
+    }
+
+    /// Review T13 m6: an empty key never leaves the app. m5-m8: refusals come back typed from
+    /// the daemon's `code`, and a key route answering 404 with no body (a daemon without the
+    /// native engine) is `engineUnavailable`.
+    @Test func keyRefusalsAreTypedFromTheCode() async throws {
+        let (s, session) = try store()
+        StubProtocol.reset { _ in (204, Data()) }
+        for empty in ["", "  \n"] {
+            do {
+                try await s.putNativeKey(vendor: "xai", key: empty, via: session)
+                Issue.record("expected a refusal")
+            } catch {
+                #expect(error.nativeRefusal == .badKey)
+            }
+        }
+        #expect(StubProtocol.requests.isEmpty)
+        StubProtocol.reset { _ in (401, Data(#"{"error":"needs the token","code":"local_token_required"}"#.utf8)) }
+        do {
+            try await s.putNativeKey(vendor: "xai", key: "xai-k", via: session)
+            Issue.record("expected a refusal")
+        } catch {
+            #expect(error.code == "local_token_required")
+            #expect(error.nativeRefusal == .localTokenRequired)
+        }
+        StubProtocol.reset { _ in (503, Data(#"{"error":"The vault could not store the key; try again","code":"vault_unavailable"}"#.utf8)) }
+        do {
+            try await s.putNativeKey(vendor: "xai", key: "xai-k", via: session)
+            Issue.record("expected a refusal")
+        } catch {
+            #expect(error.nativeRefusal == .vaultNotReady)
+        }
+        StubProtocol.reset { _ in (404, Data()) }
+        for delete in [false, true] {
+            do {
+                if delete {
+                    try await s.deleteNativeKey(vendor: "xai", via: session)
+                } else {
+                    try await s.putNativeKey(vendor: "xai", key: "xai-k", via: session)
+                }
+                Issue.record("expected a refusal")
+            } catch {
+                #expect(error.nativeRefusal == .engineUnavailable, "\(error)")
+            }
+        }
+    }
+
+    @Test func createRefusalCarriesTheCode() {
+        let data = Data(#"{"error":"Invalid model: the model has no price; pick one","code":"unpriced_model"}"#.utf8)
+        let e = FondationStoreViewModel.botsAPIError(400, data)
+        #expect(e == BotsAPIError(status: 400, message: "Invalid model: the model has no price; pick one", code: "unpriced_model"))
+        #expect(e.nativeRefusal == .unpricedModel)
+        #expect(e.displayMessage == NativeRefusal.unpricedModel.message)
     }
 
     @Test func deleteKeyAndVendors() async throws {

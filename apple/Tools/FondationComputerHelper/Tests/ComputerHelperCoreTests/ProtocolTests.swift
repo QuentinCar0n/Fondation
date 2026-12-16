@@ -129,5 +129,7 @@ struct ProtocolTests {
         ]))
         let short = InspectDTO(captureFrame: [1, 2])
         #expect(try jsonValue(try encodeLine(short)) == .object([:]))
+        let menu = InspectDTO(menuBar: true)
+        #expect(try jsonValue(try encodeLine(menu)) == .object(["menuBar": .bool(true)]))
     }
 }

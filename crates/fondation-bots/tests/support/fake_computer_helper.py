@@ -3,12 +3,13 @@
 
 Behaviour comes from the JSON file named by FAKE_HELPER_SCRIPT (locked,
 takeoverAfter, userEventAfter, userEventFile, exitFile, delayMs, permissions,
-frontmostApp, frontmostPid, focusKnown, pointApps, activeDuring, elements,
-screen). Every request is logged without its token to FAKE_HELPER_LOG.
+frontmostApp, frontmostPid, focusKnown, pointApps, menuBar, activeDuring,
+elements, screen). Every request is logged without its token to FAKE_HELPER_LOG.
 
 inspect answers frontmostPid (default 4242), focusKnown (default true) and,
 for click, scroll and drag, pointApps (default: the frontmost app under each
-point). activeDuring maps an action to the app active while it runs (default:
+point) and menuBar (default false; for ax_press and ax_set_value, true when the
+element has a menu role, as the real helper does). activeDuring maps an action to the app active while it runs (default:
 the frontmost app): an action carrying expectApp answers target_changed when
 that app is neither expectApp nor in expectApps, as the real helper does
 before each step.
@@ -55,6 +56,7 @@ log_path = os.environ.get("FAKE_HELPER_LOG")
 CONTROL = {"status", "inspect", "set_stopped", "set_banner", "never_capture",
            "ack_user_events", "reset_banners"}
 READS = {"screenshot", "ax_tree", "app_list"}
+MENU_ROLES = {"AXMenuBar", "AXMenuBarItem", "AXMenu", "AXMenuItem"}
 state = {"stopped": False, "actions": 0, "takeover": False,
          "lastUserEventMs": None, "userEventDone": False, "banners": {},
          "bootId": uuid.uuid4().hex}
@@ -168,6 +170,9 @@ def handle(req):
         if points:
             result["pointApps"] = script.get(
                 "pointApps", [script.get("frontmostApp")] * points)
+            result["menuBar"] = bool(script.get("menuBar", False))
+        elif args.get("tool") in ("ax_press", "ax_set_value"):
+            result["menuBar"] = el.get("role") in MENU_ROLES
         return {"id": rid, "ok": True, "result": result}
     refused = refusal(tool)
     if refused:

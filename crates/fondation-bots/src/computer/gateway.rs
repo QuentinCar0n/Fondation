@@ -30,7 +30,7 @@ use crate::model::{Bot, BotMode, BotStatus, BotWorkspace, SCREENSHOT_WIDTH};
 use crate::paths::valid_bot_id;
 use crate::policy::{
     ComputerCall, ComputerState, Decision, MAX_KEY_STEPS, RefuseReason, decide, effective_mode,
-    grant_key, key_steps, needs_screen, opens_code,
+    grant_key, in_menu_bar, key_steps, needs_screen, opens_code,
 };
 use crate::store::to_snake;
 use crate::supervisor::{ActiveTurn, PauseReason, TurnOutcome};
@@ -563,6 +563,7 @@ pub(crate) async fn run_read(
         target_app: None,
         target_is_secure_field: false,
         touched_apps: Vec::new(),
+        in_menu_bar: false,
     };
     match decide(bot, &call, &computer_state(rt, turn)) {
         Decision::Execute => {}
@@ -994,16 +995,19 @@ pub(crate) fn judged_call(tool: &str, args: &Value, info: &InspectResult) -> Com
         target_is_secure_field: SECURE_FIELD_TOOLS.contains(&tool)
             && (secure_role || focus_unknown || element_unknown),
         touched_apps,
+        in_menu_bar: in_menu_bar(info.menu_bar, info.element_role.as_deref()),
     }
 }
 
-/// What a card approves: the judged app, password flag, touched windows and whether
-/// `app_open` runs code, read when the card opens. After the answer it must be the same.
+/// What a card approves: the judged app, password flag, touched windows, menu bar flag and
+/// whether `app_open` runs code, read when the card opens. After the answer it must be the
+/// same.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Judgment {
     target_app: Option<String>,
     secure: bool,
     touched_apps: Vec<Option<String>>,
+    in_menu_bar: bool,
     opens_code: bool,
 }
 
@@ -1013,6 +1017,7 @@ impl Judgment {
             target_app: call.target_app.clone(),
             secure: call.target_is_secure_field,
             touched_apps: call.touched_apps.clone(),
+            in_menu_bar: call.in_menu_bar,
             opens_code: opens_code(call),
         }
     }

@@ -199,7 +199,8 @@ public final class SystemBackend: ToolBackend {
     /// Also: the frontmost app's pid (sent back as `expectPid`), the area the last capture
     /// shows (to place element frames on the card preview), and for `click`, `scroll` and
     /// `drag` the owner of the topmost window under each point (CGWindowList, all layers), so
-    /// a click on a background window is judged by that window's app.
+    /// a click on a background window is judged by that window's app, and `menuBar` when a
+    /// point is in the menu bar or the element has a menu role.
     public func inspect(tool: String, args: JSONValue) async -> InspectDTO {
         var dto = InspectDTO()
         let front = await frontmost()
@@ -215,12 +216,17 @@ public final class SystemBackend: ToolBackend {
         if let keys = PointOwner.pointKeys[tool] {
             let windows = PointOwner.onScreenWindows()
             var owners: [String?] = []
+            var menuBar = false
             for (xKey, yKey) in keys {
                 owners.append(
                     await pointOwner(args, xKey, yKey, geometry: geometry, windows: windows,
                         frontmost: front))
+                if let point = screenPoint(args, xKey, yKey, geometry: geometry) {
+                    menuBar = menuBar || PointOwner.inMenuBar(at: point, windows: windows)
+                }
             }
             dto.pointApps = owners
+            dto.menuBar = menuBar
         }
         guard Permissions.accessibility, !LockState.isLocked() else { return dto }
         if tool == "ax_press" || tool == "ax_set_value",
@@ -237,6 +243,7 @@ public final class SystemBackend: ToolBackend {
                 dto.elementApp = app.bundleId
                 dto.elementRole = info.role
                 dto.elementFrame = info.frame
+                dto.menuBar = info.role.map(PointOwner.menuRoles.contains) ?? false
             }
         }
         if HelperTools.isAction(tool) {
@@ -260,14 +267,20 @@ public final class SystemBackend: ToolBackend {
         _ args: JSONValue, _ xKey: String, _ yKey: String, geometry: CaptureGeometry,
         windows: [OwnedWindow], frontmost: AppRef?
     ) async -> String? {
-        guard let x = args[xKey]?.doubleValue, let y = args[yKey]?.doubleValue,
-            let point = try? geometry.screenPoint(x: x, y: y)
-        else { return nil }
+        guard let point = screenPoint(args, xKey, yKey, geometry: geometry) else { return nil }
         switch PointOwner.owner(at: point, windows: windows) {
         case .desktop: return PointOwner.desktopApp
         case .frontmost: return frontmost?.bundleId
         case .pid(let pid): return await WorkspaceControl.app(pid: pid)?.bundleId
         }
+    }
+
+    /// A point argument pair in global screen points (`nil`: missing or off the capture).
+    private func screenPoint(
+        _ args: JSONValue, _ xKey: String, _ yKey: String, geometry: CaptureGeometry
+    ) -> CGPoint? {
+        guard let x = args[xKey]?.doubleValue, let y = args[yKey]?.doubleValue else { return nil }
+        return try? geometry.screenPoint(x: x, y: y)
     }
 
     /// The active app must still be one the daemon judged; checked before each step.
@@ -668,6 +681,8 @@ struct OwnedWindow: Sendable, Equatable {
     var pid: pid_t
     var ownerName: String?
     var frame: CGRect
+    /// `kCGWindowLayer`.
+    var layer: Int = 0
 }
 
 /// Owner of the window under a point: the topmost on-screen window of any layer.
@@ -689,6 +704,22 @@ enum PointOwner {
         "drag": [("fromX", "fromY"), ("toX", "toY")],
     ]
 
+    /// Window layers of the menu bar, its status items and the menus they open.
+    static let menuLayers: Set<Int> = [
+        Int(CGWindowLevelForKey(.mainMenuWindow)), Int(CGWindowLevelForKey(.statusWindow)),
+        Int(CGWindowLevelForKey(.popUpMenuWindow)),
+    ]
+    /// AX roles of the menu bar and of its menus (the daemon's `MENU_ROLES`).
+    static let menuRoles: Set<String> = ["AXMenuBar", "AXMenuBarItem", "AXMenu", "AXMenuItem"]
+
+    /// The topmost window under the point is the menu bar (drawn by the Window Server), a
+    /// status item or an open menu: the Apple menu restarts or logs out, whatever app is
+    /// frontmost.
+    static func inMenuBar(at point: CGPoint, windows: [OwnedWindow]) -> Bool {
+        guard let w = windows.first(where: { $0.frame.contains(point) }) else { return false }
+        return w.ownerName == windowServer || menuLayers.contains(w.layer)
+    }
+
     static func owner(at point: CGPoint, windows: [OwnedWindow]) -> Owner {
         guard let w = windows.first(where: { $0.frame.contains(point) }) else { return .desktop }
         if w.ownerName == windowServer { return .frontmost }
@@ -708,7 +739,8 @@ enum PointOwner {
                 let frame = CGRect(dictionaryRepresentation: boundsDict as CFDictionary)
             else { return nil }
             return OwnedWindow(
-                pid: pid, ownerName: d[kCGWindowOwnerName as String] as? String, frame: frame)
+                pid: pid, ownerName: d[kCGWindowOwnerName as String] as? String, frame: frame,
+                layer: (d[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0)
         }
     }
 }

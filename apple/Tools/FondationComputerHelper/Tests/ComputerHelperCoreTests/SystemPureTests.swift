@@ -112,6 +112,28 @@ struct SystemPureTests {
         #expect(PointOwner.owner(at: CGPoint(x: 1000, y: 700), windows: windows) == .desktop)
     }
 
+    /// Verdict P1: the menu bar (Window Server), a status item and an open menu are the menu
+    /// bar, whoever owns them; an app window above them is not.
+    @Test func menuBarIsTheWindowServerOrAMenuLayer() {
+        let mainMenu = Int(CGWindowLevelForKey(.mainMenuWindow))
+        let status = Int(CGWindowLevelForKey(.statusWindow))
+        let popUp = Int(CGWindowLevelForKey(.popUpMenuWindow))
+        let windows = [
+            OwnedWindow(pid: 5, ownerName: "TextEdit", frame: CGRect(x: 0, y: 30, width: 200, height: 300), layer: popUp),
+            OwnedWindow(pid: 4, ownerName: "Control Center", frame: CGRect(x: 1300, y: 0, width: 40, height: 24), layer: status),
+            OwnedWindow(pid: 1, ownerName: "Window Server", frame: CGRect(x: 0, y: 0, width: 1440, height: 24), layer: mainMenu),
+            OwnedWindow(pid: 6, ownerName: "Window Server", frame: CGRect(x: 600, y: 600, width: 10, height: 10)),
+            OwnedWindow(pid: 3, ownerName: "TextEdit", frame: CGRect(x: 0, y: 24, width: 800, height: 600)),
+        ]
+        #expect(PointOwner.inMenuBar(at: CGPoint(x: 10, y: 10), windows: windows))
+        #expect(PointOwner.inMenuBar(at: CGPoint(x: 1310, y: 10), windows: windows))
+        #expect(PointOwner.inMenuBar(at: CGPoint(x: 50, y: 100), windows: windows))
+        #expect(PointOwner.inMenuBar(at: CGPoint(x: 605, y: 605), windows: windows))
+        #expect(!PointOwner.inMenuBar(at: CGPoint(x: 400, y: 300), windows: windows))
+        #expect(!PointOwner.inMenuBar(at: CGPoint(x: 1000, y: 700), windows: windows))
+        #expect(PointOwner.menuRoles == ["AXMenuBar", "AXMenuBarItem", "AXMenu", "AXMenuItem"])
+    }
+
     /// I4: only a reported "no value" means no focus; any failed read is unknown.
     @Test func focusReadFailsClosed() {
         typealias R = AccessibilityReader

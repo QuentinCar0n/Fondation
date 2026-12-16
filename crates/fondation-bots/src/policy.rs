@@ -25,6 +25,24 @@ pub struct ComputerCall {
     /// under each point of `click`, `scroll` and `drag` (a background window). `None` is an
     /// owner the helper could not tell (fails closed).
     pub touched_apps: Vec<Option<String>>,
+    /// The point or element is in the menu bar (the Apple menu, app menus, status items):
+    /// see [`in_menu_bar`].
+    pub in_menu_bar: bool,
+}
+
+/// AX roles of the menu bar and of the menus it opens.
+pub const MENU_ROLES: [&str; 4] = ["AXMenuBar", "AXMenuBarItem", "AXMenu", "AXMenuItem"];
+
+/// Tools a menu-bar point or element always cards outside Full access: a menu bar item acts
+/// on the system (the Apple menu restarts, logs out, opens System Settings), not on the app
+/// judged as frontmost.
+pub const MENU_BAR_TOOLS: [&str; 3] = ["click", "drag", "ax_press"];
+
+/// True when the helper put a point of the call in the menu bar (`menuBar`: owner Window
+/// Server, or a menu bar, status item or open menu window layer), or the element has a menu
+/// role.
+pub fn in_menu_bar(menu_bar: Option<bool>, element_role: Option<&str>) -> bool {
+    menu_bar == Some(true) || element_role.is_some_and(|r| MENU_ROLES.contains(&r))
 }
 
 /// Longest `key` sequence the daemon passes to the helper (steps separated by spaces).
@@ -264,6 +282,11 @@ fn in_always_card_app(call: &ComputerCall) -> bool {
     judged_apps(call).any(|app| ALWAYS_CARD_APPS.contains(&app))
 }
 
+/// `click`, `drag` or `ax_press` in the menu bar.
+fn reaches_menu_bar(call: &ComputerCall) -> bool {
+    call.in_menu_bar && MENU_BAR_TOOLS.contains(&call.tool.as_str())
+}
+
 /// Steps of a `key` sequence, as the helper splits them (`cmd+a delete` is two steps).
 pub fn key_steps(keys: &str) -> Vec<&str> {
     keys.split_whitespace().collect()
@@ -479,6 +502,7 @@ pub fn decide(bot: &Bot, call: &ComputerCall, state: &ComputerState) -> Decision
     if is_secure_input(call)
         || is_untargeted(call)
         || in_always_card_app(call)
+        || reaches_menu_bar(call)
         || is_risky_key(call)
     {
         return Decision::AskCard;
@@ -862,6 +886,40 @@ mod tests {
         let full = bot(BotMode::FullAccess, &[], &[]);
         let c = touching("click", safari, &[None, Some(settings)]);
         assert_eq!(decide(&full, &c, &s), Decision::Execute);
+    }
+
+    #[test]
+    fn menu_bar_points_and_elements_always_card() {
+        let textedit = "com.apple.TextEdit";
+        let s = ComputerState::default();
+        assert!(in_menu_bar(Some(true), None));
+        assert!(!in_menu_bar(Some(false), Some("AXButton")));
+        assert!(!in_menu_bar(None, None));
+        for role in MENU_ROLES {
+            assert!(in_menu_bar(Some(false), Some(role)), "{role}");
+        }
+        let menu = |tool: &str| ComputerCall {
+            in_menu_bar: true,
+            ..touching(tool, textedit, &[Some(textedit)])
+        };
+        for mode in [BotMode::Supervised, BotMode::Auto] {
+            let b = bot(mode, &[textedit], &[]);
+            for tool in MENU_BAR_TOOLS {
+                let c = menu(tool);
+                // The app is allowed and granted: still a card.
+                assert_eq!(decide(&b, &c, &granted(&c)), Decision::AskCard, "{tool}");
+            }
+            // Scrolling over the menu bar keeps the normal rules.
+            let c = menu("scroll");
+            assert_eq!(decide(&b, &c, &granted(&c)), Decision::Execute);
+        }
+        let auto = bot(BotMode::Auto, &[textedit], &[]);
+        let c = touching("click", textedit, &[Some(textedit)]);
+        assert_eq!(decide(&auto, &c, &s), Decision::Execute);
+        let full = bot(BotMode::FullAccess, &[], &[]);
+        for tool in MENU_BAR_TOOLS {
+            assert_eq!(decide(&full, &menu(tool), &s), Decision::Execute, "{tool}");
+        }
     }
 
     fn open_path(path: &Path) -> ComputerCall {

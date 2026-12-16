@@ -640,6 +640,58 @@ async fn auto_bot_runs_allowed_app_without_card() {
     assert!(d.helper_log().iter().any(|r| r["tool"] == "click"));
 }
 
+/// Verdict P1: in Auto, with the frontmost app allowed, a click in the menu bar and a press
+/// on a menu item still get a card (the Apple menu can restart or log out).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn menu_bar_click_and_menu_item_press_card_in_auto() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut helper = textedit_helper();
+    helper["menuBar"] = json!(true);
+    helper["elements"]["m1"] = json!({ "app": "com.apple.TextEdit", "role": "AXMenuItem" });
+    let d = spawn_daemon(dir.path(), helper).await;
+    d.set_calls(json!([
+        { "name": "click", "arguments": { "x": 10, "y": 5 } },
+        { "name": "ax_press", "arguments": { "elementId": "m1" } },
+    ]));
+    let bot = d
+        .create_bot(
+            "auto",
+            Some(json!({ "allowedApps": ["com.apple.TextEdit"] })),
+        )
+        .await;
+    d.send_home(&bot, "run_menu", "Use the menu bar").await;
+    for (n, what) in [(1, "menu bar click card"), (2, "menu item card")] {
+        let request_id = wait_until(what, || async { open_card(&d.page(home(&bot)).await) }).await;
+        d.dispatch(
+            &format!("deny_menu_{n}"),
+            OrchestrationCommand::RespondApproval {
+                thread_id: home(&bot).into(),
+                request_id,
+                decision: ApprovalDecision::Deny { feedback: None },
+            },
+        )
+        .await;
+        wait_until("card answered", || async {
+            (d.journal(&bot).await.len() == n).then_some(())
+        })
+        .await;
+    }
+    let journal = d.journal(&bot).await;
+    assert_eq!(
+        rows(&journal),
+        [
+            ("click", JournalDecision::Denied, JournalOutcome::Error),
+            ("ax_press", JournalDecision::Denied, JournalOutcome::Error),
+        ]
+    );
+    wait_turn_end(&d, &bot, &journal[0].inbox_id, InboxState::Done).await;
+    let log = d.helper_log();
+    assert!(
+        !log.iter()
+            .any(|r| r["tool"] == "click" || r["tool"] == "ax_press")
+    );
+}
+
 /// C2: the helper finds another app active before a step (the user, or the action itself,
 /// switched apps): the call answers `target_changed`, journaled `blocked`. A key sequence
 /// is carded even in an allowed app.

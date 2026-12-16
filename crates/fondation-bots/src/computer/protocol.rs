@@ -184,6 +184,10 @@ pub struct InspectResult {
     /// Area the last capture shows, in global screen points `[x, y, w, h]`: element frames
     /// are placed on the card preview with it.
     pub capture_frame: Option<[f64; 4]>,
+    /// True when a point of `click`, `scroll` or `drag` lands in the menu bar (owner Window
+    /// Server, or a menu bar, status item or open menu window layer), or the `ax_press` /
+    /// `ax_set_value` element has a menu role.
+    pub menu_bar: Option<bool>,
 }
 
 #[cfg(test)]

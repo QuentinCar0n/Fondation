@@ -264,12 +264,16 @@ public struct InspectDTO: Codable, Sendable, Equatable {
     public var pointApps: [String?]?
     /// Area the last capture shows, in global screen points (main display before any).
     public var captureFrame: [Double]?
+    /// A point of `click`, `scroll` or `drag` lands in the menu bar (owner Window Server, or
+    /// a menu bar, status item or open menu window layer), or the `ax_press` / `ax_set_value`
+    /// element has a menu role. The daemon always cards such a click, drag or press.
+    public var menuBar: Bool?
 
     public init(
         frontmostApp: String? = nil, elementApp: String? = nil, elementRole: String? = nil,
         elementFrame: [Double]? = nil, focusedRole: String? = nil, screenSize: [Double]? = nil,
         frontmostPid: Int32? = nil, focusKnown: Bool? = nil, pointApps: [String?]? = nil,
-        captureFrame: [Double]? = nil
+        captureFrame: [Double]? = nil, menuBar: Bool? = nil
     ) {
         self.frontmostApp = frontmostApp
         self.elementApp = elementApp
@@ -281,11 +285,12 @@ public struct InspectDTO: Codable, Sendable, Equatable {
         self.focusKnown = focusKnown
         self.pointApps = pointApps
         self.captureFrame = captureFrame
+        self.menuBar = menuBar
     }
 
     private enum CodingKeys: String, CodingKey {
         case frontmostApp, elementApp, elementRole, elementFrame, focusedRole, screenSize
-        case frontmostPid, focusKnown, pointApps, captureFrame
+        case frontmostPid, focusKnown, pointApps, captureFrame, menuBar
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -300,6 +305,7 @@ public struct InspectDTO: Codable, Sendable, Equatable {
         try c.encodeIfPresent(focusKnown, forKey: .focusKnown)
         try c.encodeIfPresent(pointApps, forKey: .pointApps)
         if let f = captureFrame, f.count == 4 { try c.encode(f, forKey: .captureFrame) }
+        try c.encodeIfPresent(menuBar, forKey: .menuBar)
     }
 }
 

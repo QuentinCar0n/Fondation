@@ -1181,6 +1181,76 @@ impl BotSupervisor {
         );
     }
 
+    /// Tour de banc (`POST /api/bots/{id}/bench-turn`, servi seulement avec
+    /// `FONDATION_BOTS_BENCH=1`) : un `ActiveTurn` sans moteur ni entrée d'inbox, ouvert pendant
+    /// `dur` ou jusqu'à son annulation (stop global, suppression du bot). Le banc de latence
+    /// passe ainsi par le vrai chemin de `/mcp/computer` (politique, bail d'écran, journal,
+    /// helper). `Err` sous le stop global, en pause, ou quand le bot a déjà un tour.
+    pub fn open_bench_turn(
+        &self,
+        bot: &Bot,
+        dur: Duration,
+    ) -> Result<Arc<ActiveTurn>, &'static str> {
+        let me = self.me.upgrade().ok_or("Supervisor is shutting down")?;
+        let inbox_id = format!("bench_{}", uuid::Uuid::new_v4().simple());
+        let turn = Arc::new(ActiveTurn::new(&bot.id, &inbox_id, &bot.home_thread_id));
+        {
+            // Même ordre de verrous que `begin_turn` ; le stop global pose son drapeau sous
+            // `turns`, donc ce tour le voit ou est annulé par lui.
+            let p = self.paused.lock();
+            let mut turns = self.turns.lock();
+            if self.is_stopped() {
+                return Err("Bots are stopped");
+            }
+            if p.contains_key(&bot.id) {
+                return Err("Bot is paused");
+            }
+            if turns.contains_key(&bot.id) {
+                return Err("Bot is already running a turn");
+            }
+            turns.insert(bot.id.clone(), turn.clone());
+        }
+        let t = turn.clone();
+        tokio::spawn(async move { me.run_bench_turn(t, dur).await });
+        Ok(turn)
+    }
+
+    /// Corps du tour de banc : comme `run_one` (keep-awake, statut, liste never-capture,
+    /// bandeau, bail d'écran libéré à la fin) mais sans moteur ; le tour attend `dur`.
+    async fn run_bench_turn(&self, turn: Arc<ActiveTurn>, dur: Duration) {
+        let screen = ScreenRelease::new(self, &turn.bot_id, &turn.inbox_id);
+        let awake = (self.config.keep_awake)();
+        self.set_working(&turn, None);
+        let synced = self.sync_never_capture().await;
+        turn.never_capture_synced.store(synced, Ordering::SeqCst);
+        self.sync_banner(&turn, false).await;
+        tracing::info!(bot_id = %turn.bot_id, secs = dur.as_secs(), "bot_bench_turn_started");
+        tokio::select! {
+            () = tokio::time::sleep(dur) => {}
+            () = turn.cancel.cancelled() => {}
+        }
+        // Les appels d'outil encore en vol voient un tour fini.
+        turn.cancel.cancel();
+        {
+            let mut turns = self.turns.lock();
+            if turns
+                .get(&turn.bot_id)
+                .is_some_and(|t| Arc::ptr_eq(t, &turn))
+            {
+                turns.remove(&turn.bot_id);
+            }
+        }
+        drop(screen);
+        self.sync_banner(&turn, true).await;
+        drop(awake);
+        self.settle_status(&turn.bot_id);
+        tracing::info!(
+            bot_id = %turn.bot_id,
+            actions = turn.actions.load(Ordering::SeqCst),
+            "bot_bench_turn_finished"
+        );
+    }
+
     /// Status after a turn: a block or a pause stays, otherwise `Idle` (`Stopped` under a
     /// global stop).
     fn settle_status(&self, bot_id: &str) {
@@ -2564,7 +2634,9 @@ mod tests {
         let mut samples = r.sup.overhead_samples();
         assert_eq!(samples.len(), 50);
         samples.sort_unstable();
+        let p50_us = samples[(samples.len() * 50).div_ceil(100) - 1];
         let p95_us = samples[(samples.len() * 95).div_ceil(100) - 1];
+        println!("supervisor overhead p50 = {:.2} ms", p50_us as f64 / 1000.0);
         println!("supervisor overhead p95 = {:.2} ms", p95_us as f64 / 1000.0);
         assert!(p95_us < 20_000, "p95 {p95_us} us");
     }

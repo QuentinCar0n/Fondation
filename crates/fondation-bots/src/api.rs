@@ -696,9 +696,73 @@ fn count_nodes(result: Option<&Value>) -> u64 {
     }
 }
 
+/// Variable d'environnement qui monte la route de banc (`POST /api/bots/{id}/bench-turn`),
+/// lue une fois quand le routeur est construit. Valeur attendue : `1`.
+pub const BENCH_ENV: &str = "FONDATION_BOTS_BENCH";
+const BENCH_DEFAULT_SECS: u64 = 600;
+const BENCH_MAX_SECS: u64 = 3600;
+
+fn bench_enabled() -> bool {
+    std::env::var(BENCH_ENV).is_ok_and(|v| v.trim() == "1")
+}
+
+/// Banc de latence (`scripts/perf/bench_bots.mjs`) : ouvre pour `secs` secondes (600 par
+/// défaut, 3600 au plus) un tour sans moteur et rend de quoi appeler `/mcp/computer` pendant
+/// ce tour : le fil maison et son jeton porteur. 409 quand le bot a déjà un tour, est en pause
+/// ou sous le stop global.
+async fn bench_turn(
+    State(rt): State<BotsRuntime>,
+    AxPath(id): AxPath<String>,
+    body: Bytes,
+) -> ApiResult<Json<Value>> {
+    let bot = load_bot(&rt, &id)?;
+    let secs = if body.iter().all(u8::is_ascii_whitespace) {
+        None
+    } else {
+        let v: Value = serde_json::from_slice(&body).map_err(|_| bad("Invalid JSON body"))?;
+        match v.get("secs") {
+            None | Some(Value::Null) => None,
+            Some(s) => Some(
+                s.as_u64()
+                    .ok_or_else(|| bad("secs must be a whole number"))?,
+            ),
+        }
+    };
+    let secs = secs.unwrap_or(BENCH_DEFAULT_SECS).clamp(1, BENCH_MAX_SECS);
+    let turn = rt
+        .supervisor
+        .open_bench_turn(&bot, Duration::from_secs(secs))
+        .map_err(|m| api_err(StatusCode::CONFLICT, m))?;
+    tracing::info!(bot_id = %bot.id, secs, "bot_bench_turn_opened");
+    Ok(Json(json!({
+        "botId": bot.id,
+        "threadId": bot.home_thread_id,
+        "inboxId": turn.inbox_id,
+        "secs": secs,
+        "mcpPath": format!("/mcp/computer/{}", bot.home_thread_id),
+        "mcpToken": rt.mcp_tokens.token_for(&bot.home_thread_id),
+    })))
+}
+
 /// All `/api/bots` routes plus `POST /mcp/computer/{thread_id}`.
+/// La route de banc s'y ajoute seulement si le démon tourne avec `FONDATION_BOTS_BENCH=1`.
 pub fn bots_router(rt: BotsRuntime) -> Router {
-    Router::new()
+    let bench = bench_enabled();
+    if bench {
+        tracing::warn!("bots_bench_route_enabled");
+    }
+    bots_router_with(rt, bench)
+}
+
+/// `bots_router`, la route de banc montée selon `bench`.
+pub(crate) fn bots_router_with(rt: BotsRuntime, bench: bool) -> Router {
+    let routes = Router::new();
+    let routes = if bench {
+        routes.route("/api/bots/{id}/bench-turn", post(bench_turn))
+    } else {
+        routes
+    };
+    routes
         .route("/api/bots", get(list_bots).post(create_bot))
         .route("/api/bots/state", get(bots_state))
         .route("/api/bots/stop-all", post(stop_all))
@@ -1567,6 +1631,110 @@ mod tests {
         assert_eq!(v["axOk"], false);
         assert_eq!(v["screenshotOk"], false);
         assert_eq!(v["nodes"], 0);
+    }
+
+    /// Sans `FONDATION_BOTS_BENCH=1`, la route de banc n'existe pas : 404, aucun tour ouvert.
+    #[tokio::test]
+    async fn bench_turn_route_is_hidden_without_env() {
+        assert_ne!(std::env::var(BENCH_ENV).as_deref(), Ok("1"));
+        let (_d, t) = rig();
+        let (s, _) = call(
+            &t,
+            "POST",
+            &format!("/api/bots/{BOT}/bench-turn"),
+            Some(json!({ "secs": 1 })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        assert!(t.rt.supervisor.active_turn(BOT).is_none());
+    }
+
+    async fn bench_call(t: &TestRuntime, uri: &str, body: Value) -> (StatusCode, Value) {
+        let req = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let resp = bots_router_with(t.rt.clone(), true)
+            .oneshot(req)
+            .await
+            .unwrap();
+        let status = resp.status();
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (status, as_json(&bytes))
+    }
+
+    /// Avec la route montée : un tour sans moteur s'ouvre pour `secs`, le jeton rendu ouvre
+    /// `/mcp/computer` du fil maison (appel journalisé sous l'id du tour de banc), un second
+    /// tour est refusé (409), puis le tour se ferme seul et le bot revient au repos.
+    #[tokio::test]
+    async fn bench_turn_opens_an_engineless_turn_for_secs() {
+        let (_d, t) = rig();
+        let (s, _) = bench_call(&t, "/api/bots/bot_missing/bench-turn", json!({})).await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        let (s, _) = bench_call(
+            &t,
+            &format!("/api/bots/{BOT}/bench-turn"),
+            json!({ "secs": "x" }),
+        )
+        .await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+
+        let (s, v) = bench_call(
+            &t,
+            &format!("/api/bots/{BOT}/bench-turn"),
+            json!({ "secs": 1 }),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        assert_eq!(v["threadId"], THREAD);
+        assert_eq!(v["secs"], 1);
+        assert_eq!(v["mcpPath"], format!("/mcp/computer/{THREAD}"));
+        let token = v["mcpToken"].as_str().unwrap().to_string();
+        assert!(t.rt.mcp_tokens.verify(THREAD, &token));
+        let turn = t.rt.supervisor.active_turn(BOT).expect("bench turn");
+        assert_eq!(v["inboxId"], turn.inbox_id.as_str());
+        assert!(turn.inbox_id.starts_with("bench_"));
+
+        let (s, _) = bench_call(&t, &format!("/api/bots/{BOT}/bench-turn"), json!({})).await;
+        assert_eq!(s, StatusCode::CONFLICT);
+
+        let req = Request::builder()
+            .method("POST")
+            .uri(format!("/mcp/computer/{THREAD}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::from(
+                json!({
+                    "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                    "params": { "name": "app_list", "arguments": {} },
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let (s, _, b) = send(&t, req).await;
+        assert_eq!(s, StatusCode::OK);
+        let rpc = as_json(&b);
+        assert_eq!(rpc["result"]["isError"], false, "{rpc}");
+        let page = t.rt.store.journal_page(BOT, None, 10, None).unwrap();
+        assert_eq!(page.len(), 1);
+        assert_eq!(page[0].inbox_id, turn.inbox_id);
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while t.rt.supervisor.active_turn(BOT).is_some() {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "bench turn never closed"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(turn.cancel.is_cancelled());
+        let bot = t.rt.store.get_bot(BOT).unwrap().unwrap();
+        assert_eq!(bot.status, BotStatus::Idle);
+        assert_eq!(t.rt.supervisor.screen_holder(), None);
     }
 
     #[tokio::test]

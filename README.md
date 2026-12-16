@@ -7,7 +7,7 @@
 <p align="center">A local control plane for coding agents, with native apps for Mac, iPhone and iPad.</p>
 
 <p align="center">
-  <a href="https://github.com/QuentinCar0n/fondation/releases/latest"><strong>Download</strong></a> ·
+  <a href="https://github.com/QuentinCar0n/Fondation/releases/latest"><strong>Download</strong></a> ·
   <a href="#install">Install</a> ·
   <a href="docs/release/RELEASING.md">Releases</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
@@ -36,27 +36,19 @@ It works with Claude Code, Codex, and any ACP agent such as OpenCode or Gemini. 
 
 ### macOS app
 
-[Download Fondation](https://github.com/QuentinCar0n/fondation/releases/latest) (`Fondation-<version>.dmg`), open it and drag Fondation to Applications. The app is signed with a Developer ID and notarized by Apple. It ships its own `fondationd`, starts it on first launch and checks for updates once a day (Fondation > Check for Updates…).
+[Download Fondation](https://github.com/QuentinCar0n/Fondation/releases/latest) (`Fondation-<version>.dmg`), open it and drag Fondation to Applications. The app is signed with a Developer ID and notarized by Apple. It ships its own `fondationd`, starts it on first launch and checks for updates once a day (Fondation > Check for Updates…).
 
-You can also use Homebrew:
-
-| Install         | Command                                              |
-| --------------- | ---------------------------------------------------- |
-| macOS app       | `brew install --cask quentincar0n/fondation/fondation` |
-| `fondationd` only | `brew install quentincar0n/fondation/fondation`      |
+Homebrew formula and cask are coming. Until then, use the DMG or the script below.
 
 ### Command line
 
 This installs `fondationd` into `~/.local/bin` on macOS (universal) or Linux (x86_64, arm64). The script checks the archive against the release's `SHA256SUMS`.
 
 ```sh
-curl -fsSL https://github.com/QuentinCar0n/fondation/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/QuentinCar0n/Fondation/releases/latest/download/install.sh | sh
 ```
 
-Use `--dir` to change the folder and `--version v0.2.0` to pin a version. Update with `fondationd update` (`--check` to only look, `--channel beta` for prereleases, `--rollback` to restore the previous binary). Homebrew installs update with `brew upgrade`.
-
-> While the repository is private, downloads need a GitHub token with read access:
-> `GITHUB_TOKEN=... sh install.sh`, and `FONDATION_GITHUB_TOKEN` for `fondationd update`.
+Use `--dir` to change the folder and `--version v0.2.0` to pin a version. Update with `fondationd update` (`--check` to only look, `--channel beta` for prereleases, `--rollback` to restore the previous binary).
 
 Then start it:
 

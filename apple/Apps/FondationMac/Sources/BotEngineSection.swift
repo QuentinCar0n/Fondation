@@ -44,8 +44,11 @@ struct BotEngineSection: View {
         content
             .task {
                 await loadVendors()
-                // Captures: FONDATION_BOTS_ENGINE=native opens the New bot sheet on Native API.
+                #if DEBUG
+                // Captures (Debug builds only): FONDATION_BOTS_ENGINE=native opens the New bot
+                // sheet on Native API.
                 if style == .sheet, ProcessInfo.processInfo.environment["FONDATION_BOTS_ENGINE"] == "native" { switchKind("native") }
+                #endif
             }
             .task(id: costTaskId) { await loadCost() }
             .onAppear { showsNative = engine.isNative }
@@ -139,6 +142,9 @@ struct BotEngineSection: View {
             }
         } else {
             showsNative = false
+            // No key stays typed in a panel that is no longer shown.
+            key = ""
+            keyError = nil
             guard engine.isNative || engine.kind != "provider" else { return }
             let p = store.providers.first { $0.available } ?? store.providers.first
             if let p { engine = .provider(p.instanceId, model: p.defaultModel ?? p.models.first?.id ?? "") }
@@ -293,13 +299,13 @@ struct BotEngineSection: View {
 
     private var canSaveKey: Bool {
         !savingKey && draft != nil && vendorInfo != nil
-            && !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !NativeEngineDraft.trimmedKey(key).isEmpty
             && NativeEngineDraft.keyInputProblem(key) == nil
     }
 
     private func saveKey() {
         guard canSaveKey, let vendor = draft?.vendor else { return }
-        let typed = key
+        let typed = NativeEngineDraft.trimmedKey(key)
         savingKey = true
         keyError = nil
         Task {
@@ -311,6 +317,8 @@ struct BotEngineSection: View {
                 _ = ToastCenter.shared.show(.success, "\(vendorLabel) key saved")
                 await loadVendors()
             } catch {
+                // Not saved: the key is not kept either; the user pastes it again.
+                key = ""
                 keyError = error
             }
         }

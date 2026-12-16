@@ -113,6 +113,11 @@ struct BotsNativeTests {
         let body = try JSONSerialization.jsonObject(with: sent.body) as? [String: String]
         #expect(body == ["key": "sk-ant-secret"])
         #expect(sent.cachePolicy == .reloadIgnoringLocalAndRemoteCacheData)
+        // A pasted key comes with spaces or a line break around it: only the key is sent.
+        StubProtocol.reset { _ in (204, Data()) }
+        try await s.putNativeKey(vendor: "anthropic", key: "  sk-ant-secret\n", via: session)
+        let trimmed = try JSONSerialization.jsonObject(with: StubProtocol.requests.first?.body ?? Data()) as? [String: String]
+        #expect(trimmed == ["key": "sk-ant-secret"])
     }
 
     @Test func putKeyRefusalIsTypedAndNeverCarriesTheKey() async throws {
@@ -247,6 +252,11 @@ struct BotsNativeTests {
         #expect(NativeEngineDraft.keyInputProblem("https://vault.example/key") != nil)
         #expect(NativeEngineDraft.keyInputProblem("op://Private/xai/key") != nil)
         #expect(NativeEngineDraft.keyInputProblem("op:item") != nil)
+        // Checked on the key as it is sent, without the spaces around it.
+        #expect(NativeEngineDraft.keyInputProblem("  op:item") != nil)
+        #expect(NativeEngineDraft.keyInputProblem("\n op://Private/xai/key ") != nil)
+        #expect(NativeEngineDraft.keyInputProblem("  xai-abc123\n") == nil)
+        #expect(NativeEngineDraft.trimmedKey("  xai-abc123\n") == "xai-abc123")
         #expect(NativeEngineDraft.costLimitWarning(0) != nil)
         #expect(NativeEngineDraft.costLimitWarning(-1) != nil)
         #expect(NativeEngineDraft.costLimitWarning(0.004) != nil)

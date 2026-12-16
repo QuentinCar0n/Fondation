@@ -46,10 +46,15 @@ public struct NativeEngineDraft: Equatable, Sendable {
         return models
     }
 
+    /// The key as it is sent: without the spaces or line breaks a paste brings around it.
+    public static func trimmedKey(_ key: String) -> String { key.trimmingCharacters(in: .whitespacesAndNewlines) }
+
     /// What is wrong with a value typed in the key field, before it is sent: a URL or a secret
-    /// reference is not a key (same rule as the voice key in Settings). nil when it may be sent.
+    /// reference is not a key (same rule as the voice key in Settings), checked on the trimmed
+    /// key. nil when it may be sent.
     public static func keyInputProblem(_ key: String) -> String? {
-        key.contains("://") || key.hasPrefix("op:") ? "Enter an API key, not a URL or secret reference." : nil
+        let k = trimmedKey(key)
+        return k.contains("://") || k.hasPrefix("op:") ? "Enter an API key, not a URL or secret reference." : nil
     }
 
     /// A warning for a daily cost limit (in dollars, `limits.maxCostUsdPerDay`) the daemon reads

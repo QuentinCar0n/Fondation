@@ -209,8 +209,10 @@ extension FondationStoreViewModel {
 
     func putNativeKey(vendor: String, key: String, via session: URLSession?) async throws(BotsAPIError) {
         let slug = try Self.vendorSlug(vendor)
-        // The daemon refuses it too: an empty key never leaves the app.
-        guard !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        // Only the key is sent, without the spaces a paste brings; an empty key never leaves the
+        // app (the daemon refuses both too).
+        let key = NativeEngineDraft.trimmedKey(key)
+        guard !key.isEmpty else {
             throw BotsAPIError(status: 400, message: "Enter the API key.", code: "bad_key")
         }
         // Built here and dropped on return: the body is the only copy of the key in the request.

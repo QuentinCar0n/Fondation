@@ -472,14 +472,16 @@ pub struct NativePrice {
 /// [`native_model_price`] avec les prix personnalisés (`load_model_prices`), comparés eux aussi
 /// par identifiant exact. Un renvoi (`map_to`, 8 sauts au plus, sans boucle) doit aboutir à un
 /// modèle du catalogue, sinon `None` : des prix seuls ne rendent pas un modèle inconnu connu.
-/// Le palier long suit la ligne résolue (`grok-9` renvoyé vers `grok-4.7` le garde) ; une ligne
-/// de l'utilisateur n'en porte pas et ne retire donc jamais celui du catalogue.
+/// Le palier long est le plus strict des identifiants traversés (`grok-9` renvoyé vers
+/// `grok-4.7` prend celui de `grok-4.7`, Haiku renvoyé vers Sonnet garde le sien) ; une ligne de
+/// l'utilisateur n'en porte pas et ne retire donc jamais celui du catalogue.
 /// Un prix personnalisé nul, négatif ou non fini est ignoré (le prix du catalogue reste), pour
 /// qu'une surcharge ne désactive jamais le plafond de coût.
 pub fn native_model_price_with(model: &str, overrides: &[ModelPrice]) -> Option<NativePrice> {
     let mut target = model;
     let mut row = None;
     let mut hops = 0;
+    let mut tier = native_long_context(model);
     while let Some(p) = overrides.iter().find(|p| p.model_id == target) {
         match p
             .map_to
@@ -492,6 +494,7 @@ pub fn native_model_price_with(model: &str, overrides: &[ModelPrice]) -> Option<
                     return None;
                 }
                 target = next;
+                tier = stricter_tier(tier, native_long_context(target));
             }
             None => {
                 row = Some(p);
@@ -513,8 +516,29 @@ pub fn native_model_price_with(model: &str, overrides: &[ModelPrice]) -> Option<
     Some(NativePrice {
         price,
         resolved_model: target.to_string(),
-        long_context: native_long_context(target),
+        long_context: tier,
     })
+}
+
+/// Le plus strict de deux paliers : seuil le plus bas, chaque multiplicateur le plus haut.
+fn stricter_tier(
+    a: Option<LongContextTier>,
+    b: Option<LongContextTier>,
+) -> Option<LongContextTier> {
+    match (a, b) {
+        (Some(a), Some(b)) => {
+            let (ai, ao, ar, aw) = a.multipliers();
+            let (bi, bo, br, bw) = b.multipliers();
+            Some(LongContextTier {
+                threshold_tokens: a.threshold_tokens.min(b.threshold_tokens),
+                input_multiplier: ai.max(bi),
+                output_multiplier: ao.max(bo),
+                cache_read_multiplier: Some(ar.max(br)),
+                cache_write_multiplier: Some(aw.max(bw)),
+            })
+        }
+        (a, b) => a.or(b),
+    }
 }
 
 /// Palier long d'un identifiant exact du catalogue, `None` sinon. Sur un modèle renvoyé par une
@@ -1853,6 +1877,33 @@ mod tests {
         let p = native_model_price_with("claude-haiku-5-5", &rows).unwrap();
         assert_eq!(p.price.input, Some(0.2));
         assert_eq!(p.long_context, Some(HAIKU_5_5_TIER));
+    }
+
+    /// Un renvoi garde le palier le plus strict des identifiants traversés : Haiku renvoyé vers
+    /// Sonnet garde son x5 au-delà de 100 000 tokens.
+    #[test]
+    fn mapped_model_keeps_the_stricter_tier() {
+        let rows = [ModelPrice {
+            model_id: "claude-haiku-5-5".into(),
+            map_to: Some("claude-sonnet-5-5".into()),
+            ..Default::default()
+        }];
+        let p = native_model_price_with("claude-haiku-5-5", &rows).unwrap();
+        assert_eq!(p.resolved_model, "claude-sonnet-5-5");
+        assert_eq!(p.long_context, Some(HAIKU_5_5_TIER));
+        // Dans l'autre sens aussi.
+        let rows = [ModelPrice {
+            model_id: "claude-sonnet-5-5".into(),
+            map_to: Some("claude-haiku-5-5".into()),
+            ..Default::default()
+        }];
+        let p = native_model_price_with("claude-sonnet-5-5", &rows).unwrap();
+        assert_eq!(p.long_context, Some(HAIKU_5_5_TIER));
+        // Deux paliers différents : seuil le plus bas, multiplicateurs les plus hauts.
+        let s = stricter_tier(Some(XAI_TIER), Some(GPT_6_TIER)).unwrap();
+        assert_eq!(s.threshold_tokens, 199_999);
+        assert_eq!(s.multipliers(), (2.0, 2.0, 2.0, 2.0));
+        assert_eq!(stricter_tier(None, None), None);
     }
 
     #[test]

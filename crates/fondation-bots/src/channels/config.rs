@@ -333,6 +333,11 @@ impl ChannelState {
         });
     }
 
+    /// Time of the last message a listed sender got into the inbox (`last_message_ms`).
+    pub fn record_telegram_message(&self, bot_id: &str, at_ms: i64) {
+        self.update_bot_stats(bot_id, |s| s.last_message_ms = Some(at_ms));
+    }
+
     pub fn imessage_stats(&self) -> ChannelStats {
         self.read(KV_IMESSAGE_STATS)
     }

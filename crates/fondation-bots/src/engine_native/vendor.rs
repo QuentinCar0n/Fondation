@@ -2,10 +2,13 @@
 
 use crate::model::NativeVendor;
 
-/// Environment variable that points every vendor at one base URL (end-to-end tests).
+/// Environment variable that points every vendor at one base URL (end-to-end tests). Read only
+/// in test and debug builds: a release daemon never sends an API key elsewhere because of it.
+#[cfg(any(test, debug_assertions))]
 const BASE_URL_ENV: &str = "FONDATION_BOTS_NATIVE_BASE_URL";
 
 impl NativeVendor {
+    /// Every vendor, in the order the apps list them.
     pub const ALL: [NativeVendor; 3] = [Self::Anthropic, Self::Xai, Self::Openai];
 
     /// Wire name, the same as the serde form (`anthropic`, `xai`, `openai`).
@@ -17,6 +20,7 @@ impl NativeVendor {
         }
     }
 
+    /// Name shown in the apps.
     pub fn label(self) -> &'static str {
         match self {
             Self::Anthropic => "Anthropic",
@@ -25,6 +29,7 @@ impl NativeVendor {
         }
     }
 
+    /// Model a new native bot starts with: the first of [`Self::models`].
     pub fn default_model(self) -> &'static str {
         self.models()[0]
     }
@@ -38,6 +43,7 @@ impl NativeVendor {
         }
     }
 
+    /// Official API base URL (see [`base_url`] for the test override).
     pub fn default_base_url(self) -> &'static str {
         match self {
             Self::Anthropic => "https://api.anthropic.com",
@@ -55,15 +61,26 @@ impl NativeVendor {
         }
     }
 
+    /// Inverse of [`Self::slug`], exact match.
     pub fn from_slug(s: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|v| v.slug() == s)
     }
 }
 
-/// Base URL of a vendor: `FONDATION_BOTS_NATIVE_BASE_URL` when set (end-to-end tests), else
-/// the vendor's official URL.
+/// Base URL of a vendor: `FONDATION_BOTS_NATIVE_BASE_URL` when set and non-empty in a test or
+/// debug build (end-to-end tests), else the vendor's official URL. Release builds ignore it.
 pub fn base_url(vendor: NativeVendor) -> String {
-    base_url_with(vendor, std::env::var(BASE_URL_ENV).ok())
+    base_url_with(vendor, env_override())
+}
+
+#[cfg(any(test, debug_assertions))]
+fn env_override() -> Option<String> {
+    std::env::var(BASE_URL_ENV).ok()
+}
+
+#[cfg(not(any(test, debug_assertions)))]
+fn env_override() -> Option<String> {
+    None
 }
 
 fn base_url_with(vendor: NativeVendor, overridden: Option<String>) -> String {
@@ -109,9 +126,20 @@ mod tests {
             assert_eq!(NativeVendor::from_slug(v.slug()), Some(v));
             assert_eq!(serde_json::to_value(v).unwrap(), v.slug());
             assert_eq!(v.default_model(), v.models()[0]);
-            assert!(fondation_store::usage::price_per_mtok(v.default_model()).0 > 0.0);
             for m in v.models() {
-                assert!(fondation_store::usage::price_per_mtok(m).0 > 0.0, "{m}");
+                assert!(
+                    fondation_store::usage::native_model_price(m).is_some(),
+                    "{m}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn base_url_without_override_is_official() {
+        if std::env::var(BASE_URL_ENV).is_err() {
+            for v in NativeVendor::ALL {
+                assert_eq!(base_url(v), v.default_base_url());
             }
         }
     }

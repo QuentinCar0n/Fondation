@@ -282,13 +282,10 @@ pub fn day_from_ms(ms: i64) -> String {
 /// Prix USD par million de tokens (entrée, sortie, lecture cache, écriture cache). Estimation.
 pub fn price_per_mtok(model: &str) -> (f64, f64, f64, f64) {
     let m = model.to_ascii_lowercase();
-    // Modèles 5.5 du moteur natif des bots : avant les familles, qui les prendraient sinon.
-    if m.contains("opus-5-5") {
-        (4.0, 20.0, 0.2, 5.0)
-    } else if m.contains("sonnet-5-5") {
-        (2.0, 10.0, 0.1, 2.5)
-    } else if m.contains("haiku-5-5") {
-        (0.1, 0.5, 0.01, 0.125)
+    // Modèles du moteur natif des bots : identifiant exact, avant les familles. Un voisin
+    // (`claude-opus-5-5-fast`, `gpt-6.3-astra-pro`) garde le prix de sa famille ou aucun.
+    if let Some(r) = native_rates(&m) {
+        r
     } else if m.contains("opus") {
         let legacy = m.contains("claude-3") || m.contains("opus-4-1") || m.contains("opus-4-2025");
         if legacy {
@@ -304,25 +301,11 @@ pub fn price_per_mtok(model: &str) -> (f64, f64, f64, f64) {
         } else {
             (1.0, 5.0, 0.1, 1.25)
         }
+    } else if m.starts_with("grok-") {
+        // Un Grok hors catalogue n'a pas de prix (jamais la table OpenAI).
+        (0.0, 0.0, 0.0, 0.0)
     } else {
-        xai_price(&m)
-            .or_else(|| openai_price(&m))
-            .unwrap_or((0.0, 0.0, 0.0, 0.0))
-    }
-}
-
-/// Tarifs publics xAI des modèles Grok du moteur natif (USD par million de tokens). Prix de
-/// base : xAI les double quand le prompt atteint 200 000 tokens.
-fn xai_price(m: &str) -> Option<(f64, f64, f64, f64)> {
-    if !m.starts_with("grok-") {
-        return None;
-    }
-    if m.starts_with("grok-4.7") {
-        Some((2.0, 6.0, 0.5, 2.0))
-    } else if m.starts_with("grok-4.3") {
-        Some((1.25, 2.5, 0.2, 1.25))
-    } else {
-        None
+        openai_price(&m).unwrap_or((0.0, 0.0, 0.0, 0.0))
     }
 }
 
@@ -337,14 +320,7 @@ fn openai_price(m: &str) -> Option<(f64, f64, f64, f64)> {
     {
         return None;
     }
-    // Modèles GPT-6 du moteur natif des bots.
-    if m.starts_with("gpt-6.2-sol") {
-        r(2.0, 10.0, 0.1)
-    } else if m.starts_with("gpt-6.3-astra") {
-        r(8.0, 40.0, 0.4)
-    } else if m.starts_with("gpt-6.1-terra") {
-        r(1.0, 5.0, 0.05)
-    } else if m.contains("nano") {
+    if m.contains("nano") {
         r(0.05, 0.4, 0.005)
     } else if m.contains("mini") {
         r(0.25, 2.0, 0.025)
@@ -365,18 +341,136 @@ fn openai_price(m: &str) -> Option<(f64, f64, f64, f64)> {
     }
 }
 
+/// Prix USD par million de tokens : entrée, sortie, lecture cache, écriture cache.
+type Rates = (f64, f64, f64, f64);
+
+/// Prix des modèles du moteur natif des bots (USD par million de tokens : entrée, sortie,
+/// lecture cache, écriture cache), vérifiés le 15 décembre 2026. Le cache lu de
+/// `claude-haiku-5-5`, `gpt-6.3-astra` et `gpt-6.1-terra` est une estimation (0,1 et 0,05 fois
+/// l'entrée). Prix de base des Grok : voir [`native_long_context_tokens`].
+const NATIVE_PRICES: [(&str, Rates); 8] = [
+    ("claude-opus-5-5", (4.0, 20.0, 0.2, 5.0)),
+    ("claude-sonnet-5-5", (2.0, 10.0, 0.1, 2.5)),
+    ("claude-haiku-5-5", (0.1, 0.5, 0.01, 0.125)),
+    ("grok-4.7", (2.0, 6.0, 0.5, 2.0)),
+    ("grok-4.3", (1.25, 2.5, 0.2, 1.25)),
+    ("gpt-6.2-sol", (2.0, 10.0, 0.1, 2.0)),
+    ("gpt-6.3-astra", (8.0, 40.0, 0.4, 8.0)),
+    ("gpt-6.1-terra", (1.0, 5.0, 0.05, 1.0)),
+];
+
+/// Taille de prompt (tokens) à partir de laquelle xAI double les prix des Grok.
+pub const XAI_LONG_CONTEXT_TOKENS: u64 = 200_000;
+
+fn native_rates(model: &str) -> Option<Rates> {
+    NATIVE_PRICES
+        .iter()
+        .find(|(id, _)| *id == model)
+        .map(|(_, r)| *r)
+}
+
+/// Prix d'un modèle du moteur natif, par identifiant exact (`==`, casse comprise), sans repli
+/// par famille ni d'un fournisseur à l'autre. `None` pour tout autre modèle : le tour est
+/// refusé. Les pages d'usage gardent [`price_per_mtok`] et son estimation par famille.
+pub fn native_model_price(model: &str) -> Option<ModelPrice> {
+    let (i, o, cr, cw) = native_rates(model)?;
+    Some(ModelPrice {
+        model_id: model.to_string(),
+        map_to: None,
+        input: Some(i),
+        output: Some(o),
+        cache_read: Some(cr),
+        cache_write: Some(cw),
+    })
+}
+
+/// [`native_model_price`] avec les prix personnalisés (`load_model_prices`), comparés eux aussi
+/// par identifiant exact. Un renvoi (`map_to`, 8 sauts au plus, sans boucle) doit aboutir à un
+/// modèle du catalogue, sinon `None` : des prix seuls ne rendent pas un modèle inconnu connu.
+/// Un prix personnalisé nul, négatif ou non fini est ignoré (le prix du catalogue reste), pour
+/// qu'une surcharge ne désactive jamais le plafond de coût.
+pub fn native_model_price_with(model: &str, overrides: &[ModelPrice]) -> Option<ModelPrice> {
+    let mut target = model;
+    let mut row = None;
+    let mut hops = 0;
+    while let Some(p) = overrides.iter().find(|p| p.model_id == target) {
+        match p
+            .map_to
+            .as_deref()
+            .filter(|m| !m.is_empty() && *m != target)
+        {
+            Some(next) => {
+                hops += 1;
+                if hops > 8 {
+                    return None;
+                }
+                target = next;
+            }
+            None => {
+                row = Some(p);
+                break;
+            }
+        }
+    }
+    let mut price = native_model_price(target)?;
+    price.model_id = model.to_string();
+    if let Some(p) = row {
+        let pick = |custom: Option<f64>, base: Option<f64>| {
+            custom.filter(|v| v.is_finite() && *v > 0.0).or(base)
+        };
+        price.input = pick(p.input, price.input);
+        price.output = pick(p.output, price.output);
+        price.cache_read = pick(p.cache_read, price.cache_read);
+        price.cache_write = pick(p.cache_write, price.cache_write);
+    }
+    Some(price)
+}
+
+/// Seuil de doublement des prix d'un modèle natif ([`XAI_LONG_CONTEXT_TOKENS`] pour les Grok du
+/// catalogue), `None` sinon. Le calcul du coût (tâche 2 de P2) l'applique.
+pub fn native_long_context_tokens(model: &str) -> Option<u64> {
+    (model.starts_with("grok-") && native_rates(model).is_some()).then_some(XAI_LONG_CONTEXT_TOKENS)
+}
+
+/// Ligne de prix acceptable : identifiant non vide, chaque prix présent fini et positif ou nul.
+pub fn model_price_is_valid(p: &ModelPrice) -> bool {
+    !p.model_id.trim().is_empty()
+        && [p.input, p.output, p.cache_read, p.cache_write]
+            .into_iter()
+            .flatten()
+            .all(|v| v.is_finite() && v >= 0.0)
+}
+
 /// Clé kv des prix personnalisés de la page /usage ("Model prices").
 pub const MODEL_PRICES_KEY: &str = "usage.model_prices";
 
-/// Prix personnalisés enregistrés (liste vide si rien n'est enregistré ou si la valeur est
-/// illisible).
+/// Prix personnalisés enregistrés, validés ligne par ligne : une ligne illisible ou invalide
+/// (voir [`model_price_is_valid`]) est écartée seule, avec un avertissement qui ne nomme que
+/// l'identifiant du modèle. Liste vide si rien n'est enregistré.
 pub fn load_model_prices(store: &FondationStore) -> Vec<ModelPrice> {
-    store
-        .get_kv(MODEL_PRICES_KEY)
-        .ok()
-        .flatten()
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default()
+    let Some(value) = store.get_kv(MODEL_PRICES_KEY).ok().flatten() else {
+        return Vec::new();
+    };
+    let Value::Array(rows) = value else {
+        tracing::warn!("model_prices_not_a_list");
+        return Vec::new();
+    };
+    rows.into_iter()
+        .filter_map(|row| {
+            let model_id = row
+                .get("model_id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            match serde_json::from_value::<ModelPrice>(row) {
+                Ok(p) if model_price_is_valid(&p) => Some(p),
+                _ => {
+                    tracing::warn!(model_id = %model_id, "model_price_row_skipped");
+                    None
+                }
+            }
+        })
+        .collect()
 }
 
 /// Prix effectifs d'un modèle avec les prix personnalisés : (taux, source).
@@ -1521,6 +1615,144 @@ mod tests {
         // Existing rows do not move.
         assert_eq!(price_per_mtok("claude-sonnet-4-6"), (3.0, 15.0, 0.3, 3.75));
         assert_eq!(price_per_mtok("gpt-5.5"), (1.75, 14.0, 0.175, 1.75));
+    }
+
+    #[test]
+    fn native_prices_match_exactly() {
+        let opus = native_model_price("claude-opus-5-5").unwrap();
+        assert_eq!(
+            (opus.input, opus.output, opus.cache_read, opus.cache_write),
+            (Some(4.0), Some(20.0), Some(0.2), Some(5.0))
+        );
+        assert_eq!(opus.model_id, "claude-opus-5-5");
+        assert!(opus.map_to.is_none());
+        for (id, (i, o, cr, cw)) in NATIVE_PRICES {
+            let p = native_model_price(id).unwrap();
+            assert_eq!(
+                (p.input, p.output, p.cache_read, p.cache_write),
+                (Some(i), Some(o), Some(cr), Some(cw)),
+                "{id}"
+            );
+        }
+        for id in [
+            "gpt-6.3-astra-pro",
+            "gpt-6.1-terra-pro",
+            "gpt-6.2-sol-pro",
+            "claude-opus-5-5-fast",
+            "claude-opus-5-50",
+            "Claude-Opus-5-5",
+            "grok-4.7-fast",
+            "grok-4.70",
+            "grok-5",
+            "grok-4-codex",
+            "claude-sonnet-4-6",
+            "",
+        ] {
+            assert_eq!(native_model_price(id), None, "{id}");
+        }
+    }
+
+    #[test]
+    fn neighbours_of_native_ids_keep_their_family_price() {
+        // Display pricing: a neighbour is not priced like the native row.
+        assert_eq!(
+            price_per_mtok("claude-opus-5-5-fast"),
+            (5.0, 25.0, 0.5, 6.25)
+        );
+        assert_eq!(price_per_mtok("gpt-6.3-astra-pro"), (0.0, 0.0, 0.0, 0.0));
+        assert_eq!(price_per_mtok("grok-4.7-fast"), (0.0, 0.0, 0.0, 0.0));
+        // An unknown Grok never falls into the OpenAI table ("codex").
+        assert_eq!(price_per_mtok("grok-4-codex"), (0.0, 0.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn native_overrides_match_exactly() {
+        let row = |id: &str, map: Option<&str>, input: Option<f64>| ModelPrice {
+            model_id: id.into(),
+            map_to: map.map(Into::into),
+            input,
+            ..Default::default()
+        };
+        // Exact override of one field; the others keep the catalog price.
+        let p = native_model_price_with("grok-4.7", &[row("grok-4.7", None, Some(3.0))]).unwrap();
+        assert_eq!(
+            (p.input, p.output, p.cache_read, p.cache_write),
+            (Some(3.0), Some(6.0), Some(0.5), Some(2.0))
+        );
+        // No prefix or case match on the override id.
+        let p = native_model_price_with("grok-4.7", &[row("grok-4", None, Some(3.0))]).unwrap();
+        assert_eq!(p.input, Some(2.0));
+        let p = native_model_price_with("grok-4.7", &[row("GROK-4.7", None, Some(3.0))]).unwrap();
+        assert_eq!(p.input, Some(2.0));
+        // A mapping to a catalog id prices an unknown model; to an unknown id it does not.
+        let p = native_model_price_with(
+            "gpt-6.3-astra-pro",
+            &[row("gpt-6.3-astra-pro", Some("gpt-6.3-astra"), None)],
+        )
+        .unwrap();
+        assert_eq!(p.model_id, "gpt-6.3-astra-pro");
+        assert_eq!((p.input, p.output), (Some(8.0), Some(40.0)));
+        assert_eq!(
+            native_model_price_with("x", &[row("x", Some("gpt-6.3"), None)]),
+            None
+        );
+        // Prices alone do not make an unknown model known.
+        assert_eq!(
+            native_model_price_with("grok-9", &[row("grok-9", None, Some(1.0))]),
+            None
+        );
+        // A mapping cycle ends in None.
+        assert_eq!(
+            native_model_price_with("a", &[row("a", Some("b"), None), row("b", Some("a"), None)]),
+            None
+        );
+        // A zero override never disables the cap: the catalog price stays.
+        let p =
+            native_model_price_with("gpt-6.2-sol", &[row("gpt-6.2-sol", None, Some(0.0))]).unwrap();
+        assert_eq!(p.input, Some(2.0));
+    }
+
+    #[test]
+    fn grok_long_context_threshold() {
+        assert_eq!(native_long_context_tokens("grok-4.7"), Some(200_000));
+        assert_eq!(native_long_context_tokens("grok-4.3"), Some(200_000));
+        assert_eq!(native_long_context_tokens("claude-opus-5-5"), None);
+        assert_eq!(native_long_context_tokens("grok-4.7-fast"), None);
+    }
+
+    #[test]
+    fn model_price_rows_are_validated_one_by_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = FondationStore::open(dir.path()).unwrap();
+        let v = serde_json::json!([
+            {"model_id": "grok-4.7", "input": 3.0},
+            {"model_id": "bad-negative", "output": -1.0},
+            {"model_id": "bad-type", "input": "cheap"},
+            {"model_id": "  ", "input": 1.0},
+            "not a row",
+            {"model_id": "gpt-6.2-sol", "map_to": "gpt-6.3-astra"}
+        ]);
+        store.put_kv(MODEL_PRICES_KEY, &v, 1).unwrap();
+        let ids: Vec<String> = load_model_prices(&store)
+            .into_iter()
+            .map(|p| p.model_id)
+            .collect();
+        assert_eq!(ids, ["grok-4.7", "gpt-6.2-sol"]);
+        assert!(model_price_is_valid(&ModelPrice {
+            model_id: "m".into(),
+            cache_read: Some(0.0),
+            ..Default::default()
+        }));
+        assert!(!model_price_is_valid(&ModelPrice {
+            model_id: "m".into(),
+            input: Some(f64::INFINITY),
+            ..Default::default()
+        }));
+        assert!(!model_price_is_valid(&ModelPrice {
+            model_id: "m".into(),
+            cache_write: Some(f64::NAN),
+            ..Default::default()
+        }));
     }
 
     #[test]

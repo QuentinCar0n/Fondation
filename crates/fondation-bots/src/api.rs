@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use crate::BotsRuntime;
 use crate::computer::mcp::mcp_routes;
 use crate::computer::{CONTROL_STATUS, HelperRequest, HelperStatus};
+use crate::engine_native::{invalid_secret_id_message, valid_secret_id};
 use crate::error::BotsError;
 use crate::inbox::{InboxOrigin, InboxSource, NewInboxEntry, PushOutcome};
 use crate::model::{Bot, BotEngine, BotPatch, BotPolicy, BotStatus, BotWorkspace, NewBot};
@@ -96,11 +97,22 @@ fn engine_kind(e: &BotEngine) -> &'static str {
 }
 
 fn check_engine(rt: &BotsRuntime, e: &BotEngine) -> ApiResult<()> {
-    if rt.engines.contains_key(engine_kind(e)) {
-        Ok(())
-    } else {
-        Err(bad(ENGINE_UNAVAILABLE))
+    if !rt.engines.contains_key(engine_kind(e)) {
+        return Err(bad(ENGINE_UNAVAILABLE));
     }
+    // The same rule as the native engine's turn, so a bad `secretId` fails here, not at the
+    // first turn. The message never repeats the value.
+    if let BotEngine::Native {
+        vendor, secret_id, ..
+    } = e
+        && !valid_secret_id(*vendor, secret_id)
+    {
+        return Err(bad(format!(
+            "Invalid secretId: {}",
+            invalid_secret_id_message(*vendor)
+        )));
+    }
+    Ok(())
 }
 
 fn check_name(name: &str) -> ApiResult<String> {
@@ -975,6 +987,56 @@ mod tests {
         assert_eq!(s, StatusCode::BAD_REQUEST);
         assert_eq!(v["error"], "Engine not available yet");
         assert!(t.host.created.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn native_secret_id_is_checked_on_create_and_patch() {
+        let (_d, mut t) = rig();
+        t.rt.engines
+            .insert("native", crate::test_support::FakeEngine::new());
+        const PASTED: &str = "sk-ant-pasted-key-0099";
+        for bad_id in ["", "  ", "s", "GITHUB_TOKEN", "BOT_", "bot_lower", PASTED] {
+            let mut body = new_bot_body("empty");
+            body["engine"] = json!({"kind": "native", "vendor": "anthropic",
+                                    "model": "claude-opus-5-5", "secretId": bad_id});
+            let (s, v) = call(&t, "POST", "/api/bots", Some(body)).await;
+            assert_eq!(s, StatusCode::BAD_REQUEST, "{bad_id:?}");
+            let shown = v.to_string();
+            assert!(shown.contains("BOT_ANTHROPIC_API_KEY"), "{shown}");
+            assert!(!shown.contains(PASTED), "{shown}");
+        }
+        assert!(t.host.created.lock().is_empty());
+        for good in ["BOT_ANTHROPIC_API_KEY", "BOT_WORK_2"] {
+            let mut body = new_bot_body("empty");
+            body["engine"] = json!({"kind": "native", "vendor": "anthropic",
+                                    "model": "claude-opus-5-5", "secretId": good});
+            let (s, v) = call(&t, "POST", "/api/bots", Some(body)).await;
+            assert_eq!(s, StatusCode::CREATED, "{good}: {v}");
+        }
+        let (s, v) = call(
+            &t,
+            "PATCH",
+            &format!("/api/bots/{BOT}"),
+            Some(
+                json!({"engine": {"kind":"native","vendor":"xai","model":"grok-4.7",
+                                    "secretId": PASTED}}),
+            ),
+        )
+        .await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        assert!(!v.to_string().contains(PASTED), "{v}");
+        assert!(v.to_string().contains("BOT_XAI_API_KEY"), "{v}");
+        let (s, v) = call(
+            &t,
+            "PATCH",
+            &format!("/api/bots/{BOT}"),
+            Some(
+                json!({"engine": {"kind":"native","vendor":"xai","model":"grok-4.7",
+                                    "secretId": "BOT_XAI_API_KEY"}}),
+            ),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
     }
 
     #[tokio::test]

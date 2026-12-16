@@ -20,7 +20,7 @@ use fondation_bots::engine_native::wire::ModelClient;
 use fondation_bots::engine_native::{
     ClientFactory, INVALID_BOT_ID_ERROR, INVALID_SECRET_ID_ERROR, MISSING_KEY_ERROR,
     MODEL_VENDOR_ERROR, NativeEngine, NativeEngineDeps, NativeJob, NativeRunHost, SecretVault,
-    default_client_factory,
+    default_client_factory_at,
 };
 use fondation_bots::{
     Bot, BotEngine, BotLimits, BotMode, BotPolicy, BotStatus, BotWorkspace, InboxEntry,
@@ -39,6 +39,8 @@ const KEY: &str = "sk-ant-ENGINE-secret-key-7731";
 const BOT: &str = "bot_engine";
 const THREAD: &str = "thread_engine";
 const SECRET_ID: &str = "BOT_TEST_KEY";
+const UNPRICED_TEXT: &str = "unpriced_model: the model has no price; pick one from the list or \
+                             add its price in the usage settings";
 
 // ---- fakes ----
 
@@ -379,7 +381,7 @@ async fn unpriced_model_fails_before_any_request() {
     assert_eq!(
         r.engine.run_turn(ctx(bot)).await,
         TurnOutcome::Failed {
-            error: "unpriced_model: claude-unknown-9".into()
+            error: UNPRICED_TEXT.into()
         }
     );
     assert_eq!(fake.requests.lock().len(), 0);
@@ -711,7 +713,7 @@ async fn model_must_belong_to_the_vendor() {
             r.engine.run_turn(ctx(bot)).await,
             TurnOutcome::Failed {
                 error: format!(
-                    "{MODEL_VENDOR_ERROR}: {model} is not a {} model",
+                    "{MODEL_VENDOR_ERROR}: the model is not one of {}'s models",
                     vendor.label()
                 )
             }
@@ -737,7 +739,7 @@ async fn price_is_checked_before_the_vault() {
     assert_eq!(
         r.engine.run_turn(ctx(bot)).await,
         TurnOutcome::Failed {
-            error: "unpriced_model: claude-unknown-9".into()
+            error: UNPRICED_TEXT.into()
         }
     );
 }
@@ -769,22 +771,23 @@ async fn default_client_factory_reaches_each_vendor() {
         Reply::new(200, fixture("openai_stop")),
     ])
     .await;
-    // Only this test reads the override: every other test builds its own factory.
-    // SAFETY: no other thread of this test binary reads or writes this variable.
-    unsafe { std::env::set_var("FONDATION_BOTS_NATIVE_BASE_URL", &fake.base_url) };
+    // The default factory with an explicit base: no environment variable is touched.
     for vendor in [
         NativeVendor::Anthropic,
         NativeVendor::Xai,
         NativeVendor::Openai,
     ] {
-        let r = rig_with(key_vault(), default_client_factory(), None);
+        let r = rig_with(
+            key_vault(),
+            default_client_factory_at(fake.base_url.clone()),
+            None,
+        );
         let out = r.engine.run_turn(ctx(native_bot(vendor))).await;
         assert!(
             matches!(out, TurnOutcome::Done { .. }),
             "{vendor:?}: {out:?}"
         );
     }
-    unsafe { std::env::remove_var("FONDATION_BOTS_NATIVE_BASE_URL") };
     let reqs = fake.requests.lock().clone();
     assert_eq!(reqs.len(), 3);
     assert_eq!(reqs[0].path, "/v1/messages");
@@ -795,5 +798,57 @@ async fn default_client_factory_reaches_each_vendor() {
         assert_eq!(r.headers["authorization"], format!("Bearer {KEY}"));
         assert!(!r.headers.contains_key("x-api-key"));
         assert_eq!(r.body["model"], model);
+    }
+}
+
+#[tokio::test]
+async fn price_row_pointing_at_another_vendor_is_refused() {
+    let fake = FakeVendor::start(vec![(200, fixture("openai_stop"), None)]).await;
+    let r = rig(&fake, key_vault());
+    // An OpenAI-looking alias the user priced by pointing it at a Claude row.
+    r.store
+        .put_kv(
+            "usage.model_prices",
+            &json!([{ "model_id": "gpt-alias", "map_to": "claude-opus-5-5" },
+                    { "model_id": "house-model", "map_to": "claude-sonnet-5-5" }]),
+            1,
+        )
+        .unwrap();
+    for model in ["gpt-alias", "house-model"] {
+        let mut bot = native_bot(NativeVendor::Openai);
+        bot.engine = BotEngine::Native {
+            vendor: NativeVendor::Openai,
+            model: model.into(),
+            secret_id: SECRET_ID.into(),
+        };
+        assert_eq!(
+            r.engine.run_turn(ctx(bot)).await,
+            TurnOutcome::Failed {
+                error: format!("{MODEL_VENDOR_ERROR}: the model is not one of OpenAI's models")
+            },
+            "{model}"
+        );
+    }
+    assert_eq!(fake.requests.lock().len(), 0);
+}
+
+#[tokio::test]
+async fn refused_models_are_not_echoed() {
+    let fake = FakeVendor::start(vec![(200, fixture("anthropic_end_turn"), None)]).await;
+    let r = rig(&fake, key_vault());
+    for model in [
+        KEY.to_string(),
+        format!("claude-{KEY}"),
+        format!("grok-{KEY}"),
+    ] {
+        let mut bot = native_bot(NativeVendor::Anthropic);
+        bot.engine = BotEngine::Native {
+            vendor: NativeVendor::Anthropic,
+            model: model.clone(),
+            secret_id: SECRET_ID.into(),
+        };
+        let shown = format!("{:?}", r.engine.run_turn(ctx(bot)).await);
+        assert!(shown.starts_with("Failed"), "{shown}");
+        assert!(!shown.contains(KEY), "{shown}");
     }
 }

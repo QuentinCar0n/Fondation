@@ -5,8 +5,9 @@
 //! is not a bot key name ([`valid_secret_id`]); then it reads the key, builds the turn's
 //! [`LoopConfig`] and hands the daemon's run host a [`NativeJob`] that runs [`run_loop`] in the
 //! bot's home thread. Computer calls go through the [`ToolGate`] (the same chain as a
-//! `fondation-computer` MCP call, so no MCP token is needed here). The key lives only in the turn's client and [`Redactor`]: logs carry
-//! `bot_id`, `vendor` and `model` only.
+//! `fondation-computer` MCP call, so no MCP token is needed here). The key lives only in the
+//! turn's client and [`Redactor`]. Logs carry `bot_id` and `vendor`, plus the model once it is
+//! known to be priced: a refused turn never echoes the user's `model` or `secretId` text.
 
 pub mod agent_loop;
 pub mod anthropic;
@@ -73,6 +74,16 @@ pub const BOT_SECRET_PREFIX: &str = "BOT_";
 /// The vault also holds connector secrets (GitHub, voice...): none of them may leave as a
 /// vendor key. Empty is refused too: no creation path writes it (the API requires `secretId`
 /// and the apps default it to the vendor's entry), so an emptied field means "no key".
+/// Text of a refused `secretId` (the turn's error after [`INVALID_SECRET_ID_ERROR`], and the
+/// API's 400). It never repeats the value: a key pasted into the field would leak.
+pub fn invalid_secret_id_message(vendor: NativeVendor) -> String {
+    format!(
+        "the {} key must be stored as {} or another BOT_ name in the bot settings",
+        vendor.label(),
+        vendor.vault_name()
+    )
+}
+
 pub fn valid_secret_id(vendor: NativeVendor, name: &str) -> bool {
     if name == vendor.vault_name() {
         return true;
@@ -127,17 +138,23 @@ pub type ClientFactory =
 /// Anthropic gets [`AnthropicClient`], xAI and OpenAI [`OpenAiCompatClient`], each at
 /// [`base_url`] of its vendor.
 pub fn default_client_factory() -> ClientFactory {
-    Arc::new(|vendor, key, cancel| -> Arc<dyn ModelClient> {
+    factory_with(base_url)
+}
+
+/// [`default_client_factory`] with every vendor at `base` (tests: a fake vendor), without
+/// reading the environment. Absent from release builds, like the base URL override.
+#[cfg(any(test, debug_assertions))]
+pub fn default_client_factory_at(base: String) -> ClientFactory {
+    factory_with(move |_| base.clone())
+}
+
+fn factory_with(url: impl Fn(NativeVendor) -> String + Send + Sync + 'static) -> ClientFactory {
+    Arc::new(move |vendor, key, cancel| -> Arc<dyn ModelClient> {
         match vendor {
-            NativeVendor::Anthropic => {
-                Arc::new(AnthropicClient::new(base_url(vendor), key, cancel))
+            NativeVendor::Anthropic => Arc::new(AnthropicClient::new(url(vendor), key, cancel)),
+            NativeVendor::Xai | NativeVendor::Openai => {
+                Arc::new(OpenAiCompatClient::new(vendor, url(vendor), key, cancel))
             }
-            NativeVendor::Xai | NativeVendor::Openai => Arc::new(OpenAiCompatClient::new(
-                vendor,
-                base_url(vendor),
-                key,
-                cancel,
-            )),
         }
     })
 }
@@ -211,8 +228,9 @@ impl TurnEngine for NativeEngine {
                 error: INVALID_BOT_ID_ERROR.into(),
             };
         }
+        // Neither the log nor the error repeats `model`: it is the user's text.
         let fail = |event: &'static str, error: String| {
-            tracing::warn!(bot_id = %bot_id, vendor = vendor.slug(), model = %model, "{event}");
+            tracing::warn!(bot_id = %bot_id, vendor = vendor.slug(), "{event}");
             TurnOutcome::Failed { error }
         };
         let other_vendor = |m: &str| NativeVendor::of_model(m).is_some_and(|v| v != vendor);
@@ -220,7 +238,7 @@ impl TurnEngine for NativeEngine {
             fail(
                 "bot_native_model_vendor_mismatch",
                 format!(
-                    "{MODEL_VENDOR_ERROR}: {model} is not a {} model",
+                    "{MODEL_VENDOR_ERROR}: the model is not one of {}'s models",
                     vendor.label()
                 ),
             )
@@ -234,7 +252,10 @@ impl TurnEngine for NativeEngine {
         let (Some(price), Some(rates)) = (priced, rates) else {
             return fail(
                 "bot_native_unpriced_model",
-                format!("{UNPRICED_MODEL_ERROR}: {model}"),
+                format!(
+                    "{UNPRICED_MODEL_ERROR}: the model has no price; pick one from the list or \
+                     add its price in the usage settings"
+                ),
             );
         };
         // A user price row may point a model at another vendor's row: refused too.
@@ -242,13 +263,11 @@ impl TurnEngine for NativeEngine {
             return mismatch();
         }
         if !valid_secret_id(vendor, &secret_id) {
-            // The name is not echoed: a key pasted into the field would leak.
             return fail(
                 "bot_native_invalid_secret_id",
                 format!(
-                    "{INVALID_SECRET_ID_ERROR}: the {} key must be stored as {} or another BOT_ name in the bot settings",
-                    vendor.label(),
-                    vendor.vault_name()
+                    "{INVALID_SECRET_ID_ERROR}: {}",
+                    invalid_secret_id_message(vendor)
                 ),
             );
         }
@@ -278,7 +297,12 @@ impl TurnEngine for NativeEngine {
             max_cost_usd_per_day: ctx.bot.limits.max_cost_usd_per_day,
         };
         let entry_text = first_user_message(&ctx.entry);
-        tracing::info!(bot_id = %bot_id, vendor = vendor.slug(), model = %model, "bot_native_turn_start");
+        tracing::info!(
+            bot_id = %bot_id,
+            vendor = vendor.slug(),
+            model = %model,
+            "bot_native_turn_start"
+        );
 
         let redactor = Redactor::new([key.as_str()]);
         let clients = self.deps.clients.clone();

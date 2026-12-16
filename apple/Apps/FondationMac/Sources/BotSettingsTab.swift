@@ -11,7 +11,6 @@ struct BotSettingsTab: View {
     let bot: Bot
     let onDeleted: () -> Void
     @Environment(\.colorScheme) private var scheme
-    @State private var writer = BotSettingsWriter()
     @State private var persona = ""
     @State private var memory = ""
     @State private var memorySaved: String?
@@ -46,10 +45,10 @@ struct BotSettingsTab: View {
             schedules = await store.botSchedules(bot.id)
         }
         .onChange(of: bot.persona) { old, new in if persona == old { persona = new } }
-        // The bot writes MEMORY.md during its turns: shown again when a turn ends, unless the
-        // user is editing it.
+        // The bot writes MEMORY.md during its turns: shown again when a turn ends (idle, paused,
+        // blocked or stopped), unless the user is editing it.
         .onChange(of: bot.status) { old, new in
-            if old == .working, new == .idle, memorySaved != nil, memory == memorySaved, !memoryConflict {
+            if old == .working, new != .working, memorySaved != nil, memory == memorySaved, !memoryConflict {
                 Task { await loadMemory() }
             }
         }
@@ -309,7 +308,7 @@ struct BotSettingsTab: View {
                 HStack(spacing: 6) {
                     Text("$").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
                     BotNumberField(shown: BotSettingsPatch.dollarsText(bot.limits.maxCostUsdPerDay), range: 1...1000,
-                                   label: "Spending per day in whole dollars") { d in await applyNow(.maxCostUsdPerDay(Double(d))) }
+                                   label: "Spending per day in whole dollars", hint: "Enter whole dollars, at least $1.") { d in await applyNow(.maxCostUsdPerDay(Double(d))) }
                 }
             }
         }
@@ -335,6 +334,12 @@ struct BotSettingsTab: View {
                             Text("MEMORY.md changed while you were editing").font(.system(size: 12.5))
                                 .foregroundStyle(T3.textStrong(scheme))
                             Spacer()
+                            SSmallButton("Copy my text") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(memory, forType: .string)
+                                _ = ToastCenter.shared.show(.success, "Your text is copied")
+                            }
+                            .help("Copy your edit before you reload")
                             SSmallButton("Reload") { Task { await loadMemory() } }
                                 .help("Show the current file and drop your edit")
                             SSmallButton("Overwrite", prominent: true) { saveMemory(overwrite: true) }
@@ -378,8 +383,8 @@ struct BotSettingsTab: View {
             case .saved(let etag):
                 memorySaved = text
                 memoryConflict = false
-                memoryEtag = etag
-                if etag == nil, let file = await store.botMemoryFile(bot.id), file.text == text { memoryEtag = file.etag }
+                // The 204 has no tag: the daemon's tag is the hash of what was written.
+                memoryEtag = etag ?? BotMemoryFile.etag(for: text)
                 _ = ToastCenter.shared.show(.success, "Memory saved")
             case .conflict:
                 memoryConflict = true
@@ -447,7 +452,7 @@ struct BotSettingsTab: View {
     }
 
     private func applyNow(_ change: BotSettingsChange) async -> Bool {
-        await writer.apply(change, to: bot.id, store: store)
+        await BotSettingsWriter.shared(for: bot.id).apply(change, to: bot.id, store: store)
     }
 
     static func toastError(_ title: String, _ message: String) {
@@ -461,6 +466,17 @@ struct BotSettingsTab: View {
 @MainActor
 final class BotSettingsWriter {
     private var tail: Task<Void, Never>?
+
+    /// One writer per bot, kept when the tab is closed and opened again, so saves of the same bot
+    /// never overlap.
+    private static var writers: [String: BotSettingsWriter] = [:]
+
+    static func shared(for botId: String) -> BotSettingsWriter {
+        if let w = writers[botId] { return w }
+        let w = BotSettingsWriter()
+        writers[botId] = w
+        return w
+    }
 
     /// True when the change is stored (or already was).
     func apply(_ change: BotSettingsChange, to botId: String, store: FondationStoreViewModel) async -> Bool {
@@ -506,6 +522,8 @@ struct BotNumberField: View {
     let shown: String
     let range: ClosedRange<Int>
     let label: String
+    /// Shown when the user types something that is not a whole number.
+    var hint = "Enter a whole number."
     let save: (Int) async -> Bool
     @State private var draft = ""
     @State private var lastSent: Int?
@@ -535,7 +553,11 @@ struct BotNumberField: View {
     private func commit() {
         guard let value = BotNumberDraft.valueToSend(draft: draft, shown: shown, lastSent: lastSent, range: range) else {
             // Not a whole number, or clamped onto what is stored: show the stored value again.
-            if let sent = lastSent, draft.trimmingCharacters(in: .whitespaces) == String(sent) { return }
+            let typed = draft.trimmingCharacters(in: .whitespaces)
+            if let sent = lastSent, typed == String(sent) { return }
+            if !typed.isEmpty, typed != shown, Int(typed) == nil {
+                _ = ToastCenter.shared.show(.warning, "Not saved", description: hint)
+            }
             draft = shown
             return
         }

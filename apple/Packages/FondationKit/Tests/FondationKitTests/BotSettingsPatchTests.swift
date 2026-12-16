@@ -124,6 +124,14 @@ struct BotSettingsPatchTests {
         #expect(FondationStoreViewModel.memorySaveResult(code: 0, data: Data(), headers: [:]) == .failed("Could not reach the daemon"))
     }
 
+    @Test func memoryEtagMatchesTheDaemon() {
+        // Same value as `memory_etag` in crates/fondation-bots (quoted sha256 hex).
+        let text = "# Memory\n\n- Receipts go to ~/Documents/Receipts, one folder per month.\n"
+            + "- Quentin prefers short replies in Mail, signed \"Q\".\n- Never archive mail from the bank.\n"
+        #expect(BotMemoryFile.etag(for: text) == "\"ff4fd92437ca37c8002681f25a47852ff058d652846a68c6eedcbe5dfb9d0aad\"")
+        #expect(BotMemoryFile.etag(for: "") == "\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"")
+    }
+
     @Test func etagIsReadWhateverTheHeaderCase() {
         #expect(FondationStoreViewModel.etag(["Etag": "abc"]) == "abc")
         #expect(FondationStoreViewModel.etag(["etag": "abc"]) == "abc")

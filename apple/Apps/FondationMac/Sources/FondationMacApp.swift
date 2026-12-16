@@ -772,7 +772,7 @@ struct FondationMacRootView: View {
             // Pied : sur une page (PR, Issues, Usage), T3 affiche "Back" à la place des raccourcis.
             if columnPage != nil {
                 HStack {
-                    Button { page = nil } label: {
+                    Button { if page == .bot { closeBot() } else { page = nil } } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "arrow.left").font(.system(size: 12))
                             Text("Back").font(T3.body)
@@ -1256,6 +1256,13 @@ struct FondationMacRootView: View {
         return store.bots.first { $0.id == selectedBotId }?.name ?? columnPage?.title
     }
 
+    /// A bot's home thread: never settled or archived by hand (the bot page shows it).
+    private func isBotHomeThread(_ id: String) -> Bool {
+        if store.bots.contains(where: { $0.homeThreadId == id }) { return true }
+        let thread = (store.shell?.activeThreads ?? []).first { $0.id == id } ?? store.settledThreads.first { $0.id == id }
+        return thread.map { isBotProject($0.projectId) } ?? false
+    }
+
     /// Opens a bot's page and its home thread (the Conversation tab).
     private func openBot(_ id: String, tab: BotTab? = nil) {
         if let tab { botTab = tab } else if selectedBotId != id { botTab = .conversation }
@@ -1335,6 +1342,19 @@ struct FondationMacRootView: View {
     }
 
     private func settle(_ ids: [String]) {
+        // A bot's home thread is never settled: the daemon refuses it and its message is shown.
+        // The Settle entries are hidden for it, so this is only reached from `/settle`.
+        let homes = ids.filter(isBotHomeThread)
+        if !homes.isEmpty {
+            Task {
+                for id in homes {
+                    guard let msg = await store.settleThreadReporting(id, settled: true) else { continue }
+                    ToastCenter.shared.show(.error, "Could not settle the thread", description: msg)
+                }
+            }
+        }
+        let ids = ids.filter { !homes.contains($0) }
+        guard !ids.isEmpty else { return }
         Task { for id in ids { await store.settleThread(id, settled: true) } }
         // t3.json `runOnSettle` : actions du projet lancées dans le worktree de chaque fil réglé.
         ProjectSettleActions.run(store: store, threadIds: ids)
@@ -1385,14 +1405,9 @@ struct FondationMacRootView: View {
     /// T3 « Archive settled » : tous les fils réglés de la portée courante.
     private func archiveSettled() {
         let project = (sb.scope == "all" || sb.scope == "none") ? nil : sb.scope
-        // A bot's home thread is never archived with the shelf: when one is among the settled
-        // threads, the ones the shelf shows are archived by id instead.
-        let loaded = store.settledThreads
-        let hasBotThread = loaded.contains { isBotProject($0.projectId) }
-        let ids = loaded.filter { inScope($0) && !isBotProject($0.projectId) }.map(\.id)
-        if hasBotThread && ids.isEmpty { return }
+        // The daemon leaves the bots' home threads out of archive-settled.
         Task {
-            let r = hasBotThread ? await store.archiveThreads(ids) : await store.archiveSettledThreads(projectId: project)
+            let r = await store.archiveSettledThreads(projectId: project)
             ArchiveFeedback.report(r, total: r.done.count + r.failures.count)
             guard !r.done.isEmpty else { return }
             let done = r.done
@@ -3488,7 +3503,7 @@ struct FondationMacRootView: View {
         case "usage.open": page = page == .usage ? nil : .usage
         case "chat.find": guard t != nil else { return false }; showFind = true
         case "thread.pin": guard let t else { return false }; setPinned([t.id], t.pinned != true)
-        case "thread.settle": guard let t else { return false }; settle([t.id])
+        case "thread.settle": guard let t, !isBotHomeThread(t.id) else { return false }; settle([t.id])
         case "thread.archive": guard let t, t.isSideChat != true else { return false }; archive([t.id])
         case "thread.copyReference":
             guard let t else { return false }
@@ -3599,10 +3614,12 @@ struct FondationMacRootView: View {
         }
         items.append(SMItem(title: thread.pinned == true ? "Unpin thread" : "Pin thread", icon: thread.pinned == true ? "pin.slash" : "pin",
                             shortcut: shortcutGlyph("thread.pin")) { setPinned([thread.id], thread.pinned != true) })
-        items.append(SMItem(title: thread.settledAtMs != nil ? "Un-settle thread" : "Settle thread", icon: "checkmark.circle",
-                            shortcut: shortcutGlyph("thread.settle")) {
-            if thread.settledAtMs != nil { Task { await store.settleThread(thread.id, settled: false) } } else { settle([thread.id]) }
-        })
+        if !isBotHomeThread(thread.id) {
+            items.append(SMItem(title: thread.settledAtMs != nil ? "Un-settle thread" : "Settle thread", icon: "checkmark.circle",
+                                shortcut: shortcutGlyph("thread.settle")) {
+                if thread.settledAtMs != nil { Task { await store.settleThread(thread.id, settled: false) } } else { settle([thread.id]) }
+            })
+        }
         if snoozed {
             items.append(SMItem(title: "Wake thread", icon: "clock") { wake(thread.id) })
         } else {
@@ -3882,7 +3899,7 @@ struct FondationMacRootView: View {
         case .clear: cx.freshSessionThreads.insert(tid)
         case .compact: Task { await store.compactThread(tid) }
         case .fork: Task { await store.forkThread(tid) }
-        case .settle: Task { await store.settleThread(tid, settled: true) }
+        case .settle: if isBotHomeThread(tid) { settle([tid]) } else { Task { await store.settleThread(tid, settled: true) } }
         case .side, .btw:
             // T3 : un side chat n'en ouvre pas d'autre.
             if store.selectedThread?.isSideChat == true { _ = ToastCenter.shared.show(.info, "Side chats cannot start side chats.") } else { open(.sideChat) }
@@ -3984,7 +4001,7 @@ struct FondationMacRootView: View {
         case "rename": if let t = store.selectedThread { startRename(t) }
         case "welcome": showWelcome = true
         case "pin": if let t = store.selectedThread { setPinned([t.id], t.pinned != true) }
-        case "settle": if let t = store.selectedThread { settle([t.id]) }
+        case "settle": if let t = store.selectedThread, !isBotHomeThread(t.id) { settle([t.id]) }
         case "providerSettings": openSettings(.providers)
         case "sharingSettings": openSettings(.sharing)
         case "scheduledSettings": openSettings(.scheduled)

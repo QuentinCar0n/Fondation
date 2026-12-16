@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 // `/api/bots` routes (docs/bots/SPEC.md section 7) and the live bot events (`bot.updated`,
@@ -34,6 +35,13 @@ public struct BotMemoryFile: Equatable, Sendable {
     public init(text: String, etag: String?) {
         self.text = text
         self.etag = etag
+    }
+
+    /// The daemon's `ETag` for this content: the quoted sha256 hex of its UTF-8 bytes. Used after
+    /// a save, whose `204` carries no tag.
+    public static func etag(for text: String) -> String {
+        let hex = SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+        return "\"\(hex)\""
     }
 }
 

@@ -35,7 +35,7 @@ enum MobileScreensRoute: Hashable {
     /// [bots] List of the bots (MobileBotsList.swift); `newBot` opens the New bot sheet over it.
     case bots(newBot: Bool = false)
     /// [bots] Page of a bot, on one of its four tabs (MobileBotPage.swift).
-    case bot(id: String, tab: MobileBotTab = .conversation)
+    case bot(id: String, tab: MobileBotTab = .today)
 
     /// Écrans présentés en feuille (les feuilles Git sont dans MobileThreadGit.swift).
     var isSheet: Bool {
@@ -88,10 +88,10 @@ enum MobileScreens {
         default:
             if raw.hasPrefix("preview:") { return .localPreview(url: String(raw.dropFirst(8))) }
             if raw.hasPrefix("device:") { return .device(deviceId: String(raw.dropFirst(7))) }
-            // [bots] bot:<id> or bot:<id>/<conversation|screen|journal|settings>.
+            // [bots] bot:<id> or bot:<id>/<today|conversation|screen|journal|settings>.
             if raw.hasPrefix("bot:") {
                 let p = String(raw.dropFirst(4)).split(separator: "/", maxSplits: 1).map(String.init)
-                return .bot(id: p.first ?? "", tab: p.count > 1 ? MobileBotTab(rawValue: p[1]) ?? .conversation : .conversation)
+                return .bot(id: p.first ?? "", tab: p.count > 1 ? MobileBotTab(rawValue: p[1]) ?? .today : .today)
             }
             // [threads-A] mcp-app:<env>/<thread>/<item> ; a missing part stays empty.
             if raw.hasPrefix("mcp-app:") {

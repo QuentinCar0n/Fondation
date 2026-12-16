@@ -242,4 +242,145 @@ struct BotModelsTests {
         #expect(store.botLatestJournal["bot_1"]?.id == "jrn_9")
         #expect(store.botLatestJournal["bot_1"]?.outcome == .screenBusy)
     }
+
+    // Fix round 1.
+
+    static func store() -> FondationStoreViewModel {
+        FondationStoreViewModel(baseURL: URL(string: "http://127.0.0.1:1")!)
+    }
+
+    static func deltaFrame(_ event: String) -> String {
+        #"{"protocol_version":2,"request_id":null,"payload":{"frame":"event_delta","seq":0,"event":\#(event)}}"#
+    }
+
+    @Test func nullOrScalarJournalEntryIsIgnored() async throws {
+        let store = Self.store()
+        for entry in ["null", "\"x\"", "3", "[1]"] {
+            await store.handleWireFrameJSON(Self.deltaFrame(#"{"type":"bot.journal","bot_id":"bot_1","entry":\#(entry)}"#))
+        }
+        #expect(store.botLatestJournal.isEmpty)
+        #expect(store.applyBotEvent("bot.journal", ["type": "bot.journal", "bot_id": "bot_1", "entry": NSNull()]))
+        #expect(store.applyBotEvent("bot.journal", ["type": "bot.journal", "bot_id": "bot_1", "entry": "text"]))
+        #expect(store.botLatestJournal.isEmpty)
+    }
+
+    @Test func sequenceZeroFramesReachTheBots() async throws {
+        let store = Self.store()
+        store.bots = [try Self.decode(Bot.self, Self.botJSON)]
+        await store.handleWireFrameJSON(Self.deltaFrame(#"{"type":"bot.updated","bot_id":"bot_1","status":"paused","status_reason":null}"#))
+        #expect(store.bots[0].status == .paused)
+        await store.handleWireFrameJSON(Self.deltaFrame(#"{"type":"bots.stopped","stopped":true}"#))
+        #expect(store.botsStopped)
+    }
+
+    @Test func deletedEventRemovesTheBotItsJournalAndHolder() async throws {
+        let store = Self.store()
+        var other = try Self.decode(Bot.self, Self.botJSON.replacingOccurrences(of: #""id":"bot_1""#, with: #""id":"bot_2""#))
+        other.screenHolder = "bot_1"
+        store.bots = [try Self.decode(Bot.self, Self.botJSON), other]
+        store.botScreenHolder = "bot_1"
+        _ = store.applyBotEvent("bot.journal", ["type": "bot.journal", "bot_id": "bot_1",
+                                                "entry": ["id": "j", "botId": "bot_1", "decision": "auto", "outcome": "ok"]])
+        await store.handleWireFrameJSON(Self.deltaFrame(#"{"type":"bot.deleted","bot_id":"bot_1"}"#))
+        #expect(store.bots.map(\.id) == ["bot_2"])
+        #expect(store.botLatestJournal["bot_1"] == nil)
+        #expect(store.botScreenHolder == nil)
+        #expect(store.bots[0].screenHolder == nil)
+        // Same event with the camelCase key: the other bot keeps a holder that is not the deleted one.
+        store.botScreenHolder = "bot_2"
+        _ = store.applyBotEvent("bot.deleted", ["type": "bot.deleted", "botId": "bot_9"])
+        #expect(store.bots.map(\.id) == ["bot_2"])
+        #expect(store.botScreenHolder == "bot_2")
+    }
+
+    @Test func environmentSwitchClearsBots() throws {
+        let store = Self.store()
+        store.bots = [try Self.decode(Bot.self, Self.botJSON)]
+        store.botsStopped = true
+        store.botScreenHolder = "bot_1"
+        _ = store.applyBotEvent("bot.journal", ["type": "bot.journal", "bot_id": "bot_1", "entry": ["id": "j"]])
+        store.requestBotsRefresh()
+        let before = store.botsGeneration
+        store.reconnect(to: URL(string: "http://127.0.0.1:2")!)
+        #expect(store.bots.isEmpty)
+        #expect(!store.botsStopped)
+        #expect(store.botScreenHolder == nil)
+        #expect(store.botLatestJournal.isEmpty)
+        #expect(store.botsRefreshTask == nil)
+        #expect(store.botsGeneration > before)
+        store.stopSync()
+    }
+
+    @Test func missingBotsRouteIsAnEmptyList() throws {
+        #expect(FondationStoreViewModel.botsList(code: 404, data: Data()) == [])
+        #expect(FondationStoreViewModel.botsList(code: 0, data: Data()) == nil)
+        #expect(FondationStoreViewModel.botsList(code: 500, data: Data()) == nil)
+        let one = try #require(FondationStoreViewModel.botsList(code: 200, data: Data("[\(Self.botJSON), 7]".utf8)))
+        #expect(one.map(\.id) == ["bot_1"])
+    }
+
+    @Test func staleBotListIsDropped() throws {
+        let store = Self.store()
+        let older = store.nextBotsGeneration()
+        let newer = store.nextBotsGeneration()
+        let fresh = [try Self.decode(Bot.self, Self.botJSON)]
+        #expect(store.applyBotsList(fresh, generation: newer))
+        #expect(!store.applyBotsList([], generation: older))
+        #expect(store.bots.map(\.id) == ["bot_1"])
+    }
+
+    @Test func botsStateRouteGivesStopAndHolder() throws {
+        let store = Self.store()
+        store.bots = [try Self.decode(Bot.self, Self.botJSON)]
+        #expect(store.applyBotsState(code: 200, data: Data(#"{"stopped":true,"screenHolder":"bot_7"}"#.utf8)))
+        #expect(store.botsStopped)
+        #expect(store.botScreenHolder == "bot_7")
+        #expect(store.bots[0].screenHolder == "bot_7")
+        #expect(store.applyBotsState(code: 200, data: Data(#"{"stopped":false,"screenHolder":null}"#.utf8)))
+        #expect(!store.botsStopped)
+        #expect(store.botScreenHolder == nil)
+        // Older daemon: 404 asks for the KV fallback, a failed request changes nothing.
+        store.botsStopped = true
+        #expect(!store.applyBotsState(code: 404, data: Data()))
+        #expect(store.applyBotsState(code: 0, data: Data()))
+        #expect(store.botsStopped)
+        store.applyStoppedKV(code: 404, data: Data())
+        #expect(!store.botsStopped)
+        store.applyStoppedKV(code: 200, data: Data("true".utf8))
+        #expect(store.botsStopped)
+        store.applyStoppedKV(code: 0, data: Data())
+        #expect(store.botsStopped)
+    }
+
+    @Test func malformedPreviewTargetKeepsTheItem() throws {
+        for target in [#"{"x":1}"#, "[0.1,null,0.2,0.3]", "\"wide\"", "[0.1,0.2]"] {
+            let item = try Self.decode(TurnItem.self, #"{"id":"i","thread_id":"t","run_id":"r","ordinal":1,"created_at_ms":1,"updated_at_ms":1,"kind":{"type":"approval_request","request_id":"q","title":"Click","preview_path":"/api/bots/b/cards/q/preview","preview_target":\#(target)}}"#)
+            #expect(item.kind.previewTarget == nil, "target \(target)")
+            #expect(item.kind.previewPath != nil)
+        }
+    }
+
+    @Test func onlyCardPreviewPathsAreFetched() {
+        #expect(isBotPreviewPath("/api/bots/bot_a/cards/botreq_1/preview"))
+        #expect(isBotPreviewPath("api/bots/bot_a/cards/botreq-1/preview"))
+        #expect(!isBotPreviewPath("/api/bots/bot_a/memory"))
+        #expect(!isBotPreviewPath("/api/bots/../cards/x/preview"))
+        #expect(!isBotPreviewPath("/api/bots/a/cards/b/preview?x=1"))
+        #expect(!isBotPreviewPath("https://evil.example/api/bots/a/cards/b/preview"))
+    }
+
+    @Test func invalidPatchIsRefusedWithoutCrashing() async {
+        let store = Self.store()
+        struct NotJSON {}
+        #expect(await store.updateBot("bot_1", patch: ["mode": NotJSON()]) == "Invalid change")
+    }
+
+    @Test func helperStatusReadsInputMonitoringAndThumbFlag() throws {
+        let s = try Self.decode(BotHelperStatus.self, #"{"running":true,"inputMonitoring":false}"#)
+        #expect(s.inputMonitoring == false)
+        #expect(try Self.decode(BotHelperStatus.self, #"{"running":true}"#).inputMonitoring == nil)
+        let e = try Self.decode(BotJournalEntry.self, #"{"id":"j","hasThumb":true}"#)
+        #expect(e.hasThumb)
+        #expect(e.thumbPath == nil)
+    }
 }

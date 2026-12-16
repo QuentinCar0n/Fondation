@@ -45,6 +45,8 @@ public final class FondationStoreViewModel {
     /// Latest journal entry per bot id (live `bot.journal`).
     public var botLatestJournal: [String: BotJournalEntry] = [:]
     @ObservationIgnored var botsRefreshTask: Task<Void, Never>?
+    /// Bumped by each bot list request and by an environment switch: only the latest answer applies.
+    @ObservationIgnored var botsGeneration = 0
     public var currentDiffs: [DiffFile] = []
     /// T3 DiffPanel : « Loading diff… » pendant la lecture, « Retry loading diff » si elle échoue.
     public var diffLoading = false
@@ -415,6 +417,8 @@ public final class FondationStoreViewModel {
             commandOutputFlush = nil
             commandOutputBuffer.removeAll()
             commandOutputs = [:]
+            // Bots belong to the daemon that was left.
+            resetBotsState()
             cacheURL = Self.shellCacheURL(for: newURL)
             loadCachedShell()
         }
@@ -523,7 +527,7 @@ public final class FondationStoreViewModel {
         self.isRealtimeStreaming = false
     }
 
-    private func handleWireFrameJSON(_ raw: String) async {
+    func handleWireFrameJSON(_ raw: String) async {
         guard let data = raw.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let payload = obj["payload"] as? [String: Any],
@@ -575,7 +579,7 @@ public final class FondationStoreViewModel {
                 }
                 // Perf: the event carries the item; refetch the page only when it cannot be placed.
                 if !applyStreamedItem(ev) { requestRefresh { $0.thread = true } }
-            case "bot.updated", "bot.journal", "bots.stopped", "bots.screen":
+            case "bot.updated", "bot.journal", "bot.deleted", "bots.stopped", "bots.screen":
                 applyBotEvent(evType, ev)
             default:
                 break

@@ -304,12 +304,12 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
     /// `approval_request` of a bot: capture shown on the card (daemon path
     /// `/api/bots/{id}/cards/{request_id}/preview`, see `botPreviewURL`).
     public let previewPath: String?
-    /// Target `[x, y, width, height]` on that capture, in fractions of the image (`previewRingRect`).
-    public let previewTarget: [Double]?
+    /// `preview_target` as sent: any shape decodes, see `previewTarget`.
+    let previewTargetValue: BotJSONValue?
 
     enum CodingKeys: String, CodingKey {
         case previewPath = "preview_path"
-        case previewTarget = "preview_target"
+        case previewTargetValue = "preview_target"
         case sender, workflow, preview, trace
         case fields, placeholder, reasons
         case tabId = "tab_id"
@@ -354,6 +354,16 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
         case detail
         case providerInstanceId = "provider_instance_id"
         case backgroundFork = "background_fork"
+    }
+}
+
+public extension TurnItemKindDTO {
+    /// Target `[x, y, width, height]` on the bot card capture, in fractions of the image
+    /// (`previewRingRect`); nil when absent or not four numbers.
+    var previewTarget: [Double]? {
+        guard case .array(let values)? = previewTargetValue, values.count == 4 else { return nil }
+        let numbers = values.compactMap { v -> Double? in if case .number(let n) = v { n } else { nil } }
+        return numbers.count == 4 ? numbers : nil
     }
 }
 

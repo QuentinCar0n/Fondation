@@ -19,11 +19,27 @@ private struct LossyList<Element: Decodable>: Decodable {
     }
 }
 
+/// `GET /api/bots/state`: global stop and the bot driving the screen.
+struct BotsStateDTO: Decodable {
+    let stopped: Bool?
+    let screenHolder: String?
+}
+
+/// True for a card preview route (`/api/bots/{id}/cards/{request}/preview`): the only daemon
+/// path a `preview_path` may load.
+public func isBotPreviewPath(_ path: String) -> Bool {
+    let parts = path.drop { $0 == "/" }.split(separator: "/", omittingEmptySubsequences: false)
+    guard parts.count == 6, parts[0] == "api", parts[1] == "bots", parts[3] == "cards", parts[5] == "preview" else { return false }
+    let safe = { (s: Substring) in !s.isEmpty && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") } }
+    return safe(parts[2]) && safe(parts[4])
+}
+
 @MainActor
 public extension FondationStoreViewModel {
     // MARK: URLs
 
-    /// Image URL of a card preview: `preview_path` is a daemon path (`/api/bots/{id}/cards/{request}/preview`).
+    /// Image URL of a card preview: `preview_path` is a daemon path (`/api/bots/{id}/cards/{request}/preview`,
+    /// checked with `isBotPreviewPath` before loading).
     func botPreviewURL(_ path: String) -> URL {
         baseURL.appendingPathComponent(String(path.drop { $0 == "/" }))
     }
@@ -35,29 +51,89 @@ public extension FondationStoreViewModel {
 
     // MARK: List
 
-    /// `GET /api/bots`; nil when the request failed. Updates `bots` and `botScreenHolder`.
+    /// `GET /api/bots`; nil when the request failed, empty when the daemon has no bots route.
+    /// Updates `bots` unless a newer request or an environment switch came meanwhile.
     @discardableResult
     func loadBots() async -> [Bot]? {
+        let generation = nextBotsGeneration()
         let (code, data) = await botsRequest("api/bots")
-        guard (200..<300).contains(code),
-              let list = try? JSONDecoder().decode(LossyList<Bot>.self, from: data).items else { return nil }
-        bots = list
-        botScreenHolder = list.first?.screenHolder
+        guard let list = Self.botsList(code: code, data: data) else { return nil }
+        applyBotsList(list, generation: generation)
         return list
     }
 
-    /// Bot list and global stop state (`bots.stopped` in the daemon's KV).
+    /// Bot list, global stop and screen holder (`GET /api/bots/state`; KV `bots.stopped` on a
+    /// daemon older than that route).
     func refreshBots() async {
+        let base = baseURL
         async let list = loadBots()
-        async let stopped = fetchKVStatus("bots.stopped")
+        async let state = botsRequest("api/bots/state")
         _ = await list
-        let (code, data) = await stopped
+        let (code, data) = await state
+        guard baseURL == base else { return }
+        if !applyBotsState(code: code, data: data) {
+            let (kvCode, kvData) = await fetchKVStatus("bots.stopped")
+            guard baseURL == base else { return }
+            applyStoppedKV(code: kvCode, data: kvData)
+        }
+    }
+
+    /// Decoded `GET /api/bots` answer: 404 (no bots runtime) is an empty list, other failures nil.
+    nonisolated static func botsList(code: Int, data: Data) -> [Bot]? {
+        if code == 404 { return [] }
+        guard (200..<300).contains(code) else { return nil }
+        return try? JSONDecoder().decode(LossyList<Bot>.self, from: data).items
+    }
+
+    func nextBotsGeneration() -> Int {
+        botsGeneration += 1
+        return botsGeneration
+    }
+
+    /// Applies a list fetched by request `generation`; false (ignored) when a newer one started.
+    @discardableResult
+    func applyBotsList(_ list: [Bot], generation: Int) -> Bool {
+        guard generation == botsGeneration else { return false }
+        bots = list
+        if let first = list.first { botScreenHolder = first.screenHolder }
+        return true
+    }
+
+    /// `GET /api/bots/state` answer. False only on 404 (older daemon): the caller falls back to the KV.
+    @discardableResult
+    func applyBotsState(code: Int, data: Data) -> Bool {
+        if code == 404 { return false }
+        guard (200..<300).contains(code),
+              let state = try? JSONDecoder().decode(BotsStateDTO.self, from: data) else { return true }
+        if let stopped = state.stopped { botsStopped = stopped }
+        setScreenHolder(state.screenHolder)
+        return true
+    }
+
+    /// KV `bots.stopped`: absent (404) means not stopped; a failed read changes nothing.
+    func applyStoppedKV(code: Int, data: Data) {
         if code == 404 {
             botsStopped = false
         } else if (200..<300).contains(code),
                   let flag = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed) as? Bool {
             botsStopped = flag
         }
+    }
+
+    /// Forgets the bots of the daemon that was left (`reconnect(to:)`).
+    func resetBotsState() {
+        botsRefreshTask?.cancel()
+        botsRefreshTask = nil
+        botsGeneration += 1
+        bots = []
+        botsStopped = false
+        botScreenHolder = nil
+        botLatestJournal = [:]
+    }
+
+    private func setScreenHolder(_ holder: String?) {
+        botScreenHolder = holder
+        for i in bots.indices where bots[i].screenHolder != holder { bots[i].screenHolder = holder }
     }
 
     /// `GET /api/bots/{id}`: the bot with its waiting inbox entries and the turn in progress.
@@ -86,6 +162,8 @@ public extension FondationStoreViewModel {
     /// `PATCH /api/bots/{id}` with camelCase fields (`name`, `mode`, `policy`...). nil on
     /// success, else the daemon's message.
     func updateBot(_ id: String, patch: [String: Any]) async -> String? {
+        // `data(withJSONObject:)` raises (not throws) on a value JSON cannot hold.
+        guard JSONSerialization.isValidJSONObject(patch) else { return "Invalid change" }
         let body = try? JSONSerialization.data(withJSONObject: patch)
         let (code, data) = await botsRequest("api/bots/\(id)", method: "PATCH", body: body)
         guard (200..<300).contains(code) else { return Self.botsErrorMessage(code, data) }
@@ -101,9 +179,14 @@ public extension FondationStoreViewModel {
     func deleteBot(_ id: String) async -> String? {
         let (code, data) = await botsRequest("api/bots/\(id)", method: "DELETE")
         guard (200..<300).contains(code) else { return Self.botsErrorMessage(code, data) }
+        forgetBot(id)
+        return nil
+    }
+
+    private func forgetBot(_ id: String) {
         bots.removeAll { $0.id == id }
         botLatestJournal[id] = nil
-        return nil
+        if botScreenHolder == id { setScreenHolder(nil) }
     }
 
     // MARK: Pause, resume, global stop
@@ -207,16 +290,19 @@ public extension FondationStoreViewModel {
             // count come with the list.
             requestBotsRefresh()
         case "bot.journal":
-            guard let raw = ev["entry"],
+            // A non-object entry (the daemon sends null when it cannot encode one) is ignored:
+            // `data(withJSONObject:)` raises on it instead of throwing.
+            guard let raw = ev["entry"] as? [String: Any], JSONSerialization.isValidJSONObject(raw),
                   let data = try? JSONSerialization.data(withJSONObject: raw),
                   let entry = try? JSONDecoder().decode(BotJournalEntry.self, from: data) else { return true }
             botLatestJournal[(ev["bot_id"] as? String) ?? entry.botId] = entry
+        case "bot.deleted":
+            guard let id = (ev["bot_id"] ?? ev["botId"]) as? String else { return true }
+            forgetBot(id)
         case "bots.stopped":
             if let stopped = ev["stopped"] as? Bool { botsStopped = stopped }
         case "bots.screen":
-            let holder = ev["bot_id"] as? String
-            botScreenHolder = holder
-            for i in bots.indices where bots[i].screenHolder != holder { bots[i].screenHolder = holder }
+            setScreenHolder(ev["bot_id"] as? String)
         default:
             return false
         }

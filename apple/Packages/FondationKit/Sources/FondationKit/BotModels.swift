@@ -468,9 +468,12 @@ public struct BotJournalEntry: Codable, Identifiable, Equatable, Hashable, Senda
     /// Path on the Mac: load the image with `botThumbURL(id)`.
     public let thumbPath: String?
     public let createdAt: Int64
+    /// `hasThumb` when the daemon sends it instead of the Mac path.
+    let hasThumbFlag: Bool?
 
     enum CodingKeys: String, CodingKey {
         case id, botId, inboxId, tool, target, decision, outcome, durationMs, thumbPath, createdAt
+        case hasThumbFlag = "hasThumb"
     }
 
     public init(from decoder: Decoder) throws {
@@ -485,9 +488,10 @@ public struct BotJournalEntry: Codable, Identifiable, Equatable, Hashable, Senda
         durationMs = (try? c.decodeIfPresent(Int64.self, forKey: .durationMs)) ?? 0
         thumbPath = try? c.decodeIfPresent(String.self, forKey: .thumbPath)
         createdAt = (try? c.decodeIfPresent(Int64.self, forKey: .createdAt)) ?? 0
+        hasThumbFlag = try? c.decodeIfPresent(Bool.self, forKey: .hasThumbFlag)
     }
 
-    public var hasThumb: Bool { !(thumbPath ?? "").isEmpty }
+    public var hasThumb: Bool { hasThumbFlag ?? !(thumbPath ?? "").isEmpty }
 }
 
 // MARK: - Helper
@@ -497,6 +501,8 @@ public struct BotHelperStatus: Codable, Equatable, Sendable {
     public let running: Bool
     public let accessibility: Bool?
     public let screenRecording: Bool?
+    /// Needed for actions (takeover detection); nil from a daemon that does not report it yet.
+    public let inputMonitoring: Bool?
     public let version: String?
 
     public init(from decoder: Decoder) throws {
@@ -504,10 +510,11 @@ public struct BotHelperStatus: Codable, Equatable, Sendable {
         running = (try? c.decodeIfPresent(Bool.self, forKey: .running)) ?? false
         accessibility = try? c.decodeIfPresent(Bool.self, forKey: .accessibility)
         screenRecording = try? c.decodeIfPresent(Bool.self, forKey: .screenRecording)
+        inputMonitoring = try? c.decodeIfPresent(Bool.self, forKey: .inputMonitoring)
         version = try? c.decodeIfPresent(String.self, forKey: .version)
     }
 
-    enum CodingKeys: String, CodingKey { case running, accessibility, screenRecording, version }
+    enum CodingKeys: String, CodingKey { case running, accessibility, screenRecording, inputMonitoring, version }
 }
 
 /// `POST /api/bots/helper/test`: Finder accessibility tree read, then one capture.

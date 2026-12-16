@@ -1,10 +1,11 @@
 //! Native engine: a Rust agent loop that calls Anthropic, xAI Grok or OpenAI directly.
 //!
-//! [`NativeEngine`] is the `"native"` [`TurnEngine`]: it reads the bot's API key from the vault,
-//! refuses a model without a price, builds the turn's [`LoopConfig`] and hands the daemon's
-//! run host a [`NativeJob`] that runs [`run_loop`] in the bot's home thread. Computer calls go
-//! through the [`ToolGate`] (the same chain as a `fondation-computer` MCP call, so no MCP
-//! token is needed here). The key lives only in the turn's client and [`Redactor`]: logs carry
+//! [`NativeEngine`] is the `"native"` [`TurnEngine`]. Before any vault read or request it refuses
+//! an invalid bot id, a model of another vendor, a model without a price and a `secretId` that
+//! is not a bot key name ([`valid_secret_id`]); then it reads the key, builds the turn's
+//! [`LoopConfig`] and hands the daemon's run host a [`NativeJob`] that runs [`run_loop`] in the
+//! bot's home thread. Computer calls go through the [`ToolGate`] (the same chain as a
+//! `fondation-computer` MCP call, so no MCP token is needed here). The key lives only in the turn's client and [`Redactor`]: logs carry
 //! `bot_id`, `vendor` and `model` only.
 
 pub mod agent_loop;
@@ -36,11 +37,13 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::model::{Bot, BotEngine, NativeVendor};
+use crate::paths::valid_bot_id;
 pub use crate::secrets::SecretVault;
 use crate::supervisor::{TurnContext, TurnEngine, TurnOutcome};
 use agent_loop::{LoopConfig, LoopDeps, first_user_message, run_loop};
 use anthropic::AnthropicClient;
-use cost::{CostLedger, rates_for_store};
+use cost::{CostLedger, rates_for};
+use fondation_store::usage::{load_model_prices, native_model_price_with};
 use gate::NativeTurnRef;
 pub use gate::ToolGate;
 use native_policy::ProtectedRoots;
@@ -56,6 +59,31 @@ pub const MISSING_KEY_ERROR: &str = "missing_api_key";
 pub const ENGINE_MISMATCH_ERROR: &str = "engine_mismatch";
 /// Start of the error of a turn whose model has no price (the cost cap could not apply).
 pub const UNPRICED_MODEL_ERROR: &str = "unpriced_model";
+/// Start of the error of a turn whose model belongs to another vendor than the bot's.
+pub const MODEL_VENDOR_ERROR: &str = "model_vendor_mismatch";
+/// Start of the error of a turn whose `secretId` is not a bot key name.
+pub const INVALID_SECRET_ID_ERROR: &str = "invalid_secret_id";
+/// Error of a turn whose bot id is not a valid one (its folder would be elsewhere).
+pub const INVALID_BOT_ID_ERROR: &str = "invalid_bot_id";
+/// Prefix of every vault entry a native bot may read as its API key.
+pub const BOT_SECRET_PREFIX: &str = "BOT_";
+
+/// A vault entry a bot may use as its API key: the vendor's fixed entry
+/// ([`NativeVendor::vault_name`]) or another `BOT_` name (upper-case letters, digits and `_`).
+/// The vault also holds connector secrets (GitHub, voice...): none of them may leave as a
+/// vendor key. Empty is refused too: no creation path writes it (the API requires `secretId`
+/// and the apps default it to the vendor's entry), so an emptied field means "no key".
+pub fn valid_secret_id(vendor: NativeVendor, name: &str) -> bool {
+    if name == vendor.vault_name() {
+        return true;
+    }
+    name.strip_prefix(BOT_SECRET_PREFIX).is_some_and(|rest| {
+        !rest.is_empty()
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+    })
+}
 
 /// The work of one native turn, run by the host in the bot's home thread:
 /// `(run_id, events, cancel)`. `events` carries the thread rows; `cancel` fires when the host
@@ -81,6 +109,15 @@ pub trait NativeRunHost: Send + Sync {
         cancel: CancellationToken,
         job: NativeJob,
     ) -> TurnOutcome;
+}
+
+/// Aborts a task when dropped.
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 /// Builds the model client of a turn: `(vendor, API key, turn cancel)`.
@@ -136,12 +173,9 @@ impl NativeEngine {
     }
 
     /// The bot's API key, `None` when the vault has none (or fails, or holds a blank value).
+    /// `secret_id` is already checked by [`valid_secret_id`].
     async fn api_key(&self, bot: &Bot, vendor: NativeVendor, secret_id: &str) -> Option<String> {
-        let name = if secret_id.trim().is_empty() {
-            vendor.vault_name().to_string()
-        } else {
-            secret_id.to_string()
-        };
+        let name = secret_id.to_string();
         let vault = self.deps.secrets.clone();
         let got = tokio::task::spawn_blocking(move || vault.get(&name)).await;
         match got {
@@ -170,20 +204,62 @@ impl TurnEngine for NativeEngine {
             };
         };
         let bot_id = ctx.bot.id.clone();
-        let Some(key) = self.api_key(&ctx.bot, vendor, &secret_id).await else {
-            tracing::warn!(bot_id = %bot_id, vendor = vendor.slug(), model = %model, "bot_native_missing_key");
+        // Every check below is local and comes before the vault read and any request.
+        if !valid_bot_id(&bot_id) {
+            tracing::warn!(vendor = vendor.slug(), "bot_native_invalid_bot_id");
             return TurnOutcome::Failed {
-                error: format!(
+                error: INVALID_BOT_ID_ERROR.into(),
+            };
+        }
+        let fail = |event: &'static str, error: String| {
+            tracing::warn!(bot_id = %bot_id, vendor = vendor.slug(), model = %model, "{event}");
+            TurnOutcome::Failed { error }
+        };
+        let other_vendor = |m: &str| NativeVendor::of_model(m).is_some_and(|v| v != vendor);
+        let mismatch = || {
+            fail(
+                "bot_native_model_vendor_mismatch",
+                format!(
+                    "{MODEL_VENDOR_ERROR}: {model} is not a {} model",
+                    vendor.label()
+                ),
+            )
+        };
+        if other_vendor(&model) {
+            return mismatch();
+        }
+        let prices = load_model_prices(&self.deps.store);
+        let priced = native_model_price_with(&model, &prices);
+        let rates = rates_for(&model, &prices);
+        let (Some(price), Some(rates)) = (priced, rates) else {
+            return fail(
+                "bot_native_unpriced_model",
+                format!("{UNPRICED_MODEL_ERROR}: {model}"),
+            );
+        };
+        // A user price row may point a model at another vendor's row: refused too.
+        if other_vendor(&price.resolved_model) {
+            return mismatch();
+        }
+        if !valid_secret_id(vendor, &secret_id) {
+            // The name is not echoed: a key pasted into the field would leak.
+            return fail(
+                "bot_native_invalid_secret_id",
+                format!(
+                    "{INVALID_SECRET_ID_ERROR}: the {} key must be stored as {} or another BOT_ name in the bot settings",
+                    vendor.label(),
+                    vendor.vault_name()
+                ),
+            );
+        }
+        let Some(key) = self.api_key(&ctx.bot, vendor, &secret_id).await else {
+            return fail(
+                "bot_native_missing_key",
+                format!(
                     "{MISSING_KEY_ERROR}: add the {} API key in the bot settings",
                     vendor.label()
                 ),
-            };
-        };
-        let Some(rates) = rates_for_store(&model, &self.deps.store) else {
-            tracing::warn!(bot_id = %bot_id, vendor = vendor.slug(), model = %model, "bot_native_unpriced_model");
-            return TurnOutcome::Failed {
-                error: format!("{UNPRICED_MODEL_ERROR}: {model}"),
-            };
+            );
         };
         let bot_dir = self.deps.bots_root.join(&bot_id);
         let work_dir = bot_dir.join("work");
@@ -218,12 +294,13 @@ impl TurnEngine for NativeEngine {
                 // Either the turn's token (stop, duration limit) or the host's ends the run.
                 let cancel = turn_cancel.child_token();
                 let watch = cancel.clone();
-                let watcher = tokio::spawn(async move {
+                // Aborted on drop: the host may drop this future before it ends.
+                let _watcher = AbortOnDrop(tokio::spawn(async move {
                     tokio::select! {
                         () = host_cancel.cancelled() => watch.cancel(),
                         () = watch.cancelled() => {}
                     }
-                });
+                }));
                 let client = clients(vendor, key, cancel.clone());
                 let turn = NativeTurnRef {
                     bot,
@@ -240,9 +317,7 @@ impl TurnEngine for NativeEngine {
                     events: &events,
                     now_ms: &now_ms,
                 };
-                let out = run_loop(&cfg, &turn, first_user, deps, &cancel).await;
-                watcher.abort();
-                out
+                run_loop(&cfg, &turn, first_user, deps, &cancel).await
             })
         });
         self.deps

@@ -61,6 +61,22 @@ impl NativeVendor {
         }
     }
 
+    /// Vendor a model id belongs to: the vendor whose catalog lists it, else by family prefix
+    /// (`claude-`, `grok-`, `gpt-`). `None` for any other id (a model the user priced).
+    pub fn of_model(model: &str) -> Option<Self> {
+        if let Some(v) = Self::ALL.into_iter().find(|v| v.models().contains(&model)) {
+            return Some(v);
+        }
+        [
+            ("claude-", Self::Anthropic),
+            ("grok-", Self::Xai),
+            ("gpt-", Self::Openai),
+        ]
+        .into_iter()
+        .find(|(prefix, _)| model.starts_with(prefix))
+        .map(|(_, v)| v)
+    }
+
     /// Inverse of [`Self::slug`], exact match.
     pub fn from_slug(s: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|v| v.slug() == s)
@@ -93,6 +109,22 @@ fn base_url_with(vendor: NativeVendor, overridden: Option<String>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn models_know_their_vendor() {
+        for v in NativeVendor::ALL {
+            for m in v.models() {
+                assert_eq!(NativeVendor::of_model(m), Some(v), "{m}");
+            }
+        }
+        assert_eq!(
+            NativeVendor::of_model("claude-next"),
+            Some(NativeVendor::Anthropic)
+        );
+        assert_eq!(NativeVendor::of_model("grok-9"), Some(NativeVendor::Xai));
+        assert_eq!(NativeVendor::of_model("gpt-7"), Some(NativeVendor::Openai));
+        assert_eq!(NativeVendor::of_model("my-local-model"), None);
+    }
 
     #[test]
     fn vendor_catalog_values() {

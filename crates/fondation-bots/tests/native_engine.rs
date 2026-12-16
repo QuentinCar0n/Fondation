@@ -18,8 +18,9 @@ use fondation_bots::engine_native::gate::{
 use fondation_bots::engine_native::openai_compat::OpenAiCompatClient;
 use fondation_bots::engine_native::wire::ModelClient;
 use fondation_bots::engine_native::{
-    ClientFactory, MISSING_KEY_ERROR, NativeEngine, NativeEngineDeps, NativeJob, NativeRunHost,
-    SecretVault,
+    ClientFactory, INVALID_BOT_ID_ERROR, INVALID_SECRET_ID_ERROR, MISSING_KEY_ERROR,
+    MODEL_VENDOR_ERROR, NativeEngine, NativeEngineDeps, NativeJob, NativeRunHost, SecretVault,
+    default_client_factory,
 };
 use fondation_bots::{
     Bot, BotEngine, BotLimits, BotMode, BotPolicy, BotStatus, BotWorkspace, InboxEntry,
@@ -80,6 +81,9 @@ fn secrets(pairs: &[(&str, &str)]) -> Arc<MemorySecrets> {
 struct FakeHost {
     events: Arc<Mutex<Vec<ProviderEvent>>>,
     runs: Mutex<Vec<String>>,
+    /// When set, the job gets this token (the host's own Stop) instead of a child of the
+    /// turn's token.
+    own_token: Option<CancellationToken>,
 }
 
 #[async_trait]
@@ -99,7 +103,11 @@ impl NativeRunHost for FakeHost {
                 events.lock().push(e);
             }
         });
-        let out = job("run_test".into(), tx, cancel.child_token()).await;
+        let token = match &self.own_token {
+            Some(t) => t.clone(),
+            None => cancel.child_token(),
+        };
+        let out = job("run_test".into(), tx, token).await;
         let _ = collect.await;
         out
     }
@@ -187,6 +195,14 @@ fn factory(base: &str) -> ClientFactory {
 }
 
 fn rig(fake: &FakeVendor, vault: Arc<MemorySecrets>) -> Rig {
+    rig_with(vault, factory(&fake.base_url), None)
+}
+
+fn rig_with(
+    vault: Arc<MemorySecrets>,
+    clients: ClientFactory,
+    host_token: Option<CancellationToken>,
+) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let data = root.join("data");
@@ -196,7 +212,10 @@ fn rig(fake: &FakeVendor, vault: Arc<MemorySecrets>) -> Rig {
         std::fs::create_dir_all(d).unwrap();
     }
     let store = Arc::new(FondationStore::open(&data).unwrap());
-    let host = Arc::new(FakeHost::default());
+    let host = Arc::new(FakeHost {
+        own_token: host_token,
+        ..FakeHost::default()
+    });
     let gate = Arc::new(FakeGate::default());
     let engine = NativeEngine::new(NativeEngineDeps {
         secrets: vault,
@@ -205,7 +224,7 @@ fn rig(fake: &FakeVendor, vault: Arc<MemorySecrets>) -> Rig {
         store: store.clone(),
         bots_root: bots_root.clone(),
         home,
-        clients: factory(&fake.base_url),
+        clients,
     });
     Rig {
         _dir: dir,
@@ -512,6 +531,14 @@ async fn key_never_reaches_tool_result_or_items() {
     let shown = format!("{out:?}");
     assert!(matches!(out, TurnOutcome::Failed { .. }), "{shown}");
     assert!(!shown.contains(KEY), "{shown}");
+    for e in r.host.events.lock().iter() {
+        let shown = format!("{e:?}");
+        assert!(!shown.contains(KEY), "{shown}");
+    }
+    for j in r.gate.journal.lock().iter() {
+        let shown = format!("{j:?} {}", j.target);
+        assert!(!shown.contains(KEY), "{shown}");
+    }
 }
 
 #[tokio::test]
@@ -588,4 +615,185 @@ async fn ctx_cancel_interrupts() {
         "{:?}",
         started.elapsed()
     );
+}
+
+#[tokio::test]
+async fn host_stop_interrupts_through_its_own_token() {
+    // The host's token is not a child of ctx.cancel: only the engine's watcher links it.
+    let fake = FakeVendor::start_replies(vec![Reply {
+        delay: Some(Duration::from_secs(30)),
+        ..Reply::new(200, fixture("anthropic_end_turn"))
+    }])
+    .await;
+    let host_stop = CancellationToken::new();
+    let r = rig_with(
+        key_vault(),
+        factory(&fake.base_url),
+        Some(host_stop.clone()),
+    );
+    let c = ctx(native_bot(NativeVendor::Anthropic));
+    let turn_cancel = c.cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        host_stop.cancel();
+    });
+    let started = Instant::now();
+    assert_eq!(r.engine.run_turn(c).await, TurnOutcome::Interrupted);
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(
+        !turn_cancel.is_cancelled(),
+        "the turn's own token is untouched"
+    );
+}
+
+#[tokio::test]
+async fn secret_id_must_name_a_bot_key() {
+    let fake = FakeVendor::start(vec![(200, fixture("anthropic_end_turn"), None)]).await;
+    for name in ["GITHUB_TOKEN", "", "  ", "bot_lower", "BOT_", KEY] {
+        let vault = secrets(&[(SECRET_ID, KEY), (name, KEY)]);
+        let r = rig(&fake, vault);
+        let mut bot = native_bot(NativeVendor::Anthropic);
+        bot.engine = BotEngine::Native {
+            vendor: NativeVendor::Anthropic,
+            model: "claude-opus-5-5".into(),
+            secret_id: name.into(),
+        };
+        let out = r.engine.run_turn(ctx(bot)).await;
+        let shown = format!("{out:?}");
+        assert!(
+            matches!(&out, TurnOutcome::Failed { error } if error.starts_with(INVALID_SECRET_ID_ERROR)),
+            "{name:?}: {shown}"
+        );
+        assert!(!shown.contains(KEY), "{shown}");
+        assert!(r.host.runs.lock().is_empty());
+    }
+    assert_eq!(fake.requests.lock().len(), 0);
+
+    // The vendor's fixed entry and any other BOT_ name are read.
+    for name in ["BOT_ANTHROPIC_API_KEY", "BOT_WORK_ANTHROPIC_2"] {
+        let r = rig(&fake, secrets(&[(name, KEY)]));
+        let mut bot = native_bot(NativeVendor::Anthropic);
+        bot.engine = BotEngine::Native {
+            vendor: NativeVendor::Anthropic,
+            model: "claude-opus-5-5".into(),
+            secret_id: name.into(),
+        };
+        let out = r.engine.run_turn(ctx(bot)).await;
+        assert!(matches!(out, TurnOutcome::Done { .. }), "{name}: {out:?}");
+    }
+}
+
+#[tokio::test]
+async fn model_must_belong_to_the_vendor() {
+    let fake = FakeVendor::start(vec![(200, fixture("xai_stop"), None)]).await;
+    for (vendor, model) in [
+        (NativeVendor::Xai, "claude-opus-5-5"),
+        (NativeVendor::Openai, "grok-4.7"),
+        (NativeVendor::Anthropic, "gpt-6.2-sol"),
+    ] {
+        // A vault that fails: the vendor check comes before any vault read.
+        let vault = Arc::new(MemorySecrets {
+            fail: true,
+            ..Default::default()
+        });
+        let r = rig(&fake, vault);
+        let mut bot = native_bot(vendor);
+        bot.engine = BotEngine::Native {
+            vendor,
+            model: model.into(),
+            secret_id: SECRET_ID.into(),
+        };
+        assert_eq!(
+            r.engine.run_turn(ctx(bot)).await,
+            TurnOutcome::Failed {
+                error: format!(
+                    "{MODEL_VENDOR_ERROR}: {model} is not a {} model",
+                    vendor.label()
+                )
+            }
+        );
+    }
+    assert_eq!(fake.requests.lock().len(), 0);
+}
+
+#[tokio::test]
+async fn price_is_checked_before_the_vault() {
+    let fake = FakeVendor::start(vec![(200, fixture("anthropic_end_turn"), None)]).await;
+    let vault = Arc::new(MemorySecrets {
+        fail: true,
+        ..Default::default()
+    });
+    let r = rig(&fake, vault);
+    let mut bot = native_bot(NativeVendor::Anthropic);
+    bot.engine = BotEngine::Native {
+        vendor: NativeVendor::Anthropic,
+        model: "claude-unknown-9".into(),
+        secret_id: SECRET_ID.into(),
+    };
+    assert_eq!(
+        r.engine.run_turn(ctx(bot)).await,
+        TurnOutcome::Failed {
+            error: "unpriced_model: claude-unknown-9".into()
+        }
+    );
+}
+
+#[tokio::test]
+async fn bot_id_is_validated_before_any_path() {
+    let fake = FakeVendor::start(vec![(200, fixture("anthropic_end_turn"), None)]).await;
+    for id in ["bot_../../etc", "../bot_x", "nobot", "bot_a/b"] {
+        let r = rig(&fake, key_vault());
+        let mut bot = native_bot(NativeVendor::Anthropic);
+        bot.id = id.into();
+        assert_eq!(
+            r.engine.run_turn(ctx(bot)).await,
+            TurnOutcome::Failed {
+                error: INVALID_BOT_ID_ERROR.into()
+            },
+            "{id}"
+        );
+        assert!(r.host.runs.lock().is_empty());
+    }
+    assert_eq!(fake.requests.lock().len(), 0);
+}
+
+#[tokio::test]
+async fn default_client_factory_reaches_each_vendor() {
+    let fake = FakeVendor::start_replies(vec![
+        Reply::new(200, fixture("anthropic_end_turn")),
+        Reply::new(200, fixture("xai_stop")),
+        Reply::new(200, fixture("openai_stop")),
+    ])
+    .await;
+    // Only this test reads the override: every other test builds its own factory.
+    // SAFETY: no other thread of this test binary reads or writes this variable.
+    unsafe { std::env::set_var("FONDATION_BOTS_NATIVE_BASE_URL", &fake.base_url) };
+    for vendor in [
+        NativeVendor::Anthropic,
+        NativeVendor::Xai,
+        NativeVendor::Openai,
+    ] {
+        let r = rig_with(key_vault(), default_client_factory(), None);
+        let out = r.engine.run_turn(ctx(native_bot(vendor))).await;
+        assert!(
+            matches!(out, TurnOutcome::Done { .. }),
+            "{vendor:?}: {out:?}"
+        );
+    }
+    unsafe { std::env::remove_var("FONDATION_BOTS_NATIVE_BASE_URL") };
+    let reqs = fake.requests.lock().clone();
+    assert_eq!(reqs.len(), 3);
+    assert_eq!(reqs[0].path, "/v1/messages");
+    assert_eq!(reqs[0].headers["x-api-key"], KEY);
+    assert!(!reqs[0].headers.contains_key("authorization"));
+    for (r, model) in reqs[1..].iter().zip(["grok-4.7", "gpt-6.2-sol"]) {
+        assert_eq!(r.path, "/chat/completions");
+        assert_eq!(r.headers["authorization"], format!("Bearer {KEY}"));
+        assert!(!r.headers.contains_key("x-api-key"));
+        assert_eq!(r.body["model"], model);
+    }
 }

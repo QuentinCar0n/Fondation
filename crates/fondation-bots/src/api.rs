@@ -531,26 +531,48 @@ async fn get_screen(
     })
 }
 
+/// `ETag` of MEMORY.md: the quoted sha256 hex of its bytes (a missing file reads as empty).
+fn memory_etag(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(bytes);
+    let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    format!("\"{hex}\"")
+}
+
+async fn read_memory(rt: &BotsRuntime, id: &str) -> ApiResult<String> {
+    match tokio::fs::read_to_string(rt.paths.memory(id)).await {
+        Ok(t) => Ok(t),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(internal("bot_memory_read_failed", e)),
+    }
+}
+
 async fn get_memory(
     State(rt): State<BotsRuntime>,
     AxPath(id): AxPath<String>,
 ) -> ApiResult<Response> {
     load_bot(&rt, &id)?;
-    let text = match tokio::fs::read_to_string(rt.paths.memory(&id)).await {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(internal("bot_memory_read_failed", e)),
-    };
+    let text = read_memory(&rt, &id).await?;
     Ok((
-        [(header::CONTENT_TYPE, "text/markdown; charset=utf-8")],
+        [
+            (
+                header::CONTENT_TYPE,
+                "text/markdown; charset=utf-8".to_string(),
+            ),
+            (header::ETAG, memory_etag(text.as_bytes())),
+        ],
         text,
     )
         .into_response())
 }
 
+/// Writes MEMORY.md. With `If-Match` (the `ETag` of a `GET`), the write happens only while the
+/// file still has that content: the bot may have written it since (409, nothing written).
+/// Without `If-Match` the write is unconditional.
 async fn put_memory(
     State(rt): State<BotsRuntime>,
     AxPath(id): AxPath<String>,
+    headers: HeaderMap,
     body: Bytes,
 ) -> ApiResult<StatusCode> {
     load_bot(&rt, &id)?;
@@ -562,6 +584,16 @@ async fn put_memory(
     }
     if std::str::from_utf8(&body).is_err() {
         return Err(bad("Memory must be UTF-8 text"));
+    }
+    if let Some(expected) = headers.get(header::IF_MATCH) {
+        let current = read_memory(&rt, &id).await?;
+        let expected = expected.to_str().unwrap_or_default().trim();
+        if expected != memory_etag(current.as_bytes()) {
+            return Err(api_err(
+                StatusCode::CONFLICT,
+                "MEMORY.md changed since you opened it",
+            ));
+        }
     }
     rt.paths
         .ensure(&id)
@@ -1379,6 +1411,61 @@ mod tests {
             .body(Body::from(vec![0xff, 0xfe]))
             .unwrap();
         assert_eq!(send(&t, bad).await.0, StatusCode::BAD_REQUEST);
+    }
+
+    /// `GET` gives the content hash as `ETag`; a `PUT` with `If-Match` writes only when
+    /// MEMORY.md is still that content (the bot may have written it meanwhile). Without
+    /// `If-Match` the `PUT` stays unconditional.
+    #[tokio::test]
+    async fn memory_put_checks_if_match() {
+        let (_d, t) = rig();
+        let uri = format!("/api/bots/{BOT}/memory");
+        let get = || Request::get(&uri).body(Body::empty()).unwrap();
+        let put = |text: &str, tag: Option<&str>| {
+            let mut r = Request::put(&uri);
+            if let Some(tag) = tag {
+                r = r.header(header::IF_MATCH, tag);
+            }
+            r.body(Body::from(text.to_string())).unwrap()
+        };
+        let etag = |h: &axum::http::HeaderMap| h[header::ETAG].to_str().unwrap().to_string();
+        // Empty memory: the hash of no content, quoted.
+        let (_, h, _) = send(&t, get()).await;
+        let empty = etag(&h);
+        assert_eq!(
+            empty,
+            "\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\""
+        );
+        // A match writes.
+        assert_eq!(
+            send(&t, put("mine", Some(&empty))).await.0,
+            StatusCode::NO_CONTENT
+        );
+        let (_, h, b) = send(&t, get()).await;
+        assert_eq!(b, b"mine");
+        let opened = etag(&h);
+        assert_ne!(opened, empty);
+        // The bot writes during a turn: the user's save is refused, nothing written.
+        std::fs::write(t.rt.paths.memory(BOT), "mine\nbot lesson").unwrap();
+        let (s, _, b) = send(&t, put("user edit", Some(&opened))).await;
+        assert_eq!(s, StatusCode::CONFLICT);
+        assert_eq!(
+            as_json(&b),
+            json!({"error": "MEMORY.md changed since you opened it"})
+        );
+        assert_eq!(
+            std::fs::read_to_string(t.rt.paths.memory(BOT)).unwrap(),
+            "mine\nbot lesson"
+        );
+        // No If-Match: unconditional, as before.
+        assert_eq!(
+            send(&t, put("overwrite", None)).await.0,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            std::fs::read_to_string(t.rt.paths.memory(BOT)).unwrap(),
+            "overwrite"
+        );
     }
 
     #[tokio::test]

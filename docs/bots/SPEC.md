@@ -337,7 +337,7 @@ l'iPhone.
 | Route | Rôle |
 |---|---|
 | `GET /api/bots` | Liste des bots avec statut et `screenHolder` (bot qui tient l'écran, section 4.4). |
-| `POST /api/bots` | Crée un bot (avec un modèle : `assistant`, `ops_night`, `app_operator`, ou vide). Crée le thread maison. |
+| `POST /api/bots` | Crée un bot (avec un modèle : `assistant`, `ops_night`, `app_operator`, ou vide). Crée le thread maison, que l'auto-settle ne range jamais et que « Archive settled » et l'archivage groupé sautent (seule la suppression du bot l'archive). |
 | `GET /api/bots/{id}` | Détail. |
 | `PATCH /api/bots/{id}` | Modifie nom, persona, moteur, mode, politique, limites, espace de travail. |
 | `DELETE /api/bots/{id}` | Supprime le bot ; le thread maison est archivé, pas supprimé. Publie `bot.deleted`. |
@@ -348,7 +348,7 @@ l'iPhone.
 | `GET /api/bots/{id}/journal?before=<ms>&limit=<n>` | Journal paginé. |
 | `GET /api/bots/journal/{entry}/thumb` | Miniature. |
 | `GET /api/bots/{id}/screen?since=<etag>&waitMs=<ms>` | Dernière capture, tenue jusqu'à un changement (même principe que `/api/devices/{id}/frame`). |
-| `GET /api/bots/{id}/memory`, `PUT` | Lecture et écriture de `MEMORY.md`. |
+| `GET /api/bots/{id}/memory`, `PUT` | Lecture et écriture de `MEMORY.md`. `GET` rend `ETag` (sha256 hex du contenu, entre guillemets). `PUT` avec `If-Match` n'écrit que si le fichier n'a pas changé, sinon 409 `{"error":"MEMORY.md changed since you opened it"}` ; sans `If-Match`, écriture sans condition. |
 | `GET /api/bots/helper` | État du helper : lancé, permissions Accessibilité et Enregistrement d'écran, version. |
 | `POST /mcp/computer/{thread_id}` | Serveur MCP `fondation-computer`. |
 

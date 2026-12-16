@@ -15,7 +15,9 @@
 //! Routes:
 //! - `POST /api/threads/archive` `{ thread_ids, archived }` -> `{ done: [id], failures: [{ thread_id, message }] }`.
 //! - `POST /api/threads/archive-settled` `{ project_id? }` -> `{ done, failures }`: archives every
-//!   settled thread (of one project when given), T3 "Archive settled".
+//!   settled thread (of one project when given), T3 "Archive settled". Bot home threads are
+//!   skipped here and refused by `archive` (`BOT_HOME_REFUSAL`): only deleting the bot archives
+//!   them.
 //! - `GET /api/threads/archived?project_id=&q=` -> `{ thread_ids: [id], threads: [ThreadSummary] }`,
 //!   newest archived first; `q` filters on the title (case ignored).
 //! - `POST /api/threads/regenerate-titles` `{ thread_ids }` -> `{ done: [{ thread_id, title }], failures }`.
@@ -38,6 +40,8 @@ type ApiError = (StatusCode, String);
 
 pub const WORKING_REFUSAL: &str = "This thread is working. Interrupt it first, then try again.";
 pub const SCOPE_REFUSAL: &str = "This connection cannot change threads.";
+/// A bot's home thread is archived only by deleting the bot.
+pub const BOT_HOME_REFUSAL: &str = "This is a bot's home thread. Delete the bot to archive it.";
 pub const NO_MESSAGE_REFUSAL: &str = "This thread has no message to name it from yet.";
 const TITLE_MAX: usize = 60;
 
@@ -164,6 +168,10 @@ pub fn archive(
             failures.push(fail(WORKING_REFUSAL));
             continue;
         }
+        if body.archived && fondation_orchestrator::is_bot_home_thread(t) {
+            failures.push(fail(BOT_HOME_REFUSAL));
+            continue;
+        }
         if t.archived_at_ms.is_some() != body.archived
             && let Err(e) = rt.dispatch(CommandEnvelope {
                 idempotency_key: format!("archive_{}_{}", id, uuid::Uuid::now_v7().simple()),
@@ -189,6 +197,7 @@ pub fn archive_settled(
     let mut ids: Vec<String> = threads(rt)?
         .into_values()
         .filter(|t| t.settled_at_ms.is_some() && t.archived_at_ms.is_none() && !t.is_side_chat)
+        .filter(|t| !fondation_orchestrator::is_bot_home_thread(t))
         .filter(|t| project_id.is_none_or(|p| p == t.project_id))
         .map(|t| t.id)
         .collect();
@@ -494,6 +503,32 @@ mod tests {
         .unwrap();
         assert!(done.is_empty());
         assert_eq!(failures[0].message, WORKING_REFUSAL);
+    }
+
+    /// A bot's home thread (here its `prj_bot_` project) is never bulk-archived: "Archive
+    /// settled" skips it, and the selection archive refuses it. Deleting the bot archives it.
+    #[test]
+    fn bulk_archive_skips_bot_home_threads() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = runtime(dir.path());
+        thread(&rt, dir.path(), "a");
+        thread(&rt, dir.path(), "bot_x");
+        settle(&rt, "a");
+        settle(&rt, "bot_x");
+        let (done, failures) = archive_settled(&rt, None).unwrap();
+        assert_eq!(done, vec!["a".to_string()]);
+        assert!(failures.is_empty(), "{failures:?}");
+        let (done, failures) = archive(
+            &rt,
+            ArchiveBody {
+                thread_ids: vec!["bot_x".into()],
+                archived: true,
+            },
+        )
+        .unwrap();
+        assert!(done.is_empty());
+        assert_eq!(failures[0].message, BOT_HOME_REFUSAL);
+        assert_eq!(archived_ids(&rt).unwrap(), vec!["a".to_string()]);
     }
 
     #[test]

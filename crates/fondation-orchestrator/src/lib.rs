@@ -63,6 +63,16 @@ pub const MIN_AUTO_SETTLE_AFTER_DAYS: i64 = 1;
 pub const MAX_AUTO_SETTLE_AFTER_DAYS: i64 = 90;
 pub const DAY_MS: i64 = 86_400_000;
 
+/// A bot's home thread (`link_origin` `bot:<id>`, project `prj_bot_<id>`). It is never settled
+/// or bulk-archived: deleting the bot is the only path that archives it.
+pub fn is_bot_home_thread(thread: &ThreadSummary) -> bool {
+    thread
+        .link_origin
+        .as_deref()
+        .is_some_and(|o| o.starts_with("bot:"))
+        || thread.project_id.starts_with("prj_bot_")
+}
+
 /// Whether the auto-settle ticker may settle `thread` at `now_ms` after `after_ms` of inactivity.
 /// `Err` names the first rule that keeps the thread out. Pure: the caller passes the clock.
 pub fn auto_settle_eligibility(
@@ -81,6 +91,9 @@ pub fn auto_settle_eligibility(
     }
     if thread.archived_at_ms.is_some() {
         return Err("archived");
+    }
+    if is_bot_home_thread(thread) {
+        return Err("bot home thread");
     }
     if thread.is_side_chat || thread.parent_thread_id.is_some() {
         return Err("not a listed top-level thread");
@@ -2293,6 +2306,39 @@ mod tests {
                 "auto-settle set to Never"
             ))
         );
+    }
+
+    /// A bot's home thread is never settled, however long the bot stays idle: deleting the bot
+    /// is the only path that archives it. It is recognized by its `bot:` link or its
+    /// `prj_bot_` project.
+    #[test]
+    fn auto_settle_never_settles_a_bot_home_thread() {
+        let s = base_state();
+        let updated = s.threads["t1"].updated_at_ms;
+        let eight_days = updated + 8 * DAY_MS;
+        let after = DEFAULT_AUTO_SETTLE_AFTER_DAYS * DAY_MS;
+        assert!(
+            auto_settle(&s, "t1", after, eight_days).is_ok(),
+            "plain thread settles"
+        );
+        let home = |link: Option<&str>, project: &str| {
+            let mut s = s.clone();
+            let t = s.threads.get_mut("t1").unwrap();
+            t.link_origin = link.map(str::to_string);
+            t.project_id = project.into();
+            s
+        };
+        for state in [
+            home(Some("bot:bot_a"), "prj_bot_a"),
+            home(Some("bot:bot_a"), "prj_other"),
+            home(None, "prj_bot_a"),
+        ] {
+            assert!(is_bot_home_thread(&state.threads["t1"]));
+            assert_eq!(
+                auto_settle(&state, "t1", after, eight_days),
+                Err(OrchestratorError::AutoSettleRejected("bot home thread"))
+            );
+        }
     }
 
     #[test]

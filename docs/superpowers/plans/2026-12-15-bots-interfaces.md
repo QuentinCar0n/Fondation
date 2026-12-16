@@ -151,7 +151,14 @@ Chaque plan liste ses propres ajouts en fin de document. Points communs tranché
 - Marqueur d'un `SendTurn` émis par un moteur : clé d'idempotence préfixée `bot_turn_`. `intercept`
   (P1 Task 13) ne met pas ces messages dans l'inbox.
 - Thread maison : projet caché `prj_bot_<id>` (racine `~/.fondation/bots/<id>/work`), `link_origin`
-  `bot:<id>`.
+  `bot:<id>`. Reconnu par `fondation_orchestrator::is_bot_home_thread` (lien `bot:` ou projet
+  `prj_bot_`) :
+  `auto_settle_eligibility` le refuse (« bot home thread »), `archive-settled` le saute et
+  `POST /api/threads/archive` le refuse (`BOT_HOME_REFUSAL`) ; la suppression du bot reste le seul
+  archivage.
+- `GET /api/bots/{id}/memory` rend `ETag` (sha256 hex entre guillemets) ; `PUT` accepte
+  `If-Match` et rend 409 `{"error":"MEMORY.md changed since you opened it"}` sans rien écrire si
+  le contenu a changé. Sans `If-Match`, le `PUT` reste sans condition.
 - Textes d'interface en anglais, comme le reste des apps ; le spec garde ses libellés français
   comme référence de sens.
 - API du démon (Task 20) : `GET /api/bots/state` rend `{"stopped": bool, "screenHolder":

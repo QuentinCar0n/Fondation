@@ -55,6 +55,15 @@ public struct NativeEngineDraft: Equatable, Sendable {
     /// The key as it is sent: without the spaces or line breaks a paste brings around it.
     public static func trimmedKey(_ key: String) -> String { key.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    /// Whether the key field keeps what was typed after a failed save. Only when the daemon never
+    /// answered: no connection (status 0), or a gateway status (502, 503, 504) without the
+    /// daemon's `code`, from a relay or tunnel in between. The user can try again without pasting
+    /// the key a second time. Any answer of the daemon is a refusal and the field is cleared.
+    public static func keepsKeyAfterSaveFailure(_ error: BotsAPIError) -> Bool {
+        if error.status == 0 { return true }
+        return [502, 503, 504].contains(error.status) && error.code == nil
+    }
+
     /// What is wrong with a value typed in the key field, before it is sent: a URL or a secret
     /// reference is not a key (same rule as the voice key in Settings), checked on the trimmed
     /// key. nil when it may be sent.

@@ -240,6 +240,24 @@ struct BotsNativeTests {
         #expect(NativeEngineDraft.keyHint(hasKey: false, host: "Quentin's MacBook", label: "xAI Grok") == "Paste your xAI Grok key")
     }
 
+    /// m-5 (T16): the key stays in the field only when the daemon never answered (network,
+    /// tunnel or relay down); any answer of the daemon clears it.
+    @Test func keyStaysOnlyWhenTheDaemonDidNotAnswer() {
+        #expect(NativeEngineDraft.keepsKeyAfterSaveFailure(BotsAPIError(status: 0, message: "unreachable")))
+        for gateway in [502, 503, 504] {
+            #expect(NativeEngineDraft.keepsKeyAfterSaveFailure(BotsAPIError(status: gateway, message: "Bad Gateway")))
+            // The daemon's own 5xx carries its code: a refusal, the key goes.
+            #expect(!NativeEngineDraft.keepsKeyAfterSaveFailure(BotsAPIError(status: gateway, message: "x", code: "internal")))
+        }
+        for (status, code) in [(400, "bad_key"), (401, "local_token_required"), (403, "forbidden"), (404, "not_found"),
+                               (413, "too_large"), (500, "internal")] {
+            #expect(!NativeEngineDraft.keepsKeyAfterSaveFailure(BotsAPIError(status: status, message: "x", code: code)))
+        }
+        // An older daemon's refusal without a code is still an answer.
+        #expect(!NativeEngineDraft.keepsKeyAfterSaveFailure(BotsAPIError(status: 400, message: "x")))
+        #expect(!NativeEngineDraft.keepsKeyAfterSaveFailure(BotsAPIError(status: 500, message: "x")))
+    }
+
     @Test func refusalsGoUnderTheirField() {
         #expect(NativeRefusal.modelVendorMismatch.field == .model)
         #expect(NativeRefusal.unpricedModel.field == .model)

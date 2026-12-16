@@ -317,8 +317,9 @@ struct BotEngineSection: View {
                 _ = ToastCenter.shared.show(.success, "\(vendorLabel) key saved")
                 await loadVendors()
             } catch {
-                // Not saved: the key is not kept either; the user pastes it again.
-                key = ""
+                // Not saved. A refusal of the daemon clears the key (the user pastes it again);
+                // a network failure keeps it for another try (m-5).
+                if !NativeEngineDraft.keepsKeyAfterSaveFailure(error) { key = "" }
                 keyError = error
             }
         }

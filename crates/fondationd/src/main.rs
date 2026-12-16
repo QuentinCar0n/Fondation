@@ -18,6 +18,7 @@ use fondation_store::FondationStore;
 mod connect_cmd;
 mod data_dir_lock;
 mod import_t3;
+mod log_filter;
 mod login_path;
 mod update_cmd;
 
@@ -386,8 +387,8 @@ async fn async_main() {
     {
         use tracing_subscriber::layer::SubscriberExt;
         use tracing_subscriber::util::SubscriberInitExt;
-        let filter = tracing_subscriber::EnvFilter::try_from_default_env()
-            .unwrap_or_else(|_| "fondationd=info,fondation_remote=info".into());
+        // `axum::rejection` stays off whatever RUST_LOG says (log_filter.rs).
+        let filter = log_filter::daemon_filter(std::env::var("RUST_LOG").ok().as_deref());
         // The daemon records its spans (Settings > Diagnostics) and exports them over OTLP when set.
         let traces = matches!(cli.command, Commands::Up { .. })
             .then(|| fondation_remote::observability::install(&data_dir));

@@ -30,8 +30,8 @@ public struct LocalDaemonRegistration: Sendable, Equatable {
 }
 
 /// API token of the local daemon, sent as `Authorization: Bearer` (final review I11): the bot
-/// routes that widen what a bot may do, and bot card answers, need it even on loopback once the
-/// daemon runs with `FONDATION_BOTS_LOCAL_TOKEN=1`.
+/// routes that widen what a bot may do, and bot card answers, need it even on loopback. The
+/// daemon requires it by default; only `FONDATION_BOTS_LOCAL_TOKEN=0` turns that off (C-2).
 ///
 /// The token goes only to the registered daemon: a loopback base URL with its host and port.
 /// A Fondation Connect tunnel also listens on loopback, on another port, and never gets it; a

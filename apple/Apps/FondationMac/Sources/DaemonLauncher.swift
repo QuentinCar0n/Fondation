@@ -207,7 +207,8 @@ final class DaemonSupervisor {
         var env = ProcessInfo.processInfo.environment
         env["FONDATION_EMBEDDED"] = "1"
         // The bot actions that widen what a bot may do need the API token even on loopback
-        // (I11): this app sends it (`LocalDaemonAuth`).
+        // (I11): this app sends it (`LocalDaemonAuth`). The daemon requires it by default; "1"
+        // is written so an inherited FONDATION_BOTS_LOCAL_TOKEN=0 never turns it off.
         env["FONDATION_BOTS_LOCAL_TOKEN"] = "1"
         proc.environment = env
         let logURL = dataDir.appendingPathComponent("fondationd.log")

@@ -264,8 +264,9 @@ struct MobileBotEngineSection: View {
                 MobileBotNotices.shared.success("\(vendorLabel) key saved on \(host)")
                 await loadVendors()
             } catch {
-                // Not saved: the key is not kept either; the user pastes it again.
-                key = ""
+                // Not saved. A refusal of the daemon clears the key (the user pastes it again);
+                // a network failure keeps it for another try (m-5).
+                if !NativeEngineDraft.keepsKeyAfterSaveFailure(error) { key = "" }
                 keyError = error
             }
         }

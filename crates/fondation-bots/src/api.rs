@@ -2036,18 +2036,46 @@ mod tests {
             // Ruling T14: a fixed text, never a piece of the body.
             assert!(!error.contains("echo-me"), "{what}: {error}");
         }
-        let bad_query = Request::get(format!("/api/bots/{BOT}/journal?limit=many"))
-            .body(Body::empty())
-            .unwrap();
-        let (status, _, body) = send(&t, bad_query).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert_eq!(code_of(&body).as_deref(), Some(codes::BAD_REQUEST));
+        let error_of = |b: &[u8]| as_json(b)["error"].as_str().unwrap_or_default().to_string();
+        for query in [
+            "limit=echo-me-4",
+            "before=echo-me-5",
+            "limit=1&limit=echo-me-6",
+        ] {
+            let bad_query = Request::get(format!("/api/bots/{BOT}/journal?{query}"))
+                .body(Body::empty())
+                .unwrap();
+            let (status, _, body) = send(&t, bad_query).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{query}");
+            assert_eq!(
+                code_of(&body).as_deref(),
+                Some(codes::BAD_REQUEST),
+                "{query}"
+            );
+            // A fixed text, never axum's (which names the field and the parse error).
+            assert_eq!(error_of(&body), "The request could not be read", "{query}");
+        }
+        let mut over = b"echo-me-7 ".repeat(1024 * 1024 / 10 + 1);
+        over.truncate(1024 * 1024 + 1);
         let big = Request::put(format!("/api/bots/{BOT}/memory"))
-            .body(Body::from(vec![b'a'; 1024 * 1024 + 1]))
+            .body(Body::from(over))
             .unwrap();
         let (status, _, body) = send(&t, big).await;
         assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
         assert_eq!(code_of(&body).as_deref(), Some(codes::TOO_LARGE));
+        assert_eq!(error_of(&body), "The body is too large");
+        let mut over_json = br#"{"name": ""#.to_vec();
+        // Past axum's default limit (2 MiB) for the JSON routes.
+        over_json.extend(b"echo-me-8 ".repeat(2 * 1024 * 1024 / 10 + 1));
+        over_json.extend(br#""}"#);
+        let big_json = Request::post("/api/bots")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(over_json))
+            .unwrap();
+        let (status, _, body) = send(&t, big_json).await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(code_of(&body).as_deref(), Some(codes::TOO_LARGE));
+        assert!(!error_of(&body).contains("echo-me"));
     }
 
     #[tokio::test]

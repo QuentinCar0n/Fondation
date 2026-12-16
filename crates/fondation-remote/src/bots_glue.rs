@@ -9,9 +9,11 @@
 //!   with a bearer token of that home thread alone (SPEC section 12).
 //! - `resolve_card` hands a bot card answer to the waiting tool call, never to the adapter.
 //! - `bots_gate` guards the `/api/bots` routes: writes need `orchestration:operate`, and the
-//!   ones that widen what a bot may do need the API token even on loopback once
-//!   `FONDATION_BOTS_LOCAL_TOKEN=1` (the apps send it).
+//!   ones that widen what a bot may do need the API token even on loopback (the apps send it).
+//!   This is the default; only `FONDATION_BOTS_LOCAL_TOKEN=0` turns it off (C-2). A request
+//!   through the Fondation Connect tunnel is accepted without it.
 
+use fondation_bots::coded::Coded;
 use fondation_bots::error_codes as codes;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -719,10 +721,12 @@ impl RuntimeBotHost {
 
 /// `POST /mcp/bot/{home thread}`: the primary Fondation MCP server for a bot turn. Same tools
 /// as `/mcp`, run as calls of that bot, so what they launch or schedule carries its tag (C-1).
+/// A body or path axum cannot read gets a bots error JSON with a fixed text (`Coded`), never
+/// axum's text, which can quote the body.
 async fn bot_mcp(
     State(rt): State<Arc<FondationRuntime>>,
-    axum::extract::Path(thread_id): axum::extract::Path<String>,
-    body: axum::Json<fondation_mcp::JsonRpcReq>,
+    Coded(axum::extract::Path(thread_id)): Coded<axum::extract::Path<String>>,
+    Coded(body): Coded<axum::Json<fondation_mcp::JsonRpcReq>>,
 ) -> Response {
     let bot = rt
         .bots
@@ -2127,6 +2131,52 @@ mod tests {
         assert_eq!(ok.status(), StatusCode::NO_CONTENT);
     }
 
+    /// m-2 (T16): a body `/mcp/bot/{home}` cannot read is a bots error JSON with a contract
+    /// code and a fixed text, never axum's plain text.
+    #[tokio::test]
+    async fn bot_mcp_rejections_carry_a_code_and_a_fixed_text() {
+        let r = rig(true).await;
+        let app = Router::new()
+            .route(
+                &format!("{BOT_MCP_PREFIX}{{thread_id}}"),
+                axum::routing::post(bot_mcp),
+            )
+            .with_state(Arc::clone(&r.rt));
+        let uri = format!("{BOT_MCP_PREFIX}{}", r.home);
+        let post = |body: &'static str, json: bool| {
+            let mut b = Request::post(uri.as_str());
+            if json {
+                b = b.header(axum::http::header::CONTENT_TYPE, "application/json");
+            }
+            b.body(Body::from(body)).unwrap()
+        };
+        for (req, what) in [
+            (post("{echo-me-1", true), "syntax"),
+            (
+                post(r#"{"jsonrpc":"2.0","id":1,"method":["echo-me-2"]}"#, true),
+                "wrong type",
+            ),
+            (
+                post(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#, false),
+                "no content type",
+            ),
+        ] {
+            let resp = app.clone().oneshot(req).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "{what}");
+            let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let v: serde_json::Value = serde_json::from_slice(&body)
+                .unwrap_or_else(|_| panic!("{what}: {}", String::from_utf8_lossy(&body)));
+            assert_eq!(v["code"], codes::BAD_REQUEST, "{what}");
+            let error = v["error"].as_str().unwrap_or_default();
+            assert!(
+                !error.is_empty() && !error.contains("echo-me"),
+                "{what}: {error}"
+            );
+        }
+    }
+
     /// Decision T15: a paired device reaches the daemon through the Noise_IK tunnel of
     /// Fondation Connect (`TunnelPeer`, end-to-end encrypted, device certificate pinned to the
     /// account root), and the native key routes accept it with the API token required, like
@@ -2327,8 +2377,8 @@ mod tests {
         .unwrap();
         let resp = bot_mcp(
             State(Arc::clone(&r.rt)),
-            axum::extract::Path(r.home.clone()),
-            axum::Json(req),
+            Coded(axum::extract::Path(r.home.clone())),
+            Coded(axum::Json(req)),
         )
         .await;
         let body = axum::body::to_bytes(resp.into_body(), usize::MAX)

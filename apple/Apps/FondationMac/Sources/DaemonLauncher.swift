@@ -206,6 +206,9 @@ final class DaemonSupervisor {
         proc.arguments = ["up", "--port", "\(port)", "--data-dir", dataDir.path]
         var env = ProcessInfo.processInfo.environment
         env["FONDATION_EMBEDDED"] = "1"
+        // The bot actions that widen what a bot may do need the API token even on loopback
+        // (I11): this app sends it (`LocalDaemonAuth`).
+        env["FONDATION_BOTS_LOCAL_TOKEN"] = "1"
         proc.environment = env
         let logURL = dataDir.appendingPathComponent("fondationd.log")
         FileManager.default.createFile(atPath: logURL.path, contents: nil)

@@ -432,7 +432,7 @@ public enum BotProactiveText {
     /// "next check in 12 min", "next check at 08:00" (quiet hours), "checking now".
     public static func nextCheck(_ feed: BotTodayFeed, now: Date = Date()) -> String {
         guard let at = feed.proactive.nextCheckAt else { return "off" }
-        let mins = Int((Double(at) / 1000 - now.timeIntervalSince1970) / 60.0.rounded(.up))
+        let mins = Int(((Double(at) / 1000 - now.timeIntervalSince1970) / 60).rounded(.up))
         if feed.proactive.quietNow { return "quiet until \(clock(at))" }
         if mins <= 0 { return "checking now" }
         if mins < 60 { return "next check in \(mins) min" }

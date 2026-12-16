@@ -681,9 +681,9 @@ struct FondationMacRootView: View {
             // La restauration du dernier fil (selectedThreadId) remet page à nil : réappliquer après.
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { page = MainPage(rawValue: pg) }
         }
-        // FONDATION_BOT=<id> FONDATION_BOT_TAB=conversation|screen|journal|settings: a bot's page (captures).
+        // FONDATION_BOT=<id> FONDATION_BOT_TAB=today|conversation|screen|journal|settings: a bot's page (captures).
         if let bid = env["FONDATION_BOT"] {
-            let tab = BotTab(rawValue: env["FONDATION_BOT_TAB"] ?? "") ?? .conversation
+            let tab = BotTab(rawValue: env["FONDATION_BOT_TAB"] ?? "") ?? .today
             openBot(bid, tab: tab)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { openBot(bid, tab: tab) }
         }
@@ -1273,9 +1273,9 @@ struct FondationMacRootView: View {
         botHomeThreadIds.contains(id)
     }
 
-    /// Opens a bot's page and its home thread (the Conversation tab).
+    /// Opens a bot's page on its Today tab, with its home thread ready behind the Conversation tab.
     private func openBot(_ id: String, tab: BotTab? = nil) {
-        if let tab { botTab = tab } else if selectedBotId != id { botTab = .conversation }
+        if let tab { botTab = tab } else if selectedBotId != id { botTab = .today }
         selectedBotId = id
         page = .bot
         Task {

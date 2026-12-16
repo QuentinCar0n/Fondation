@@ -194,6 +194,18 @@ public final class BotProactiveStore {
 
     public func setFeed(_ feed: BotTodayFeed) { feeds[feed.botId] = feed }
 
+    /// Acts on a "Needs you" item: hides it at once (the card collapses), runs `action`, then
+    /// refreshes the feed. A failed action shows the card again; returns whether it succeeded.
+    @discardableResult
+    public func act(on itemId: String, botId: String, store: FondationStoreViewModel,
+                    _ action: () async -> Bool) async -> Bool {
+        hidden.insert(itemId)
+        let ok = await action()
+        if !ok { hidden.remove(itemId) }
+        _ = await refresh(botId, store: store)
+        return ok
+    }
+
     public func hide(_ itemId: String) { hidden.insert(itemId) }
     public func unhide(_ itemId: String) { hidden.remove(itemId) }
 

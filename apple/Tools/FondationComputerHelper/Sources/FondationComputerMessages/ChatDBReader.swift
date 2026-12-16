@@ -59,10 +59,32 @@ public struct IMessagePollResult: Codable, Equatable, Sendable {
     /// `afterRowid` when nothing was read; `MAX(ROWID)` when `afterRowid` is nil.
     public let maxRowid: Int64
     public let rows: [IMessageRow]
+    /// The real `MAX(ROWID)` of the base at this poll (0 when empty). Below the daemon's
+    /// cursor, the base was recreated: the daemon resyncs.
+    public let dbMaxRowid: Int64
+    /// Identity of the `chat.db` file (`<inode>-<birth seconds>.<nanoseconds>`), stable while
+    /// the file lives. A new value means a new base: the daemon resyncs. Null when `stat`
+    /// fails.
+    public let dbId: String?
 
-    public init(maxRowid: Int64, rows: [IMessageRow]) {
+    public init(maxRowid: Int64, rows: [IMessageRow], dbMaxRowid: Int64, dbId: String?) {
         self.maxRowid = maxRowid
         self.rows = rows
+        self.dbMaxRowid = dbMaxRowid
+        self.dbId = dbId
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case maxRowid, rows, dbMaxRowid, dbId
+    }
+
+    /// Every key is written, a nil `dbId` as `null`.
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(maxRowid, forKey: .maxRowid)
+        try c.encode(rows, forKey: .rows)
+        try c.encode(dbMaxRowid, forKey: .dbMaxRowid)
+        try c.encode(dbId, forKey: .dbId)
     }
 }
 
@@ -111,24 +133,22 @@ public final class ChatDBReader: Sendable {
         LEFT JOIN chat_message_join cmj ON cmj.message_id = m.ROWID
         LEFT JOIN chat c ON c.ROWID = cmj.chat_id
         WHERE m.ROWID > ?1
-        ORDER BY m.ROWID ASC LIMIT ?2
+        ORDER BY m.ROWID ASC, (c.style IS 45) ASC LIMIT ?2
         """
 
     static let maxSQL = "SELECT MAX(ROWID) FROM message"
 
     /// `afterRowid == nil`: no rows, `maxRowid = MAX(ROWID)` (the daemon sets its cursor
     /// there, plan decision 4). Otherwise up to `limit` rows (clamped to 1...500) after it.
+    /// Both forms also carry `dbMaxRowid` and `dbId`, so the daemon sees a recreated base.
     public func poll(afterRowid: Int64?, limit: Int) throws(ChatDBError) -> IMessagePollResult {
+        let dbId = Self.fileIdentity(path)
         let db = try open()
         defer { sqlite3_close_v2(db) }
+        let dbMax = try readMaxRowid(db)
 
         guard let after = afterRowid else {
-            let stmt = try prepare(db, Self.maxSQL)
-            defer { sqlite3_finalize(stmt) }
-            let rc = sqlite3_step(stmt)
-            guard rc == SQLITE_ROW || rc == SQLITE_DONE else { throw error(rc) }
-            let max = rc == SQLITE_ROW ? sqlite3_column_int64(stmt, 0) : 0
-            return IMessagePollResult(maxRowid: max, rows: [])
+            return IMessagePollResult(maxRowid: dbMax, rows: [], dbMaxRowid: dbMax, dbId: dbId)
         }
 
         let bounded = min(max(limit, 1), Self.maxLimit)
@@ -145,7 +165,8 @@ public final class ChatDBReader: Sendable {
             if rc == SQLITE_DONE { break }
             guard rc == SQLITE_ROW else { throw error(rc) }
             let rowid = sqlite3_column_int64(stmt, 0)
-            // A message joined to two chats comes twice in a row: keep the first.
+            // A message joined to two chats comes twice in a row: keep the first. The order
+            // puts any chat that is not 1:1 first, so such a message is always a group.
             if rowid == lastRowid { continue }
             lastRowid = rowid
             maxRowid = max(maxRowid, rowid)
@@ -168,7 +189,23 @@ public final class ChatDBReader: Sendable {
                     text: Self.messageText(text: Self.string(stmt, 2), body: Self.blob(stmt, 3)),
                     dateMs: Self.unixMs(appleDate: sqlite3_column_int64(stmt, 5))))
         }
-        return IMessagePollResult(maxRowid: maxRowid, rows: rows)
+        return IMessagePollResult(maxRowid: maxRowid, rows: rows, dbMaxRowid: dbMax, dbId: dbId)
+    }
+
+    private func readMaxRowid(_ db: OpaquePointer) throws(ChatDBError) -> Int64 {
+        let stmt = try prepare(db, Self.maxSQL)
+        defer { sqlite3_finalize(stmt) }
+        let rc = sqlite3_step(stmt)
+        guard rc == SQLITE_ROW || rc == SQLITE_DONE else { throw error(rc) }
+        return rc == SQLITE_ROW ? sqlite3_column_int64(stmt, 0) : 0
+    }
+
+    /// `<inode>-<birth seconds>.<nanoseconds>` of the file, `nil` when `stat` fails. A base
+    /// deleted and created again gets a new inode or birth time.
+    static func fileIdentity(_ path: String) -> String? {
+        var st = stat()
+        guard stat(path, &st) == 0 else { return nil }
+        return "\(st.st_ino)-\(st.st_birthtimespec.tv_sec).\(st.st_birthtimespec.tv_nsec)"
     }
 
     // MARK: - Values

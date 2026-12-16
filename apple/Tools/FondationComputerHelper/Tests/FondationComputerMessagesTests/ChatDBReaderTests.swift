@@ -106,8 +106,11 @@ struct ChatDBReaderTests {
 
     @Test func emptyDatabaseInitIsZero() throws {
         let f = try FixtureDB()
-        #expect(try f.reader().poll(afterRowid: nil, limit: 200) == IMessagePollResult(maxRowid: 0, rows: []))
-        #expect(try f.reader().poll(afterRowid: 7, limit: 200) == IMessagePollResult(maxRowid: 7, rows: []))
+        let id = ChatDBReader.fileIdentity(f.path)
+        #expect(try f.reader().poll(afterRowid: nil, limit: 200)
+            == IMessagePollResult(maxRowid: 0, rows: [], dbMaxRowid: 0, dbId: id))
+        #expect(try f.reader().poll(afterRowid: 7, limit: 200)
+            == IMessagePollResult(maxRowid: 7, rows: [], dbMaxRowid: 0, dbId: id))
     }
 
     @Test func rowsAfterCursorInOrder() throws {
@@ -186,6 +189,47 @@ struct ChatDBReaderTests {
         try f.insert(rowid: 1)
         try f.exec("INSERT INTO chat_message_join (chat_id, message_id) VALUES (2, 1)")
         #expect(try f.reader().poll(afterRowid: 0, limit: 10).rows.map(\.rowid) == [1])
+    }
+
+    /// A message linked to a group and to a 1:1 chat is a group, whatever the join order
+    /// (review minor 6): the reply would reach the group.
+    @Test func messageInAGroupAndA1to1ChatIsAGroup() throws {
+        let f = try FixtureDB()
+        // Joined to the 1:1 chat first (lower chat id), then to the group.
+        try f.insert(rowid: 1, chat: 1)
+        try f.exec("INSERT INTO chat_message_join (chat_id, message_id) VALUES (2, 1)")
+        // Joined to the group first, then to the 1:1 chat.
+        try f.insert(rowid: 2, chat: 2)
+        try f.exec("INSERT INTO chat_message_join (chat_id, message_id) VALUES (1, 2)")
+        // A 1:1 message alone stays 1:1.
+        try f.insert(rowid: 3, chat: 1)
+        let rows = try f.reader().poll(afterRowid: 0, limit: 10).rows
+        #expect(rows.map(\.rowid) == [1, 2, 3])
+        #expect(rows.map(\.isGroup) == [true, true, false])
+        #expect(rows[0].chatGuid == "iMessage;+;chat123")
+    }
+
+    /// The cursor form carries the real MAX(ROWID) and the file identity (review Important 1).
+    @Test func pollReportsDbMaxRowidAndIdentity() throws {
+        let f = try FixtureDB()
+        for r in 1...5 { try f.insert(rowid: Int64(r)) }
+        let reader = f.reader()
+        let after = try reader.poll(afterRowid: 2, limit: 1)
+        #expect(after.maxRowid == 3)
+        #expect(after.dbMaxRowid == 5)
+        // A cursor above the base: nothing read, maxRowid keeps its meaning, dbMaxRowid shows it.
+        let above = try reader.poll(afterRowid: 500, limit: 10)
+        #expect(above.maxRowid == 500)
+        #expect(above.dbMaxRowid == 5)
+        #expect(above.rows.isEmpty)
+        let id = try #require(after.dbId)
+        #expect(try reader.poll(afterRowid: nil, limit: 10).dbId == id)
+
+        // The same path, recreated: a new identity.
+        let g = try FixtureDB()
+        try g.insert(rowid: 1)
+        #expect(try g.reader().poll(afterRowid: nil, limit: 10).dbId != id)
+        #expect(ChatDBReader.fileIdentity(f.path + "-missing") == nil)
     }
 
     @Test func dateConvertedToUnixMs() throws {

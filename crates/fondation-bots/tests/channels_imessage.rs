@@ -13,7 +13,8 @@ use fondation_bots::channels::config::ChannelState;
 use fondation_bots::channels::imessage::{
     AUTOMATION_TEXT, CURSOR_READ_TEXT, CURSOR_SAVE_TEXT, FULL_DISK_ACCESS_TEXT,
     HELPER_UNAVAILABLE_TEXT, IMessageChannel, IMessagePoll, IMessageRow, IMessageRunner,
-    PUSH_FAILED_TEXT, RowVerdict, STALE_AFTER_MS, STOPPED_TEXT, classify,
+    MAX_FUTURE_MS, PUSH_FAILED_TEXT, RESYNC_TEXT, RowVerdict, SEND_TIMEOUT_TEXT, STALE_AFTER_MS,
+    STOPPED_TEXT, classify,
 };
 use fondation_bots::channels::{
     Channel, ChannelError, ChannelHealth, ChannelKind, ChannelStatus, InboxSink,
@@ -205,6 +206,31 @@ fn classify_matrix() {
         classify(&edge, NOW, &r),
         RowVerdict::Deliver { .. }
     ));
+    // More than 5 minutes in the future: invalid, never delivered (review minor 2).
+    let future = IMessageRow {
+        date_ms: NOW + MAX_FUTURE_MS + 1,
+        ..base.clone()
+    };
+    assert_eq!(classify(&future, NOW, &r), RowVerdict::Invalid);
+    let far = IMessageRow {
+        date_ms: NOW + 30 * 24 * HOUR,
+        ..base.clone()
+    };
+    assert_eq!(classify(&far, NOW, &r), RowVerdict::Invalid);
+    let skew = IMessageRow {
+        date_ms: NOW + MAX_FUTURE_MS,
+        ..base.clone()
+    };
+    assert!(matches!(
+        classify(&skew, NOW, &r),
+        RowVerdict::Deliver { .. }
+    ));
+    // Without a guid a replay could not be told apart: never delivered.
+    let no_guid = IMessageRow {
+        guid: String::new(),
+        ..base.clone()
+    };
+    assert_eq!(classify(&no_guid, NOW, &r), RowVerdict::Invalid);
     let no_text = IMessageRow {
         text: None,
         ..base.clone()
@@ -681,7 +707,8 @@ async fn send_is_never_retried_after_a_failure() {
         HelperError::HelperUnavailable("timed out".into()),
     );
     let err = ch.send(ME, &"a".repeat(6000)).await.unwrap_err();
-    assert!(matches!(err, ChannelError::HelperUnavailable));
+    // Its own text: the reply may have left, the helper is not "not running".
+    assert!(matches!(&err, ChannelError::Remote(t) if t == SEND_TIMEOUT_TEXT));
     assert_eq!(helper.calls(IMESSAGE_SEND).len(), 1);
 
     helper.fail_next(
@@ -711,4 +738,146 @@ async fn send_refuses_a_malformed_conversation() {
     // An empty report sends nothing.
     ch.send(ME, "  ").await.unwrap();
     assert!(helper.calls(IMESSAGE_SEND).is_empty());
+}
+
+/// `row`, with another guid (the same message seen again under a new ROWID keeps its guid).
+fn with_guid(row: IMessageRow, guid: &str) -> IMessageRow {
+    IMessageRow {
+        guid: guid.to_string(),
+        ..row
+    }
+}
+
+/// Review Important 1: `chat.db` deleted, then filled again by iCloud with the old messages
+/// under new ROWIDs, some above the old cursor. Nothing already pushed is pushed again.
+#[tokio::test]
+async fn recreated_database_with_old_messages_under_new_rowids_pushes_nothing_again() {
+    let rig = Rig::enabled();
+    rig.helper.set_db_id("100-1.0");
+    rig.helper.add_row(row(11, ME, "Open TextEdit"));
+    assert_eq!(rig.runner().poll_once(NOW).await.unwrap(), 1);
+
+    // The base is recreated; iCloud writes the old message back at ROWID 3.
+    rig.helper.recreate("200-2.0");
+    rig.helper
+        .add_row(with_guid(row(3, ME, "Open TextEdit"), "g11"));
+    assert_eq!(rig.runner().poll_once(NOW).await.unwrap(), 0);
+    assert_eq!(
+        rig.state.imessage_cursor(),
+        Some(3),
+        "resynced to the new end"
+    );
+    let st = rig.status.lock().clone();
+    assert_eq!(st.health, ChannelHealth::Connected);
+    assert_eq!(st.last_error.as_deref(), Some(RESYNC_TEXT));
+
+    // The resync goes on: the same message again above the old cursor, then a new one.
+    rig.helper
+        .add_row(with_guid(row(12, ME, "Open TextEdit"), "g11"));
+    rig.helper.add_row(row(13, ME, "Close TextEdit"));
+    assert_eq!(rig.runner().poll_once(NOW).await.unwrap(), 1);
+    let pushed = rig.sink.pushed();
+    assert_eq!(pushed.len(), 2);
+    assert_eq!(
+        pushed
+            .iter()
+            .filter(|p| p.3.contains("Open TextEdit"))
+            .count(),
+        1,
+        "never replayed"
+    );
+    assert!(pushed[1].3.contains("Close TextEdit"));
+    assert_eq!(rig.state.imessage_cursor(), Some(13));
+    // The note goes once a message is pushed again.
+    assert_eq!(rig.status.lock().last_error, None);
+    // Only guids are kept: no handle, no text.
+    let raw = serde_json::to_string(&rig.state.try_imessage_delivered().unwrap()).unwrap();
+    assert!(!raw.contains("TextEdit") && !raw.contains("+33"), "{raw}");
+}
+
+#[tokio::test]
+async fn same_guid_under_a_higher_rowid_is_not_pushed_twice() {
+    let rig = Rig::enabled();
+    rig.helper.add_row(row(11, ME, "run it"));
+    assert_eq!(rig.runner().poll_once(NOW).await.unwrap(), 1);
+    rig.helper.add_row(with_guid(row(40, ME, "run it"), "g11"));
+    assert_eq!(rig.runner().poll_once(NOW).await.unwrap(), 0);
+    assert_eq!(rig.sink.pushed().len(), 1);
+    assert_eq!(rig.state.imessage_cursor(), Some(40));
+}
+
+#[tokio::test]
+async fn cursor_above_db_max_rowid_resyncs() {
+    let rig = Rig::new();
+    rig.state.set_imessage_cursor(500).unwrap();
+    rig.helper.set_db_id("100-1.0");
+    for id in 1..=3 {
+        rig.helper.add_row(row(id, ME, &format!("m{id}")));
+    }
+    assert_eq!(rig.runner().poll_once(NOW).await.unwrap(), 0);
+    assert!(
+        rig.sink.pushed().is_empty(),
+        "nothing from before the resync"
+    );
+    assert_eq!(rig.state.imessage_cursor(), Some(3));
+    assert_eq!(rig.status.lock().last_error.as_deref(), Some(RESYNC_TEXT));
+    // A healthy poll keeps the note; a new message is pushed and clears it.
+    assert_eq!(rig.runner().poll_once(NOW).await.unwrap(), 0);
+    assert_eq!(rig.status.lock().last_error.as_deref(), Some(RESYNC_TEXT));
+    rig.helper.add_row(row(4, ME, "new"));
+    assert_eq!(rig.runner().poll_once(NOW).await.unwrap(), 1);
+    assert!(rig.sink.pushed()[0].3.contains("\n\nnew\n\n"));
+    assert_eq!(rig.status.lock().last_error, None);
+}
+
+/// `run` keeps the cursor it reached in memory: a resync must reset it too, or it would keep
+/// asking for rows after the old, higher cursor.
+#[tokio::test]
+async fn run_resyncs_its_cursor_in_memory() {
+    let rig = Rig::enabled();
+    rig.helper.set_db_id("100-1.0");
+    for id in 11..=50 {
+        rig.helper.add_skipped(id);
+    }
+    let cancel = CancellationToken::new();
+    let task = tokio::spawn(rig.runner().run(cancel.clone()));
+    wait_for("cursor at 50", || rig.state.imessage_cursor() == Some(50)).await;
+    rig.helper.recreate("200-2.0");
+    rig.helper.add_skipped(2);
+    wait_for("resync", || rig.state.imessage_cursor() == Some(2)).await;
+    rig.helper.add_row(live_row(3, ME, "after"));
+    wait_for("push after resync", || rig.sink.pushed().len() == 1).await;
+    cancel.cancel();
+    tokio::time::timeout(Duration::from_secs(5), task)
+        .await
+        .expect("run returns on cancel")
+        .unwrap();
+    let last = rig.helper.calls(IMESSAGE_POLL).last().unwrap().args.clone();
+    assert!(last["afterRowid"].as_i64().unwrap() < 50, "{last}");
+}
+
+/// Review minor 1: a `null` boolean or an unreadable row never blocks the channel.
+#[tokio::test]
+async fn unreadable_rows_never_block_the_poll() {
+    let rig = Rig::enabled();
+    rig.helper.add_raw_row(json!({
+        "rowid": 11, "guid": "g11", "handle": ME, "chatGuid": null, "isGroup": null,
+        "isFromMe": false, "service": "iMessage", "text": "null group", "dateMs": NOW,
+    }));
+    rig.helper.add_raw_row(json!({
+        "rowid": 12, "guid": "g12", "handle": ME, "isGroup": false, "isFromMe": null,
+        "service": "iMessage", "text": "null from me", "dateMs": NOW,
+    }));
+    rig.helper
+        .add_raw_row(json!({"rowid": 13, "dateMs": "yesterday"}));
+    rig.helper.add_raw_row(json!({"guid": "no rowid"}));
+    assert_eq!(rig.runner().poll_once(NOW).await.unwrap(), 0);
+    assert!(rig.sink.pushed().is_empty());
+    assert_eq!(rig.state.imessage_cursor(), Some(13));
+    let stats = rig.state.imessage_stats();
+    // The null group counts as a group; the two unreadable rows as unsupported.
+    assert_eq!((stats.ignored_unknown, stats.unsupported), (1, 2));
+    assert_eq!(rig.status.lock().health, ChannelHealth::Connected);
+    rig.helper.add_row(row(14, ME, "fine"));
+    assert_eq!(rig.runner().poll_once(NOW).await.unwrap(), 1);
 }

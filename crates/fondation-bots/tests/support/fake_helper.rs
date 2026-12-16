@@ -22,6 +22,10 @@ pub struct FakeHelper {
     /// Rows the helper reads but never sends (reactions, system rows): only `maxRowid`
     /// covers them.
     skipped: Mutex<Vec<i64>>,
+    /// `dbId` sent with every poll (`None`: left out, as an older helper).
+    db_id: Mutex<Option<String>>,
+    /// Raw rows sent as they are, after the typed ones (malformed JSON on purpose).
+    raw_rows: Mutex<Vec<Value>>,
     errors: Mutex<HashMap<String, VecDeque<HelperError>>>,
     calls: Mutex<Vec<HelperRequest>>,
 }
@@ -37,6 +41,24 @@ impl FakeHelper {
 
     pub fn add_skipped(&self, rowid: i64) {
         self.skipped.lock().push(rowid);
+    }
+
+    pub fn set_db_id(&self, id: &str) {
+        *self.db_id.lock() = Some(id.to_string());
+    }
+
+    /// A row as raw JSON (it may not decode); `rowid` decides whether a poll returns it.
+    pub fn add_raw_row(&self, row: Value) {
+        self.raw_rows.lock().push(row);
+    }
+
+    /// `chat.db` deleted and created again: no rows, a new identity.
+    pub fn recreate(&self, new_id: &str) {
+        self.rows.lock().clear();
+        self.skipped.lock().clear();
+        self.raw_rows.lock().clear();
+        *self.max_rowid.lock() = 0;
+        self.set_db_id(new_id);
     }
 
     pub fn set_max_rowid(&self, max: i64) {
@@ -76,6 +98,12 @@ impl FakeHelper {
             .iter()
             .map(|r| r.rowid)
             .chain(skipped.iter().copied())
+            .chain(
+                self.raw_rows
+                    .lock()
+                    .iter()
+                    .filter_map(|r| r["rowid"].as_i64()),
+            )
             .max()
             .unwrap_or(0)
             .max(*self.max_rowid.lock());
@@ -83,6 +111,8 @@ impl FakeHelper {
             return serde_json::to_value(IMessagePoll {
                 max_rowid: base_max,
                 rows: Vec::new(),
+                db_max_rowid: Some(base_max),
+                db_id: self.db_id.lock().clone(),
             })
             .unwrap();
         };
@@ -102,11 +132,26 @@ impl FakeHelper {
             .max()
             .unwrap_or(after)
             .max(after);
-        serde_json::to_value(IMessagePoll {
+        let mut out = serde_json::to_value(IMessagePoll {
             max_rowid,
             rows: picked,
+            db_max_rowid: Some(base_max),
+            db_id: self.db_id.lock().clone(),
         })
-        .unwrap()
+        .unwrap();
+        let raw: Vec<Value> = self
+            .raw_rows
+            .lock()
+            .iter()
+            .filter(|r| r["rowid"].as_i64().is_none_or(|id| id > after))
+            .cloned()
+            .collect();
+        let raw_max = raw.iter().filter_map(|r| r["rowid"].as_i64()).max();
+        if let Some(m) = raw_max.filter(|&m| m > max_rowid) {
+            out["maxRowid"] = json!(m);
+        }
+        out["rows"].as_array_mut().unwrap().extend(raw);
+        out
     }
 }
 

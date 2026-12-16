@@ -123,7 +123,10 @@ struct MessagesRequestsTests {
         let f = try FixtureDB()
         try f.insert(rowid: 1201, text: "Open TextEdit")
         let setCursor = try #require(requests(f).handle(tool: "imessage_poll", args: .object(["afterRowid": .null])))
-        #expect(setCursor == .ok(.object(["maxRowid": .int(1201), "rows": .array([])])))
+        let id = try #require(ChatDBReader.fileIdentity(f.path))
+        #expect(setCursor == .ok(.object([
+            "maxRowid": .int(1201), "rows": .array([]), "dbMaxRowid": .int(1201), "dbId": .string(id),
+        ])))
         let absent = try #require(requests(f).handle(tool: "imessage_poll", args: .emptyObject))
         #expect(absent == setCursor)
 
@@ -134,6 +137,8 @@ struct MessagesRequestsTests {
             return
         }
         #expect(value["maxRowid"] == .int(1201))
+        #expect(value["dbMaxRowid"] == .int(1201))
+        #expect(value["dbId"] == .string(id))
         let row = try #require(value["rows"]?.arrayValue?.first)
         #expect(row == .object([
             "rowid": .int(1201), "guid": .string("guid-1201"), "handle": .string("+33612345678"),

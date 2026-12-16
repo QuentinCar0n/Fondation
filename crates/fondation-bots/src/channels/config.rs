@@ -23,6 +23,13 @@ const MAX_UNKNOWN_FIELD_CHARS: usize = 64;
 
 pub const KV_IMESSAGE_CURSOR: &str = "bots.imessage.cursor";
 pub const KV_IMESSAGE_STATS: &str = "bots.imessage.stats";
+/// Identity of the `chat.db` file the cursor belongs to (`dbId` of `imessage_poll`).
+pub const KV_IMESSAGE_DB_ID: &str = "bots.imessage.db_id";
+/// Guids of the iMessages pushed in the last 24 hours ([`DeliveredGuid`]): a row seen again
+/// under a new ROWID (a recreated `chat.db` filled again by iCloud) is never pushed twice.
+pub const KV_IMESSAGE_DELIVERED: &str = "bots.imessage.delivered";
+/// Most delivered guids kept, the oldest dropped first.
+pub const MAX_DELIVERED_GUIDS: usize = 500;
 const VAULT_PREFIX: &str = "TELEGRAM_BOT_";
 /// Longest vault name (`valid_secret_name` in the daemon).
 const MAX_SECRET_NAME: usize = 64;
@@ -106,6 +113,14 @@ pub struct ChannelStats {
 pub struct BotChannelStats {
     #[serde(default)]
     pub telegram: ChannelStats,
+}
+
+/// A message pushed to an inbox: its `chat.db` guid (no handle, no text) and when.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeliveredGuid {
+    pub guid: String,
+    pub at_ms: i64,
 }
 
 /// Bidi marks and zero-width characters that Contacts and other apps wrap around a copied
@@ -320,6 +335,59 @@ impl ChannelState {
 
     pub fn set_imessage_cursor(&self, rowid: i64) -> Result<(), String> {
         self.write(KV_IMESSAGE_CURSOR, &rowid)
+            .map_err(|_| CURSOR_SAVE_FAILED.to_string())
+    }
+
+    /// The `chat.db` identity stored with the cursor; a store failure is an error.
+    pub fn try_imessage_db_id(&self) -> Result<Option<String>, String> {
+        match self.store.get_kv(KV_IMESSAGE_DB_ID) {
+            Ok(Some(Value::String(s))) => Ok(Some(s)),
+            Ok(_) => Ok(None),
+            Err(e) => {
+                tracing::warn!(error = %e, "bots_channel_state_read_failed");
+                Err(CURSOR_READ_FAILED.to_string())
+            }
+        }
+    }
+
+    pub fn set_imessage_db_id(&self, id: &str) -> Result<(), String> {
+        self.write(KV_IMESSAGE_DB_ID, &id)
+            .map_err(|_| CURSOR_SAVE_FAILED.to_string())
+    }
+
+    /// Guids already pushed. A store failure is an error: without the list, a replayed row
+    /// could not be told apart. An unreadable value reads as empty.
+    pub fn try_imessage_delivered(&self) -> Result<Vec<DeliveredGuid>, String> {
+        match self.store.get_kv(KV_IMESSAGE_DELIVERED) {
+            Ok(Some(v)) => Ok(serde_json::from_value(v).unwrap_or_else(|_| {
+                tracing::warn!("bots_channel_state_unreadable");
+                Vec::new()
+            })),
+            Ok(None) => Ok(Vec::new()),
+            Err(e) => {
+                tracing::warn!(error = %e, "bots_channel_state_read_failed");
+                Err(CURSOR_READ_FAILED.to_string())
+            }
+        }
+    }
+
+    /// Stores `list` without the entries older than `window_ms` before `now_ms`, capped at
+    /// [`MAX_DELIVERED_GUIDS`] (the most recent kept).
+    pub fn set_imessage_delivered(
+        &self,
+        list: &[DeliveredGuid],
+        now_ms: i64,
+        window_ms: i64,
+    ) -> Result<(), String> {
+        let mut kept: Vec<DeliveredGuid> = list
+            .iter()
+            .filter(|d| now_ms.saturating_sub(d.at_ms) <= window_ms)
+            .cloned()
+            .collect();
+        if kept.len() > MAX_DELIVERED_GUIDS {
+            kept.drain(..kept.len() - MAX_DELIVERED_GUIDS);
+        }
+        self.write(KV_IMESSAGE_DELIVERED, &kept)
             .map_err(|_| CURSOR_SAVE_FAILED.to_string())
     }
 
@@ -762,6 +830,31 @@ mod tests {
     }
 
     #[test]
+    fn delivered_guids_are_pruned_and_capped() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = state(dir.path());
+        assert!(s.try_imessage_delivered().unwrap().is_empty());
+        let day = 24 * 3600 * 1000;
+        let mut list = vec![DeliveredGuid {
+            guid: "old".into(),
+            at_ms: 0,
+        }];
+        list.extend((0..600).map(|i| DeliveredGuid {
+            guid: format!("g{i}"),
+            at_ms: day + i,
+        }));
+        s.set_imessage_delivered(&list, day + 1000, day).unwrap();
+        let kept = s.try_imessage_delivered().unwrap();
+        assert_eq!(kept.len(), MAX_DELIVERED_GUIDS);
+        assert!(kept.iter().all(|d| d.guid != "old"));
+        assert_eq!(kept.first().unwrap().guid, "g100");
+        assert_eq!(kept.last().unwrap().guid, "g599");
+        assert_eq!(s.try_imessage_db_id().unwrap(), None);
+        s.set_imessage_db_id("12-34.5").unwrap();
+        assert_eq!(s.try_imessage_db_id().unwrap().as_deref(), Some("12-34.5"));
+    }
+
+    #[test]
     fn forget_bot_clears_its_keys_only() {
         let dir = tempfile::tempdir().unwrap();
         let s = state(dir.path());
@@ -805,6 +898,8 @@ mod tests {
             telegram_offset_key("bot_x"),
             KV_IMESSAGE_CURSOR.to_string(),
             KV_IMESSAGE_STATS.to_string(),
+            KV_IMESSAGE_DB_ID.to_string(),
+            KV_IMESSAGE_DELIVERED.to_string(),
         ] {
             assert!(key.starts_with("bots."), "{key}");
             assert!(!client.contains(&key.as_str()), "{key}");

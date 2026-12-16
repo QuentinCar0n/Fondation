@@ -19,11 +19,11 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use parking_lot::{Mutex, RwLock};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use super::config::{ChannelState, normalize_handle};
+use super::config::{ChannelState, DeliveredGuid, normalize_handle};
 use super::{
     Channel, ChannelError, ChannelHealth, ChannelKind, ChannelStatus, InboxSink, MAX_CHUNK_UTF16,
     MAX_CHUNKS, channel_body, split_message,
@@ -34,6 +34,9 @@ use crate::model::BotWorkspace;
 
 /// A row older than this when read is skipped (plan decision 4).
 pub const STALE_AFTER_MS: i64 = 24 * 3600 * 1000;
+/// A row dated further than this in the future is skipped as invalid: a clock set back, or a
+/// forged date, must not slip past the 24 hour window.
+pub const MAX_FUTURE_MS: i64 = 5 * 60 * 1000;
 /// Rows asked per `imessage_poll`.
 pub const POLL_LIMIT: i64 = 200;
 /// The only service answered: never SMS (or RCS), whose replies would leave through the
@@ -55,6 +58,14 @@ pub const CHAT_DB_UNREADABLE_TEXT: &str = "The Messages history could not be rea
 pub const MESSAGES_FAILED_TEXT: &str = "Messages could not send the reply.";
 /// Any other helper failure (bad arguments, unreadable reply...).
 pub const HELPER_ERROR_TEXT: &str = "Fondation Computer Helper returned an error.";
+/// `imessage_send` got no answer in time (the daemon's 60 s, or the helper's 45 s for
+/// osascript): Messages may still send it, so it is never sent again.
+pub const SEND_TIMEOUT_TEXT: &str =
+    "The reply may have been sent: Messages did not answer in time.";
+/// Status note after the cursor was moved to the end of a recreated `chat.db`: messages
+/// written before it are never pushed. Shown until the next message is pushed.
+pub const RESYNC_TEXT: &str =
+    "The Messages history changed: Fondation now reads only new messages.";
 /// `imessage_send` refused while the global stop is on.
 pub const STOPPED_TEXT: &str = "The reply was not sent: Fondation is stopped.";
 /// The cursor could not be written to the store.
@@ -76,10 +87,15 @@ fn yes() -> bool {
     true
 }
 
+/// A boolean that may come as `null`: read as `true` (fail closed, never answered).
+fn bool_or_true<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(Option::<bool>::deserialize(d)?.unwrap_or(true))
+}
+
 /// One `chat.db` row as the helper sends it. A nil field comes as `null`; an older helper
-/// left it out: every optional field has a default, so both read as `None`. A row that lacks
-/// `isGroup` or `isFromMe` counts as a group or as the user's own (fail closed, never
-/// answered); one without `dateMs` is stale.
+/// left it out: every optional field has a default, so both read as `None`. A row whose
+/// `isGroup` or `isFromMe` is absent or `null` counts as a group or as the user's own (fail
+/// closed, never answered); one without `dateMs` is stale.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IMessageRow {
@@ -90,9 +106,9 @@ pub struct IMessageRow {
     pub handle: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_guid: Option<String>,
-    #[serde(default = "yes")]
+    #[serde(default = "yes", deserialize_with = "bool_or_true")]
     pub is_group: bool,
-    #[serde(default = "yes")]
+    #[serde(default = "yes", deserialize_with = "bool_or_true")]
     pub is_from_me: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service: Option<String>,
@@ -110,6 +126,43 @@ pub struct IMessagePoll {
     pub max_rowid: i64,
     #[serde(default)]
     pub rows: Vec<IMessageRow>,
+    /// The real `MAX(ROWID)` of the base. Below the cursor: the base was recreated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub db_max_rowid: Option<i64>,
+    /// Identity of the `chat.db` file. A new value: the base was recreated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub db_id: Option<String>,
+}
+
+/// `imessage_poll` as read off the wire: each row is decoded on its own, so one unreadable
+/// row never blocks the channel.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawPoll {
+    max_rowid: i64,
+    #[serde(default)]
+    rows: Vec<Value>,
+    #[serde(default)]
+    db_max_rowid: Option<i64>,
+    #[serde(default)]
+    db_id: Option<String>,
+}
+
+/// One row of a [`RawPoll`].
+enum Item {
+    Row(IMessageRow),
+    /// Could not be decoded; its ROWID when that much was readable. Never pushed.
+    Unreadable(Option<i64>),
+}
+
+impl Item {
+    fn from_value(v: Value) -> Self {
+        let rowid = v.get("rowid").and_then(Value::as_i64);
+        match serde_json::from_value(v) {
+            Ok(row) => Item::Row(row),
+            Err(_) => Item::Unreadable(rowid),
+        }
+    }
 }
 
 /// Fate of one row.
@@ -129,14 +182,16 @@ pub enum RowVerdict {
     Group,
     /// Older than [`STALE_AFTER_MS`] when read. Not counted.
     Stale,
+    /// Dated more than [`MAX_FUTURE_MS`] ahead, or without a guid. Not counted.
+    Invalid,
     /// A listed sender's message without text (photo, sticker...). Counted as unsupported.
     NotText,
     /// SMS or another service. Not counted.
     NotIMessage,
 }
 
-/// Decides a row's fate, in this order: from me, not iMessage, unknown handle, group, stale,
-/// no text. `routes` maps a normalised handle to the bot that owns it.
+/// Decides a row's fate, in this order: from me, not iMessage, unknown handle, group, dated
+/// in the future, stale, no guid, no text. `routes` maps a normalised handle to the bot that owns it.
 pub fn classify(row: &IMessageRow, now_ms: i64, routes: &HashMap<String, String>) -> RowVerdict {
     if row.is_from_me {
         return RowVerdict::FromMe;
@@ -153,8 +208,14 @@ pub fn classify(row: &IMessageRow, now_ms: i64, routes: &HashMap<String, String>
     if row.is_group {
         return RowVerdict::Group;
     }
+    if row.date_ms.saturating_sub(now_ms) > MAX_FUTURE_MS {
+        return RowVerdict::Invalid;
+    }
     if now_ms.saturating_sub(row.date_ms) > STALE_AFTER_MS {
         return RowVerdict::Stale;
+    }
+    if row.guid.trim().is_empty() {
+        return RowVerdict::Invalid;
     }
     match row.text.as_deref() {
         Some(text) if !text.trim().is_empty() => RowVerdict::Deliver {
@@ -200,6 +261,18 @@ fn helper_error(e: &HelperError) -> ChannelError {
     }
 }
 
+/// Like [`helper_error`], but a send that timed out says the reply may have left.
+fn send_error(e: &HelperError) -> ChannelError {
+    match e {
+        HelperError::HelperUnavailable(m)
+            if m == "timed out" || m == "messages_failed: timeout" =>
+        {
+            ChannelError::Remote(SEND_TIMEOUT_TEXT.into())
+        }
+        other => helper_error(other),
+    }
+}
+
 /// Text shown in the channel status for an error.
 pub fn status_text(e: &ChannelError) -> String {
     match e {
@@ -217,6 +290,11 @@ fn error_kind(e: &ChannelError) -> &'static str {
         ChannelError::NotAllowed => "not_allowed",
         ChannelError::Local(_) => "local_store",
     }
+}
+
+/// Status texts that a working poll keeps: they are cleared by the next pushed message.
+fn is_note(text: Option<&str>) -> bool {
+    matches!(text, Some(PUSH_FAILED_TEXT) | Some(RESYNC_TEXT))
 }
 
 fn now_ms() -> i64 {
@@ -253,7 +331,7 @@ impl Channel for IMessageChannel {
             let req = request(IMESSAGE_SEND, json!({ "handle": handle, "text": chunk }));
             if let Err(e) = self.helper.call(req).await {
                 tracing::warn!(error = e.code(), chunk = i, "bots_imessage_send_failed");
-                return Err(helper_error(&e));
+                return Err(send_error(&e));
             }
         }
         tracing::debug!(chunks = chunks.len(), "bots_imessage_reply_sent");
@@ -264,9 +342,12 @@ impl Channel for IMessageChannel {
 /// What one `imessage_poll` brought.
 enum Batch {
     /// First poll of a fresh channel: only `MAX(ROWID)`, where the cursor goes.
-    First { max_rowid: i64 },
+    First {
+        max_rowid: i64,
+        db_id: Option<String>,
+    },
     /// Rows after `cursor`.
-    Rows { cursor: i64, poll: IMessagePoll },
+    Rows { cursor: i64, poll: RawPoll },
 }
 
 /// Result of one processed batch.
@@ -274,7 +355,14 @@ struct Processed {
     pushed: usize,
     /// Cursor reached (already stored).
     cursor: i64,
+    /// The cursor was moved back to the end of a recreated base: the runner forgets the
+    /// higher cursor it kept in memory.
+    rebased: bool,
 }
+
+/// Window of the delivered guids: the stale window plus the future margin, so a row is
+/// remembered for as long as it could still pass [`classify`].
+const DELIVERED_WINDOW_MS: i64 = STALE_AFTER_MS + MAX_FUTURE_MS;
 
 /// The poll of the Mac's iMessage account, shared by every bot: a row goes to the bot whose
 /// list holds its handle.
@@ -291,8 +379,8 @@ impl IMessageRunner {
     /// Polls every 2 s until `cancel`. `Connecting`, then `Connected` after the first poll
     /// that works. Any failure (a missing permission, the helper away, the store) sets `Error`
     /// with a fixed text and waits 2, 4, 8... 30 s. The cursor reached is kept in memory: a
-    /// store that loses it never sends the poll back to `MAX(ROWID)`. Cancelling never cuts a
-    /// row between its cursor and its push.
+    /// store that loses it never sends the poll back to `MAX(ROWID)`; only a recreated base
+    /// moves it back. Cancelling never cuts a row between its cursor and its push.
     pub async fn run(self, cancel: CancellationToken) {
         self.set_status(ChannelHealth::Connecting, None);
         tracing::info!("bots_imessage_poll_started");
@@ -310,7 +398,11 @@ impl IMessageRunner {
             };
             let wait = match result {
                 Ok(p) => {
-                    known = Some(p.cursor).max(known);
+                    known = if p.rebased {
+                        Some(p.cursor)
+                    } else {
+                        Some(p.cursor).max(known)
+                    };
                     self.connected();
                     backoff = FIRST_BACKOFF;
                     POLL_INTERVAL
@@ -358,6 +450,7 @@ impl IMessageRunner {
                 let poll = self.call_poll(json!({ "afterRowid": null })).await?;
                 Ok(Batch::First {
                     max_rowid: poll.max_rowid,
+                    db_id: poll.db_id,
                 })
             }
             Some(cursor) => {
@@ -370,7 +463,7 @@ impl IMessageRunner {
         }
     }
 
-    async fn call_poll(&self, args: Value) -> Result<IMessagePoll, ChannelError> {
+    async fn call_poll(&self, args: Value) -> Result<RawPoll, ChannelError> {
         let resp = self
             .helper
             .call(request(IMESSAGE_POLL, args))
@@ -387,30 +480,74 @@ impl IMessageRunner {
     }
 
     async fn process(&self, batch: Batch, read_ms: i64) -> Result<Processed, ChannelError> {
-        let (mut reached, poll) = match batch {
-            Batch::First { max_rowid } => {
+        let (cursor, poll) = match batch {
+            Batch::First { max_rowid, db_id } => {
                 let cursor = max_rowid.max(0);
                 self.save_cursor(cursor)?;
+                if let Some(id) = db_id {
+                    self.save_db_id(&id)?;
+                }
                 tracing::info!("bots_imessage_cursor_initialised");
-                return Ok(Processed { pushed: 0, cursor });
+                return Ok(Processed {
+                    pushed: 0,
+                    cursor,
+                    rebased: false,
+                });
             }
             Batch::Rows { cursor, poll } => (cursor, poll),
         };
+        if let Some(rebased) = self.rebase_if_recreated(cursor, &poll)? {
+            return Ok(rebased);
+        }
+        let mut delivered = self
+            .state
+            .try_imessage_delivered()
+            .map_err(|_| ChannelError::Local(CURSOR_READ_TEXT.into()))?;
         let routes = self.routes.read().clone();
+        let mut reached = cursor;
         let (mut pushed, mut ignored, mut unsupported, mut skipped) = (0usize, 0, 0, 0);
-        for row in &poll.rows {
+        let rows = poll.rows.len();
+        for item in poll.rows.into_iter().map(Item::from_value) {
+            let row = match item {
+                Item::Row(row) => row,
+                Item::Unreadable(rowid) => {
+                    // Never pushed; the cursor moves past it so it cannot block the channel.
+                    if let Some(id) = rowid.filter(|&id| id > reached) {
+                        self.save_cursor(id)?;
+                        reached = id;
+                    }
+                    tracing::warn!("bots_imessage_row_unreadable");
+                    unsupported += 1;
+                    self.count_unsupported();
+                    continue;
+                }
+            };
             if row.rowid <= reached {
                 continue; // already passed: never seen twice
             }
             // The cursor first: a crash after this line loses the row, never replays it.
             self.save_cursor(row.rowid)?;
             reached = row.rowid;
-            match classify(row, read_ms, &routes) {
+            match classify(&row, read_ms, &routes) {
                 RowVerdict::Deliver {
                     bot_id,
                     handle,
                     text,
                 } => {
+                    // The same message under a new ROWID (a base filled again by iCloud).
+                    if delivered.iter().any(|d| d.guid == row.guid) {
+                        tracing::info!(bot_id = %bot_id, "bots_imessage_duplicate_skipped");
+                        skipped += 1;
+                        continue;
+                    }
+                    delivered.push(DeliveredGuid {
+                        guid: row.guid.clone(),
+                        at_ms: now_ms(),
+                    });
+                    // Remembered before the push, like the cursor.
+                    self.state
+                        .set_imessage_delivered(&delivered, now_ms(), DELIVERED_WINDOW_MS)
+                        .map_err(|_| ChannelError::Local(CURSOR_SAVE_TEXT.into()))?;
                     let body = channel_body(ChannelKind::Imessage, &handle, &text);
                     let result = self
                         .sink
@@ -422,7 +559,7 @@ impl IMessageRunner {
                         {
                             let mut st = self.status.lock();
                             st.last_message_ms = Some(at);
-                            if st.last_error.as_deref() == Some(PUSH_FAILED_TEXT) {
+                            if is_note(st.last_error.as_deref()) {
                                 st.last_error = None;
                             }
                         }
@@ -443,11 +580,12 @@ impl IMessageRunner {
                 }
                 RowVerdict::NotText => {
                     unsupported += 1;
-                    self.state.record_unsupported(ChannelKind::Imessage, None);
-                    let mut st = self.status.lock();
-                    st.unsupported = st.unsupported.saturating_add(1);
+                    self.count_unsupported();
                 }
-                RowVerdict::FromMe | RowVerdict::Stale | RowVerdict::NotIMessage => skipped += 1,
+                RowVerdict::FromMe
+                | RowVerdict::Stale
+                | RowVerdict::Invalid
+                | RowVerdict::NotIMessage => skipped += 1,
             }
         }
         // Reactions and system rows the helper passed over still move the cursor.
@@ -455,9 +593,9 @@ impl IMessageRunner {
             self.save_cursor(poll.max_rowid)?;
             reached = poll.max_rowid;
         }
-        if !poll.rows.is_empty() {
+        if rows > 0 {
             tracing::debug!(
-                rows = poll.rows.len(),
+                rows,
                 pushed,
                 ignored,
                 unsupported,
@@ -468,7 +606,56 @@ impl IMessageRunner {
         Ok(Processed {
             pushed,
             cursor: reached,
+            rebased: false,
         })
+    }
+
+    /// A recreated `chat.db` (another `dbId`, or a `MAX(ROWID)` below the cursor): the cursor
+    /// goes to the new base's end, as at a first enable, and nothing of this batch is pushed.
+    /// A first `dbId` (none stored yet) is only recorded.
+    fn rebase_if_recreated(
+        &self,
+        cursor: i64,
+        poll: &RawPoll,
+    ) -> Result<Option<Processed>, ChannelError> {
+        let stored = self
+            .state
+            .try_imessage_db_id()
+            .map_err(|_| ChannelError::Local(CURSOR_READ_TEXT.into()))?;
+        let new_file = matches!((&stored, &poll.db_id), (Some(a), Some(b)) if a != b);
+        let below = poll.db_max_rowid.is_some_and(|m| m < cursor);
+        if !new_file && !below {
+            if stored.is_none()
+                && let Some(id) = &poll.db_id
+            {
+                self.save_db_id(id)?;
+            }
+            return Ok(None);
+        }
+        let end = poll.db_max_rowid.unwrap_or(poll.max_rowid).max(0);
+        self.save_cursor(end)?;
+        if let Some(id) = &poll.db_id {
+            self.save_db_id(id)?;
+        }
+        tracing::info!(new_file, below, "bots_imessage_cursor_rebased");
+        self.status.lock().last_error = Some(RESYNC_TEXT.into());
+        Ok(Some(Processed {
+            pushed: 0,
+            cursor: end,
+            rebased: true,
+        }))
+    }
+
+    fn save_db_id(&self, id: &str) -> Result<(), ChannelError> {
+        self.state
+            .set_imessage_db_id(id)
+            .map_err(|_| ChannelError::Local(CURSOR_SAVE_TEXT.into()))
+    }
+
+    fn count_unsupported(&self) {
+        self.state.record_unsupported(ChannelKind::Imessage, None);
+        let mut st = self.status.lock();
+        st.unsupported = st.unsupported.saturating_add(1);
     }
 
     fn save_cursor(&self, rowid: i64) -> Result<(), ChannelError> {
@@ -483,11 +670,11 @@ impl IMessageRunner {
         st.last_error = error;
     }
 
-    /// `Connected`; a push failure stays shown until a later push works.
+    /// `Connected`; a push failure or a resync note stays shown until a later push works.
     fn connected(&self) {
         let mut st = self.status.lock();
         st.health = ChannelHealth::Connected;
-        if st.last_error.as_deref() != Some(PUSH_FAILED_TEXT) {
+        if !is_note(st.last_error.as_deref()) {
             st.last_error = None;
         }
     }
@@ -521,9 +708,18 @@ mod tests {
         ));
         assert_eq!(db.to_string(), CHAT_DB_UNREADABLE_TEXT);
         let osa = helper_error(&HelperError::HelperUnavailable(
-            "messages_failed: timeout".into(),
+            "messages_failed: osascript_error 1".into(),
         ));
         assert_eq!(osa.to_string(), MESSAGES_FAILED_TEXT);
+        // A send that timed out may have left: its own text, never "not running".
+        for m in ["timed out", "messages_failed: timeout"] {
+            let e = send_error(&HelperError::HelperUnavailable(m.into()));
+            assert_eq!(status_text(&e), SEND_TIMEOUT_TEXT, "{m}");
+        }
+        assert!(matches!(
+            send_error(&HelperError::HelperUnavailable("connect: refused".into())),
+            ChannelError::HelperUnavailable
+        ));
         assert_eq!(
             helper_error(&HelperError::Stopped).to_string(),
             STOPPED_TEXT

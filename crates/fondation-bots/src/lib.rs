@@ -69,4 +69,7 @@ pub struct BotsRuntime {
     /// The daemon's one cost ledger, shared with the native engine (amounts not yet written
     /// count too): today's spend of each native bot.
     pub ledger: Arc<engine_native::cost::CostLedger>,
+    /// Every channel of every bot (P3): settings, polls and replies. Also the supervisor's
+    /// reply hook.
+    pub channels: Arc<channels::hub::ChannelHub>,
 }

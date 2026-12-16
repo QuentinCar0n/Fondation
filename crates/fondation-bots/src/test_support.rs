@@ -397,6 +397,21 @@ pub fn test_bot(id: &str, thread_id: &str) -> Bot {
     }
 }
 
+/// A vault that holds nothing and accepts every write (the channel hub of [`runtime`]).
+struct EmptyVault;
+
+impl crate::channels::SecretVault for EmptyVault {
+    fn get(&self, _name: &str) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    fn put(&self, _name: &str, _value: &str, _description: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn delete(&self, _name: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
 /// Runtime with its store in `dir` and bot folders under `dir/bots`.
 pub fn runtime(dir: &Path) -> TestRuntime {
     let fs = Arc::new(fondation_store::FondationStore::open(dir).expect("open store"));
@@ -426,6 +441,18 @@ pub fn runtime(dir: &Path) -> TestRuntime {
         config,
     );
     engine.attach(&supervisor);
+    let channels = crate::channels::hub::ChannelHub::new(crate::channels::hub::ChannelDeps {
+        store: store.fondation().clone(),
+        sink: Arc::new(crate::api::RuntimeInboxSink::from_parts(
+            store.clone(),
+            &supervisor,
+        )),
+        vault: Arc::new(EmptyVault),
+        helper: helper.clone(),
+        // Nothing listens there: no test reaches Telegram through this runtime.
+        telegram_api_url: "http://127.0.0.1:9".into(),
+        imessage_supported: false,
+    });
     TestRuntime {
         rt: BotsRuntime {
             store,
@@ -438,6 +465,7 @@ pub fn runtime(dir: &Path) -> TestRuntime {
             approvals,
             screens: Arc::new(ScreenSlots::new()),
             ledger,
+            channels,
         },
         helper,
         host,

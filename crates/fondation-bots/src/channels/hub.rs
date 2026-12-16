@@ -26,6 +26,7 @@ use async_trait::async_trait;
 use fondation_store::FondationStore;
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -70,6 +71,10 @@ pub const SHUT_DOWN_TEXT: &str = "Fondation is shutting down.";
 pub const CHANNEL_OFF_TEXT: &str = "Turn the channel on first.";
 pub const CANCELLED_TEXT: &str = "The message was cancelled.";
 pub const BUSY_TEXT: &str = "Too many replies are on their way. Try again later.";
+/// Start of the refusal of an iMessage sender another bot already lists (then ` (<name>).`).
+pub const SENDER_TAKEN_TEXT: &str = "This sender already talks to another bot";
+/// Start of the refusal of a Telegram token another bot already stores (then ` (<name>).`).
+pub const TOKEN_TAKEN_TEXT: &str = "This token is already used by another bot";
 const LIST_FAILED_TEXT: &str = "Could not read the bots.";
 const CURSOR_RESET_TEXT: &str = "Could not save the channel position.";
 
@@ -397,6 +402,11 @@ impl ChannelHub {
         let mut username = old.bot_username.clone();
         let new_api = match token {
             Some(token) => {
+                if let Some(name) = self.token_owner(&bot.id, &token).await? {
+                    return Err(ChannelError::Config(format!(
+                        "{TOKEN_TAKEN_TEXT} ({name})."
+                    )));
+                }
                 let api = Arc::new(TelegramApi::new(&self.deps.telegram_api_url, token.clone()));
                 let info = api.get_me().await.map_err(|e| {
                     tracing::warn!(bot_id = %bot.id, "bots_telegram_token_refused");
@@ -495,9 +505,15 @@ impl ChannelHub {
                 let Some(theirs) = theirs.imessage.filter(|i| i.enabled) else {
                     continue;
                 };
-                if handles.iter().any(|h| theirs.allowed_handles.contains(h)) {
+                // Their list normalised too: an older setting may hold another form.
+                let taken = theirs
+                    .allowed_handles
+                    .iter()
+                    .filter_map(|t| normalize_handle(t).ok())
+                    .any(|t| handles.contains(&t));
+                if taken {
                     return Err(ChannelError::Config(format!(
-                        "This sender already talks to another bot ({}).",
+                        "{SENDER_TAKEN_TEXT} ({}).",
                         other.name
                     )));
                 }
@@ -738,6 +754,28 @@ impl ChannelHub {
             tracing::warn!(bot_id, "bots_telegram_token_delete_failed");
         }
         self.tokens.lock().insert(bot_id.to_string(), false);
+    }
+
+    /// Name of another bot whose stored Telegram token is `token`: two polls on one token
+    /// conflict, and replies would leave as the wrong bot. Compares SHA-256 digests of the
+    /// vault values; neither value is logged. Runs under `config_gate`, so two saves of one
+    /// token cannot both pass.
+    async fn token_owner(&self, bot_id: &str, token: &str) -> Result<Option<String>, ChannelError> {
+        let bots = self.bots.list_bots().map_err(|e| {
+            tracing::warn!(error = %e, "bots_channel_list_failed");
+            ChannelError::Local(LIST_FAILED_TEXT.into())
+        })?;
+        let wanted = Sha256::digest(token.as_bytes());
+        for other in bots.iter().filter(|b| b.id != bot_id) {
+            let Some(stored) = self.vault_get(&telegram_secret_name(&other.id)).await? else {
+                continue;
+            };
+            if Sha256::digest(stored.trim().as_bytes()) == wanted {
+                tracing::warn!(bot_id, "bots_telegram_token_taken");
+                return Ok(Some(other.name.clone()));
+            }
+        }
+        Ok(None)
     }
 
     /// Whether a token is stored: the noted answer, else one vault read.

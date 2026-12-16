@@ -20,9 +20,13 @@ pub const BAD_REQUEST: &str = "bad_request";
 pub const CONFLICT: &str = "conflict";
 pub const TOO_LARGE: &str = "too_large";
 pub const INTERNAL: &str = "internal";
+pub const BAD_TELEGRAM_TOKEN: &str = "bad_telegram_token";
+pub const TELEGRAM_TOKEN_IN_USE: &str = "telegram_token_in_use";
+pub const SENDER_IN_USE: &str = "sender_in_use";
+pub const CHANNEL_FAILED: &str = "channel_failed";
 
 /// Every code, with the status it comes with.
-pub const ALL: [(&str, u16); 16] = [
+pub const ALL: [(&str, u16); 20] = [
     (INVALID_SECRET_ID, 400),
     (MODEL_VENDOR_MISMATCH, 400),
     (UNPRICED_MODEL, 400),
@@ -39,6 +43,10 @@ pub const ALL: [(&str, u16); 16] = [
     (CONFLICT, 409),
     (TOO_LARGE, 413),
     (INTERNAL, 500),
+    (BAD_TELEGRAM_TOKEN, 400),
+    (TELEGRAM_TOKEN_IN_USE, 409),
+    (SENDER_IN_USE, 409),
+    (CHANNEL_FAILED, 502),
 ];
 
 /// Whether `(code, status)` is a pair of the contract.

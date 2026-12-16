@@ -16,7 +16,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::BotsRuntime;
-use crate::channels::InboxSink;
+use crate::channels::api::channel_routes;
+use crate::channels::{ChannelKind, InboxSink};
 use crate::coded::Coded;
 use crate::computer::mcp::mcp_routes;
 use crate::computer::{CONTROL_STATUS, HelperRequest, HelperStatus};
@@ -44,11 +45,11 @@ const ENGINE_UNAVAILABLE: &str = "Engine not available yet";
 /// native turns are refused until it can).
 const COST_UNREADABLE: &str = "Today's spend could not be read";
 
-type ApiErr = (StatusCode, Json<Value>);
-type ApiResult<T> = Result<T, ApiErr>;
+pub(crate) type ApiErr = (StatusCode, Json<Value>);
+pub(crate) type ApiResult<T> = Result<T, ApiErr>;
 
 /// A refusal with its stable code (`error_codes`, contract `docs/bots/error-codes.json`).
-fn refuse(status: StatusCode, code: &str, msg: impl Into<String>) -> ApiErr {
+pub(crate) fn refuse(status: StatusCode, code: &str, msg: impl Into<String>) -> ApiErr {
     debug_assert!(
         codes::is_contract(code, status.as_u16()),
         "{code} {status} is not in docs/bots/error-codes.json"
@@ -58,18 +59,18 @@ fn refuse(status: StatusCode, code: &str, msg: impl Into<String>) -> ApiErr {
 
 /// A refusal whose code follows its status (`bad_request`, `not_found`, `conflict`...). A
 /// status the contract has no generic code for is sent as the contract's (400 or 500).
-fn api_err(status: StatusCode, msg: impl Into<String>) -> ApiErr {
+pub(crate) fn api_err(status: StatusCode, msg: impl Into<String>) -> ApiErr {
     let (code, sent) = codes::generic(status.as_u16());
     debug_assert_eq!(status.as_u16(), sent, "api_err status outside the contract");
     let sent = StatusCode::from_u16(sent).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     refuse(sent, code, msg)
 }
 
-fn bad(msg: impl Into<String>) -> ApiErr {
+pub(crate) fn bad(msg: impl Into<String>) -> ApiErr {
     api_err(StatusCode::BAD_REQUEST, msg)
 }
 
-fn not_found() -> ApiErr {
+pub(crate) fn not_found() -> ApiErr {
     api_err(StatusCode::NOT_FOUND, "Not found")
 }
 
@@ -111,7 +112,7 @@ fn check_id(id: &str) -> ApiResult<()> {
     }
 }
 
-fn load_bot(rt: &BotsRuntime, id: &str) -> ApiResult<Bot> {
+pub(crate) fn load_bot(rt: &BotsRuntime, id: &str) -> ApiResult<Bot> {
     check_id(id)?;
     rt.store
         .get_bot(id)
@@ -402,6 +403,9 @@ async fn delete_bot(
     Coded(AxPath(id)): Coded<AxPath<String>>,
 ) -> ApiResult<StatusCode> {
     let bot = load_bot(&rt, &id)?;
+    // Channels first: no poll pushes a new entry from here on, no reply leaves, and the
+    // Telegram token leaves the vault.
+    rt.channels.remove_bot(&id).await;
     rt.supervisor.remove_bot(&id);
     let now = now_ms(&rt);
     rt.store.fail_pending(&id, now).map_err(store_err)?;
@@ -442,6 +446,14 @@ async fn post_inbox(
     if p.body.trim().is_empty() {
         return Err(bad("Body is empty"));
     }
+    // Only the channel hub writes channel entries: their reply goes to `sourceRef`, which a
+    // client must not choose.
+    if p.source
+        .as_ref()
+        .is_some_and(|s| ChannelKind::from_source(s).is_some())
+    {
+        return Err(bad(CHANNEL_SOURCE_REFUSED));
+    }
     let out = push_and_wake(
         &rt.store,
         &rt.supervisor,
@@ -480,6 +492,9 @@ fn push_and_wake(
     supervisor.notify(&bot_id);
     Ok(out)
 }
+
+/// Refusal of a `POST /api/bots/{id}/inbox` whose source is a channel.
+const CHANNEL_SOURCE_REFUSED: &str = "Telegram and iMessage entries come from their channel only.";
 
 /// Fixed texts of [`enqueue`]: never the body, a sender or a store message.
 const ENQUEUE_NO_BOT: &str = "This bot does not exist.";
@@ -544,9 +559,14 @@ pub struct RuntimeInboxSink {
 
 impl RuntimeInboxSink {
     pub fn new(rt: &BotsRuntime) -> Self {
+        Self::from_parts(rt.store.clone(), &rt.supervisor)
+    }
+
+    /// The sink before the [`BotsRuntime`] exists (it holds the channel hub built with it).
+    pub fn from_parts(store: Arc<BotStore>, supervisor: &Arc<BotSupervisor>) -> Self {
         Self {
-            store: rt.store.clone(),
-            supervisor: Arc::downgrade(&rt.supervisor),
+            store,
+            supervisor: Arc::downgrade(supervisor),
         }
     }
 }
@@ -1060,6 +1080,7 @@ pub(crate) fn bots_router_with(rt: BotsRuntime, bench: bool) -> Router {
             "/api/bots/{id}/cards/{request_id}/preview",
             get(get_card_preview),
         )
+        .merge(channel_routes())
         .merge(mcp_routes())
         .with_state(rt)
 }

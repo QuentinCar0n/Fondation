@@ -25,6 +25,7 @@ use axum::extract::{Request, State};
 use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use fondation_bots::api::RuntimeInboxSink;
 use fondation_bots::computer::gateway::SupervisorToolGate;
 use fondation_bots::computer::{
     HelperClient, HelperError, HelperRequest, HelperResponse, helper_client_from_env, mcp,
@@ -877,6 +878,35 @@ pub fn import_write_refused(rt: &FondationRuntime) -> Option<&'static str> {
     refused.then_some(IMPORT_TOKEN_REFUSED)
 }
 
+/// Refusal of an `/api/kv` read of channel data without the API token (401).
+pub const CHANNEL_KV_READ_REFUSED: &str = "Reading bot channel data needs the Fondation API token (Authorization: Bearer), even on this Mac.";
+
+/// Whether `key` holds bot channel data (P3): a bot's channel settings (allowed Telegram ids
+/// and iMessage handles), its counters and recent unknown senders, the Telegram offset, and the
+/// iMessage cursor and delivered guids (`bots.<bot>.channels`, `bots.<bot>.channels.stats`,
+/// `bots.<bot>.telegram.*`, `bots.imessage.*`).
+pub fn kv_key_is_channel_data(key: &str) -> bool {
+    key.strip_prefix("bots.").is_some_and(|rest| {
+        rest.split('.')
+            .any(|seg| matches!(seg, "channels" | "telegram" | "imessage"))
+    })
+}
+
+/// Refusal of an `/api/kv` read of channel data ([`kv_key_is_channel_data`]) without the API
+/// token, under the rule of [`needs_local_token`] (the channel view needs it too): who may
+/// drive a bot from Telegram or iMessage is not for any local process to read. `None` for any
+/// other key.
+pub fn kv_read_refusal(rt: &FondationRuntime, key: &str) -> Option<&'static str> {
+    if !kv_key_is_channel_data(key) {
+        return None;
+    }
+    let refused = guarded_write_token_refused(rt);
+    if refused {
+        tracing::warn!("bots_channel_kv_read_without_token_refused");
+    }
+    refused.then_some(CHANNEL_KV_READ_REFUSED)
+}
+
 /// Whether `/api/kv/{key}` holds the model prices (`usage.model_prices`): its writes follow
 /// [`price_write_refused`], like `PUT /api/usage/prices`.
 pub fn kv_key_is_prices(key: &str) -> bool {
@@ -1003,6 +1033,19 @@ pub fn install_full(
         engines.clone(),
         supervisor_config(),
     );
+    // The channels (P3) push into the inbox through the store and wake the supervisor; the
+    // supervisor hands each finished turn back to them (the reply goes out on the channel the
+    // entry came from). The hook is set before the supervisor starts, so a turn resumed at
+    // boot still gets its reply.
+    let channels = crate::bot_channels::channel_hub(
+        Arc::clone(&rt.store),
+        Arc::new(RuntimeInboxSink::from_parts(
+            Arc::clone(&store),
+            &supervisor,
+        )),
+        Arc::clone(&helper),
+    );
+    supervisor.set_reply_hook(channels.clone());
     let bots = BotsRuntime {
         store,
         helper,
@@ -1014,6 +1057,7 @@ pub fn install_full(
         approvals,
         screens: Arc::new(ScreenSlots::new()),
         ledger,
+        channels,
     };
     gate.install(bots.clone());
     if rt.bots.set(bots.clone()).is_err() {
@@ -1030,10 +1074,24 @@ pub fn install_full(
     if tokio::runtime::Handle::try_current().is_ok() {
         bots.supervisor.start();
         spawn_journal_sweep(bots.clone());
+        start_channels(&bots);
     } else {
         tracing::warn!("bot_supervisor_not_started");
     }
     guarded_router(rt, bots)
+}
+
+/// Starts the channels turned on in every bot's settings (Telegram polls, the iMessage poll).
+fn start_channels(bots: &BotsRuntime) {
+    let ids: Vec<String> = match bots.store.list_bots() {
+        Ok(list) => list.into_iter().map(|b| b.id).collect(),
+        Err(e) => {
+            tracing::warn!(error = %e, "bots_channels_start_skipped");
+            return;
+        }
+    };
+    let hub = bots.channels.clone();
+    tokio::spawn(async move { hub.start_all(&ids).await });
 }
 
 /// The native engine's home folder: `HOME` when it is an absolute path, else `None`.
@@ -1153,7 +1211,7 @@ struct GateState {
 
 /// `/api/bots` routes that widen what a bot may do (Ruling I11): create a bot, change one
 /// (mode, policy, limits, engine), resume one or all, write its inbox or its `MEMORY.md`, set
-/// or remove a native vendor's API key.
+/// or remove a native vendor's API key, and every channel route, reads included (P3).
 pub fn needs_local_token(method: &Method, path: &str) -> bool {
     let seg: Vec<&str> = path.trim_end_matches('/').split('/').collect();
     match seg.as_slice() {
@@ -1165,6 +1223,9 @@ pub fn needs_local_token(method: &Method, path: &str) -> bool {
         ["", "api", "bots", "native", "keys", _] => {
             method == Method::PUT || method == Method::DELETE
         }
+        // Channels (P3): every method. The view lists the allowed senders, the writes store a
+        // Telegram token or change who may drive the bot, the test sends a message.
+        ["", "api", "bots", _, "channels", ..] => true,
         _ => false,
     }
 }
@@ -1182,14 +1243,14 @@ fn local_token_refusal(host: Option<&RuntimeBotHost>) -> Option<String> {
 }
 
 /// Route layer of the bot routes (I9, I11): any write under `/api/bots` needs
-/// `orchestration:operate` (403), and the writes of [`needs_local_token`] need the API token
-/// even on loopback once it is required (401). `POST /mcp/computer/{thread}` has its own
+/// `orchestration:operate` (403), and the routes of [`needs_local_token`] (writes, and the
+/// channel view) need the API token even on loopback once it is required (401). `POST /mcp/computer/{thread}` has its own
 /// per-thread token and is not touched.
 async fn bots_gate(State(gate): State<Arc<GateState>>, req: Request, next: Next) -> Response {
     let path = req.uri().path();
     let write = !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
-    if write && (path == "/api/bots" || path.starts_with("/api/bots/")) {
-        if !(gate.has_operate)() {
+    if path == "/api/bots" || path.starts_with("/api/bots/") {
+        if write && !(gate.has_operate)() {
             return refusal(
                 StatusCode::FORBIDDEN,
                 codes::OPERATE_REQUIRED,
@@ -2334,6 +2395,197 @@ mod tests {
         }
     }
 
+    /// P3: every channel route (the view included: it lists who may drive the bot) needs the
+    /// API token once it is required, the Fondation Connect tunnel accepted; before the bot
+    /// host is installed the gate fails closed. Tried on the real bots router.
+    #[tokio::test]
+    async fn channel_routes_need_the_token_and_take_the_tunnel() {
+        let r = rig(true).await;
+        let bots = r.rt.bots.get().unwrap().clone();
+        let host = r.rt.bot_host.get().cloned().unwrap();
+        host.set_local_token_required(true);
+        let app = |host: Option<Arc<RuntimeBotHost>>| {
+            let gate = Arc::new(GateState {
+                guard: local_guard::Guard::new(Some("t0k3n".into()), vec![]),
+                host,
+                has_operate: || true,
+            });
+            bots_router(bots.clone())
+                .route_layer(axum::middleware::from_fn_with_state(gate, bots_gate))
+        };
+        let req = |method: &str, uri: &str, body: &str, tunnel: bool, token: bool| {
+            let mut b = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("Host", "127.0.0.1")
+                .header("Content-Type", "application/json");
+            if token {
+                b = b.header("Authorization", "Bearer t0k3n");
+            }
+            let mut req = b.body(Body::from(body.to_string())).unwrap();
+            if tunnel {
+                req.extensions_mut().insert(local_guard::TunnelPeer);
+            }
+            req
+        };
+        let view = format!("/api/bots/{BOT}/channels");
+        let off = r#"{"enabled":false,"allowedHandles":[]}"#;
+        let routes = [
+            ("GET", view.clone(), ""),
+            ("PUT", format!("/api/bots/{BOT}/channels/imessage"), off),
+            ("DELETE", format!("/api/bots/{BOT}/channels/telegram"), ""),
+            (
+                "POST",
+                format!("/api/bots/{BOT}/channels/telegram/test"),
+                "",
+            ),
+        ];
+        for (m, uri, body) in &routes {
+            let bare = app(Some(host.clone()))
+                .oneshot(req(m, uri, body, false, false))
+                .await
+                .unwrap();
+            assert_eq!(bare.status(), StatusCode::UNAUTHORIZED, "{m} {uri}");
+            assert_eq!(code_of(bare).await, codes::LOCAL_TOKEN_REQUIRED);
+            let closed = app(None)
+                .oneshot(req(m, uri, body, false, false))
+                .await
+                .unwrap();
+            assert_eq!(
+                closed.status(),
+                StatusCode::UNAUTHORIZED,
+                "{m} {uri} before the host"
+            );
+        }
+        for (tunnel, token) in [(true, false), (false, true)] {
+            let resp = app(Some(host.clone()))
+                .oneshot(req("GET", &view, "", tunnel, token))
+                .await
+                .unwrap();
+            assert_eq!(
+                resp.status(),
+                StatusCode::OK,
+                "tunnel {tunnel} token {token}"
+            );
+            let resp = app(Some(host.clone()))
+                .oneshot(req(
+                    "PUT",
+                    &format!("/api/bots/{BOT}/channels/imessage"),
+                    off,
+                    tunnel,
+                    token,
+                ))
+                .await
+                .unwrap();
+            assert_eq!(
+                resp.status(),
+                StatusCode::OK,
+                "tunnel {tunnel} token {token}"
+            );
+        }
+        // The opt-out (`FONDATION_BOTS_LOCAL_TOKEN=0`) lets a bare local read through.
+        host.set_local_token_required(false);
+        let resp = app(Some(host.clone()))
+            .oneshot(req("GET", &view, "", false, false))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
+
+    #[test]
+    fn channel_data_keys() {
+        for key in [
+            "bots.bot_a.channels",
+            "bots.bot_a.channels.stats",
+            "bots.bot_a.telegram.offset",
+            "bots.imessage.cursor",
+            "bots.imessage.stats",
+            "bots.imessage.db_id",
+            "bots.imessage.delivered",
+        ] {
+            assert!(kv_key_is_channel_data(key), "{key}");
+            assert!(kv_key_guarded(key), "{key} stays unwritable");
+        }
+        for key in [
+            "bots.never_capture",
+            "bots.stopped",
+            "bots.cost.bot_a.2026-12-16",
+            "settings.telegram",
+        ] {
+            assert!(!kv_key_is_channel_data(key), "{key}");
+        }
+    }
+
+    /// P3: `GET /api/kv` of channel data (allowed senders, unknown senders, cursors, delivered
+    /// guids) needs the API token like the channel view; other keys stay readable.
+    #[tokio::test]
+    async fn channel_data_through_kv_needs_the_token_to_read() {
+        let r = rig(false).await;
+        r.rt.bot_host.get().unwrap().set_local_token_required(true);
+        let token = local_guard::ensure_token(r.rt.store.data_dir()).unwrap();
+        let get = |key: &str, auth: bool, tunnel: bool| {
+            let mut req = Request::builder()
+                .method("GET")
+                .uri(format!("/api/kv/{key}"))
+                .header("Host", "127.0.0.1");
+            if auth {
+                req = req.header("Authorization", format!("Bearer {token}"));
+            }
+            let mut req = req.body(Body::empty()).unwrap();
+            req.extensions_mut().insert(ConnectInfo(
+                "127.0.0.1:50000".parse::<SocketAddr>().unwrap(),
+            ));
+            if tunnel {
+                req.extensions_mut().insert(local_guard::TunnelPeer);
+            }
+            crate::build_router(Arc::clone(&r.rt)).oneshot(req)
+        };
+        let key = fondation_bots::channels::config::channels_key(BOT);
+        r.rt.store
+            .put_kv(
+                &key,
+                &serde_json::json!({"imessage": {"enabled": true, "allowedHandles": ["+33612345678"]}}),
+                1,
+            )
+            .unwrap();
+        let bare = get(&key, false, false).await.unwrap();
+        assert_eq!(bare.status(), StatusCode::UNAUTHORIZED);
+        let bytes = axum::body::to_bytes(bare.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert!(!String::from_utf8_lossy(&bytes).contains("+3361"));
+        assert_eq!(
+            get("bots.imessage.cursor", false, false)
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            get(&key, true, false).await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            get(&key, false, true).await.unwrap().status(),
+            StatusCode::OK
+        );
+        // The bots settings stay readable without it.
+        r.rt.store
+            .put_kv(
+                fondation_bots::store::KV_NEVER_CAPTURE,
+                &serde_json::json!([]),
+                1,
+            )
+            .unwrap();
+        assert_eq!(
+            get(fondation_bots::store::KV_NEVER_CAPTURE, false, false)
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+    }
+
     #[test]
     fn native_home_needs_an_absolute_home() {
         assert_eq!(
@@ -2356,6 +2608,13 @@ mod tests {
             (Method::PUT, "/api/bots/bot_a/memory"),
             (Method::PUT, "/api/bots/native/keys/anthropic"),
             (Method::DELETE, "/api/bots/native/keys/openai"),
+            (Method::GET, "/api/bots/bot_a/channels"),
+            (Method::PUT, "/api/bots/bot_a/channels/telegram"),
+            (Method::DELETE, "/api/bots/bot_a/channels/telegram"),
+            (Method::PUT, "/api/bots/bot_a/channels/imessage"),
+            (Method::DELETE, "/api/bots/bot_a/channels/imessage"),
+            (Method::POST, "/api/bots/bot_a/channels/telegram/test"),
+            (Method::POST, "/api/bots/bot_a/channels/imessage/test"),
         ] {
             assert!(needs_local_token(&m, p), "{m} {p}");
         }
@@ -2768,6 +3027,11 @@ mod tests {
             Some(SETTING_TOKEN_REFUSED)
         );
         assert_eq!(kv_token_refusal(&rt, "settings.theme"), None);
+        assert_eq!(
+            kv_read_refusal(&rt, "bots.bot_a.channels"),
+            Some(CHANNEL_KV_READ_REFUSED)
+        );
+        assert_eq!(kv_read_refusal(&rt, "bots.never_capture"), None);
     }
 
     /// One `tools/call` on the bot's own MCP path (`/mcp/bot/{home}`); returns the tool's JSON.

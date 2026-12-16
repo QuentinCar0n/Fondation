@@ -3,6 +3,7 @@ pub mod agent_browser;
 pub mod agent_devices;
 pub mod auto_settle;
 pub mod boot_recovery;
+pub mod bot_channels;
 pub mod bots_glue;
 pub mod bots_native;
 pub mod child_approvals;
@@ -3186,6 +3187,9 @@ async fn api_get_kv(
 ) -> Result<Json<Value>, (StatusCode, String)> {
     if !valid_kv_key(&key) {
         return Err((StatusCode::BAD_REQUEST, "invalid key".into()));
+    }
+    if let Some(reason) = bots_glue::kv_read_refusal(&rt, &key) {
+        return Err((StatusCode::UNAUTHORIZED, reason.into()));
     }
     let stored = rt.store.get_kv(&key);
     // Managed policy: a locked setting reads the policy's value, an unset one its default.

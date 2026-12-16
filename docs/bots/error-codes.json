@@ -16,6 +16,10 @@
     {"code": "bad_request", "status": 400, "swift": null, "meaning": "any other refused input; the text says which"},
     {"code": "conflict", "status": 409, "swift": null, "meaning": "the bot already exists, or MEMORY.md changed since it was read"},
     {"code": "too_large", "status": 413, "swift": null, "meaning": "the body is too large"},
-    {"code": "internal", "status": 500, "swift": null, "meaning": "the daemon failed; see its log"}
+    {"code": "internal", "status": 500, "swift": null, "meaning": "the daemon failed; see its log"},
+    {"code": "bad_telegram_token", "status": 400, "swift": null, "meaning": "the Telegram token is not in the @BotFather format (digits, a colon, then 30 to 50 letters, digits, _ or -)"},
+    {"code": "telegram_token_in_use", "status": 409, "swift": null, "meaning": "another bot already stores this Telegram token"},
+    {"code": "sender_in_use", "status": 409, "swift": null, "meaning": "an iMessage sender in the list already talks to another bot"},
+    {"code": "channel_failed", "status": 502, "swift": null, "meaning": "Telegram or the Fondation helper could not be reached, or refused the message"}
   ]
 }

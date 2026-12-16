@@ -17,6 +17,14 @@ pub const CONTROL_ACK_USER_EVENTS: &str = "ack_user_events";
 /// running turn.
 pub const CONTROL_RESET_BANNERS: &str = "reset_banners";
 
+/// iMessage channel (P3): reads new rows of `chat.db` through the helper's Full Disk Access.
+/// Args `{"afterRowid": <i64 or null>, "limit": <n>}`. Not a `fondation-computer` tool: the
+/// model never sees it, and the helper serves it outside the global stop and the policy.
+pub const IMESSAGE_POLL: &str = "imessage_poll";
+/// iMessage channel (P3): sends one text through Messages. Args `{"handle", "text"}`. Never
+/// retried after a timeout: Messages may still send it.
+pub const IMESSAGE_SEND: &str = "imessage_send";
+
 /// Longest `type` text the daemon sends in one call. The helper types about one character per
 /// 10 ms and the call times out after 60 s: 2000 characters stay well inside it.
 pub const MAX_TYPE_CHARS: usize = 2000;
@@ -33,6 +41,13 @@ pub fn is_control(tool: &str) -> bool {
             | CONTROL_ACK_USER_EVENTS
             | CONTROL_RESET_BANNERS
     )
+}
+
+/// Requests answered within the short timeout: control requests, `screenshot` and
+/// `imessage_poll` (a read of `chat.db`). `imessage_send` keeps the long one: the helper gives
+/// `osascript` 45 s, and the first send may wait on the Automation prompt.
+pub fn is_short_request(tool: &str) -> bool {
+    tool == "screenshot" || tool == IMESSAGE_POLL || is_control(tool)
 }
 
 /// Arguments the daemon refuses before sending them to the helper. `type` text is capped at
@@ -217,6 +232,17 @@ mod tests {
         assert_eq!(err.code(), "invalid_args");
         assert!(err.to_string().contains("2000 characters"), "{err}");
         assert!(check_args("key", &json!({ "keys": "a ".repeat(3000) })).is_ok());
+    }
+
+    #[test]
+    fn imessage_poll_is_short_and_send_is_not() {
+        assert!(is_short_request(IMESSAGE_POLL));
+        assert!(is_short_request("screenshot"));
+        assert!(is_short_request(CONTROL_STATUS));
+        assert!(!is_short_request(IMESSAGE_SEND));
+        assert!(!is_short_request("click"));
+        // Neither is a control request: no bot action, but not a helper state change either.
+        assert!(!is_control(IMESSAGE_POLL) && !is_control(IMESSAGE_SEND));
     }
 
     #[test]

@@ -18,7 +18,7 @@ const TOOL_TIMEOUT: Duration = Duration::from_secs(60);
 const SHORT_TIMEOUT: Duration = Duration::from_secs(10);
 
 fn timeout_for(tool: &str) -> Duration {
-    if tool == "screenshot" || is_control(tool) {
+    if is_short_request(tool) {
         SHORT_TIMEOUT
     } else {
         TOOL_TIMEOUT

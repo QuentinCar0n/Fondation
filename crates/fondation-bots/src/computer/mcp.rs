@@ -550,6 +550,36 @@ mod tests {
         assert_eq!(t.helper.call_count(), 0);
     }
 
+    /// Plan decision 10: the helper's `imessage_*` requests are not `fondation-computer` tools.
+    /// The model never sees them and a call by name is an unknown tool, refused before the
+    /// helper.
+    #[test]
+    fn computer_tools_never_expose_imessage_requests() {
+        assert!(
+            computer_tool_specs()
+                .iter()
+                .all(|t| !t.name.starts_with("imessage_"))
+        );
+        let listed = tool_list().to_string();
+        assert!(!listed.contains("imessage"), "{listed}");
+    }
+
+    #[tokio::test]
+    async fn imessage_requests_are_unknown_tools() {
+        let (_d, t) = rig();
+        let turn = ActiveTurn::new(BOT, "inbox_1", THREAD);
+        for name in [
+            crate::computer::IMESSAGE_SEND,
+            crate::computer::IMESSAGE_POLL,
+        ] {
+            let args = json!({"handle": "+33612345678", "text": "hi", "afterRowid": null});
+            let out = call_tool(&t.rt, &bot(&t), &turn, name, &args).await;
+            assert_eq!(out["isError"], true, "{name}");
+            assert_eq!(text_of(&out), format!("Unknown tool: {name}"));
+        }
+        assert_eq!(t.helper.call_count(), 0);
+    }
+
     /// Full path: a running turn, a `tools/call` on the route, the read journaled.
     #[tokio::test]
     async fn read_through_route_during_turn() {

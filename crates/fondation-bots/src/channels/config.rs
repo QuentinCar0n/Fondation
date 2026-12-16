@@ -305,6 +305,19 @@ impl ChannelState {
         self.read_i64(KV_IMESSAGE_CURSOR)
     }
 
+    /// Like [`Self::imessage_cursor`], but a store failure is an error, not "no cursor": the
+    /// poller must not take a read failure for a first enable and jump to `MAX(ROWID)`.
+    pub fn try_imessage_cursor(&self) -> Result<Option<i64>, String> {
+        match self.store.get_kv(KV_IMESSAGE_CURSOR) {
+            Ok(Some(Value::Number(n))) => Ok(n.as_i64()),
+            Ok(_) => Ok(None),
+            Err(e) => {
+                tracing::warn!(error = %e, "bots_channel_state_read_failed");
+                Err(CURSOR_READ_FAILED.to_string())
+            }
+        }
+    }
+
     pub fn set_imessage_cursor(&self, rowid: i64) -> Result<(), String> {
         self.write(KV_IMESSAGE_CURSOR, &rowid)
             .map_err(|_| CURSOR_SAVE_FAILED.to_string())
@@ -360,6 +373,12 @@ impl ChannelState {
     /// user's ordinary messages.
     pub fn record_imessage_unknown(&self) {
         self.update_imessage_stats(|s| s.ignored_unknown = s.ignored_unknown.saturating_add(1));
+    }
+
+    /// Time of the last iMessage a listed sender got into an inbox (`last_message_ms`).
+    /// Global, like the other iMessage counters.
+    pub fn record_imessage_message(&self, at_ms: i64) {
+        self.update_imessage_stats(|s| s.last_message_ms = Some(at_ms));
     }
 
     /// Counts a message from a listed sender that carries no text (photo, sticker...).
@@ -733,6 +752,10 @@ mod tests {
         let s = state(dir.path());
         let im = s.imessage_stats();
         assert_eq!((im.ignored_unknown, im.unsupported), (2, 1));
+        assert_eq!(im.last_message_ms, None);
+        s.record_imessage_message(1234);
+        assert_eq!(s.imessage_stats().last_message_ms, Some(1234));
+        assert_eq!(s.imessage_stats().ignored_unknown, 2);
         assert!(im.recent_unknown.is_empty());
         let tg = s.bot_stats("b1").telegram;
         assert_eq!((tg.ignored_unknown, tg.unsupported), (0, 1));

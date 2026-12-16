@@ -5,6 +5,7 @@
 //! (spec 4.2), so the report goes out as plain text, split to the channel's limits.
 
 pub mod config;
+pub mod imessage;
 pub mod telegram;
 pub mod telegram_api;
 
@@ -76,6 +77,9 @@ pub enum ChannelError {
     HelperUnavailable,
     #[error("not allowed")]
     NotAllowed,
+    /// A failure on the daemon's side (the store), with fixed text.
+    #[error("{0}")]
+    Local(String),
 }
 
 #[async_trait]

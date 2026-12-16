@@ -793,6 +793,15 @@ async fn global_stop_during_action() {
         d.rt.store.get_kv("bots.stopped").unwrap(),
         Some(json!(true))
     );
+    // Bots settings the apps edit stay writable through the KV API.
+    let (status, msg) = d
+        .request(
+            reqwest::Method::PUT,
+            "/api/kv/bots.journal_retention_days",
+            Some(json!(7)),
+        )
+        .await;
+    assert_eq!(status, 200, "{msg}");
 
     // Past the helper's typing delay: nothing the bot did after the stop counts as done. The
     // stop cut the typing call, which left exactly one row, `stopped`, and its late reply was

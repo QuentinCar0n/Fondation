@@ -289,9 +289,10 @@ CREATE TABLE IF NOT EXISTS bot_journal (
 ```
 
 Réglages globaux dans `kv_settings` : `bots.stopped` (stop global), `bots.never_capture`
-(apps jamais capturées), `bots.stop_hotkey`, `bots.journal_retention_days`. Seul le démon les
-écrit, par le store : `PUT` et `DELETE /api/kv/bots.*` rendent 403, et les clients lisent l'état
-par `GET /api/bots/state`.
+(apps jamais capturées), `bots.stop_hotkey`, `bots.journal_retention_days`. `bots.stopped`
+appartient au superviseur, qui l'écrit par le store : `PUT` et `DELETE /api/kv/bots.stopped`
+rendent 403 (liste `SUPERVISOR_KV_KEYS`), et les clients lisent l'état par `GET /api/bots/state`.
+Les trois réglages restent modifiables par `/api/kv`.
 
 ## 6. Lien avec le scheduler existant
 

@@ -469,16 +469,19 @@ fn default_helper() -> Arc<dyn HelperClient> {
     }
 }
 
-/// `/api/kv` refuses writes to `bots.*` keys (403 with this text): the stop switch and the
-/// bots settings belong to the supervisor, which writes them through the store. Clients use
-/// the `/api/bots` routes (`stop-all`, `resume-all`, `state`).
+/// `/api/kv` refuses writes to the keys the supervisor owns (`SUPERVISOR_KV_KEYS`, today only
+/// `bots.stopped`; 403 with this text): the supervisor writes them through the store, and
+/// clients use the `/api/bots` routes (`stop-all`, `resume-all`, `state`). The bots settings
+/// keys stay writable.
 pub fn kv_write_refused(key: &str) -> Option<String> {
-    key.starts_with("bots.").then(|| {
-        format!(
-            "{key} is managed by the bots supervisor and cannot be written through /api/kv; \
-             use the /api/bots routes (stop-all, resume-all, state)."
-        )
-    })
+    fondation_bots::store::SUPERVISOR_KV_KEYS
+        .contains(&key)
+        .then(|| {
+            format!(
+                "{key} is managed by the bots supervisor and cannot be written through /api/kv; \
+                 use the /api/bots routes (stop-all, resume-all, state)."
+            )
+        })
 }
 
 /// Helper relaunches asked by the daemon's supervisor (tests only).
@@ -759,16 +762,20 @@ mod tests {
     use tower::ServiceExt;
 
     #[test]
-    fn bots_kv_keys_refuse_http_writes() {
-        for key in ["bots.stopped", "bots.never_capture", "bots.anything"] {
+    fn only_supervisor_owned_kv_keys_refuse_http_writes() {
+        for key in fondation_bots::store::SUPERVISOR_KV_KEYS {
             let msg = kv_write_refused(key).expect(key);
             assert!(msg.starts_with(key) && msg.contains("/api/bots"), "{msg}");
         }
+        assert!(kv_write_refused("bots.stopped").is_some());
+        // Settings the apps edit stay writable, like every other key.
         for key in [
+            "bots.never_capture",
+            "bots.stop_hotkey",
+            "bots.journal_retention_days",
+            "bots.anything",
             "settings.theme",
             "schedule.t1.options",
-            "botsx",
-            "my.bots.key",
         ] {
             assert_eq!(kv_write_refused(key), None, "{key}");
         }

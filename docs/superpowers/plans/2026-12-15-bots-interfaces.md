@@ -158,10 +158,10 @@ Chaque plan liste ses propres ajouts en fin de document. Points communs tranché
   "<botId>"|null}` (source du stop global pour les clients ; un 404 d'un ancien démon retombe
   sur la clé KV). `DELETE /api/bots/{id}` publie l'événement `bot.deleted`
   (`{"type":"bot.deleted","bot_id":"..."}`, séquence 0), comme `bot.updated`, `bot.journal`,
-  `bots.stopped` et `bots.screen`. `PUT` et `DELETE /api/kv/bots.*` rendent 403 : ces clés
-  (`bots.stopped`, `bots.never_capture`, `bots.stop_hotkey`, `bots.journal_retention_days`) ne
-  s'écrivent que par le store du démon. Les réglages de bots de l'app Mac (Task 21/22) ont donc
-  besoin de routes `/api/bots/...` dédiées au lieu de l'écriture KV prévue.
+  `bots.stopped` et `bots.screen`. `PUT` et `DELETE /api/kv/<clé>` rendent 403 pour les clés que
+  le superviseur possède, listées dans `fondation_bots::store::SUPERVISOR_KV_KEYS` (aujourd'hui
+  `bots.stopped` seule). `bots.never_capture`, `bots.stop_hotkey` et
+  `bots.journal_retention_days` restent écrites par l'app Mac via `/api/kv` (Task 21/22).
 - Protocole du helper : P1 ajoute la requête `inspect` et le champ `thumbJpegB64` ; P3 ajoute
   `imessage_poll`, `imessage_send` (jamais exposés au MCP) ; P4 ajoute les requêtes `vm_*` et le
   protocole invité vsock (port 7100).

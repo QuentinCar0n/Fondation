@@ -14,6 +14,10 @@ pub const KV_STOPPED: &str = "bots.stopped";
 pub const KV_NEVER_CAPTURE: &str = "bots.never_capture";
 pub const KV_STOP_HOTKEY: &str = "bots.stop_hotkey";
 pub const KV_JOURNAL_RETENTION_DAYS: &str = "bots.journal_retention_days";
+/// KV keys only the supervisor writes (through this store): `/api/kv` refuses `PUT` and
+/// `DELETE` on them. The settings keys above stay writable by the apps. Add a future
+/// supervisor-owned key here.
+pub const SUPERVISOR_KV_KEYS: &[&str] = &[KV_STOPPED];
 pub const DEFAULT_NEVER_CAPTURE: [&str; 5] = [
     "com.1password.1password",
     "com.agilebits.onepassword7",

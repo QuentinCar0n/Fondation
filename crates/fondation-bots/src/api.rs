@@ -637,12 +637,18 @@ async fn helper_status(State(rt): State<BotsRuntime>) -> Json<Value> {
         .and_then(|r| r.result)
         .and_then(|v| serde_json::from_value::<HelperStatus>(v).ok());
     Json(match status {
-        Some(s) => json!({
-            "running": s.running,
-            "accessibility": s.accessibility,
-            "screenRecording": s.screen_recording,
-            "version": s.version,
-        }),
+        Some(s) => {
+            let mut v = json!({
+                "running": s.running,
+                "accessibility": s.accessibility,
+                "screenRecording": s.screen_recording,
+                "version": s.version,
+            });
+            if let Some(im) = s.input_monitoring {
+                v["inputMonitoring"] = json!(im);
+            }
+            v
+        }
         None => json!({ "running": false }),
     })
 }
@@ -1499,6 +1505,24 @@ mod tests {
         let (s, v) = call(&t, "GET", "/api/bots/helper", None).await;
         assert_eq!(s, StatusCode::OK);
         assert_eq!(v, json!({"running": false}));
+    }
+
+    #[tokio::test]
+    async fn helper_status_passes_input_monitoring_through() {
+        let (_d, t) = rig();
+        t.helper.set_status(json!({
+            "running": true, "accessibility": true, "screenRecording": true,
+            "inputMonitoring": false, "version": "1.3"
+        }));
+        let (s, v) = call(&t, "GET", "/api/bots/helper", None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(
+            v,
+            json!({
+                "running": true, "accessibility": true, "screenRecording": true,
+                "inputMonitoring": false, "version": "1.3"
+            })
+        );
     }
 
     #[tokio::test]

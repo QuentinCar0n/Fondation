@@ -114,6 +114,9 @@ pub struct HelperStatus {
     pub running: bool,
     pub accessibility: bool,
     pub screen_recording: bool,
+    /// Needed for actions (takeover detection). None from a helper that does not report it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input_monitoring: Option<bool>,
     pub version: String,
     pub screen_locked: bool,
     pub frontmost_app: Option<String>,

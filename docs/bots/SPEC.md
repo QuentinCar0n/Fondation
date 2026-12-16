@@ -199,7 +199,11 @@ du bot.
   de l'écran affiche « <nom> aux commandes » et un bouton Stop. Elle est exclue des captures.
 - **Apps jamais capturées.** Liste par défaut : 1Password, Bitwarden, Trousseau d'accès,
   Mots de passe. Le filtre ScreenCaptureKit les retire ; leurs arbres d'accessibilité ne sont
-  jamais rendus. Liste éditable, globale.
+  jamais rendus. Liste éditable, globale. Le démon l'envoie au helper (lue à neuf dans
+  `bots.never_capture`) au début de chaque tour, avant le premier appel d'outil, et de nouveau
+  dès que le helper répond après un échec (reconnexion, relance). Si l'envoi échoue, les outils
+  GUI du tour rendent `helper_unavailable` jusqu'à un envoi réussi : aucune capture avec une
+  liste périmée.
 - **Limites par bot.** Durée maximale d'un tour (30 min par défaut), nombre maximal d'actions par
   tour (300), coût maximal par jour pour le moteur natif (5 $ par défaut). Dépassement : le tour
   s'arrête avec un rapport. Comptage dans `usage_limits.rs`.

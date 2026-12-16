@@ -836,6 +836,44 @@ async fn global_stop_during_action() {
     );
 }
 
+/// The never-capture list is read fresh at every turn start: a change between two turns
+/// reaches the helper before the second turn's first tool call.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn never_capture_change_reaches_the_helper_before_the_next_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = spawn_daemon(dir.path(), json!({ "frontmostApp": "com.apple.TextEdit" })).await;
+    d.set_calls(json!([{ "name": "screenshot", "arguments": {} }]));
+    let bot = d.create_bot("full_access", None).await;
+    let shots = |log: &[Value]| log.iter().filter(|r| r["tool"] == "screenshot").count();
+    d.send_home(&bot, "run_nc_1", "Look").await;
+    wait_until("first turn done", || async {
+        (shots(&d.helper_log()) == 1 && d.status(&bot).await == "idle").then_some(())
+    })
+    .await;
+
+    let secret = "com.example.secret";
+    let (status, body) = d
+        .request(
+            reqwest::Method::PUT,
+            "/api/kv/bots.never_capture",
+            Some(json!([secret])),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    d.send_home(&bot, "run_nc_2", "Look again").await;
+    let log = wait_until("second screenshot", || async {
+        let log = d.helper_log();
+        (shots(&log) == 2).then_some(log)
+    })
+    .await;
+    let first = log.iter().position(|r| r["tool"] == "screenshot").unwrap();
+    let second = log.iter().rposition(|r| r["tool"] == "screenshot").unwrap();
+    let fresh = log[first..second]
+        .iter()
+        .any(|r| r["tool"] == "never_capture" && r["args"]["bundleIds"] == json!([secret]));
+    assert!(fresh, "new list sent between the two turns: {log:?}");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn screen_locked_tools_report_locked() {
     let dir = tempfile::tempdir().unwrap();

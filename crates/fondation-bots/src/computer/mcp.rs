@@ -213,6 +213,22 @@ pub async fn call_tool(
         row.save(busy.decision, busy.outcome);
         return text_result(busy.text, true);
     }
+    // Never capture with a stale never-capture list: the helper must hold this turn's list.
+    if needs_screen(spec.name) && !rt.supervisor.never_capture_ready(turn).await {
+        let row = CallRow::arm(
+            rt,
+            bot,
+            turn,
+            spec.name,
+            sanitize_target(spec.name, args, None),
+            JournalDecision::Blocked,
+            Instant::now(),
+        );
+        let down = HelperError::HelperUnavailable("never_capture list not delivered".into());
+        let (outcome, text) = helper_failure(rt, bot, &down).await;
+        row.save(JournalDecision::Blocked, outcome);
+        return text_result(text, true);
+    }
     let mode = effective_mode(bot.mode, turn.origin);
     let clamped;
     let bot = if mode == bot.mode {
@@ -1582,6 +1598,34 @@ mod tests {
         assert!(t.rt.screens.latest(BOT).is_none());
     }
 
+    /// The helper did not take the never-capture list: GUI tools answer `helper_unavailable`
+    /// and nothing is captured with a stale list. A later call sends it again.
+    #[tokio::test]
+    async fn gui_tools_wait_for_the_never_capture_list() {
+        let (_d, t) = rig();
+        let turn = new_turn();
+        t.helper.push_reply(
+            crate::computer::CONTROL_NEVER_CAPTURE,
+            Err(HelperError::HelperUnavailable("gone".into())),
+        );
+        let out = call_tool(&t.rt, &bot(&t), &turn, "screenshot", &json!({})).await;
+        assert_eq!(out["isError"], true);
+        assert!(text_of(&out).starts_with("helper_unavailable"), "{out}");
+        assert!(t.helper.calls_for("screenshot").is_empty());
+        let e = &t.rt.store.journal_page(BOT, None, 10, None).unwrap()[0];
+        assert_eq!(e.decision, JournalDecision::Blocked);
+        // The helper is back: the list goes first, then the screenshot.
+        let out = call_tool(&t.rt, &bot(&t), &turn, "screenshot", &json!({})).await;
+        assert_eq!(out["isError"], false, "{out}");
+        let tools = t.helper.tools();
+        let list = tools.iter().rposition(|x| x == "never_capture").unwrap();
+        let shot = tools.iter().position(|x| x == "screenshot").unwrap();
+        assert!(list < shot, "{tools:?}");
+        // Same turn, helper fine: no resend before each call.
+        call_tool(&t.rt, &bot(&t), &turn, "screenshot", &json!({})).await;
+        assert_eq!(t.helper.calls_for("never_capture").len(), 2);
+    }
+
     #[tokio::test]
     async fn read_refused_while_user_has_control() {
         let (_d, t) = rig();
@@ -1597,7 +1641,8 @@ mod tests {
         .await;
         assert_eq!(out["isError"], true);
         assert!(text_of(&out).starts_with("user_took_control"));
-        assert_eq!(t.helper.call_count(), 0);
+        // Only the never-capture list went to the helper, never the read itself.
+        assert_eq!(t.helper.tools(), ["never_capture"]);
         let e = &t.rt.store.journal_page(BOT, None, 10, None).unwrap()[0];
         assert_eq!(e.decision, JournalDecision::Blocked);
         assert_eq!(e.outcome, JournalOutcome::UserTookControl);

@@ -138,6 +138,9 @@ pub struct ActiveTurn {
     pub(crate) card_takeover_ms: AtomicI64,
     /// Origin of the entry the turn runs: a webhook turn is policed as Supervised at most.
     pub origin: InboxOrigin,
+    /// The helper got the never-capture list during this turn (at its start, or again after
+    /// a reconnect). Until then GUI tools answer `helper_unavailable`.
+    pub never_capture_synced: AtomicBool,
 }
 
 impl ActiveTurn {
@@ -155,6 +158,7 @@ impl ActiveTurn {
             card_waits: AtomicU32::new(0),
             card_takeover_ms: AtomicI64::new(i64::MIN),
             origin: InboxOrigin::Local,
+            never_capture_synced: AtomicBool::new(false),
         }
     }
 
@@ -252,6 +256,11 @@ pub struct BotSupervisor {
     banner_gate: tokio::sync::Mutex<()>,
     /// Serializes `set_stopped` to the helper; each one sends the state read at send time.
     stop_sync: tokio::sync::Mutex<()>,
+    /// Serializes `never_capture` sends, so the last one carries the latest list.
+    never_capture_sync: tokio::sync::Mutex<()>,
+    /// The helper holds the current never-capture list. Cleared by any helper failure (it may
+    /// have restarted without it); the next GUI call or status answer sends it again.
+    never_capture_current: AtomicBool,
     /// Status reason of a bot whose turn waits for the provider quota.
     quota_waits: Mutex<HashMap<String, String>>,
     /// `last_user_event_ms` acknowledged by the last resume: the same takeover does not
@@ -362,6 +371,8 @@ impl BotSupervisor {
             status_gate: Mutex::new(()),
             banner_gate: tokio::sync::Mutex::new(()),
             stop_sync: tokio::sync::Mutex::new(()),
+            never_capture_sync: tokio::sync::Mutex::new(()),
+            never_capture_current: AtomicBool::new(false),
             quota_waits: Mutex::default(),
             takeover_ack: Mutex::new(None),
             card_acks: Mutex::default(),
@@ -393,9 +404,7 @@ impl BotSupervisor {
         let me = self.clone();
         tokio::spawn(async move {
             me.sync_helper_stopped().await;
-            let never = me.store.never_capture();
-            me.control(CONTROL_NEVER_CAPTURE, json!({ "bundleIds": never }))
-                .await;
+            me.sync_never_capture().await;
         });
         let me = self.clone();
         tokio::spawn(async move {
@@ -694,6 +703,8 @@ impl BotSupervisor {
     /// rate-limits it). Three failures in a row block the bot, once [`HELPER_BLOCK_GRACE`] has
     /// passed since the first one.
     pub fn helper_failed(&self, bot_id: &str) {
+        // A relaunched or reconnected helper may not hold the list any more.
+        self.never_capture_current.store(false, Ordering::SeqCst);
         (self.config.relaunch_helper)();
         let now = self.now_ms();
         let (n, since_ms) = {
@@ -884,6 +895,42 @@ impl BotSupervisor {
         }
     }
 
+    /// Sends the never-capture list, read fresh from `bots.never_capture`. True when the
+    /// helper took it; false marks the list as not delivered.
+    pub async fn sync_never_capture(&self) -> bool {
+        let _g = self.never_capture_sync.lock().await;
+        let req = HelperRequest {
+            id: uuid::Uuid::new_v4().to_string(),
+            token: String::new(),
+            tool: CONTROL_NEVER_CAPTURE.to_string(),
+            args: json!({ "bundleIds": self.store.never_capture() }),
+            workspace: BotWorkspace::Session,
+        };
+        let ok = match self.helper.call(req).await {
+            Ok(_) => true,
+            Err(e) => {
+                tracing::warn!(code = e.code(), "bot_never_capture_send_failed");
+                false
+            }
+        };
+        self.never_capture_current.store(ok, Ordering::SeqCst);
+        ok
+    }
+
+    /// Before a GUI tool: true when the helper holds the list this turn sent (or sent again
+    /// after a helper failure). Otherwise sends it now; on failure the tool must not run, so
+    /// nothing is captured with a stale list.
+    pub async fn never_capture_ready(&self, turn: &ActiveTurn) -> bool {
+        if turn.never_capture_synced.load(Ordering::SeqCst)
+            && self.never_capture_current.load(Ordering::SeqCst)
+        {
+            return true;
+        }
+        let ok = self.sync_never_capture().await;
+        turn.never_capture_synced.store(ok, Ordering::SeqCst);
+        ok
+    }
+
     /// Sends the current stop state; the last call always carries the latest state.
     async fn sync_helper_stopped(&self) {
         let _g = self.stop_sync.lock().await;
@@ -938,10 +985,15 @@ impl BotSupervisor {
         match crate::computer::status(self.helper.as_ref()).await {
             Ok(s) => {
                 *self.status.lock() = s.clone();
+                // The helper answers again (reconnected or relaunched): give it the list.
+                if !self.never_capture_current.load(Ordering::SeqCst) {
+                    self.sync_never_capture().await;
+                }
                 Some(s)
             }
             Err(e) => {
                 tracing::debug!(code = e.code(), "bot_helper_status_failed");
+                self.never_capture_current.store(false, Ordering::SeqCst);
                 None
             }
         }
@@ -1062,6 +1114,9 @@ impl BotSupervisor {
             awake = (self.config.keep_awake)();
             self.set_working(&turn, None);
             let ctx = self.prepare(&bot, entry, turn.cancel.clone()).await;
+            // Fresh list before the first tool call (a failure is retried by that call).
+            let synced = self.sync_never_capture().await;
+            turn.never_capture_synced.store(synced, Ordering::SeqCst);
             self.sync_banner(&turn, false).await;
             let engine = self.engines.get(engine_kind(&bot.engine)).cloned();
             before_engine = taken.elapsed();
@@ -2122,6 +2177,38 @@ mod tests {
         let after = status_calls();
         tokio::time::sleep(HELPER_PROBE_EVERY * 3).await;
         assert_eq!(status_calls(), after);
+    }
+
+    /// A turn start sends the list read fresh from the store; after a helper failure (it may
+    /// have been relaunched), the next status answer sends it again.
+    #[tokio::test]
+    async fn never_capture_goes_at_turn_start_and_after_a_reconnect() {
+        let r = rig();
+        let lists = || {
+            r.helper
+                .calls_for(crate::computer::CONTROL_NEVER_CAPTURE)
+                .iter()
+                .map(|c| c.args["bundleIds"].clone())
+                .collect::<Vec<_>>()
+        };
+        r.store
+            .fondation()
+            .put_kv(crate::store::KV_NEVER_CAPTURE, &json!(["com.example.a"]), 1)
+            .unwrap();
+        r.engine.script(vec![FakeStep::Gate(gate())]);
+        r.push("x");
+        r.sup.start();
+        wait_until("running", || r.sup.active_turn(BOT).is_some()).await;
+        wait_until("list at turn start", || {
+            lists().contains(&json!(["com.example.a"]))
+        })
+        .await;
+        let turn = r.sup.active_turn(BOT).unwrap();
+        assert!(turn.never_capture_synced.load(Ordering::SeqCst));
+        let before = lists().len();
+        r.sup.helper_failed(BOT);
+        wait_until("resent after reconnect", || lists().len() > before).await;
+        assert_eq!(lists().last().unwrap(), &json!(["com.example.a"]));
     }
 
     #[tokio::test(start_paused = true)]

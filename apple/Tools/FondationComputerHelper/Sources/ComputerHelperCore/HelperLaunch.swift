@@ -35,6 +35,12 @@ public enum HelperLaunch {
             .appendingPathComponent("computer.token").path
     }
 
+    /// `NeverCaptureStore` file: the last `never_capture` list, kept across restarts.
+    public static func neverCapturePath(applicationSupport: URL) -> String {
+        computerDir(applicationSupport: applicationSupport)
+            .appendingPathComponent(NeverCaptureStore.fileName).path
+    }
+
     /// `InstanceLock` file: one socket helper per data folder.
     public static func lockPath(applicationSupport: URL) -> String {
         computerDir(applicationSupport: applicationSupport)

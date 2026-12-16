@@ -144,10 +144,16 @@ public actor HelperState {
     /// `ack_user_events`. The backend drops its cached ScreenCaptureKit content when it changes.
     public private(set) var turnGeneration: UInt64 = 0
 
-    public init(stopped: Bool = false, screenLocked: Bool = false) {
+    /// Where the last `never_capture` list is kept (`NeverCaptureStore`); nil keeps it in
+    /// memory only (tests, stdio mode).
+    private let neverCapturePath: String?
+
+    public init(stopped: Bool = false, screenLocked: Bool = false, neverCapturePath: String? = nil) {
         self.stopped = stopped
         self.takeover = TakeoverDetector()
-        self.neverCapture = NeverCapture.defaults
+        self.neverCapturePath = neverCapturePath
+        self.neverCapture =
+            neverCapturePath.map(NeverCaptureStore.load(path:)) ?? NeverCapture.defaults
         self.screenLocked = screenLocked
     }
 
@@ -187,6 +193,8 @@ public actor HelperState {
     /// Replaces the whole list; empty or `nil` restores the defaults.
     public func setNeverCapture(_ list: [String]?) {
         neverCapture = NeverCapture.effective(list)
+        // A failed save keeps the list in memory; the daemon re-sends it at each turn start.
+        if let neverCapturePath { try? NeverCaptureStore.save(list, path: neverCapturePath) }
     }
 
     public func setScreenLocked(_ value: Bool) {

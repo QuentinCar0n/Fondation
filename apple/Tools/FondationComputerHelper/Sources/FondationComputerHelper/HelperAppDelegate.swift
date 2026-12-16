@@ -10,7 +10,7 @@ import os
 @MainActor
 final class HelperAppDelegate: NSObject, NSApplicationDelegate {
     private let mode: HelperLaunch.Mode
-    private let state = HelperState()
+    private let state: HelperState
     private let backend = SystemBackend()
     private var banner: BannerPanel?
     private var server: UnixLineServer?
@@ -20,6 +20,13 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
 
     init(mode: HelperLaunch.Mode) {
         self.mode = mode
+        // The socket helper keeps the last `never_capture` list across restarts. A stdio child
+        // (dev and tests) keeps it in memory, so it never rewrites the login item's file.
+        let path =
+            mode == .socket
+            ? HelperLaunch.neverCapturePath(applicationSupport: HelperLaunch.applicationSupport)
+            : nil
+        self.state = HelperState(neverCapturePath: path)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

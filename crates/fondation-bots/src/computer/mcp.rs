@@ -48,7 +48,7 @@ fn instructions() -> String {
 }
 
 fn tool_list() -> Value {
-    computer_tool_specs()
+    let mut tools: Vec<Value> = computer_tool_specs()
         .into_iter()
         .map(|s| {
             json!({
@@ -57,7 +57,10 @@ fn tool_list() -> Value {
                 "inputSchema": s.input_schema,
             })
         })
-        .collect()
+        .collect();
+    // Open loops and memory suggestions (SPEC 13.4, 13.5), after the twelve computer tools.
+    tools.extend(crate::proactive::tools::tool_list());
+    Value::Array(tools)
 }
 
 /// One JSON-RPC message; `None` for a notification (no `id`).
@@ -104,6 +107,9 @@ async fn tools_call(rt: &BotsRuntime, thread_id: &str, params: &Value) -> Value 
             return text_result("The bot store is not available.", true);
         }
     };
+    if crate::proactive::tools::is_proactive_tool(name) {
+        return crate::proactive::tools::call(rt, &bot, name, &args);
+    }
     call_in_thread(rt, &bot, thread_id, name, &args, None)
         .await
         .mcp
@@ -386,7 +392,8 @@ mod tests {
         .await;
         assert_eq!(s, StatusCode::OK);
         let tools = v["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 12);
+        // The twelve computer tools, then the five proactive ones (SPEC 13.4, 13.5).
+        assert_eq!(tools.len(), 12 + crate::proactive::tools::TOOL_NAMES.len());
         assert_eq!(tools[0]["name"], "screenshot");
         assert_eq!(tools[11]["name"], "window_focus");
         assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object"));

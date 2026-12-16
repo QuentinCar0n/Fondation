@@ -51,6 +51,20 @@ struct Waiter {
     bot_id: String,
     thread_id: String,
     tx: oneshot::Sender<CardAnswer>,
+    /// Title, detail and opening time of the card once it shows ([`Approvals::describe`]):
+    /// the Today feed lists it (SPEC 13.6).
+    info: Option<(String, String, i64)>,
+}
+
+/// A card that waits for the user, as the Today feed shows it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingCardInfo {
+    pub request_id: String,
+    pub thread_id: String,
+    pub title: String,
+    pub detail: String,
+    pub opened_at: i64,
 }
 
 #[derive(Default)]
@@ -78,6 +92,7 @@ impl Approvals {
                 bot_id: bot_id.to_string(),
                 thread_id: thread_id.to_string(),
                 tx,
+                info: None,
             },
         );
         PendingCard {
@@ -134,6 +149,35 @@ impl Approvals {
         };
         let _ = tx.send(answer);
         true
+    }
+
+    /// Records what the open card shows (title, detail, when). No effect once it is answered.
+    pub fn describe(&self, request_id: &str, title: &str, detail: &str, at_ms: i64) {
+        if let Some(w) = self.pending.lock().get_mut(request_id) {
+            w.info = Some((title.to_string(), detail.to_string(), at_ms));
+        }
+    }
+
+    /// The shown cards of `bot_id` that wait for an answer, oldest first.
+    pub fn pending_for(&self, bot_id: &str) -> Vec<PendingCardInfo> {
+        let mut v: Vec<PendingCardInfo> = self
+            .pending
+            .lock()
+            .iter()
+            .filter(|(_, w)| w.bot_id == bot_id)
+            .filter_map(|(id, w)| {
+                let (title, detail, opened_at) = w.info.clone()?;
+                Some(PendingCardInfo {
+                    request_id: id.clone(),
+                    thread_id: w.thread_id.clone(),
+                    title,
+                    detail,
+                    opened_at,
+                })
+            })
+            .collect();
+        v.sort_by_key(|c| c.opened_at);
+        v
     }
 
     pub fn stop_bot(&self, bot_id: &str) {

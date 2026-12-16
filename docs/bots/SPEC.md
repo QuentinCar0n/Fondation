@@ -622,7 +622,7 @@ l'attention de l'utilisateur. Le tour suit le chemin ordinaire (section 3) ; l'e
 dans le thread maison est `heartbeat`.
 
 Fin du tour (crochet de réponse du superviseur, qui passe les autres entrées aux canaux) :
-- réponse `NOTHING` (espaces, `*`, `` ` `` et `.` autour ignorés) : une ligne `quiet` dans le
+- réponse `NOTHING` (casse ignorée ; espaces, `*`, `` ` ``, `_`, guillemets et `.` autour ignorés ; une réponse vide aussi) : une ligne `quiet` dans le
   journal proactif, rien d'autre : ni notification, ni non-lu, ni envoi sur un canal ;
 - autre réponse : message proactif. Il reste dans le thread maison (c'est la réponse du tour), le
   journal proactif le marque `message`, les apps le montrent avec le badge « ✦ Proactive » et le
@@ -647,7 +647,7 @@ pu partir dans les 3 heures est abandonné pour ce jour. Sa réponse suit la rè
 Fichier `~/.fondation/bots/<id>/proactive/loops.json` (0600), à côté de `MEMORY.md` : `id`,
 `title`, `dueAt` (ms, optionnel), `status` (`open`, `done`, `snoozed`), `snoozedUntil`,
 `sourceRef`, `createdAt`, `doneAt`. Outils MCP ajoutés au serveur `fondation-computer` du bot
-(et au moteur natif) : `loop_add {title, due?, source_ref?}`, `loop_list {status?}`,
+(moteur provider ; le moteur natif les recevra avec ses autres outils dans une phase suivante) : `loop_add {title, due?, source_ref?}`, `loop_list {status?}`,
 `loop_done {id}`, `loop_snooze {id, until?, minutes?}` (sans durée : demain 09:00). Une relance
 `snoozed` redevient `open` à son heure. Le corps du battement liste les relances dues (échéance
 passée ou dans la journée). 200 relances ouvertes au plus par bot ; les relances faites sont

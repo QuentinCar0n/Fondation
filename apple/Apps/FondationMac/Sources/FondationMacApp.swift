@@ -1262,10 +1262,10 @@ struct FondationMacRootView: View {
     private var botHomeThreadIds: Set<String> { Set(store.bots.map(\.homeThreadId)) }
 
     /// A bot's home thread: never settled, archived, deleted or moved by hand (the bot page shows it).
+    /// Only the bots' own home threads, as the daemon decides (`link_origin`): a fork or a subagent
+    /// thread in a `prj_bot_` project is an ordinary thread and keeps the full menu.
     private func isBotHomeThread(_ id: String) -> Bool {
-        if store.bots.contains(where: { $0.homeThreadId == id }) { return true }
-        let thread = (store.shell?.activeThreads ?? []).first { $0.id == id } ?? store.settledThreads.first { $0.id == id }
-        return thread.map { isBotProject($0.projectId) } ?? false
+        botHomeThreadIds.contains(id)
     }
 
     /// Opens a bot's page and its home thread (the Conversation tab).

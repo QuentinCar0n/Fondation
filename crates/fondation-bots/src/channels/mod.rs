@@ -82,6 +82,15 @@ pub enum ChannelError {
     /// A failure on the daemon's side (the store), with fixed text.
     #[error("{0}")]
     Local(String),
+    /// An iMessage sender of the list already talks to the named bot (409 `sender_in_use`).
+    #[error("{} ({}).", hub::SENDER_TAKEN_TEXT, .0)]
+    SenderTaken(String),
+    /// The Telegram token is already stored by the named bot (409 `telegram_token_in_use`).
+    #[error("{} ({}).", hub::TOKEN_TAKEN_TEXT, .0)]
+    TokenTaken(String),
+    /// The bot is gone, or on its way out (`remove_bot`): nothing is configured or sent.
+    #[error("unknown bot")]
+    UnknownBot,
 }
 
 #[async_trait]

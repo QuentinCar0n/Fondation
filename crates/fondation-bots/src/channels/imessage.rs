@@ -289,6 +289,8 @@ fn error_kind(e: &ChannelError) -> &'static str {
         ChannelError::HelperUnavailable => "helper_unavailable",
         ChannelError::NotAllowed => "not_allowed",
         ChannelError::Local(_) => "local_store",
+        ChannelError::SenderTaken(_) | ChannelError::TokenTaken(_) => "taken",
+        ChannelError::UnknownBot => "unknown_bot",
     }
 }
 

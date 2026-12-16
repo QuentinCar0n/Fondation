@@ -254,6 +254,15 @@ pub fn telegram_secret_name(bot_id: &str) -> String {
     format!("{VAULT_PREFIX}H{hex}")
 }
 
+/// Whether a vault name belongs to the Telegram channel ([`telegram_secret_name`]), in any
+/// case. Those entries are the channel hub's alone: the generic vault routes refuse to write or
+/// delete them and the agents' vault tools never list or hand them out.
+pub fn is_telegram_secret_name(name: &str) -> bool {
+    name.as_bytes()
+        .get(..VAULT_PREFIX.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(VAULT_PREFIX.as_bytes()))
+}
+
 /// Control characters and newlines become spaces, then the field is trimmed and capped.
 fn clean_field(s: &str) -> String {
     let cleaned: String = s
@@ -748,6 +757,23 @@ mod tests {
     #[test]
     fn secret_name_needs_the_bot_prefix_for_the_readable_form() {
         assert_eq!(telegram_secret_name("bot_ab"), "TELEGRAM_BOT_AB");
+        for name in [
+            telegram_secret_name("bot_ab"),
+            telegram_secret_name("ab"),
+            "telegram_bot_x".into(),
+            "Telegram_Bot_".into(),
+        ] {
+            assert!(is_telegram_secret_name(&name), "{name}");
+        }
+        for name in [
+            "TELEGRAM_BOT",
+            "TELEGRAM_BOTX",
+            "MY_TELEGRAM_BOT_X",
+            "",
+            "é",
+        ] {
+            assert!(!is_telegram_secret_name(name), "{name}");
+        }
         assert_ne!(telegram_secret_name("ab"), telegram_secret_name("bot_ab"));
         assert!(telegram_secret_name("ab").starts_with("TELEGRAM_BOT_H"));
         assert!(telegram_secret_name("").starts_with("TELEGRAM_BOT_H"));

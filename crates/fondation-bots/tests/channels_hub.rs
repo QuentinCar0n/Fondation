@@ -544,7 +544,8 @@ async fn imessage_handle_belongs_to_one_bot() {
     r.imessage(&r.ops, &[ME]).await.unwrap();
     let scout = bot("bot_b2", "Scout");
     match r.imessage(&scout, &["+33 6 12 34 56 78"]).await {
-        Err(ChannelError::Config(text)) => {
+        Err(e @ ChannelError::SenderTaken(_)) => {
+            let text = e.to_string();
             assert_eq!(text, "This sender already talks to another bot (Ops).");
             assert!(!text.contains(ME));
         }

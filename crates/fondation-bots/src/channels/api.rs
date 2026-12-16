@@ -23,10 +23,7 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde_json::Value;
 
-use super::hub::{
-    BotChannelsView, CANCELLED_TEXT, IMessageInput, SENDER_TAKEN_TEXT, TOKEN_TAKEN_TEXT,
-    TelegramInput, VAULT_TEXT,
-};
+use super::hub::{BotChannelsView, CANCELLED_TEXT, IMessageInput, TelegramInput, VAULT_TEXT};
 use super::{ChannelError, ChannelKind, imessage};
 use crate::BotsRuntime;
 use crate::api::{ApiErr, ApiResult, api_err, bad, load_bot, not_found, refuse};
@@ -78,12 +75,15 @@ pub fn valid_telegram_token(token: &str) -> bool {
 /// bot), never the token, a sender or a message.
 fn channel_err(kind: ChannelKind, e: ChannelError) -> ApiErr {
     match e {
-        ChannelError::Config(t) if t.starts_with(SENDER_TAKEN_TEXT) => {
-            refuse(StatusCode::CONFLICT, codes::SENDER_IN_USE, t)
+        e @ ChannelError::SenderTaken(_) => {
+            refuse(StatusCode::CONFLICT, codes::SENDER_IN_USE, e.to_string())
         }
-        ChannelError::Config(t) if t.starts_with(TOKEN_TAKEN_TEXT) => {
-            refuse(StatusCode::CONFLICT, codes::TELEGRAM_TOKEN_IN_USE, t)
-        }
+        e @ ChannelError::TokenTaken(_) => refuse(
+            StatusCode::CONFLICT,
+            codes::TELEGRAM_TOKEN_IN_USE,
+            e.to_string(),
+        ),
+        ChannelError::UnknownBot => not_found(),
         ChannelError::Config(t) => bad(t),
         ChannelError::NotAllowed => bad(NOT_ALLOWED_TEXT),
         ChannelError::Local(t) if t == VAULT_TEXT => {
@@ -265,15 +265,16 @@ mod tests {
     fn every_error_maps_to_a_contract_pair() {
         let cases = [
             (
-                ChannelError::Config(format!("{SENDER_TAKEN_TEXT} (Ops).")),
+                ChannelError::SenderTaken("Ops".into()),
                 409,
                 codes::SENDER_IN_USE,
             ),
             (
-                ChannelError::Config(format!("{TOKEN_TAKEN_TEXT} (Ops).")),
+                ChannelError::TokenTaken("Ops".into()),
                 409,
                 codes::TELEGRAM_TOKEN_IN_USE,
             ),
+            (ChannelError::UnknownBot, 404, codes::NOT_FOUND),
             (ChannelError::Config("x".into()), 400, codes::BAD_REQUEST),
             (ChannelError::NotAllowed, 400, codes::BAD_REQUEST),
             (

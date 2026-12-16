@@ -1082,16 +1082,47 @@ pub fn install_full(
 }
 
 /// Starts the channels turned on in every bot's settings (Telegram polls, the iMessage poll).
+/// The bots are read again after a failure ([`list_with_retry`]).
 fn start_channels(bots: &BotsRuntime) {
-    let ids: Vec<String> = match bots.store.list_bots() {
-        Ok(list) => list.into_iter().map(|b| b.id).collect(),
-        Err(e) => {
-            tracing::warn!(error = %e, "bots_channels_start_skipped");
-            return;
+    let (store, hub) = (bots.store.clone(), bots.channels.clone());
+    tokio::spawn(async move {
+        let list = || {
+            store
+                .list_bots()
+                .map(|list| list.into_iter().map(|b| b.id).collect())
+        };
+        match list_with_retry(list, CHANNEL_LIST_FIRST_DELAY).await {
+            Some(ids) => hub.start_all(&ids).await,
+            None => tracing::warn!(tries = CHANNEL_LIST_TRIES, "bots_channels_start_skipped"),
         }
-    };
-    let hub = bots.channels.clone();
-    tokio::spawn(async move { hub.start_all(&ids).await });
+    });
+}
+
+/// Tries at reading the bots before the channels give up until the next start.
+const CHANNEL_LIST_TRIES: u32 = 5;
+/// Wait after the first failed read, doubled after each failure up to [`CHANNEL_LIST_MAX_DELAY`].
+const CHANNEL_LIST_FIRST_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
+const CHANNEL_LIST_MAX_DELAY: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// `list()` until it succeeds, at most [`CHANNEL_LIST_TRIES`] times, waiting `first_delay`
+/// after the first failure and twice as long after each next one (at most
+/// [`CHANNEL_LIST_MAX_DELAY`]). Each failure logs a fixed line: never the error text.
+async fn list_with_retry<E>(
+    mut list: impl FnMut() -> Result<Vec<String>, E>,
+    first_delay: std::time::Duration,
+) -> Option<Vec<String>> {
+    let mut delay = first_delay;
+    for attempt in 1..=CHANNEL_LIST_TRIES {
+        match list() {
+            Ok(ids) => return Some(ids),
+            Err(_) => tracing::warn!(attempt, "bots_channels_list_failed"),
+        }
+        if attempt < CHANNEL_LIST_TRIES {
+            tokio::time::sleep(delay).await;
+            delay = (delay * 2).min(CHANNEL_LIST_MAX_DELAY);
+        }
+    }
+    None
 }
 
 /// The native engine's home folder: `HOME` when it is an absolute path, else `None`.
@@ -1217,7 +1248,8 @@ pub fn needs_local_token(method: &Method, path: &str) -> bool {
     match seg.as_slice() {
         ["", "api", "bots"] => method == Method::POST,
         ["", "api", "bots", "resume-all"] => method == Method::POST,
-        ["", "api", "bots", _] => method == Method::PATCH,
+        // DELETE also deletes the bot's Telegram token from the vault.
+        ["", "api", "bots", _] => method == Method::PATCH || method == Method::DELETE,
         ["", "api", "bots", _, "inbox" | "resume"] => method == Method::POST,
         ["", "api", "bots", _, "memory"] => method == Method::PUT,
         ["", "api", "bots", "native", "keys", _] => {
@@ -2492,6 +2524,102 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::OK);
     }
 
+    /// `DELETE /api/bots/{id}` deletes the bot's Telegram token too, so it is a guarded write:
+    /// a bare local request is refused (401), before the bot host as well (fails closed), and
+    /// the tunnel goes through. Tried on the real bots router.
+    #[tokio::test]
+    async fn bot_delete_needs_the_token_and_takes_the_tunnel() {
+        let r = rig(true).await;
+        let bots = r.rt.bots.get().unwrap().clone();
+        let host = r.rt.bot_host.get().cloned().unwrap();
+        host.set_local_token_required(true);
+        let app = |host: Option<Arc<RuntimeBotHost>>| {
+            let gate = Arc::new(GateState {
+                guard: local_guard::Guard::new(Some("t0k3n".into()), vec![]),
+                host,
+                has_operate: || true,
+            });
+            bots_router(bots.clone())
+                .route_layer(axum::middleware::from_fn_with_state(gate, bots_gate))
+        };
+        let req = |tunnel: bool| {
+            let mut req = Request::builder()
+                .method("DELETE")
+                .uri(format!("/api/bots/{BOT}"))
+                .header("Host", "127.0.0.1")
+                .body(Body::empty())
+                .unwrap();
+            if tunnel {
+                req.extensions_mut().insert(local_guard::TunnelPeer);
+            }
+            req
+        };
+        let bare = app(Some(host.clone())).oneshot(req(false)).await.unwrap();
+        assert_eq!(bare.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(code_of(bare).await, codes::LOCAL_TOKEN_REQUIRED);
+        let closed = app(None).oneshot(req(false)).await.unwrap();
+        assert_eq!(closed.status(), StatusCode::UNAUTHORIZED, "before the host");
+        assert!(bots.store.get_bot(BOT).unwrap().is_some(), "still there");
+        let tunnel = app(Some(host.clone())).oneshot(req(true)).await.unwrap();
+        assert!(tunnel.status().is_success(), "{}", tunnel.status());
+        assert!(bots.store.get_bot(BOT).unwrap().is_none());
+    }
+
+    /// The channels read the bots again after a failure, 5 times at most, waiting 1 s then
+    /// twice as long each time.
+    #[tokio::test(start_paused = true)]
+    async fn channel_start_retries_the_bot_list() {
+        let calls = std::cell::Cell::new(0u32);
+        let start = tokio::time::Instant::now();
+        let got = list_with_retry(
+            || {
+                calls.set(calls.get() + 1);
+                if calls.get() < 3 {
+                    Err("db locked")
+                } else {
+                    Ok(vec!["bot_a".to_string()])
+                }
+            },
+            CHANNEL_LIST_FIRST_DELAY,
+        )
+        .await;
+        assert_eq!(got, Some(vec!["bot_a".to_string()]));
+        assert_eq!(calls.get(), 3);
+        assert_eq!(start.elapsed(), std::time::Duration::from_secs(1 + 2));
+
+        let calls = std::cell::Cell::new(0u32);
+        let start = tokio::time::Instant::now();
+        let got = list_with_retry(
+            || {
+                calls.set(calls.get() + 1);
+                Err::<Vec<String>, _>("db locked")
+            },
+            CHANNEL_LIST_FIRST_DELAY,
+        )
+        .await;
+        assert_eq!(got, None);
+        assert_eq!(calls.get(), CHANNEL_LIST_TRIES);
+        assert_eq!(
+            start.elapsed(),
+            std::time::Duration::from_secs(1 + 2 + 4 + 8)
+        );
+        // The wait never passes the cap.
+        let calls = std::cell::Cell::new(0u32);
+        let start = tokio::time::Instant::now();
+        let _ = list_with_retry(
+            || {
+                calls.set(calls.get() + 1);
+                Err::<Vec<String>, _>("db locked")
+            },
+            std::time::Duration::from_secs(20),
+        )
+        .await;
+        assert_eq!(
+            start.elapsed(),
+            std::time::Duration::from_secs(20 + 30 + 30 + 30)
+        );
+    }
+
     #[test]
     fn channel_data_keys() {
         for key in [
@@ -2602,6 +2730,7 @@ mod tests {
         for (m, p) in [
             (Method::POST, "/api/bots"),
             (Method::PATCH, "/api/bots/bot_a"),
+            (Method::DELETE, "/api/bots/bot_a"),
             (Method::POST, "/api/bots/resume-all"),
             (Method::POST, "/api/bots/bot_a/resume"),
             (Method::POST, "/api/bots/bot_a/inbox"),
@@ -2621,7 +2750,6 @@ mod tests {
         for (m, p) in [
             (Method::GET, "/api/bots"),
             (Method::GET, "/api/bots/bot_a/memory"),
-            (Method::DELETE, "/api/bots/bot_a"),
             (Method::POST, "/api/bots/stop-all"),
             (Method::POST, "/api/bots/bot_a/pause"),
             (Method::POST, "/api/bots/helper/test"),

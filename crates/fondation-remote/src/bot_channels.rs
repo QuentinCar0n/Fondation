@@ -86,7 +86,10 @@ fn is_loopback_url(raw: &str) -> bool {
     let Ok(url) = reqwest::Url::parse(raw) else {
         return false;
     };
-    if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() {
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
         return false;
     }
     let Some(host) = url.host_str() else {
@@ -127,6 +130,7 @@ mod tests {
             "http://127.0.0.1.nip.io",
             "ftp://127.0.0.1",
             "http://user@127.0.0.1",
+            "http://:pw@127.0.0.1",
             "not a url",
         ] {
             assert_eq!(

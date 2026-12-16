@@ -17,7 +17,7 @@
 //! Logs carry the bot id, the channel and an error kind: never a token, a handle, a chat id or
 //! a text.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -204,6 +204,8 @@ fn error_kind(e: &ChannelError) -> &'static str {
         ChannelError::HelperUnavailable => "helper_unavailable",
         ChannelError::NotAllowed => "not_allowed",
         ChannelError::Local(_) => "local_store",
+        ChannelError::SenderTaken(_) | ChannelError::TokenTaken(_) => "taken",
+        ChannelError::UnknownBot => "unknown_bot",
     }
 }
 
@@ -283,6 +285,10 @@ pub struct ChannelHub {
     /// Fixed text of the last failed reply (or unreadable settings) per bot and channel,
     /// cleared by the next reply sent.
     reply_errors: Mutex<HashMap<(String, ChannelKind), String>>,
+    /// Bots removed by [`ChannelHub::remove_bot`]. The route deletes the bot from the store
+    /// after that call: a configuration or a test arriving in between must not bring the bot's
+    /// channels back. Bot ids are never reused.
+    removed: Mutex<HashSet<String>>,
 }
 
 /// Why no reply was registered.
@@ -316,6 +322,7 @@ impl ChannelHub {
             lane_changed: Notify::new(),
             dropped: AtomicU64::new(0),
             reply_errors: Mutex::default(),
+            removed: Mutex::default(),
         })
     }
 
@@ -392,6 +399,7 @@ impl ChannelHub {
         if self.shutdown.is_cancelled() {
             return Err(ChannelError::Local(SHUT_DOWN_TEXT.into()));
         }
+        self.check_bot_exists(&bot.id)?;
         let secret = telegram_secret_name(&bot.id);
         let mut cfg = self.read_config(&bot.id, ChannelKind::Telegram)?;
         let old = cfg.telegram.clone().unwrap_or_default();
@@ -403,9 +411,7 @@ impl ChannelHub {
         let new_api = match token {
             Some(token) => {
                 if let Some(name) = self.token_owner(&bot.id, &token).await? {
-                    return Err(ChannelError::Config(format!(
-                        "{TOKEN_TAKEN_TEXT} ({name})."
-                    )));
+                    return Err(ChannelError::TokenTaken(name));
                 }
                 let api = Arc::new(TelegramApi::new(&self.deps.telegram_api_url, token.clone()));
                 let info = api.get_me().await.map_err(|e| {
@@ -482,6 +488,7 @@ impl ChannelHub {
         if self.shutdown.is_cancelled() {
             return Err(ChannelError::Local(SHUT_DOWN_TEXT.into()));
         }
+        self.check_bot_exists(&bot.id)?;
         if !self.deps.imessage_supported {
             return Err(ChannelError::Config(NEEDS_MACOS_TEXT.into()));
         }
@@ -512,10 +519,7 @@ impl ChannelHub {
                     .filter_map(|t| normalize_handle(t).ok())
                     .any(|t| handles.contains(&t));
                 if taken {
-                    return Err(ChannelError::Config(format!(
-                        "{SENDER_TAKEN_TEXT} ({}).",
-                        other.name
-                    )));
+                    return Err(ChannelError::SenderTaken(other.name.clone()));
                 }
             }
         }
@@ -591,6 +595,7 @@ impl ChannelHub {
     /// replies are cancelled, its poll stops and its token leaves the vault.
     pub async fn remove_bot(&self, bot_id: &str) {
         let _g = self.config_gate.lock().await;
+        self.removed.lock().insert(bot_id.to_string());
         self.state.forget_bot(bot_id);
         self.cancel_replies(|r| r.bot_id == bot_id);
         self.reply_errors.lock().retain(|(b, _), _| b != bot_id);
@@ -657,6 +662,10 @@ impl ChannelHub {
         kind: ChannelKind,
         to: Option<String>,
     ) -> Result<(), ChannelError> {
+        // The bot is checked and the reply registered under the gate: a `remove_bot` that
+        // follows cancels the reply, and one that came first refuses the test.
+        let gate = self.config_gate.lock().await;
+        self.check_bot_exists(&bot.id)?;
         let cfg = self
             .state
             .try_config(&bot.id)
@@ -691,6 +700,7 @@ impl ChannelHub {
             Err(Skip::NotAllowed) => return Err(ChannelError::Config(CHANNEL_OFF_TEXT.into())),
             Err(Skip::Full) => return Err(ChannelError::Remote(BUSY_TEXT.into())),
         };
+        drop(gate);
         let text = format!("Test message from {} (Fondation).", bot.name);
         match hub
             .run_reply(id, bot.id.clone(), kind, target, text, cancel)
@@ -700,6 +710,22 @@ impl ChannelHub {
             Delivery::Failed(e) => Err(e),
             Delivery::TimedOut => Err(ChannelError::Remote(REPLY_TIMEOUT_TEXT.into())),
             Delivery::Cancelled => Err(ChannelError::Local(CANCELLED_TEXT.into())),
+        }
+    }
+
+    /// Under `config_gate`: the bot was not removed ([`ChannelHub::remove_bot`]) and is still
+    /// in the store. A store that cannot be read refuses the change.
+    fn check_bot_exists(&self, bot_id: &str) -> Result<(), ChannelError> {
+        if self.removed.lock().contains(bot_id) {
+            return Err(ChannelError::UnknownBot);
+        }
+        match self.bots.get_bot(bot_id) {
+            Ok(Some(_)) => Ok(()),
+            Ok(None) => Err(ChannelError::UnknownBot),
+            Err(_) => {
+                tracing::warn!(bot_id, "bots_channel_bot_read_failed");
+                Err(ChannelError::Local(LIST_FAILED_TEXT.into()))
+            }
         }
     }
 

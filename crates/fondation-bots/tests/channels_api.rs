@@ -580,3 +580,47 @@ async fn delete_bot_removes_channels() {
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert_eq!(r.tg.get_updates_calls().len(), polls, "no more getUpdates");
 }
+
+/// `DELETE /api/bots/{id}` removes the channels, then deletes the bot from the store. A
+/// configuration or a test arriving in between (the bot is still in the store) is refused
+/// with 404: no `getMe`, no poll, no vault write, no message.
+#[tokio::test]
+async fn configure_after_remove_is_404() {
+    let r = Rig::new(true).await;
+    r.rt.channels.remove_bot(OPS).await;
+    assert!(
+        r.rt.store.get_bot(OPS).unwrap().is_some(),
+        "still in the store"
+    );
+    let (s, body) = r.put_telegram(OPS, Some(TOKEN)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{body}");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["code"], "not_found");
+    let (s, v) = r
+        .call(
+            "PUT",
+            &format!("/api/bots/{OPS}/channels/imessage"),
+            Some(json!({"enabled": true, "allowedHandles": ["+33612345678"]})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    assert_eq!(v["code"], "not_found");
+    for kind in ["telegram", "imessage"] {
+        let (s, v) = r
+            .call(
+                "POST",
+                &format!("/api/bots/{OPS}/channels/{kind}/test"),
+                None,
+            )
+            .await;
+        assert_eq!(s, StatusCode::NOT_FOUND, "{kind}");
+        assert_eq!(v["code"], "not_found");
+    }
+    assert!(r.tg.methods().is_empty(), "{:?}", r.tg.methods());
+    assert!(r.tg.sent().is_empty());
+    assert!(r.vault.items.lock().is_empty());
+    let view = r.rt.channels.view(OPS);
+    assert!(view.telegram.is_none() && view.imessage.is_none());
+    // The other bot is untouched.
+    assert_eq!(r.put_telegram(SCOUT, Some(TOKEN)).await.0, StatusCode::OK);
+}

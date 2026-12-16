@@ -32,6 +32,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
+use fondation_bots::channels::config::is_telegram_secret_name;
 use fondation_store::FondationStore;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -622,7 +623,7 @@ impl Hub {
     }
 
     fn vault_tools_on(&self) -> bool {
-        *self.vault_enabled.lock() && !self.vault_index.lock().is_empty()
+        *self.vault_enabled.lock() && !self.agent_vault_list().is_empty()
     }
 
     /// 1Password tools: the source is on and the `op` CLI is installed.
@@ -879,6 +880,17 @@ impl Hub {
         self.vault_index.lock().clone()
     }
 
+    /// The entries the agents may see: the bots' Telegram tokens belong to the channel hub
+    /// alone ([`is_telegram_secret_name`]).
+    fn agent_vault_list(&self) -> Vec<VaultEntry> {
+        self.vault_index
+            .lock()
+            .iter()
+            .filter(|e| !is_telegram_secret_name(&e.name))
+            .cloned()
+            .collect()
+    }
+
     pub fn vault_enabled(&self) -> bool {
         *self.vault_enabled.lock()
     }
@@ -980,7 +992,7 @@ impl Hub {
         }
         json!({
             "connectors": connectors,
-            "vault": { "enabled": self.vault_enabled(), "items": self.vault_index.lock().len() },
+            "vault": { "enabled": self.vault_enabled(), "items": self.agent_vault_list().len() },
             "onepass": { "enabled": self.sources.lock().onepass.enabled, "server": ps::ONEPASS_SERVER_NAME },
             "onepassword": { "enabled": self.onepassword_on() },
         })
@@ -1011,7 +1023,7 @@ impl Hub {
         match t.name {
             "secret_list" => {
                 let items: Vec<Value> = self
-                    .vault_list()
+                    .agent_vault_list()
                     .into_iter()
                     .map(|e| json!({ "name": e.name, "description": e.description }))
                     .collect();
@@ -1154,10 +1166,10 @@ impl Hub {
             .unwrap_or("")
             .trim()
             .to_string();
-        if !self.vault_index.lock().iter().any(|e| e.name == name) {
-            return Err(format!(
-                "No secret named {name:?} in the vault. Call secret_list for the names."
-            ));
+        // A bot's Telegram token gets the answer of an unknown name: the agents never see it.
+        if is_telegram_secret_name(&name) || !self.vault_index.lock().iter().any(|e| e.name == name)
+        {
+            return Err(UNKNOWN_SECRET_TEXT.into());
         }
         let delivery = args
             .get("delivery")
@@ -1811,6 +1823,14 @@ pub fn device_connectors_router(rt: Arc<FondationRuntime>) -> Router {
         .with_state(DcState { hub, rt })
 }
 
+/// Answer of `secret_get` for a name the agent may not use (absent, or a bot's Telegram token).
+/// Fixed: the name is never quoted back.
+const UNKNOWN_SECRET_TEXT: &str =
+    "No secret with this name in the vault. Call secret_list for the names.";
+/// Refusal of the vault routes for a bot's Telegram token ([`is_telegram_secret_name`]): only
+/// the bot's channel settings store or delete it, under the local API token.
+const TELEGRAM_SECRET_REFUSED: &str = "Managed by the bot's Telegram channel.";
+
 fn bad(code: StatusCode, msg: impl Into<String>) -> Response {
     (code, Json(json!({ "error": msg.into() }))).into_response()
 }
@@ -2008,6 +2028,10 @@ struct VaultPut {
 }
 
 async fn api_vault_put(State(st): State<DcState>, Json(b): Json<VaultPut>) -> Response {
+    if is_telegram_secret_name(b.name.trim()) {
+        tracing::info!("vault_telegram_secret_refused");
+        return bad(StatusCode::FORBIDDEN, TELEGRAM_SECRET_REFUSED);
+    }
     match st
         .hub
         .vault_put(b.name.trim(), &b.value, b.description.trim())
@@ -2031,6 +2055,10 @@ async fn api_vault_enabled(State(st): State<DcState>, Json(b): Json<EnabledBody>
 }
 
 async fn api_vault_delete(State(st): State<DcState>, Path(name): Path<String>) -> Response {
+    if is_telegram_secret_name(name.trim()) {
+        tracing::info!("vault_telegram_secret_refused");
+        return bad(StatusCode::FORBIDDEN, TELEGRAM_SECRET_REFUSED);
+    }
     match st.hub.vault_delete(&name) {
         Ok(_) => Json(json!({ "enabled": st.hub.vault_enabled(), "secrets": st.hub.vault_list() }))
             .into_response(),
@@ -2361,6 +2389,171 @@ mod tests {
                 .unwrap()
                 .contains("sk-test")
         );
+    }
+
+    /// The vault routes on `hub`, with a throwaway runtime (the handlers only use the hub).
+    fn vault_app(hub: &Arc<Hub>, dir: &std::path::Path) -> Router {
+        use fondation_auth::{AssetStore, HostIdentity};
+        let id = HostIdentity::load_or_create(&dir.join("id.json")).unwrap();
+        let store = Arc::new(FondationStore::open(&dir.join("db")).unwrap());
+        let assets = Arc::new(AssetStore::new(dir.join("assets")).unwrap());
+        let rt = FondationRuntime::new(
+            id,
+            store,
+            assets,
+            Arc::new(fondation_providers::ProviderRegistry::default()),
+            0,
+        );
+        Router::new()
+            .route(
+                "/api/device-connectors/vault",
+                get(api_vault_list).post(api_vault_put),
+            )
+            .route(
+                "/api/device-connectors/vault/{name}",
+                delete(api_vault_delete),
+            )
+            .with_state(DcState {
+                hub: Arc::clone(hub),
+                rt,
+            })
+    }
+
+    async fn send(app: Router, method: &str, uri: &str, body: Value) -> (StatusCode, String) {
+        use tower::ServiceExt;
+        let req = axum::http::Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("Content-Type", "application/json")
+            .body(axum::body::Body::from(body.to_string()))
+            .unwrap();
+        let resp = app.oneshot(req).await.unwrap();
+        let status = resp.status();
+        let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        (status, String::from_utf8(bytes.to_vec()).unwrap())
+    }
+
+    /// A bot's Telegram token is the channel hub's: the vault route never stores one, in any
+    /// case, and never quotes the name back. Other names still go through.
+    #[tokio::test]
+    async fn vault_put_route_refuses_a_telegram_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let h = hub();
+        let app = vault_app(&h, dir.path());
+        for name in ["TELEGRAM_BOT_AB12", "telegram_bot_ab12", " Telegram_Bot_X "] {
+            let body = json!({ "name": name, "value": "123:not-a-real-token" });
+            let (status, text) =
+                send(app.clone(), "POST", "/api/device-connectors/vault", body).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{name}");
+            assert_eq!(
+                text,
+                json!({ "error": TELEGRAM_SECRET_REFUSED }).to_string()
+            );
+            assert!(!text.to_ascii_lowercase().contains("telegram_bot"));
+        }
+        assert!(h.vault_list().is_empty());
+        let body = json!({ "name": "TEST_API_KEY", "value": "sk-test-not-real" });
+        let (status, _) = send(app, "POST", "/api/device-connectors/vault", body).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(h.vault_list().len(), 1);
+    }
+
+    /// The vault route cannot delete a bot's Telegram token either: the entry and its value
+    /// stay for the channel hub.
+    #[tokio::test]
+    async fn vault_delete_route_refuses_a_telegram_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let h = hub();
+        h.vault_put(
+            "TELEGRAM_BOT_AB12",
+            "123:not-a-real-token",
+            "Telegram token",
+        )
+        .unwrap();
+        let app = vault_app(&h, dir.path());
+        for name in ["TELEGRAM_BOT_AB12", "telegram_bot_ab12"] {
+            let uri = format!("/api/device-connectors/vault/{name}");
+            let (status, text) = send(app.clone(), "DELETE", &uri, json!({})).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{name}");
+            assert_eq!(
+                text,
+                json!({ "error": TELEGRAM_SECRET_REFUSED }).to_string()
+            );
+        }
+        assert_eq!(
+            h.vault_secret("TELEGRAM_BOT_AB12").unwrap().as_deref(),
+            Some("123:not-a-real-token")
+        );
+        h.vault_put("TEST_API_KEY", "sk-test-not-real", "").unwrap();
+        let (status, _) = send(
+            app,
+            "DELETE",
+            "/api/device-connectors/vault/TEST_API_KEY",
+            json!({}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(h.vault_list().len(), 1);
+    }
+
+    /// `secret_list` never shows a bot's Telegram token, and a vault holding only such tokens
+    /// offers no vault tool at all.
+    #[tokio::test]
+    async fn secret_list_hides_the_telegram_tokens() {
+        let h = hub();
+        h.vault_put(
+            "TELEGRAM_BOT_AB12",
+            "123:not-a-real-token",
+            "Telegram token",
+        )
+        .unwrap();
+        assert!(!h.mcp_tools().iter().any(|t| t["name"] == "secret_list"));
+        h.vault_put("TEST_API_KEY", "sk-test-not-real-123", "Test key")
+            .unwrap();
+        let v = rpc(&h, json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"secret_list","arguments":{}}})).await;
+        assert_eq!(v["result"]["isError"], false);
+        let text = v["result"]["content"][0]["text"].as_str().unwrap();
+        let out: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(out["count"], 1);
+        assert_eq!(out["secrets"][0]["name"], "TEST_API_KEY");
+        assert!(!text.to_ascii_lowercase().contains("telegram"));
+        assert_eq!(h.status()["vault"]["items"], 1);
+    }
+
+    /// `secret_get` answers a bot's Telegram token like an unknown name, with fixed text, and
+    /// never asks the user nor reads the value.
+    #[tokio::test]
+    async fn secret_get_refuses_a_telegram_token() {
+        let h = hub();
+        h.vault_put(
+            "TELEGRAM_BOT_AB12",
+            "123:not-a-real-token",
+            "Telegram token",
+        )
+        .unwrap();
+        h.vault_put("TEST_API_KEY", "sk-test-not-real-123", "")
+            .unwrap();
+        h.register(device("mac1", "macos", vec![]));
+        let dev = spawn_device(Arc::clone(&h), "mac1", |_| DeviceAnswer {
+            decision: Some("allow_once".into()),
+            ..Default::default()
+        });
+        let mut texts = Vec::new();
+        for name in ["TELEGRAM_BOT_AB12", "telegram_bot_ab12", "NOT_THERE"] {
+            let v = rpc(&h, json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"secret_get","arguments":{"name":name}}})).await;
+            assert_eq!(v["result"]["isError"], true, "{name}");
+            let text = v["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(!text.contains("not-a-real-token") && !text.contains(name));
+            texts.push(text);
+        }
+        assert!(texts.iter().all(|t| t == UNKNOWN_SECRET_TEXT), "{texts:?}");
+        assert!(dev.await.unwrap().is_empty(), "no approval asked");
+        assert!(h.vault_list().iter().all(|e| e.last_used_ms.is_none()));
     }
 
     /// 1Password through a fake `op`: names only in the list, value only after approval and

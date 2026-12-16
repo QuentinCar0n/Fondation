@@ -438,7 +438,12 @@ struct BotSettingsTab: View {
                                message: "The bot stops at once. Its queue is dropped and its conversation is archived.",
                                confirmLabel: "Delete") {
                     Task {
-                        if let msg = await store.deleteBot(bot.id) { Self.toastError("Could not delete the bot", msg) } else { onDeleted() }
+                        if let msg = await store.deleteBot(bot.id) {
+                            Self.toastError("Could not delete the bot", msg)
+                        } else {
+                            BotSettingsWriter.forget(bot.id)
+                            onDeleted()
+                        }
                     }
                 }
             }
@@ -476,6 +481,11 @@ final class BotSettingsWriter {
         let w = BotSettingsWriter()
         writers[botId] = w
         return w
+    }
+
+    /// The bot was deleted: its writer is not needed any more.
+    static func forget(_ botId: String) {
+        writers[botId] = nil
     }
 
     /// True when the change is stored (or already was).

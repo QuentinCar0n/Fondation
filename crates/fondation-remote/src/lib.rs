@@ -639,7 +639,7 @@ impl FondationRuntime {
             decide
         };
         // A message typed in a bot home thread goes to the bot inbox (bots_glue.rs).
-        if let Some(r) = bots_glue::intercept(self, &envelope) {
+        if let Some(r) = bots_glue::intercept(self, &envelope, bot_runtime) {
             return r;
         }
         let fork_info = match &envelope.command {
@@ -1029,15 +1029,21 @@ impl FondationRuntime {
                     // Fondation MCP servers of the session. `fondation-browser` (agent browser
                     // access, agent_browser.rs) or an "off" note; `fondation-device` (device
                     // connectors and secrets vault) joins only when the user enabled a connector.
-                    session_mcp: {
+                    session_mcp: 'session: {
+                        // `fondation-computer` and the bot's notes: bot home threads only. A
+                        // webhook turn of a bot gets that alone (Ruling I10): no browser,
+                        // devices, connectors, memory or widgets for webhook data to reach.
+                        let (b, webhook_turn) =
+                            bots_glue::session_for_turn(self.as_ref(), &thread_id);
+                        if webhook_turn {
+                            break 'session b;
+                        }
                         let mut s = agent_browser::session_for(self.as_ref(), &thread_id);
                         // `fondation-devices` (simulators, agent-device): on unless "Allow
                         // agents to control devices" is turned off.
                         let d = agent_devices::session_for(self.as_ref(), &thread_id);
                         s.servers.extend(d.servers);
                         s.notes.extend(d.notes);
-                        // `fondation-computer` and the bot's notes: bot home threads only.
-                        let b = bots_glue::session_for(self.as_ref(), &thread_id);
                         s.servers.extend(b.servers);
                         s.notes.extend(b.notes);
                         s.servers.extend(device_connectors::session_server(
@@ -1912,7 +1918,7 @@ async fn api_dispatch(
     }
     rt.dispatch(env)
         .map(Json)
-        .map_err(|e| (StatusCode::BAD_REQUEST, e))
+        .map_err(|e| (bots_glue::dispatch_error_status(&e), e))
 }
 
 #[derive(Deserialize)]

@@ -8,12 +8,20 @@
 //! - `session_for` adds `fondation-computer` and the turn's system notes to home threads only,
 //!   with a bearer token of that home thread alone (SPEC section 12).
 //! - `resolve_card` hands a bot card answer to the waiting tool call, never to the adapter.
+//! - `bots_gate` guards the `/api/bots` routes: writes need `orchestration:operate`, and the
+//!   ones that widen what a bot may do need the API token even on loopback once
+//!   `FONDATION_BOTS_LOCAL_TOKEN=1` (the apps send it).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
 use axum::Router;
+use axum::extract::{Request, State};
+use axum::http::{Method, StatusCode};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
 use fondation_bots::computer::{
     HelperClient, HelperError, HelperRequest, HelperResponse, helper_client_from_env, mcp,
 };
@@ -23,19 +31,32 @@ use fondation_bots::{
     NewInboxEntry, ProviderEngine, PushOutcome, ScreenSlots, SupervisorConfig, TurnEngine,
     TurnPoll, bots_router,
 };
+use fondation_orchestrator::{OrchestratorState, is_bot_home_thread, is_bot_project};
 use fondation_protocol::{
-    ApprovalDecision, CommandEnvelope, CommandReceipt, DomainEvent, InteractionMode,
+    ApprovalDecision, AuthScope, CommandEnvelope, CommandReceipt, DomainEvent, InteractionMode,
     OrchestrationCommand, PreviewTarget, RunState, TurnItem, TurnItemKind,
 };
 use fondation_providers::{SessionMcp, SessionMcpServer};
 use parking_lot::Mutex;
 
+use crate::local_guard::{self, RequestAuth};
 use crate::{FondationRuntime, managed_policy, now_ms};
 
 /// Project id prefix of the hidden project holding each bot's home thread.
 pub const BOT_PROJECT_PREFIX: &str = "prj_bot_";
-/// Idempotency key prefix of the turns a bot engine starts itself: `intercept` lets them through.
+/// Idempotency key prefix of the turns a bot engine starts itself. Only a name: those turns go
+/// through `dispatch_bot_runtime`, which `intercept` lets through; a client key with this prefix
+/// is intercepted like any other.
 const BOT_TURN_KEY_PREFIX: &str = "bot_turn_";
+/// Set to `1` once the apps send the API token on loopback: the bot routes and commands that
+/// widen what a bot may do (`needs_local_token`, `command_needs_local_token`) then refuse a
+/// local request without it. Unset or anything else: not enforced (apps from before the token).
+pub const LOCAL_TOKEN_ENV: &str = "FONDATION_BOTS_LOCAL_TOKEN";
+/// Refusal of such a request (401, like the guard's own token refusal).
+pub const LOCAL_TOKEN_REFUSED: &str =
+    "This bot action needs the Fondation API token (Authorization: Bearer), even on this Mac.";
+/// Refusal of a bot write on a connection without `orchestration:operate` (403).
+pub const OPERATE_REFUSED: &str = "This connection cannot change bots.";
 const DAEMON_GONE: &str = "daemon_unavailable";
 
 fn bot_project_id(bot_id: &str) -> String {
@@ -98,14 +119,32 @@ pub struct RuntimeBotHost {
     rt: Weak<FondationRuntime>,
     /// System notes of the next turn of each home thread, taken by `session_for`.
     notes: Mutex<HashMap<String, Vec<String>>>,
+    /// Home threads whose next turn comes from a webhook (text opened by the webhook preamble):
+    /// `session_for_turn` gives it `fondation-computer` alone (Ruling I10).
+    webhook_turns: Mutex<HashSet<String>>,
+    /// `LOCAL_TOKEN_ENV` read at start (tests turn it on per runtime).
+    local_token: AtomicBool,
 }
 
 impl RuntimeBotHost {
     pub fn new(rt: &Arc<FondationRuntime>) -> Self {
+        let local_token = std::env::var(LOCAL_TOKEN_ENV).is_ok_and(|v| v.trim() == "1");
         Self {
             rt: Arc::downgrade(rt),
             notes: Mutex::default(),
+            webhook_turns: Mutex::default(),
+            local_token: AtomicBool::new(local_token),
         }
+    }
+
+    /// Whether loopback requests need the API token for the bot actions that widen a bot.
+    pub(crate) fn local_token_required(&self) -> bool {
+        self.local_token.load(Ordering::SeqCst)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_local_token_required(&self, on: bool) {
+        self.local_token.store(on, Ordering::SeqCst);
     }
 
     fn rt(&self) -> Result<Arc<FondationRuntime>, String> {
@@ -223,7 +262,18 @@ impl BotHost for RuntimeBotHost {
         self.notes
             .lock()
             .insert(thread_id.clone(), turn.system_notes);
-        let sent = rt.dispatch(CommandEnvelope {
+        // `turn_text` opens every webhook-origin turn (and its relaunch after a usage limit)
+        // with the preamble. A user who types it only loses servers.
+        let webhook = turn
+            .text
+            .starts_with(fondation_bots::engine_provider::WEBHOOK_PREAMBLE);
+        if webhook {
+            self.webhook_turns.lock().insert(thread_id.clone());
+        } else {
+            self.webhook_turns.lock().remove(&thread_id);
+        }
+        // The bots runtime path: `intercept` never sends the engine's own turn to the inbox.
+        let sent = rt.dispatch_bot_runtime(CommandEnvelope {
             idempotency_key: format!("{BOT_TURN_KEY_PREFIX}{}", turn.run_id),
             command: OrchestrationCommand::SendTurn {
                 thread_id: thread_id.clone(),
@@ -242,6 +292,7 @@ impl BotHost for RuntimeBotHost {
         });
         if let Err(e) = sent {
             self.notes.lock().remove(&thread_id);
+            self.webhook_turns.lock().remove(&thread_id);
             return Err(e);
         }
         Ok(())
@@ -294,16 +345,29 @@ impl BotHost for RuntimeBotHost {
         active_run_id(&page.thread.run_state).map(str::to_string)
     }
 
+    /// Called when a turn is cancelled (global stop, bot removal, pause, limit) and at the end of
+    /// every turn: stops the home run if it still goes, then every live thread of the bot's
+    /// project that descends from the home thread (subagents, forks and their children), so
+    /// none keeps running shell or MCP tools after the turn (I6).
     fn cancel_turn(&self, thread_id: &str) {
         let Ok(rt) = self.rt() else { return };
-        if let Err(e) = rt.dispatch(CommandEnvelope {
-            idempotency_key: new_key("bot_cancel", thread_id),
-            command: OrchestrationCommand::CancelRun {
-                thread_id: thread_id.to_string(),
-                reason: "bot_cancel".into(),
-            },
-        }) {
-            tracing::warn!(error = %e, "bot_turn_cancel_failed");
+        let targets = match rt.store.load_orchestrator_state() {
+            Ok(state) => threads_to_cancel(&state, thread_id),
+            Err(e) => {
+                tracing::warn!(error = %e, "bot_turn_threads_read_failed");
+                vec![thread_id.to_string()]
+            }
+        };
+        for tid in targets {
+            if let Err(e) = rt.dispatch(CommandEnvelope {
+                idempotency_key: new_key("bot_cancel", &tid),
+                command: OrchestrationCommand::CancelRun {
+                    thread_id: tid.clone(),
+                    reason: "bot_cancel".into(),
+                },
+            }) {
+                tracing::warn!(error = %e, "bot_turn_cancel_failed");
+            }
         }
     }
 
@@ -419,6 +483,54 @@ impl BotHost for RuntimeBotHost {
     }
 }
 
+/// Threads `cancel_turn` stops for the home thread `home`: the home thread when its run still
+/// goes, then the live threads of its `prj_bot_` project whose parent chain leads back to it.
+/// A side chat the user opened (and what descends from it) is the user's, not the bot's: it
+/// stays.
+fn threads_to_cancel(state: &OrchestratorState, home: &str) -> Vec<String> {
+    let Some(home_thread) = state.threads.get(home) else {
+        return vec![home.to_string()];
+    };
+    let mut out = Vec::new();
+    if active_run_id(&home_thread.run_state).is_some() {
+        out.push(home.to_string());
+    }
+    if !is_bot_project(&home_thread.project_id) {
+        return out;
+    }
+    let descends_from_home = |start: &fondation_protocol::ThreadSummary| {
+        let mut at = start;
+        // A parent chain is short; the bound only guards against a cycle.
+        for _ in 0..64 {
+            if at.is_side_chat {
+                return false;
+            }
+            match at.parent_thread_id.as_deref() {
+                Some(p) if p == home => return true,
+                Some(p) => match state.threads.get(p) {
+                    Some(parent) => at = parent,
+                    None => return false,
+                },
+                None => return false,
+            }
+        }
+        false
+    };
+    let mut live: Vec<&fondation_protocol::ThreadSummary> = state
+        .threads
+        .values()
+        .filter(|t| {
+            t.id != home
+                && t.project_id == home_thread.project_id
+                && active_run_id(&t.run_state).is_some()
+                && descends_from_home(t)
+        })
+        .collect();
+    live.sort_by(|a, b| a.id.cmp(&b.id));
+    out.extend(live.into_iter().map(|t| t.id.clone()));
+    out
+}
+
 /// Helper that is turned off (`FONDATION_COMPUTER_HELPER=none`): every call is unavailable.
 struct NoHelper;
 
@@ -520,7 +632,7 @@ pub fn install_with(
     bots_root: Option<PathBuf>,
 ) -> Router {
     if let Some(bots) = rt.bots.get() {
-        return bots_router(bots.clone());
+        return guarded_router(rt, bots.clone());
     }
     let helper = helper.unwrap_or_else(default_helper);
     let paths = BotPaths::new(bots_root.unwrap_or_else(BotPaths::default_root));
@@ -557,38 +669,257 @@ pub fn install_with(
         return rt
             .bots
             .get()
-            .map_or_else(Router::new, |b| bots_router(b.clone()));
+            .map_or_else(Router::new, |b| guarded_router(rt, b.clone()));
     }
     let _ = rt.bot_host.set(host);
     // Home threads settled before the orchestrator refused it come back to the list.
     crate::thread_bulk::unsettle_bot_home_threads(rt);
+    cleanup_orphans(rt, &bots.store);
     if tokio::runtime::Handle::try_current().is_ok() {
         bots.supervisor.start();
+        spawn_journal_sweep(bots.clone());
     } else {
         tracing::warn!("bot_supervisor_not_started");
     }
-    bots_router(bots)
+    guarded_router(rt, bots)
+}
+
+/// How often `journal/` files are swept (as often as the supervisor purges journal rows).
+const JOURNAL_SWEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
+
+/// Sweeps the files of every bot's `journal/` older than the retention (I8: a capture whose row
+/// is gone, a card preview left by a crash), now and then every [`JOURNAL_SWEEP_EVERY`].
+fn spawn_journal_sweep(bots: BotsRuntime) {
+    tokio::spawn(async move {
+        loop {
+            let (paths, store) = (bots.paths.clone(), bots.store.clone());
+            let _ = tokio::task::spawn_blocking(move || {
+                fondation_bots::journal::purge_journal_files(
+                    &paths,
+                    store.journal_retention_days(),
+                    now_ms(),
+                )
+            })
+            .await;
+            tokio::time::sleep(JOURNAL_SWEEP_EVERY).await;
+        }
+    });
+}
+
+/// Startup cleanup (M14): a `bot:` home thread whose bot row does not exist (crash between the
+/// thread and the row, archive that failed at deletion) is archived with its project, and a
+/// `prj_bot_` project with no thread at all (`CreateThread` failed after `CreateProject`) is
+/// deleted. Runs before the supervisor and the routes serve anything.
+fn cleanup_orphans(rt: &Arc<FondationRuntime>, store: &BotStore) {
+    let Ok(state) = rt.store.load_orchestrator_state() else {
+        return;
+    };
+    let bots = match store.list_bots() {
+        Ok(b) => b,
+        Err(e) => {
+            tracing::warn!(error = %e, "bot_orphan_cleanup_skipped");
+            return;
+        }
+    };
+    let known: HashSet<&str> = bots.iter().map(|b| b.id.as_str()).collect();
+    let mut orphans: Vec<&str> = state
+        .threads
+        .values()
+        .filter(|t| t.archived_at_ms.is_none() && is_bot_home_thread(t))
+        .filter(|t| {
+            let id = t
+                .link_origin
+                .as_deref()
+                .and_then(|o| o.strip_prefix("bot:"));
+            id.is_some_and(|id| !known.contains(id))
+        })
+        .map(|t| t.id.as_str())
+        .collect();
+    orphans.sort_unstable();
+    for thread_id in orphans {
+        match rt.dispatch(CommandEnvelope {
+            idempotency_key: new_key("bot_orphan_archive", thread_id),
+            command: OrchestrationCommand::ArchiveBotHomeThread {
+                thread_id: thread_id.to_string(),
+            },
+        }) {
+            Ok(_) => tracing::info!(thread_id, "bot_orphan_thread_archived"),
+            Err(e) => tracing::warn!(thread_id, error = %e, "bot_orphan_archive_failed"),
+        }
+    }
+    let mut empty: Vec<&str> = state
+        .projects
+        .keys()
+        .filter(|p| is_bot_project(p))
+        .filter(|p| !state.threads.values().any(|t| &t.project_id == *p))
+        .map(String::as_str)
+        .collect();
+    empty.sort_unstable();
+    for project_id in empty {
+        match rt.dispatch_bot_runtime(CommandEnvelope {
+            idempotency_key: new_key("bot_orphan_project", project_id),
+            command: OrchestrationCommand::DeleteProject {
+                project_id: project_id.to_string(),
+            },
+        }) {
+            Ok(_) => tracing::info!(project_id, "bot_orphan_project_deleted"),
+            Err(e) => tracing::warn!(project_id, error = %e, "bot_orphan_project_delete_failed"),
+        }
+    }
+}
+
+/// `bots_router` behind `bots_gate`.
+fn guarded_router(rt: &Arc<FondationRuntime>, bots: BotsRuntime) -> Router {
+    let gate = Arc::new(GateState {
+        guard: local_guard::Guard::for_data_dir(rt.store.data_dir()),
+        host: rt.bot_host.get().cloned(),
+        has_operate: || crate::connection_scopes::has(AuthScope::OrchestrationOperate),
+    });
+    bots_router(bots).route_layer(axum::middleware::from_fn_with_state(gate, bots_gate))
+}
+
+struct GateState {
+    guard: local_guard::Guard,
+    host: Option<Arc<RuntimeBotHost>>,
+    /// The connection's grant (`connection_scopes`), a function so tests can pick it.
+    has_operate: fn() -> bool,
+}
+
+/// `/api/bots` routes that widen what a bot may do (Ruling I11): create a bot, change one
+/// (mode, policy, limits, engine), resume one or all, write its inbox or its `MEMORY.md`.
+pub fn needs_local_token(method: &Method, path: &str) -> bool {
+    let seg: Vec<&str> = path.trim_end_matches('/').split('/').collect();
+    match seg.as_slice() {
+        ["", "api", "bots"] => method == Method::POST,
+        ["", "api", "bots", "resume-all"] => method == Method::POST,
+        ["", "api", "bots", _] => method == Method::PATCH,
+        ["", "api", "bots", _, "inbox" | "resume"] => method == Method::POST,
+        ["", "api", "bots", _, "memory"] => method == Method::PUT,
+        _ => false,
+    }
+}
+
+/// Refusal for a bot action that needs the API token, when the request in progress is a local
+/// one without it and the token is required (`LOCAL_TOKEN_ENV`). Commands and routes the daemon
+/// runs itself (no HTTP request) are never refused.
+fn local_token_refusal(host: Option<&RuntimeBotHost>) -> Option<String> {
+    let required = host.is_some_and(RuntimeBotHost::local_token_required);
+    (required && local_guard::current_request_auth() == Some(RequestAuth::NoToken))
+        .then(|| LOCAL_TOKEN_REFUSED.to_string())
+}
+
+/// Route layer of the bot routes (I9, I11): any write under `/api/bots` needs
+/// `orchestration:operate` (403), and the writes of [`needs_local_token`] need the API token
+/// even on loopback once it is required (401). `POST /mcp/computer/{thread}` has its own
+/// per-thread token and is not touched.
+async fn bots_gate(State(gate): State<Arc<GateState>>, req: Request, next: Next) -> Response {
+    let path = req.uri().path();
+    let write = !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
+    if write && (path == "/api/bots" || path.starts_with("/api/bots/")) {
+        if !(gate.has_operate)() {
+            return refusal(StatusCode::FORBIDDEN, OPERATE_REFUSED);
+        }
+        if needs_local_token(req.method(), path) {
+            let auth = local_guard::RequestFacts {
+                method: req.method(),
+                path,
+                headers: req.headers(),
+                peer: None,
+                tunnel: req.extensions().get::<local_guard::TunnelPeer>().is_some(),
+            };
+            let required = gate
+                .host
+                .as_deref()
+                .is_some_and(RuntimeBotHost::local_token_required);
+            if required && gate.guard.auth_of(&auth) == RequestAuth::NoToken {
+                tracing::warn!(method = %req.method(), "bot_request_without_token_refused");
+                return refusal(StatusCode::UNAUTHORIZED, LOCAL_TOKEN_REFUSED);
+            }
+        }
+    }
+    next.run(req).await
+}
+
+fn refusal(status: StatusCode, msg: &str) -> Response {
+    (status, axum::Json(serde_json::json!({ "error": msg }))).into_response()
+}
+
+/// A client command that widens what a bot may do (Ruling I11): the answer to a bot card, a
+/// message into a bot's inbox (`SendTurn`/`QueueTurn` on its home thread), and a runtime mode
+/// set on a thread of a bot project (home thread, subagent, side chat) or a thread created in
+/// one.
+fn command_needs_local_token(state: &OrchestratorState, cmd: &OrchestrationCommand) -> bool {
+    let thread = |id: &str| state.threads.get(id);
+    let in_bot_project = |id: &str| thread(id).is_some_and(|t| is_bot_project(&t.project_id));
+    match cmd {
+        OrchestrationCommand::RespondApproval { request_id, .. } => {
+            request_id.starts_with(fondation_bots::BOT_REQUEST_PREFIX)
+        }
+        OrchestrationCommand::SendTurn {
+            thread_id,
+            runtime_mode,
+            ..
+        } => {
+            thread(thread_id).is_some_and(is_bot_home_thread)
+                || (runtime_mode.is_some() && in_bot_project(thread_id))
+        }
+        OrchestrationCommand::QueueTurn { thread_id, .. } => {
+            thread(thread_id).is_some_and(is_bot_home_thread)
+        }
+        OrchestrationCommand::UpdateThread {
+            thread_id,
+            runtime_mode: Some(_),
+            ..
+        } => in_bot_project(thread_id),
+        OrchestrationCommand::CreateThread { project_id, .. } => is_bot_project(project_id),
+        _ => false,
+    }
+}
+
+/// Status of a dispatch error for `/api/dispatch`: the bot rules' policy refusals answer 409
+/// (M16, like the shell move and the handoff), a bot action without the API token 401, any
+/// other error 400.
+pub fn dispatch_error_status(error: &str) -> StatusCode {
+    use fondation_orchestrator::OrchestratorError as E;
+    let policy = [
+        E::BotHomeThreadMove,
+        E::MoveIntoBotProject,
+        E::BotProjectReserved,
+    ]
+    .map(|e| e.to_string());
+    if policy.iter().any(|m| m == error) {
+        StatusCode::CONFLICT
+    } else if error == LOCAL_TOKEN_REFUSED {
+        StatusCode::UNAUTHORIZED
+    } else {
+        StatusCode::BAD_REQUEST
+    }
 }
 
 /// `fondation-computer` and the turn's system notes, for a bot home thread only.
 pub fn session_for(rt: &FondationRuntime, thread_id: &str) -> SessionMcp {
+    session_for_turn(rt, thread_id).0
+}
+
+/// `session_for`, and whether the turn comes from a webhook: such a turn gets this session
+/// alone, without the daemon's other servers (browser, devices, connectors, memory, widgets),
+/// so webhook data cannot reach them without a card (Ruling I10).
+pub fn session_for_turn(rt: &FondationRuntime, thread_id: &str) -> (SessionMcp, bool) {
     let Some(bots) = rt.bots.get() else {
-        return SessionMcp::default();
+        return (SessionMcp::default(), false);
     };
     match bots.store.bot_by_home_thread(thread_id) {
         Ok(Some(_)) => {}
-        Ok(None) => return SessionMcp::default(),
+        Ok(None) => return (SessionMcp::default(), false),
         Err(e) => {
             tracing::warn!(error = %e, "bot_home_thread_lookup_failed");
-            return SessionMcp::default();
+            return (SessionMcp::default(), false);
         }
     }
-    let notes = rt
-        .bot_host
-        .get()
-        .map(|h| h.take_notes(thread_id))
-        .unwrap_or_default();
-    SessionMcp {
+    let host = rt.bot_host.get();
+    let notes = host.map(|h| h.take_notes(thread_id)).unwrap_or_default();
+    let webhook = host.is_some_and(|h| h.webhook_turns.lock().remove(thread_id));
+    let session = SessionMcp {
         servers: vec![SessionMcpServer {
             name: mcp::SERVER_NAME.into(),
             url: mcp::endpoint(rt.http_port, thread_id),
@@ -599,18 +930,30 @@ pub fn session_for(rt: &FondationRuntime, thread_id: &str) -> SessionMcp {
             stdio: None,
         }],
         notes,
-    }
+    };
+    (session, webhook)
 }
 
 /// A message the user sends to a bot home thread (`SendTurn` or `QueueTurn`) goes to the bot
-/// inbox instead of starting a turn; the supervisor runs it with the same run id. Turns the bot
-/// engine starts itself (`bot_turn_` keys) and every other command pass through (`None`).
+/// inbox instead of starting a turn; the supervisor runs it with the same run id. The bots
+/// runtime's own commands (`bot_runtime`: the engine's turns) and every other command pass
+/// through (`None`), except a command that widens a bot from a local request without the API
+/// token while it is required (`command_needs_local_token`, refused).
 pub fn intercept(
     rt: &Arc<FondationRuntime>,
     env: &CommandEnvelope,
+    bot_runtime: bool,
 ) -> Option<Result<CommandReceipt, String>> {
-    if env.idempotency_key.starts_with(BOT_TURN_KEY_PREFIX) {
+    if bot_runtime {
         return None;
+    }
+    let host = rt.bot_host.get().map(Arc::as_ref);
+    if let Some(refused) = local_token_refusal(host)
+        && let Ok(state) = rt.store.load_orchestrator_state()
+        && command_needs_local_token(&state, &env.command)
+    {
+        tracing::warn!("bot_command_without_token_refused");
+        return Some(Err(refused));
     }
     let (thread_id, run_id, text) = match &env.command {
         OrchestrationCommand::SendTurn {
@@ -831,6 +1174,8 @@ mod tests {
         resolved: Mutex<Vec<String>>,
         /// Runtime mode of every provider turn, in order.
         modes: Mutex<Vec<RuntimeMode>>,
+        /// Working folder of every provider turn, in order.
+        cwds: Mutex<Vec<std::path::PathBuf>>,
     }
 
     #[async_trait::async_trait]
@@ -862,6 +1207,7 @@ mod tests {
             _events_tx: mpsc::UnboundedSender<ProviderEvent>,
         ) -> Result<(), ProviderError> {
             self.modes.lock().push(req.runtime_mode);
+            self.cwds.lock().push(req.cwd.clone());
             self.turns.lock().push((
                 req.thread_id.clone(),
                 req.run_id.clone(),
@@ -1151,23 +1497,431 @@ mod tests {
         );
     }
 
+    /// M1: only the bots runtime path passes `intercept`. A client key shaped like the
+    /// engine's (`bot_turn_...`) is a message like any other: it goes to the inbox.
     #[tokio::test]
-    async fn bot_turn_key_reaches_the_thread() {
+    async fn client_bot_turn_key_goes_to_the_inbox() {
         let r = rig(true).await;
         let receipt =
             r.rt.dispatch(send_turn(&r.home, "bot_turn_run_b1", "run_b1", "go"))
                 .unwrap();
-        assert!(receipt.committed_seq > 0);
-        assert!(
-            r.rt.bots
-                .get()
-                .unwrap()
-                .store
-                .pending(BOT)
-                .unwrap()
-                .is_empty()
-        );
+        assert_eq!(receipt.committed_seq, 0);
+        let pending = r.rt.bots.get().unwrap().store.pending(BOT).unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].source_ref.as_deref(), Some("run_b1"));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(r.adapter.turns.lock().is_empty());
+        // The engine's own turn reaches the thread.
+        let env = send_turn(&r.home, "bot_turn_run_b2", "run_b2", "go");
+        assert!(intercept(&r.rt, &env, true).is_none());
+        r.rt.bots
+            .get()
+            .unwrap()
+            .host
+            .start_home_turn(HomeTurn {
+                thread_id: r.home.clone(),
+                run_id: "run_b2".into(),
+                text: "go".into(),
+                sender: None,
+                system_notes: vec![],
+                mode: BotMode::Supervised,
+            })
+            .unwrap();
         wait_for("provider turn", || !r.adapter.turns.lock().is_empty()).await;
+        assert_eq!(r.adapter.turns.lock()[0].1, "run_b2");
+    }
+
+    /// I11: the provider runs a bot's turns in `work/`, the root of the bot project; the
+    /// bot's `journal/` sits next to it, not under it.
+    #[tokio::test]
+    async fn home_turn_runs_in_the_work_folder() {
+        let r = rig(true).await;
+        let work = r._dir.path().join("work");
+        let state = r.rt.store.load_orchestrator_state().unwrap();
+        let project = &state.projects[&state.threads[&r.home].project_id];
+        assert_eq!(std::path::Path::new(&project.root_path), work);
+        r.rt.bots
+            .get()
+            .unwrap()
+            .host
+            .start_home_turn(HomeTurn {
+                thread_id: r.home.clone(),
+                run_id: "run_w".into(),
+                text: "go".into(),
+                sender: None,
+                system_notes: vec![],
+                mode: BotMode::Auto,
+            })
+            .unwrap();
+        wait_for("provider turn", || !r.adapter.cwds.lock().is_empty()).await;
+        assert_eq!(r.adapter.cwds.lock()[0], work);
+    }
+
+    /// `--allowedTools=` entries of one recorded turn.
+    fn allowed_tools(args: &[String]) -> Vec<String> {
+        args.iter()
+            .find_map(|a| a.strip_prefix("--allowedTools="))
+            .map(|v| v.split(',').map(str::to_string).collect())
+            .unwrap_or_default()
+    }
+
+    /// Ruling I10: a webhook turn gets `fondation-computer` and nothing else of the daemon's
+    /// session servers; the next local turn gets them all back.
+    #[tokio::test]
+    async fn webhook_turn_gets_only_the_computer_server() {
+        let r = rig(true).await;
+        let host = &r.rt.bots.get().unwrap().host;
+        let webhook_text = format!(
+            "{}\n\nReview this",
+            fondation_bots::engine_provider::WEBHOOK_PREAMBLE
+        );
+        for (run, text) in [("run_w1", webhook_text.as_str()), ("run_l1", "local")] {
+            let n = r.adapter.turns.lock().len();
+            host.start_home_turn(HomeTurn {
+                thread_id: r.home.clone(),
+                run_id: run.into(),
+                text: text.into(),
+                sender: None,
+                system_notes: vec!["You are Scout.".into()],
+                mode: BotMode::Supervised,
+            })
+            .unwrap();
+            wait_for("provider turn", || r.adapter.turns.lock().len() > n).await;
+            r.rt.dispatch(CommandEnvelope {
+                idempotency_key: format!("done_{run}"),
+                command: OrchestrationCommand::ProviderTurnCompleted {
+                    thread_id: r.home.clone(),
+                    run_id: run.into(),
+                },
+            })
+            .unwrap();
+            wait_for("turn end", || host.current_run_id(&r.home).is_none()).await;
+        }
+        let turns = r.adapter.turns.lock().clone();
+        let (webhook, local) = (&turns[0], &turns[1]);
+        assert_eq!(
+            allowed_tools(&webhook.2),
+            vec!["mcp__fondation-computer".to_string()]
+        );
+        assert_eq!(webhook.3, vec!["You are Scout.".to_string()]);
+        let local_tools = allowed_tools(&local.2);
+        assert!(local_tools.contains(&"mcp__fondation-computer".to_string()));
+        assert!(local_tools.len() > 1, "{local_tools:?}");
+    }
+
+    /// Creates `id` in the bot's project under `parent` and starts a run on it.
+    async fn live_child(r: &Rig, id: &str, parent: &str, side_chat: bool) {
+        let project = thread(&r.rt, &r.home).project_id;
+        r.rt.dispatch_bot_runtime(CommandEnvelope {
+            idempotency_key: format!("ct_{id}"),
+            command: OrchestrationCommand::CreateThread {
+                thread_id: id.into(),
+                project_id: project,
+                title: id.into(),
+                provider_instance_id: PROVIDER.into(),
+                model_id: None,
+                runtime_mode: RuntimeMode::FullAccess,
+                interaction_mode: InteractionMode::Default,
+                use_worktree: false,
+                base_branch: None,
+                parent_thread_id: Some(parent.into()),
+                link_origin: Some(if side_chat { "side_chat" } else { "linked" }.into()),
+                is_side_chat: side_chat,
+            },
+        })
+        .unwrap();
+        let run = format!("run_{id}");
+        r.rt.dispatch(send_turn(id, &format!("st_{id}"), &run, "work"))
+            .unwrap();
+        wait_for("child running", || {
+            active_run_id(&thread(&r.rt, id).run_state) == Some(run.as_str())
+        })
+        .await;
+    }
+
+    /// I6 (and R5-m1): cancelling a bot's turn stops the home run and every live thread under
+    /// it in the bot project (subagent, its own child), not a side chat the user opened nor a
+    /// thread of another project.
+    #[tokio::test]
+    async fn cancel_turn_stops_the_threads_under_the_home_thread() {
+        let r = rig(true).await;
+        let host = &r.rt.bots.get().unwrap().host;
+        host.start_home_turn(HomeTurn {
+            thread_id: r.home.clone(),
+            run_id: "run_home".into(),
+            text: "go".into(),
+            sender: None,
+            system_notes: vec![],
+            mode: BotMode::FullAccess,
+        })
+        .unwrap();
+        wait_for("home running", || host.current_run_id(&r.home).is_some()).await;
+        live_child(&r, "thr_sub", &r.home.clone(), false).await;
+        live_child(&r, "thr_subsub", "thr_sub", false).await;
+        live_child(&r, "thr_side", &r.home.clone(), true).await;
+        let plain = plain_thread(&r.rt, r._dir.path());
+        r.rt.dispatch(send_turn(&plain, "st_plain", "run_plain", "x"))
+            .unwrap();
+        wait_for("plain running", || {
+            active_run_id(&thread(&r.rt, &plain).run_state).is_some()
+        })
+        .await;
+
+        host.cancel_turn(&r.home);
+        // A run the provider has not started yet keeps `Starting` with the cancel recorded.
+        let cancelled = |id: &str| {
+            matches!(
+                thread(&r.rt, id).run_state,
+                RunState::Cancelled { .. }
+                    | RunState::Starting {
+                        cancel_requested: true,
+                        ..
+                    }
+            )
+        };
+        for id in [r.home.as_str(), "thr_sub", "thr_subsub"] {
+            assert!(cancelled(id), "{id}: {:?}", thread(&r.rt, id).run_state);
+        }
+        for id in ["thr_side", plain.as_str()] {
+            assert!(
+                active_run_id(&thread(&r.rt, id).run_state).is_some(),
+                "{id} keeps running"
+            );
+        }
+        // At the end of a finished turn only the children are left to stop.
+        host.cancel_turn(&r.home);
+        assert!(cancelled(&r.home));
+    }
+
+    /// M14: at start, a `bot:` thread without its bot is archived and an empty `prj_bot_`
+    /// project is deleted; a live bot's thread and project stay.
+    #[tokio::test]
+    async fn startup_cleanup_archives_orphans_and_drops_empty_bot_projects() {
+        let r = rig(true).await;
+        let bots = r.rt.bots.get().unwrap();
+        let mut ghost = bot("pending");
+        ghost.id = "bot_ghost".into();
+        let orphan = bots
+            .host
+            .create_home_thread(&ghost, &r._dir.path().join("work_g"))
+            .unwrap();
+        r.rt.dispatch_bot_runtime(CommandEnvelope {
+            idempotency_key: "empty_bot_project".into(),
+            command: OrchestrationCommand::CreateProject {
+                project_id: "prj_bot_empty".into(),
+                name: "Empty".into(),
+                root_path: r._dir.path().display().to_string(),
+            },
+        })
+        .unwrap();
+        cleanup_orphans(&r.rt, &bots.store);
+        let state = r.rt.store.load_orchestrator_state().unwrap();
+        assert!(state.threads[&orphan].archived_at_ms.is_some());
+        assert!(!state.projects.contains_key("prj_bot_empty"));
+        assert!(state.threads[&r.home].archived_at_ms.is_none());
+        assert!(
+            state
+                .projects
+                .contains_key(&state.threads[&r.home].project_id)
+        );
+    }
+
+    /// I9: without `orchestration:operate`, every write under `/api/bots` is refused (403);
+    /// reads and the per-thread `fondation-computer` route are not touched.
+    #[tokio::test]
+    async fn bot_writes_need_the_operate_scope() {
+        let r = rig(true).await;
+        let bots = r.rt.bots.get().unwrap().clone();
+        let gate = |has_operate: fn() -> bool| {
+            let gate = Arc::new(GateState {
+                guard: local_guard::Guard::new(None, vec![]),
+                host: None,
+                has_operate,
+            });
+            bots_router(bots.clone())
+                .route_layer(axum::middleware::from_fn_with_state(gate, bots_gate))
+        };
+        let req = |method: &str, uri: &str| {
+            Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("Content-Type", "application/json")
+                .body(Body::from("{}"))
+                .unwrap()
+        };
+        let writes = [
+            ("POST", "/api/bots".to_string()),
+            ("PATCH", format!("/api/bots/{BOT}")),
+            ("DELETE", format!("/api/bots/{BOT}")),
+            ("POST", "/api/bots/resume-all".to_string()),
+            ("POST", "/api/bots/stop-all".to_string()),
+            ("POST", format!("/api/bots/{BOT}/inbox")),
+            ("PUT", format!("/api/bots/{BOT}/memory")),
+        ];
+        for (m, uri) in &writes {
+            let resp = gate(|| false).oneshot(req(m, uri)).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::FORBIDDEN, "{m} {uri}");
+        }
+        let read = gate(|| false)
+            .oneshot(req("GET", "/api/bots"))
+            .await
+            .unwrap();
+        assert_eq!(read.status(), StatusCode::OK);
+        let mcp = gate(|| false)
+            .oneshot(req("POST", &format!("/mcp/computer/{}", r.home)))
+            .await
+            .unwrap();
+        assert_eq!(
+            mcp.status(),
+            StatusCode::UNAUTHORIZED,
+            "its own token check"
+        );
+        // With the scope, the same write goes through.
+        let ok = gate(|| true)
+            .oneshot(req("POST", "/api/bots/stop-all"))
+            .await
+            .unwrap();
+        assert_eq!(ok.status(), StatusCode::NO_CONTENT);
+    }
+
+    #[test]
+    fn routes_that_widen_a_bot_need_the_token() {
+        for (m, p) in [
+            (Method::POST, "/api/bots"),
+            (Method::PATCH, "/api/bots/bot_a"),
+            (Method::POST, "/api/bots/resume-all"),
+            (Method::POST, "/api/bots/bot_a/resume"),
+            (Method::POST, "/api/bots/bot_a/inbox"),
+            (Method::PUT, "/api/bots/bot_a/memory"),
+        ] {
+            assert!(needs_local_token(&m, p), "{m} {p}");
+        }
+        for (m, p) in [
+            (Method::GET, "/api/bots"),
+            (Method::GET, "/api/bots/bot_a/memory"),
+            (Method::DELETE, "/api/bots/bot_a"),
+            (Method::POST, "/api/bots/stop-all"),
+            (Method::POST, "/api/bots/bot_a/pause"),
+            (Method::POST, "/api/bots/helper/test"),
+        ] {
+            assert!(!needs_local_token(&m, p), "{m} {p}");
+        }
+    }
+
+    /// Ruling I11: once the token is required, a local request without it cannot widen a bot
+    /// (mode, inbox, resume, card answer, message into the home thread); with the token it
+    /// can, and the daemon's own commands never need it.
+    #[tokio::test]
+    async fn widening_a_bot_from_loopback_needs_the_api_token() {
+        let r = rig(true).await;
+        let bots = r.rt.bots.get().unwrap();
+        let token = local_guard::ensure_token(r.rt.store.data_dir()).unwrap();
+        let send = |method: &str, uri: String, body: serde_json::Value, auth: bool| {
+            let mut req = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("Host", "127.0.0.1")
+                .header("Content-Type", "application/json");
+            if auth {
+                req = req.header("Authorization", format!("Bearer {token}"));
+            }
+            let mut req = req.body(Body::from(body.to_string())).unwrap();
+            req.extensions_mut().insert(ConnectInfo(
+                "127.0.0.1:50000".parse::<SocketAddr>().unwrap(),
+            ));
+            crate::build_router(Arc::clone(&r.rt)).oneshot(req)
+        };
+        let patch = || serde_json::json!({ "mode": "full_access" });
+        let patch_uri = || format!("/api/bots/{BOT}");
+        // Not required yet (apps from before the token): loopback goes through.
+        let s = send("PATCH", patch_uri(), patch(), false).await.unwrap();
+        assert_eq!(s.status(), StatusCode::OK);
+        r.rt.bot_host.get().unwrap().set_local_token_required(true);
+
+        let s = send("PATCH", patch_uri(), patch(), false).await.unwrap();
+        assert_eq!(s.status(), StatusCode::UNAUTHORIZED);
+        let inbox = format!("/api/bots/{BOT}/inbox");
+        let body = serde_json::json!({ "body": "hi" });
+        let s = send("POST", inbox.clone(), body.clone(), false)
+            .await
+            .unwrap();
+        assert_eq!(s.status(), StatusCode::UNAUTHORIZED);
+        let s = send("POST", inbox, body, true).await.unwrap();
+        assert_eq!(s.status(), StatusCode::ACCEPTED);
+        let s = send("PATCH", patch_uri(), patch(), true).await.unwrap();
+        assert_eq!(s.status(), StatusCode::OK);
+        let s = send(
+            "GET",
+            format!("/api/bots/{BOT}"),
+            serde_json::json!({}),
+            false,
+        )
+        .await
+        .unwrap();
+        assert_eq!(s.status(), StatusCode::OK, "reads stay open");
+
+        // A card answer and a message into the home thread through `/api/dispatch`.
+        let pending = bots.approvals.register(BOT, &r.home, "botreq_i11");
+        let answer = |key: &str| {
+            serde_json::to_value(CommandEnvelope {
+                idempotency_key: key.into(),
+                command: OrchestrationCommand::RespondApproval {
+                    thread_id: r.home.clone(),
+                    request_id: "botreq_i11".into(),
+                    decision: ApprovalDecision::ApproveSession,
+                },
+            })
+            .unwrap()
+        };
+        let s = send("POST", "/api/dispatch".into(), answer("a1"), false)
+            .await
+            .unwrap();
+        assert_eq!(s.status(), StatusCode::UNAUTHORIZED);
+        let message = serde_json::to_value(send_turn(&r.home, "m1", "run_m1", "self")).unwrap();
+        let s = send("POST", "/api/dispatch".into(), message.clone(), false)
+            .await
+            .unwrap();
+        assert_eq!(s.status(), StatusCode::UNAUTHORIZED);
+        let before = bots.store.pending(BOT).unwrap().len();
+        let s = send("POST", "/api/dispatch".into(), message, true)
+            .await
+            .unwrap();
+        assert_eq!(s.status(), StatusCode::OK);
+        assert_eq!(bots.store.pending(BOT).unwrap().len(), before + 1);
+        let s = send("POST", "/api/dispatch".into(), answer("a2"), true)
+            .await
+            .unwrap();
+        assert_eq!(s.status(), StatusCode::OK);
+        let cancel = tokio_util::sync::CancellationToken::new();
+        assert_eq!(
+            pending.wait(Duration::from_secs(5), &cancel).await,
+            CardAnswer::Session
+        );
+        // In-process commands (the supervisor, the scheduler) are not HTTP requests.
+        let receipt =
+            r.rt.dispatch(send_turn(&r.home, "inproc", "run_ip", "x"))
+                .unwrap();
+        assert_eq!(receipt.committed_seq, 0);
+    }
+
+    #[test]
+    fn bot_policy_refusals_answer_409() {
+        use fondation_orchestrator::OrchestratorError as E;
+        for e in [
+            E::BotHomeThreadMove,
+            E::MoveIntoBotProject,
+            E::BotProjectReserved,
+        ] {
+            assert_eq!(dispatch_error_status(&e.to_string()), StatusCode::CONFLICT);
+        }
+        assert_eq!(
+            dispatch_error_status(LOCAL_TOKEN_REFUSED),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            dispatch_error_status("thread not found: x"),
+            StatusCode::BAD_REQUEST
+        );
     }
 
     #[tokio::test]
@@ -1472,7 +2226,7 @@ mod tests {
             .with_bot_tables(|tx| tx.execute("ALTER TABLE bots RENAME TO bots_gone", []))
             .unwrap();
         let env = send_turn(&r.home, "client_f", "run_f1", "hi");
-        assert!(intercept(&r.rt, &env).is_none());
+        assert!(intercept(&r.rt, &env, false).is_none());
         let receipt = r.rt.dispatch(env).unwrap();
         assert!(receipt.committed_seq > 0);
     }

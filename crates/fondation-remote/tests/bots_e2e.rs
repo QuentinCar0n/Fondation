@@ -1567,6 +1567,14 @@ async fn webhook_task(d: &Daemon, bot: &Value, task_id: &str, token: &str) {
     assert_eq!(status, 200, "{body}");
 }
 
+/// `--allowedTools=` entries of one fake `claude` run.
+fn allowed_tools(argv: &[String]) -> Vec<String> {
+    argv.iter()
+        .find_map(|a| a.strip_prefix("--allowedTools="))
+        .map(|v| v.split(',').map(str::to_string).collect())
+        .unwrap_or_default()
+}
+
 /// Arguments of each fake `claude` run, in order.
 fn argvs(d: &Daemon) -> Vec<Vec<String>> {
     d.agent_log()
@@ -1605,6 +1613,12 @@ async fn webhook_turn_of_full_access_bot_runs_supervised() {
     let args = first[0].join(" ");
     assert!(!args.contains("--dangerously-skip-permissions"), "{args}");
     assert!(args.contains("--permission-mode default"), "{args}");
+    // Ruling I10: no session server but `fondation-computer` for webhook data to reach.
+    assert_eq!(
+        allowed_tools(&first[0]),
+        ["mcp__fondation-computer"],
+        "{args}"
+    );
     assert_eq!(mode(&d), fondation_protocol::RuntimeMode::Supervised);
     d.dispatch(
         "answer_full_card",
@@ -1639,6 +1653,10 @@ async fn webhook_turn_of_full_access_bot_runs_supervised() {
     assert_eq!(all.len(), 2);
     let args = all[1].join(" ");
     assert!(args.contains("--dangerously-skip-permissions"), "{args}");
+    assert!(
+        allowed_tools(&all[1]).len() > 1,
+        "local turn: every session server"
+    );
     assert_eq!(mode(&d), fondation_protocol::RuntimeMode::FullAccess);
     assert_eq!(bot_cards(&d.page(home(&bot)).await), 1);
 }
@@ -2045,7 +2063,7 @@ async fn bot_projects_are_reserved_for_their_bot() {
         let (status, v) = d
             .post("/api/dispatch", serde_json::to_value(&env).unwrap())
             .await;
-        assert_eq!(status, 400, "{key}: {v}");
+        assert_eq!(status, 409, "{key}: a policy refusal (M16): {v}");
         assert!(v.to_string().contains(RESERVED), "{key}: {v}");
     }
     let state = d.rt.store.load_orchestrator_state().unwrap();

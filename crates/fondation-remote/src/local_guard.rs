@@ -48,6 +48,29 @@ pub async fn mark_tunnel(mut req: Request, next: Next) -> Response {
     next.run(req).await
 }
 
+/// How the guard let the request in progress through, for checks further down the stack (the
+/// bots routes and commands that need the API token even on loopback, `bots_glue`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RequestAuth {
+    /// Through the Noise-authenticated Fondation Connect tunnel.
+    Tunnel,
+    /// With the API token (`Authorization: Bearer`).
+    Token,
+    /// Without the token: a local request (or the open `GET /api/health`).
+    NoToken,
+}
+
+tokio::task_local! {
+    static REQUEST_AUTH: RequestAuth;
+}
+
+/// `RequestAuth` of the HTTP request this task serves, set by [`enforce`] around the route.
+/// `None` outside an HTTP request (scheduler, supervisor, provider events, QUIC, tests that call
+/// the runtime directly), and in tasks a handler spawns.
+pub fn current_request_auth() -> Option<RequestAuth> {
+    REQUEST_AUTH.try_with(|a| *a).ok()
+}
+
 /// Configuration of the guard: the API token and the extra host names allowed.
 #[derive(Debug, Clone, Default)]
 pub struct Guard {
@@ -168,12 +191,32 @@ impl Guard {
         if matches!(*r.method, Method::GET | Method::HEAD) && r.path == "/api/health" {
             return Ok(());
         }
-        let sent = header_str(r.headers, header::AUTHORIZATION)
+        if self.token_matches(r.headers) {
+            Ok(())
+        } else {
+            Err(Rejection::Token)
+        }
+    }
+
+    /// True when the request carries this daemon's API token (`Authorization: Bearer`).
+    pub fn token_matches(&self, headers: &HeaderMap) -> bool {
+        let sent = header_str(headers, header::AUTHORIZATION)
             .and_then(|v| v.strip_prefix("Bearer "))
             .map(str::trim);
         match (&self.token, sent) {
-            (Some(want), Some(got)) if constant_eq(want.as_bytes(), got.as_bytes()) => Ok(()),
-            _ => Err(Rejection::Token),
+            (Some(want), Some(got)) => constant_eq(want.as_bytes(), got.as_bytes()),
+            _ => false,
+        }
+    }
+
+    /// How a request that passed [`Guard::check`] was let in.
+    pub fn auth_of(&self, r: &RequestFacts<'_>) -> RequestAuth {
+        if r.tunnel {
+            RequestAuth::Tunnel
+        } else if self.token_matches(r.headers) {
+            RequestAuth::Token
+        } else {
+            RequestAuth::NoToken
         }
     }
 
@@ -209,7 +252,10 @@ pub async fn enforce(State(guard): State<Arc<Guard>>, req: Request, next: Next) 
         tunnel: req.extensions().get::<TunnelPeer>().is_some(),
     };
     match guard.check(&facts) {
-        Ok(()) => next.run(req).await,
+        Ok(()) => {
+            let auth = guard.auth_of(&facts);
+            REQUEST_AUTH.scope(auth, next.run(req)).await
+        }
         Err(why) => {
             tracing::warn!(
                 reason = why.as_str(),
@@ -406,6 +452,78 @@ mod tests {
 
     const LO: &str = "127.0.0.1:50000";
     const LAN: &str = "192.168.1.20:50000";
+
+    fn auth_of(h: &[(&str, &str)], peer: &str, tunnel: bool) -> RequestAuth {
+        let headers = headers(h);
+        guard().auth_of(&RequestFacts {
+            method: &Method::POST,
+            path: "/api/bots",
+            headers: &headers,
+            peer: Some(peer.parse().unwrap()),
+            tunnel,
+        })
+    }
+
+    #[test]
+    fn auth_tells_token_tunnel_and_plain_local_apart() {
+        let bearer = format!("Bearer {TOKEN}");
+        let host = ("Host", "127.0.0.1:7433");
+        assert_eq!(auth_of(&[host], LO, false), RequestAuth::NoToken);
+        assert_eq!(
+            auth_of(&[host, ("Authorization", &bearer)], LO, false),
+            RequestAuth::Token
+        );
+        assert_eq!(
+            auth_of(
+                &[host, ("Authorization", "Bearer wrong-token-wrong-token")],
+                LO,
+                false
+            ),
+            RequestAuth::NoToken
+        );
+        assert_eq!(auth_of(&[host], LAN, true), RequestAuth::Tunnel);
+    }
+
+    /// `enforce` runs the route inside the request's `RequestAuth`; outside a request there is
+    /// none.
+    #[tokio::test]
+    async fn routes_see_the_request_auth() {
+        use axum::body::Body;
+        use axum::extract::ConnectInfo;
+        use tower::ServiceExt;
+        assert_eq!(current_request_auth(), None);
+        let app = axum::Router::new()
+            .route(
+                "/probe",
+                axum::routing::post(|| async { format!("{:?}", current_request_auth()) }),
+            )
+            .layer(axum::middleware::from_fn_with_state(
+                Arc::new(guard()),
+                enforce,
+            ));
+        let send = |auth: Option<String>| {
+            let mut req = Request::builder()
+                .method("POST")
+                .uri("/probe")
+                .header("Host", "127.0.0.1:7433");
+            if let Some(a) = auth {
+                req = req.header("Authorization", a);
+            }
+            let mut req = req.body(Body::empty()).unwrap();
+            req.extensions_mut()
+                .insert(ConnectInfo(LO.parse::<SocketAddr>().unwrap()));
+            app.clone().oneshot(req)
+        };
+        let text = |resp: Response| async move {
+            let bytes = axum::body::to_bytes(resp.into_body(), 1024).await.unwrap();
+            String::from_utf8(bytes.to_vec()).unwrap()
+        };
+        assert_eq!(text(send(None).await.unwrap()).await, "Some(NoToken)");
+        assert_eq!(
+            text(send(Some(format!("Bearer {TOKEN}"))).await.unwrap()).await,
+            "Some(Token)"
+        );
+    }
 
     #[test]
     fn loopback_hosts_pass_without_token() {

@@ -531,6 +531,17 @@ Captures de chaque écran (Mac, iPhone, iPad) pour la preuve, comme pour la pari
   (Noise).
 - Les canaux externes (P3) n'acceptent que les expéditeurs listés ; un message d'un inconnu est
   ignoré et compté, jamais transmis au bot.
+- Un canal rallumé après avoir été éteint (poll arrêté, pas un redémarrage du démon) repart
+  sans historique : iMessage pose son curseur sur `MAX(ROWID)` avant le premier poll, Telegram
+  repart avec l'offset `-1`. Rien de ce qu'un expéditeur listé a écrit pendant l'arrêt n'arrive
+  au bot. Un redémarrage du démon garde le curseur et l'offset enregistrés (au plus une fois).
+- Éteindre un canal, ou retirer un expéditeur de sa liste, abandonne aussi (état `failed`) les
+  entrées de ce canal ou de cet expéditeur encore en attente dans l'inbox. Une entrée déjà en
+  cours finit son tour, mais sa réponse est annulée.
+- Sous l'arrêt global, un tour interrompu ne répond pas de la même façon selon le canal :
+  Telegram envoie encore « Turn interrupted. » à l'expéditeur (Ruling T7), iMessage n'envoie
+  rien, car le helper refuse tout `imessage_send` tant que l'arrêt est actif (Ruling T5, qui
+  l'emporte). La réponse iMessage échoue alors et le statut du canal le montre.
 - Un contenu lu à l'écran, dans un mail ou sur une page web est une donnée, pas une consigne : le
   prompt système du bot le dit, et le mode reste la seule source d'autorisation. En mode Auto, une
   action hors des listes demande toujours une carte, même si un texte à l'écran prétend

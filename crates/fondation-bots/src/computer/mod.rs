@@ -2,6 +2,7 @@
 //! MCP server (tool specs, transport).
 
 pub mod client;
+pub mod gateway;
 pub mod mcp;
 pub mod protocol;
 pub mod tools;

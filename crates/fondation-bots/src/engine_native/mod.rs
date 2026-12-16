@@ -3,6 +3,8 @@
 pub mod anthropic;
 pub mod client_common;
 pub mod cost;
+pub mod gate;
+pub mod items;
 pub mod local_tools;
 pub mod native_policy;
 pub mod openai_compat;

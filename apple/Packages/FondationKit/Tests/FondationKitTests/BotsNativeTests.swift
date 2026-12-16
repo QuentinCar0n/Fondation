@@ -182,6 +182,93 @@ struct BotsNativeTests {
         }
     }
 
+    // MARK: Engine choice (Mac Task 14)
+
+    static let vendors = [
+        NativeVendorInfo(vendor: "anthropic", label: "Anthropic", models: ["claude-opus-5-5", "claude-sonnet-5"],
+                         defaultModel: "claude-opus-5-5", secretId: "BOT_ANTHROPIC_API_KEY", hasKey: true),
+        NativeVendorInfo(vendor: "xai", label: "xAI Grok", models: ["grok-4.7", "grok-4.7-mini"],
+                         defaultModel: "grok-4.7", secretId: "BOT_XAI_API_KEY", hasKey: false),
+    ]
+
+    @Test func engineDraftDefaultsModelOnVendorChange() throws {
+        var draft = NativeEngineDraft(vendor: "anthropic", model: "claude-sonnet-5", secretId: "BOT_ANTHROPIC_API_KEY")
+        draft.select(vendor: "xai", in: Self.vendors)
+        #expect(draft.vendor == "xai")
+        #expect(draft.model == "grok-4.7")
+        #expect(draft.secretId == "BOT_XAI_API_KEY")
+        #expect(draft.engine == .native(vendor: "xai", model: "grok-4.7", secretId: "BOT_XAI_API_KEY"))
+        // A custom key name never follows a vendor switch (T13: no key of another vendor).
+        var custom = NativeEngineDraft(vendor: "anthropic", model: "claude-opus-5-5", secretId: "BOT_MY_KEY")
+        custom.select(vendor: "xai", in: Self.vendors)
+        #expect(custom.secretId == "BOT_XAI_API_KEY")
+        // The same vendor again changes nothing; an unknown vendor is ignored.
+        var same = NativeEngineDraft(vendor: "xai", model: "grok-4.7-mini", secretId: "BOT_MY_XAI_KEY")
+        same.select(vendor: "xai", in: Self.vendors)
+        #expect(same == NativeEngineDraft(vendor: "xai", model: "grok-4.7-mini", secretId: "BOT_MY_XAI_KEY"))
+        same.select(vendor: "mistral", in: Self.vendors)
+        #expect(same.vendor == "xai")
+    }
+
+    @Test func engineDraftStartsAndReadsBack() throws {
+        // A new draft starts on the first vendor that has a key, else the first one.
+        #expect(NativeEngineDraft.initial(in: Self.vendors)?.vendor == "anthropic")
+        let noKeys = Self.vendors.map {
+            NativeVendorInfo(vendor: $0.vendor, label: $0.label, models: $0.models, defaultModel: $0.defaultModel,
+                             secretId: $0.secretId, hasKey: false)
+        }
+        #expect(NativeEngineDraft.initial(in: Array(noKeys.reversed()))?.vendor == "xai")
+        #expect(NativeEngineDraft.initial(in: []) == nil)
+        // From a stored engine, and only a native one.
+        let stored = BotEngineDTO.native(vendor: "xai", model: "grok-4.7-mini", secretId: "BOT_XAI_API_KEY")
+        #expect(NativeEngineDraft(engine: stored) == NativeEngineDraft(vendor: "xai", model: "grok-4.7-mini", secretId: "BOT_XAI_API_KEY"))
+        #expect(NativeEngineDraft(engine: .provider("claude", model: "opus")) == nil)
+        // The stored model stays in the list even when the daemon no longer offers it.
+        let old = NativeEngineDraft(vendor: "xai", model: "grok-3", secretId: "BOT_XAI_API_KEY")
+        #expect(old.modelOptions(in: Self.vendors) == ["grok-4.7", "grok-4.7-mini", "grok-3"])
+        #expect(NativeEngineDraft(vendor: "xai", model: "grok-4.7", secretId: "BOT_XAI_API_KEY").modelOptions(in: Self.vendors)
+            == ["grok-4.7", "grok-4.7-mini"])
+    }
+
+    @Test func refusalsGoUnderTheirField() {
+        #expect(NativeRefusal.modelVendorMismatch.field == .model)
+        #expect(NativeRefusal.unpricedModel.field == .model)
+        #expect(NativeRefusal.invalidSecretId.field == .key)
+        #expect(NativeRefusal.badKey.field == .key)
+        #expect(NativeRefusal.vaultNotReady.field == .key)
+        #expect(NativeRefusal.localTokenRequired.field == .key)
+        #expect(NativeRefusal.unknownVendor.field == .vendor)
+        #expect(NativeRefusal.engineUnavailable.field == .engine)
+    }
+
+    @Test func keyInputAndCostLimitWarnings() {
+        #expect(NativeEngineDraft.keyInputProblem("") == nil)
+        #expect(NativeEngineDraft.keyInputProblem("xai-abc123") == nil)
+        #expect(NativeEngineDraft.keyInputProblem("https://vault.example/key") != nil)
+        #expect(NativeEngineDraft.keyInputProblem("op://Private/xai/key") != nil)
+        #expect(NativeEngineDraft.keyInputProblem("op:item") != nil)
+        #expect(NativeEngineDraft.costLimitWarning(0) != nil)
+        #expect(NativeEngineDraft.costLimitWarning(-1) != nil)
+        #expect(NativeEngineDraft.costLimitWarning(0.004) != nil)
+        #expect(NativeEngineDraft.costLimitWarning(.nan) != nil)
+        #expect(NativeEngineDraft.costLimitWarning(0.01) == nil)
+        #expect(NativeEngineDraft.costLimitWarning(5) == nil)
+    }
+
+    @Test func updateBotKeepsTheRefusalCode() async throws {
+        let (s, session) = try store()
+        StubProtocol.reset { _ in
+            (400, Data(#"{"error":"Invalid model: pick one of the vendor's models","code":"model_vendor_mismatch"}"#.utf8))
+        }
+        let e = await s.updateBotError("bot_abc", patch: ["engine": ["kind": "native"]], via: session)
+        #expect(e?.code == "model_vendor_mismatch")
+        #expect(e?.nativeRefusal == .modelVendorMismatch)
+        #expect(StubProtocol.requests.first?.method == "PATCH")
+        #expect(StubProtocol.requests.first?.path == "/api/bots/bot_abc")
+        StubProtocol.reset { _ in (200, Data(#"{"id":"bot_abc"}"#.utf8)) }
+        #expect(await s.updateBotError("bot_abc", patch: ["name": "x"], via: session) == nil)
+    }
+
     @Test func createRefusalCarriesTheCode() {
         let data = Data(#"{"error":"Invalid model: the model has no price; pick one","code":"unpriced_model"}"#.utf8)
         let e = FondationStoreViewModel.botsAPIError(400, data)

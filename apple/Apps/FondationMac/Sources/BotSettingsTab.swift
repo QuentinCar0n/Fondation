@@ -22,6 +22,7 @@ struct BotSettingsTab: View {
     @State private var newFolder = ""
     @State private var openApps: [(id: String, name: String)] = []
     @State private var confirmFullAccess = false
+    @State private var engineRefusal: BotsAPIError?
 
     var body: some View {
         ScrollView {
@@ -100,39 +101,13 @@ struct BotSettingsTab: View {
 
     private var engineSection: some View {
         SSection("Engine") {
-            if bot.engine.kind == "provider" {
-                SRow("Provider", "The agent that runs the bot's turns, as for a thread.") {
-                    SPicker(value: Binding(get: { bot.engine.providerInstanceId ?? "" }, set: setProvider),
-                            options: providerOptions, width: 220, label: "Provider")
-                }
-                SRow("Model") {
-                    SPicker(value: Binding(get: { bot.engine.model ?? "" }, set: setModel),
-                            options: modelOptions, width: 220, label: "Model")
-                }
-            } else {
-                SRow("Engine", [bot.engine.kind, bot.engine.vendor, bot.engine.model].compactMap { $0 }.joined(separator: " · "))
-            }
+            BotEngineSection(store: store, engine: Binding(get: { bot.engine }, set: setEngine), botId: bot.id,
+                             style: .settings, refusal: engineRefusal, costLimitUsd: bot.limits.maxCostUsdPerDay,
+                             saveCostLimit: { d in await applyNow(.maxCostUsdPerDay(Double(d))) })
             SRow("Mode", bot.mode.settingsDetail) {
                 SPicker(value: Binding(get: { bot.mode.wire }, set: setMode), options: BotMode.allCases.map { ($0.wire, $0.title) }, width: 160, label: "Mode", details: BotMode.pickerDetails)
             }
         }
-    }
-
-    private var providerOptions: [(String, String)] {
-        var opts = store.providers.map { ($0.instanceId, $0.label) }
-        if let current = bot.engine.providerInstanceId, !opts.contains(where: { $0.0 == current }) {
-            opts.append((current, current))
-        }
-        return opts.isEmpty ? [("", "No providers available")] : opts
-    }
-
-    private var modelOptions: [(String, String)] {
-        let provider = store.providers.first { $0.instanceId == bot.engine.providerInstanceId }
-        var opts = (provider?.models ?? []).map { ($0.id, $0.label) }
-        if let current = bot.engine.model, !current.isEmpty, !opts.contains(where: { $0.0 == current }) {
-            opts.append((current, current))
-        }
-        return opts.isEmpty ? [("", "No models available")] : opts
     }
 
     /// Full access asks first: the bot then acts outside its lists without asking.
@@ -142,20 +117,22 @@ struct BotSettingsTab: View {
         if mode == .fullAccess { confirmFullAccess = true } else { apply(.mode(mode)) }
     }
 
-    private func setProvider(_ id: String) {
-        guard !id.isEmpty, id != bot.engine.providerInstanceId,
-              let p = store.providers.first(where: { $0.instanceId == id }) else { return }
-        let model = p.defaultModel ?? p.models.first?.id ?? ""
-        saveEngine(provider: id, model: model)
-    }
-
-    private func setModel(_ model: String) {
-        guard !model.isEmpty, model != bot.engine.model, let p = bot.engine.providerInstanceId else { return }
-        saveEngine(provider: p, model: model)
-    }
-
-    private func saveEngine(provider: String, model: String) {
-        apply(.engine(providerInstanceId: provider, model: model))
+    /// Each engine pick is saved at once. A native refusal (wrong model, unpriced model, key
+    /// name) is shown under its field instead of a toast.
+    private func setEngine(_ engine: BotEngineDTO) {
+        let change: BotSettingsChange
+        if engine.isNative {
+            guard let vendor = engine.vendor, let model = engine.model, let secretId = engine.secretId,
+                  !vendor.isEmpty, !model.isEmpty, !secretId.isEmpty else { return }
+            change = .nativeEngine(vendor: vendor, model: model, secretId: secretId)
+        } else {
+            guard let provider = engine.providerInstanceId, let model = engine.model, !provider.isEmpty, !model.isEmpty else { return }
+            change = .engine(providerInstanceId: provider, model: model)
+        }
+        engineRefusal = nil
+        Task {
+            engineRefusal = await BotSettingsWriter.shared(for: bot.id).applyReporting(change, to: bot.id, store: store)
+        }
     }
 
     // MARK: Apps, folders, approvals
@@ -312,13 +289,16 @@ struct BotSettingsTab: View {
                                label: "Actions per turn") { n in await applyNow(.maxActionsPerTurn(n)) }
             }
             // Whole dollars, at least $1: there is no "no limit" value. An amount with cents set
-            // elsewhere is shown as it is and only replaced when the user types a new one.
+            // elsewhere is shown as it is and only replaced when the user types a new one. A native
+            // bot shows it in its Engine section, next to today's spend.
+            if !bot.engine.isNative {
             SRow("Spending per day", "Whole dollars, at least $1. For bots on a native engine, billed by the model's vendor.") {
                 HStack(spacing: 6) {
                     Text("$").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
                     BotNumberField(shown: BotSettingsPatch.dollarsText(bot.limits.maxCostUsdPerDay), range: 1...1000,
                                    label: "Spending per day in whole dollars", hint: "Enter whole dollars, at least $1.") { d in await applyNow(.maxCostUsdPerDay(Double(d))) }
                 }
+            }
             }
         }
     }
@@ -499,19 +479,29 @@ final class BotSettingsWriter {
 
     /// True when the change is stored (or already was).
     func apply(_ change: BotSettingsChange, to botId: String, store: FondationStoreViewModel) async -> Bool {
+        await run(change, botId: botId, store: store, quietNative: false) == nil
+    }
+
+    /// `apply` that hands back the daemon's refusal (nil when stored). A native engine refusal
+    /// gets no toast: the caller shows it under its field.
+    func applyReporting(_ change: BotSettingsChange, to botId: String, store: FondationStoreViewModel) async -> BotsAPIError? {
+        await run(change, botId: botId, store: store, quietNative: true)
+    }
+
+    private func run(_ change: BotSettingsChange, botId: String, store: FondationStoreViewModel, quietNative: Bool) async -> BotsAPIError? {
         let previous = tail
-        let run = Task { @MainActor () -> Bool in
+        let run = Task { @MainActor () -> BotsAPIError? in
             await previous?.value
-            return await Self.save(change, botId: botId, store: store)
+            return await Self.save(change, botId: botId, store: store, quietNative: quietNative)
         }
         tail = Task { _ = await run.value }
         return await run.value
     }
 
-    private static func save(_ change: BotSettingsChange, botId: String, store: FondationStoreViewModel) async -> Bool {
+    private static func save(_ change: BotSettingsChange, botId: String, store: FondationStoreViewModel, quietNative: Bool) async -> BotsAPIError? {
         guard let fresh = await store.botDetail(botId)?.bot else {
             BotSettingsTab.toastError("Could not save the change", "Could not read the bot from the daemon")
-            return false
+            return BotsAPIError(status: 0, message: "Could not read the bot from the daemon")
         }
         guard let body = BotSettingsPatch.body(applying: change, to: fresh) else {
             // Already stored (a second commit of the same edit): show what the daemon has.
@@ -521,15 +511,17 @@ final class BotSettingsWriter {
                 bot.screenHolder = store.bots[i].screenHolder
                 if store.bots[i] != bot { store.bots[i] = bot }
             }
-            return true
+            return nil
         }
-        if let msg = await store.updateBot(botId, patch: body) {
-            BotSettingsTab.toastError("Could not save the change", msg)
-            return false
+        if let error = await store.updateBotError(botId, patch: body) {
+            if !(quietNative && error.nativeRefusal != nil) {
+                BotSettingsTab.toastError("Could not save the change", error.displayMessage)
+            }
+            return error
         }
         let saved = store.bots.first { $0.id == botId } ?? fresh
         _ = ToastCenter.shared.show(.success, BotSettingsPatch.confirmation(for: change, saved: saved))
-        return true
+        return nil
     }
 }
 

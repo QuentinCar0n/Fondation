@@ -151,8 +151,9 @@ extension BotMode {
     static let fullAccessButton = "Give full access"
 }
 
-/// "New bot" (SPEC 8.1): a template prefills persona, mode and allowed apps; name, avatar,
-/// provider and model are picked here. The daemon fills in what the request leaves out.
+/// "New bot" (SPEC 8.1): a template prefills persona, mode and allowed apps; name, avatar and
+/// engine (a provider and its model, or a native API with its vendor, model and key) are picked
+/// here. The daemon fills in what the request leaves out.
 struct NewBotSheet: View {
     @Bindable var store: FondationStoreViewModel
     let onCreated: (Bot) -> Void
@@ -162,8 +163,9 @@ struct NewBotSheet: View {
     @State private var template: BotTemplate = .assistant
     @State private var name = ""
     @State private var avatar = ""
-    @State private var providerId = ""
-    @State private var model = ""
+    @State private var engine = BotEngineDTO(kind: "")
+    /// Refusal of the last Create; a native one is shown under its engine field.
+    @State private var refusal: BotsAPIError?
     @State private var persona = BotTemplate.assistant.presetPersona
     @State private var mode: BotMode = BotTemplate.assistant.presetMode
     @State private var creating = false
@@ -174,7 +176,7 @@ struct NewBotSheet: View {
 
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var canCreate: Bool {
-        !creating && !trimmedName.isEmpty && trimmedName.count <= Self.maxNameChars && !providerId.isEmpty && !model.isEmpty
+        !creating && !trimmedName.isEmpty && trimmedName.count <= Self.maxNameChars && Self.engineIsComplete(engine)
     }
 
     var body: some View {
@@ -196,14 +198,7 @@ struct NewBotSheet: View {
                         .accessibilityLabel("Avatar emoji")
                 }
             }
-            HStack(alignment: .top, spacing: 12) {
-                field("Provider") {
-                    SPicker(value: Binding(get: { providerId }, set: setProvider), options: providerOptions, width: 220, label: "Provider")
-                }
-                field("Model") {
-                    SPicker(value: $model, options: modelOptions, width: 220, label: "Model")
-                }
-            }
+            BotEngineSection(store: store, engine: $engine, style: .sheet, refusal: refusal)
             field("Mode") {
                 HStack(spacing: 10) {
                     SPicker(value: Binding(get: { mode.wire }, set: { mode = BotMode(wire: $0) }),
@@ -250,6 +245,8 @@ struct NewBotSheet: View {
         .onAppear(perform: pickDefaultEngine)
         // Providers can arrive after the sheet opens.
         .onChange(of: store.providers.map(\.instanceId)) { _, _ in pickDefaultEngine() }
+        // A new pick answers the refusal it was shown for.
+        .onChange(of: engine) { _, _ in refusal = nil }
         .alert(BotMode.fullAccessTitle(trimmedName.isEmpty ? "this bot" : trimmedName), isPresented: $confirmFullAccess) {
             Button("Cancel", role: .cancel) {}
             Button(BotMode.fullAccessButton, role: .destructive) { create(confirmed: true) }
@@ -326,27 +323,19 @@ struct NewBotSheet: View {
 
     // MARK: Engine
 
-    private var providerOptions: [(String, String)] {
-        let opts = store.providers.map { ($0.instanceId, $0.label) }
-        return opts.isEmpty ? [("", "No providers available")] : opts
+    /// A provider with a model, or a native engine with vendor, model and key name.
+    static func engineIsComplete(_ e: BotEngineDTO) -> Bool {
+        if e.isNative {
+            return !(e.vendor ?? "").isEmpty && !(e.model ?? "").isEmpty && !(e.secretId ?? "").isEmpty
+        }
+        return e.kind == "provider" && !(e.providerInstanceId ?? "").isEmpty && !(e.model ?? "").isEmpty
     }
 
-    private var modelOptions: [(String, String)] {
-        let provider = store.providers.first { $0.instanceId == providerId }
-        let opts = (provider?.models ?? []).map { ($0.id, $0.label) }
-        return opts.isEmpty ? [("", "No models available")] : opts
-    }
-
+    /// The first available provider and its default model, until the user picks something.
     private func pickDefaultEngine() {
-        guard providerId.isEmpty else { return }
-        let p = store.providers.first { $0.available } ?? store.providers.first
-        if let p { setProvider(p.instanceId) }
-    }
-
-    private func setProvider(_ id: String) {
-        guard let p = store.providers.first(where: { $0.instanceId == id }) else { return }
-        providerId = id
-        model = p.defaultModel ?? p.models.first?.id ?? ""
+        guard engine.kind.isEmpty else { return }
+        guard let p = store.providers.first(where: { $0.available }) ?? store.providers.first else { return }
+        engine = .provider(p.instanceId, model: p.defaultModel ?? p.models.first?.id ?? "")
     }
 
     // MARK: Create
@@ -360,15 +349,19 @@ struct NewBotSheet: View {
         }
         creating = true
         error = nil
+        refusal = nil
         let custom = persona == template.presetPersona ? nil : persona
         let pickedMode = mode == template.presetMode ? nil : mode
         let emoji = avatar.trimmingCharacters(in: .whitespacesAndNewlines)
         Task {
             let result = await store.createBot(name: trimmedName, avatar: emoji, template: template,
-                                               engine: .provider(providerId, model: model), persona: custom, mode: pickedMode)
+                                               engine: engine, persona: custom, mode: pickedMode)
             creating = false
             switch result {
             case .success(let bot): onCreated(bot)
+            case .failure(let e) where e.nativeRefusal != nil:
+                // Shown under its field (model, key...), not at the bottom.
+                refusal = e
             case .failure(let e): error = e.status == 0 ? "The daemon did not answer. Try again." : e.message
             }
         }

@@ -55,6 +55,22 @@ struct BotSettingsPatchTests {
         #expect(engine == ["kind": "provider", "providerInstanceId": "codex", "model": "gpt"])
     }
 
+    @Test func nativeEngineChangeSendsTheWholeEngine() throws {
+        let fresh = try Self.bot()
+        let body = try #require(BotSettingsPatch.body(applying: .nativeEngine(vendor: "xai", model: "grok-4.7", secretId: "BOT_XAI_API_KEY"), to: fresh))
+        #expect(body.count == 1)
+        #expect(body["engine"] as? [String: String] == ["kind": "native", "vendor": "xai", "model": "grok-4.7", "secretId": "BOT_XAI_API_KEY"])
+        var native = fresh
+        native.engine = .native(vendor: "xai", model: "grok-4.7", secretId: "BOT_XAI_API_KEY")
+        #expect(BotSettingsPatch.body(applying: .nativeEngine(vendor: "xai", model: "grok-4.7", secretId: "BOT_XAI_API_KEY"), to: native) == nil)
+        #expect(BotSettingsPatch.body(applying: .nativeEngine(vendor: "xai", model: "grok-4.7-mini", secretId: "BOT_XAI_API_KEY"), to: native) != nil)
+        // Back to a provider from a native engine is a change too.
+        #expect(BotSettingsPatch.body(applying: .engine(providerInstanceId: "claude", model: "opus"), to: native) != nil)
+        native.engine = .native(vendor: "xai", model: "grok-4.7-mini", secretId: "BOT_XAI_API_KEY")
+        #expect(BotSettingsPatch.confirmation(for: .nativeEngine(vendor: "xai", model: "grok-4.7-mini", secretId: "BOT_XAI_API_KEY"), saved: native)
+            == "Engine set to grok-4.7-mini")
+    }
+
     @Test func nothingToSendWhenTheChangeIsAlreadyThere() throws {
         let fresh = try Self.bot()
         #expect(BotSettingsPatch.body(applying: .name("Scout"), to: fresh) == nil)

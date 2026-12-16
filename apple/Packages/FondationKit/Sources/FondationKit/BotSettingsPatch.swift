@@ -9,6 +9,8 @@ public enum BotSettingsChange: Equatable, Sendable {
     case avatar(String)
     case persona(String)
     case engine(providerInstanceId: String, model: String)
+    /// A native engine (P2): the daemon calls `vendor` itself with the key stored as `secretId`.
+    case nativeEngine(vendor: String, model: String, secretId: String)
     case mode(BotMode)
     case addApp(String)
     case removeApp(String)
@@ -38,6 +40,9 @@ public enum BotSettingsPatch {
         case .engine(let provider, let model):
             if bot.engine.kind == "provider", bot.engine.providerInstanceId == provider, bot.engine.model == model { return nil }
             return ["engine": ["kind": "provider", "providerInstanceId": provider, "model": model]]
+        case .nativeEngine(let vendor, let model, let secretId):
+            if bot.engine == .native(vendor: vendor, model: model, secretId: secretId) { return nil }
+            return ["engine": ["kind": "native", "vendor": vendor, "model": model, "secretId": secretId]]
         case .mode(let m):
             return m == bot.mode ? nil : ["mode": m.wire]
         case .addApp(let id):
@@ -91,7 +96,7 @@ public enum BotSettingsPatch {
         case .name: "Name saved"
         case .avatar: "Avatar saved"
         case .persona: "Persona saved"
-        case .engine: "Engine set to \(bot.engine.model ?? bot.engine.providerInstanceId ?? bot.engine.kind)"
+        case .engine, .nativeEngine: "Engine set to \(bot.engine.model ?? bot.engine.providerInstanceId ?? bot.engine.kind)"
         case .mode: "Mode set to \(bot.mode.title)"
         case .addApp, .removeApp: "Allowed apps saved (\(bot.policy.allowedApps.count))"
         case .addFolder, .removeFolder: "Allowed folders saved (\(bot.policy.allowedFolders.count))"

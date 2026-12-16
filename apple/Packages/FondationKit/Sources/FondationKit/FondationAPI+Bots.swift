@@ -194,11 +194,21 @@ public extension FondationStoreViewModel {
     /// `PATCH /api/bots/{id}` with camelCase fields (`name`, `mode`, `policy`...). nil on
     /// success, else the daemon's message.
     func updateBot(_ id: String, patch: [String: Any]) async -> String? {
+        await updateBotError(id, patch: patch)?.message
+    }
+
+    /// `updateBot` with the daemon's refusal whole (status, message and `code`), so a native
+    /// engine refusal can be shown under its field. nil when saved.
+    func updateBotError(_ id: String, patch: [String: Any]) async -> BotsAPIError? {
+        await updateBotError(id, patch: patch, via: nil)
+    }
+
+    internal func updateBotError(_ id: String, patch: [String: Any], via session: URLSession?) async -> BotsAPIError? {
         // `data(withJSONObject:)` raises (not throws) on a value JSON cannot hold.
-        guard JSONSerialization.isValidJSONObject(patch) else { return "Invalid change" }
+        guard JSONSerialization.isValidJSONObject(patch) else { return BotsAPIError(status: 400, message: "Invalid change") }
         let body = try? JSONSerialization.data(withJSONObject: patch)
-        let (code, data) = await botsRequest("api/bots/\(id)", method: "PATCH", body: body)
-        guard (200..<300).contains(code) else { return Self.botsErrorMessage(code, data) }
+        let (code, data) = await botsRequest("api/bots/\(id)", method: "PATCH", body: body, via: session)
+        guard (200..<300).contains(code) else { return Self.botsAPIError(code, data) }
         if var bot = try? JSONDecoder().decode(Bot.self, from: data),
            let i = bots.firstIndex(where: { $0.id == id }) {
             bot.pending = bot.pending ?? bots[i].pending
@@ -388,16 +398,18 @@ public extension FondationStoreViewModel {
     // MARK: Requests
 
     private func botsRequest(_ path: String, method: String = "GET", query: [URLQueryItem] = [], body: Data? = nil,
-                             contentType: String = "application/json", timeout: TimeInterval = 15) async -> (Int, Data) {
+                             contentType: String = "application/json", timeout: TimeInterval = 15,
+                             via session: URLSession? = nil) async -> (Int, Data) {
         let (code, data, _) = await botsRequestWithHeaders(path, method: method, query: query, body: body,
-                                                           contentType: contentType, timeout: timeout)
+                                                           contentType: contentType, timeout: timeout, via: session)
         return (code, data)
     }
 
     private func botsRequestWithHeaders(_ path: String, method: String = "GET", query: [URLQueryItem] = [], body: Data? = nil,
                                         contentType: String = "application/json",
                                         timeout: TimeInterval = 15,
-                                        headers extra: [String: String] = [:]) async -> (Int, Data, [String: String]) {
+                                        headers extra: [String: String] = [:],
+                                        via session: URLSession? = nil) async -> (Int, Data, [String: String]) {
         var url = baseURL.appendingPathComponent(path)
         if !query.isEmpty, var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) {
             comps.queryItems = query
@@ -412,7 +424,7 @@ public extension FondationStoreViewModel {
             req.httpBody = body
         }
         // Local daemon: its API token, re-read and retried once after a 401 (I11).
-        guard let (data, resp) = try? await daemonData(for: req),
+        guard let (data, resp) = try? await daemonData(for: req, via: session),
               let http = resp as? HTTPURLResponse else { return (0, Data(), [:]) }
         var headers: [String: String] = [:]
         for (k, v) in http.allHeaderFields {

@@ -623,7 +623,7 @@ impl Hub {
     }
 
     fn vault_tools_on(&self) -> bool {
-        *self.vault_enabled.lock() && !self.agent_vault_list().is_empty()
+        *self.vault_enabled.lock() && !self.visible_vault_list().is_empty()
     }
 
     /// 1Password tools: the source is on and the `op` CLI is installed.
@@ -880,9 +880,10 @@ impl Hub {
         self.vault_index.lock().clone()
     }
 
-    /// The entries the agents may see: the bots' Telegram tokens belong to the channel hub
-    /// alone ([`is_telegram_secret_name`]).
-    fn agent_vault_list(&self) -> Vec<VaultEntry> {
+    /// The entries the agents and the apps' vault screens see: the bots' Telegram tokens
+    /// belong to the channel hub alone ([`is_telegram_secret_name`]) and are managed in the
+    /// bot's Channels section.
+    pub fn visible_vault_list(&self) -> Vec<VaultEntry> {
         self.vault_index
             .lock()
             .iter()
@@ -992,7 +993,7 @@ impl Hub {
         }
         json!({
             "connectors": connectors,
-            "vault": { "enabled": self.vault_enabled(), "items": self.agent_vault_list().len() },
+            "vault": { "enabled": self.vault_enabled(), "items": self.visible_vault_list().len() },
             "onepass": { "enabled": self.sources.lock().onepass.enabled, "server": ps::ONEPASS_SERVER_NAME },
             "onepassword": { "enabled": self.onepassword_on() },
         })
@@ -1023,7 +1024,7 @@ impl Hub {
         match t.name {
             "secret_list" => {
                 let items: Vec<Value> = self
-                    .agent_vault_list()
+                    .visible_vault_list()
                     .into_iter()
                     .map(|e| json!({ "name": e.name, "description": e.description }))
                     .collect();
@@ -1331,7 +1332,7 @@ impl Hub {
 
     /// Sources of the Passwords connector, for the apps: toggles, statuses and counts only.
     pub async fn password_sources(&self) -> Value {
-        let vault_items = self.vault_index.lock().len();
+        let vault_items = self.visible_vault_list().len();
         let op = self.op_status(false).await;
         let launch = ps::onepass_launch();
         let src = self.sources.lock().clone();
@@ -1537,7 +1538,7 @@ impl Hub {
         }
         json!({
             "devices": devices,
-            "vault": { "enabled": self.vault_enabled(), "items": self.vault_index.lock().len() },
+            "vault": { "enabled": self.vault_enabled(), "items": self.visible_vault_list().len() },
             "grants": grants,
             "mcp_server": MCP_SERVER_NAME,
             "agent_access": self.any_enabled(),
@@ -2016,7 +2017,7 @@ async fn api_revoke_grants(State(st): State<DcState>, Query(q): Query<KindQuery>
 }
 
 async fn api_vault_list(State(st): State<DcState>) -> Json<Value> {
-    Json(json!({ "enabled": st.hub.vault_enabled(), "secrets": st.hub.vault_list() }))
+    Json(json!({ "enabled": st.hub.vault_enabled(), "secrets": st.hub.visible_vault_list() }))
 }
 
 #[derive(Deserialize)]
@@ -2036,10 +2037,10 @@ async fn api_vault_put(State(st): State<DcState>, Json(b): Json<VaultPut>) -> Re
         .hub
         .vault_put(b.name.trim(), &b.value, b.description.trim())
     {
-        Ok(()) => {
-            Json(json!({ "enabled": st.hub.vault_enabled(), "secrets": st.hub.vault_list() }))
-                .into_response()
-        }
+        Ok(()) => Json(
+            json!({ "enabled": st.hub.vault_enabled(), "secrets": st.hub.visible_vault_list() }),
+        )
+        .into_response(),
         Err(e) => bad(StatusCode::BAD_REQUEST, e),
     }
 }
@@ -2051,7 +2052,7 @@ struct EnabledBody {
 
 async fn api_vault_enabled(State(st): State<DcState>, Json(b): Json<EnabledBody>) -> Json<Value> {
     st.hub.set_vault_enabled(b.enabled);
-    Json(json!({ "enabled": st.hub.vault_enabled(), "secrets": st.hub.vault_list() }))
+    Json(json!({ "enabled": st.hub.vault_enabled(), "secrets": st.hub.visible_vault_list() }))
 }
 
 async fn api_vault_delete(State(st): State<DcState>, Path(name): Path<String>) -> Response {
@@ -2060,8 +2061,10 @@ async fn api_vault_delete(State(st): State<DcState>, Path(name): Path<String>) -
         return bad(StatusCode::FORBIDDEN, TELEGRAM_SECRET_REFUSED);
     }
     match st.hub.vault_delete(&name) {
-        Ok(_) => Json(json!({ "enabled": st.hub.vault_enabled(), "secrets": st.hub.vault_list() }))
-            .into_response(),
+        Ok(_) => Json(
+            json!({ "enabled": st.hub.vault_enabled(), "secrets": st.hub.visible_vault_list() }),
+        )
+        .into_response(),
         Err(e) => bad(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
 }
@@ -2458,6 +2461,60 @@ mod tests {
         let (status, _) = send(app, "POST", "/api/device-connectors/vault", body).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(h.vault_list().len(), 1);
+    }
+
+    /// The apps' vault list never shows a bot's Telegram token (stored by the channel hub
+    /// through `vault_put`): it is managed in the bot's Channels section. Other entries stay,
+    /// and every vault route answers the same shorter list.
+    #[tokio::test]
+    async fn vault_list_route_hides_the_telegram_tokens() {
+        let dir = tempfile::tempdir().unwrap();
+        let h = hub();
+        h.vault_put(
+            "TELEGRAM_BOT_AB12",
+            "123:not-a-real-token",
+            "Telegram token of bot Ops",
+        )
+        .unwrap();
+        h.vault_put("TEST_API_KEY", "sk-test-not-real", "Test key")
+            .unwrap();
+        let app = vault_app(&h, dir.path());
+        let names = |text: &str| -> Vec<String> {
+            let v: Value = serde_json::from_str(text).unwrap();
+            v["secrets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| e["name"].as_str().unwrap().to_string())
+                .collect()
+        };
+        let (status, text) = send(
+            app.clone(),
+            "GET",
+            "/api/device-connectors/vault",
+            json!({}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(names(&text), vec!["TEST_API_KEY"]);
+        assert!(!text.to_ascii_lowercase().contains("telegram"));
+        let body = json!({ "name": "OTHER_KEY", "value": "x-not-real" });
+        let (status, text) = send(app.clone(), "POST", "/api/device-connectors/vault", body).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(names(&text), vec!["OTHER_KEY", "TEST_API_KEY"]);
+        let (status, text) = send(
+            app,
+            "DELETE",
+            "/api/device-connectors/vault/OTHER_KEY",
+            json!({}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(names(&text), vec!["TEST_API_KEY"]);
+        // Still in the vault for the channel hub.
+        assert_eq!(h.vault_list().len(), 2);
+        assert!(h.vault_secret("TELEGRAM_BOT_AB12").unwrap().is_some());
+        assert_eq!(h.overview()["vault"]["items"], 1);
     }
 
     /// The vault route cannot delete a bot's Telegram token either: the entry and its value

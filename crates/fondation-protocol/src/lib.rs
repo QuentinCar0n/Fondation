@@ -1689,6 +1689,12 @@ pub enum DomainEvent {
     BotsScreen {
         bot_id: Option<String>,
     },
+    /// A bot was deleted: clients drop it. Pushed live with sequence 0, never stored in the
+    /// event log.
+    #[serde(rename = "bot.deleted")]
+    BotDeleted {
+        bot_id: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2518,5 +2524,13 @@ mod bots_protocol_tests {
         assert_eq!(screen["bot_id"], "bot_a");
         let free = serde_json::to_value(DomainEvent::BotsScreen { bot_id: None }).unwrap();
         assert!(free["bot_id"].is_null());
+        let deleted = serde_json::to_value(DomainEvent::BotDeleted {
+            bot_id: "bot_a".into(),
+        })
+        .unwrap();
+        assert_eq!(
+            deleted,
+            serde_json::json!({"type": "bot.deleted", "bot_id": "bot_a"})
+        );
     }
 }

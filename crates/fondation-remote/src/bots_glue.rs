@@ -412,6 +412,7 @@ impl BotHost for RuntimeBotHost {
             },
             BotEvent::Stopped { stopped } => DomainEvent::BotsStopped { stopped },
             BotEvent::ScreenHolder { bot_id } => DomainEvent::BotsScreen { bot_id },
+            BotEvent::Deleted { bot_id } => DomainEvent::BotDeleted { bot_id },
         };
         // Sequence 0: live only, never in the event log.
         let _ = rt.events_tx.send((0, ev));
@@ -466,6 +467,18 @@ fn default_helper() -> Arc<dyn HelperClient> {
             helper_client_from_env()
         }
     }
+}
+
+/// `/api/kv` refuses writes to `bots.*` keys (403 with this text): the stop switch and the
+/// bots settings belong to the supervisor, which writes them through the store. Clients use
+/// the `/api/bots` routes (`stop-all`, `resume-all`, `state`).
+pub fn kv_write_refused(key: &str) -> Option<String> {
+    key.starts_with("bots.").then(|| {
+        format!(
+            "{key} is managed by the bots supervisor and cannot be written through /api/kv; \
+             use the /api/bots routes (stop-all, resume-all, state)."
+        )
+    })
 }
 
 /// Helper relaunches asked by the daemon's supervisor (tests only).
@@ -744,6 +757,22 @@ mod tests {
     use std::sync::Arc;
     use tokio::sync::mpsc;
     use tower::ServiceExt;
+
+    #[test]
+    fn bots_kv_keys_refuse_http_writes() {
+        for key in ["bots.stopped", "bots.never_capture", "bots.anything"] {
+            let msg = kv_write_refused(key).expect(key);
+            assert!(msg.starts_with(key) && msg.contains("/api/bots"), "{msg}");
+        }
+        for key in [
+            "settings.theme",
+            "schedule.t1.options",
+            "botsx",
+            "my.bots.key",
+        ] {
+            assert_eq!(kv_write_refused(key), None, "{key}");
+        }
+    }
 
     /// The daemon's supervisor relaunches the helper app on a helper failure, not the default
     /// no-op. `relaunch_default` itself does nothing here: the cargo config sets
@@ -1293,6 +1322,13 @@ mod tests {
                 fondation_protocol::DomainEvent::BotsScreen { bot_id: holder }
             );
         }
+        host.publish(fondation_bots::BotEvent::Deleted { bot_id: BOT.into() });
+        let (seq, ev) = rx.recv().await.unwrap();
+        assert_eq!(seq, 0);
+        assert_eq!(
+            ev,
+            fondation_protocol::DomainEvent::BotDeleted { bot_id: BOT.into() }
+        );
     }
 
     #[tokio::test]

@@ -62,6 +62,10 @@ pub enum BotEvent {
     ScreenHolder {
         bot_id: Option<String>,
     },
+    /// The bot was deleted: clients drop it.
+    Deleted {
+        bot_id: String,
+    },
 }
 
 /// Synchronous host operations implemented by the daemon (and by `FakeHost` in tests).

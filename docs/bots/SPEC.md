@@ -289,7 +289,9 @@ CREATE TABLE IF NOT EXISTS bot_journal (
 ```
 
 Réglages globaux dans `kv_settings` : `bots.stopped` (stop global), `bots.never_capture`
-(apps jamais capturées), `bots.stop_hotkey`, `bots.journal_retention_days`.
+(apps jamais capturées), `bots.stop_hotkey`, `bots.journal_retention_days`. Seul le démon les
+écrit, par le store : `PUT` et `DELETE /api/kv/bots.*` rendent 403, et les clients lisent l'état
+par `GET /api/bots/state`.
 
 ## 6. Lien avec le scheduler existant
 
@@ -333,10 +335,11 @@ l'iPhone.
 | `POST /api/bots` | Crée un bot (avec un modèle : `assistant`, `ops_night`, `app_operator`, ou vide). Crée le thread maison. |
 | `GET /api/bots/{id}` | Détail. |
 | `PATCH /api/bots/{id}` | Modifie nom, persona, moteur, mode, politique, limites, espace de travail. |
-| `DELETE /api/bots/{id}` | Supprime le bot ; le thread maison est archivé, pas supprimé. |
+| `DELETE /api/bots/{id}` | Supprime le bot ; le thread maison est archivé, pas supprimé. Publie `bot.deleted`. |
 | `POST /api/bots/{id}/inbox` | Ajoute une entrée (utilisé par les canaux et par `bot_send`). Un message tapé dans le thread maison passe par le flux de message existant, que le superviseur intercepte. |
 | `POST /api/bots/{id}/pause`, `/resume` | Pause et reprise d'un bot. |
 | `POST /api/bots/stop-all`, `/resume-all` | Stop global. |
+| `GET /api/bots/state` | `{"stopped": bool, "screenHolder": "<botId>" ou null}`, lus dans le superviseur (autorité du stop global, plutôt que la clé `bots.stopped`). `GET /api/bots` garde sa forme de tableau. |
 | `GET /api/bots/{id}/journal?before=<ms>&limit=<n>` | Journal paginé. |
 | `GET /api/bots/journal/{entry}/thumb` | Miniature. |
 | `GET /api/bots/{id}/screen?since=<etag>&waitMs=<ms>` | Dernière capture, tenue jusqu'à un changement (même principe que `/api/devices/{id}/frame`). |
@@ -345,8 +348,9 @@ l'iPhone.
 | `POST /mcp/computer/{thread_id}` | Serveur MCP `fondation-computer`. |
 
 Événements poussés aux clients par le flux existant : `bot.updated` (statut), `bot.journal`
-(nouvelle entrée), `bots.stopped` (stop global), `bots.screen` (détenteur de l'écran). Les
-approbations utilisent les événements de carte existants.
+(nouvelle entrée), `bots.stopped` (stop global), `bots.screen` (détenteur de l'écran),
+`bot.deleted` (`bot_id` du bot supprimé, que chaque client retire). Tous ont la séquence 0 et ne
+sont jamais stockés. Les approbations utilisent les événements de carte existants.
 
 ## 8. Interface
 

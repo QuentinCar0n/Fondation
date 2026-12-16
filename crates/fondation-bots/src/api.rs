@@ -298,6 +298,8 @@ async fn delete_bot(
     }
     rt.store.delete_bot(&id).map_err(store_err)?;
     rt.screens.remove(&id);
+    rt.host
+        .publish(crate::host::BotEvent::Deleted { bot_id: id.clone() });
     tracing::info!(bot_id = %id, "bot_deleted");
     Ok(StatusCode::NO_CONTENT)
 }
@@ -586,6 +588,14 @@ fn control_request(tool: &str, args: Value) -> HelperRequest {
     }
 }
 
+/// Global bot state from the supervisor: the stop switch and the screen holder.
+async fn bots_state(State(rt): State<BotsRuntime>) -> Json<Value> {
+    Json(json!({
+        "stopped": rt.supervisor.is_stopped(),
+        "screenHolder": rt.supervisor.screen_holder(),
+    }))
+}
+
 async fn helper_status(State(rt): State<BotsRuntime>) -> Json<Value> {
     let status = rt
         .helper
@@ -652,6 +662,7 @@ fn count_nodes(result: Option<&Value>) -> u64 {
 pub fn bots_router(rt: BotsRuntime) -> Router {
     Router::new()
         .route("/api/bots", get(list_bots).post(create_bot))
+        .route("/api/bots/state", get(bots_state))
         .route("/api/bots/stop-all", post(stop_all))
         .route("/api/bots/resume-all", post(resume_all))
         .route("/api/bots/helper", get(helper_status))
@@ -1038,6 +1049,41 @@ mod tests {
         gate.notify_one();
     }
 
+    /// The authority on the global stop and the screen, for clients: the supervisor, not the
+    /// `bots.stopped` storage key.
+    #[tokio::test]
+    async fn state_reports_the_stop_switch_and_the_screen_holder() {
+        let (_d, t) = rig();
+        let (s, v) = call(&t, "GET", "/api/bots/state", None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(v, json!({"stopped": false, "screenHolder": null}));
+        call(&t, "POST", "/api/bots/stop-all", None).await;
+        let (_, v) = call(&t, "GET", "/api/bots/state", None).await;
+        assert_eq!(v["stopped"], true, "{v}");
+        call(&t, "POST", "/api/bots/resume-all", None).await;
+        let gate = std::sync::Arc::new(tokio::sync::Notify::new());
+        t.engine
+            .script(vec![crate::test_support::FakeStep::Gate(gate.clone())]);
+        t.rt.supervisor.start();
+        let uri = format!("/api/bots/{BOT}/inbox");
+        call(&t, "POST", &uri, Some(json!({"body": "go"}))).await;
+        let mut turn = None;
+        for _ in 0..250 {
+            turn = t.rt.supervisor.active_turn(BOT);
+            if turn.is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        t.rt.supervisor.take_screen(&turn.expect("turn")).unwrap();
+        let (_, v) = call(&t, "GET", "/api/bots/state", None).await;
+        assert_eq!(v, json!({"stopped": false, "screenHolder": BOT}));
+        // The list keeps its array shape.
+        let (_, v) = call(&t, "GET", "/api/bots", None).await;
+        assert!(v.is_array(), "{v}");
+        gate.notify_one();
+    }
+
     #[tokio::test]
     async fn inbox_post_starts_a_turn() {
         let (_d, t) = rig();
@@ -1076,6 +1122,14 @@ mod tests {
         assert_eq!(t.host.archived.lock().as_slice(), [THREAD.to_string()]);
         assert!(t.rt.screens.latest(BOT).is_none());
         assert!(t.rt.paths.bot_dir(BOT).is_dir(), "the folder stays");
+        // Other clients drop the bot on this live event.
+        assert!(
+            t.host.events.lock().iter().any(|e| matches!(
+                e,
+                crate::host::BotEvent::Deleted { bot_id } if bot_id == BOT
+            )),
+            "bot.deleted published"
+        );
         assert_eq!(
             call(&t, "DELETE", &format!("/api/bots/{BOT}"), None)
                 .await

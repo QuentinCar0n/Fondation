@@ -778,6 +778,21 @@ async fn global_stop_during_action() {
     .await;
     let listed = d.get("/api/bots").await;
     assert_eq!(listed[0]["status"], "stopped", "{listed}");
+    let state = d.get("/api/bots/state").await;
+    assert_eq!(state["stopped"], true, "{state}");
+    // The switch is the supervisor's: no client flips it through the KV API.
+    for method in [reqwest::Method::PUT, reqwest::Method::DELETE] {
+        let body = (method == reqwest::Method::PUT).then_some(json!(false));
+        let (status, msg) = d
+            .request(method.clone(), "/api/kv/bots.stopped", body)
+            .await;
+        assert_eq!(status, 403, "{method} {msg}");
+        assert!(msg.to_string().contains("/api/bots"), "{msg}");
+    }
+    assert_eq!(
+        d.rt.store.get_kv("bots.stopped").unwrap(),
+        Some(json!(true))
+    );
 
     // Past the helper's typing delay: nothing the bot did after the stop counts as done. The
     // stop cut the typing call, which left exactly one row, `stopped`, and its late reply was
@@ -802,6 +817,7 @@ async fn global_stop_during_action() {
     let (status, body) = d.post("/api/bots/resume-all", json!({})).await;
     assert_eq!(status, 204, "{body}");
     assert_eq!(d.status(&bot).await, "idle");
+    assert_eq!(d.get("/api/bots/state").await["stopped"], false);
     // The helper answers again (the call cut by the stop left no stale reply behind).
     let helper = d.get("/api/bots/helper").await;
     assert_eq!(helper["running"], true, "{helper}");

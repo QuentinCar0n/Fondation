@@ -3104,6 +3104,9 @@ async fn api_put_kv(
     if let Some(reason) = self_update::locked_setting_reason(&key) {
         return Err((StatusCode::FORBIDDEN, reason));
     }
+    if let Some(reason) = bots_glue::kv_write_refused(&key) {
+        return Err((StatusCode::FORBIDDEN, reason));
+    }
     rt.store
         .put_kv(&key, &value, now_ms())
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -3116,6 +3119,9 @@ async fn api_delete_kv(
 ) -> Result<Json<Value>, (StatusCode, String)> {
     if !valid_kv_key(&key) {
         return Err((StatusCode::BAD_REQUEST, "invalid key".into()));
+    }
+    if let Some(reason) = bots_glue::kv_write_refused(&key) {
+        return Err((StatusCode::FORBIDDEN, reason));
     }
     rt.store
         .delete_kv(&key)

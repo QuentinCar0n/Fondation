@@ -622,7 +622,8 @@ impl FondationStore {
                 DomainEvent::BotUpdated { .. }
                 | DomainEvent::BotJournal { .. }
                 | DomainEvent::BotsStopped { .. }
-                | DomainEvent::BotsScreen { .. } => continue,
+                | DomainEvent::BotsScreen { .. }
+                | DomainEvent::BotDeleted { .. } => continue,
             };
             tx.execute(
                 "INSERT INTO events(thread_id, event_type, payload, created_at) VALUES(?1, ?2, ?3, ?4)",
@@ -787,7 +788,8 @@ impl FondationStore {
                 | DomainEvent::BotUpdated { .. }
                 | DomainEvent::BotJournal { .. }
                 | DomainEvent::BotsStopped { .. }
-                | DomainEvent::BotsScreen { .. } => {}
+                | DomainEvent::BotsScreen { .. }
+                | DomainEvent::BotDeleted { .. } => {}
             }
             committed.push((last_seq, ev.clone()));
         }

@@ -352,6 +352,22 @@ impl BotStore {
         })?)
     }
 
+    /// Marks each listed entry `failed` while it is still `pending` (never taken): an entry the
+    /// supervisor took meanwhile is left alone. Returns how many changed.
+    pub fn fail_pending_entries(&self, ids: &[String], now: i64) -> BotsResult<usize> {
+        Ok(self.fondation().with_bot_tables(|tx| {
+            let mut changed = 0;
+            for id in ids {
+                changed += tx.execute(
+                    "UPDATE bot_inbox SET state = 'failed', finished_at = ?2 \
+                     WHERE id = ?1 AND state = 'pending'",
+                    params![id, now],
+                )?;
+            }
+            Ok(changed)
+        })?)
+    }
+
     /// Interrupts every `running` entry (all bots) and re-queues each as a new `pending`
     /// entry carrying the restart note (once, however many restarts), with the original
     /// `created_at` and origin. An entry that already is the [`MAX_RELAUNCHES`]th relaunch is
@@ -684,6 +700,21 @@ mod tests {
         s.finish_inbox(&a.id, InboxState::Done, 6).unwrap();
         s.requeue_unstarted(&a.id).unwrap();
         assert_eq!(s.get_inbox(&a.id).unwrap().unwrap().state, InboxState::Done);
+    }
+
+    #[test]
+    fn fail_pending_entries_leaves_taken_entries_alone() {
+        let (_d, s) = store();
+        let a = s.push_inbox(new(None, "a"), 1).unwrap().entry().clone();
+        let b = s.push_inbox(new(None, "b"), 2).unwrap().entry().clone();
+        let c = s.push_inbox(new(None, "c"), 3).unwrap().entry().clone();
+        s.mark_running(&a.id, 4).unwrap();
+        let ids = vec![a.id.clone(), b.id.clone()];
+        assert_eq!(s.fail_pending_entries(&ids, 5).unwrap(), 1);
+        let state = |id: &str| s.get_inbox(id).unwrap().unwrap().state;
+        assert_eq!(state(&a.id), InboxState::Running);
+        assert_eq!(state(&b.id), InboxState::Failed);
+        assert_eq!(state(&c.id), InboxState::Pending);
     }
 
     #[test]

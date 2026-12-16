@@ -896,3 +896,276 @@ async fn new_token_poll_starts_from_the_backlog() {
     .await;
     r.hub.shutdown();
 }
+
+const ME2: &str = "+33698765432";
+
+/// An incoming 1:1 iMessage from `handle`, dated `age_ms` before now.
+fn imessage_row(
+    rowid: i64,
+    handle: &str,
+    text: &str,
+    age_ms: i64,
+) -> fondation_bots::channels::imessage::IMessageRow {
+    fondation_bots::channels::imessage::IMessageRow {
+        rowid,
+        guid: format!("g{rowid}"),
+        handle: Some(handle.to_string()),
+        chat_guid: Some(format!("iMessage;-;{handle}")),
+        is_group: false,
+        is_from_me: false,
+        service: Some("iMessage".into()),
+        text: Some(text.to_string()),
+        date_ms: chrono::Utc::now().timestamp_millis() - age_ms,
+    }
+}
+
+fn imessage_polls(r: &Rig) -> usize {
+    r.helper
+        .calls(fondation_bots::computer::IMESSAGE_POLL)
+        .len()
+}
+
+/// Waits for two more `imessage_poll` calls than `before`: the first poll after a start, then
+/// one that reads rows from the cursor.
+async fn two_more_polls(r: &Rig, before: usize) {
+    wait_until("two more polls", || imessage_polls(r) >= before + 2).await;
+}
+
+/// Final I1: iMessage turned off then on again starts from the base's end. A message the
+/// listed contact wrote while the channel was off is never pushed; one written after is.
+#[tokio::test]
+async fn imessage_turned_on_again_skips_what_came_while_off() {
+    let r = Rig::new().await;
+    r.imessage(&r.ops, &[ME]).await.unwrap();
+    wait_until("cursor saved", || r.state.imessage_cursor().is_some()).await;
+    r.hub.disable("bot_b1", ChannelKind::Imessage).await;
+    r.helper.add_row(imessage_row(
+        10,
+        ME,
+        "written while the channel was off",
+        3_600_000,
+    ));
+    let before = imessage_polls(&r);
+    r.imessage(&r.ops, &[ME]).await.unwrap();
+    two_more_polls(&r, before).await;
+    assert!(
+        r.sink.pushed.lock().is_empty(),
+        "pushed after re-enable: {:?}",
+        r.sink.pushed.lock()
+    );
+    assert_eq!(r.state.imessage_cursor(), Some(10));
+    r.helper.add_row(imessage_row(11, ME, "written after", 0));
+    wait_until("pushed", || !r.sink.pushed.lock().is_empty()).await;
+    let pushed = r.sink.pushed.lock().clone();
+    assert_eq!(pushed.len(), 1);
+    assert!(pushed[0].3.contains("written after"));
+    r.hub.shutdown();
+}
+
+/// Final I1: the first route of another bot, after the shared poll had stopped, starts from
+/// the base's end too.
+#[tokio::test]
+async fn imessage_first_route_of_another_bot_skips_the_backlog() {
+    let r = Rig::new().await;
+    r.imessage(&r.ops, &[ME]).await.unwrap();
+    wait_until("cursor saved", || r.state.imessage_cursor().is_some()).await;
+    r.hub.disable("bot_b1", ChannelKind::Imessage).await;
+    r.helper.add_row(imessage_row(
+        20,
+        ME2,
+        "sent to the user, not to a bot",
+        60_000,
+    ));
+    let before = imessage_polls(&r);
+    r.imessage(&bot("bot_b2", "Scout"), &[ME2]).await.unwrap();
+    two_more_polls(&r, before).await;
+    assert!(r.sink.pushed.lock().is_empty());
+    r.hub.shutdown();
+}
+
+/// Final I1: a daemon restart keeps the saved cursor: a message that came while the daemon
+/// was down is still pushed (at most once, nothing lost).
+#[tokio::test]
+async fn imessage_daemon_restart_resumes_from_the_saved_cursor() {
+    let r = Rig::new().await;
+    r.imessage(&r.ops, &[ME]).await.unwrap();
+    wait_until("cursor saved", || r.state.imessage_cursor().is_some()).await;
+    r.hub.shutdown();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    r.helper.add_row(imessage_row(
+        30,
+        ME,
+        "written while the daemon was down",
+        60_000,
+    ));
+    let hub = ChannelHub::new(ChannelDeps {
+        store: r.store.clone(),
+        sink: r.sink.clone(),
+        vault: r.vault.clone(),
+        helper: r.helper.clone(),
+        telegram_api_url: r.tg.url.clone(),
+        imessage_supported: true,
+    });
+    hub.start_all(&["bot_b1".to_string(), "bot_b2".to_string()])
+        .await;
+    wait_until("pushed after restart", || !r.sink.pushed.lock().is_empty()).await;
+    assert!(
+        r.sink.pushed.lock()[0]
+            .3
+            .contains("while the daemon was down")
+    );
+    hub.shutdown();
+}
+
+async fn telegram_enabled(r: &Rig, enabled: bool) {
+    r.hub
+        .configure_telegram(
+            &r.ops,
+            TelegramInput {
+                enabled,
+                token: None,
+                allowed_user_ids: vec![7],
+            },
+        )
+        .await
+        .unwrap();
+}
+
+/// Final minor 1: Telegram turned off with `PUT enabled:false` and on again restarts from the
+/// backlog (`offset = -1`): an update sent while it was off is never pushed.
+#[tokio::test]
+async fn telegram_turned_on_again_forgets_the_offset() {
+    let r = Rig::new().await;
+    r.telegram(Some(TOKEN), vec![7]).await.unwrap();
+    wait_until("connected", || {
+        r.hub.view("bot_b1").telegram.unwrap().status.health == ChannelHealth::Connected
+    })
+    .await;
+    r.tg.push_text(7, "private", "one");
+    wait_until("pushed", || !r.sink.pushed.lock().is_empty()).await;
+    telegram_enabled(&r, false).await;
+    r.tg.push_text(7, "private", "sent while off");
+    let before = r.tg.get_updates_calls().len();
+    telegram_enabled(&r, true).await;
+    wait_until("polled from the backlog", || {
+        r.tg.get_updates_calls()[before..]
+            .iter()
+            .any(|c| c["offset"] == -1)
+    })
+    .await;
+    wait_until("polled again", || {
+        r.tg.get_updates_calls().len() >= before + 2
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(r.sink.pushed.lock().len(), 1);
+    r.tg.push_text(7, "private", "sent after");
+    wait_until("pushed after", || r.sink.pushed.lock().len() == 2).await;
+    assert!(r.sink.pushed.lock()[1].3.contains("sent after"));
+    r.hub.shutdown();
+}
+
+/// Final minor 1: a daemon restart keeps the Telegram offset.
+#[tokio::test]
+async fn telegram_daemon_restart_keeps_the_offset() {
+    let r = Rig::new().await;
+    r.telegram(Some(TOKEN), vec![7]).await.unwrap();
+    wait_until("connected", || {
+        r.hub.view("bot_b1").telegram.unwrap().status.health == ChannelHealth::Connected
+    })
+    .await;
+    r.tg.push_text(7, "private", "one");
+    wait_until("pushed", || !r.sink.pushed.lock().is_empty()).await;
+    r.hub.shutdown();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let saved = r.state.telegram_offset("bot_b1").unwrap();
+    assert!(saved > 0);
+    let before = r.tg.get_updates_calls().len();
+    let hub = ChannelHub::new(ChannelDeps {
+        store: r.store.clone(),
+        sink: r.sink.clone(),
+        vault: r.vault.clone(),
+        helper: r.helper.clone(),
+        telegram_api_url: r.tg.url.clone(),
+        imessage_supported: true,
+    });
+    hub.start_all(&["bot_b1".to_string()]).await;
+    wait_until("polling again", || r.tg.get_updates_calls().len() > before).await;
+    assert_eq!(r.tg.get_updates_calls()[before]["offset"], saved);
+    hub.shutdown();
+}
+
+fn queue(r: &Rig, source: InboxSource, source_ref: &str) -> String {
+    BotStore::new(r.store.clone())
+        .push_inbox(
+            fondation_bots::NewInboxEntry {
+                bot_id: "bot_b1".into(),
+                source,
+                source_ref: Some(source_ref.into()),
+                coalesce_key: None,
+                body: "order".into(),
+                origin: InboxOrigin::Local,
+            },
+            1,
+        )
+        .unwrap()
+        .entry()
+        .clone()
+        .id
+}
+
+fn inbox_state(r: &Rig, id: &str) -> InboxState {
+    BotStore::new(r.store.clone())
+        .get_inbox(id)
+        .unwrap()
+        .unwrap()
+        .state
+}
+
+/// Final minor 2: turning a channel off drops its entries not yet started; an entry already
+/// running and the entries of other sources stay.
+#[tokio::test]
+async fn disable_drops_the_channel_entries_not_yet_started() {
+    let r = Rig::new().await;
+    r.telegram(Some(TOKEN), vec![7]).await.unwrap();
+    r.imessage(&r.ops, &[ME]).await.unwrap();
+    let running = queue(&r, InboxSource::Telegram, "7");
+    BotStore::new(r.store.clone())
+        .mark_running(&running, 2)
+        .unwrap();
+    let waiting = queue(&r, InboxSource::Telegram, "7");
+    let imessage = queue(&r, InboxSource::Imessage, ME);
+    let app = queue(&r, InboxSource::App, "a1");
+    r.hub.disable("bot_b1", ChannelKind::Telegram).await;
+    assert_eq!(inbox_state(&r, &waiting), InboxState::Failed);
+    assert_eq!(inbox_state(&r, &running), InboxState::Running);
+    assert_eq!(inbox_state(&r, &imessage), InboxState::Pending);
+    assert_eq!(inbox_state(&r, &app), InboxState::Pending);
+    r.hub.disable("bot_b1", ChannelKind::Imessage).await;
+    assert_eq!(inbox_state(&r, &imessage), InboxState::Failed);
+    assert_eq!(inbox_state(&r, &app), InboxState::Pending);
+    r.hub.shutdown();
+}
+
+/// Final minor 2: removing a sender drops that sender's entries not yet started; the other
+/// senders' stay. `PUT enabled:false` drops the channel's too.
+#[tokio::test]
+async fn removed_sender_entries_are_dropped() {
+    let r = Rig::new().await;
+    r.imessage(&r.ops, &[ME, ME2]).await.unwrap();
+    r.telegram(Some(TOKEN), vec![7, 8]).await.unwrap();
+    let kept = queue(&r, InboxSource::Imessage, ME);
+    let gone = queue(&r, InboxSource::Imessage, ME2);
+    let tg_kept = queue(&r, InboxSource::Telegram, "7");
+    let tg_gone = queue(&r, InboxSource::Telegram, "8");
+    r.imessage(&r.ops, &[ME]).await.unwrap();
+    assert_eq!(inbox_state(&r, &kept), InboxState::Pending);
+    assert_eq!(inbox_state(&r, &gone), InboxState::Failed);
+    r.telegram(None, vec![7]).await.unwrap();
+    assert_eq!(inbox_state(&r, &tg_kept), InboxState::Pending);
+    assert_eq!(inbox_state(&r, &tg_gone), InboxState::Failed);
+    telegram_enabled(&r, false).await;
+    assert_eq!(inbox_state(&r, &tg_kept), InboxState::Failed);
+    assert_eq!(inbox_state(&r, &kept), InboxState::Pending);
+    r.hub.shutdown();
+}

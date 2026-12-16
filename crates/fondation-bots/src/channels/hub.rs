@@ -33,7 +33,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::config::{
     BotChannelsConfig, CONFIG_READ_FAILED, ChannelState, ChannelStats, IMessageConfig,
-    TelegramConfig, UnknownSender, normalize_handle, telegram_offset_key, telegram_secret_name,
+    KV_IMESSAGE_CURSOR, TelegramConfig, UnknownSender, normalize_handle, telegram_offset_key,
+    telegram_secret_name,
 };
 use super::imessage::{IMessageChannel, IMessageRunner};
 use super::telegram::{self, TelegramChannel, TelegramRunner};
@@ -146,9 +147,19 @@ struct Runner {
 }
 
 impl Runner {
+    /// Cancels the runner and waits [`RUNNER_STOP_WAIT`] for it to finish its batch; past
+    /// that the task is aborted, so it never writes a cursor or pushes after this returns.
     async fn stop(self) {
         self.cancel.cancel();
-        let _ = tokio::time::timeout(RUNNER_STOP_WAIT, self.task).await;
+        let mut task = self.task;
+        if tokio::time::timeout(RUNNER_STOP_WAIT, &mut task)
+            .await
+            .is_err()
+        {
+            tracing::warn!("bots_channel_runner_aborted");
+            task.abort();
+            let _ = task.await;
+        }
     }
 }
 
@@ -382,7 +393,8 @@ impl ChannelHub {
                 _ => {}
             }
         }
-        if let Err(e) = self.sync_imessage().await {
+        // A daemon start resumes from the saved cursor (at most once, nothing lost).
+        if let Err(e) = self.sync_imessage(true).await {
             tracing::warn!(error = error_kind(&e), "bots_imessage_start_failed");
         }
     }
@@ -405,8 +417,11 @@ impl ChannelHub {
     /// Saves the Telegram settings of `bot`. A new `token` is checked with `getMe` first (a
     /// refused one is never stored); the old poll is stopped and awaited, then the token is
     /// stored and the offset erased (a new token may be another Telegram bot, and the old poll
-    /// can no longer write its offset), and the poll restarts. Turning the channel on without
-    /// any token stored is refused. Settings that cannot be read are never rewritten.
+    /// can no longer write its offset), and the poll restarts. Turning the channel on again
+    /// after `enabled: false` erases the offset too: updates sent while it was off are skipped.
+    /// Queued entries of a sender no longer allowed (or of a channel turned off) are dropped.
+    /// Turning the channel on without any token stored is refused. Settings that cannot be read
+    /// are never rewritten.
     pub async fn configure_telegram(
         self: &Arc<Self>,
         bot: &Bot,
@@ -445,15 +460,7 @@ impl ChannelHub {
                     return Err(e);
                 }
                 self.tokens.lock().insert(bot.id.clone(), true);
-                if self
-                    .deps
-                    .store
-                    .delete_kv(&telegram_offset_key(&bot.id))
-                    .is_err()
-                {
-                    tracing::warn!(bot_id = %bot.id, "bots_telegram_offset_reset_failed");
-                    return Err(ChannelError::Local(CURSOR_RESET_TEXT.into()));
-                }
+                self.reset_telegram_offset(&bot.id)?;
                 username = info.username;
                 Some(api)
             }
@@ -479,12 +486,16 @@ impl ChannelHub {
             self.cancel_replies(|r| r.bot_id == bot.id && r.kind == ChannelKind::Telegram);
         }
         self.cancel_replies_not_allowed(&bot.id, &cfg);
+        self.drop_queued_not_allowed(&bot.id, &cfg);
         let running = self.telegram.lock().contains_key(&bot.id);
         if !input.enabled {
             self.stop_telegram(&bot.id).await;
         } else if let Some(api) = new_api {
             self.start_telegram(&bot.id, api).await;
         } else if !running {
+            // Turned on again after being off: the updates sent meanwhile are skipped, as on a
+            // first enable (offset -1). A daemon restart resumes instead (`start_all`).
+            self.reset_telegram_offset(&bot.id)?;
             self.restart_from_vault(&bot.id, true).await;
         }
         tracing::info!(bot_id = %bot.id, enabled = input.enabled, "bots_telegram_configured");
@@ -493,9 +504,10 @@ impl ChannelHub {
 
     /// Saves the iMessage settings of `bot`. Handles are normalised; a handle another bot
     /// already listed (channel on) is refused: the Mac has one Apple ID, so a handle routes
-    /// to one bot. The shared poll then follows the routes: started with the first one,
-    /// stopped with the last. Settings that cannot be read (this bot's or another's) refuse
-    /// the change.
+    /// to one bot. The shared poll then follows the routes: started with the first one (from
+    /// the base's end, see [`Self::sync_imessage`]), stopped with the last. Queued entries of a
+    /// handle no longer allowed are dropped. Settings that cannot be read (this bot's or
+    /// another's) refuse the change.
     pub async fn configure_imessage(
         self: &Arc<Self>,
         bot: &Bot,
@@ -548,13 +560,15 @@ impl ChannelHub {
             .save_config(&bot.id, &cfg)
             .map_err(ChannelError::Local)?;
         self.cancel_replies_not_allowed(&bot.id, &cfg);
-        self.sync_imessage().await?;
+        self.drop_queued_not_allowed(&bot.id, &cfg);
+        self.sync_imessage(false).await?;
         tracing::info!(bot_id = %bot.id, enabled = input.enabled, "bots_imessage_configured");
         Ok(self.view(&bot.id))
     }
 
     /// Turns a channel off. The settings are written first, then the replies on their way
-    /// (test messages included) are cancelled: a turn ending meanwhile reads the channel off.
+    /// (test messages included) are cancelled and the channel's entries not yet started are
+    /// dropped: a turn ending meanwhile reads the channel off.
     /// Telegram then stops its poll and deletes the token from the vault; iMessage keeps the
     /// list (the handles stay with the bot only while the channel is on). Settings that cannot
     /// be read are not rewritten: the error goes in the status, and the replies and the
@@ -597,6 +611,7 @@ impl ChannelHub {
             Err(_) => false,
         };
         self.cancel_replies(|r| r.bot_id == bot_id && r.kind == kind);
+        self.drop_queued(bot_id, |k, _| k == kind);
         match kind {
             ChannelKind::Telegram => {
                 self.stop_telegram(bot_id).await;
@@ -605,7 +620,7 @@ impl ChannelHub {
                 }
             }
             ChannelKind::Imessage => {
-                if let Err(e) = self.sync_imessage().await {
+                if let Err(e) = self.sync_imessage(false).await {
                     tracing::warn!(error = error_kind(&e), "bots_imessage_sync_failed");
                 }
             }
@@ -621,11 +636,12 @@ impl ChannelHub {
         self.removed.lock().insert(bot_id.to_string());
         self.state.forget_bot(bot_id);
         self.cancel_replies(|r| r.bot_id == bot_id);
+        self.drop_queued(bot_id, |_, _| true);
         self.reply_errors.lock().retain(|(b, _), _| b != bot_id);
         self.stop_telegram(bot_id).await;
         self.delete_token(bot_id).await;
         self.tokens.lock().remove(bot_id);
-        if let Err(e) = self.sync_imessage().await {
+        if let Err(e) = self.sync_imessage(false).await {
             tracing::warn!(error = error_kind(&e), "bots_imessage_sync_failed");
         }
         tracing::info!(bot_id, "bots_channels_removed");
@@ -890,6 +906,57 @@ impl ChannelHub {
         );
     }
 
+    /// Erases the bot's Telegram offset: its next poll starts as a first one (`offset = -1`)
+    /// and skips the updates waiting on Telegram's side.
+    fn reset_telegram_offset(&self, bot_id: &str) -> Result<(), ChannelError> {
+        if self
+            .deps
+            .store
+            .delete_kv(&telegram_offset_key(bot_id))
+            .is_err()
+        {
+            tracing::warn!(bot_id, "bots_telegram_offset_reset_failed");
+            return Err(ChannelError::Local(CURSOR_RESET_TEXT.into()));
+        }
+        Ok(())
+    }
+
+    /// Fails the bot's channel entries still waiting in its inbox (never taken by a turn)
+    /// that `pick` selects by channel and conversation: an order sent before the channel was
+    /// turned off, or before its sender left the list, does not run afterwards. An entry
+    /// already running is left alone (its reply is cancelled instead).
+    fn drop_queued(&self, bot_id: &str, pick: impl Fn(ChannelKind, &str) -> bool) {
+        let pending = match self.bots.pending(bot_id) {
+            Ok(p) => p,
+            Err(_) => {
+                tracing::warn!(bot_id, "bots_channel_queue_read_failed");
+                return;
+            }
+        };
+        let ids: Vec<String> = pending
+            .into_iter()
+            .filter(|e| {
+                ChannelKind::from_source(&e.source)
+                    .is_some_and(|k| pick(k, e.source_ref.as_deref().unwrap_or("")))
+            })
+            .map(|e| e.id)
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        match self.bots.fail_pending_entries(&ids, wall_ms()) {
+            Ok(dropped) => tracing::info!(bot_id, dropped, "bots_channel_queue_dropped"),
+            Err(_) => tracing::warn!(bot_id, "bots_channel_queue_drop_failed"),
+        }
+    }
+
+    /// [`Self::drop_queued`] for the entries whose conversation `cfg` no longer allows.
+    fn drop_queued_not_allowed(&self, bot_id: &str, cfg: &BotChannelsConfig) {
+        self.drop_queued(bot_id, |kind, conversation| {
+            self.allowed_target(cfg, kind, conversation).is_none()
+        });
+    }
+
     async fn stop_telegram(&self, bot_id: &str) {
         let slot = self.telegram.lock().remove(bot_id);
         if let Some(slot) = slot {
@@ -900,7 +967,13 @@ impl ChannelHub {
     /// Rebuilds the handle routes from the bots' settings (channel on), then starts the shared
     /// iMessage poll when a route exists, or stops it when none is left. A bot whose settings
     /// cannot be read gets no route (its senders are ignored, never sent to another bot).
-    async fn sync_imessage(&self) -> Result<(), ChannelError> {
+    ///
+    /// `resume` is true only at daemon start: the poll goes on from the saved cursor. Any
+    /// other start comes after the poll was stopped (no route was left, or none existed at
+    /// start): the saved cursor is erased first, so the first poll puts it on `MAX(ROWID)` and
+    /// nothing written while the channel was off reaches a bot. A cursor that cannot be erased
+    /// leaves the poll stopped.
+    async fn sync_imessage(&self, resume: bool) -> Result<(), ChannelError> {
         if !self.deps.imessage_supported {
             return Ok(());
         }
@@ -933,6 +1006,10 @@ impl ChannelHub {
         *self.routes.write() = routes;
         let running = self.imessage.lock().is_some();
         if any && !running && !self.shutdown.is_cancelled() {
+            if !resume && self.deps.store.delete_kv(KV_IMESSAGE_CURSOR).is_err() {
+                tracing::warn!("bots_imessage_cursor_reset_failed");
+                return Err(ChannelError::Local(CURSOR_RESET_TEXT.into()));
+            }
             let cancel = self.shutdown.child_token();
             let runner = IMessageRunner {
                 helper: self.deps.helper.clone(),
@@ -1178,6 +1255,12 @@ impl ChannelHub {
     }
 }
 
+fn wall_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
 /// Both channels off, with `error` in their status: settings that could not be read.
 fn unreadable_view(error: &str) -> BotChannelsView {
     let mut status = ChannelStatus {
@@ -1326,6 +1409,34 @@ mod tests {
             *ch.sent.lock(),
             vec![("7".to_string(), "Saved.".to_string())]
         );
+    }
+
+    /// Final minor 4: a runner stuck past the grace (a push that never returns) is aborted,
+    /// so it cannot finish its batch after `stop` returned.
+    #[tokio::test(start_paused = true)]
+    async fn a_stuck_runner_is_aborted_after_the_grace() {
+        struct Flag(Arc<std::sync::atomic::AtomicBool>);
+        impl Drop for Flag {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::SeqCst);
+            }
+        }
+        let dropped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let finished = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let cancel = CancellationToken::new();
+        let (flag, done) = (Flag(dropped.clone()), finished.clone());
+        // Ignores its cancel token, like a runner blocked in `sink.push`.
+        let task = tokio::spawn(async move {
+            let _flag = flag;
+            tokio::time::sleep(Duration::from_secs(3600)).await;
+            done.store(true, Ordering::SeqCst);
+        });
+        let started = tokio::time::Instant::now();
+        Runner { cancel, task }.stop().await;
+        assert_eq!(started.elapsed(), RUNNER_STOP_WAIT);
+        assert!(dropped.load(Ordering::SeqCst), "the task was not aborted");
+        tokio::time::sleep(Duration::from_secs(7200)).await;
+        assert!(!finished.load(Ordering::SeqCst));
     }
 
     #[test]

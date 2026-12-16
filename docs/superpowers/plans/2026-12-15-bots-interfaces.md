@@ -151,8 +151,9 @@ Chaque plan liste ses propres ajouts en fin de document. Points communs tranché
 - Marqueur d'un `SendTurn` émis par un moteur : clé d'idempotence préfixée `bot_turn_`. `intercept`
   (P1 Task 13) ne met pas ces messages dans l'inbox.
 - Thread maison : projet caché `prj_bot_<id>` (racine `~/.fondation/bots/<id>/work`), `link_origin`
-  `bot:<id>`. Reconnu par `fondation_orchestrator::is_bot_home_thread` (lien `bot:` ou projet
-  `prj_bot_`) :
+  `bot:<id>`. Reconnu par `fondation_orchestrator::is_bot_home_thread` sur le lien `bot:` seul : un
+  fork (`fork`) ou un sous-agent (`delegate`) rangé dans `prj_bot_<id>` reste un thread ordinaire.
+  Le thread maison :
   `auto_settle_eligibility` le refuse (« bot home thread »), `archive-settled` le saute et
   `POST /api/threads/archive` le refuse (`BOT_HOME_REFUSAL`). `decide` passe chaque commande par
   `fondation_orchestrator::guard_bot_home_thread`, pour tout appelant (`/api/dispatch`, MCP, CLI,
@@ -165,11 +166,20 @@ Chaque plan liste ses propres ajouts en fin de document. Points communs tranché
   - `UpdateThread` vers un autre projet (« Move to project », `/api/shell/threads/{id}/move`),
     `WorktreeBound` (mode `directory` de `workspace-folder`, worktrees), `UpdateProject` avec un
     nouveau dossier pour un projet `prj_bot_` (mode `project-directory`) : `BotHomeThreadMove`
-    (« A bot's home thread cannot be moved. »).
+    (« A bot's home thread cannot be moved. ») ;
+  - `ArchiveThread` (`archived: false`) d'un thread maison archivé (son bot a été supprimé) :
+    `DeletedBotHomeThread` ;
+  - pour tout thread, `UpdateThread` vers un projet `prj_bot_` (`is_bot_project`) :
+    `MoveIntoBotProject` (« A thread cannot be moved into a bot's project. »).
   Hors `decide`, `turn-into-project` et `POST /api/threads/{id}/handoff` (« Continue on another
   machine ») rendent 409 avec ce même texte. Restent permis : renommer, épingler, snoozer,
-  modèle, effort, mode (borné à chaque tour), fork, dé-settler, désarchiver. La suppression du bot archive par `ArchiveBotHomeThread`, commande interne
-  (`#[serde(skip_deserializing)]` : aucun client ne peut l'envoyer). Au démarrage,
+  modèle, effort, mode (borné à chaque tour), fork, dé-settler, désarchiver (sauf un thread maison
+  archivé).
+- Suppression du bot : `delete_bot` annule d'abord son tour, puis envoie `ArchiveBotHomeThread`,
+  commande interne (`#[serde(skip_deserializing)]` : aucun client ne peut l'envoyer). Son bras
+  appelle `archive_thread` avec `force` : le thread maison et tous les autres threads de
+  `prj_bot_<id>` sont archivés sans le contrôle « thread working » (un tour annulé peut encore
+  finir). `DeleteProject` du projet passe ensuite. Au démarrage,
   `thread_bulk::unsettle_bot_home_threads` (appelé par `bots_glue::install_with`) dé-settle les
   threads maison rangés avant cette garde.
 - `GET /api/bots/{id}/memory` rend `ETag` (sha256 hex entre guillemets) ; `PUT` accepte

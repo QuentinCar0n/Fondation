@@ -1780,3 +1780,129 @@ async fn home_thread_cannot_be_deleted_or_moved() {
     )
     .await;
 }
+
+/// Only the `bot:` thread is the home thread: a fork in the bot's project is ordinary, nothing
+/// moves into the project, and deleting the bot archives the whole project so it can go.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn deleting_the_bot_archives_its_project_and_frees_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = spawn_daemon(dir.path(), json!({})).await;
+    let bot = d.create_bot("supervised", None).await;
+    let thread = home(&bot).to_string();
+    let state = || d.rt.store.load_orchestrator_state().unwrap();
+    let bot_project = state().threads[&thread].project_id.clone();
+    d.dispatch(
+        "fork_home",
+        OrchestrationCommand::ForkThread {
+            new_thread_id: "thr_fork".into(),
+            source_thread_id: thread.clone(),
+            up_to_ordinal: None,
+            title: None,
+        },
+    )
+    .await;
+    d.dispatch(
+        "fork_home_2",
+        OrchestrationCommand::ForkThread {
+            new_thread_id: "thr_fork2".into(),
+            source_thread_id: thread.clone(),
+            up_to_ordinal: None,
+            title: None,
+        },
+    )
+    .await;
+    assert_eq!(state().threads["thr_fork"].project_id, bot_project);
+    // A fork is an ordinary thread: it can be archived and deleted.
+    d.dispatch(
+        "archive_fork",
+        OrchestrationCommand::ArchiveThread {
+            thread_id: "thr_fork".into(),
+            archived: true,
+        },
+    )
+    .await;
+    d.dispatch(
+        "delete_fork",
+        OrchestrationCommand::DeleteThread {
+            thread_id: "thr_fork".into(),
+        },
+    )
+    .await;
+    // Nothing moves into a bot's project.
+    d.dispatch(
+        "plain_project",
+        OrchestrationCommand::CreateProject {
+            project_id: "prj_plain".into(),
+            name: "Plain".into(),
+            root_path: dir.path().display().to_string(),
+        },
+    )
+    .await;
+    d.dispatch(
+        "plain_thread",
+        OrchestrationCommand::CreateThread {
+            thread_id: "thr_plain".into(),
+            project_id: "prj_plain".into(),
+            title: "Plain".into(),
+            provider_instance_id: PROVIDER.into(),
+            model_id: None,
+            runtime_mode: fondation_protocol::RuntimeMode::FullAccess,
+            interaction_mode: fondation_protocol::InteractionMode::Default,
+            use_worktree: false,
+            base_branch: None,
+            parent_thread_id: None,
+            link_origin: None,
+            is_side_chat: false,
+        },
+    )
+    .await;
+    let (status, v) = d
+        .post(
+            "/api/shell/threads/thr_plain/move",
+            json!({ "project_id": bot_project }),
+        )
+        .await;
+    assert!((400..500).contains(&status), "{status} {v}");
+    assert!(
+        v.to_string()
+            .contains("A thread cannot be moved into a bot's project."),
+        "{v}"
+    );
+    assert_eq!(state().threads["thr_plain"].project_id, "prj_plain");
+
+    // Deleting the bot archives the home thread and the remaining fork.
+    let (status, v) = d
+        .request(
+            reqwest::Method::DELETE,
+            &format!("/api/bots/{}", id(&bot)),
+            None,
+        )
+        .await;
+    assert!(status < 300, "delete bot: {v}");
+    let s = state();
+    assert!(s.threads[&thread].archived_at_ms.is_some());
+    assert!(s.threads["thr_fork2"].archived_at_ms.is_some());
+    assert!(s.threads["thr_plain"].archived_at_ms.is_none());
+    // Its home thread stays archived.
+    let env = CommandEnvelope {
+        idempotency_key: "unarchive_home".into(),
+        command: OrchestrationCommand::ArchiveThread {
+            thread_id: thread.clone(),
+            archived: false,
+        },
+    };
+    let (status, v) = d
+        .post("/api/dispatch", serde_json::to_value(&env).unwrap())
+        .await;
+    assert_eq!(status, 400, "{v}");
+    assert!(v.to_string().contains("belonged to a deleted bot"), "{v}");
+    // The bot's project can now be deleted.
+    d.dispatch(
+        "delete_bot_project",
+        OrchestrationCommand::DeleteProject {
+            project_id: bot_project.clone(),
+        },
+    )
+    .await;
+    assert!(!state().projects.contains_key(&bot_project));
+}

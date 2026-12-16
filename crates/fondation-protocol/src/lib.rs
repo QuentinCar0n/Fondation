@@ -1535,7 +1535,8 @@ pub enum OrchestrationCommand {
         thread_id: String,
         archived: bool,
     },
-    /// Bot deletion archives the bot's home thread. Built by the daemon only: no client can
+    /// Bot deletion archives the bot's home thread and every other thread of its `prj_bot_<id>`
+    /// project, so the project can be deleted afterwards. Built by the daemon only: no client can
     /// send it, so `/api/dispatch` and MCP cannot use it to get past the `ArchiveThread` guard.
     #[serde(skip_deserializing)]
     ArchiveBotHomeThread {

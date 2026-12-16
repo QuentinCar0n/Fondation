@@ -48,6 +48,12 @@ pub enum OrchestratorError {
     /// Move to another project, a worktree or another folder: the bot runs in its own folder.
     #[error("A bot's home thread cannot be moved.")]
     BotHomeThreadMove,
+    /// A bot's project holds only what the bot made: no thread moves into it.
+    #[error("A thread cannot be moved into a bot's project.")]
+    MoveIntoBotProject,
+    /// An archived home thread means its bot was deleted: it stays archived.
+    #[error("This thread belonged to a deleted bot and cannot be unarchived. Delete it instead.")]
+    DeletedBotHomeThread,
 }
 
 /// Whether a thread's run is in progress (archive refuses it, T3 "Interrupt it first").
@@ -72,14 +78,20 @@ pub const MIN_AUTO_SETTLE_AFTER_DAYS: i64 = 1;
 pub const MAX_AUTO_SETTLE_AFTER_DAYS: i64 = 90;
 pub const DAY_MS: i64 = 86_400_000;
 
-/// A bot's home thread (`link_origin` `bot:<id>`, project `prj_bot_<id>`). It is never settled
-/// or archived: deleting the bot is the only path that archives it (`ArchiveBotHomeThread`).
+/// A bot's home thread: `link_origin` `bot:<id>`, the only mark the bot sets on it. Forks and
+/// subagent threads also live in `prj_bot_<id>` but carry `fork` / `delegate`: they are ordinary
+/// threads. A home thread is never settled or archived by a client: deleting the bot is the only
+/// path that archives it (`ArchiveBotHomeThread`).
 pub fn is_bot_home_thread(thread: &ThreadSummary) -> bool {
     thread
         .link_origin
         .as_deref()
         .is_some_and(|o| o.starts_with("bot:"))
-        || thread.project_id.starts_with("prj_bot_")
+}
+
+/// Project of a bot (`prj_bot_<id>`): it holds the bot's home thread, and its folder is the bot's.
+pub fn is_bot_project(project_id: &str) -> bool {
+    project_id.starts_with("prj_bot_")
 }
 
 /// Whether the auto-settle ticker may settle `thread` at `now_ms` after `after_ms` of inactivity.
@@ -233,7 +245,10 @@ fn monogram_for(name: &str) -> String {
 /// - `DeleteThread` while not archived, `DeleteProject` of a project holding one that is not
 ///   archived: `BotHomeThreadDelete` (a deleted bot leaves it archived, so it can go then);
 /// - `UpdateThread` to another project, `WorktreeBound`, `UpdateProject` with a new folder of a
-///   `prj_bot_` project: `BotHomeThreadMove`.
+///   `prj_bot_` project: `BotHomeThreadMove`;
+/// - `ArchiveThread { archived: false }` of an archived home thread (its bot was deleted):
+///   `DeletedBotHomeThread`;
+/// - for any thread, `UpdateThread` into a `prj_bot_` project: `MoveIntoBotProject`.
 ///
 /// Everything else stays allowed: rename, pin, snooze, model, effort, runtime mode (clamped per
 /// turn by the bot), fork, unsettle, unarchive. Bot deletion archives with `ArchiveBotHomeThread`,
@@ -257,6 +272,12 @@ pub fn guard_bot_home_thread(
             thread_id,
             archived: true,
         } if home(thread_id).is_some() => Err(OrchestratorError::BotHomeThread),
+        OrchestrationCommand::ArchiveThread {
+            thread_id,
+            archived: false,
+        } if home(thread_id).is_some_and(|t| t.archived_at_ms.is_some()) => {
+            Err(OrchestratorError::DeletedBotHomeThread)
+        }
         OrchestrationCommand::DeleteThread { thread_id }
             if home(thread_id).is_some_and(|t| t.archived_at_ms.is_none()) =>
         {
@@ -276,6 +297,18 @@ pub fn guard_bot_home_thread(
         } if home(thread_id).is_some_and(|t| &t.project_id != to) => {
             Err(OrchestratorError::BotHomeThreadMove)
         }
+        OrchestrationCommand::UpdateThread {
+            thread_id,
+            project_id: Some(to),
+            ..
+        } if is_bot_project(to)
+            && state
+                .threads
+                .get(thread_id)
+                .is_some_and(|t| &t.project_id != to) =>
+        {
+            Err(OrchestratorError::MoveIntoBotProject)
+        }
         OrchestrationCommand::WorktreeBound { thread_id, .. } if home(thread_id).is_some() => {
             Err(OrchestratorError::BotHomeThreadMove)
         }
@@ -283,7 +316,7 @@ pub fn guard_bot_home_thread(
             project_id,
             root_path: Some(root),
             ..
-        } if project_id.starts_with("prj_bot_")
+        } if is_bot_project(project_id)
             && !root.trim().is_empty()
             && state
                 .projects
@@ -296,31 +329,55 @@ pub fn guard_bot_home_thread(
     }
 }
 
-/// `ArchiveThread` and `ArchiveBotHomeThread` (the only archive of a bot's home thread, see
-/// `guard_bot_home_thread`). A working thread is refused: interrupt it first.
+/// `ArchiveThread` (`force: false`) and `ArchiveBotHomeThread` (`force: true`, set only from that
+/// internal arm). A client archive of a working thread is refused: interrupt it first.
+///
+/// `force` is bot deletion: the bot's turn was cancelled first and may still be winding down, so
+/// the working check is skipped. It archives the home thread and every other thread of its
+/// `prj_bot_<id>` project (forks, subagents), so the project can be deleted afterwards. A client
+/// cannot reach `force`: a home thread is guarded (`guard_bot_home_thread`) and
+/// `ArchiveBotHomeThread` is never deserialized.
 fn archive_thread(
     state: &OrchestratorState,
     thread_id: String,
     archived: bool,
+    force: bool,
     now_ms: i64,
 ) -> Result<Decision, OrchestratorError> {
-    let mut thread = state
+    let thread = state
         .threads
         .get(&thread_id)
-        .cloned()
         .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
-    if archived && thread_is_working(&thread.run_state) {
+    if archived && !force && thread_is_working(&thread.run_state) {
         return Err(OrchestratorError::ThreadWorking);
     }
-    // Archiving again keeps the first date (T3 keeps `archivedAt`).
-    thread.archived_at_ms = if archived {
-        thread.archived_at_ms.or(Some(now_ms))
-    } else {
-        None
-    };
-    thread.updated_at_ms = now_ms;
-    let mut d = Decision::new(Some(thread_id));
-    d.events.push(DomainEvent::ThreadUpserted(thread));
+    let mut targets = vec![thread];
+    if force && is_bot_project(&thread.project_id) {
+        let mut others: Vec<&ThreadSummary> = state
+            .threads
+            .values()
+            .filter(|t| t.id != thread_id && t.project_id == thread.project_id)
+            .collect();
+        others.sort_by(|a, b| a.id.cmp(&b.id));
+        targets.extend(others);
+    }
+    let mut d = Decision::new(Some(thread_id.clone()));
+    for t in targets {
+        // Archiving again keeps the first date (T3 keeps `archivedAt`).
+        let archived_at_ms = if archived {
+            t.archived_at_ms.or(Some(now_ms))
+        } else {
+            None
+        };
+        // Bot deletion leaves already archived threads of the project as they are.
+        if force && t.id != thread_id && t.archived_at_ms == archived_at_ms {
+            continue;
+        }
+        let mut t = t.clone();
+        t.archived_at_ms = archived_at_ms;
+        t.updated_at_ms = now_ms;
+        d.events.push(DomainEvent::ThreadUpserted(t));
+    }
     Ok(d)
 }
 
@@ -2081,10 +2138,10 @@ fn decide_inner(
         OrchestrationCommand::ArchiveThread {
             thread_id,
             archived,
-        } => archive_thread(state, thread_id, archived, now_ms),
+        } => archive_thread(state, thread_id, archived, false, now_ms),
 
         OrchestrationCommand::ArchiveBotHomeThread { thread_id } => {
-            archive_thread(state, thread_id, true, now_ms)
+            archive_thread(state, thread_id, true, true, now_ms)
         }
 
         OrchestrationCommand::AutoSettleThread {
@@ -2401,8 +2458,8 @@ mod tests {
     }
 
     /// A bot's home thread is never settled, however long the bot stays idle: deleting the bot
-    /// is the only path that archives it. It is recognized by its `bot:` link or its
-    /// `prj_bot_` project.
+    /// is the only path that archives it. It is recognized by its `bot:` link only: a fork in
+    /// `prj_bot_` is an ordinary thread.
     #[test]
     fn auto_settle_never_settles_a_bot_home_thread() {
         let s = base_state();
@@ -2420,10 +2477,15 @@ mod tests {
             t.project_id = project.into();
             s
         };
+        let fork = home(Some("fork"), "prj_bot_a");
+        assert!(!is_bot_home_thread(&fork.threads["t1"]));
+        assert!(
+            auto_settle(&fork, "t1", after, eight_days).is_ok(),
+            "fork settles"
+        );
         for state in [
             home(Some("bot:bot_a"), "prj_bot_a"),
             home(Some("bot:bot_a"), "prj_other"),
-            home(None, "prj_bot_a"),
         ] {
             assert!(is_bot_home_thread(&state.threads["t1"]));
             assert_eq!(
@@ -2476,9 +2538,11 @@ mod tests {
         .unwrap();
         apply(&mut s, &d);
         assert_eq!(s.threads["t1"].archived_at_ms, Some(3000));
-        let d = decide(&s, archive(false), 4000).unwrap();
-        apply(&mut s, &d);
-        assert_eq!(s.threads["t1"].archived_at_ms, None);
+        // Its bot is gone: unarchive is refused (R4-m1).
+        assert_eq!(
+            decide(&s, archive(false), 4000).err(),
+            Some(OrchestratorError::DeletedBotHomeThread)
+        );
     }
 
     /// `base_state` plus a bot project `prj_bot_a` and its home thread `home`.
@@ -2532,6 +2596,151 @@ mod tests {
         };
         let d = decide(s, cmd, 2500).unwrap();
         apply(s, &d);
+    }
+
+    fn fork_home(s: &mut OrchestratorState, new_id: &str) {
+        let cmd = OrchestrationCommand::ForkThread {
+            new_thread_id: new_id.into(),
+            source_thread_id: "home".into(),
+            up_to_ordinal: None,
+            title: None,
+        };
+        let d = decide(s, cmd, 1600).unwrap();
+        apply(s, &d);
+    }
+
+    #[test]
+    fn a_fork_in_a_bot_project_can_be_archived_and_deleted() {
+        let mut s = home_state();
+        fork_home(&mut s, "f1");
+        assert_eq!(s.threads["f1"].project_id, "prj_bot_a");
+        assert!(!is_bot_home_thread(&s.threads["f1"]));
+        let archive = OrchestrationCommand::ArchiveThread {
+            thread_id: "f1".into(),
+            archived: true,
+        };
+        let d = decide(&s, archive, 2000).unwrap();
+        apply(&mut s, &d);
+        assert_eq!(s.threads["f1"].archived_at_ms, Some(2000));
+        let delete = OrchestrationCommand::DeleteThread {
+            thread_id: "f1".into(),
+        };
+        assert!(decide(&s, delete, 2100).is_ok());
+    }
+
+    #[test]
+    fn a_move_into_a_bot_project_is_refused() {
+        let mut s = home_state();
+        fork_home(&mut s, "f1");
+        assert_eq!(
+            decide(&s, move_thread("t1", "prj_bot_a"), 2000).err(),
+            Some(OrchestratorError::MoveIntoBotProject)
+        );
+        assert_eq!(
+            OrchestratorError::MoveIntoBotProject.to_string(),
+            "A thread cannot be moved into a bot's project."
+        );
+        // A fork may leave the bot's project, and stay where it is.
+        assert!(decide(&s, move_thread("f1", "prj_bot_a"), 2000).is_ok());
+        assert!(decide(&s, move_thread("f1", "p1"), 2000).is_ok());
+    }
+
+    #[test]
+    fn deleting_the_bot_archives_its_whole_project() {
+        let mut s = home_state();
+        fork_home(&mut s, "f1");
+        // The cancelled turn of the home thread may still be winding down.
+        let send = OrchestrationCommand::SendTurn {
+            sender: None,
+            model_options: None,
+            thread_id: "home".into(),
+            run_id: "r1".into(),
+            text: "go".into(),
+            attachments: vec![],
+            model_id: None,
+            provider_instance_id: None,
+            runtime_mode: None,
+            interaction_mode: None,
+        };
+        let d = decide(&s, send, 1700).unwrap();
+        apply(&mut s, &d);
+        assert!(thread_is_working(&s.threads["home"].run_state));
+        let delete_project = OrchestrationCommand::DeleteProject {
+            project_id: "prj_bot_a".into(),
+        };
+        assert_eq!(
+            decide(&s, delete_project.clone(), 1800).err(),
+            Some(OrchestratorError::BotHomeThreadDelete)
+        );
+        archive_home(&mut s);
+        assert_eq!(s.threads["home"].archived_at_ms, Some(2500));
+        assert_eq!(s.threads["f1"].archived_at_ms, Some(2500));
+        assert_eq!(
+            s.threads["t1"].archived_at_ms, None,
+            "other projects untouched"
+        );
+        assert!(decide(&s, delete_project, 3000).is_ok());
+    }
+
+    fn start_turn(s: &mut OrchestratorState, thread_id: &str, at: i64) {
+        let send = OrchestrationCommand::SendTurn {
+            sender: None,
+            model_options: None,
+            thread_id: thread_id.into(),
+            run_id: format!("r_{thread_id}"),
+            text: "go".into(),
+            attachments: vec![],
+            model_id: None,
+            provider_instance_id: None,
+            runtime_mode: None,
+            interaction_mode: None,
+        };
+        let d = decide(s, send, at).unwrap();
+        apply(s, &d);
+        assert!(thread_is_working(&s.threads[thread_id].run_state));
+    }
+
+    /// R3-m1: deleting a bot cancels its turn first, and the cancel is asynchronous. The archive
+    /// of bot deletion (`force`) does not wait for it; a client archive still does.
+    #[test]
+    fn deleting_a_bot_mid_turn_archives_its_threads() {
+        let mut s = home_state();
+        fork_home(&mut s, "f1");
+        start_turn(&mut s, "home", 1700);
+        start_turn(&mut s, "f1", 1710);
+        let archive_fork = OrchestrationCommand::ArchiveThread {
+            thread_id: "f1".into(),
+            archived: true,
+        };
+        assert_eq!(
+            decide(&s, archive_fork, 1800).err(),
+            Some(OrchestratorError::ThreadWorking),
+            "a client archive still waits for the turn"
+        );
+        archive_home(&mut s);
+        assert_eq!(s.threads["home"].archived_at_ms, Some(2500));
+        assert_eq!(s.threads["f1"].archived_at_ms, Some(2500));
+        assert_eq!(s.threads["t1"].archived_at_ms, None);
+    }
+
+    #[test]
+    fn unarchive_of_a_deleted_bots_home_thread_is_refused() {
+        let mut s = home_state();
+        archive_home(&mut s);
+        let unarchive = |id: &str| OrchestrationCommand::ArchiveThread {
+            thread_id: id.into(),
+            archived: false,
+        };
+        assert_eq!(
+            decide(&s, unarchive("home"), 3000).err(),
+            Some(OrchestratorError::DeletedBotHomeThread)
+        );
+        assert_eq!(
+            OrchestratorError::DeletedBotHomeThread.to_string(),
+            "This thread belonged to a deleted bot and cannot be unarchived. Delete it instead."
+        );
+        // A live bot's home thread is not archived: unarchive is a no-op there.
+        assert!(decide(&home_state(), unarchive("home"), 3000).is_ok());
     }
 
     #[test]

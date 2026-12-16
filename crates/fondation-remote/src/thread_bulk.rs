@@ -407,7 +407,8 @@ mod tests {
                 use_worktree: false,
                 base_branch: None,
                 parent_thread_id: None,
-                link_origin: None,
+                // `bot_<x>` is a bot's home thread (`prj_bot_<x>`, link `bot:bot_<x>`).
+                link_origin: tid.starts_with("bot_").then(|| format!("bot:{tid}")),
                 is_side_chat: false,
             },
         })

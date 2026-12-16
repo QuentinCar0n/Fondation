@@ -18,6 +18,7 @@ use crate::BotsRuntime;
 use crate::coded::Coded;
 use crate::computer::mcp::mcp_routes;
 use crate::computer::{CONTROL_STATUS, HelperRequest, HelperStatus};
+use crate::engine_native::cost::MAX_COST_USD_PER_DAY;
 use crate::engine_native::{EngineRefusal, check_native_engine};
 use crate::error::BotsError;
 use crate::error_codes as codes;
@@ -36,8 +37,6 @@ const DEFAULT_JOURNAL_LIMIT: u32 = 50;
 const DEFAULT_SCREEN_WAIT_MS: u64 = 1500;
 const MAX_SCREEN_WAIT_MS: u64 = 5000;
 const ENGINE_UNAVAILABLE: &str = "Engine not available yet";
-/// Highest daily cost cap, in dollars (the apps' field goes from $1 to $1000; 0 stops all spend).
-const MAX_COST_USD_PER_DAY: f64 = 1000.0;
 /// `error` of `GET /api/bots/{id}/cost` when today's stored spend cannot be read (the bot's
 /// native turns are refused until it can).
 const COST_UNREADABLE: &str = "Today's spend could not be read";

@@ -1537,6 +1537,64 @@ async fn local_tools_follow_the_current_allowed_folders() {
     assert!(out.is_error);
 }
 
+/// A bot deleted during its turn: the loop stops before its next model request, as
+/// `Interrupted` (no "Turn not started" report for a bot that no longer exists).
+#[tokio::test]
+async fn deleted_bot_stops_before_the_next_request() {
+    let r = rig(BotMode::Auto);
+    // Read before the first request: still there. Before the second: gone.
+    r.gate
+        .current
+        .lock()
+        .extend([Some(bot(BotMode::Auto)), None]);
+    let client = FakeClient::new(vec![
+        tool_reply(vec![custom("t1", "nope", json!({}))]),
+        end_reply("never"),
+    ]);
+    let out = r.run(&client, &CancellationToken::new()).await;
+    assert_eq!(out, TurnOutcome::Interrupted);
+    assert_eq!(client.sent(), 1);
+
+    // Gone before the first request: nothing is sent.
+    let r = rig(BotMode::Auto);
+    r.gate.current.lock().push_back(None);
+    let client = FakeClient::new(vec![end_reply("never")]);
+    assert_eq!(
+        r.run(&client, &CancellationToken::new()).await,
+        TurnOutcome::Interrupted
+    );
+    assert_eq!(client.sent(), 0);
+    assert_eq!(r.ledger.get(BOT, &r.today()).unwrap().requests, 0);
+}
+
+/// A cap that is not a finite number refuses the turn; a huge one stays a bounded cap.
+#[tokio::test]
+async fn non_finite_cap_refuses_the_turn() {
+    for cap in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let mut r = rig(BotMode::Auto);
+        r.cfg.max_cost_usd_per_day = cap;
+        let client = FakeClient::new(vec![end_reply("never")]);
+        let out = r.run(&client, &CancellationToken::new()).await;
+        assert_eq!(
+            out,
+            TurnOutcome::LimitReached(COST_LIMIT_LABEL.into()),
+            "{cap}"
+        );
+        assert_eq!(client.sent(), 0, "{cap}");
+    }
+    // 1e300 is $1000, not "no cap": $1000 already spent stops the turn.
+    let mut r = rig(BotMode::Auto);
+    r.cfg.max_cost_usd_per_day = 1e300;
+    let mut huge = bot(BotMode::Auto);
+    huge.limits.max_cost_usd_per_day = 1e300;
+    r.gate.current.lock().push_back(Some(huge));
+    spent(&r, 1_000_000_000);
+    let client = FakeClient::new(vec![end_reply("never")]);
+    let out = r.run(&client, &CancellationToken::new()).await;
+    assert_eq!(out, TurnOutcome::LimitReached(COST_LIMIT_LABEL.into()));
+    assert_eq!(client.sent(), 0);
+}
+
 #[tokio::test]
 async fn no_history_across_turns() {
     let r = rig(BotMode::Auto);

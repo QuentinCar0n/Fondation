@@ -349,14 +349,17 @@ impl Run<'_, '_> {
 
     /// The day's spend before a request: unreadable, at the cap, or short of room for this
     /// request's estimate ([`Self::estimated_usage`] at its tier), the turn stops before
-    /// sending. The cap is read again from the bot first; a lowered cap applies now, a raised
-    /// one from the next turn.
+    /// sending. The bot is read again first: gone (deleted, moved to another thread, or its
+    /// store unreadable), the turn ends `Interrupted`, which posts no report to a thread that
+    /// may no longer exist. A lowered cap applies now, a raised one from the next turn.
     fn cost_open(&mut self, req: &ModelRequest) -> Result<(), TurnOutcome> {
-        if let Some(bot) = self.deps.gate.current_bot(self.turn) {
-            self.cap_cents = self
-                .cap_cents
-                .min(limit_cents(bot.limits.max_cost_usd_per_day));
-        }
+        let Some(bot) = self.deps.gate.current_bot(self.turn) else {
+            tracing::info!(bot_id = %self.turn.bot.id, "bot_native_bot_gone");
+            return Err(TurnOutcome::Interrupted);
+        };
+        self.cap_cents = self
+            .cap_cents
+            .min(limit_cents(bot.limits.max_cost_usd_per_day));
         let day = local_day(self.now());
         let next = usd_to_micro(request_cost_usd(
             self.cfg.vendor,
@@ -997,7 +1000,8 @@ fn bounded(text: &str, redactor: &Redactor) -> String {
 }
 
 /// Output tokens counted for a request not answered yet (the check before sending, a reply
-/// lost after the send): the clients' `max_tokens`, at most 4 096.
+/// lost after the send): the clients' `max_tokens`, at most 4 096. Why 4 096, and the other
+/// output estimates: see "Output estimates" in `cost.rs`.
 fn estimated_output_tokens(vendor: NativeVendor) -> u64 {
     let max_tokens = match vendor {
         NativeVendor::Anthropic => super::anthropic::MAX_TOKENS,

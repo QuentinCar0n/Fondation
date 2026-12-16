@@ -102,6 +102,22 @@ pub fn request_cost_usd(vendor: NativeVendor, rates: ModelRates, usage: &Usage) 
     cost_usd(vendor, rates, usage, false)
 }
 
+// Output estimates. The vendor bills output tokens we cannot always count; three cases, three
+// values, each chosen for what is known at that point:
+//
+// - 0 for a request cut by a cancel (`agent_loop::bill_cancelled`, plan Task 9). A Stop usually
+//   lands while the model is still reading the prompt or early in its answer; counting the
+//   full output would charge a stopped turn far more than its usual bill. The prompt is still
+//   billed, at the long tier, so stops cannot dodge the cap.
+// - min(max_tokens, 4096) for a request lost after it went out (`ModelError::MaybeBilled`)
+//   and for the check before each request (`agent_loop::estimated_output_tokens`). The vendor
+//   may have produced a whole answer, so some output is counted, but 4 096 is a typical long
+//   tool-use reply: the pre-check must not refuse a request that a real reply would fit, and a
+//   lost reply should cost about what a real one does.
+// - max_tokens (16 000) for a reply whose `usage` lacks a count (`client_common::
+//   estimated_usage`). The reply arrived and was billed, but its size is unknown: the highest
+//   output it could have is charged, so a reply without usage is never billed under its cost.
+
 /// Cost in USD of a request whose prompt size is only estimated (cut by a cancel, or lost after
 /// it went out): the long tier always applies, so an estimated prompt is never billed under its
 /// tier. The token counts are the caller's estimate: a cancelled request counts no output
@@ -140,13 +156,19 @@ pub fn usd_to_micro(usd: f64) -> u64 {
     }
 }
 
+/// Highest daily cost cap, in dollars: the apps' field goes from $1 to $1000 (0 stops all
+/// spend), and the API refuses more.
+pub const MAX_COST_USD_PER_DAY: f64 = 1000.0;
+
 /// A bot's cap in whole cents (P2 granularity), from the USD value of `BotLimits`, rounded to the
-/// nearest cent (5.004 gives 500). Zero, negative or NaN gives 0: every request is refused.
+/// nearest cent (5.004 gives 500). Zero, negative, NaN or infinite gives 0: every request is
+/// refused. Above [`MAX_COST_USD_PER_DAY`] (a bot stored before the API checked it) the cap is
+/// that maximum, so a huge value never saturates into "no cap".
 pub fn limit_cents(max_cost_usd_per_day: f64) -> u64 {
-    if max_cost_usd_per_day.is_nan() || max_cost_usd_per_day <= 0.0 {
+    if !max_cost_usd_per_day.is_finite() || max_cost_usd_per_day <= 0.0 {
         return 0;
     }
-    (max_cost_usd_per_day * 100.0).round() as u64
+    (max_cost_usd_per_day.min(MAX_COST_USD_PER_DAY) * 100.0).round() as u64
 }
 
 /// Spend of one bot on one local day. A stored day without `microUsd` does not parse (the
@@ -458,6 +480,25 @@ mod tests {
     /// [`rates_for`] with the price rows saved in the store (`usage.model_prices`).
     fn rates_for_store(model: &str, store: &FondationStore) -> Option<ModelRates> {
         rates_for(model, &load_model_prices(store))
+    }
+
+    #[test]
+    fn limit_cents_never_turns_into_no_cap() {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -1.0, 0.0] {
+            assert_eq!(limit_cents(bad), 0, "{bad}");
+        }
+        // A huge stored cap is the highest cap, not a saturated "unlimited".
+        for huge in [1e300, f64::MAX, 1_000.01, 1e20] {
+            assert_eq!(limit_cents(huge), 100_000, "{huge}");
+        }
+        assert_eq!(limit_cents(1_000.0), 100_000);
+        assert_eq!(limit_cents(5.0), 500);
+        assert_eq!(limit_cents(0.01), 1);
+        let spent_max = DayCost {
+            micro_usd: 1_000_000_000,
+            ..DayCost::default()
+        };
+        assert!(spent_max.cap_reached(limit_cents(1e300)));
     }
 
     fn test_store() -> (tempfile::TempDir, Arc<FondationStore>) {

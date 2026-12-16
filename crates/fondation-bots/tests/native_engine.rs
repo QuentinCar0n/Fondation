@@ -20,7 +20,6 @@ use fondation_bots::engine_native::wire::ModelClient;
 use fondation_bots::engine_native::{
     ClientFactory, INVALID_BOT_ID_ERROR, INVALID_SECRET_ID_ERROR, MISSING_KEY_ERROR,
     MODEL_VENDOR_ERROR, NativeEngine, NativeEngineDeps, NativeJob, NativeRunHost, SecretVault,
-    default_client_factory_at,
 };
 use fondation_bots::{
     Bot, BotEngine, BotLimits, BotMode, BotPolicy, BotStatus, BotWorkspace, InboxEntry,
@@ -763,6 +762,9 @@ async fn bot_id_is_validated_before_any_path() {
     assert_eq!(fake.requests.lock().len(), 0);
 }
 
+// `default_client_factory_at` exists in test and debug builds only (like the base URL
+// override), so this test is left out of `cargo test --release`.
+#[cfg(debug_assertions)]
 #[tokio::test]
 async fn default_client_factory_reaches_each_vendor() {
     let fake = FakeVendor::start_replies(vec![
@@ -779,7 +781,7 @@ async fn default_client_factory_reaches_each_vendor() {
     ] {
         let r = rig_with(
             key_vault(),
-            default_client_factory_at(fake.base_url.clone()),
+            fondation_bots::engine_native::default_client_factory_at(fake.base_url.clone()),
             None,
         );
         let out = r.engine.run_turn(ctx(native_bot(vendor))).await;

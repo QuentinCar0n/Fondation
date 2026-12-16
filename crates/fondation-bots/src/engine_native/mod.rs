@@ -69,11 +69,6 @@ pub const INVALID_BOT_ID_ERROR: &str = "invalid_bot_id";
 /// Prefix of every vault entry a native bot may read as its API key.
 pub const BOT_SECRET_PREFIX: &str = "BOT_";
 
-/// A vault entry a bot may use as its API key: the vendor's fixed entry
-/// ([`NativeVendor::vault_name`]) or another `BOT_` name (upper-case letters, digits and `_`).
-/// The vault also holds connector secrets (GitHub, voice...): none of them may leave as a
-/// vendor key. Empty is refused too: no creation path writes it (the API requires `secretId`
-/// and the apps default it to the vendor's entry), so an emptied field means "no key".
 /// Text of a refused `secretId` (the turn's error after [`INVALID_SECRET_ID_ERROR`], and the
 /// API's 400). It never repeats the value: a key pasted into the field would leak.
 pub fn invalid_secret_id_message(vendor: NativeVendor) -> String {
@@ -84,6 +79,12 @@ pub fn invalid_secret_id_message(vendor: NativeVendor) -> String {
     )
 }
 
+/// A vault entry a bot may use as its API key: the vendor's fixed entry
+/// ([`NativeVendor::vault_name`]) or another `BOT_` name (upper-case letters, digits and `_`).
+/// The vault also holds connector secrets (GitHub, voice...): none of them may leave as a
+/// vendor key. Empty is refused too: the bots API checks `secretId` with this function at
+/// creation and update (`check_engine`), and the apps default it to the vendor's entry, so an
+/// emptied field means "no key". The engine checks it again at the start of every turn.
 pub fn valid_secret_id(vendor: NativeVendor, name: &str) -> bool {
     if name == vendor.vault_name() {
         return true;

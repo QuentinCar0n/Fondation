@@ -24,7 +24,7 @@ use super::redact::{Redactor, StreamRedactor};
 use std::ffi::{CString, OsStr, OsString};
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
-use std::os::unix::ffi::OsStrExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path};
 use std::process::Stdio;
@@ -43,7 +43,16 @@ const KILL_GRACE: Duration = Duration::from_millis(1500);
 const DRAIN_GRACE: Duration = Duration::from_millis(250);
 /// After a kill, how long the pipe is still read (keeps a stop within about 2 s).
 const DRAIN_AFTER_KILL: Duration = Duration::from_millis(100);
-const DEFAULT_PATH: &str = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+/// Folders appended to the shell's `PATH` when missing (launchd gives the daemon a bare one).
+const STANDARD_PATH_DIRS: [&str; 7] = [
+    "/opt/homebrew/bin",
+    "/opt/homebrew/sbin",
+    "/usr/local/bin",
+    "/usr/bin",
+    "/bin",
+    "/usr/sbin",
+    "/sbin",
+];
 /// `write_file` counts the old file's lines up to this size; past it `removed` is `u32::MAX`.
 const COUNT_LINES_MAX: u64 = 8 * 1024 * 1024;
 
@@ -286,7 +295,8 @@ impl<'a> Collector<'a> {
 }
 
 /// The shell's environment: [`SHELL_ENV_ALLOW`] and `LC_*` only, minus any value that holds a
-/// secret; `PATH` defaults to the system one.
+/// secret. `PATH` keeps the daemon's folders first, then gets the missing
+/// [`STANDARD_PATH_DIRS`].
 fn shell_env(
     base: impl IntoIterator<Item = (OsString, OsString)>,
     redactor: &Redactor,
@@ -300,10 +310,32 @@ fn shell_env(
             allowed && !redactor.contains(value.as_bytes())
         })
         .collect();
-    if !env.iter().any(|(name, _)| name == "PATH") {
-        env.insert(0, (OsString::from("PATH"), OsString::from(DEFAULT_PATH)));
-    }
+    let inherited = env
+        .iter()
+        .position(|(name, _)| name == "PATH")
+        .map(|i| env.remove(i).1);
+    env.insert(
+        0,
+        (
+            OsString::from("PATH"),
+            with_standard_dirs(inherited.as_deref()),
+        ),
+    );
     env
+}
+
+/// `path`'s folders in their order, then each missing [`STANDARD_PATH_DIRS`] entry. Empty
+/// entries (the current folder) and repeats are dropped.
+fn with_standard_dirs(path: Option<&OsStr>) -> OsString {
+    let mut dirs: Vec<&[u8]> = Vec::new();
+    let inherited = path.map(OsStrExt::as_bytes).unwrap_or_default();
+    let standard = STANDARD_PATH_DIRS.iter().map(|d| d.as_bytes());
+    for dir in inherited.split(|&b| b == b':').chain(standard) {
+        if !dir.is_empty() && !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    OsString::from_vec(dirs.join(&b':'))
 }
 
 fn effective_timeout(timeout: Duration) -> Duration {
@@ -683,9 +715,40 @@ mod tests {
         let env = shell_env(base, &Redactor::new([KEY]));
         let names: Vec<&str> = env.iter().map(|(k, _)| k.to_str().unwrap()).collect();
         assert_eq!(names, ["PATH", "LC_CTYPE"]);
-        // No PATH at all: a default one.
+        // No PATH at all: the standard folders.
         let env = shell_env(Vec::new(), &Redactor::default());
         assert_eq!(env[0].0, "PATH");
+        assert_eq!(env[0].1, STANDARD_PATH_DIRS.join(":").as_str());
+    }
+
+    #[test]
+    fn shell_path_keeps_its_order_and_gains_the_missing_standard_dirs() {
+        let path = |p: &str| {
+            with_standard_dirs(Some(OsStr::new(p)))
+                .into_string()
+                .unwrap()
+        };
+        // launchd's bare PATH.
+        assert_eq!(
+            path("/usr/bin:/bin:/usr/sbin:/sbin"),
+            "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin"
+        );
+        // The user's own folders stay first; repeats and empty entries go.
+        assert_eq!(
+            path("/Users/q/.cargo/bin:/opt/homebrew/bin::/usr/bin:/Users/q/.cargo/bin"),
+            "/Users/q/.cargo/bin:/opt/homebrew/bin:/usr/bin:/opt/homebrew/sbin:/usr/local/bin:\
+             /bin:/usr/sbin:/sbin"
+        );
+        assert_eq!(
+            with_standard_dirs(None),
+            STANDARD_PATH_DIRS.join(":").as_str()
+        );
+        // A shell started under a bare PATH sees Homebrew's folder.
+        let env = shell_env(
+            [(OsString::from("PATH"), OsString::from("/usr/bin:/bin"))],
+            &Redactor::default(),
+        );
+        assert!(env[0].1.to_str().unwrap().contains("/opt/homebrew/bin"));
     }
 
     #[tokio::test]
@@ -927,9 +990,10 @@ mod tests {
     #[tokio::test]
     async fn shell_tail_starts_on_a_utf8_boundary() {
         let (_d, dir) = canon_dir();
-        // One ASCII byte then 20000 two-byte characters: the cut falls inside one.
+        // One ASCII byte then 20000 three-byte characters (60001 bytes). The tail starts 27233
+        // bytes in, on the second byte of a `€`: two bytes are skipped.
         let r = sh(
-            "printf a; for i in {1..20000}; do printf '\\303\\251'; done",
+            "printf a; for i in {1..20000}; do printf '\\342\\202\\254'; done",
             &dir,
             SHELL_DEFAULT_TIMEOUT,
         )
@@ -937,9 +1001,9 @@ mod tests {
         let (header, body) = r.output.split_once('\n').unwrap();
         assert!(header.starts_with("[output truncated"), "{header}");
         assert!(!body.contains('\u{FFFD}'));
-        assert!(body.starts_with('\u{e9}'));
-        assert!(body.chars().all(|c| c == '\u{e9}'));
-        assert!(body.len() >= SHELL_OUTPUT_TAIL - 1);
+        assert!(body.chars().all(|c| c == '\u{20ac}'), "{}", &body[..12]);
+        assert_eq!(body.len(), SHELL_OUTPUT_TAIL - 2);
+        assert_eq!(header, "[output truncated: 27235 earlier bytes not shown]");
     }
 
     #[tokio::test]

@@ -2127,6 +2127,58 @@ mod tests {
         assert_eq!(ok.status(), StatusCode::NO_CONTENT);
     }
 
+    /// Decision T15: a paired device reaches the daemon through the Noise_IK tunnel of
+    /// Fondation Connect (`TunnelPeer`, end-to-end encrypted, device certificate pinned to the
+    /// account root), and the native key routes accept it with the API token required, like
+    /// every bot write; a plain loopback request without the token is still refused. The gate
+    /// is tried on a stub route, so no vault (and never the login Keychain) is reached.
+    #[tokio::test]
+    async fn native_key_routes_accept_the_tunnel_and_refuse_a_bare_local_request() {
+        let r = rig(true).await;
+        let host = r.rt.bot_host.get().cloned().unwrap();
+        host.set_local_token_required(true);
+        let gate = Arc::new(GateState {
+            guard: local_guard::Guard::new(Some("t0k3n".into()), vec![]),
+            host: Some(host),
+            has_operate: || true,
+        });
+        let app = axum::Router::new()
+            .route(
+                "/api/bots/native/keys/{vendor}",
+                axum::routing::put(|| async { StatusCode::NO_CONTENT })
+                    .delete(|| async { StatusCode::NO_CONTENT }),
+            )
+            .route_layer(axum::middleware::from_fn_with_state(gate, bots_gate));
+        let req = |method: &str, tunnel: bool, token: bool| {
+            let mut b = Request::builder()
+                .method(method)
+                .uri("/api/bots/native/keys/xai")
+                .header("Host", "127.0.0.1")
+                .header("Content-Type", "application/json");
+            if token {
+                b = b.header("Authorization", "Bearer t0k3n");
+            }
+            let mut req = b.body(Body::from(r#"{"key":"xai-k"}"#)).unwrap();
+            if tunnel {
+                req.extensions_mut().insert(local_guard::TunnelPeer);
+            }
+            req
+        };
+        for m in ["PUT", "DELETE"] {
+            let bare = app.clone().oneshot(req(m, false, false)).await.unwrap();
+            assert_eq!(bare.status(), StatusCode::UNAUTHORIZED, "{m}");
+            assert_eq!(code_of(bare).await, codes::LOCAL_TOKEN_REQUIRED);
+            let tunnel = app.clone().oneshot(req(m, true, false)).await.unwrap();
+            assert_eq!(
+                tunnel.status(),
+                StatusCode::NO_CONTENT,
+                "{m} through the tunnel"
+            );
+            let token = app.clone().oneshot(req(m, false, true)).await.unwrap();
+            assert_eq!(token.status(), StatusCode::NO_CONTENT, "{m} with the token");
+        }
+    }
+
     #[test]
     fn native_home_needs_an_absolute_home() {
         assert_eq!(

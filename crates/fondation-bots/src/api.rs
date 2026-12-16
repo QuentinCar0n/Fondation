@@ -2016,8 +2016,12 @@ mod tests {
             r.body(Body::from(body)).unwrap()
         };
         for (req, what) in [
-            (post("{not json", true), "syntax"),
-            (post(r#"{"name": 7}"#, true), "wrong type"),
+            (post("{not json echo-me-1", true), "syntax"),
+            (post(r#"{"name": ["echo-me-2"]}"#, true), "wrong type"),
+            (
+                post(r#"{"template": "echo-me-3"}"#, true),
+                "unknown variant",
+            ),
             (post("{}", false), "no content type"),
         ] {
             let (status, _, body) = send(&t, req).await;
@@ -2027,10 +2031,10 @@ mod tests {
                 Some(codes::BAD_REQUEST),
                 "{what}"
             );
-            assert!(
-                !as_json(&body)["error"].as_str().unwrap().is_empty(),
-                "{what}"
-            );
+            let error = as_json(&body)["error"].as_str().unwrap().to_string();
+            assert!(!error.is_empty(), "{what}");
+            // Ruling T14: a fixed text, never a piece of the body.
+            assert!(!error.contains("echo-me"), "{what}: {error}");
         }
         let bad_query = Request::get(format!("/api/bots/{BOT}/journal?limit=many"))
             .body(Body::empty())

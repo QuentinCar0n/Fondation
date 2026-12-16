@@ -104,7 +104,8 @@ pub async fn run_shell(
         cancel,
         redactor,
         on_chunk,
-        std::env::vars_os(),
+        // Collected first: `VarsOs` is not `Send`, and the future of a native turn must be.
+        std::env::vars_os().collect::<Vec<_>>(),
     )
     .await
 }

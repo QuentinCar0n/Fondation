@@ -1,4 +1,11 @@
 //! Native engine: a Rust agent loop that calls Anthropic, xAI Grok or OpenAI directly.
+//!
+//! [`NativeEngine`] is the `"native"` [`TurnEngine`]: it reads the bot's API key from the vault,
+//! refuses a model without a price, builds the turn's [`LoopConfig`] and hands the daemon's
+//! run host a [`NativeJob`] that runs [`run_loop`] in the bot's home thread. Computer calls go
+//! through the [`ToolGate`] (the same chain as a `fondation-computer` MCP call, so no MCP
+//! token is needed here). The key lives only in the turn's client and [`Redactor`]: logs carry
+//! `bot_id`, `vendor` and `model` only.
 
 pub mod agent_loop;
 pub mod anthropic;
@@ -17,3 +24,230 @@ pub mod vendor;
 pub mod wire;
 
 pub use vendor::base_url;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use fondation_providers::ProviderEvent;
+use fondation_store::FondationStore;
+use futures_util::future::BoxFuture;
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+
+use crate::model::{Bot, BotEngine, NativeVendor};
+pub use crate::secrets::SecretVault;
+use crate::supervisor::{TurnContext, TurnEngine, TurnOutcome};
+use agent_loop::{LoopConfig, LoopDeps, first_user_message, run_loop};
+use anthropic::AnthropicClient;
+use cost::{CostLedger, rates_for_store};
+use gate::NativeTurnRef;
+pub use gate::ToolGate;
+use native_policy::ProtectedRoots;
+use openai_compat::OpenAiCompatClient;
+use prompt::system_prompt;
+use redact::Redactor;
+use tools::catalog_for;
+pub use wire::ModelClient;
+
+/// Start of the error of a turn whose bot has no usable API key.
+pub const MISSING_KEY_ERROR: &str = "missing_api_key";
+/// Error of a turn given to this engine for a bot of another engine.
+pub const ENGINE_MISMATCH_ERROR: &str = "engine_mismatch";
+/// Start of the error of a turn whose model has no price (the cost cap could not apply).
+pub const UNPRICED_MODEL_ERROR: &str = "unpriced_model";
+
+/// The work of one native turn, run by the host in the bot's home thread:
+/// `(run_id, events, cancel)`. `events` carries the thread rows; `cancel` fires when the host
+/// stops the run.
+pub type NativeJob = Box<
+    dyn FnOnce(
+            String,
+            mpsc::UnboundedSender<ProviderEvent>,
+            CancellationToken,
+        ) -> BoxFuture<'static, TurnOutcome>
+        + Send,
+>;
+
+/// The daemon side of a native turn: opens the run in the bot's home thread (its user message
+/// is `entry_text`), runs `job` with the run's id, event channel and a child of `cancel`, and
+/// returns the job's outcome (`Interrupted` when `cancel` fires first).
+#[async_trait]
+pub trait NativeRunHost: Send + Sync {
+    async fn run(
+        &self,
+        bot: &Bot,
+        entry_text: &str,
+        cancel: CancellationToken,
+        job: NativeJob,
+    ) -> TurnOutcome;
+}
+
+/// Builds the model client of a turn: `(vendor, API key, turn cancel)`.
+pub type ClientFactory =
+    Arc<dyn Fn(NativeVendor, String, CancellationToken) -> Arc<dyn ModelClient> + Send + Sync>;
+
+/// Anthropic gets [`AnthropicClient`], xAI and OpenAI [`OpenAiCompatClient`], each at
+/// [`base_url`] of its vendor.
+pub fn default_client_factory() -> ClientFactory {
+    Arc::new(|vendor, key, cancel| -> Arc<dyn ModelClient> {
+        match vendor {
+            NativeVendor::Anthropic => {
+                Arc::new(AnthropicClient::new(base_url(vendor), key, cancel))
+            }
+            NativeVendor::Xai | NativeVendor::Openai => Arc::new(OpenAiCompatClient::new(
+                vendor,
+                base_url(vendor),
+                key,
+                cancel,
+            )),
+        }
+    })
+}
+
+pub struct NativeEngineDeps {
+    pub secrets: Arc<dyn SecretVault>,
+    pub host: Arc<dyn NativeRunHost>,
+    pub gate: Arc<dyn ToolGate>,
+    pub store: Arc<FondationStore>,
+    /// `~/.fondation/bots`: a bot's folder is `bots_root/<id>`.
+    pub bots_root: PathBuf,
+    /// The user's home folder (protected locations, `~` in paths).
+    pub home: PathBuf,
+    pub clients: ClientFactory,
+}
+
+/// The `"native"` turn engine. Build one per daemon: its [`CostLedger`] keeps unwritten amounts
+/// for every turn.
+pub struct NativeEngine {
+    deps: NativeEngineDeps,
+    ledger: Arc<CostLedger>,
+}
+
+impl NativeEngine {
+    pub fn new(deps: NativeEngineDeps) -> Self {
+        let ledger = Arc::new(CostLedger::new(deps.store.clone()));
+        Self { deps, ledger }
+    }
+
+    /// The engine's cost ledger (today's spend of each bot).
+    pub fn ledger(&self) -> &Arc<CostLedger> {
+        &self.ledger
+    }
+
+    /// The bot's API key, `None` when the vault has none (or fails, or holds a blank value).
+    async fn api_key(&self, bot: &Bot, vendor: NativeVendor, secret_id: &str) -> Option<String> {
+        let name = if secret_id.trim().is_empty() {
+            vendor.vault_name().to_string()
+        } else {
+            secret_id.to_string()
+        };
+        let vault = self.deps.secrets.clone();
+        let got = tokio::task::spawn_blocking(move || vault.get(&name)).await;
+        match got {
+            Ok(Ok(Some(v))) if !v.trim().is_empty() => Some(v.trim().to_string()),
+            Ok(Ok(_)) => None,
+            Ok(Err(_)) | Err(_) => {
+                // The vault's message may name the secret: it stays out of the log.
+                tracing::warn!(bot_id = %bot.id, vendor = vendor.slug(), "bot_native_vault_failed");
+                None
+            }
+        }
+    }
+}
+
+#[async_trait]
+impl TurnEngine for NativeEngine {
+    async fn run_turn(&self, ctx: TurnContext) -> TurnOutcome {
+        let BotEngine::Native {
+            vendor,
+            model,
+            secret_id,
+        } = ctx.bot.engine.clone()
+        else {
+            return TurnOutcome::Failed {
+                error: ENGINE_MISMATCH_ERROR.into(),
+            };
+        };
+        let bot_id = ctx.bot.id.clone();
+        let Some(key) = self.api_key(&ctx.bot, vendor, &secret_id).await else {
+            tracing::warn!(bot_id = %bot_id, vendor = vendor.slug(), model = %model, "bot_native_missing_key");
+            return TurnOutcome::Failed {
+                error: format!(
+                    "{MISSING_KEY_ERROR}: add the {} API key in the bot settings",
+                    vendor.label()
+                ),
+            };
+        };
+        let Some(rates) = rates_for_store(&model, &self.deps.store) else {
+            tracing::warn!(bot_id = %bot_id, vendor = vendor.slug(), model = %model, "bot_native_unpriced_model");
+            return TurnOutcome::Failed {
+                error: format!("{UNPRICED_MODEL_ERROR}: {model}"),
+            };
+        };
+        let bot_dir = self.deps.bots_root.join(&bot_id);
+        let work_dir = bot_dir.join("work");
+        let cfg = LoopConfig {
+            vendor,
+            model: model.clone(),
+            system: system_prompt(&ctx, vendor, &bot_dir, &work_dir),
+            catalog: catalog_for(vendor),
+            bot_dir,
+            work_dir,
+            home: self.deps.home.clone(),
+            roots: ProtectedRoots::load(&self.deps.home, self.deps.store.data_dir()),
+            origin: ctx.entry.origin,
+            rates,
+            // `BotLimits` holds dollars; the loop compares in cents (`limit_cents`).
+            max_cost_usd_per_day: ctx.bot.limits.max_cost_usd_per_day,
+        };
+        let entry_text = first_user_message(&ctx.entry);
+        tracing::info!(bot_id = %bot_id, vendor = vendor.slug(), model = %model, "bot_native_turn_start");
+
+        let redactor = Redactor::new([key.as_str()]);
+        let clients = self.deps.clients.clone();
+        let gate = self.deps.gate.clone();
+        let ledger = self.ledger.clone();
+        let bot = ctx.bot.clone();
+        let inbox_id = ctx.entry.id.clone();
+        let thread_id = ctx.bot.home_thread_id.clone();
+        let first_user = entry_text.clone();
+        let turn_cancel = ctx.cancel.clone();
+        let job: NativeJob = Box::new(move |run_id, events, host_cancel| {
+            Box::pin(async move {
+                // Either the turn's token (stop, duration limit) or the host's ends the run.
+                let cancel = turn_cancel.child_token();
+                let watch = cancel.clone();
+                let watcher = tokio::spawn(async move {
+                    tokio::select! {
+                        () = host_cancel.cancelled() => watch.cancel(),
+                        () = watch.cancelled() => {}
+                    }
+                });
+                let client = clients(vendor, key, cancel.clone());
+                let turn = NativeTurnRef {
+                    bot,
+                    inbox_id,
+                    thread_id,
+                    run_id,
+                    redactor,
+                };
+                let now_ms = || chrono::Utc::now().timestamp_millis();
+                let deps = LoopDeps {
+                    client: client.as_ref(),
+                    gate: gate.as_ref(),
+                    ledger: ledger.as_ref(),
+                    events: &events,
+                    now_ms: &now_ms,
+                };
+                let out = run_loop(&cfg, &turn, first_user, deps, &cancel).await;
+                watcher.abort();
+                out
+            })
+        });
+        self.deps
+            .host
+            .run(&ctx.bot, &entry_text, ctx.cancel.clone(), job)
+            .await
+    }
+}

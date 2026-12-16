@@ -2156,7 +2156,7 @@ mod tests {
         let b = r.push("b");
         r.sup.start();
         wait_until("a running", || r.sup.active_turn(BOT).is_some()).await;
-        let card = r.approvals.register(BOT, "botreq_1");
+        let card = r.approvals.register(BOT, "t1", "botreq_1");
         r.sup.stop_all().await.unwrap();
         assert_eq!(r.state(&a.id), InboxState::Interrupted);
         assert!(r.store.stopped());

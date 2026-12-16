@@ -1,5 +1,6 @@
 //! Waiters for approval cards. The card is opened through `BotHost`; the user answer comes
 //! back through `resolve` (from the thread approval route) and wakes the waiting tool call.
+//! A card belongs to the bot's home thread: an answer given on another thread is ignored.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -45,7 +46,12 @@ impl Drop for PendingCard {
     }
 }
 
-type Waiter = (String, oneshot::Sender<CardAnswer>);
+/// The bot and the home thread a card was opened in, and where its answer goes.
+struct Waiter {
+    bot_id: String,
+    thread_id: String,
+    tx: oneshot::Sender<CardAnswer>,
+}
 
 #[derive(Default)]
 pub struct Approvals {
@@ -62,12 +68,18 @@ impl Approvals {
     }
 
     /// Registers the waiter immediately (synchronously), so an answer that arrives before the
-    /// first await is not lost. Open the card after this call.
-    pub fn register(&self, bot_id: &str, request_id: &str) -> PendingCard {
+    /// first await is not lost. Open the card after this call, in `thread_id` (the bot's home
+    /// thread): only an answer on that thread resolves it.
+    pub fn register(&self, bot_id: &str, thread_id: &str, request_id: &str) -> PendingCard {
         let (tx, rx) = oneshot::channel();
-        self.pending
-            .lock()
-            .insert(request_id.to_string(), (bot_id.to_string(), tx));
+        self.pending.lock().insert(
+            request_id.to_string(),
+            Waiter {
+                bot_id: bot_id.to_string(),
+                thread_id: thread_id.to_string(),
+                tx,
+            },
+        );
         PendingCard {
             pending: self.pending.clone(),
             request_id: request_id.to_string(),
@@ -79,19 +91,39 @@ impl Approvals {
     pub async fn wait(
         &self,
         bot_id: &str,
+        thread_id: &str,
         request_id: &str,
         timeout: Duration,
         cancel: &CancellationToken,
     ) -> CardAnswer {
-        self.register(bot_id, request_id)
+        self.register(bot_id, thread_id, request_id)
             .wait(timeout, cancel)
             .await
     }
 
-    /// Delivers the user answer. False when the id is not a pending bot card.
-    pub fn resolve(&self, request_id: &str, approved: bool, text: Option<&str>) -> bool {
-        let Some((_, tx)) = self.pending.lock().remove(request_id) else {
-            return false;
+    /// Delivers the user answer given on `thread_id`. False when the id is not a pending bot
+    /// card, or when the card belongs to another thread (the card keeps waiting).
+    pub fn resolve(
+        &self,
+        thread_id: &str,
+        request_id: &str,
+        approved: bool,
+        text: Option<&str>,
+    ) -> bool {
+        let tx = {
+            let mut pending = self.pending.lock();
+            match pending.get(request_id) {
+                None => return false,
+                Some(w) if w.thread_id != thread_id => {
+                    tracing::warn!(bot_id = %w.bot_id, "bot_card_answer_wrong_thread");
+                    return false;
+                }
+                Some(_) => {}
+            }
+            match pending.remove(request_id) {
+                Some(w) => w.tx,
+                None => return false,
+            }
         };
         let answer = if approved && text == Some(fondation_protocol::APPROVE_SESSION_TEXT) {
             CardAnswer::Session
@@ -108,19 +140,19 @@ impl Approvals {
         let mut pending = self.pending.lock();
         let ids: Vec<String> = pending
             .iter()
-            .filter(|(_, (b, _))| b == bot_id)
+            .filter(|(_, w)| w.bot_id == bot_id)
             .map(|(id, _)| id.clone())
             .collect();
         for id in ids {
-            if let Some((_, tx)) = pending.remove(&id) {
-                let _ = tx.send(CardAnswer::Stopped);
+            if let Some(w) = pending.remove(&id) {
+                let _ = w.tx.send(CardAnswer::Stopped);
             }
         }
     }
 
     pub fn stop_all(&self) {
-        for (_, (_, tx)) in self.pending.lock().drain() {
-            let _ = tx.send(CardAnswer::Stopped);
+        for (_, w) in self.pending.lock().drain() {
+            let _ = w.tx.send(CardAnswer::Stopped);
         }
     }
 }
@@ -139,7 +171,7 @@ mod tests {
         c: &CancellationToken,
     ) -> tokio::task::JoinHandle<CardAnswer> {
         let c = c.clone();
-        let reg = a.register(bot, id);
+        let reg = a.register(bot, "t1", id);
         tokio::spawn(async move { reg.wait(t, &c).await })
     }
 
@@ -148,9 +180,9 @@ mod tests {
         let a = Arc::new(Approvals::new());
         let c = CancellationToken::new();
         let h = spawn_wait(&a, "b1", "botreq_1", Duration::from_secs(60), &c);
-        assert!(a.resolve("botreq_1", true, None));
+        assert!(a.resolve("t1", "botreq_1", true, None));
         assert_eq!(h.await.unwrap(), CardAnswer::Once);
-        assert!(!a.resolve("botreq_1", true, None));
+        assert!(!a.resolve("t1", "botreq_1", true, None));
     }
 
     #[tokio::test]
@@ -159,6 +191,7 @@ mod tests {
         let c = CancellationToken::new();
         let h = spawn_wait(&a, "b1", "botreq_1", Duration::from_secs(60), &c);
         a.resolve(
+            "t1",
             "botreq_1",
             true,
             Some(fondation_protocol::APPROVE_SESSION_TEXT),
@@ -171,7 +204,7 @@ mod tests {
         let a = Arc::new(Approvals::new());
         let c = CancellationToken::new();
         let h = spawn_wait(&a, "b1", "botreq_1", Duration::from_secs(60), &c);
-        a.resolve("botreq_1", false, Some("no thanks"));
+        a.resolve("t1", "botreq_1", false, Some("no thanks"));
         assert_eq!(h.await.unwrap(), CardAnswer::Deny);
     }
 
@@ -179,8 +212,8 @@ mod tests {
     async fn resolve_before_first_await_is_not_lost() {
         let a = Approvals::new();
         let c = CancellationToken::new();
-        let pending = a.register("b1", "botreq_1");
-        assert!(a.resolve("botreq_1", true, None));
+        let pending = a.register("b1", "t1", "botreq_1");
+        assert!(a.resolve("t1", "botreq_1", true, None));
         assert_eq!(
             pending.wait(Duration::from_secs(60), &c).await,
             CardAnswer::Once
@@ -190,15 +223,16 @@ mod tests {
     #[test]
     fn dropped_pending_card_removes_entry() {
         let a = Approvals::new();
-        drop(a.register("b1", "botreq_1"));
-        assert!(!a.resolve("botreq_1", true, None));
+        drop(a.register("b1", "t1", "botreq_1"));
+        assert!(!a.resolve("t1", "botreq_1", true, None));
     }
 
     #[tokio::test]
     async fn denied_with_session_text_is_deny() {
         let a = Approvals::new();
-        let pending = a.register("b1", "botreq_1");
+        let pending = a.register("b1", "t1", "botreq_1");
         assert!(a.resolve(
+            "t1",
             "botreq_1",
             false,
             Some(fondation_protocol::APPROVE_SESSION_TEXT)
@@ -212,7 +246,7 @@ mod tests {
 
     #[test]
     fn unknown_request_is_not_ours() {
-        assert!(!Approvals::new().resolve("req_other", true, None));
+        assert!(!Approvals::new().resolve("t1", "req_other", true, None));
     }
 
     #[tokio::test(start_paused = true)]
@@ -222,7 +256,7 @@ mod tests {
         let h = spawn_wait(&a, "b1", "botreq_1", Duration::from_secs(1800), &c);
         tokio::time::advance(Duration::from_secs(1801)).await;
         assert_eq!(h.await.unwrap(), CardAnswer::Timeout);
-        assert!(!a.resolve("botreq_1", true, None));
+        assert!(!a.resolve("t1", "botreq_1", true, None));
     }
 
     #[tokio::test]
@@ -246,6 +280,22 @@ mod tests {
         let h = spawn_wait(&a, "b1", "botreq_1", Duration::from_secs(60), &c);
         c.cancel();
         assert_eq!(h.await.unwrap(), CardAnswer::Stopped);
+    }
+
+    #[tokio::test]
+    async fn answer_on_another_thread_is_ignored() {
+        let a = Approvals::new();
+        let pending = a.register("b1", "t1", "botreq_1");
+        // Another thread (another bot's home thread, an ordinary thread): not resolved, and
+        // the card keeps waiting for its own thread.
+        assert!(!a.resolve("t2", "botreq_1", true, None));
+        assert!(!a.resolve("", "botreq_1", false, None));
+        assert!(a.resolve("t1", "botreq_1", false, None));
+        let c = CancellationToken::new();
+        assert_eq!(
+            pending.wait(Duration::from_secs(1), &c).await,
+            CardAnswer::Deny
+        );
     }
 
     #[test]

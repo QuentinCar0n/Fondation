@@ -1122,7 +1122,13 @@ impl FondationRuntime {
                 // A bot card is answered to the waiting `fondation-computer` call, never to the
                 // provider adapter (bots_glue.rs).
                 if request_id.starts_with(fondation_bots::BOT_REQUEST_PREFIX) {
-                    bots_glue::resolve_card(&self, &request_id, approved, text.as_deref());
+                    bots_glue::resolve_card(
+                        &self,
+                        &thread_id,
+                        &request_id,
+                        approved,
+                        text.as_deref(),
+                    );
                     return;
                 }
                 // A secret answer arrives as `memory:<request_id>`: swap the marker for the

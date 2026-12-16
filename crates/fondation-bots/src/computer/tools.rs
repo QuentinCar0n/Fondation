@@ -37,11 +37,14 @@ const CLICK_DESC: &str = concat!(
     ax_first_rule!()
 );
 const TYPE_DESC: &str = concat!(
-    "Type text into the focused element with the keyboard. ",
+    "Type text into the focused element with the keyboard, at most 2000 characters per call. ",
     ax_first_rule!()
 );
 const KEY_DESC: &str = concat!(
-    "Press a key or a shortcut, written like `cmd+s` or `return`. ",
+    "Press a key or a shortcut, written like `cmd+s` or `return`. Several steps separated by \
+     spaces (`cmd+a delete`) are pressed in order, at most 8 per call; a sequence, or a \
+     shortcut that switches apps (`cmd+tab`, `cmd+space`), needs the user's approval unless \
+     the bot has Full access. Put an app switch in its own call. ",
     ax_first_rule!()
 );
 const SCROLL_DESC: &str = "Scroll by `dx`, `dy` lines (mouse wheel notches) at a point of the last capture (pixels of the scaled image). Positive `dy` scrolls down, positive `dx` scrolls right.";
@@ -249,6 +252,11 @@ mod tests {
             assert!(spec(name).description.contains(AX_FIRST_RULE), "{name}");
         }
         assert!(spec("screenshot").description.contains("1280"));
+        // The limits the daemon enforces are told to the model.
+        let type_limit = crate::computer::MAX_TYPE_CHARS.to_string();
+        assert!(spec("type").description.contains(&type_limit));
+        let key_limit = format!("at most {} per call", crate::policy::MAX_KEY_STEPS);
+        assert!(spec("key").description.contains(&key_limit));
     }
 
     #[test]

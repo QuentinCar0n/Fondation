@@ -15,13 +15,20 @@ pub const ALWAYS_CARD_APPS: [&str; 4] = [
     "com.ultra.fondation.computer-helper",
 ];
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ComputerCall {
     pub tool: String,
     pub args: serde_json::Value,
     pub target_app: Option<String>,
     pub target_is_secure_field: bool,
+    /// Other apps the call reaches, judged with `target_app`: the owner of the topmost window
+    /// under each point of `click`, `scroll` and `drag` (a background window). `None` is an
+    /// owner the helper could not tell (fails closed).
+    pub touched_apps: Vec<Option<String>>,
 }
+
+/// Longest `key` sequence the daemon passes to the helper (steps separated by spaces).
+pub const MAX_KEY_STEPS: usize = 8;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ComputerState {
@@ -162,9 +169,14 @@ fn grantable(call: &ComputerCall) -> bool {
             (Ok(bundle), Ok(_)) => !bundle.is_some_and(|b| b.contains('|')),
         };
     }
+    // A grant names one app: a call that also touches another app's window never uses it.
     call.target_app
         .as_deref()
         .is_some_and(|app| !app.contains('|'))
+        && call
+            .touched_apps
+            .iter()
+            .all(|a| a.as_deref() == call.target_app.as_deref())
 }
 
 fn extension_in(path: &Path, list: &[&str]) -> bool {
@@ -226,20 +238,84 @@ fn is_secure_input(call: &ComputerCall) -> bool {
     call.target_is_secure_field && !SECURE_FIELD_SAFE_ACTIONS.contains(&call.tool.as_str())
 }
 
-/// An action other than `app_open` with no target app: nothing to judge it by.
+/// An action other than `app_open` with no target app, or reaching a window whose owner is
+/// unknown: nothing to judge it by.
 fn is_untargeted(call: &ComputerCall) -> bool {
-    call.tool != "app_open" && call.target_app.is_none()
+    (call.tool != "app_open" && call.target_app.is_none())
+        || call.touched_apps.iter().any(Option::is_none)
 }
 
-/// Action in System Settings, Keychain Access or Fondation itself (SPEC 4.1 "toujours").
-fn in_always_card_app(call: &ComputerCall) -> bool {
+/// Every app the call is judged by: its target app and the apps it touches.
+fn judged_apps(call: &ComputerCall) -> impl Iterator<Item = &str> {
     call.target_app
         .as_deref()
-        .is_some_and(|app| ALWAYS_CARD_APPS.contains(&app))
+        .into_iter()
+        .chain(call.touched_apps.iter().filter_map(|a| a.as_deref()))
+}
+
+/// Action in System Settings, Keychain Access or Fondation itself (SPEC 4.1 "toujours"),
+/// including a click on one of their windows behind the frontmost app.
+fn in_always_card_app(call: &ComputerCall) -> bool {
+    judged_apps(call).any(|app| ALWAYS_CARD_APPS.contains(&app))
+}
+
+/// Steps of a `key` sequence, as the helper splits them (`cmd+a delete` is two steps).
+pub fn key_steps(keys: &str) -> Vec<&str> {
+    keys.split_whitespace().collect()
+}
+
+/// A combination that moves the keyboard focus to another app or to system UI: the app
+/// switcher (`cmd+tab`), Spotlight (`cmd+space`), window cycling (`cmd+\``), Spaces and
+/// Mission Control (`ctrl+arrows`, F3, F11, `ctrl+F1..F12`), Launchpad (F4), Force Quit
+/// (`cmd+opt+esc`) and the globe key shortcuts (`fn+...`). A step that does not parse (an
+/// unknown modifier, no key) counts as one: it fails closed.
+pub fn is_app_switching_combo(step: &str) -> bool {
+    let text = step.trim().to_lowercase();
+    let parts: Vec<&str> = text.split('+').collect();
+    let Some((key, modifiers)) = parts.split_last() else {
+        return true;
+    };
+    let (mut cmd, mut ctrl, mut opt, mut globe) = (false, false, false, false);
+    for m in modifiers {
+        match *m {
+            "cmd" | "command" => cmd = true,
+            "ctrl" | "control" => ctrl = true,
+            "opt" | "option" | "alt" => opt = true,
+            "fn" => globe = true,
+            "shift" => {}
+            _ => return true,
+        }
+    }
+    let function_key = key
+        .strip_prefix('f')
+        .is_some_and(|n| n.parse::<u8>().is_ok_and(|n| (1..=24).contains(&n)));
+    match *key {
+        "" => true,
+        "tab" | "space" | "`" | "~" => cmd,
+        "left" | "right" | "up" | "down" => ctrl,
+        "escape" | "esc" => cmd && opt,
+        "f3" | "f4" | "f11" => true,
+        _ if function_key => ctrl || globe,
+        _ => globe,
+    }
+}
+
+/// `key` with more than one step, or with a combination that switches apps: judged once on
+/// the frontmost app, it could act in another one. Always carded outside Full access, and a
+/// session grant never skips it. Missing or malformed `keys` fail closed.
+fn is_risky_key(call: &ComputerCall) -> bool {
+    if call.tool != "key" {
+        return false;
+    }
+    let Some(keys) = call.args.get("keys").and_then(serde_json::Value::as_str) else {
+        return true;
+    };
+    let steps = key_steps(keys);
+    steps.len() != 1 || steps.iter().any(|s| is_app_switching_combo(s))
 }
 
 /// `app_open` of a script or an executable (a session grant for that exact target applies).
-fn opens_code(call: &ComputerCall) -> bool {
+pub fn opens_code(call: &ComputerCall) -> bool {
     if call.tool != "app_open" {
         return false;
     }
@@ -266,9 +342,12 @@ fn in_allowed_lists(bot: &Bot, call: &ComputerCall) -> bool {
         let path_ok = path.is_none_or(|p| path_within(Path::new(p), &policy.allowed_folders));
         return bundle_ok && path_ok;
     }
-    call.target_app
-        .as_deref()
-        .is_some_and(|app| policy.allowed_apps.iter().any(|a| a == app))
+    let allowed = |app: &str| policy.allowed_apps.iter().any(|a| a == app);
+    call.target_app.as_deref().is_some_and(allowed)
+        && call
+            .touched_apps
+            .iter()
+            .all(|a| a.as_deref().is_some_and(allowed))
 }
 
 /// SPEC section 4. Order matters: global protections first (stop, lock, user takeover),
@@ -290,7 +369,11 @@ pub fn decide(bot: &Bot, call: &ComputerCall, state: &ComputerState) -> Decision
         return Decision::Execute;
     }
     // No session grant ever skips these cards.
-    if is_secure_input(call) || is_untargeted(call) || in_always_card_app(call) {
+    if is_secure_input(call)
+        || is_untargeted(call)
+        || in_always_card_app(call)
+        || is_risky_key(call)
+    {
         return Decision::AskCard;
     }
     let granted = grantable(call) && state.session_grants.contains(&grant_key(call));
@@ -373,13 +456,166 @@ mod tests {
         }
     }
 
+    /// `key` gets one plain combination (`cmd+s`); other tools get no arguments.
     fn call(tool: &str, app: Option<&str>, secure: bool) -> ComputerCall {
+        let args = if tool == "key" {
+            json!({ "keys": "cmd+s" })
+        } else {
+            json!({})
+        };
         ComputerCall {
             tool: tool.into(),
-            args: json!({}),
+            args,
             target_app: app.map(str::to_string),
             target_is_secure_field: secure,
+            ..Default::default()
         }
+    }
+
+    fn keys(k: &str, app: &str) -> ComputerCall {
+        ComputerCall {
+            args: json!({ "keys": k }),
+            ..call("key", Some(app), false)
+        }
+    }
+
+    fn touching(tool: &str, app: &str, touched: &[Option<&str>]) -> ComputerCall {
+        ComputerCall {
+            touched_apps: touched.iter().map(|a| a.map(str::to_string)).collect(),
+            ..call(tool, Some(app), false)
+        }
+    }
+
+    #[test]
+    fn app_switching_combos_are_recognized() {
+        for step in [
+            "cmd+tab",
+            "CMD+Shift+Tab",
+            "command+space",
+            "opt+cmd+space",
+            "cmd+`",
+            "cmd+shift+~",
+            "ctrl+left",
+            "control+right",
+            "ctrl+up",
+            "ctrl+down",
+            "cmd+opt+esc",
+            "cmd+option+escape",
+            "f3",
+            "f4",
+            "f11",
+            "ctrl+f2",
+            "fn+c",
+            "fn+f",
+            "hyper+a",
+            "cmd+",
+            "",
+        ] {
+            assert!(is_app_switching_combo(step), "{step:?}");
+        }
+        for step in [
+            "cmd+s",
+            "return",
+            "tab",
+            "space",
+            "left",
+            "cmd+left",
+            "esc",
+            "cmd+esc",
+            "f5",
+            "shift+tab",
+            "cmd+a",
+            "delete",
+        ] {
+            assert!(!is_app_switching_combo(step), "{step:?}");
+        }
+        assert_eq!(
+            key_steps(" cmd+a  delete\treturn "),
+            ["cmd+a", "delete", "return"]
+        );
+    }
+
+    #[test]
+    fn key_sequences_and_app_switches_always_card() {
+        let safari = "com.apple.Safari";
+        for mode in [BotMode::Supervised, BotMode::Auto] {
+            let b = bot(mode, &[safari], &[]);
+            for k in [
+                "cmd+space t e r m i n a l return",
+                "cmd+a delete",
+                "cmd+tab",
+                "cmd+space",
+                "ctrl+right",
+                "cmd+opt+esc",
+                "f3",
+                "",
+            ] {
+                let c = keys(k, safari);
+                // No session grant skips it, even for the same app.
+                assert_eq!(decide(&b, &c, &granted(&c)), Decision::AskCard, "{k:?}");
+            }
+            // Missing or malformed keys fail closed.
+            for args in [json!({}), json!({ "keys": 1 })] {
+                let c = ComputerCall {
+                    args,
+                    ..call("key", Some(safari), false)
+                };
+                assert_eq!(decide(&b, &c, &granted(&c)), Decision::AskCard);
+            }
+        }
+        // A single plain combination keeps the normal rules.
+        let auto = bot(BotMode::Auto, &[safari], &[]);
+        assert_eq!(
+            decide(&auto, &keys("cmd+s", safari), &ComputerState::default()),
+            Decision::Execute
+        );
+        // Full access stays free.
+        let full = bot(BotMode::FullAccess, &[], &[]);
+        assert_eq!(
+            decide(
+                &full,
+                &keys("cmd+space t e r m return", safari),
+                &ComputerState::default()
+            ),
+            Decision::Execute
+        );
+    }
+
+    #[test]
+    fn touched_windows_join_the_judgment() {
+        let safari = "com.apple.Safari";
+        let xcode = "com.apple.dt.Xcode";
+        let settings = "com.apple.systempreferences";
+        let s = ComputerState::default();
+        let auto = bot(BotMode::Auto, &[safari, settings], &[]);
+        // A click on a background window of an app that is not allowed: card.
+        let c = touching("click", safari, &[Some(xcode)]);
+        assert_eq!(decide(&auto, &c, &s), Decision::AskCard);
+        // Both allowed (the frontmost app's own window): free.
+        let c = touching("click", safari, &[Some(safari)]);
+        assert_eq!(decide(&auto, &c, &s), Decision::Execute);
+        // An owner the helper could not tell, or an always-card app's window: card, even
+        // with a grant and the app in the list.
+        for touched in [vec![None], vec![Some(settings)], vec![Some(safari), None]] {
+            let c = touching("drag", safari, &touched);
+            assert_eq!(
+                decide(&auto, &c, &granted(&c)),
+                Decision::AskCard,
+                "{touched:?}"
+            );
+        }
+        // A grant for the frontmost app does not cover another app's window.
+        let sup = bot(BotMode::Supervised, &[], &[]);
+        let plain = call("click", Some(safari), false);
+        let behind = touching("click", safari, &[Some(xcode)]);
+        assert_eq!(decide(&sup, &behind, &granted(&plain)), Decision::AskCard);
+        assert_eq!(decide(&sup, &behind, &granted(&behind)), Decision::AskCard);
+        let own = touching("click", safari, &[Some(safari)]);
+        assert_eq!(decide(&sup, &own, &granted(&plain)), Decision::Execute);
+        // Full access stays free.
+        let full = bot(BotMode::FullAccess, &[], &[]);
+        let c = touching("click", safari, &[None, Some(settings)]);
+        assert_eq!(decide(&full, &c, &s), Decision::Execute);
     }
 
     fn open_path(path: &Path) -> ComputerCall {
@@ -387,7 +623,7 @@ mod tests {
             tool: "app_open".into(),
             args: json!({ "path": path.to_str().unwrap() }),
             target_app: Some("com.apple.finder".into()),
-            target_is_secure_field: false,
+            ..Default::default()
         }
     }
 
@@ -396,7 +632,7 @@ mod tests {
             tool: "app_open".into(),
             args: json!({ "bundleId": bundle }),
             target_app: Some("com.apple.finder".into()),
-            target_is_secure_field: false,
+            ..Default::default()
         }
     }
 
@@ -845,7 +1081,7 @@ mod tests {
             tool: "app_open".into(),
             args: json!({}),
             target_app: Some("com.apple.Safari".into()),
-            target_is_secure_field: false,
+            ..Default::default()
         };
         assert_eq!(decide(&b, &empty, &s), Decision::AskCard);
         // Malformed targets fail closed, even with a session grant.

@@ -627,14 +627,78 @@ async fn auto_bot_runs_allowed_app_without_card() {
     assert!(d.helper_log().iter().any(|r| r["tool"] == "click"));
 }
 
+/// C2: the helper finds another app active before a step (the user, or the action itself,
+/// switched apps): the call answers `target_changed`, journaled `blocked`. A key sequence
+/// is carded even in an allowed app.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn app_switch_during_an_action_answers_target_changed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut helper = textedit_helper();
+    helper["activeDuring"] = json!({ "type": "com.apple.Terminal" });
+    let d = spawn_daemon(dir.path(), helper).await;
+    d.set_calls(json!([
+        { "name": "type", "arguments": { "text": "rm -rf ~" } },
+        { "name": "key", "arguments": { "keys": "cmd+space t e r m return" } },
+    ]));
+    let bot = d
+        .create_bot(
+            "auto",
+            Some(json!({ "allowedApps": ["com.apple.TextEdit"] })),
+        )
+        .await;
+    d.send_home(&bot, "run_switch", "Type in TextEdit").await;
+    let request_id = wait_until("key sequence card", || async {
+        open_card(&d.page(home(&bot)).await)
+    })
+    .await;
+    d.dispatch(
+        "deny_sequence",
+        OrchestrationCommand::RespondApproval {
+            thread_id: home(&bot).into(),
+            request_id,
+            decision: ApprovalDecision::Deny { feedback: None },
+        },
+    )
+    .await;
+    let journal = wait_until("both calls journaled", || async {
+        let j = d.journal(&bot).await;
+        (j.len() == 2).then_some(j)
+    })
+    .await;
+    assert_eq!(
+        rows(&journal),
+        [
+            ("type", JournalDecision::Blocked, JournalOutcome::Error),
+            ("key", JournalDecision::Denied, JournalOutcome::Error),
+        ]
+    );
+    wait_turn_end(&d, &bot, &journal[0].inbox_id, InboxState::Done).await;
+    let calls = d.calls_logged();
+    assert!(
+        result_text(&calls[0]).starts_with("target_changed:"),
+        "{}",
+        calls[0]
+    );
+    // The daemon told the helper which app it judged.
+    let typed = d
+        .helper_log()
+        .into_iter()
+        .find(|r| r["tool"] == "type")
+        .expect("type reached the helper");
+    assert_eq!(typed["args"]["expectApp"], "com.apple.TextEdit");
+    assert_eq!(typed["args"]["expectPid"], 4242);
+    assert!(!d.helper_log().iter().any(|r| r["tool"] == "key"));
+}
+
 /// The user answers the card with the Mac's own mouse: the helper sees that input during the
 /// card wait. The answer clears the helper's takeover mark (`ack_user_events`), so the
 /// approved action runs and the bot does not pause.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn card_answered_on_the_mac_is_not_a_takeover() {
     let dir = tempfile::tempdir().unwrap();
+    let witness = dir.path().join("user_event");
     let mut helper = textedit_helper();
-    helper["userEventAfter"] = json!("inspect");
+    helper["userEventFile"] = json!(witness.display().to_string());
     let d = spawn_daemon(dir.path(), helper).await;
     d.set_calls(tree_then_press());
     let bot = d.create_bot("supervised", None).await;
@@ -644,17 +708,22 @@ async fn card_answered_on_the_mac_is_not_a_takeover() {
         open_card(&d.page(home(&bot)).await)
     })
     .await;
+    // The user's input comes once the card shows, as with a real answer on the Mac.
+    let before = d.helper_log().len();
+    std::fs::write(&witness, "").unwrap();
     // The daemon polled the helper's status after the user's input: it saw the takeover.
-    let inspected = || d.helper_log().iter().position(|r| r["tool"] == "inspect");
     wait_until("status seen after the input", || async {
-        let at = inspected()?;
-        d.helper_log()[at..]
+        d.helper_log()
+            .get(before..)?
             .iter()
             .any(|r| r["tool"] == "status")
             .then_some(())
     })
     .await;
-    assert_eq!(d.status(&bot).await, "waiting_approval");
+    wait_until("waiting for approval", || async {
+        (d.status(&bot).await == "waiting_approval").then_some(())
+    })
+    .await;
 
     d.dispatch(
         "answer_mac_card",

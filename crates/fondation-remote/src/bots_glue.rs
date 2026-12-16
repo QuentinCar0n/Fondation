@@ -723,16 +723,19 @@ pub fn push_scheduled(
     Ok((bot.home_thread_id, coalesced))
 }
 
-/// Delivers the user's answer to a bot card. False when no bot tool call waits for it.
+/// Delivers the user's answer, given on `thread_id`, to a bot card. False when no bot tool
+/// call waits for it, or when the card belongs to another thread (M10: a card is answered
+/// only in its bot's home thread).
 pub fn resolve_card(
     rt: &FondationRuntime,
+    thread_id: &str,
     request_id: &str,
     approved: bool,
     text: Option<&str>,
 ) -> bool {
     rt.bots
         .get()
-        .is_some_and(|b| b.approvals.resolve(request_id, approved, text))
+        .is_some_and(|b| b.approvals.resolve(thread_id, request_id, approved, text))
 }
 
 #[cfg(test)]
@@ -1180,11 +1183,37 @@ mod tests {
         assert!(notes.iter().any(|n| n.starts_with("You are Scout")));
     }
 
+    /// M10: an answer given on another thread (here an ordinary one) never resolves a bot
+    /// card; the card keeps waiting for its home thread.
+    #[tokio::test]
+    async fn bot_card_answered_on_another_thread_is_ignored() {
+        let r = rig(false).await;
+        let other_dir = tempfile::tempdir().unwrap();
+        let plain = plain_thread(&r.rt, other_dir.path());
+        let bots = r.rt.bots.get().unwrap();
+        let pending = bots.approvals.register(BOT, &r.home, "botreq_t2");
+        r.rt.dispatch(CommandEnvelope {
+            idempotency_key: "answer_elsewhere".into(),
+            command: OrchestrationCommand::RespondApproval {
+                thread_id: plain,
+                request_id: "botreq_t2".into(),
+                decision: ApprovalDecision::ApproveSession,
+            },
+        })
+        .unwrap();
+        let cancel = tokio_util::sync::CancellationToken::new();
+        assert_eq!(
+            pending.wait(Duration::from_millis(300), &cancel).await,
+            CardAnswer::Timeout
+        );
+        assert!(r.adapter.resolved.lock().is_empty());
+    }
+
     #[tokio::test]
     async fn bot_card_resolution_never_reaches_adapter() {
         let r = rig(true).await;
         let bots = r.rt.bots.get().unwrap();
-        let pending = bots.approvals.register(BOT, "botreq_t1");
+        let pending = bots.approvals.register(BOT, &r.home, "botreq_t1");
         r.rt.dispatch(CommandEnvelope {
             idempotency_key: "answer_bot".into(),
             command: OrchestrationCommand::RespondApproval {

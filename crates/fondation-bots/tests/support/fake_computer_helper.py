@@ -3,8 +3,15 @@
 
 Behaviour comes from the JSON file named by FAKE_HELPER_SCRIPT (locked,
 takeoverAfter, userEventAfter, userEventFile, exitFile, delayMs, permissions,
-frontmostApp, elements, screen). Every request is logged without its token to
-FAKE_HELPER_LOG.
+frontmostApp, frontmostPid, focusKnown, pointApps, activeDuring, elements,
+screen). Every request is logged without its token to FAKE_HELPER_LOG.
+
+inspect answers frontmostPid (default 4242), focusKnown (default true) and,
+for click, scroll and drag, pointApps (default: the frontmost app under each
+point). activeDuring maps an action to the app active while it runs (default:
+the frontmost app): an action carrying expectApp answers target_changed when
+that app is neither expectApp nor in expectApps, as the real helper does
+before each step.
 
 State and refusals follow the real helper (`HelperState` in
 apple/Tools/FondationComputerHelper/Sources/ComputerHelperCore/ToolBackend.swift):
@@ -147,14 +154,21 @@ def handle(req):
     if tool == "inspect":
         inner = args.get("args") or {}
         el = script.get("elements", {}).get(inner.get("elementId"), {})
-        return {"id": rid, "ok": True, "result": {
+        result = {
             "frontmostApp": script.get("frontmostApp"),
+            "frontmostPid": script.get("frontmostPid", 4242),
             "elementApp": el.get("app"),
             "elementRole": el.get("role"),
             "elementFrame": el.get("frame"),
             "focusedRole": el.get("focusedRole"),
             "screenSize": script.get("screen"),
-        }}
+            "focusKnown": script.get("focusKnown", True),
+        }
+        points = {"click": 1, "scroll": 1, "drag": 2}.get(args.get("tool"))
+        if points:
+            result["pointApps"] = script.get(
+                "pointApps", [script.get("frontmostApp")] * points)
+        return {"id": rid, "ok": True, "result": result}
     refused = refusal(tool)
     if refused:
         return fail(rid, *refused)
@@ -172,6 +186,10 @@ def handle(req):
     refused = refusal(tool)
     if refused:
         return fail(rid, *refused)
+    if "expectApp" in args:
+        active = script.get("activeDuring", {}).get(tool, script.get("frontmostApp"))
+        if active != args["expectApp"] and active not in (args.get("expectApps") or []):
+            return fail(rid, "target_changed", "the active app changed")
     state["actions"] += 1
     after = script.get("takeoverAfter")
     if after is not None and state["actions"] > after:

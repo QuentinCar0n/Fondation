@@ -12,7 +12,9 @@ use serde_json::{Value, json};
 
 use crate::BotsRuntime;
 use crate::approvals::{Approvals, CardAnswer};
-use crate::computer::{CONTROL_STATUS, HelperClient, HelperError, HelperRequest, HelperResponse};
+use crate::computer::{
+    CONTROL_INSPECT, CONTROL_STATUS, HelperClient, HelperError, HelperRequest, HelperResponse,
+};
 use crate::host::{BotEvent, BotHost, CardRequest, HomeTurn, TurnPoll};
 use crate::model::{Bot, BotEngine, BotLimits, BotMode, BotPolicy, BotStatus, BotWorkspace};
 use crate::paths::BotPaths;
@@ -26,6 +28,9 @@ use crate::supervisor::{ActiveTurn, BotSupervisor, TurnContext, TurnEngine, Turn
 pub struct FakeHost {
     pub approvals: Arc<Approvals>,
     pub cards: Mutex<Vec<CardRequest>>,
+    /// Runs inside `open_card`, before the card is recorded (tests look at the bot then).
+    #[allow(clippy::type_complexity)]
+    pub on_open: Mutex<Option<Box<dyn Fn(&CardRequest) + Send + Sync>>>,
     pub closed: Mutex<Vec<(String, String, CardAnswer)>>,
     pub turns: Mutex<Vec<HomeTurn>>,
     pub reports: Mutex<Vec<(String, String)>>,
@@ -48,9 +53,29 @@ impl FakeHost {
         }
     }
 
-    /// Simulates the user answering the card; false when it is not a pending bot card.
+    /// Simulates the user answering the card in the thread it was opened in; false when it
+    /// is not a pending bot card.
     pub fn answer_card(&self, request_id: &str, approved: bool, text: Option<&str>) -> bool {
-        self.approvals.resolve(request_id, approved, text)
+        let thread = self
+            .cards
+            .lock()
+            .iter()
+            .find(|c| c.request_id == request_id)
+            .map(|c| c.thread_id.clone())
+            .unwrap_or_default();
+        self.answer_card_in(&thread, request_id, approved, text)
+    }
+
+    /// Simulates the user answering the card from `thread_id`.
+    pub fn answer_card_in(
+        &self,
+        thread_id: &str,
+        request_id: &str,
+        approved: bool,
+        text: Option<&str>,
+    ) -> bool {
+        self.approvals
+            .resolve(thread_id, request_id, approved, text)
     }
 
     pub fn set_poll(&self, thread_id: &str, poll: TurnPoll) {
@@ -119,6 +144,9 @@ impl BotHost for FakeHost {
             .push((thread_id.to_string(), text.to_string()));
     }
     fn open_card(&self, card: &CardRequest) -> Result<(), String> {
+        if let Some(hook) = self.on_open.lock().as_ref() {
+            hook(card);
+        }
         self.cards.lock().push(card.clone());
         Ok(())
     }
@@ -137,6 +165,7 @@ pub struct FakeHelper {
     replies: Mutex<HashMap<String, VecDeque<Result<HelperResponse, HelperError>>>>,
     calls: Mutex<Vec<HelperRequest>>,
     status: Mutex<Value>,
+    last_inspect: Mutex<Option<Result<HelperResponse, HelperError>>>,
 }
 
 impl Default for FakeHelper {
@@ -145,6 +174,7 @@ impl Default for FakeHelper {
             replies: Mutex::default(),
             calls: Mutex::default(),
             status: Mutex::new(json!({})),
+            last_inspect: Mutex::default(),
         }
     }
 }
@@ -203,11 +233,19 @@ impl HelperClient for FakeHelper {
         let id = req.id.clone();
         let tool = req.tool.clone();
         self.calls.lock().push(req);
-        let scripted = self
+        let mut scripted = self
             .replies
             .lock()
             .get_mut(&tool)
             .and_then(VecDeque::pop_front);
+        // `inspect` runs again after an approved card: with its queue empty, the last scripted
+        // reply answers again (the target did not change meanwhile).
+        if tool == CONTROL_INSPECT {
+            match &scripted {
+                Some(r) => *self.last_inspect.lock() = Some(r.clone()),
+                None => scripted = self.last_inspect.lock().clone(),
+            }
+        }
         if let Some(r) = scripted {
             return r.map(|mut resp| {
                 resp.id = id;
@@ -427,13 +465,14 @@ mod tests {
         .unwrap();
         assert_eq!(host.poll_turn("t", "r2"), TurnPoll::Running);
         let token = tokio_util::sync::CancellationToken::new();
-        let pending = approvals.register("b", "botreq_x");
+        let pending = approvals.register("b", "t", "botreq_x");
         let waiter = tokio::spawn(async move {
             pending
                 .wait(std::time::Duration::from_secs(5), &token)
                 .await
         });
-        assert!(host.answer_card("botreq_x", true, None));
+        assert!(!host.answer_card_in("other", "botreq_x", true, None));
+        assert!(host.answer_card_in("t", "botreq_x", true, None));
         assert_eq!(waiter.await.unwrap(), CardAnswer::Once);
     }
 

@@ -100,6 +100,9 @@ pub enum HelperError {
     NotFound(String),
     #[error("invalid args: {0}")]
     InvalidArgs(String),
+    /// The active app was not the one the daemon judged, before a step of the action.
+    #[error("target changed: {0}")]
+    TargetChanged(String),
     #[error("protocol error: {0}")]
     Protocol(String),
 }
@@ -114,6 +117,7 @@ impl HelperError {
             Self::Stopped => "stopped",
             Self::NotFound(_) => "not_found",
             Self::InvalidArgs(_) => "invalid_args",
+            Self::TargetChanged(_) => "target_changed",
             Self::Protocol(_) => "protocol_error",
         }
     }
@@ -131,6 +135,7 @@ impl HelperError {
             // The helper refused the token (another daemon rewrote `computer.token`): to the
             // bot the helper is out of reach, never an argument error.
             "unauthorized" => Self::HelperUnavailable(format!("unauthorized: {m}")),
+            "target_changed" => Self::TargetChanged(m),
             other => Self::Protocol(format!("unknown helper error code {other}: {m}")),
         }
     }
@@ -168,6 +173,17 @@ pub struct InspectResult {
     pub element_frame: Option<[f64; 4]>,
     pub focused_role: Option<String>,
     pub screen_size: Option<[f64; 2]>,
+    /// Process of `frontmost_app`, sent back as `expectPid` with the action.
+    pub frontmost_pid: Option<i64>,
+    /// True when the focused element was read: either none has the focus, or its role (in
+    /// `focused_role`) is known. Absent or false: the focus could not be read (fails closed).
+    pub focus_known: Option<bool>,
+    /// For `click`, `scroll` and `drag`: the app owning the topmost window under each point,
+    /// in argument order (`null` when the owner has no bundle ID).
+    pub point_apps: Option<Vec<Option<String>>>,
+    /// Area the last capture shows, in global screen points `[x, y, w, h]`: element frames
+    /// are placed on the card preview with it.
+    pub capture_frame: Option<[f64; 4]>,
 }
 
 #[cfg(test)]

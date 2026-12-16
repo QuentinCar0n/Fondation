@@ -116,8 +116,8 @@ struct MobileBotsList: View {
 
     private func stopAll() {
         run {
-            await store.stopAllBots()
-            if !store.botsStopped {
+            // The daemon's answer, not `botsStopped`, which may already be true.
+            if !(await store.stopAllBots()) {
                 notices.error("Could not stop the bots", store.isConnected
                     ? "The Mac did not confirm the stop. Try again."
                     : "Not connected to your Mac.")

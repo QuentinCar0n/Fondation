@@ -127,6 +127,11 @@ struct BotPageHeader: View {
             SSmallButton("Pause", icon: "pause") { run { await store.pauseBot(bot.id) } }
                 .disabled(busy)
                 .help("Stop the bot after its current action, until you resume it")
+        case .blocked:
+            // Once the permission is granted, the bot works again ("Open Settings" is in the notice).
+            SSmallButton("Try again", icon: "arrow.clockwise") { run { await store.resumeBot(bot.id) } }
+                .disabled(busy || store.botsStopped)
+                .help(store.botsStopped ? "All bots are stopped: resume them first" : "Check again and let the bot work")
         default:
             EmptyView()
         }

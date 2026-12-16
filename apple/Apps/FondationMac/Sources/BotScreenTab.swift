@@ -75,6 +75,10 @@ struct BotScreenTab: View {
             SButton("Take control", systemImage: "hand.raised") { run { await store.pauseBot(bot.id) } }
                 .disabled(busy)
                 .help("Pause the bot so you can use the Mac. It stays paused until you resume it.")
+        case .blocked:
+            SButton("Try again", systemImage: "arrow.clockwise", prominent: true) { run { await store.resumeBot(bot.id) } }
+                .disabled(busy || store.botsStopped)
+                .help("Once the permission is granted in System Settings, let the bot work again")
         default:
             EmptyView()
         }

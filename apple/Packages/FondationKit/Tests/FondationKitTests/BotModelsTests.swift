@@ -422,4 +422,14 @@ struct BotModelsTests {
         #expect(e.hasThumb)
         #expect(e.thumbPath == nil)
     }
+
+    /// M18: a second DELETE answers 404, which still means the bot is gone.
+    @Test func botDeleteTreatsNotFoundAsDone() {
+        #expect(FondationStoreViewModel.botDeleteSucceeded(204))
+        #expect(FondationStoreViewModel.botDeleteSucceeded(200))
+        #expect(FondationStoreViewModel.botDeleteSucceeded(404))
+        #expect(!FondationStoreViewModel.botDeleteSucceeded(409))
+        #expect(!FondationStoreViewModel.botDeleteSucceeded(0))
+        #expect(!FondationStoreViewModel.botDeleteSucceeded(500))
+    }
 }

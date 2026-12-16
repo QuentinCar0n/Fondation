@@ -156,7 +156,16 @@ public struct TimelineApprovalActions: View {
 
     public init(disabled: Bool, respond: @escaping (String, String?) -> Void) {
         self.disabled = disabled
+        #if os(macOS)
+        // A click or key posted by Fondation Computer Helper never answers a card: a bot cannot
+        // approve its own action (final review C2).
+        self.respond = { mode, feedback in
+            guard !HelperEventGuard.ignoresCurrentEvent() else { return }
+            respond(mode, feedback)
+        }
+        #else
         self.respond = respond
+        #endif
     }
 
     public var body: some View {
@@ -201,6 +210,9 @@ public struct TimelineApprovalActions: View {
             .accessibilityLabel("More approval options")
         }
         .disabled(disabled)
+        #if os(macOS)
+        .onAppear { HelperEventGuard.install() }
+        #endif
     }
 }
 

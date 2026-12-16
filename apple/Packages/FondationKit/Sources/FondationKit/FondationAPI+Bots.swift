@@ -210,7 +210,7 @@ public extension FondationStoreViewModel {
 
     func deleteBot(_ id: String) async -> String? {
         let (code, data) = await botsRequest("api/bots/\(id)", method: "DELETE")
-        guard (200..<300).contains(code) else { return Self.botsErrorMessage(code, data) }
+        guard Self.botDeleteSucceeded(code) else { return Self.botsErrorMessage(code, data) }
         forgetBot(id)
         return nil
     }
@@ -419,6 +419,11 @@ public extension FondationStoreViewModel {
         }
         if let tag = http.value(forHTTPHeaderField: "ETag") { headers["ETag"] = tag }
         return (http.statusCode, data, headers)
+    }
+
+    /// A second DELETE (another device, a double tap) answers 404: the bot is gone either way.
+    nonisolated static func botDeleteSucceeded(_ code: Int) -> Bool {
+        (200..<300).contains(code) || code == 404
     }
 
     /// `{"error": "..."}` of the daemon, else its text, else a generic message.

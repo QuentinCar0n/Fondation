@@ -209,25 +209,41 @@ final class BotsStopHotkey {
     }
 
     /// Stops every bot of this Mac's daemon, and of the connected environment when it is another
-    /// one. Success means this Mac's daemon accepted: a sound plays (the window is often behind
-    /// the app a bot drives), then a toast. An unreachable daemon gives an error, never a success.
+    /// one. Success means every daemon asked accepted: a sound plays (the window is often behind
+    /// the app a bot drives), then a toast. A daemon that fails or cannot be reached gives an
+    /// error sound and toast naming it, never a success.
     func stopAll(connected: FondationStoreViewModel? = nil) async {
         let store = connected ?? store
         let local = Self.localDaemonURL()
         let localOK: Bool
+        /// nil: the connected environment is this Mac's daemon.
+        var remoteOK: Bool?
         if let store, Self.sameDaemon(store.baseURL, local) {
             localOK = await store.stopAllBots()
         } else {
             let (code, _) = await self.local("api/bots/stop-all", method: "POST")
             localOK = (200..<300).contains(code)
-            if let store { await store.stopAllBots() }
+            if let store { remoteOK = await store.stopAllBots() }
         }
-        if localOK {
-            NSSound(named: "Funk")?.play()
-            _ = ToastCenter.shared.show(.info, "All bots stopped", description: "Resume them from the menu bar or a bot's page.")
-        } else {
-            NSSound(named: "Basso")?.play()
-            _ = ToastCenter.shared.show(.error, "Could not stop the bots", description: "Fondation's daemon on this Mac did not answer.")
+        let feedback = Self.stopFeedback(localOK: localOK, remoteOK: remoteOK)
+        NSSound(named: feedback.success ? "Funk" : "Basso")?.play()
+        _ = ToastCenter.shared.show(feedback.success ? .info : .error, feedback.title, description: feedback.detail)
+    }
+
+    /// Toast for a global stop: success only when this Mac's daemon and the connected one (when
+    /// it is another) both accepted.
+    nonisolated static func stopFeedback(localOK: Bool, remoteOK: Bool?) -> (success: Bool, title: String, detail: String) {
+        switch (localOK, remoteOK) {
+        case (true, nil), (true, true):
+            return (true, "All bots stopped", "Resume them from the menu bar or a bot's page.")
+        case (true, false):
+            return (false, "Bots on the connected environment were not stopped",
+                    "This Mac's bots are stopped, but the connected environment did not answer. Try again.")
+        case (false, true):
+            return (false, "Bots on this Mac were not stopped",
+                    "The connected environment stopped its bots, but Fondation's daemon on this Mac did not answer.")
+        case (false, _):
+            return (false, "Could not stop the bots", "Fondation's daemon on this Mac did not answer.")
         }
     }
 }

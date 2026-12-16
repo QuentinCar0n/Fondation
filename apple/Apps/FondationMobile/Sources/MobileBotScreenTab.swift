@@ -59,6 +59,11 @@ struct MobileBotScreenTab: View {
                 act("Could not pause the bot") { await store.pauseBot(bot.id) }
             }
             .accessibilityHint("Pauses the bot so you can use the Mac. It stays paused until you resume it.")
+        case .blocked:
+            MobileBotPillButton(title: "Try again", icon: "arrow.clockwise", prominent: true, disabled: busy || store.botsStopped) {
+                act("Could not start the bot again") { await store.resumeBot(bot.id) }
+            }
+            .accessibilityHint("Once the permission is granted on the Mac, lets the bot work again")
         default:
             EmptyView()
         }

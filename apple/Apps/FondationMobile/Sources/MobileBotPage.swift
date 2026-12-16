@@ -121,6 +121,11 @@ struct MobileBotPage: View {
                 act("Could not pause the bot") { await store.pauseBot(bot.id) }
             }
             .accessibilityHint("Stops the bot after its current action, until you resume it")
+        case .blocked:
+            MobileBotPillButton(title: "Try again", icon: "arrow.clockwise", disabled: busy || store.botsStopped) {
+                act("Could not start the bot again") { await store.resumeBot(bot.id) }
+            }
+            .accessibilityHint("Once the permission is granted on the Mac, lets the bot work again")
         default:
             EmptyView()
         }

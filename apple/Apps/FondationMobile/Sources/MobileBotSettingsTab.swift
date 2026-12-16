@@ -1,0 +1,684 @@
+import FondationKit
+import SwiftUI
+import UIKit
+
+/// [bots] Settings tab of a bot, same content as the Mac (BotSettingsTab.swift): name, avatar and
+/// persona, provider and model, mode, allowed apps and folders, approvals, limits, `MEMORY.md`,
+/// the scheduled tasks aimed at it, and Delete. Each change goes to `PATCH /api/bots/{id}` at once,
+/// one at a time, re-reading the bot first (`MobileBotSettingsWriter`); memory goes to
+/// `PUT .../memory` on Save, guarded by the version it was read at (`If-Match`).
+struct MobileBotSettingsTab: View {
+    @Bindable var store: FondationStoreViewModel
+    let bot: Bot
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var avatar = ""
+    @State private var persona = ""
+    @State private var memory = ""
+    @State private var memorySaved: String?
+    @State private var memoryEtag: String?
+    @State private var memoryFailed = false
+    @State private var memoryConflict = false
+    @State private var schedules: [ScheduledTask]?
+    @State private var newApp = ""
+    @State private var newFolder = ""
+    @State private var confirmFullAccess = false
+    @State private var confirmDelete = false
+    @State private var notices = MobileBotNotices.shared
+    @FocusState private var focus: Field?
+
+    private enum Field: Hashable { case name, avatar, persona, app, folder, memory }
+
+    var body: some View {
+        MSPage(spacing: 18) {
+            identitySection
+            engineSection
+            modeSection
+            accessSection
+            limitsSection
+            memorySection
+            schedulesSection
+            deleteSection
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .task(id: bot.id) {
+            name = bot.name
+            avatar = bot.avatar
+            persona = bot.persona
+            if store.providers.isEmpty { await store.refreshProviders() }
+            await loadMemory()
+            schedules = await store.botSchedules(bot.id)
+        }
+        .onChange(of: bot.name) { old, new in if name == old || focus != .name { name = new } }
+        .onChange(of: bot.avatar) { old, new in if avatar == old || focus != .avatar { avatar = new } }
+        .onChange(of: bot.persona) { old, new in if persona == old { persona = new } }
+        // The bot writes MEMORY.md during its turns: shown again when a turn ends, unless the user
+        // is editing it.
+        .onChange(of: bot.status) { old, new in
+            if old == .working, new != .working, memorySaved != nil, memory == memorySaved, !memoryConflict {
+                Task { await loadMemory() }
+            }
+        }
+        .alert("Give \(bot.name) full access?", isPresented: $confirmFullAccess) {
+            Button("Cancel", role: .cancel) {}
+            Button("Give full access", role: .destructive) { apply(.mode(.fullAccess)) }
+        } message: {
+            Text("It acts without asking, even outside its allowed apps and folders. Turns started by a webhook still ask.")
+        }
+        .confirmationDialog("Delete \(bot.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete bot", role: .destructive) { deleteBot() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The bot stops at once. Its queue is dropped and its conversation is archived.")
+        }
+    }
+
+    // MARK: Identity
+
+    private var identitySection: some View {
+        MSSection("Bot") {
+            fieldRow("Name") {
+                TextField("Name", text: $name)
+                    .focused($focus, equals: .name)
+                    .submitLabel(.done)
+                    .onSubmit(saveName)
+                    .multilineTextAlignment(.trailing)
+            }
+            MSSeparator()
+            fieldRow("Avatar", detail: "An emoji") {
+                TextField("Emoji", text: $avatar)
+                    .focused($focus, equals: .avatar)
+                    .submitLabel(.done)
+                    .onSubmit(saveAvatar)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 80)
+            }
+            MSSeparator()
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Persona").font(MSType.body).foregroundStyle(T3M.fg)
+                Text("Who the bot is and how it works. Sent at the start of every turn.")
+                    .font(MSType.footnote).foregroundStyle(T3M.muted)
+                TextEditor(text: $persona)
+                    .focused($focus, equals: .persona)
+                    .font(.system(size: 15))
+                    .scrollContentBackground(.hidden)
+                    .frame(minHeight: 110)
+                    .padding(6)
+                    .msInnerField()
+                    .accessibilityLabel("Persona")
+                HStack(spacing: 8) {
+                    Spacer()
+                    if persona != bot.persona {
+                        MobileBotPillButton(title: "Revert") { persona = bot.persona }
+                    }
+                    MobileBotPillButton(title: "Save persona", prominent: persona != bot.persona, disabled: persona == bot.persona) {
+                        focus = nil
+                        apply(.persona(persona))
+                    }
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+        }
+        .onChange(of: focus) { old, _ in
+            if old == .name { saveName() }
+            if old == .avatar { saveAvatar() }
+        }
+    }
+
+    private func saveName() {
+        let v = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if v.isEmpty { name = bot.name; return }
+        if v != bot.name { apply(.name(v)) }
+    }
+
+    private func saveAvatar() {
+        let v = avatar.trimmingCharacters(in: .whitespacesAndNewlines)
+        if v != bot.avatar { apply(.avatar(v)) }
+    }
+
+    private func fieldRow<F: View>(_ label: String, detail: String? = nil, @ViewBuilder field: () -> F) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label).font(MSType.body).foregroundStyle(T3M.fg)
+                if let detail { Text(detail).font(MSType.footnote).foregroundStyle(T3M.muted) }
+            }
+            Spacer(minLength: 8)
+            field().font(MSType.body).foregroundStyle(T3M.fg)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 11)
+        .frame(minHeight: 44)
+    }
+
+    // MARK: Engine and mode
+
+    @ViewBuilder
+    private var engineSection: some View {
+        MSSection("Engine", footer: "The agent that runs the bot's turns, as for a thread.") {
+            if bot.engine.kind == "provider" {
+                menuRow("Provider", value: providerLabel, options: providerOptions) { setProvider($0) }
+                MSSeparator()
+                menuRow("Model", value: modelLabel, options: modelOptions) { setModel($0) }
+            } else {
+                MSRowLayout(label: "Engine", detail: [bot.engine.kind, bot.engine.vendor, bot.engine.model].compactMap { $0 }.joined(separator: " · "))
+            }
+        }
+    }
+
+    private func menuRow(_ label: String, value: String, options: [(String, String)], pick: @escaping (String) -> Void) -> some View {
+        Menu {
+            ForEach(options, id: \.0) { o in
+                Button { pick(o.0) } label: {
+                    if o.1 == value { Label(o.1, systemImage: "checkmark") } else { Text(o.1) }
+                }
+            }
+        } label: {
+            MSRowLayout(label: label, detail: value) {
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.chevron)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(MSPressStyle())
+        .accessibilityLabel("\(label), \(value)")
+    }
+
+    private var providerLabel: String {
+        let id = bot.engine.providerInstanceId ?? ""
+        return store.providers.first { $0.instanceId == id }?.label ?? (id.isEmpty ? "None" : id)
+    }
+
+    private var modelLabel: String {
+        let provider = store.providers.first { $0.instanceId == bot.engine.providerInstanceId }
+        let model = bot.engine.model ?? ""
+        return provider?.models.first { $0.id == model }?.label ?? (model.isEmpty ? "Default" : model)
+    }
+
+    private var providerOptions: [(String, String)] {
+        store.providers.map { ($0.instanceId, $0.label) }
+    }
+
+    private var modelOptions: [(String, String)] {
+        let provider = store.providers.first { $0.instanceId == bot.engine.providerInstanceId }
+        return (provider?.models ?? []).map { ($0.id, $0.label) }
+    }
+
+    private func setProvider(_ id: String) {
+        guard !id.isEmpty, id != bot.engine.providerInstanceId,
+              let p = store.providers.first(where: { $0.instanceId == id }) else { return }
+        apply(.engine(providerInstanceId: id, model: p.defaultModel ?? p.models.first?.id ?? ""))
+    }
+
+    private func setModel(_ model: String) {
+        guard !model.isEmpty, model != bot.engine.model, let p = bot.engine.providerInstanceId else { return }
+        apply(.engine(providerInstanceId: p, model: model))
+    }
+
+    private var modeSection: some View {
+        MSSection("Mode", footer: modeFooter) {
+            ForEach(Array(BotMode.allCases.enumerated()), id: \.offset) { i, mode in
+                MSChoice(label: mode.title, description: Self.modeDetail(mode), selected: bot.mode == mode, separated: i > 0) {
+                    setMode(mode)
+                }
+            }
+        }
+    }
+
+    static func modeDetail(_ mode: BotMode) -> String {
+        switch mode {
+        case .supervised: "Asks for your OK before each action"
+        case .auto: "Acts alone in its allowed apps and folders"
+        case .fullAccess: "Acts without asking"
+        case .unknown: ""
+        }
+    }
+
+    private var modeFooter: String {
+        switch bot.mode {
+        case .supervised: "Every action that changes something waits for your OK."
+        case .auto: "Acts alone inside its allowed apps and folders, asks for anything else."
+        case .fullAccess: "Acts without asking, even outside its lists. Turns started by a webhook still ask."
+        case .unknown: ""
+        }
+    }
+
+    /// Full access asks first: the bot then acts outside its lists without asking.
+    private func setMode(_ mode: BotMode) {
+        guard mode != bot.mode else { return }
+        if mode == .fullAccess { confirmFullAccess = true } else { apply(.mode(mode)) }
+    }
+
+    // MARK: Apps, folders, approvals
+
+    private var accessSection: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            MSSection("Allowed apps", footer: "Apps the bot may act in on your Mac, by bundle ID. In Auto mode it acts there without asking.") {
+                chips(bot.policy.allowedApps) { apply(.removeApp($0)) }
+                MSSeparator()
+                addRow(placeholder: "Bundle ID, like com.apple.Notes", text: $newApp, field: .app, label: "Add app") { addApp() }
+            }
+            MSSection("Allowed folders", footer: "Folders on your Mac the bot may open files in. A path starting with ~ is kept under the Mac's home folder.") {
+                chips(bot.policy.allowedFolders) { apply(.removeFolder($0)) }
+                MSSeparator()
+                addRow(placeholder: "~/Documents/Invoices", text: $newFolder, field: .folder, label: "Add folder") { addFolder() }
+            }
+            MSSection("Approvals") {
+                fieldRow("Approval timeout", detail: "A card left unanswered this long counts as denied.") {
+                    HStack(spacing: 6) {
+                        MobileBotNumberField(shown: BotSettingsPatch.minutesText(bot.policy.approvalTimeoutSecs), range: 1...1440,
+                                             label: "Approval timeout in minutes") { m in await applyNow(.approvalTimeoutSecs(m * 60)) }
+                        Text("min").font(MSType.footnote).foregroundStyle(T3M.muted)
+                    }
+                }
+                MSSeparator()
+                MSSwitch(label: "Resume on its own",
+                         hint: "After you take the mouse or keyboard, the bot goes on once you leave them alone for 2 minutes.",
+                         isOn: Binding(get: { bot.policy.autoResume }, set: { apply(.autoResume($0)) }))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func chips(_ items: [String], remove: @escaping (String) -> Void) -> some View {
+        if items.isEmpty {
+            Text("None yet").font(MSType.footnote).foregroundStyle(T3M.muted)
+                .padding(.horizontal, 16).padding(.vertical, 12)
+        } else {
+            MobileBotFlowLayout(spacing: 6) {
+                ForEach(items, id: \.self) { item in
+                    HStack(spacing: 5) {
+                        Text(item).font(.system(size: 13)).foregroundStyle(T3M.fg).lineLimit(1).truncationMode(.middle)
+                        Button { remove(item) } label: {
+                            Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(T3M.muted)
+                                .frame(width: 22, height: 22).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Remove \(item)")
+                    }
+                    .padding(.leading, 10).padding(.trailing, 3)
+                    .frame(height: 30)
+                    .background(Capsule().fill(T3M.fg.opacity(0.08)))
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 11)
+        }
+    }
+
+    private func addRow(placeholder: String, text: Binding<String>, field: Field, label: String, add: @escaping () -> Void) -> some View {
+        HStack(spacing: 8) {
+            TextField(placeholder, text: text)
+                .font(.system(size: 15))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .focused($focus, equals: field)
+                .submitLabel(.done)
+                .onSubmit(add)
+                .accessibilityLabel(label)
+            Button(action: add) {
+                Image(systemName: "plus.circle.fill").font(.system(size: 22)).foregroundStyle(T3M.primary)
+            }
+            .buttonStyle(.plain)
+            .disabled(text.wrappedValue.trimmingCharacters(in: .whitespaces).isEmpty)
+            .opacity(text.wrappedValue.trimmingCharacters(in: .whitespaces).isEmpty ? 0.4 : 1)
+            .accessibilityLabel(label)
+        }
+        .padding(.horizontal, 16).frame(minHeight: 48)
+    }
+
+    private func addApp() {
+        let id = newApp.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !id.isEmpty else { return }
+        newApp = ""
+        if !bot.policy.allowedApps.contains(id) { apply(.addApp(id)) }
+    }
+
+    private func addFolder() {
+        let path = newFolder.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !path.isEmpty else { return }
+        newFolder = ""
+        apply(.addFolder(path))
+    }
+
+    // MARK: Limits
+
+    private var limitsSection: some View {
+        MSSection("Limits", footer: "A turn that reaches a limit stops and reports which one. Spending is in whole dollars, at least $1, for bots on a native engine.") {
+            fieldRow("Turn duration") {
+                HStack(spacing: 6) {
+                    MobileBotNumberField(shown: BotSettingsPatch.minutesText(bot.limits.maxTurnSecs), range: 1...1440,
+                                         label: "Turn duration in minutes") { m in await applyNow(.maxTurnSecs(m * 60)) }
+                    Text("min").font(MSType.footnote).foregroundStyle(T3M.muted)
+                }
+            }
+            MSSeparator()
+            fieldRow("Actions per turn") {
+                MobileBotNumberField(shown: String(bot.limits.maxActionsPerTurn), range: 1...10_000,
+                                     label: "Actions per turn") { n in await applyNow(.maxActionsPerTurn(n)) }
+            }
+            MSSeparator()
+            // Whole dollars, at least $1: there is no "no limit" value. An amount with cents set
+            // elsewhere is shown as it is and only replaced when the user types a new one.
+            fieldRow("Spending per day") {
+                HStack(spacing: 6) {
+                    Text("$").font(MSType.footnote).foregroundStyle(T3M.muted)
+                    MobileBotNumberField(shown: BotSettingsPatch.dollarsText(bot.limits.maxCostUsdPerDay), range: 1...1000,
+                                         label: "Spending per day in whole dollars",
+                                         hint: "Enter whole dollars, at least $1.") { d in await applyNow(.maxCostUsdPerDay(Double(d))) }
+                }
+            }
+        }
+    }
+
+    // MARK: Memory
+
+    private var memorySection: some View {
+        MSSection("Memory", footer: "MEMORY.md, read in full at the start of every turn. The bot writes to it too.") {
+            VStack(alignment: .leading, spacing: 10) {
+                if memoryFailed {
+                    HStack(spacing: 8) {
+                        Text("Could not read MEMORY.md").font(MSType.footnote).foregroundStyle(FondationPalette.diffRed)
+                        Spacer()
+                        MobileBotPillButton(title: "Try again") { Task { await loadMemory() } }
+                    }
+                } else if memorySaved == nil {
+                    ProgressView().frame(maxWidth: .infinity, minHeight: 60)
+                } else {
+                    if memoryConflict { conflictBanner }
+                    TextEditor(text: $memory)
+                        .focused($focus, equals: .memory)
+                        .font(.system(size: 13, design: .monospaced))
+                        .scrollContentBackground(.hidden)
+                        .frame(minHeight: 180)
+                        .padding(6)
+                        .msInnerField()
+                        .accessibilityLabel("MEMORY.md")
+                    HStack(spacing: 8) {
+                        Text("\(memory.utf8.count.formatted()) bytes").font(.system(size: 12).monospacedDigit()).foregroundStyle(T3M.muted)
+                        Spacer()
+                        MobileBotPillButton(title: "Reload") { Task { await loadMemory() } }
+                        MobileBotPillButton(title: "Save memory", prominent: memory != memorySaved && !memoryConflict,
+                                            disabled: memory == memorySaved || memoryConflict) { saveMemory(overwrite: false) }
+                    }
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+        }
+    }
+
+    private var conflictBanner: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 12)).foregroundStyle(FondationPalette.amber)
+                Text("MEMORY.md changed while you were editing").font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
+            }
+            HStack(spacing: 8) {
+                MobileBotPillButton(title: "Copy my text") {
+                    UIPasteboard.general.string = memory
+                    notices.success("Your text is copied")
+                }
+                MobileBotPillButton(title: "Reload") { Task { await loadMemory() } }
+                    .accessibilityHint("Shows the current file and drops your edit")
+                MobileBotPillButton(title: "Overwrite", prominent: true) { saveMemory(overwrite: true) }
+                    .accessibilityHint("Saves your text over the current file")
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(FondationPalette.amber.opacity(0.12)))
+    }
+
+    private func loadMemory() async {
+        memoryFailed = false
+        if let file = await store.botMemoryFile(bot.id) {
+            memory = file.text
+            memorySaved = file.text
+            memoryEtag = file.etag
+            memoryConflict = false
+        } else {
+            memoryFailed = true
+        }
+    }
+
+    /// Saves only over the version that was read (`If-Match`), unless `overwrite`: the bot may
+    /// have written to the file meanwhile.
+    private func saveMemory(overwrite: Bool) {
+        focus = nil
+        let text = memory
+        let ifMatch = overwrite ? nil : memoryEtag
+        Task {
+            switch await store.saveBotMemory(bot.id, text, ifMatch: ifMatch) {
+            case .saved(let etag):
+                memorySaved = text
+                memoryConflict = false
+                // The 204 has no tag: the daemon's tag is the hash of what was written.
+                memoryEtag = etag ?? BotMemoryFile.etag(for: text)
+                notices.success("Memory saved")
+            case .conflict:
+                memoryConflict = true
+            case .failed(let msg):
+                notices.error("Could not save the memory", msg)
+            }
+        }
+    }
+
+    // MARK: Schedules
+
+    private var schedulesSection: some View {
+        MSSection("Scheduled tasks", footer: "Tasks whose runs go to this bot's inbox. Edit them in Settings, Scheduled tasks.") {
+            if let schedules {
+                if schedules.isEmpty {
+                    MSRowLayout(label: "No scheduled task", description: "Pick this bot as the destination of a scheduled task or a webhook.")
+                } else {
+                    ForEach(Array(schedules.enumerated()), id: \.element.id) { i, t in
+                        if i > 0 { MSSeparator() }
+                        MSRowLayout(label: t.title.isEmpty ? "Untitled task" : t.title, description: Self.scheduleSummary(t)) {
+                            MobileBotTag(text: t.enabled ? "On" : "Off", color: t.enabled ? FondationPalette.doneGreen : T3M.muted)
+                        }
+                    }
+                }
+            } else {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 50)
+            }
+        }
+    }
+
+    static func scheduleSummary(_ t: ScheduledTask) -> String {
+        var parts: [String] = []
+        if let cron = t.cronExpr, !cron.isEmpty {
+            parts.append("Cron \(cron)")
+        } else if t.intervalSecs > 0 {
+            let s = t.intervalSecs
+            parts.append(s % 3600 == 0 ? "Every \(s / 3600) h" : s % 60 == 0 ? "Every \(s / 60) min" : "Every \(s) s")
+        } else {
+            parts.append("Webhook or manual")
+        }
+        if let last = t.lastRunAtMs { parts.append("last run \(T3.relative(last))") }
+        parts.append(t.runCount == 1 ? "1 run" : "\(t.runCount) runs")
+        return parts.joined(separator: " · ")
+    }
+
+    // MARK: Delete
+
+    private var deleteSection: some View {
+        MSSection(footer: "Its queue is dropped and its conversation is archived, not deleted.") {
+            MSActionRow(icon: "trash", label: "Delete bot", danger: true, chevron: false) { confirmDelete = true }
+        }
+    }
+
+    private func deleteBot() {
+        Task {
+            if let msg = await store.deleteBot(bot.id) {
+                notices.error("Could not delete the bot", msg)
+            } else {
+                MobileBotSettingsWriter.forget(bot.id)
+                notices.success("Bot deleted")
+                dismiss()
+            }
+        }
+    }
+
+    // MARK: Saving
+
+    private func apply(_ change: BotSettingsChange) {
+        Task { _ = await applyNow(change) }
+    }
+
+    private func applyNow(_ change: BotSettingsChange) async -> Bool {
+        await MobileBotSettingsWriter.shared(for: bot.id).apply(change, to: bot.id, store: store)
+    }
+}
+
+/// Saves the Settings tab changes one at a time. `PATCH /api/bots/{id}` replaces `policy` and
+/// `limits` whole, so each change re-reads the bot and applies only itself to that fresh copy:
+/// two quick edits, or an edit made on the Mac meanwhile, are never undone by a stale body.
+@MainActor
+final class MobileBotSettingsWriter {
+    private var tail: Task<Void, Never>?
+    private static var writers: [String: MobileBotSettingsWriter] = [:]
+
+    /// One writer per bot, kept when the tab is closed and opened again.
+    static func shared(for botId: String) -> MobileBotSettingsWriter {
+        if let w = writers[botId] { return w }
+        let w = MobileBotSettingsWriter()
+        writers[botId] = w
+        return w
+    }
+
+    static func forget(_ botId: String) {
+        writers[botId] = nil
+    }
+
+    /// True when the change is stored (or already was).
+    func apply(_ change: BotSettingsChange, to botId: String, store: FondationStoreViewModel) async -> Bool {
+        let previous = tail
+        let run = Task { @MainActor () -> Bool in
+            await previous?.value
+            return await Self.save(change, botId: botId, store: store)
+        }
+        tail = Task { _ = await run.value }
+        return await run.value
+    }
+
+    private static func save(_ change: BotSettingsChange, botId: String, store: FondationStoreViewModel) async -> Bool {
+        let notices = MobileBotNotices.shared
+        guard let fresh = await store.botDetail(botId)?.bot else {
+            notices.error("Could not save the change", "Could not read the bot from the daemon")
+            return false
+        }
+        // `~` stays as typed: the daemon expands it under the Mac's home folder, not this device's.
+        guard let body = BotSettingsPatch.body(applying: change, to: fresh, home: "~") else {
+            // Already stored (a second commit of the same edit): show what the daemon has.
+            if let i = store.bots.firstIndex(where: { $0.id == botId }) {
+                var bot = fresh
+                bot.pending = bot.pending ?? store.bots[i].pending
+                bot.screenHolder = store.bots[i].screenHolder
+                if store.bots[i] != bot { store.bots[i] = bot }
+            }
+            return true
+        }
+        if let msg = await store.updateBot(botId, patch: body) {
+            notices.error("Could not save the change", msg)
+            return false
+        }
+        let saved = store.bots.first { $0.id == botId } ?? fresh
+        notices.success(BotSettingsPatch.confirmation(for: change, saved: saved))
+        return true
+    }
+}
+
+/// Number field of the bot settings. The value is sent once per commit (Return or the focus loss),
+/// shows what the daemon stored once it answered, and a value the user did not touch (like "2.50")
+/// is never rewritten (`BotNumberDraft`).
+struct MobileBotNumberField: View {
+    /// The stored value, as shown.
+    let shown: String
+    let range: ClosedRange<Int>
+    let label: String
+    /// Shown when the user types something that is not a whole number.
+    var hint = "Enter a whole number."
+    let save: (Int) async -> Bool
+    @State private var draft = ""
+    @State private var lastSent: Int?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("", text: $draft)
+            .keyboardType(.numberPad)
+            .font(.system(size: 16).monospacedDigit())
+            .foregroundStyle(T3M.fg)
+            .multilineTextAlignment(.center)
+            .frame(width: 72, height: 34)
+            .msInnerField()
+            .focused($focused)
+            .onAppear { draft = shown }
+            .onChange(of: shown) { _, v in
+                lastSent = nil
+                if !focused { draft = v }
+            }
+            .onChange(of: focused) { _, f in if !f { commit() } }
+            .onSubmit(commit)
+            .toolbar {
+                if focused {
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Spacer()
+                        Button("Done") { focused = false }
+                    }
+                }
+            }
+            .accessibilityLabel(label)
+    }
+
+    private func commit() {
+        guard let value = BotNumberDraft.valueToSend(draft: draft, shown: shown, lastSent: lastSent, range: range) else {
+            // Not a whole number, or clamped onto what is stored: show the stored value again.
+            let typed = draft.trimmingCharacters(in: .whitespaces)
+            if let sent = lastSent, typed == String(sent) { return }
+            if !typed.isEmpty, typed != shown, Int(typed) == nil {
+                MobileBotNotices.shared.error("Not saved", hint)
+            }
+            draft = shown
+            return
+        }
+        lastSent = value
+        draft = String(value)
+        Task {
+            if await save(value) { return }
+            lastSent = nil
+            draft = shown
+        }
+    }
+}
+
+/// Lays chips out in rows, wrapping to the next row when one does not fit.
+struct MobileBotFlowLayout: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, maxX: CGFloat = 0
+        for s in subviews {
+            let size = s.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            if x > 0 && x + size.width > width {
+                y += rowHeight + spacing
+                x = 0
+                rowHeight = 0
+            }
+            x += size.width + spacing
+            maxX = max(maxX, x - spacing)
+            rowHeight = max(rowHeight, size.height)
+        }
+        return CGSize(width: proposal.width ?? maxX, height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, rowHeight: CGFloat = 0
+        for s in subviews {
+            let size = s.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            if x > bounds.minX && x + size.width > bounds.maxX {
+                y += rowHeight + spacing
+                x = bounds.minX
+                rowHeight = 0
+            }
+            s.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: min(size.width, bounds.width), height: size.height))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+    }
+}

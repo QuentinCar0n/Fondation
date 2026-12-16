@@ -32,6 +32,10 @@ enum MobileScreensRoute: Hashable {
     case repositories(projectId: String)
     /// [threads-A] T3 McpAppFullscreen (environmentId, threadId, itemId).
     case mcpApp(environmentId: String, threadId: String, itemId: String)
+    /// [bots] List of the bots (MobileBotsList.swift); `newBot` opens the New bot sheet over it.
+    case bots(newBot: Bool = false)
+    /// [bots] Page of a bot, on one of its four tabs (MobileBotPage.swift).
+    case bot(id: String, tab: MobileBotTab = .conversation)
 
     /// Écrans présentés en feuille (les feuilles Git sont dans MobileThreadGit.swift).
     var isSheet: Bool {
@@ -77,11 +81,18 @@ enum MobileScreens {
         case "guest-share": return .guestShare(threadId: tid)
         case "brandmark": return .brandMark
         case "repositories": return .repositories(projectId: UserDefaults.standard.string(forKey: "FONDATION_PROJECT") ?? "")
+        case "bots": return .bots()
+        case "bots-new": return .bots(newBot: true)
         case "workspace-folder": return .workspaceFolder(threadId: tid, changeProject: false)
         case "project-folder": return .workspaceFolder(threadId: tid, changeProject: true)
         default:
             if raw.hasPrefix("preview:") { return .localPreview(url: String(raw.dropFirst(8))) }
             if raw.hasPrefix("device:") { return .device(deviceId: String(raw.dropFirst(7))) }
+            // [bots] bot:<id> or bot:<id>/<conversation|screen|journal|settings>.
+            if raw.hasPrefix("bot:") {
+                let p = String(raw.dropFirst(4)).split(separator: "/", maxSplits: 1).map(String.init)
+                return .bot(id: p.first ?? "", tab: p.count > 1 ? MobileBotTab(rawValue: p[1]) ?? .conversation : .conversation)
+            }
             // [threads-A] mcp-app:<env>/<thread>/<item> ; a missing part stays empty.
             if raw.hasPrefix("mcp-app:") {
                 let p = String(raw.dropFirst(8)).split(separator: "/", omittingEmptySubsequences: false).map(String.init)
@@ -137,6 +148,10 @@ struct MobileScreensDestination: View {
             MobileScreensRepositoriesPicker(store: store, projectId: pid)
         case .mcpApp(let env, let tid, let item):
             MobileThreadAMcpAppRouteScreen(store: store, environmentId: env, threadId: tid, itemId: item)
+        case .bots(let newBot):
+            MobileBotsList(store: store, opensNewBot: newBot)
+        case .bot(let id, let tab):
+            MobileBotPage(store: store, botId: id, initialTab: tab)
         case .threadAgents(let tid):
             MobileThreadBAgentsSheet(store: store, threadId: tid) { cid in // [threads-B] ThreadAgentsSheet
                 onReturnHome(); MobileSubagents.open(cid, store: store, embedded: true)

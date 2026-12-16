@@ -57,7 +57,8 @@ final class MobileThreadLinks {
 enum MobileProjectOrder {
     /// Same order as the Mac sidebar's "Last user message" (ThreadListOrder).
     static func byActivity(_ shell: ShellSnapshot?, settled: [ThreadSummary]) -> [Project] {
-        ThreadListOrder.projectsByActivity(shell, settled: settled)
+        // [bots] A bot's project (`prj_bot_<id>`) holds its home thread: never listed with the user's projects.
+        ThreadListOrder.projectsByActivity(shell, settled: settled).filter { !$0.isBotProject }
     }
 }
 

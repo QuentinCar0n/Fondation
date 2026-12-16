@@ -204,7 +204,8 @@ struct MobileChatsListModel {
     @MainActor
     init(shell: ShellSnapshot?, settled settledThreads: [ThreadSummary], pullRequests: [PullRequestSummary],
          linkedPullRequests: [String: UInt64] = [:], scope: String, query: String, messageHits: Set<String> = [],
-         connection: MobileConnectionPhase = .connected, goals: Set<String> = [], archived: Set<String> = []) {
+         connection: MobileConnectionPhase = .connected, goals: Set<String> = [], archived: Set<String> = [],
+         botHomeThreadIds: Set<String> = []) {
         var prByNumber: [UInt64: PullRequestSummary] = [:]
         for pr in pullRequests { prByNumber[pr.number] = pr }
         guard let shell else { return }
@@ -215,8 +216,12 @@ struct MobileChatsListModel {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         let visits = MobileThreadVisits.shared
+        // [bots] Bots' home threads and their projects' threads live on the bot pages, not in the lists.
+        func hidden(_ t: ThreadSummary) -> Bool {
+            MobileBotsData.hidesThread(projectId: t.projectId, threadId: t.id, homeThreadIds: botHomeThreadIds)
+        }
         func keep(_ t: ThreadSummary) -> Bool {
-            t.isSideChat != true && (scope == "all" || t.projectId == scope)
+            t.isSideChat != true && !hidden(t) && (scope == "all" || t.projectId == scope)
                 && (q.isEmpty || t.title.lowercased().contains(q) || (t.branch?.lowercased().contains(q) ?? false)
                     || messageHits.contains(t.id)) // [ios-screens] T3 : fils dont un message correspond
         }
@@ -259,7 +264,8 @@ struct MobileChatsListModel {
         snoozed.sort { ($0.thread.snoozedUntilMs ?? 0) < ($1.thread.snoozedUntilMs ?? 0) }
         // [ios-parity2] Les fils archivés restent dans « Archived threads », hors de l'étagère Settled.
         settled = settledThreads.filter { keep($0) && !archived.contains($0.id) }.map { row($0, .settled) }
-        settledCount = q.isEmpty && scope == "all" ? max(Int(shell.settledCount), settled.count) : settled.count
+        let hiddenSettled = settledThreads.filter(hidden).count
+        settledCount = q.isEmpty && scope == "all" ? max(Int(shell.settledCount) - hiddenSettled, settled.count) : settled.count
         allIds = (active + working + snoozed).map(\.id)
     }
 }
@@ -327,7 +333,8 @@ struct MobileChatsListScreen: View {
                                          linkedPullRequests: links.pullRequestByThread, scope: projectScope, query: query,
                                          messageHits: query.isEmpty ? [] : messageSearch.threadIds,
                                          connection: MobileConnectionPhase.of(store), goals: MobileThreadGoalIndex.shared.active,
-                                         archived: store.archivedThreadIds)
+                                         archived: store.archivedThreadIds,
+                                         botHomeThreadIds: MobileBotsData.homeThreadIds(store))
         // Chaîne découpée en étapes : chaque fonction est vérifiée séparément (temps de type-check Xcode 26).
         return threadDialogs(groupAlerts(bottomOverlay(chrome(list(model)), model: model)))
     }
@@ -349,6 +356,8 @@ struct MobileChatsListScreen: View {
         } else {
             filterChips
             pendingRows
+            // [bots] Bots above the projects: one row on iPhone, a section on the iPad sidebar.
+            if query.isEmpty && projectScope == "all" { MobileBotsEntry(store: store, sidebar: sidebar) }
             if boringSidebar {
                 organizedEntries(MobileChatsSections(model, shell: store.shell, settled: store.settledThreads,
                                                      scope: projectScope, query: query))

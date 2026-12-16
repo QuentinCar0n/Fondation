@@ -1084,7 +1084,16 @@ struct MobileShellView: View {
         switch cmd {
         case .model: showModelPicker = true
         case .settle:
-            if let tid = store.selectedThreadId { Task { await store.settleThread(tid, settled: true) } }
+            if let tid = store.selectedThreadId {
+                // [bots] A bot's home thread cannot be settled: the daemon's refusal is shown.
+                if MobileBotsData.homeThreadIds(store).contains(tid) {
+                    Task {
+                        if let msg = await store.settleThreadReporting(tid, settled: true) { MobileThreadPRLinks.alert("Could not settle the thread", msg) }
+                    }
+                } else {
+                    Task { await store.settleThread(tid, settled: true) }
+                }
+            }
         case .clear:
             if let tid = store.selectedThreadId { freshSessionThreads.insert(tid) } else { startDraft(currentProject?.id) }
         case .usageLimits:

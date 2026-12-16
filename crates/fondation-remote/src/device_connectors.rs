@@ -446,6 +446,13 @@ pub fn install(store: Arc<FondationStore>) -> Arc<Hub> {
     )
 }
 
+/// `install` with its own vault backend (tests: a [`MemoryVault`], so the login Keychain is
+/// never touched). Only the first install of the process builds the hub: call it before
+/// `build_router`, whose own install then serves this hub.
+pub fn install_with_vault(store: Arc<FondationStore>, vault: Box<dyn VaultBackend>) -> Arc<Hub> {
+    Arc::clone(HUB.get_or_init(|| Arc::new(Hub::new(Some(store), vault, Timeouts::default()))))
+}
+
 pub fn installed() -> Option<Arc<Hub>> {
     HUB.get().cloned()
 }

@@ -22,8 +22,12 @@ use axum::extract::{Request, State};
 use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use fondation_bots::computer::gateway::SupervisorToolGate;
 use fondation_bots::computer::{
     HelperClient, HelperError, HelperRequest, HelperResponse, helper_client_from_env, mcp,
+};
+use fondation_bots::engine_native::{
+    ClientFactory, NativeEngine, NativeEngineDeps, default_client_factory,
 };
 use fondation_bots::{
     Approvals, Bot, BotEngine, BotEvent, BotHost, BotMode, BotPaths, BotStore, BotSupervisor,
@@ -257,20 +261,22 @@ impl RuntimeBotHost {
     }
 }
 
-fn provider_of(engine: &BotEngine) -> Result<(&str, &str), String> {
+/// Provider instance and model of a bot's home thread: a native bot's turns run on the hidden
+/// native adapter (`bots_native`).
+fn provider_of(engine: &BotEngine) -> (&str, &str) {
     match engine {
         BotEngine::Provider {
             provider_instance_id,
             model,
-        } => Ok((provider_instance_id, model)),
-        BotEngine::Native { .. } => Err("engine_unavailable".to_string()),
+        } => (provider_instance_id, model),
+        BotEngine::Native { model, .. } => (crate::bots_native::NATIVE_INSTANCE_ID, model),
     }
 }
 
 impl BotHost for RuntimeBotHost {
     fn create_home_thread(&self, bot: &Bot, work_dir: &Path) -> Result<String, String> {
         let rt = self.rt()?;
-        let (provider, model) = provider_of(&bot.engine)?;
+        let (provider, model) = provider_of(&bot.engine);
         let project_id = Self::ensure_project(&rt, bot, work_dir)?;
         let thread_id = format!("thr_{}", uuid::Uuid::now_v7().simple());
         rt.dispatch_bot_runtime(CommandEnvelope {
@@ -300,10 +306,8 @@ impl BotHost for RuntimeBotHost {
         engine: &BotEngine,
     ) -> Result<(), String> {
         let rt = self.rt()?;
-        let (provider, model) = match provider_of(engine) {
-            Ok((p, m)) => (Some(p.to_string()), Some(m.to_string())),
-            Err(_) => (None, None),
-        };
+        let (provider, model) = provider_of(engine);
+        let (provider, model) = (Some(provider.to_string()), Some(model.to_string()));
         // The bots' own work: never refused for want of a client token (C-2).
         rt.dispatch_bot_runtime(CommandEnvelope {
             idempotency_key: new_key("bot_engine", thread_id),
@@ -836,6 +840,17 @@ pub fn install_with(
     helper: Option<Arc<dyn HelperClient>>,
     bots_root: Option<PathBuf>,
 ) -> Router {
+    install_full(rt, helper, bots_root, None)
+}
+
+/// `install_with` whose native bots build their model clients with `native_clients` instead
+/// of [`default_client_factory`] (tests: a fake vendor, without any environment variable).
+pub fn install_full(
+    rt: &Arc<FondationRuntime>,
+    helper: Option<Arc<dyn HelperClient>>,
+    bots_root: Option<PathBuf>,
+    native_clients: Option<ClientFactory>,
+) -> Router {
     if let Some(bots) = rt.bots.get() {
         return guarded_router(rt, bots.clone());
     }
@@ -848,6 +863,24 @@ pub fn install_with(
     engines.insert(
         "provider",
         Arc::new(ProviderEngine::new(host.clone(), paths.clone()).with_store(Arc::clone(&store))),
+    );
+    // Native turns: run as runs of the home thread on the hidden adapter; computer calls go
+    // through the same gate chain as `fondation-computer`, wired once the runtime exists.
+    let gate = Arc::new(SupervisorToolGate::new());
+    let adapter = crate::bots_native::install(rt);
+    engines.insert(
+        "native",
+        Arc::new(NativeEngine::new(NativeEngineDeps {
+            secrets: Arc::new(crate::bots_native::VaultSecretSource),
+            host: Arc::new(crate::bots_native::RemoteNativeRunHost::new(rt, adapter)),
+            gate: gate.clone(),
+            store: Arc::clone(&rt.store),
+            bots_root: paths.root().to_path_buf(),
+            home: std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("/")),
+            clients: native_clients.unwrap_or_else(default_client_factory),
+        })),
     );
     let supervisor = BotSupervisor::new(
         Arc::clone(&store),
@@ -869,6 +902,7 @@ pub fn install_with(
         approvals,
         screens: Arc::new(ScreenSlots::new()),
     };
+    gate.install(bots.clone());
     if rt.bots.set(bots.clone()).is_err() {
         // Another caller won the race: serve its runtime.
         return rt
@@ -973,7 +1007,7 @@ fn cleanup_orphans(rt: &Arc<FondationRuntime>, store: &BotStore) {
     }
 }
 
-/// `bots_router` behind `bots_gate`.
+/// `bots_router` and the native key routes (`bots_native::router`) behind `bots_gate`.
 fn guarded_router(rt: &Arc<FondationRuntime>, bots: BotsRuntime) -> Router {
     let gate = Arc::new(GateState {
         guard: local_guard::Guard::for_data_dir(rt.store.data_dir()),
@@ -987,6 +1021,7 @@ fn guarded_router(rt: &Arc<FondationRuntime>, bots: BotsRuntime) -> Router {
         )
         .with_state(Arc::clone(rt));
     bots_router(bots)
+        .merge(crate::bots_native::router().with_state(Arc::clone(rt)))
         .route_layer(axum::middleware::from_fn_with_state(gate, bots_gate))
         .merge(bot_mcp_routes)
 }
@@ -999,7 +1034,8 @@ struct GateState {
 }
 
 /// `/api/bots` routes that widen what a bot may do (Ruling I11): create a bot, change one
-/// (mode, policy, limits, engine), resume one or all, write its inbox or its `MEMORY.md`.
+/// (mode, policy, limits, engine), resume one or all, write its inbox or its `MEMORY.md`, set
+/// or remove a native vendor's API key.
 pub fn needs_local_token(method: &Method, path: &str) -> bool {
     let seg: Vec<&str> = path.trim_end_matches('/').split('/').collect();
     match seg.as_slice() {
@@ -1008,6 +1044,9 @@ pub fn needs_local_token(method: &Method, path: &str) -> bool {
         ["", "api", "bots", _] => method == Method::PATCH,
         ["", "api", "bots", _, "inbox" | "resume"] => method == Method::POST,
         ["", "api", "bots", _, "memory"] => method == Method::PUT,
+        ["", "api", "bots", "native", "keys", _] => {
+            method == Method::PUT || method == Method::DELETE
+        }
         _ => false,
     }
 }
@@ -2060,6 +2099,8 @@ mod tests {
             (Method::POST, "/api/bots/bot_a/resume"),
             (Method::POST, "/api/bots/bot_a/inbox"),
             (Method::PUT, "/api/bots/bot_a/memory"),
+            (Method::PUT, "/api/bots/native/keys/anthropic"),
+            (Method::DELETE, "/api/bots/native/keys/openai"),
         ] {
             assert!(needs_local_token(&m, p), "{m} {p}");
         }
@@ -2070,6 +2111,7 @@ mod tests {
             (Method::POST, "/api/bots/stop-all"),
             (Method::POST, "/api/bots/bot_a/pause"),
             (Method::POST, "/api/bots/helper/test"),
+            (Method::GET, "/api/bots/native/vendors"),
         ] {
             assert!(!needs_local_token(&m, p), "{m} {p}");
         }

@@ -152,6 +152,11 @@ pub trait ProviderAdapter: Send + Sync {
     fn subscription_sharing(&self) -> Option<Option<String>> {
         None
     }
+    /// `true` for an internal engine (the native bot engine) that turns reach by id but that no
+    /// provider list shows: `list_ids` and `list_statuses` skip it.
+    fn hidden(&self) -> bool {
+        false
+    }
     async fn health_check(&self) -> (bool, Option<String>);
     async fn run_turn(
         &self,
@@ -3012,8 +3017,15 @@ impl ProviderRegistry {
         self.instances.read().get(instance_id).cloned()
     }
 
+    /// Ids of the providers the apps may show; hidden adapters are left out.
     pub fn list_ids(&self) -> Vec<String> {
-        let mut keys: Vec<_> = self.instances.read().keys().cloned().collect();
+        let mut keys: Vec<_> = self
+            .instances
+            .read()
+            .iter()
+            .filter(|(_, a)| !a.hidden())
+            .map(|(k, _)| k.clone())
+            .collect();
         keys.sort();
         keys
     }
@@ -3025,6 +3037,7 @@ impl ProviderRegistry {
             keys.sort();
             keys.into_iter()
                 .filter_map(|k| map.get(&k).cloned())
+                .filter(|a| !a.hidden())
                 .collect()
         };
         let mut out = Vec::with_capacity(adapters.len());
@@ -3256,5 +3269,69 @@ mod replay_json_failure_tests {
         );
         // Long enough that the thread banner folds it behind "Show full error".
         assert!(body.len() > 180);
+    }
+}
+
+#[cfg(test)]
+mod hidden_adapter_tests {
+    use super::*;
+
+    /// A replay adapter that the registry must keep out of every list.
+    struct Hidden(ReplayAdapter);
+
+    #[async_trait]
+    impl ProviderAdapter for Hidden {
+        fn instance_id(&self) -> &str {
+            self.0.instance_id()
+        }
+        fn label(&self) -> &str {
+            self.0.label()
+        }
+        fn driver_kind(&self) -> &str {
+            self.0.driver_kind()
+        }
+        fn default_model(&self) -> Option<String> {
+            self.0.default_model()
+        }
+        fn models(&self) -> Vec<ModelDescriptor> {
+            self.0.models()
+        }
+        fn capabilities(&self) -> ProviderCapabilities {
+            self.0.capabilities()
+        }
+        fn hidden(&self) -> bool {
+            true
+        }
+        async fn health_check(&self) -> (bool, Option<String>) {
+            (true, None)
+        }
+        async fn run_turn(
+            &self,
+            req: TurnRequest,
+            events_tx: mpsc::UnboundedSender<ProviderEvent>,
+        ) -> Result<(), ProviderError> {
+            self.0.run_turn(req, events_tx).await
+        }
+        async fn cancel_turn(&self, thread_id: &str) -> Result<(), ProviderError> {
+            self.0.cancel_turn(thread_id).await
+        }
+    }
+
+    #[tokio::test]
+    async fn hidden_adapters_are_not_listed() {
+        let reg = ProviderRegistry::default();
+        reg.register(Arc::new(ReplayAdapter::new("shown")));
+        reg.register(Arc::new(Hidden(ReplayAdapter::new("secret-engine"))));
+        assert!(!ReplayAdapter::new("x").hidden());
+        assert_eq!(reg.list_ids(), vec!["shown".to_string()]);
+        let ids: Vec<String> = reg
+            .list_statuses()
+            .await
+            .into_iter()
+            .map(|s| s.instance_id)
+            .collect();
+        assert_eq!(ids, vec!["shown".to_string()]);
+        // Turns still reach it by id.
+        assert!(reg.get("secret-engine").is_some_and(|a| a.hidden()));
     }
 }

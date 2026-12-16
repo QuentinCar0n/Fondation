@@ -31,6 +31,8 @@ quinn.workspace = true
 rustls.workspace = true
 rcgen.workspace = true
 async-trait.workspace = true
+# Native bot turns (bots_native.rs): the engine's cancel tokens.
+tokio-util.workspace = true
 base64.workspace = true
 reqwest.workspace = true
 sha2.workspace = true
@@ -57,6 +59,5 @@ fondation-auth = { path = "../fondation-auth" }
 tempfile.workspace = true
 tokio-tungstenite.workspace = true
 tower = { workspace = true, features = ["util"] }
-tokio-util.workspace = true
 # Paused clock for the webhook merge-window tests (schedule_options.rs).
 tokio = { workspace = true, features = ["test-util"] }

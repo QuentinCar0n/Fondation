@@ -4,6 +4,7 @@ pub mod agent_devices;
 pub mod auto_settle;
 pub mod boot_recovery;
 pub mod bots_glue;
+pub mod bots_native;
 pub mod child_approvals;
 pub mod clone_to_machine;
 pub mod cloud_certs;

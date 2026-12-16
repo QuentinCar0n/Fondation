@@ -1334,6 +1334,49 @@ impl FondationStore {
         Ok(())
     }
 
+    /// Reads, changes and writes one client KV value in a single `BEGIN IMMEDIATE`
+    /// transaction, so concurrent writers (other handles on the same database included) never
+    /// lose an update. `f` gets the stored value (`None` when absent) and returns the value to
+    /// write with its result; an error from `f` rolls back without writing. A stored text that
+    /// is not JSON is a `StoreError::Json` and is left untouched.
+    pub fn update_kv<T, E>(
+        &self,
+        key: &str,
+        now_ms: i64,
+        f: impl FnOnce(Option<serde_json::Value>) -> Result<(serde_json::Value, T), E>,
+    ) -> Result<T, E>
+    where
+        E: From<StoreError>,
+    {
+        let mut conn = self.conn.lock();
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(StoreError::from)?;
+        let full = format!("kv:{key}");
+        let json: Option<String> = tx
+            .query_row(
+                "SELECT json FROM kv_settings WHERE key = ?1",
+                params![full],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(StoreError::from)?;
+        let current = json
+            .map(|j| serde_json::from_str(&j))
+            .transpose()
+            .map_err(StoreError::from)?;
+        let (next, out) = f(current)?;
+        let text = serde_json::to_string(&next).map_err(StoreError::from)?;
+        tx.execute(
+            "INSERT INTO kv_settings(key, json, updated_at) VALUES(?1, ?2, ?3)
+             ON CONFLICT(key) DO UPDATE SET json=excluded.json, updated_at=excluded.updated_at",
+            params![full, text, now_ms],
+        )
+        .map_err(StoreError::from)?;
+        tx.commit().map_err(StoreError::from)?;
+        Ok(out)
+    }
+
     pub fn delete_kv(&self, key: &str) -> Result<(), StoreError> {
         let conn = self.conn.lock();
         conn.execute(
@@ -1822,6 +1865,58 @@ mod tests {
     use super::*;
     use fondation_orchestrator::decide;
     use fondation_protocol::{InteractionMode, OrchestrationCommand, RuntimeMode};
+
+    #[test]
+    fn update_kv_is_atomic_and_never_writes_on_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(FondationStore::open(dir.path()).unwrap());
+        let bump = |s: &FondationStore| {
+            s.update_kv("n", 1, |cur| {
+                let n = cur.and_then(|v| v.as_u64()).unwrap_or(0) + 1;
+                Ok::<_, StoreError>((serde_json::json!(n), n))
+            })
+            .unwrap()
+        };
+        assert_eq!(bump(&store), 1);
+        let threads: Vec<_> = (0..8)
+            .map(|_| {
+                let s = store.clone();
+                std::thread::spawn(move || {
+                    for _ in 0..50 {
+                        bump(&s);
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        assert_eq!(store.get_kv("n").unwrap(), Some(serde_json::json!(401)));
+        // An error from the closure rolls back: the value stays.
+        let r: Result<(), StoreError> =
+            store.update_kv("n", 2, |_| Err(StoreError::ThreadNotFound("x".into())));
+        assert!(r.is_err());
+        assert_eq!(store.get_kv("n").unwrap(), Some(serde_json::json!(401)));
+        // A stored text that is not JSON is an error and is left untouched.
+        {
+            let conn = store.conn.lock();
+            conn.execute(
+                "UPDATE kv_settings SET json = 'not json{' WHERE key = 'kv:n'",
+                [],
+            )
+            .unwrap();
+        }
+        let r = store.update_kv("n", 3, |_| Ok::<_, StoreError>((serde_json::json!(0), ())));
+        assert!(matches!(r, Err(StoreError::Json(_))));
+        let raw: String = store
+            .conn
+            .lock()
+            .query_row("SELECT json FROM kv_settings WHERE key = 'kv:n'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(raw, "not json{");
+    }
 
     #[test]
     fn commit_event_sink_paginate_fork_queue_and_search() {

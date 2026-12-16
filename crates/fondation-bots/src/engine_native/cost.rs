@@ -3,14 +3,19 @@
 //! Prices come only from `native_model_price_with` (exact ids of the native catalog, plus the
 //! user's exact overrides): a model without a price refuses the turn. The ledger keeps integer
 //! micro-dollars (1 USD = 1 000 000), never a running `f64`; the bot's cap is in cents.
+//!
+//! The ledger fails closed: a day it cannot read counts as "cap reached", and a value it cannot
+//! parse is never overwritten. Each increment is one SQLite transaction
+//! (`FondationStore::update_kv`), so several ledgers on one database never lose an update.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::{Local, TimeZone};
-use fondation_store::FondationStore;
 use fondation_store::usage::{
     ModelPrice, load_model_prices, local_day_from_ms, native_model_price_with,
 };
+use fondation_store::{FondationStore, StoreError};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
@@ -41,18 +46,31 @@ pub struct Usage {
     pub reasoning: u64,
 }
 
+/// Tokens as billed by the vendor (see [`Usage::billed`]): the only usage the ledger takes, so
+/// raw usage (OpenAI reasoning counted twice) cannot reach it.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct BilledUsage(Usage);
+
+impl BilledUsage {
+    /// The billed tokens; `reasoning` is always 0 here.
+    pub fn tokens(&self) -> &Usage {
+        &self.0
+    }
+}
+
 impl Usage {
-    /// Tokens as billed: for xAI, reasoning folded into output. `reasoning` is 0 afterwards.
-    pub fn billed(self, vendor: NativeVendor) -> Usage {
+    /// Tokens as billed: for xAI, reasoning folded into output; for OpenAI and Anthropic,
+    /// reasoning dropped (already in output).
+    pub fn billed(self, vendor: NativeVendor) -> BilledUsage {
         let output = match vendor {
             NativeVendor::Xai => self.output.saturating_add(self.reasoning),
             NativeVendor::Anthropic | NativeVendor::Openai => self.output,
         };
-        Usage {
+        BilledUsage(Usage {
             output,
             reasoning: 0,
             ..self
-        }
+        })
     }
 
     /// Prompt size of the request: input plus cache read and cache write.
@@ -85,7 +103,8 @@ pub fn rates_for_store(model: &str, store: &FondationStore) -> Option<ModelRates
 /// Cost in USD of one request. Every rate doubles when the prompt reaches the model's
 /// long-context threshold.
 pub fn request_cost_usd(vendor: NativeVendor, rates: ModelRates, usage: &Usage) -> f64 {
-    let u = usage.billed(vendor);
+    let billed = usage.billed(vendor);
+    let u = billed.tokens();
     let (i, o, cr, cw) = rates.rates;
     let factor = match rates.long_context_tokens {
         Some(t) if u.prompt_tokens() >= t => 2.0,
@@ -114,7 +133,8 @@ pub fn usd_to_micro(usd: f64) -> u64 {
     }
 }
 
-/// A bot's cap in whole cents (P2 granularity), from the USD value of `BotLimits`.
+/// A bot's cap in whole cents (P2 granularity), from the USD value of `BotLimits`, rounded to the
+/// nearest cent (5.004 gives 500). Zero, negative or NaN gives 0: every request is refused.
 pub fn limit_cents(max_cost_usd_per_day: f64) -> u64 {
     if max_cost_usd_per_day.is_nan() || max_cost_usd_per_day <= 0.0 {
         return 0;
@@ -145,6 +165,65 @@ impl DayCost {
     pub fn cap_reached(&self, limit_cents: u64) -> bool {
         self.micro_usd >= limit_cents.saturating_mul(10_000)
     }
+
+    /// Sum of two amounts, every counter saturating; the day is `self`'s.
+    fn plus(&self, other: &DayCost) -> DayCost {
+        DayCost {
+            day: self.day.clone(),
+            micro_usd: self.micro_usd.saturating_add(other.micro_usd),
+            input_tokens: self.input_tokens.saturating_add(other.input_tokens),
+            output_tokens: self.output_tokens.saturating_add(other.output_tokens),
+            cache_read_tokens: self
+                .cache_read_tokens
+                .saturating_add(other.cache_read_tokens),
+            cache_write_tokens: self
+                .cache_write_tokens
+                .saturating_add(other.cache_write_tokens),
+            requests: self.requests.saturating_add(other.requests),
+        }
+    }
+}
+
+/// Why the ledger cannot vouch for a day. Either way the turn stops: the cap counts as reached.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum CostError {
+    /// The stored day could not be read or parsed (it is left as is).
+    #[error("cost ledger unreadable")]
+    Unreadable,
+    /// The new total could not be written; it is kept in memory and written with the next one.
+    #[error("cost ledger write failed: {0}")]
+    Write(String),
+}
+
+impl CostError {
+    /// Report line of the stopped turn ("Limit reached: daily cost (...)").
+    pub fn limit_report(&self) -> &'static str {
+        match self {
+            CostError::Unreadable => "Limit reached: daily cost (unreadable ledger)",
+            CostError::Write(_) => "Limit reached: daily cost (ledger write failed)",
+        }
+    }
+}
+
+/// Error inside the ledger transaction.
+enum TxError {
+    Corrupt,
+    Store(StoreError),
+}
+
+impl From<StoreError> for TxError {
+    fn from(e: StoreError) -> Self {
+        TxError::Store(e)
+    }
+}
+
+impl From<TxError> for CostError {
+    fn from(e: TxError) -> Self {
+        match e {
+            TxError::Corrupt | TxError::Store(StoreError::Json(_)) => CostError::Unreadable,
+            TxError::Store(e) => CostError::Write(e.to_string()),
+        }
+    }
 }
 
 /// Key of a bot's day in `kv_settings`.
@@ -152,67 +231,120 @@ pub fn cost_key(bot_id: &str, day: &str) -> String {
     format!("bots.cost.{bot_id}.{day}")
 }
 
-/// Local civil day ("AAAA-MM-JJ") of the Mac at `now_ms`.
+/// Local civil day ("AAAA-MM-JJ") of the Mac at `now_ms` (its zone's offset at that instant).
 pub fn local_day(now_ms: i64) -> String {
-    let offset_min = Local
+    local_day_in(&Local, now_ms)
+}
+
+/// Civil day at `now_ms` in the zone `tz`, with the offset in force at that instant.
+pub fn local_day_in<Tz: TimeZone>(tz: &Tz, now_ms: i64) -> String {
+    let offset_min = tz
         .timestamp_millis_opt(now_ms)
         .single()
-        .map(|d| d.offset().local_minus_utc() / 60)
+        .map(|d| d.fixed_offset().offset().local_minus_utc() / 60)
         .unwrap_or(0);
     local_day_from_ms(now_ms, offset_min)
 }
 
 /// Per-bot, per-day cost ledger in `kv_settings` (`bots.cost.<bot_id>.<day>`).
+///
+/// Each `add` is one `BEGIN IMMEDIATE` transaction (read, add, write), so any number of ledgers
+/// on the same database stay exact. An amount whose write failed stays in this ledger's memory
+/// (`pending`): `get` adds it, so the cap still applies in this process, and the next `add`
+/// writes it. Build one ledger per daemon so that memory is shared by every turn.
 pub struct CostLedger {
     store: Arc<FondationStore>,
-    /// Serializes read, add and write so two requests never lose one another.
-    lock: Mutex<()>,
+    /// Amounts not yet written, by kv key.
+    pending: Mutex<HashMap<String, DayCost>>,
 }
 
 impl CostLedger {
     pub fn new(store: Arc<FondationStore>) -> Self {
         Self {
             store,
-            lock: Mutex::new(()),
+            pending: Mutex::new(HashMap::new()),
         }
     }
 
-    pub fn get(&self, bot_id: &str, day: &str) -> DayCost {
-        let mut d = self
-            .store
-            .get_kv(&cost_key(bot_id, day))
-            .ok()
-            .flatten()
-            .and_then(|v| serde_json::from_value::<DayCost>(v).ok())
-            .unwrap_or_default();
+    /// The day's total (stored plus not yet written). `Err` when the stored day cannot be read:
+    /// the caller treats the cap as reached.
+    pub fn get(&self, bot_id: &str, day: &str) -> Result<DayCost, CostError> {
+        let key = cost_key(bot_id, day);
+        let stored = match self.store.get_kv(&key) {
+            Ok(None) => DayCost::default(),
+            Ok(Some(v)) => serde_json::from_value::<DayCost>(v).map_err(|_| {
+                tracing::warn!(bot_id, key = %key, "bot_cost_read_failed");
+                CostError::Unreadable
+            })?,
+            Err(_) => {
+                tracing::warn!(bot_id, key = %key, "bot_cost_read_failed");
+                return Err(CostError::Unreadable);
+            }
+        };
+        let mut d = match self.pending.lock().get(&key) {
+            Some(p) => stored.plus(p),
+            None => stored,
+        };
         d.day = day.to_string();
-        d
+        Ok(d)
     }
 
-    /// Adds one request (`usd` rounded up to the micro-dollar) and returns the new day total.
-    /// Pass the billed usage (`Usage::billed`) so xAI reasoning shows in the output tokens.
-    pub fn add(&self, bot_id: &str, day: &str, usage: &Usage, usd: f64, now_ms: i64) -> DayCost {
-        let _guard = self.lock.lock();
-        let mut d = self.get(bot_id, day);
-        d.micro_usd = d.micro_usd.saturating_add(usd_to_micro(usd));
-        d.input_tokens = d.input_tokens.saturating_add(usage.input);
-        d.output_tokens = d
-            .output_tokens
-            .saturating_add(usage.output.saturating_add(usage.reasoning));
-        d.cache_read_tokens = d.cache_read_tokens.saturating_add(usage.cache_read);
-        d.cache_write_tokens = d.cache_write_tokens.saturating_add(usage.cache_write);
-        d.requests = d.requests.saturating_add(1);
-        let written = serde_json::to_value(&d)
-            .map_err(|e| e.to_string())
-            .and_then(|v| {
-                self.store
-                    .put_kv(&cost_key(bot_id, day), &v, now_ms)
-                    .map_err(|e| e.to_string())
-            });
-        if let Err(error) = written {
-            tracing::warn!(bot_id, %error, "bot_cost_write_failed");
+    /// Adds one request (`usd` rounded up to the micro-dollar) in one transaction and returns
+    /// the new day total. On `Err` nothing is overwritten, the amount stays in memory and the
+    /// caller stops the turn ([`CostError::limit_report`]).
+    pub fn add(
+        &self,
+        bot_id: &str,
+        day: &str,
+        usage: &BilledUsage,
+        usd: f64,
+        now_ms: i64,
+    ) -> Result<DayCost, CostError> {
+        let key = cost_key(bot_id, day);
+        let u = usage.tokens();
+        let this = DayCost {
+            day: day.to_string(),
+            micro_usd: usd_to_micro(usd),
+            input_tokens: u.input,
+            output_tokens: u.output,
+            cache_read_tokens: u.cache_read,
+            cache_write_tokens: u.cache_write,
+            requests: 1,
+        };
+        let mut pending = self.pending.lock();
+        let delta = match pending.get(&key) {
+            Some(p) => p.plus(&this),
+            None => this,
+        };
+        let written = self.store.update_kv(&key, now_ms, |cur| {
+            let stored = match cur {
+                None => DayCost::default(),
+                Some(v) => serde_json::from_value::<DayCost>(v).map_err(|_| TxError::Corrupt)?,
+            };
+            let mut total = stored.plus(&delta);
+            total.day = day.to_string();
+            let v = serde_json::to_value(&total).map_err(StoreError::from)?;
+            Ok::<_, TxError>((v, total))
+        });
+        match written {
+            Ok(total) => {
+                pending.remove(&key);
+                Ok(total)
+            }
+            Err(e) => {
+                let e = CostError::from(e);
+                match e {
+                    CostError::Unreadable => {
+                        tracing::warn!(bot_id, key = %key, "bot_cost_read_failed")
+                    }
+                    CostError::Write(_) => {
+                        tracing::warn!(bot_id, key = %key, "bot_cost_write_failed")
+                    }
+                }
+                pending.insert(key, delta);
+                Err(e)
+            }
         }
-        d
     }
 }
 
@@ -221,9 +353,12 @@ impl CostLedger {
 pub struct BotSpend {
     pub bot_id: String,
     pub bot_name: String,
+    /// Today's total; zero when `ledger_error` is set.
     pub today: DayCost,
     pub limit_usd: f64,
     pub limit_cents: u64,
+    /// The day could not be read: shown as such (the bot's turns are refused).
+    pub ledger_error: Option<CostError>,
 }
 
 /// Today's spend of every native bot (provider bots are left out).
@@ -231,12 +366,25 @@ pub fn native_bot_spend(ledger: &CostLedger, bots: &[Bot], now_ms: i64) -> Vec<B
     let day = local_day(now_ms);
     bots.iter()
         .filter(|b| matches!(b.engine, BotEngine::Native { .. }))
-        .map(|b| BotSpend {
-            bot_id: b.id.clone(),
-            bot_name: b.name.clone(),
-            today: ledger.get(&b.id, &day),
-            limit_usd: b.limits.max_cost_usd_per_day,
-            limit_cents: limit_cents(b.limits.max_cost_usd_per_day),
+        .map(|b| {
+            let (today, ledger_error) = match ledger.get(&b.id, &day) {
+                Ok(d) => (d, None),
+                Err(e) => (
+                    DayCost {
+                        day: day.clone(),
+                        ..DayCost::default()
+                    },
+                    Some(e),
+                ),
+            };
+            BotSpend {
+                bot_id: b.id.clone(),
+                bot_name: b.name.clone(),
+                today,
+                limit_usd: b.limits.max_cost_usd_per_day,
+                limit_cents: limit_cents(b.limits.max_cost_usd_per_day),
+                ledger_error,
+            }
         })
         .collect()
 }
@@ -330,12 +478,12 @@ mod tests {
             ..Default::default()
         };
         assert!(close(request_cost_usd(NativeVendor::Xai, r, &u), 5.0));
-        assert_eq!(u.billed(NativeVendor::Xai).output, 2_000_000);
+        assert_eq!(u.billed(NativeVendor::Xai).tokens().output, 2_000_000);
         // OpenAI and Anthropic already count reasoning in the output tokens.
         let r = rates_for("gpt-6.2-sol", &[]).unwrap();
         assert!(close(request_cost_usd(NativeVendor::Openai, r, &u), 10.0));
-        assert_eq!(u.billed(NativeVendor::Openai).output, 1_000_000);
-        assert_eq!(u.billed(NativeVendor::Openai).reasoning, 0);
+        assert_eq!(u.billed(NativeVendor::Openai).tokens().output, 1_000_000);
+        assert_eq!(u.billed(NativeVendor::Openai).tokens().reasoning, 0);
     }
 
     #[test]
@@ -388,24 +536,29 @@ mod tests {
         assert_eq!(usd_to_micro(f64::INFINITY), u64::MAX);
     }
 
+    fn billed(input: u64, output: u64) -> BilledUsage {
+        Usage {
+            input,
+            output,
+            ..Default::default()
+        }
+        .billed(NativeVendor::Anthropic)
+    }
+
     #[test]
     fn ledger_accumulates_per_bot_and_day() {
         let (_d, store) = test_store();
         let ledger = CostLedger::new(store.clone());
-        let u = Usage {
-            input: 10,
-            output: 5,
-            ..Default::default()
-        };
-        ledger.add("bot_a", "2026-12-15", &u, 1.25, 1);
-        let d = ledger.add("bot_a", "2026-12-15", &u, 2.0, 2);
+        let u = billed(10, 5);
+        ledger.add("bot_a", "2026-12-15", &u, 1.25, 1).unwrap();
+        let d = ledger.add("bot_a", "2026-12-15", &u, 2.0, 2).unwrap();
         assert_eq!(d.micro_usd, 3_250_000);
         assert!(close(d.usd(), 3.25));
         assert_eq!((d.requests, d.input_tokens, d.output_tokens), (2, 20, 10));
         assert_eq!(d.day, "2026-12-15");
-        assert_eq!(ledger.get("bot_a", "2026-12-16").micro_usd, 0);
-        assert_eq!(ledger.get("bot_a", "2026-12-16").day, "2026-12-16");
-        assert_eq!(ledger.get("bot_b", "2026-12-15").micro_usd, 0);
+        let next = ledger.get("bot_a", "2026-12-16").unwrap();
+        assert_eq!((next.micro_usd, next.day.as_str()), (0, "2026-12-16"));
+        assert_eq!(ledger.get("bot_b", "2026-12-15").unwrap().micro_usd, 0);
         // Persisted under the documented key, read back by a fresh ledger.
         assert!(
             store
@@ -413,7 +566,10 @@ mod tests {
                 .unwrap()
                 .is_some()
         );
-        assert_eq!(CostLedger::new(store).get("bot_a", "2026-12-15"), d);
+        assert_eq!(
+            CostLedger::new(store).get("bot_a", "2026-12-15").unwrap(),
+            d
+        );
     }
 
     #[test]
@@ -422,10 +578,153 @@ mod tests {
         let ledger = CostLedger::new(store);
         let mut d = DayCost::default();
         for i in 0..1000 {
-            d = ledger.add("bot_a", "2026-12-15", &Usage::default(), 0.001, i);
+            d = ledger
+                .add("bot_a", "2026-12-15", &billed(0, 0), 0.001, i)
+                .unwrap();
         }
         assert_eq!(d.micro_usd, 1_000_000);
         assert_eq!(d.requests, 1000);
+    }
+
+    #[test]
+    fn two_ledgers_in_parallel_lose_nothing() {
+        let (_d, store) = test_store();
+        let ledgers = [
+            Arc::new(CostLedger::new(store.clone())),
+            Arc::new(CostLedger::new(store.clone())),
+        ];
+        let threads: Vec<_> = (0..8)
+            .map(|t| {
+                let l = ledgers[t % 2].clone();
+                std::thread::spawn(move || {
+                    for i in 0..100 {
+                        l.add("bot_a", "2026-12-15", &billed(1, 1), 0.01, i)
+                            .unwrap();
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        let d = CostLedger::new(store).get("bot_a", "2026-12-15").unwrap();
+        assert_eq!(d.micro_usd, 8_000_000);
+        assert_eq!(
+            (d.requests, d.input_tokens, d.output_tokens),
+            (800, 800, 800)
+        );
+    }
+
+    fn raw_db(dir: &tempfile::TempDir) -> rusqlite::Connection {
+        let c = rusqlite::Connection::open(dir.path().join("state.sqlite")).unwrap();
+        c.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+        c
+    }
+
+    #[test]
+    fn corrupt_value_fails_closed_and_is_never_overwritten() {
+        let (dir, store) = test_store();
+        let ledger = CostLedger::new(store.clone());
+        let key = cost_key("bot_a", "2026-12-15");
+        // Valid JSON of another shape.
+        store.put_kv(&key, &serde_json::json!("junk"), 1).unwrap();
+        assert_eq!(
+            ledger.get("bot_a", "2026-12-15"),
+            Err(CostError::Unreadable)
+        );
+        assert_eq!(
+            ledger.add("bot_a", "2026-12-15", &billed(1, 1), 0.5, 2),
+            Err(CostError::Unreadable)
+        );
+        assert_eq!(store.get_kv(&key).unwrap(), Some(serde_json::json!("junk")));
+        // Text that is not JSON at all.
+        raw_db(&dir)
+            .execute(
+                "UPDATE kv_settings SET json = 'not json{' WHERE key = ?1",
+                [format!("kv:{key}")],
+            )
+            .unwrap();
+        assert_eq!(
+            ledger.get("bot_a", "2026-12-15"),
+            Err(CostError::Unreadable)
+        );
+        assert_eq!(
+            ledger.add("bot_a", "2026-12-15", &billed(1, 1), 0.5, 3),
+            Err(CostError::Unreadable)
+        );
+        let raw: String = raw_db(&dir)
+            .query_row(
+                "SELECT json FROM kv_settings WHERE key = ?1",
+                [format!("kv:{key}")],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(raw, "not json{");
+        // Another day and another bot are not affected.
+        assert_eq!(ledger.get("bot_a", "2026-12-16").unwrap().micro_usd, 0);
+        assert_eq!(
+            CostError::Unreadable.limit_report(),
+            "Limit reached: daily cost (unreadable ledger)"
+        );
+    }
+
+    #[test]
+    fn failed_writes_keep_the_total_in_memory() {
+        let (dir, store) = test_store();
+        let ledger = CostLedger::new(store.clone());
+        ledger
+            .add("bot_a", "2026-12-15", &billed(1, 0), 1.0, 1)
+            .unwrap();
+        let db = raw_db(&dir);
+        db.execute_batch(
+            "CREATE TRIGGER no_cost_insert BEFORE INSERT ON kv_settings
+               WHEN NEW.key LIKE 'kv:bots.cost.%' BEGIN SELECT RAISE(ABORT, 'disk full'); END;
+             CREATE TRIGGER no_cost_update BEFORE UPDATE ON kv_settings
+               WHEN NEW.key LIKE 'kv:bots.cost.%' BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+        )
+        .unwrap();
+        for i in 0..3 {
+            let r = ledger.add("bot_a", "2026-12-15", &billed(1, 0), 1.0, 10 + i);
+            assert!(matches!(r, Err(CostError::Write(_))), "{r:?}");
+        }
+        // The cap still sees all four requests in this process.
+        let d = ledger.get("bot_a", "2026-12-15").unwrap();
+        assert_eq!((d.micro_usd, d.requests, d.input_tokens), (4_000_000, 4, 4));
+        assert!(d.cap_reached(400));
+        // Once the disk is back, the pending amount is written with the next request.
+        db.execute_batch("DROP TRIGGER no_cost_insert; DROP TRIGGER no_cost_update;")
+            .unwrap();
+        let d = ledger
+            .add("bot_a", "2026-12-15", &billed(1, 0), 1.0, 20)
+            .unwrap();
+        assert_eq!((d.micro_usd, d.requests), (5_000_000, 5));
+        let fresh = CostLedger::new(store).get("bot_a", "2026-12-15").unwrap();
+        assert_eq!(fresh, d);
+        assert_eq!(ledger.get("bot_a", "2026-12-15").unwrap(), d);
+        assert_eq!(
+            CostError::Write("x".into()).limit_report(),
+            "Limit reached: daily cost (ledger write failed)"
+        );
+    }
+
+    #[test]
+    fn ledger_saturates_near_the_top() {
+        let (_d, store) = test_store();
+        let ledger = CostLedger::new(store);
+        ledger
+            .add(
+                "bot_a",
+                "2026-12-15",
+                &billed(u64::MAX, 0),
+                f64::INFINITY,
+                1,
+            )
+            .unwrap();
+        let d = ledger
+            .add("bot_a", "2026-12-15", &billed(5, 0), 1.0, 2)
+            .unwrap();
+        assert_eq!((d.micro_usd, d.input_tokens), (u64::MAX, u64::MAX));
+        assert!(d.cap_reached(u64::MAX));
     }
 
     #[test]
@@ -454,10 +753,53 @@ mod tests {
     }
 
     #[test]
-    fn local_day_is_a_civil_day() {
-        let d = local_day(1_765_843_200_000);
-        assert_eq!(d.len(), 10);
-        assert!(d.starts_with("2025-12-1"), "{d}");
+    fn local_day_follows_the_offset_at_midnight() {
+        let la_winter = chrono::FixedOffset::west_opt(8 * 3600).unwrap();
+        let paris = chrono::FixedOffset::east_opt(3600).unwrap();
+        // 2026-12-16 08:00 UTC is midnight in Los Angeles (UTC-8).
+        assert_eq!(local_day_in(&la_winter, 1_797_407_999_000), "2026-12-15");
+        assert_eq!(local_day_in(&la_winter, 1_797_408_000_000), "2026-12-16");
+        // 2026-12-15 23:00 UTC is midnight in Paris (UTC+1).
+        assert_eq!(local_day_in(&paris, 1_797_375_599_000), "2026-12-15");
+        assert_eq!(local_day_in(&paris, 1_797_375_600_000), "2026-12-16");
+    }
+
+    /// Runs `dst_child` in a child process with `TZ=America/Los_Angeles`, so `chrono::Local`
+    /// really follows the daylight saving change (the parent's zone is left alone).
+    #[test]
+    fn local_day_follows_daylight_saving_in_los_angeles() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "engine_native::cost::tests::dst_child",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env("TZ", "America/Los_Angeles")
+            .env("FONDATION_COST_DST_CHILD", "1")
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains("dst_child_checked"), "{text}");
+    }
+
+    #[test]
+    fn dst_child() {
+        if std::env::var("FONDATION_COST_DST_CHILD").is_err() {
+            return;
+        }
+        // 2026-03-08: midnight is still PST (08:00 UTC); the next midnight is PDT (07:00 UTC).
+        assert_eq!(local_day(1_772_956_799_000), "2026-03-07");
+        assert_eq!(local_day(1_772_956_800_000), "2026-03-08");
+        assert_eq!(local_day(1_773_039_599_000), "2026-03-08");
+        assert_eq!(local_day(1_773_039_600_000), "2026-03-09");
+        // Summer (PDT) and winter (PST) midnights.
+        assert_eq!(local_day(1_782_889_199_000), "2026-06-30");
+        assert_eq!(local_day(1_782_889_200_000), "2026-07-01");
+        assert_eq!(local_day(1_797_407_999_000), "2026-12-15");
+        assert_eq!(local_day(1_797_408_000_000), "2026-12-16");
+        println!("dst_child_checked");
     }
 
     #[test]
@@ -473,17 +815,11 @@ mod tests {
             secret_id: "BOT_XAI_API_KEY".into(),
         };
         let now = 1_765_843_200_000;
-        ledger.add(
-            "bot_n",
-            &local_day(now),
-            &Usage {
-                input: 3,
-                ..Default::default()
-            },
-            0.5,
-            now,
-        );
-        let spend = native_bot_spend(&ledger, &[provider, native], now);
+        ledger
+            .add("bot_n", &local_day(now), &billed(3, 0), 0.5, now)
+            .unwrap();
+        let bots = [provider, native];
+        let spend = native_bot_spend(&ledger, &bots, now);
         assert_eq!(spend.len(), 1);
         let s = &spend[0];
         assert_eq!(
@@ -494,5 +830,17 @@ mod tests {
         assert_eq!(s.limit_cents, 500);
         assert_eq!(s.today.micro_usd, 500_000);
         assert_eq!(s.today.day, local_day(now));
+        assert_eq!(s.ledger_error, None);
+        // An unreadable day shows as such, never as zero spent.
+        ledger
+            .store
+            .put_kv(
+                &cost_key("bot_n", &local_day(now)),
+                &serde_json::json!(7),
+                1,
+            )
+            .unwrap();
+        let s = &native_bot_spend(&ledger, &bots, now)[0];
+        assert_eq!(s.ledger_error, Some(CostError::Unreadable));
     }
 }

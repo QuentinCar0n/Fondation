@@ -30,6 +30,7 @@ const MAX_SECRET_NAME: usize = 64;
 const LOCAL_PHONE: &str = "Use the international format, like +33612345678.";
 const BAD_PHONE_LENGTH: &str = "A phone number has 8 to 15 digits after the +.";
 const BAD_HANDLE: &str = "Enter a phone number like +33612345678 or an email address.";
+const BAD_EMAIL: &str = "Enter an email address like name@example.com.";
 const SAVE_FAILED: &str = "Could not save the channel settings.";
 const CURSOR_SAVE_FAILED: &str = "Could not save the channel position.";
 
@@ -106,12 +107,41 @@ pub struct BotChannelStats {
     pub telegram: ChannelStats,
 }
 
-/// An iMessage handle as Messages stores it: `+` and 8 to 15 digits, or a lowercased email.
+/// Bidi marks and zero-width characters that Contacts and other apps wrap around a copied
+/// handle: removed before anything else.
+fn is_invisible_format(c: char) -> bool {
+    matches!(
+        c,
+        '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}'
+    )
+}
+
+/// Strips `prefix` when `s` starts with it, ignoring ASCII case.
+fn strip_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
+    let head = s.get(..prefix.len())?;
+    head.eq_ignore_ascii_case(prefix)
+        .then(|| &s[prefix.len()..])
+}
+
+/// An iMessage handle as Messages stores it: `+` and 8 to 15 digits (the first one not 0), or
+/// a lowercased email. A pasted `mailto:` or `tel:` link, surrounding `<>`, bidi marks and
+/// zero-width characters are accepted and removed; a non-breaking space counts as a space.
 /// The error is fixed text shown to the user: it never quotes the input.
 pub fn normalize_handle(raw: &str) -> Result<String, String> {
-    let s = raw.trim();
+    let cleaned: String = raw
+        .chars()
+        .filter(|&c| !is_invisible_format(c))
+        .map(|c| if c == '\u{A0}' { ' ' } else { c })
+        .collect();
+    let mut s = cleaned.trim();
+    if let Some(inner) = s.strip_prefix('<').and_then(|r| r.strip_suffix('>')) {
+        s = inner.trim();
+    }
+    if let Some(rest) = strip_prefix_ci(s, "mailto:").or_else(|| strip_prefix_ci(s, "tel:")) {
+        s = rest.trim();
+    }
     if s.contains('@') {
-        return normalize_email(s).ok_or_else(|| BAD_HANDLE.to_string());
+        return normalize_email(s).ok_or_else(|| BAD_EMAIL.to_string());
     }
     let compact: String = s
         .chars()
@@ -124,7 +154,9 @@ pub fn normalize_handle(raw: &str) -> Result<String, String> {
     if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
         return Err(BAD_HANDLE.to_string());
     }
-    if !plus {
+    // No country code starts with 0: `+0...` is a local number with a `+` in front, and `00`
+    // then a country code is not the stored form either (the brief asks for `+`).
+    if !plus || digits.starts_with('0') {
         return Err(LOCAL_PHONE.to_string());
     }
     if !(8..=15).contains(&digits.len()) {
@@ -133,16 +165,18 @@ pub fn normalize_handle(raw: &str) -> Result<String, String> {
     Ok(format!("+{digits}"))
 }
 
+/// One `@`; a local part and a domain of plain characters (letters, digits and the usual
+/// email punctuation), no empty dot-separated part (so no `..`), a dot in the domain. Any
+/// space, control or invisible character left after the cleanup refuses the address.
 fn normalize_email(s: &str) -> Option<String> {
-    if s.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return None;
-    }
     let (local, domain) = s.split_once('@')?;
-    if local.is_empty() || domain.contains('@') {
-        return None;
-    }
-    let (name, tld) = domain.rsplit_once('.')?;
-    if name.is_empty() || tld.is_empty() || domain.starts_with('.') {
+    let local_ok = |c: char| c.is_alphanumeric() || "!#$%&'*+/=?^_`{|}~-".contains(c);
+    let domain_ok = |c: char| c.is_alphanumeric() || c == '-';
+    let parts_ok = |part: &str, ok: &dyn Fn(char) -> bool| {
+        part.split('.')
+            .all(|label| !label.is_empty() && label.chars().all(ok))
+    };
+    if !parts_ok(local, &local_ok) || !domain.contains('.') || !parts_ok(domain, &domain_ok) {
         return None;
     }
     Some(s.to_lowercase())
@@ -151,15 +185,18 @@ fn normalize_email(s: &str) -> Option<String> {
 /// Vault name of a bot's Telegram token. A canonical bot id (`bot_` and lowercase hex, as
 /// the daemon creates them) keeps its whole hex part, uppercased: the first 8 characters of
 /// a UUIDv7 are its timestamp, shared by bots created within the same minute, so a shorter
-/// name would let one bot's token overwrite another's. Any other id is hashed, behind an `H`
-/// that hex never contains, so the two forms never meet.
+/// name would let one bot's token overwrite another's. Any other input (no `bot_` prefix,
+/// other characters, too long) is hashed, behind an `H` that hex never contains: the
+/// canonical form maps one-to-one from `bot_<hex>`, so the two forms never meet.
 pub fn telegram_secret_name(bot_id: &str) -> String {
-    let rest = bot_id.strip_prefix("bot_").unwrap_or(bot_id);
-    let hex_only = !rest.is_empty()
-        && rest
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-    if hex_only && VAULT_PREFIX.len() + rest.len() <= MAX_SECRET_NAME {
+    let canonical = bot_id.strip_prefix("bot_").filter(|rest| {
+        !rest.is_empty()
+            && VAULT_PREFIX.len() + rest.len() <= MAX_SECRET_NAME
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    });
+    if let Some(rest) = canonical {
         return format!("{VAULT_PREFIX}{}", rest.to_ascii_uppercase());
     }
     let digest = Sha256::digest(bot_id.as_bytes());
@@ -399,6 +436,128 @@ mod tests {
             let e = normalize_handle(raw).unwrap_err();
             assert!(!e.contains(raw), "{e}");
         }
+    }
+
+    #[test]
+    fn normalize_strips_links_and_brackets() {
+        assert_eq!(
+            normalize_handle("mailto:Q@Example.com").unwrap(),
+            "q@example.com"
+        );
+        assert_eq!(
+            normalize_handle(" <MAILTO:q@example.com> ").unwrap(),
+            "q@example.com"
+        );
+        assert_eq!(
+            normalize_handle("<q@example.com>").unwrap(),
+            "q@example.com"
+        );
+        assert_eq!(
+            normalize_handle("tel:+33 6 12 34 56 78").unwrap(),
+            "+33612345678"
+        );
+        assert_eq!(
+            normalize_handle("TEL:+33612345678").unwrap(),
+            "+33612345678"
+        );
+    }
+
+    #[test]
+    fn normalize_refuses_malformed_emails_with_fixed_text() {
+        for raw in [
+            "a@x..co",
+            "a..b@x.co",
+            ".a@x.co",
+            "a@.x.co",
+            "a@x.co.",
+            "a@xco",
+            "a@b",
+            "@x.co",
+            "a@",
+            "a@@x.co",
+            "a b@x.co",
+            "a@x .co",
+            "a\u{2060}b@x.co",
+            "a\u{AD}b@x.co",
+            "a\tb@x.co",
+            "<a@x.co",
+            "a<b>@x.co",
+            "a,b@x.co",
+            "a;b@x.co",
+            "\"a\"@x.co",
+            "a@x_y.co",
+        ] {
+            let e = normalize_handle(raw).unwrap_err();
+            assert_eq!(
+                e, "Enter an email address like name@example.com.",
+                "{raw:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn normalize_ignores_invisible_marks_from_contacts() {
+        // Contacts wraps a copied number in bidi isolates or embeddings.
+        assert_eq!(
+            normalize_handle("\u{202A}+33 6 12 34 56 78\u{202C}").unwrap(),
+            "+33612345678"
+        );
+        assert_eq!(
+            normalize_handle("\u{2068}+1\u{a0}(415) 555-0100\u{2069}").unwrap(),
+            "+14155550100"
+        );
+        assert_eq!(
+            normalize_handle("\u{200E}+44\u{200B}20 7946 0958\u{200F}\u{FEFF}").unwrap(),
+            "+442079460958"
+        );
+        assert_eq!(
+            normalize_handle("\u{200B}Q@Example.co\u{200D}").unwrap(),
+            "q@example.co"
+        );
+        // Every listed mark is removed.
+        for c in ('\u{200B}'..='\u{200F}')
+            .chain('\u{202A}'..='\u{202E}')
+            .chain('\u{2066}'..='\u{2069}')
+            .chain(['\u{FEFF}'])
+        {
+            assert_eq!(
+                normalize_handle(&format!("+336{c}12345678")).unwrap(),
+                "+33612345678",
+                "{:X}",
+                c as u32
+            );
+        }
+    }
+
+    #[test]
+    fn normalize_refuses_zero_country_codes() {
+        for raw in [
+            "+0612345678",
+            "+00 33 6 12 34 56 78",
+            "0033612345678",
+            "0033 6 12 34 56 78",
+        ] {
+            assert_eq!(
+                normalize_handle(raw).unwrap_err(),
+                "Use the international format, like +33612345678.",
+                "{raw}"
+            );
+        }
+    }
+
+    #[test]
+    fn secret_name_needs_the_bot_prefix_for_the_readable_form() {
+        assert_eq!(telegram_secret_name("bot_ab"), "TELEGRAM_BOT_AB");
+        assert_ne!(telegram_secret_name("ab"), telegram_secret_name("bot_ab"));
+        assert!(telegram_secret_name("ab").starts_with("TELEGRAM_BOT_H"));
+        assert!(telegram_secret_name("").starts_with("TELEGRAM_BOT_H"));
+        assert!(telegram_secret_name("bot_").starts_with("TELEGRAM_BOT_H"));
+        // 51 hex is the longest readable form (64 characters), 52 is hashed.
+        let max = telegram_secret_name(&format!("bot_{}", "a".repeat(51)));
+        assert_eq!(max.len(), 64);
+        assert!(!max.starts_with("TELEGRAM_BOT_H"));
+        let over = telegram_secret_name(&format!("bot_{}", "a".repeat(52)));
+        assert!(over.starts_with("TELEGRAM_BOT_H") && valid_secret_name(&over));
     }
 
     #[test]

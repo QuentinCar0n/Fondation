@@ -27,6 +27,8 @@
 	<string>15.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Fondation sends your bot's replies through Messages.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Fondation</string>
 	<key>NSPrincipalClass</key>

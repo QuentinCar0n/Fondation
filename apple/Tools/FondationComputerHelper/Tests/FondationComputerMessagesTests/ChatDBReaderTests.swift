@@ -1,0 +1,269 @@
+import Foundation
+import SQLite3
+import Testing
+
+@testable import FondationComputerMessages
+
+/// A throwaway `chat.db` with the columns the reader uses (same names and types as Messages),
+/// in WAL mode like the real one. Tests never open `ChatDBReader.defaultPath`.
+final class FixtureDB {
+    let dir: URL
+    let path: String
+    private var db: OpaquePointer?
+
+    static let schema = """
+        PRAGMA journal_mode = WAL;
+        CREATE TABLE handle (ROWID INTEGER PRIMARY KEY AUTOINCREMENT UNIQUE, id TEXT NOT NULL, \
+        country TEXT, service TEXT NOT NULL, uncanonicalized_id TEXT, person_centric_id TEXT);
+        CREATE TABLE chat (ROWID INTEGER PRIMARY KEY AUTOINCREMENT, guid TEXT UNIQUE NOT NULL, \
+        style INTEGER, state INTEGER, account_id TEXT, chat_identifier TEXT, service_name TEXT);
+        CREATE TABLE message (ROWID INTEGER PRIMARY KEY AUTOINCREMENT, guid TEXT UNIQUE NOT NULL, \
+        text TEXT, replace INTEGER DEFAULT 0, service_center TEXT, handle_id INTEGER DEFAULT 0, \
+        subject TEXT, attributedBody BLOB, version INTEGER DEFAULT 0, type INTEGER DEFAULT 0, \
+        service TEXT, date INTEGER, is_from_me INTEGER DEFAULT 0, item_type INTEGER DEFAULT 0, \
+        associated_message_type INTEGER DEFAULT 0, associated_message_guid TEXT);
+        CREATE TABLE chat_message_join (chat_id INTEGER REFERENCES chat (ROWID) ON DELETE CASCADE, \
+        message_id INTEGER REFERENCES message (ROWID) ON DELETE CASCADE, message_date INTEGER DEFAULT 0, \
+        PRIMARY KEY (chat_id, message_id));
+        INSERT INTO handle (ROWID, id, service) VALUES (1, '+33612345678', 'iMessage');
+        INSERT INTO handle (ROWID, id, service) VALUES (2, 'friend@example.com', 'iMessage');
+        INSERT INTO chat (ROWID, guid, style, service_name) VALUES (1, 'iMessage;-;+33612345678', 45, 'iMessage');
+        INSERT INTO chat (ROWID, guid, style, service_name) VALUES (2, 'iMessage;+;chat123', 43, 'iMessage');
+        INSERT INTO chat (ROWID, guid, style, service_name) VALUES (3, 'SMS;-;+33612345678', 45, 'SMS');
+        """
+
+    init() throws {
+        dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("chatdb-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        path = dir.appendingPathComponent("chat.db").path
+        guard sqlite3_open(path, &db) == SQLITE_OK else { throw FixtureError.sql("open") }
+        try exec(Self.schema)
+    }
+
+    deinit {
+        sqlite3_close_v2(db)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    enum FixtureError: Error { case sql(String) }
+
+    func exec(_ sql: String) throws {
+        guard sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else {
+            throw FixtureError.sql(String(cString: sqlite3_errmsg(db)))
+        }
+    }
+
+    /// Inserts one message (and its chat join when `chat` is set).
+    @discardableResult
+    func insert(
+        rowid: Int64, text: String? = "hello", body: Data? = nil, handle: Int64 = 1, chat: Int64? = 1,
+        fromMe: Bool = false, service: String = "iMessage", date: Int64 = 786_000_000_000_000_000,
+        itemType: Int64 = 0, associated: Int64 = 0
+    ) throws -> Int64 {
+        var stmt: OpaquePointer?
+        let sql = """
+            INSERT INTO message (ROWID, guid, text, attributedBody, handle_id, service, date, \
+            is_from_me, item_type, associated_message_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw FixtureError.sql("prep") }
+        defer { sqlite3_finalize(stmt) }
+        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        sqlite3_bind_int64(stmt, 1, rowid)
+        sqlite3_bind_text(stmt, 2, "guid-\(rowid)", -1, transient)
+        if let text { sqlite3_bind_text(stmt, 3, text, -1, transient) } else { sqlite3_bind_null(stmt, 3) }
+        if let body {
+            _ = body.withUnsafeBytes { sqlite3_bind_blob(stmt, 4, $0.baseAddress, Int32(body.count), transient) }
+        } else {
+            sqlite3_bind_null(stmt, 4)
+        }
+        sqlite3_bind_int64(stmt, 5, handle)
+        sqlite3_bind_text(stmt, 6, service, -1, transient)
+        sqlite3_bind_int64(stmt, 7, date)
+        sqlite3_bind_int64(stmt, 8, fromMe ? 1 : 0)
+        sqlite3_bind_int64(stmt, 9, itemType)
+        sqlite3_bind_int64(stmt, 10, associated)
+        guard sqlite3_step(stmt) == SQLITE_DONE else { throw FixtureError.sql(String(cString: sqlite3_errmsg(db))) }
+        if let chat { try exec("INSERT INTO chat_message_join (chat_id, message_id) VALUES (\(chat), \(rowid))") }
+        return rowid
+    }
+
+    func reader() -> ChatDBReader { ChatDBReader(path: path) }
+}
+
+func sha(_ path: String) -> Data? { FileManager.default.contents(atPath: path) }
+
+struct ChatDBReaderTests {
+    @Test func initReturnsMaxRowidWithoutRows() throws {
+        let f = try FixtureDB()
+        for r in 1...3 { try f.insert(rowid: Int64(r)) }
+        let out = try f.reader().poll(afterRowid: nil, limit: 200)
+        #expect(out.rows.isEmpty)
+        #expect(out.maxRowid == 3)
+    }
+
+    @Test func emptyDatabaseInitIsZero() throws {
+        let f = try FixtureDB()
+        #expect(try f.reader().poll(afterRowid: nil, limit: 200) == IMessagePollResult(maxRowid: 0, rows: []))
+        #expect(try f.reader().poll(afterRowid: 7, limit: 200) == IMessagePollResult(maxRowid: 7, rows: []))
+    }
+
+    @Test func rowsAfterCursorInOrder() throws {
+        let f = try FixtureDB()
+        for r in 1...3 { try f.insert(rowid: Int64(r), text: "m\(r)") }
+        let out = try f.reader().poll(afterRowid: 1, limit: 200)
+        #expect(out.rows.map(\.rowid) == [2, 3])
+        #expect(out.rows.map(\.text) == ["m2", "m3"])
+        #expect(out.maxRowid == 3)
+        let first = try #require(out.rows.first)
+        #expect(first == IMessageRow(
+            rowid: 2, guid: "guid-2", handle: "+33612345678", chatGuid: "iMessage;-;+33612345678",
+            isGroup: false, isFromMe: false, service: "iMessage", text: "m2",
+            dateMs: 786_000_000_000 + 978_307_200_000))
+    }
+
+    @Test func limitIsHonouredAndBounded() throws {
+        let f = try FixtureDB()
+        for r in 1...600 { try f.insert(rowid: Int64(r)) }
+        let two = try f.reader().poll(afterRowid: 0, limit: 2)
+        #expect(two.rows.map(\.rowid) == [1, 2])
+        #expect(two.maxRowid == 2)
+        #expect(try f.reader().poll(afterRowid: 0, limit: 10_000).rows.count == ChatDBReader.maxLimit)
+        #expect(try f.reader().poll(afterRowid: 0, limit: 0).rows.count == 1)
+        #expect(try f.reader().poll(afterRowid: 0, limit: -5).rows.count == 1)
+    }
+
+    @Test func attributedBodyUsedWhenTextIsNull() throws {
+        let f = try FixtureDB()
+        try f.insert(rowid: 1, text: nil, body: blob("hi"))
+        try f.insert(rowid: 2, text: "", body: blob("from body"))
+        try f.insert(rowid: 3, text: nil, body: nil)
+        try f.insert(rowid: 4, text: nil, body: Data([1, 2, 3]))
+        let out = try f.reader().poll(afterRowid: 0, limit: 10)
+        #expect(out.rows.map(\.text) == ["hi", "from body", nil, nil])
+    }
+
+    /// A photo alone is U+FFFC: no text (plan decision 1). A caption keeps its words.
+    @Test func attachmentPlaceholdersAreRemoved() throws {
+        let f = try FixtureDB()
+        try f.insert(rowid: 1, text: "\u{FFFC}")
+        try f.insert(rowid: 2, text: "\u{FFFC}look at this")
+        let out = try f.reader().poll(afterRowid: 0, limit: 10)
+        #expect(out.rows.map(\.text) == [nil, "look at this"])
+    }
+
+    @Test func fromMeGroupAndServiceAreReported() throws {
+        let f = try FixtureDB()
+        try f.insert(rowid: 1, fromMe: true)
+        try f.insert(rowid: 2, handle: 2, chat: 2)
+        try f.insert(rowid: 3, chat: 3, service: "SMS")
+        try f.insert(rowid: 4, chat: nil)
+        let rows = try f.reader().poll(afterRowid: 0, limit: 10).rows
+        #expect(rows.map(\.isFromMe) == [true, false, false, false])
+        // Only style 45 is 1:1; a message with no chat counts as a group (fail closed).
+        #expect(rows.map(\.isGroup) == [false, true, false, true])
+        #expect(rows.map(\.service) == ["iMessage", "iMessage", "SMS", "iMessage"])
+        #expect(rows[1].handle == "friend@example.com")
+        #expect(rows[3].chatGuid == nil)
+    }
+
+    @Test func tapbacksAndSystemRowsAreExcluded() throws {
+        let f = try FixtureDB()
+        try f.insert(rowid: 1)
+        try f.insert(rowid: 2, associated: 2000)
+        try f.insert(rowid: 3, itemType: 1)
+        try f.insert(rowid: 4)
+        try f.insert(rowid: 5, associated: 3001)
+        let out = try f.reader().poll(afterRowid: 0, limit: 10)
+        #expect(out.rows.map(\.rowid) == [1, 4])
+        #expect(out.maxRowid == 5)
+    }
+
+    @Test func messageInTwoChatsComesOnce() throws {
+        let f = try FixtureDB()
+        try f.insert(rowid: 1)
+        try f.exec("INSERT INTO chat_message_join (chat_id, message_id) VALUES (2, 1)")
+        #expect(try f.reader().poll(afterRowid: 0, limit: 10).rows.map(\.rowid) == [1])
+    }
+
+    @Test func dateConvertedToUnixMs() throws {
+        let f = try FixtureDB()
+        try f.insert(rowid: 1, date: 786_000_000_000_000_000)
+        // Rows from old macOS store seconds since 2001.
+        try f.insert(rowid: 2, date: 786_000_000)
+        let rows = try f.reader().poll(afterRowid: 0, limit: 10).rows
+        let expected: Int64 = 786_000_000_000 + 978_307_200_000
+        #expect(rows.map(\.dateMs) == [expected, expected])
+    }
+
+    @Test func rowWrittenAfterOpenIsSeen() throws {
+        let f = try FixtureDB()
+        try f.insert(rowid: 1)
+        let reader = f.reader()
+        #expect(try reader.poll(afterRowid: nil, limit: 10).maxRowid == 1)
+        // Written by the fixture's own WAL connection, never checkpointed.
+        try f.insert(rowid: 2, text: "new")
+        let out = try reader.poll(afterRowid: 1, limit: 10)
+        #expect(out.rows.map(\.text) == ["new"])
+    }
+
+    /// The reader never writes: the database file is byte for byte the same after polls, and
+    /// a write through the reader's flags is refused by SQLite.
+    @Test func readerNeverWrites() throws {
+        let f = try FixtureDB()
+        try f.insert(rowid: 1)
+        try f.exec("PRAGMA wal_checkpoint(TRUNCATE)")
+        let before = sha(f.path)
+        _ = try f.reader().poll(afterRowid: nil, limit: 10)
+        _ = try f.reader().poll(afterRowid: 0, limit: 10)
+        #expect(sha(f.path) == before)
+
+        var db: OpaquePointer?
+        let flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_URI
+        #expect(sqlite3_open_v2(ChatDBReader.readOnlyURI(path: f.path), &db, flags, nil) == SQLITE_OK)
+        defer { sqlite3_close_v2(db) }
+        let rc = sqlite3_exec(db, "DELETE FROM message", nil, nil, nil)
+        #expect(rc == SQLITE_READONLY)
+    }
+
+    @Test func uriEscapesSpecialCharacters() {
+        #expect(ChatDBReader.readOnlyURI(path: "/a b/c?d#e%f.db") == "file:/a b/c%3Fd%23e%25f.db?mode=ro")
+    }
+
+    @Test func unreadableFileIsNoAccess() throws {
+        let f = try FixtureDB()
+        try f.insert(rowid: 1)
+        try f.exec("PRAGMA wal_checkpoint(TRUNCATE)")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: f.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: f.path) }
+        #expect(throws: ChatDBError.noAccess) { try f.reader().poll(afterRowid: nil, limit: 10) }
+        #expect(throws: ChatDBError.noAccess) { try f.reader().poll(afterRowid: 0, limit: 10) }
+    }
+
+    @Test func missingFileIsNoAccess() {
+        let reader = ChatDBReader(path: NSTemporaryDirectory() + "no-such-\(UUID().uuidString)/chat.db")
+        #expect(throws: ChatDBError.noAccess) { try reader.poll(afterRowid: nil, limit: 10) }
+    }
+
+    @Test func wrongSchemaIsUnreadable() throws {
+        let f = try FixtureDB()
+        try f.exec("DROP TABLE chat_message_join")
+        #expect(throws: ChatDBError.self) { try f.reader().poll(afterRowid: 0, limit: 10) }
+        do {
+            _ = try f.reader().poll(afterRowid: 0, limit: 10)
+        } catch {
+            guard case .unreadable(let reason) = error else {
+                Issue.record("expected unreadable, got \(error)")
+                return
+            }
+            // SQLite's fixed text, never the statement or a value.
+            #expect(!reason.contains("chat_message_join"))
+        }
+    }
+
+    @Test func defaultPathIsUnderLibraryMessages() {
+        #expect(ChatDBReader.defaultPath.hasSuffix("/Library/Messages/chat.db"))
+    }
+}

@@ -5,10 +5,24 @@ import Foundation
 /// Order: decode, token (every request, control ones included), control requests, then the
 /// twelve tools with the stop, lock, takeover and never captured checks. Control requests
 /// are handled here without the backend, except `status` and `inspect`.
+///
+/// A name that is none of those goes to `extra` (the `imessage_*` requests of P3) before
+/// the "unknown tool" refusal. Extra requests are not tools a model can call: they skip the
+/// stop, lock, takeover and never captured checks, and can never shadow one of the twelve.
 public final class RequestRouter: Sendable {
+    /// Reply of an extra request.
+    public enum ExtraReply: Sendable, Equatable {
+        case ok(JSONValue)
+        case failure(HelperErrorCode, String)
+    }
+
+    /// `nil`: not an extra request (the router then answers "unknown tool").
+    public typealias ExtraHandler = @Sendable (_ tool: String, _ args: JSONValue) async -> ExtraReply?
+
     private let backend: any ToolBackend
     private let state: HelperState
     private let auth: HelperAuth
+    private let extra: ExtraHandler?
 
     /// Socket mode: `token` gives the expected token at each request (the file may be
     /// rewritten by a restarted daemon). `nil` or `""` refuses every request.
@@ -18,10 +32,13 @@ public final class RequestRouter: Sendable {
         self.init(backend: backend, state: state, auth: .token(token))
     }
 
-    public init(backend: any ToolBackend, state: HelperState, auth: HelperAuth) {
+    public init(
+        backend: any ToolBackend, state: HelperState, auth: HelperAuth, extra: ExtraHandler? = nil
+    ) {
         self.backend = backend
         self.state = state
         self.auth = auth
+        self.extra = extra
     }
 
     public func handle(line: String) async -> String {
@@ -100,6 +117,9 @@ public final class RequestRouter: Sendable {
 
     private func runTool(_ req: HelperRequest) async -> HelperResponse {
         guard HelperTools.all.contains(req.tool) else {
+            if let extra, let reply = await runExtra(extra, req) {
+                return reply
+            }
             return fail(req.id, HelperFailure(.invalidArgs, "unknown tool"))
         }
         let admission = await state.admit(tool: req.tool, args: req.args)
@@ -127,6 +147,22 @@ public final class RequestRouter: Sendable {
             return fail(req.id, failure)
         } catch {
             return fail(req.id, HelperFailure(.invalidArgs, "tool failed"))
+        }
+    }
+
+    /// Runs an extra request: no admission, so the global stop and the policy do not apply.
+    private func runExtra(_ extra: ExtraHandler, _ req: HelperRequest) async -> HelperResponse? {
+        let clock = ContinuousClock()
+        let start = clock.now
+        guard let reply = await extra(req.tool, req.args) else { return nil }
+        switch reply {
+        case .ok(let result):
+            let elapsed = clock.now - start
+            let ms = elapsed.components.seconds * 1000
+                + elapsed.components.attoseconds / 1_000_000_000_000_000
+            return HelperResponse(id: req.id, ok: true, result: result, durationMs: UInt64(max(0, ms)))
+        case .failure(let code, let message):
+            return .failure(id: req.id, code, message)
         }
     }
 

@@ -1,5 +1,6 @@
 import AppKit
 import ComputerHelperCore
+import FondationComputerMessages
 import os
 
 /// Starts the takeover and lock monitors, the banner and the transport of `mode`.
@@ -44,7 +45,10 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
         }
         let auth = HelperLaunch.auth(
             for: mode, tokenPath: HelperLaunch.tokenPath(applicationSupport: support))
-        let router = RequestRouter(backend: backend, state: state, auth: auth)
+        // `imessage_poll` and `imessage_send` (P3): not tools, so outside the stop and the
+        // policy; they never log a text or a handle.
+        let router = RequestRouter(
+            backend: backend, state: state, auth: auth, extra: MessagesRequests().routerHandler)
 
         let tapRunning = backend.startMonitoring(state: state)
         if !tapRunning { log.info("helper_takeover_tap_off") }

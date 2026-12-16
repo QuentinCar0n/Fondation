@@ -715,9 +715,14 @@ async fn card_answered_on_the_mac_is_not_a_takeover() {
     })
     .await;
     // The user's input comes once the card shows, as with a real answer on the Mac.
-    let before = d.helper_log().len();
     std::fs::write(&witness, "").unwrap();
+    // The helper took the input (it removes the witness first): the answer comes after it.
+    wait_until("input seen by the helper", || async {
+        (!witness.exists()).then_some(())
+    })
+    .await;
     // The daemon polled the helper's status after the user's input: it saw the takeover.
+    let before = d.helper_log().len();
     wait_until("status seen after the input", || async {
         d.helper_log()
             .get(before..)?

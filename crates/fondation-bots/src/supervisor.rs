@@ -1737,6 +1737,9 @@ impl BotSupervisor {
                     .map(|(id, t)| (id.clone(), t.clone()))
                     .collect();
                 for (id, turn) in turns {
+                    // The wait is read before the acks: an answered card acks its events
+                    // before its wait ends, so a wait seen as ended always comes with its ack.
+                    let in_card = turn.card_waits.load(Ordering::SeqCst) > 0;
                     let acked = match (self.card_acks.lock().get(&id), st.last_user_event_ms) {
                         (Some(a), Some(ev)) => ev <= *a,
                         _ => false,
@@ -1744,7 +1747,7 @@ impl BotSupervisor {
                     if acked || self.paused.lock().contains_key(&id) {
                         continue;
                     }
-                    if turn.card_waits.load(Ordering::SeqCst) > 0 {
+                    if in_card {
                         // The user may be answering the card with the Mac's mouse: no pause,
                         // but every other call of the turn is refused until an answer
                         // acknowledges these events.

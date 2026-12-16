@@ -800,12 +800,15 @@ fn default_helper() -> Arc<dyn HelperClient> {
 }
 
 /// `bots.` keys the apps edit through `/api/kv`: the bots settings (never-capture list, stop
-/// hotkey, journal retention). They have no `/api/bots` route.
+/// hotkey, journal retention). They have no `/api/bots` route, and their writes need the API
+/// token ([`kv_token_refusal`]): the never-capture list is a privacy control.
 pub const CLIENT_BOTS_KV_KEYS: [&str; 3] = [
     fondation_bots::store::KV_NEVER_CAPTURE,
     fondation_bots::store::KV_STOP_HOTKEY,
     fondation_bots::store::KV_JOURNAL_RETENTION_DAYS,
 ];
+/// Refusal of a bots setting change through `/api/kv` without the API token (401).
+pub const SETTING_TOKEN_REFUSED: &str = "Changing bots settings needs the Fondation API token (Authorization: Bearer), even on this Mac.";
 /// Refusal of a price change without the API token while it is required (401).
 pub const PRICE_TOKEN_REFUSED: &str = "Changing model prices needs the Fondation API token (Authorization: Bearer), even on this Mac.";
 
@@ -826,6 +829,23 @@ pub fn kv_write_refused(key: &str) -> Option<String> {
 /// [`price_write_refused`], like `PUT /api/usage/prices`.
 pub fn kv_key_is_prices(key: &str) -> bool {
     key == fondation_store::usage::MODEL_PRICES_KEY
+}
+
+/// Refusal of an `/api/kv` write or delete under the token rule of [`needs_local_token`]: the
+/// model prices ([`price_write_refused`]) and the bots settings of [`CLIENT_BOTS_KV_KEYS`]
+/// (a tokenless local process must not clear the never-capture list). `None` for any other key.
+pub fn kv_token_refusal(rt: &FondationRuntime, key: &str) -> Option<&'static str> {
+    if kv_key_is_prices(key) {
+        return price_write_refused(rt);
+    }
+    if !CLIENT_BOTS_KV_KEYS.contains(&key) {
+        return None;
+    }
+    let refused = local_token_refusal(rt.bot_host.get().map(Arc::as_ref)).is_some();
+    if refused {
+        tracing::warn!("bots_setting_write_without_token_refused");
+    }
+    refused.then_some(SETTING_TOKEN_REFUSED)
 }
 
 /// Refusal of a write that changes model prices (I2: `PUT /api/usage/prices` and
@@ -2488,6 +2508,85 @@ mod tests {
         // `FONDATION_BOTS_LOCAL_TOKEN=0` (the opt-out) lets a loopback price change through.
         r.rt.bot_host.get().unwrap().set_local_token_required(false);
         let s = send("PUT", "/api/usage/prices", cheap, false)
+            .await
+            .unwrap();
+        assert_eq!(s.status(), StatusCode::OK);
+    }
+
+    /// Ruling on I2: the bots settings stay writable through `/api/kv`, but only with the API
+    /// token (tunnel accepted, "0" as the opt-out): without it, a local process cannot clear the
+    /// never-capture list.
+    #[tokio::test]
+    async fn bots_settings_through_kv_need_the_token() {
+        let r = rig(false).await;
+        r.rt.bot_host.get().unwrap().set_local_token_required(true);
+        let token = local_guard::ensure_token(r.rt.store.data_dir()).unwrap();
+        let send = |method: &str, key: &str, body: serde_json::Value, auth: bool, tunnel: bool| {
+            let mut req = Request::builder()
+                .method(method)
+                .uri(format!("/api/kv/{key}"))
+                .header("Host", "127.0.0.1")
+                .header("Content-Type", "application/json");
+            if auth {
+                req = req.header("Authorization", format!("Bearer {token}"));
+            }
+            let mut req = req.body(Body::from(body.to_string())).unwrap();
+            req.extensions_mut().insert(ConnectInfo(
+                "127.0.0.1:50000".parse::<SocketAddr>().unwrap(),
+            ));
+            if tunnel {
+                req.extensions_mut().insert(local_guard::TunnelPeer);
+            }
+            crate::build_router(Arc::clone(&r.rt)).oneshot(req)
+        };
+        let key = fondation_bots::store::KV_NEVER_CAPTURE;
+        let list = serde_json::json!(["com.1password.1password"]);
+        r.rt.store.put_kv(key, &list, 1).unwrap();
+        let s = send("PUT", key, serde_json::json!([]), false, false)
+            .await
+            .unwrap();
+        assert_eq!(s.status(), StatusCode::UNAUTHORIZED);
+        let s = send("DELETE", key, serde_json::json!({}), false, false)
+            .await
+            .unwrap();
+        assert_eq!(s.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(r.rt.store.get_kv(key).unwrap(), Some(list.clone()));
+        // Reads stay open.
+        let s = send("GET", key, serde_json::json!({}), false, false)
+            .await
+            .unwrap();
+        assert_eq!(s.status(), StatusCode::OK);
+        // With the token, and through the Fondation Connect tunnel, the list changes.
+        let more = serde_json::json!(["com.1password.1password", "com.example.secret"]);
+        let s = send("PUT", key, more.clone(), true, false).await.unwrap();
+        assert_eq!(s.status(), StatusCode::OK);
+        assert_eq!(r.rt.store.get_kv(key).unwrap(), Some(more));
+        let s = send("PUT", key, list.clone(), false, true).await.unwrap();
+        assert_eq!(s.status(), StatusCode::OK);
+        assert_eq!(r.rt.store.get_kv(key).unwrap(), Some(list.clone()));
+        // The other two settings follow the same rule; every other `bots.` key stays refused.
+        for (k, v) in [
+            (
+                fondation_bots::store::KV_STOP_HOTKEY,
+                serde_json::json!("ctrl+option+cmd+."),
+            ),
+            (
+                fondation_bots::store::KV_JOURNAL_RETENTION_DAYS,
+                serde_json::json!(7),
+            ),
+        ] {
+            let s = send("PUT", k, v.clone(), false, false).await.unwrap();
+            assert_eq!(s.status(), StatusCode::UNAUTHORIZED, "{k}");
+            let s = send("PUT", k, v, true, false).await.unwrap();
+            assert_eq!(s.status(), StatusCode::OK, "{k}");
+        }
+        let s = send("PUT", "bots.stopped", serde_json::json!(false), true, false)
+            .await
+            .unwrap();
+        assert_eq!(s.status(), StatusCode::FORBIDDEN);
+        // `FONDATION_BOTS_LOCAL_TOKEN=0` (the opt-out) lets a loopback write through.
+        r.rt.bot_host.get().unwrap().set_local_token_required(false);
+        let s = send("PUT", key, serde_json::json!([]), false, false)
             .await
             .unwrap();
         assert_eq!(s.status(), StatusCode::OK);

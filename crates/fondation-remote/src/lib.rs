@@ -3208,9 +3208,7 @@ async fn api_put_kv(
     if let Some(reason) = bots_glue::kv_write_refused(&key) {
         return Err((StatusCode::FORBIDDEN, reason));
     }
-    if bots_glue::kv_key_is_prices(&key)
-        && let Some(reason) = bots_glue::price_write_refused(&rt)
-    {
+    if let Some(reason) = bots_glue::kv_token_refusal(&rt, &key) {
         return Err((StatusCode::UNAUTHORIZED, reason.into()));
     }
     rt.store
@@ -3229,9 +3227,7 @@ async fn api_delete_kv(
     if let Some(reason) = bots_glue::kv_write_refused(&key) {
         return Err((StatusCode::FORBIDDEN, reason));
     }
-    if bots_glue::kv_key_is_prices(&key)
-        && let Some(reason) = bots_glue::price_write_refused(&rt)
-    {
+    if let Some(reason) = bots_glue::kv_token_refusal(&rt, &key) {
         return Err((StatusCode::UNAUTHORIZED, reason.into()));
     }
     rt.store

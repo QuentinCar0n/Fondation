@@ -97,7 +97,10 @@ final class BotsStopHotkey {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = body
         }
-        guard let (data, resp) = try? await session.data(for: req), let http = resp as? HTTPURLResponse else { return (0, Data()) }
+        // With the daemon's API token: the daemon refuses a bots setting write without it.
+        let session = self.session
+        guard let (data, resp) = try? await LocalDaemonAuth.shared.send(req, perform: { try await session.data(for: $0) }),
+              let http = resp as? HTTPURLResponse else { return (0, Data()) }
         return (http.statusCode, data)
     }
 

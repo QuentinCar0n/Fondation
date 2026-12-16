@@ -505,6 +505,11 @@ Captures de chaque écran (Mac, iPhone, iPad) pour la preuve, comme pour la pari
   `bots.*`, sauf les réglages que les apps éditent (`bots.never_capture`, `bots.stop_hotkey`,
   `bots.journal_retention_days`). Seul le démon écrit `bots.stopped` et le registre du coût
   `bots.cost.<bot>.<jour>` : aucune requête ne remet la dépense du jour à zéro.
+- Ces trois réglages ne s'écrivent par `/api/kv` qu'avec le jeton d'API, sous la même règle
+  (401 sans lui, tunnel accepté, `FONDATION_BOTS_LOCAL_TOKEN=0` pour s'en passer). La liste
+  « never capture » protège la vie privée : un processus local sans jeton ne peut pas la vider.
+  Les apps Mac envoient le jeton sur ces écritures ; l'iPhone passe par le tunnel. La lecture
+  reste ouverte.
 - Limite acceptée : un shell natif en mode Auto dans `work/` peut lire le fichier du jeton d'API
   et passer par l'API avec lui, donc aussi changer les prix. C'est la même classe que la règle
   « shell Auto jugé sur son dossier » ; la porte du jeton ferme seulement l'accès sans jeton.

@@ -157,6 +157,7 @@ struct BotsSettingsPage: View {
         let code = await hotkey.saveShortcut(h)
         guard (200..<300).contains(code) else {
             shortcutNote = code == 403 ? "This setting is locked on this Mac."
+                : code == 401 ? NativeRefusal.localTokenRequired.message
                 : code == 0 ? "Could not save the shortcut: Fondation's daemon on this Mac did not answer." : "Could not save the shortcut."
             return
         }
@@ -247,7 +248,16 @@ struct BotsSettingsPage: View {
             neverCapture = list
         } else {
             neverCapture = BotsKV.neverCaptureList(code == 404 ? nil : data)
-            BotSettingsTab.toastError("Could not save the list", status == 403 ? "This setting is locked on this Mac." : "The daemon refused the change.")
+            BotSettingsTab.toastError("Could not save the list", Self.refusalText(status))
+        }
+    }
+
+    /// Text of a refused bots setting write: locked by policy (403), or the API token missing (401).
+    static func refusalText(_ status: Int) -> String {
+        switch status {
+        case 403: "This setting is locked on this Mac."
+        case 401: NativeRefusal.localTokenRequired.message
+        default: "The daemon refused the change."
         }
     }
 
@@ -257,7 +267,7 @@ struct BotsSettingsPage: View {
             retention = days
             return true
         }
-        BotSettingsTab.toastError("Could not save the journal retention", status == 403 ? "This setting is locked on this Mac." : "The daemon refused the change.")
+        BotSettingsTab.toastError("Could not save the journal retention", Self.refusalText(status))
         return false
     }
 

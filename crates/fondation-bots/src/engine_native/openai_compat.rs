@@ -5,9 +5,9 @@
 //! system prompt as the first message, the twelve computer tools and the three local tools as
 //! functions, `tool_choice: "auto"` and `max_completion_tokens: 16000` (never `max_tokens`).
 //! Chat Completions takes no image in a tool message, so the captures of a batch follow its
-//! tool messages in one user message (plan decision 11). Retries, cancellation, redaction and
-//! the usage estimate are those of the Anthropic client (`client_common`). The API key is never
-//! in an error, a log or `Debug`.
+//! tool messages in one user message, each after a label with its call id (plan decision 11).
+//! Retries, cancellation, redaction, the refused redirects and the usage estimate are those of
+//! the Anthropic client (`client_common`). The API key is never in an error, a log or `Debug`.
 
 use std::fmt;
 
@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 
 pub use super::client_common::{REQUEST_TIMEOUT, RetryPolicy};
 use super::client_common::{
-    estimated_usage, http_client, post_json, secret_header, send_with_retries,
+    estimated_usage, has_counts, http_client, post_json, secret_header, send_with_retries,
 };
 use super::cost::Usage;
 use super::redact::{REDACTED, Redactor};
@@ -100,7 +100,7 @@ impl OpenAiCompatClient {
         )];
         let url = format!("{}/chat/completions", self.base_url);
         let v = post_json(&self.http, &url, headers, body, &self.redactor).await?;
-        let has_usage = v.get("usage").is_some_and(Value::is_object);
+        let has_usage = has_counts(&v["usage"], "prompt_tokens", "completion_tokens");
         let mut reply = parse_reply(v, self.vendor)?;
         if !has_usage {
             reply.usage = estimated_usage(self.vendor.slug(), model, body, MAX_COMPLETION_TOKENS);
@@ -144,14 +144,18 @@ fn push_messages(out: &mut Vec<Value>, item: &ConvItem) {
         ConvItem::Assistant(v) => out.push(json!({ "role": "assistant", "content": v })),
         ConvItem::ToolResults(outputs) => {
             out.extend(outputs.iter().map(tool_message));
+            // Each capture follows a label with its call id.
             let images: Vec<Value> = outputs
                 .iter()
-                .filter_map(|o| o.image_jpeg_b64.as_deref())
-                .map(|data| {
-                    json!({
-                        "type": "image_url",
-                        "image_url": { "url": format!("data:image/jpeg;base64,{data}") },
-                    })
+                .filter_map(|o| o.image_jpeg_b64.as_deref().map(|data| (&o.call_id, data)))
+                .flat_map(|(id, data)| {
+                    [
+                        json!({ "type": "text", "text": format!("Screenshot for call {id}:") }),
+                        json!({
+                            "type": "image_url",
+                            "image_url": { "url": format!("data:image/jpeg;base64,{data}") },
+                        }),
+                    ]
                 })
                 .collect();
             if !images.is_empty() {

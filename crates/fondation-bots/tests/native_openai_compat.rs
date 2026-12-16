@@ -252,6 +252,7 @@ async fn screenshots_follow_tool_messages_as_user_images() {
         msgs[5],
         json!({"role": "user", "content": [
             {"type": "text", "text": "Screenshots after the tool calls above, in order."},
+            {"type": "text", "text": "Screenshot for call call_test_01:"},
             {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,/9j/AAAA"}}
         ]})
     );
@@ -465,4 +466,40 @@ async fn key_and_turn_secrets_never_leak() {
         c.send(&hi()).await.unwrap_err(),
         ModelError::BadRequest("saw [redacted] in body".into())
     );
+}
+
+#[tokio::test]
+async fn redirects_are_refused() {
+    let elsewhere = FakeVendor::start(vec![(200, fixture("openai_stop"), None)]).await;
+    let fake = FakeVendor::start_replies(vec![Reply::new(302, json!({})).header(
+        "location",
+        &format!("{}/chat/completions", elsewhere.base_url),
+    )])
+    .await;
+    let err = openai(&fake.base_url)
+        .with_retry(fast_retries(3))
+        .send(&hi())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, ModelError::BadRequest(m) if m.contains("redirect")),
+        "{err:?}"
+    );
+    assert_eq!(fake.requests.lock().len(), 1);
+    assert!(
+        elsewhere.requests.lock().is_empty(),
+        "the redirect was followed"
+    );
+}
+
+#[tokio::test]
+async fn usage_without_both_counts_is_estimated() {
+    for drop in ["prompt_tokens", "completion_tokens"] {
+        let mut reply = fixture("openai_stop");
+        reply["usage"].as_object_mut().unwrap().remove(drop);
+        let fake = FakeVendor::start(vec![(200, reply, None)]).await;
+        let u = openai(&fake.base_url).send(&hi()).await.unwrap().usage;
+        let sent = fake.requests.lock()[0].body.to_string().len() as u64;
+        assert_eq!((u.input, u.output), (sent / 3, 16_000), "{drop}");
+    }
 }

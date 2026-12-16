@@ -421,3 +421,39 @@ async fn key_never_leaks_in_errors_or_debug() {
     let shown = c.send(&hi()).await.unwrap_err().to_string();
     assert!(!shown.contains(KEY), "{shown}");
 }
+
+#[tokio::test]
+async fn redirects_are_refused_so_the_key_stays_home() {
+    // reqwest drops Authorization on a redirect but would resend x-api-key.
+    let elsewhere = FakeVendor::start(vec![(200, fixture("anthropic_end_turn"), None)]).await;
+    let fake = FakeVendor::start_replies(vec![
+        Reply::new(307, json!({}))
+            .header("location", &format!("{}/v1/messages", elsewhere.base_url)),
+    ])
+    .await;
+    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into(), CancellationToken::new())
+        .with_retry(fast_retries(3));
+    let err = c.send(&hi()).await.unwrap_err();
+    assert!(
+        matches!(&err, ModelError::BadRequest(m) if m.contains("redirect")),
+        "{err:?}"
+    );
+    assert_eq!(fake.requests.lock().len(), 1, "a redirect is not retried");
+    assert!(
+        elsewhere.requests.lock().is_empty(),
+        "the redirect was followed"
+    );
+}
+
+#[tokio::test]
+async fn usage_without_both_counts_is_estimated() {
+    for drop in ["input_tokens", "output_tokens"] {
+        let mut reply = fixture("anthropic_end_turn");
+        reply["usage"].as_object_mut().unwrap().remove(drop);
+        let fake = FakeVendor::start(vec![(200, reply, None)]).await;
+        let c = AnthropicClient::new(fake.base_url.clone(), KEY.into(), CancellationToken::new());
+        let u = c.send(&hi()).await.unwrap().usage;
+        let sent = fake.requests.lock()[0].body.to_string().len() as u64;
+        assert_eq!((u.input, u.output), (sent / 3, 16_000), "{drop}");
+    }
+}

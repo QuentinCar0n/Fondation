@@ -39,8 +39,11 @@ impl Default for RetryPolicy {
 }
 
 pub(crate) fn http_client() -> reqwest::Client {
+    // No redirect is followed: reqwest drops `Authorization` on one but would resend
+    // `x-api-key` to wherever the vendor points.
     reqwest::Client::builder()
         .timeout(REQUEST_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .unwrap_or_else(|_| reqwest::Client::new())
 }
@@ -96,6 +99,7 @@ pub(crate) async fn post_json(
         redact_secret(&m, redactor)
     };
     Err(match status {
+        300..=399 => ModelError::BadRequest(format!("redirect refused (HTTP {status})")),
         401 | 403 => ModelError::Unauthorized(message()),
         429 => ModelError::RateLimited { retry_after_ms },
         529 => ModelError::Overloaded(retry_after_ms),
@@ -213,6 +217,13 @@ pub fn redact_secret(text: &str, redactor: &Redactor) -> String {
         out = out.chars().take(MAX_ERROR_CHARS).collect::<String>() + "...";
     }
     out
+}
+
+/// True when `usage` is an object with both counts as integers (`input_tokens` and
+/// `output_tokens`, or `prompt_tokens` and `completion_tokens`); otherwise the reply is
+/// charged [`estimated_usage`].
+pub(crate) fn has_counts(usage: &Value, input_key: &str, output_key: &str) -> bool {
+    usage[input_key].is_u64() && usage[output_key].is_u64()
 }
 
 /// Usage charged for a reply without `usage`: prompt tokens estimated at one per 3 bytes of

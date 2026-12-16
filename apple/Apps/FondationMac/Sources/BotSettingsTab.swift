@@ -3,7 +3,7 @@ import FondationKit
 import SwiftUI
 
 /// Settings tab of a bot: identity and persona, engine and model, mode, allowed apps and
-/// folders, limits, approvals, `MEMORY.md`, the scheduled tasks aimed at it, and Delete.
+/// folders, limits, approvals, channels (Telegram, iMessage), `MEMORY.md`, the scheduled tasks aimed at it, and Delete.
 /// Each change goes to `PATCH /api/bots/{id}` at once, one at a time (`BotSettingsWriter`);
 /// memory goes to `PUT .../memory` on Save, guarded by the version it was read at.
 struct BotSettingsTab: View {
@@ -31,6 +31,7 @@ struct BotSettingsTab: View {
                 engineSection
                 accessSection
                 limitsSection
+                BotChannelsSettings(store: store, botId: bot.id)
                 memorySection
                 schedulesSection
                 deleteSection

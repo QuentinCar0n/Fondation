@@ -2,18 +2,37 @@
 """Fake computer helper: JSON lines on stdin, JSON lines on stdout.
 
 Behaviour comes from the JSON file named by FAKE_HELPER_SCRIPT (locked,
-takeoverAfter, userEventAfter, delayMs, permissions, frontmostApp, elements,
-screen). Every request is logged without its token to FAKE_HELPER_LOG.
+takeoverAfter, userEventAfter, userEventFile, exitFile, delayMs, permissions,
+frontmostApp, elements, screen). Every request is logged without its token to
+FAKE_HELPER_LOG.
+
+State and refusals follow the real helper (`HelperState` in
+apple/Tools/FondationComputerHelper/Sources/ComputerHelperCore/ToolBackend.swift):
+one banner per bot (keyed on botId, else botName); a turn is active while a
+banner is `running` and the helper is not stopped; a real user event sets the
+takeover mark only during an active turn. Refusals, in order: an action while
+stopped answers `stopped`, anything while locked `screen_locked`, an action
+while taken over (the mark, or a paused banner with none running)
+`user_took_control`. Reads are refused by the lock only. Each process has its
+own `bootId` and starts with no banner, not stopped, like a relaunched helper.
 
 userEventAfter names a tool: once, right after answering it, the fake sees a
 user input event (as when the user answers an approval card with the Mac's
-mouse). That sets the takeover mark: status reports it, and actions answer
-user_took_control until ack_user_events clears it.
+mouse). userEventFile names a file: when it exists at a request, the fake
+removes it and sees a user input event before answering. Either sets the
+takeover mark during an active turn: status reports it, and actions answer
+user_took_control until ack_user_events, a running or hidden banner (no other
+bot running), set_stopped or reset_banners clears it.
+
+exitFile names a file: when it exists after a reply, the fake removes it and
+exits as `fake_exit` does (the daemon's next call starts a fresh one, as when
+the real helper crashes or is relaunched between two calls).
 """
 import json
 import os
 import sys
 import time
+import uuid
 
 JPEG = ("/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////"
         "////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBAB"
@@ -27,9 +46,39 @@ if path:
 log_path = os.environ.get("FAKE_HELPER_LOG")
 
 CONTROL = {"status", "inspect", "set_stopped", "set_banner", "never_capture",
-           "ack_user_events"}
+           "ack_user_events", "reset_banners"}
+READS = {"screenshot", "ax_tree", "app_list"}
 state = {"stopped": False, "actions": 0, "takeover": False,
-         "lastUserEventMs": None, "userEventDone": False}
+         "lastUserEventMs": None, "userEventDone": False, "banners": {},
+         "bootId": uuid.uuid4().hex}
+
+
+def any_phase(phase):
+    return any(b["state"] == phase for b in state["banners"].values())
+
+
+def turn_active():
+    return any_phase("running") and not state["stopped"]
+
+
+def user_event():
+    """A real user input event, as the real helper's event tap sees it."""
+    state["lastUserEventMs"] = int(time.time() * 1000)
+    if turn_active():
+        state["takeover"] = True
+
+
+def refusal(tool):
+    """`HelperState.refusal`: stop, lock, takeover; reads only by the lock."""
+    action = tool not in READS
+    if action and state["stopped"]:
+        return "stopped", "bots are stopped"
+    if script.get("locked"):
+        return "screen_locked", "screen is locked"
+    if action and (state["takeover"]
+                   or (any_phase("paused") and not any_phase("running"))):
+        return "user_took_control", "user input detected"
+    return None
 
 
 def log(req):
@@ -64,14 +113,36 @@ def handle(req):
             "stopped": state["stopped"],
             "resumeRequested": False,
             "stopRequested": False,
+            "inputMonitoring": perms.get("inputMonitoring", True),
+            "bootId": state["bootId"],
         }}
     if tool == "set_stopped":
         state["stopped"] = bool(args.get("stopped", True))
+        state["takeover"] = False
         return {"id": rid, "ok": True, "result": {"stopped": state["stopped"]}}
     if tool == "ack_user_events":
         state["takeover"] = False
         return {"id": rid, "ok": True, "result": {}}
-    if tool in ("set_banner", "never_capture"):
+    if tool == "reset_banners":
+        state["banners"] = {}
+        state["takeover"] = False
+        return {"id": rid, "ok": True, "result": {}}
+    if tool == "set_banner":
+        phase = args.get("state")
+        if phase not in ("running", "paused", "hidden"):
+            return fail(rid, "invalid_args", "bad banner state")
+        key = args.get("botId") or args.get("botName") or ""
+        if phase == "hidden":
+            state["banners"].pop(key, None)
+        else:
+            state["banners"][key] = {"state": phase,
+                                     "resumable": bool(args.get("resumable"))}
+        others = any(k != key and b["state"] == "running"
+                     for k, b in state["banners"].items())
+        if phase != "paused" and not others:
+            state["takeover"] = False
+        return {"id": rid, "ok": True, "result": {}}
+    if tool == "never_capture":
         return {"id": rid, "ok": True, "result": {}}
     if tool == "inspect":
         inner = args.get("args") or {}
@@ -81,19 +152,26 @@ def handle(req):
             "elementApp": el.get("app"),
             "elementRole": el.get("role"),
             "elementFrame": el.get("frame"),
+            "focusedRole": el.get("focusedRole"),
             "screenSize": script.get("screen"),
         }}
+    refused = refusal(tool)
+    if refused:
+        return fail(rid, *refused)
+    # `Permissions.require`, then the takeover tap every action needs (`SystemBackend.run`).
+    if tool == "screenshot" and not perms.get("screenRecording", True):
+        return fail(rid, "permission_missing", "screen recording permission missing")
+    if tool not in ("screenshot", "app_list", "app_open") and not perms.get("accessibility", True):
+        return fail(rid, "permission_missing", "accessibility permission missing")
+    if tool not in READS and not perms.get("inputMonitoring", True):
+        return fail(rid, "permission_missing", "input monitoring permission missing")
     delay = script.get("delayMs", {}).get(tool)
     if delay:
         time.sleep(delay / 1000.0)
-    if state["stopped"]:
-        return fail(rid, "stopped", "bots are stopped")
-    if script.get("locked"):
-        return fail(rid, "screen_locked", "screen is locked")
-    if not perms.get("accessibility", True):
-        return fail(rid, "permission_missing", "accessibility")
-    if state["takeover"]:
-        return fail(rid, "user_took_control", "user input detected")
+    # Checked again after the work, as the real helper does between the steps of an action.
+    refused = refusal(tool)
+    if refused:
+        return fail(rid, *refused)
     state["actions"] += 1
     after = script.get("takeoverAfter")
     if after is not None and state["actions"] > after:
@@ -110,10 +188,17 @@ for raw in sys.stdin:
         continue
     req = json.loads(raw)
     log(req)
+    event_file = script.get("userEventFile")
+    if event_file and os.path.exists(event_file):
+        os.remove(event_file)
+        user_event()
     reply = handle(req)
     if not state["userEventDone"] and req.get("tool") == script.get("userEventAfter"):
         state["userEventDone"] = True
-        state["takeover"] = True
-        state["lastUserEventMs"] = int(time.time() * 1000)
+        user_event()
     sys.stdout.write(json.dumps(reply) + "\n")
     sys.stdout.flush()
+    exit_file = script.get("exitFile")
+    if exit_file and os.path.exists(exit_file):
+        os.remove(exit_file)
+        sys.exit(0)

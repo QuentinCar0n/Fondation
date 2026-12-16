@@ -479,6 +479,34 @@ impl FondationRuntime {
         coalesce: Option<String>,
         origin: fondation_bots::InboxOrigin,
     ) -> Result<schedule_options::ScheduledRun, String> {
+        let prompt = prompt.map(schedule_options::RunPrompt::Text);
+        self.trigger_scheduled_run_with(task_id, prompt, coalesce, origin)
+    }
+
+    /// A webhook delivery: the task's prompt is rendered with `request` when the run is sent,
+    /// for the destination read then (a bot gets the values wrapped as data). The run is
+    /// webhook-origin (a bot turn runs Supervised at most).
+    pub fn trigger_webhook_run(
+        self: &Arc<Self>,
+        task_id: &str,
+        request: Value,
+        coalesce: Option<String>,
+    ) -> Result<schedule_options::ScheduledRun, String> {
+        self.trigger_scheduled_run_with(
+            task_id,
+            Some(schedule_options::RunPrompt::Webhook(request)),
+            coalesce,
+            fondation_bots::InboxOrigin::Webhook,
+        )
+    }
+
+    fn trigger_scheduled_run_with(
+        self: &Arc<Self>,
+        task_id: &str,
+        prompt: Option<schedule_options::RunPrompt>,
+        coalesce: Option<String>,
+        origin: fondation_bots::InboxOrigin,
+    ) -> Result<schedule_options::ScheduledRun, String> {
         let res = self.run_scheduled_task(task_id, prompt, coalesce, origin);
         schedule_options::record_run_result(
             &self.store,
@@ -491,7 +519,7 @@ impl FondationRuntime {
     fn run_scheduled_task(
         self: &Arc<Self>,
         task_id: &str,
-        prompt: Option<String>,
+        prompt: Option<schedule_options::RunPrompt>,
         coalesce: Option<String>,
         origin: fondation_bots::InboxOrigin,
     ) -> Result<schedule_options::ScheduledRun, String> {
@@ -504,9 +532,24 @@ impl FondationRuntime {
             .into_iter()
             .find(|t| t.id == task_id)
             .ok_or_else(|| format!("scheduled task not found: {task_id}"))?;
+        // The text sent instead of the task's prompt, rendered now for the destination read
+        // above (M8): a bot gets the webhook values wrapped as data.
+        let bot_destination = matches!(
+            opts.destination,
+            Some(schedule_options::ScheduleDestination::Bot { .. })
+        );
+        let prompt = prompt.map(|p| match p {
+            schedule_options::RunPrompt::Text(t) => t,
+            schedule_options::RunPrompt::Webhook(request) if bot_destination => {
+                schedule_options::render_bot_prompt(&task.prompt, &request)
+            }
+            schedule_options::RunPrompt::Webhook(request) => {
+                schedule_options::render_template(&task.prompt, &request)
+            }
+        });
         // A bot destination: the run is a `schedule` entry of the bot inbox, no thread.
         if let Some(schedule_options::ScheduleDestination::Bot { bot_id }) = &opts.destination {
-            let body = prompt.unwrap_or_else(|| task.prompt.clone());
+            let body = prompt.clone().unwrap_or_else(|| task.prompt.clone());
             let key =
                 schedule_options::bot_coalesce_key(&task.id, coalesce.as_deref().unwrap_or(""));
             let (home, coalesced) =
@@ -518,6 +561,7 @@ impl FondationRuntime {
             return Ok(schedule_options::ScheduledRun {
                 thread_id: home,
                 coalesced,
+                prompt,
             });
         }
         let project_id = if self
@@ -594,7 +638,7 @@ impl FondationRuntime {
                 model_options: None,
                 thread_id: tid.clone(),
                 run_id: rid,
-                text: prompt.unwrap_or_else(|| task.prompt.clone()),
+                text: prompt.clone().unwrap_or_else(|| task.prompt.clone()),
                 attachments: vec![],
                 model_id: None,
                 provider_instance_id: None,
@@ -609,6 +653,7 @@ impl FondationRuntime {
         Ok(schedule_options::ScheduledRun {
             thread_id: tid,
             coalesced: false,
+            prompt,
         })
     }
 

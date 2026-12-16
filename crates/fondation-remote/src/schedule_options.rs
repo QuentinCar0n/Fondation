@@ -19,7 +19,6 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use axum::{Json, Router};
 use chrono::{Datelike, Local, TimeZone, Timelike};
-use fondation_bots::InboxOrigin;
 use fondation_orchestrator::Decision;
 use fondation_protocol::{DomainEvent, RunState};
 use fondation_store::FondationStore;
@@ -62,6 +61,20 @@ pub fn bot_coalesce_key(task_id: &str, rendered: &str) -> String {
 pub struct ScheduledRun {
     pub thread_id: String,
     pub coalesced: bool,
+    /// Text the run was sent with when it was not the task's prompt (a webhook render), for
+    /// the delivery log.
+    pub prompt: Option<String>,
+}
+
+/// What a scheduled run sends instead of the task's prompt.
+#[derive(Debug, Clone)]
+pub enum RunPrompt {
+    /// Text ready to send.
+    Text(String),
+    /// A webhook request (`{body, headers, query}`). The task's prompt is rendered with it when
+    /// the run is sent, for the destination read then (M8): a bot gets every request value
+    /// wrapped as data (`render_bot_prompt`), a thread the plain render.
+    Webhook(Value),
 }
 
 /// Delivery log text of a webhook run merged into the bot's pending run of the task.
@@ -519,9 +532,16 @@ struct HookMemory {
     pending: HashMap<String, Value>,
 }
 
-fn memory() -> &'static Mutex<HookMemory> {
-    static M: OnceLock<Mutex<HookMemory>> = OnceLock::new();
-    M.get_or_init(|| Mutex::new(HookMemory::default()))
+/// Webhook memory of one daemon, keyed by its data directory: the daemon has one, and each
+/// test runtime gets its own (M24), so tests that reuse task ids never share keys.
+fn memory(store: &FondationStore) -> Arc<Mutex<HookMemory>> {
+    static M: OnceLock<Mutex<HashMap<std::path::PathBuf, Arc<Mutex<HookMemory>>>>> =
+        OnceLock::new();
+    M.get_or_init(Mutex::default)
+        .lock()
+        .entry(store.data_dir().to_path_buf())
+        .or_default()
+        .clone()
 }
 
 const REPLAY_WINDOW_MS: i64 = 7 * 24 * 3600 * 1000;
@@ -544,12 +564,24 @@ fn delivery_ms(headers: &HeaderMap) -> Option<i64> {
 
 /// Renderer of the run prompt: a bot destination wraps request values as data, a thread task
 /// keeps the plain render.
-fn prompt_renderer(opts: &ScheduleOptions) -> fn(&str, &Value) -> String {
+pub fn prompt_renderer(opts: &ScheduleOptions) -> fn(&str, &Value) -> String {
     if matches!(opts.destination, Some(ScheduleDestination::Bot { .. })) {
         render_bot_prompt
     } else {
         render_template
     }
+}
+
+/// The prompt a webhook request renders to for the task's current options and template, shown
+/// in the delivery log when the run fails before it is sent.
+fn display_prompt(store: &FondationStore, task_id: &str, request: &Value) -> String {
+    let template = store
+        .list_scheduled_tasks()
+        .ok()
+        .and_then(|ts| ts.into_iter().find(|t| t.id == task_id))
+        .map(|t| t.prompt)
+        .unwrap_or_default();
+    prompt_renderer(&load(store, task_id))(&template, request)
 }
 
 async fn api_hook(
@@ -650,7 +682,8 @@ async fn api_hook(
             task.id,
             render_template(&opts.replay_key, &request)
         );
-        let mut mem = memory().lock();
+        let mem = memory(&rt.store);
+        let mut mem = mem.lock();
         let now = now_ms();
         mem.seen.retain(|_, at| now - *at < REPLAY_WINDOW_MS);
         if mem.seen.contains_key(&key) {
@@ -668,8 +701,9 @@ async fn api_hook(
     if !opts.coalesce_key.trim().is_empty() && !coalesce.is_empty() {
         let window = opts.coalesce_window_secs.unwrap_or(120).clamp(10, 3600);
         let key = format!("{}:{}", task.id, coalesce);
+        let mem = memory(&rt.store);
         let first = {
-            let mut mem = memory().lock();
+            let mut mem = mem.lock();
             let first = !mem.pending.contains_key(&key);
             mem.pending.insert(key.clone(), request.clone());
             first
@@ -680,34 +714,27 @@ async fn api_hook(
             finish(delivery, "accepted", None);
             let rt2 = Arc::clone(&rt);
             let id = task.id.clone();
-            let prompt = task.prompt.clone();
             let rendered_key = coalesce.clone();
-            let render = prompt_renderer(&opts);
             tokio::spawn(async move {
                 tokio::time::sleep(Duration::from_secs(window)).await;
-                let latest = memory().lock().pending.remove(&key);
+                let latest = mem.lock().pending.remove(&key);
                 if let Some(req) = latest {
-                    let text = render(&prompt, &req);
-                    let shown = text.clone();
                     let rt3 = Arc::clone(&rt2);
                     let id2 = id.clone();
+                    // Rendered when sent, for the destination of that moment (M8).
+                    let shown = display_prompt(&rt2.store, &id, &req);
                     let res = tokio::task::spawn_blocking(move || {
-                        rt3.trigger_scheduled_run(
-                            &id2,
-                            Some(text),
-                            Some(rendered_key),
-                            InboxOrigin::Webhook,
-                        )
+                        rt3.trigger_webhook_run(&id2, req, Some(rendered_key))
                     })
                     .await;
-                    let (merged, err) = match res {
-                        Ok(Ok(run)) => (run.coalesced, None),
-                        Ok(Err(e)) => (false, Some(e)),
-                        Err(e) => (false, Some(e.to_string())),
+                    let (merged, err, sent) = match res {
+                        Ok(Ok(run)) => (run.coalesced, None, run.prompt),
+                        Ok(Err(e)) => (false, Some(e), None),
+                        Err(e) => (false, Some(e.to_string()), None),
                     };
                     log::update(&rt2.store, &id, &opener, |d| {
                         d.pending_window = false;
-                        d.rendered_prompt = Some(shown);
+                        d.rendered_prompt = Some(sent.unwrap_or(shown));
                         if let Some(e) = err {
                             d.outcome = "dispatch_failed".into();
                             d.error = Some(e);
@@ -729,16 +756,19 @@ async fn api_hook(
             json!({ "status": "coalesced", "window_secs": window }),
         ));
     }
-    let text = prompt_renderer(&opts)(&task.prompt, &request);
-    delivery.rendered_prompt = Some(text.clone());
+    delivery.rendered_prompt = Some(prompt_renderer(&opts)(&task.prompt, &request));
     let id = task.id.clone();
     let rt2 = Arc::clone(&rt);
-    let res = tokio::task::spawn_blocking(move || {
-        rt2.trigger_scheduled_run(&id, Some(text), None, InboxOrigin::Webhook)
-    })
-    .await
-    .map_err(|e| e.to_string())
-    .and_then(|r| r);
+    let res = tokio::task::spawn_blocking(move || rt2.trigger_webhook_run(&id, request, None))
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|r| r);
+    // The text actually sent: rendered for the destination read when the run went out (M8).
+    if let Ok(run) = &res
+        && let Some(sent) = &run.prompt
+    {
+        delivery.rendered_prompt = Some(sent.clone());
+    }
     match res {
         Ok(run) if run.coalesced => {
             finish(delivery, "coalesced", Some(MERGED_INTO_BOT_RUN));
@@ -1720,9 +1750,10 @@ mod tests {
             }
             assert_eq!(statuses, vec!["coalesced", "coalesced", "duplicate"]);
             assert!(pending(&rt).is_empty(), "nothing before the window closes");
-            // Past the window, then the run (through `spawn_blocking`) in real time.
+            // Past the window, then the run (through `spawn_blocking`) in real time. The run
+            // writes the inbox entry first and `run_count` last: wait for the last write.
             for _ in 0..500 {
-                if !pending(&rt).is_empty() {
+                if task(&rt).run_count == 1 {
                     break;
                 }
                 tokio::time::advance(Duration::from_secs(1)).await;
@@ -1736,6 +1767,40 @@ mod tests {
             );
             assert_eq!(entries[0].body, format!("PR {}", data("pr-901")));
             assert_eq!(task(&rt).run_count, 1);
+        }
+
+        /// M8: the prompt is rendered when the run is sent, for the destination of that moment.
+        /// A task moved to a bot while a merge window is open sends its values wrapped as data.
+        #[tokio::test(start_paused = true)]
+        async fn webhook_render_follows_the_destination_at_send_time() {
+            let dir = tempfile::tempdir().unwrap();
+            let (rt, _) = rig(dir.path(), BOT);
+            webhook(&rt, "whk_switch", |o| {
+                o.destination = None;
+                o.coalesce_key = "{{body.pr}}".into();
+                o.coalesce_window_secs = Some(10);
+            });
+            let app = schedule_options_router(Arc::clone(&rt));
+            let resp = app
+                .oneshot(hook_post("whk_switch", r#"{"pr":"pr-7"}"#))
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+            // The task goes to the bot before the window closes.
+            let mut opts = load(&rt.store, "s1");
+            opts.destination = Some(ScheduleDestination::Bot { bot_id: BOT.into() });
+            save(&rt.store, "s1", &opts);
+            for _ in 0..500 {
+                if task(&rt).run_count == 1 {
+                    break;
+                }
+                tokio::time::advance(Duration::from_secs(1)).await;
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            let entries = pending(&rt);
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].body, format!("PR {}", data("pr-7")));
+            assert_eq!(entries[0].origin, InboxOrigin::Webhook);
         }
     }
 }

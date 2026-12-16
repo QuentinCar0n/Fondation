@@ -1121,8 +1121,10 @@ struct ArchiveSettingsPage: View {
         HStack(spacing: 8) {
             STextField(placeholder: "Search archived threads", text: $query, width: nil)
                 .accessibilityLabel("Search archived threads")
-            if !threads.isEmpty {
-                SButton("Unarchive all", systemImage: "arrow.uturn.backward") { unarchive(threads) }
+            // A bot's threads stay archived: their bot is gone or owns them (Task 23). Delete only.
+            let restorable = threads.filter { !isBotProject($0.projectId) }
+            if !restorable.isEmpty {
+                SButton("Unarchive all", systemImage: "arrow.uturn.backward") { unarchive(restorable) }
             }
         }
         if groups.isEmpty {
@@ -1160,12 +1162,14 @@ struct ArchiveSettingsPage: View {
         let rel = T3.relative(t.archivedAtMs ?? t.updatedAtMs)
         return SRow(t.title, rel == "now" ? "Archived just now" : "Archived \(rel) ago") {
             HStack(spacing: 8) {
-                iconButton("archive-restore", label: "Unarchive \(t.title)", help: "Unarchive", destructive: false, id: t.id) { unarchive([t]) }
+                if !isBotProject(t.projectId) {
+                    iconButton("archive-restore", label: "Unarchive \(t.title)", help: "Unarchive", destructive: false, id: t.id) { unarchive([t]) }
+                }
                 iconButton("trash-2", label: "Delete \(t.title)", help: "Delete permanently", destructive: true, id: t.id) { toDelete = t }
             }
         }
         .contextMenu {
-            Button("Unarchive") { unarchive([t]) }
+            if !isBotProject(t.projectId) { Button("Unarchive") { unarchive([t]) } }
             Button("Delete permanently…", role: .destructive) { toDelete = t }
         }
     }

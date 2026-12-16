@@ -228,6 +228,9 @@ struct ScheduledTaskEditorSheet: View {
     private var live: ScheduledTask? { task.flatMap { t in store.schedules.first { $0.id == t.id } } ?? task }
     private var taskMissing: Bool { task != nil && loaded && !store.schedules.contains { $0.id == task?.id } }
     private var projects: [Project] { store.shell?.projects ?? [] }
+    /// Choices of the Project picker: bot projects take only their bot's threads (Task 23). A
+    /// task already saved on one keeps it listed, so its name still shows.
+    private var projectChoices: [Project] { projects.filter { !$0.isBotProject || $0.id == task?.projectId } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -272,7 +275,7 @@ struct ScheduledTaskEditorSheet: View {
             }
             SchedField(label: "Project") {
                 SPicker(value: Binding(get: { projectId }, set: { projectId = $0; o.threadId = nil }),
-                        options: projects.isEmpty ? [("", "Select a project")] : projects.map { ($0.id, $0.name) },
+                        options: projectChoices.isEmpty ? [("", "Select a project")] : projectChoices.map { ($0.id, $0.name) },
                         width: 320, label: "Project")
             }
             destination
@@ -611,7 +614,8 @@ struct ScheduledTaskEditorSheet: View {
             case .none: failure = ("Could not load scheduled tasks", "The environment did not answer. Try again.")
             }
         } else {
-            projectId = initialProject.isEmpty ? (projects.first?.id ?? "") : initialProject
+            let userFirst = projects.first { !$0.isBotProject }?.id ?? ""
+            projectId = initialProject.isEmpty || isBotProject(initialProject) ? userFirst : initialProject
             providerId = store.settings?.defaultProviderInstanceId ?? store.providers.first?.instanceId ?? ""
             o.mode = "fixed_time"
         }

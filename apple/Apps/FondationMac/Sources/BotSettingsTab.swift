@@ -232,10 +232,18 @@ struct BotSettingsTab: View {
         apply(.addApp(id))
     }
 
+    /// Adds a folder once: `~/X` and `/Users/<u>/X` are the same folder. The whole disk and the
+    /// whole home folder are refused, as on iPhone.
     private func addFolder(_ raw: String) {
         let path = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !path.isEmpty else { return }
+        let key = Self.folderKey(path)
+        if Self.isTooBroad(key) {
+            Self.toastError("Choose a folder inside your home folder", "A bot cannot be allowed the whole disk or your whole home folder.")
+            return
+        }
         newFolder = ""
+        guard !bot.policy.allowedFolders.contains(where: { Self.folderKey($0) == key }) else { return }
         apply(.addFolder(path))
     }
 
@@ -245,7 +253,23 @@ struct BotSettingsTab: View {
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
         panel.prompt = "Allow"
+        panel.message = "Choose a folder inside your home folder."
+        panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
         if panel.runModal() == .OK, let url = panel.url { addFolder(url.path) }
+    }
+
+    /// One spelling per folder: `~` and `~/X` become the home path, a trailing slash goes.
+    static func folderKey(_ path: String, home: String = NSHomeDirectory()) -> String {
+        var p = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        let h = home.count > 1 && home.hasSuffix("/") ? String(home.dropLast()) : home
+        if p == "~" { p = h } else if p.hasPrefix("~/") { p = h + p.dropFirst(1) }
+        while p.count > 1 && p.hasSuffix("/") { p.removeLast() }
+        return p
+    }
+
+    /// `/` or the home folder itself.
+    static func isTooBroad(_ key: String, home: String = NSHomeDirectory()) -> Bool {
+        key == "/" || key == folderKey(home, home: home)
     }
 
     /// Apps open now with a Dock icon, for "Add an open app".

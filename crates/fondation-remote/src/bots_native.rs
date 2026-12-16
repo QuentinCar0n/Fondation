@@ -25,6 +25,7 @@ use axum::extract::{Path as AxPath, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, put};
+use fondation_bots::coded::Coded;
 use fondation_bots::engine_native::{
     NATIVE_TURN_LOST, NATIVE_TURN_NOT_SENT, NATIVE_TURN_NOT_STARTED, NativeJob, NativeRunHost,
     SecretVault,
@@ -570,6 +571,7 @@ pub fn router() -> Router<Arc<FondationRuntime>> {
 
 /// A refusal with its stable code (`fondation_bots::error_codes`).
 fn error(status: StatusCode, code: &str, msg: &str) -> Response {
+    debug_assert!(codes::is_contract(code, status.as_u16()), "{code} {status}");
     (status, axum::Json(codes::body(code, msg))).into_response()
 }
 
@@ -609,7 +611,7 @@ async fn list_vendors(State(_rt): State<Arc<FondationRuntime>>) -> Response {
 /// fixed entry. The body is parsed here so no parser message can carry the key.
 async fn put_key(
     State(_rt): State<Arc<FondationRuntime>>,
-    AxPath(vendor): AxPath<String>,
+    Coded(AxPath(vendor)): Coded<AxPath<String>>,
     body: Bytes,
 ) -> Response {
     let Some(vendor) = NativeVendor::from_slug(&vendor) else {
@@ -660,7 +662,7 @@ async fn put_key(
 /// `DELETE /api/bots/native/keys/{vendor}`: removes the vendor's fixed entry.
 async fn delete_key(
     State(_rt): State<Arc<FondationRuntime>>,
-    AxPath(vendor): AxPath<String>,
+    Coded(AxPath(vendor)): Coded<AxPath<String>>,
 ) -> Response {
     let Some(vendor) = NativeVendor::from_slug(&vendor) else {
         return error(StatusCode::NOT_FOUND, codes::UNKNOWN_VENDOR, UNKNOWN_VENDOR);

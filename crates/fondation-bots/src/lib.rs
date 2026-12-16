@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod approvals;
+pub mod coded;
 pub mod computer;
 pub mod engine_native;
 pub mod engine_provider;

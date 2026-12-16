@@ -15,6 +15,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::BotsRuntime;
+use crate::coded::Coded;
 use crate::computer::mcp::mcp_routes;
 use crate::computer::{CONTROL_STATUS, HelperRequest, HelperStatus};
 use crate::engine_native::{EngineRefusal, check_native_engine};
@@ -42,19 +43,20 @@ type ApiResult<T> = Result<T, ApiErr>;
 
 /// A refusal with its stable code (`error_codes`, contract `docs/bots/error-codes.json`).
 fn refuse(status: StatusCode, code: &str, msg: impl Into<String>) -> ApiErr {
+    debug_assert!(
+        codes::is_contract(code, status.as_u16()),
+        "{code} {status} is not in docs/bots/error-codes.json"
+    );
     (status, Json(codes::body(code, &msg.into())))
 }
 
-/// A refusal whose code follows its status (`bad_request`, `not_found`, `conflict`...).
+/// A refusal whose code follows its status (`bad_request`, `not_found`, `conflict`...). A
+/// status the contract has no generic code for is sent as the contract's (400 or 500).
 fn api_err(status: StatusCode, msg: impl Into<String>) -> ApiErr {
-    let code = match status {
-        StatusCode::NOT_FOUND => codes::NOT_FOUND,
-        StatusCode::CONFLICT => codes::CONFLICT,
-        StatusCode::PAYLOAD_TOO_LARGE => codes::TOO_LARGE,
-        s if s.is_server_error() => codes::INTERNAL,
-        _ => codes::BAD_REQUEST,
-    };
-    refuse(status, code, msg)
+    let (code, sent) = codes::generic(status.as_u16());
+    debug_assert_eq!(status.as_u16(), sent, "api_err status outside the contract");
+    let sent = StatusCode::from_u16(sent).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    refuse(sent, code, msg)
 }
 
 fn bad(msg: impl Into<String>) -> ApiErr {
@@ -218,7 +220,7 @@ async fn list_bots(State(rt): State<BotsRuntime>) -> ApiResult<Json<Value>> {
 
 async fn create_bot(
     State(rt): State<BotsRuntime>,
-    Json(new): Json<NewBot>,
+    Coded(Json(new)): Coded<Json<NewBot>>,
 ) -> ApiResult<(StatusCode, Json<Bot>)> {
     let name = check_name(&new.name)?;
     check_engine(&rt, &new.engine)?;
@@ -269,7 +271,7 @@ async fn create_bot(
 
 async fn get_bot(
     State(rt): State<BotsRuntime>,
-    AxPath(id): AxPath<String>,
+    Coded(AxPath(id)): Coded<AxPath<String>>,
 ) -> ApiResult<Json<Value>> {
     let bot = load_bot(&rt, &id)?;
     let pending = rt.store.pending(&id).map_err(store_err)?;
@@ -289,8 +291,8 @@ async fn get_bot(
 
 async fn patch_bot(
     State(rt): State<BotsRuntime>,
-    AxPath(id): AxPath<String>,
-    Json(patch): Json<BotPatch>,
+    Coded(AxPath(id)): Coded<AxPath<String>>,
+    Coded(Json(patch)): Coded<Json<BotPatch>>,
 ) -> ApiResult<Json<Bot>> {
     let mut bot = load_bot(&rt, &id)?;
     let mut thread_changed = false;
@@ -345,7 +347,7 @@ async fn patch_bot(
 /// read gives `usd: null` and `error`.
 async fn get_cost(
     State(rt): State<BotsRuntime>,
-    AxPath(id): AxPath<String>,
+    Coded(AxPath(id)): Coded<AxPath<String>>,
 ) -> ApiResult<Json<Value>> {
     use crate::engine_native::cost::{DayCost, limit_cents, local_day};
     let bot = load_bot(&rt, &id)?;
@@ -378,7 +380,7 @@ async fn get_cost(
 
 async fn delete_bot(
     State(rt): State<BotsRuntime>,
-    AxPath(id): AxPath<String>,
+    Coded(AxPath(id)): Coded<AxPath<String>>,
 ) -> ApiResult<StatusCode> {
     let bot = load_bot(&rt, &id)?;
     rt.supervisor.remove_bot(&id);
@@ -414,8 +416,8 @@ struct InboxPost {
 
 async fn post_inbox(
     State(rt): State<BotsRuntime>,
-    AxPath(id): AxPath<String>,
-    Json(p): Json<InboxPost>,
+    Coded(AxPath(id)): Coded<AxPath<String>>,
+    Coded(Json(p)): Coded<Json<InboxPost>>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     load_bot(&rt, &id)?;
     if p.body.trim().is_empty() {
@@ -459,7 +461,7 @@ fn schedule_bot_id(options: &Value) -> Option<&str> {
 /// `GET /api/bots/{id}/schedules`: the scheduled tasks whose destination is this bot.
 async fn get_schedules(
     State(rt): State<BotsRuntime>,
-    AxPath(id): AxPath<String>,
+    Coded(AxPath(id)): Coded<AxPath<String>>,
 ) -> ApiResult<Json<Vec<fondation_protocol::ScheduledTask>>> {
     load_bot(&rt, &id)?;
     let fs = rt.store.fondation();
@@ -480,7 +482,7 @@ async fn get_schedules(
 
 async fn pause_bot(
     State(rt): State<BotsRuntime>,
-    AxPath(id): AxPath<String>,
+    Coded(AxPath(id)): Coded<AxPath<String>>,
 ) -> ApiResult<StatusCode> {
     load_bot(&rt, &id)?;
     rt.supervisor.pause(&id, PauseReason::User).await;
@@ -489,7 +491,7 @@ async fn pause_bot(
 
 async fn resume_bot(
     State(rt): State<BotsRuntime>,
-    AxPath(id): AxPath<String>,
+    Coded(AxPath(id)): Coded<AxPath<String>>,
 ) -> ApiResult<StatusCode> {
     load_bot(&rt, &id)?;
     rt.supervisor.resume(&id).await;
@@ -521,8 +523,8 @@ struct JournalQuery {
 
 async fn get_journal(
     State(rt): State<BotsRuntime>,
-    AxPath(id): AxPath<String>,
-    Query(q): Query<JournalQuery>,
+    Coded(AxPath(id)): Coded<AxPath<String>>,
+    Coded(Query(q)): Coded<Query<JournalQuery>>,
 ) -> ApiResult<Json<Value>> {
     load_bot(&rt, &id)?;
     let page = rt
@@ -555,7 +557,7 @@ fn inside(dir: &Path, path: &Path) -> bool {
 
 async fn get_thumb(
     State(rt): State<BotsRuntime>,
-    AxPath(entry): AxPath<String>,
+    Coded(AxPath(entry)): Coded<AxPath<String>>,
 ) -> ApiResult<Response> {
     let e = rt
         .store
@@ -572,7 +574,7 @@ async fn get_thumb(
 
 async fn get_card_preview(
     State(rt): State<BotsRuntime>,
-    AxPath((id, request_id)): AxPath<(String, String)>,
+    Coded(AxPath((id, request_id))): Coded<AxPath<(String, String)>>,
 ) -> ApiResult<Response> {
     check_id(&id)?;
     let safe = !request_id.is_empty()
@@ -600,8 +602,8 @@ struct ScreenQuery {
 
 async fn get_screen(
     State(rt): State<BotsRuntime>,
-    AxPath(id): AxPath<String>,
-    Query(q): Query<ScreenQuery>,
+    Coded(AxPath(id)): Coded<AxPath<String>>,
+    Coded(Query(q)): Coded<Query<ScreenQuery>>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     load_bot(&rt, &id)?;
@@ -648,7 +650,7 @@ async fn read_memory(rt: &BotsRuntime, id: &str) -> ApiResult<String> {
 
 async fn get_memory(
     State(rt): State<BotsRuntime>,
-    AxPath(id): AxPath<String>,
+    Coded(AxPath(id)): Coded<AxPath<String>>,
 ) -> ApiResult<Response> {
     load_bot(&rt, &id)?;
     let text = read_memory(&rt, &id).await?;
@@ -670,9 +672,9 @@ async fn get_memory(
 /// Without `If-Match` the write is unconditional.
 async fn put_memory(
     State(rt): State<BotsRuntime>,
-    AxPath(id): AxPath<String>,
+    Coded(AxPath(id)): Coded<AxPath<String>>,
     headers: HeaderMap,
-    body: Bytes,
+    Coded(body): Coded<Bytes>,
 ) -> ApiResult<StatusCode> {
     load_bot(&rt, &id)?;
     if body.len() > MEMORY_MAX_BYTES {
@@ -847,8 +849,8 @@ fn bench_requested(value: Option<&str>) -> bool {
 #[cfg(any(debug_assertions, feature = "bench"))]
 async fn bench_turn(
     State(rt): State<BotsRuntime>,
-    AxPath(id): AxPath<String>,
-    body: Bytes,
+    Coded(AxPath(id)): Coded<AxPath<String>>,
+    Coded(body): Coded<Bytes>,
 ) -> ApiResult<Json<Value>> {
     let bot = load_bot(&rt, &id)?;
     let secs = if body.iter().all(u8::is_ascii_whitespace) {
@@ -1998,6 +2000,50 @@ mod tests {
             std::fs::read_to_string(t.rt.paths.memory(BOT)).unwrap(),
             "overwrite"
         );
+    }
+
+    /// Rejections of axum's extractors (bad JSON, wrong field type, no content type, bad
+    /// query, body over the limit) carry a contract code and status like every other refusal.
+    #[tokio::test]
+    async fn extractor_rejections_carry_a_code() {
+        let (_d, t) = rig();
+        let code_of = |b: &[u8]| as_json(b)["code"].as_str().map(str::to_string);
+        let post = |body: &'static str, json: bool| {
+            let mut r = Request::post("/api/bots");
+            if json {
+                r = r.header(header::CONTENT_TYPE, "application/json");
+            }
+            r.body(Body::from(body)).unwrap()
+        };
+        for (req, what) in [
+            (post("{not json", true), "syntax"),
+            (post(r#"{"name": 7}"#, true), "wrong type"),
+            (post("{}", false), "no content type"),
+        ] {
+            let (status, _, body) = send(&t, req).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{what}");
+            assert_eq!(
+                code_of(&body).as_deref(),
+                Some(codes::BAD_REQUEST),
+                "{what}"
+            );
+            assert!(
+                !as_json(&body)["error"].as_str().unwrap().is_empty(),
+                "{what}"
+            );
+        }
+        let bad_query = Request::get(format!("/api/bots/{BOT}/journal?limit=many"))
+            .body(Body::empty())
+            .unwrap();
+        let (status, _, body) = send(&t, bad_query).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(code_of(&body).as_deref(), Some(codes::BAD_REQUEST));
+        let big = Request::put(format!("/api/bots/{BOT}/memory"))
+            .body(Body::from(vec![b'a'; 1024 * 1024 + 1]))
+            .unwrap();
+        let (status, _, body) = send(&t, big).await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(code_of(&body).as_deref(), Some(codes::TOO_LARGE));
     }
 
     #[tokio::test]

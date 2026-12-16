@@ -41,6 +41,24 @@ pub const ALL: [(&str, u16); 16] = [
     (INTERNAL, 500),
 ];
 
+/// Whether `(code, status)` is a pair of the contract.
+pub fn is_contract(code: &str, status: u16) -> bool {
+    ALL.contains(&(code, status))
+}
+
+/// The generic code of a refusal that has no code of its own, with the status sent with it:
+/// 404, 409 and 413 keep theirs, any other 5xx is sent as 500 `internal` and any other status
+/// as 400 `bad_request`, so the pair always stays one of the contract.
+pub fn generic(status: u16) -> (&'static str, u16) {
+    match status {
+        404 => (NOT_FOUND, 404),
+        409 => (CONFLICT, 409),
+        413 => (TOO_LARGE, 413),
+        500..=599 => (INTERNAL, 500),
+        _ => (BAD_REQUEST, 400),
+    }
+}
+
 /// The error JSON of a bots route.
 pub fn body(code: &str, error: &str) -> serde_json::Value {
     serde_json::json!({ "error": error, "code": code })
@@ -69,5 +87,64 @@ mod tests {
         contract.sort();
         ours.sort();
         assert_eq!(ours, contract);
+    }
+
+    /// The `swift` field matches the codes `NativeRefusal.init?(code:)` names in FondationKit,
+    /// so a drift fails here even where the Swift tests do not run.
+    #[test]
+    fn swift_names_match_the_apps() {
+        let doc: serde_json::Value =
+            serde_json::from_str(include_str!("../../../docs/bots/error-codes.json")).unwrap();
+        let mut contract: Vec<(String, String)> = doc["codes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|c| {
+                let swift = c["swift"].as_str()?;
+                Some((c["code"].as_str().unwrap().to_string(), swift.to_string()))
+            })
+            .collect();
+        let mut apps = swift_code_cases(include_str!(
+            "../../../apple/Packages/FondationKit/Sources/FondationKit/FondationAPI+BotsNative.swift"
+        ));
+        contract.sort();
+        apps.sort();
+        assert!(!apps.is_empty());
+        assert_eq!(apps, contract);
+    }
+
+    /// `(code, case)` pairs of the `case "a", "b": self = .name` lines of `init?(code:)`.
+    fn swift_code_cases(src: &str) -> Vec<(String, String)> {
+        let start = src
+            .find("init?(code: String)")
+            .expect("NativeRefusal.init?(code:)");
+        let body = &src[start..];
+        let body = &body[..body.find("default:").expect("default case")];
+        let mut out = Vec::new();
+        for line in body.lines() {
+            let Some((codes, case)) = line.trim().split_once(": self = .") else {
+                continue;
+            };
+            let codes = codes.trim_start_matches("case ");
+            for code in codes.split(',') {
+                let code = code.trim().trim_matches('"');
+                out.push((code.to_string(), case.trim().to_string()));
+            }
+        }
+        out
+    }
+
+    /// Every status a route may send maps to a contract pair.
+    #[test]
+    fn generic_codes_are_contract_pairs() {
+        for status in 400..=599u16 {
+            let (code, sent) = generic(status);
+            assert!(is_contract(code, sent), "{status} gives {code} {sent}");
+        }
+        assert_eq!(generic(404), (NOT_FOUND, 404));
+        assert_eq!(generic(409), (CONFLICT, 409));
+        assert_eq!(generic(413), (TOO_LARGE, 413));
+        assert_eq!(generic(422), (BAD_REQUEST, 400));
+        assert_eq!(generic(503), (INTERNAL, 500));
     }
 }

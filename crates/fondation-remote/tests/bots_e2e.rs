@@ -1986,4 +1986,24 @@ async fn bot_projects_are_reserved_for_their_bot() {
     // A plain thread in a plain project is fine.
     d.dispatch("plain_thread", thread("thr_c", "prj_plain", None))
         .await;
+    // R6-I1: a side chat opened from the home thread stays with it, in the bot's project.
+    let side_chat = OrchestrationCommand::CreateThread {
+        thread_id: "thr_side".into(),
+        project_id: bot_project.clone(),
+        title: "Side chat".into(),
+        provider_instance_id: PROVIDER.into(),
+        model_id: None,
+        runtime_mode: fondation_protocol::RuntimeMode::Supervised,
+        interaction_mode: fondation_protocol::InteractionMode::Default,
+        use_worktree: false,
+        base_branch: None,
+        parent_thread_id: Some(home(&bot).into()),
+        link_origin: Some("side_chat".into()),
+        is_side_chat: true,
+    };
+    d.dispatch("side_chat", side_chat).await;
+    let state = d.rt.store.load_orchestrator_state().unwrap();
+    let side = &state.threads["thr_side"];
+    assert_eq!(side.project_id, bot_project);
+    assert!(side.is_side_chat);
 }

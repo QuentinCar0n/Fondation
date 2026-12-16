@@ -1395,7 +1395,13 @@ impl WfAgentHost for RuntimeAgentHost {
             .store
             .get_shell_snapshot(rt.descriptor())
             .ok()
-            .and_then(|s| s.projects.first().map(|p| p.id.clone()))
+            // A bot's project is reserved for its bot: never the default.
+            .and_then(|s| {
+                s.projects
+                    .iter()
+                    .find(|p| !fondation_orchestrator::is_bot_project(&p.id))
+                    .map(|p| p.id.clone())
+            })
             .ok_or_else(|| "No project to run the agent in".to_string())?;
         let tid = format!("thr_{}", uuid::Uuid::now_v7().simple());
         rt.dispatch(CommandEnvelope {

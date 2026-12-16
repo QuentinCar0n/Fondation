@@ -391,7 +391,7 @@ pub fn decide(
     cmd: OrchestrationCommand,
     now_ms: i64,
 ) -> Result<Decision, OrchestratorError> {
-    guard_bot_project_reserved(&cmd)?;
+    guard_bot_project_reserved(state, &cmd)?;
     decide_unreserved(state, cmd, now_ms)
 }
 
@@ -407,21 +407,34 @@ pub fn decide_for_bot_runtime(
 }
 
 /// A `prj_bot_` project and a `bot:` home thread are made by the bots runtime only. Refused to
-/// clients: `CreateProject` of a `prj_bot_` id, `CreateThread` in a `prj_bot_` project or with a
-/// `bot:` link (`BotProjectReserved`). Forks and subagents of a thread already there stay
-/// allowed: they carry `fork` / `delegate`.
-pub fn guard_bot_project_reserved(cmd: &OrchestrationCommand) -> Result<(), OrchestratorError> {
+/// clients (`BotProjectReserved`):
+/// - `CreateProject` of a `prj_bot_` id;
+/// - `CreateThread` with a `bot:` link, anywhere;
+/// - `CreateThread` in a `prj_bot_` project without a parent thread of that same project.
+///
+/// A child of a thread already in the bot's project stays allowed: a side chat, or a thread the
+/// provider creates during a bot turn (`created_by_tool`, workflow members). Like forks and
+/// subagents, it is an ordinary thread that can be archived and deleted.
+pub fn guard_bot_project_reserved(
+    state: &OrchestratorState,
+    cmd: &OrchestrationCommand,
+) -> Result<(), OrchestratorError> {
     let reserved = match cmd {
         OrchestrationCommand::CreateProject { project_id, .. } => is_bot_project(project_id),
         OrchestrationCommand::CreateThread {
             project_id,
             link_origin,
+            parent_thread_id,
             ..
         } => {
-            is_bot_project(project_id)
-                || link_origin
-                    .as_deref()
-                    .is_some_and(|o| o.starts_with("bot:"))
+            let bot_link = link_origin
+                .as_deref()
+                .is_some_and(|o| o.starts_with("bot:"));
+            let child_of_project = parent_thread_id
+                .as_deref()
+                .and_then(|p| state.threads.get(p))
+                .is_some_and(|parent| &parent.project_id == project_id);
+            bot_link || (is_bot_project(project_id) && !child_of_project)
         }
         _ => false,
     };
@@ -2833,6 +2846,52 @@ mod tests {
         }
         fork_home(&mut s, "f1");
         assert_eq!(s.threads["f1"].project_id, "prj_bot_a");
+    }
+
+    /// R6-I1: a child of a thread already in the bot's project (side chat, a thread the provider
+    /// creates during a bot turn) is allowed there; a parentless thread, a parent in another
+    /// project, or a `bot:` link stays refused.
+    #[test]
+    fn children_of_a_bot_project_thread_are_allowed_there() {
+        let s = home_state();
+        let child = |id: &str, parent: Option<&str>, link: &str, side_chat: bool| {
+            OrchestrationCommand::CreateThread {
+                thread_id: id.into(),
+                project_id: "prj_bot_a".into(),
+                title: "Child".into(),
+                provider_instance_id: "claude-default".into(),
+                model_id: None,
+                runtime_mode: RuntimeMode::Auto,
+                interaction_mode: InteractionMode::Default,
+                use_worktree: false,
+                base_branch: None,
+                parent_thread_id: parent.map(str::to_string),
+                link_origin: Some(link.into()),
+                is_side_chat: side_chat,
+            }
+        };
+        // Side chat from the home thread, and a thread the provider created during a bot turn.
+        assert!(decide(&s, child("c1", Some("home"), "side_chat", true), 2000).is_ok());
+        let tool = child("c2", Some("home"), "created_by_tool", false);
+        assert!(decide(&s, tool, 2000).is_ok());
+        let refused = Some(OrchestratorError::BotProjectReserved);
+        // No parent, a parent elsewhere (t1 is in p1), a missing parent, a `bot:` link.
+        assert_eq!(
+            decide(&s, child("c3", None, "side_chat", true), 2000).err(),
+            refused
+        );
+        assert_eq!(
+            decide(&s, child("c4", Some("t1"), "side_chat", true), 2000).err(),
+            refused
+        );
+        assert_eq!(
+            decide(&s, child("c5", Some("gone"), "side_chat", true), 2000).err(),
+            refused
+        );
+        assert_eq!(
+            decide(&s, child("c6", Some("home"), "bot:bot_a", false), 2000).err(),
+            refused
+        );
     }
 
     #[test]

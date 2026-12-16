@@ -151,18 +151,6 @@ pub struct MoveResult {
     pub project_id: String,
 }
 
-/// A move the bot rules refuse is a policy refusal (409, like Turn into project and the
-/// handoff); any other dispatch error stays a bad request.
-fn move_refusal_status(error: &str) -> StatusCode {
-    use fondation_orchestrator::OrchestratorError as E;
-    let policy = [E::BotHomeThreadMove, E::MoveIntoBotProject].map(|e| e.to_string());
-    if policy.iter().any(|m| m == error) {
-        StatusCode::CONFLICT
-    } else {
-        StatusCode::BAD_REQUEST
-    }
-}
-
 fn move_thread(
     rt: &Arc<FondationRuntime>,
     thread_id: &str,
@@ -189,21 +177,26 @@ fn move_thread(
             "Stop the thread before moving it.".into(),
         ));
     }
+    let command = OrchestrationCommand::UpdateThread {
+        thread_id: thread_id.to_string(),
+        title: None,
+        provider_instance_id: None,
+        model_id: None,
+        runtime_mode: None,
+        interaction_mode: None,
+        pinned: None,
+        group_name: None,
+        project_id: Some(project_id.to_string()),
+    };
+    // The bot rules (`BotHomeThreadMove`, `MoveIntoBotProject`) are a policy refusal: 409, like
+    // Turn into project and the handoff. Checked on the typed error, before the dispatch.
+    fondation_orchestrator::guard_bot_home_thread(&st, &command)
+        .map_err(|e| (StatusCode::CONFLICT, e.to_string()))?;
     rt.dispatch(CommandEnvelope {
         idempotency_key: format!("mv_{thread_id}_{project_id}_{}", now_ms()),
-        command: OrchestrationCommand::UpdateThread {
-            thread_id: thread_id.to_string(),
-            title: None,
-            provider_instance_id: None,
-            model_id: None,
-            runtime_mode: None,
-            interaction_mode: None,
-            pinned: None,
-            group_name: None,
-            project_id: Some(project_id.to_string()),
-        },
+        command,
     })
-    .map_err(|e| (move_refusal_status(&e), e))?;
+    .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     // L'index des emplacements (cwd des threads) est reconstruit au prochain accès.
     *rt.locations.lock() = None;
     Ok(())

@@ -1032,14 +1032,10 @@ mod bot_project_tests {
             .unwrap();
         let tid = launched["thread_id"]
             .as_str()
-            .unwrap_or_default()
+            .expect("thread_id")
             .to_string();
         let state = rt.store.load_orchestrator_state().unwrap();
-        let t = state
-            .threads
-            .values()
-            .find(|t| t.id == tid || t.link_origin.as_deref() == Some("mcp_launch"))
-            .expect("launched thread");
+        let t = state.threads.get(&tid).expect("launched thread");
         assert_eq!(t.project_id, "prj_plain");
     }
 }

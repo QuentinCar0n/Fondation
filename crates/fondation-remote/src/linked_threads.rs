@@ -58,10 +58,11 @@ pub fn ensure_link_targets(rt: &Arc<FondationRuntime>, item: &TurnItem) {
         if state.threads.contains_key(&thread_id) {
             continue;
         }
-        let _ = rt.dispatch(CommandEnvelope {
+        // A child of the source thread: allowed in a bot's project too (R6-I1).
+        let created = rt.dispatch(CommandEnvelope {
             idempotency_key: format!("link_ct_{thread_id}"),
             command: OrchestrationCommand::CreateThread {
-                thread_id,
+                thread_id: thread_id.clone(),
                 project_id: source.project_id.clone(),
                 title,
                 provider_instance_id: source.provider_instance_id.clone(),
@@ -79,6 +80,20 @@ pub fn ensure_link_targets(rt: &Arc<FondationRuntime>, item: &TurnItem) {
                 is_side_chat: side_chat,
             },
         });
+        if let Err(error) = created {
+            // The link then opens nothing: say why. Ids and the refusal only, never content.
+            let bot_id = source
+                .project_id
+                .strip_prefix("prj_bot_")
+                .map(|id| format!("bot_{id}"));
+            tracing::warn!(
+                thread_id = %thread_id,
+                source_thread_id = %source.id,
+                bot_id = bot_id.as_deref(),
+                error = %error,
+                "link_target_create_failed"
+            );
+        }
     }
 }
 
@@ -199,7 +214,94 @@ mod tests {
         assert_eq!(json["sender"]["attribution"], "agent");
     }
 
-    /// Replay `/createdthread`, `/sidechat` and `/workflow`: the items land in the timeline and the
+    /// R6-I1: during a bot turn, the threads the provider creates (`/createdthread`, `/sidechat`)
+    /// are made in the bot's project as children of its home thread.
+    #[tokio::test]
+    async fn threads_created_during_a_bot_turn_land_in_the_bot_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = runtime(dir.path());
+        for (key, command) in [
+            (
+                "bot_p",
+                OrchestrationCommand::CreateProject {
+                    project_id: "prj_bot_a".into(),
+                    name: "Scout".into(),
+                    root_path: dir.path().display().to_string(),
+                },
+            ),
+            (
+                "bot_t",
+                OrchestrationCommand::CreateThread {
+                    thread_id: "home".into(),
+                    project_id: "prj_bot_a".into(),
+                    title: "Scout".into(),
+                    provider_instance_id: "replay".into(),
+                    model_id: None,
+                    runtime_mode: RuntimeMode::Auto,
+                    interaction_mode: InteractionMode::Default,
+                    use_worktree: false,
+                    base_branch: None,
+                    parent_thread_id: None,
+                    link_origin: Some("bot:bot_a".into()),
+                    is_side_chat: false,
+                },
+            ),
+        ] {
+            rt.dispatch_bot_runtime(CommandEnvelope {
+                idempotency_key: key.into(),
+                command,
+            })
+            .unwrap();
+        }
+        for (k, text) in [("a", "/createdthread"), ("b", "/sidechat")] {
+            rt.dispatch(CommandEnvelope {
+                idempotency_key: k.into(),
+                command: OrchestrationCommand::SendTurn {
+                    sender: None,
+                    model_options: None,
+                    thread_id: "home".into(),
+                    run_id: format!("run_{k}"),
+                    text: text.into(),
+                    attachments: vec![],
+                    model_id: None,
+                    provider_instance_id: None,
+                    runtime_mode: None,
+                    interaction_mode: None,
+                },
+            })
+            .unwrap();
+            let run = format!("run_{k}");
+            wait_items(&rt, "home", |i| {
+                i.iter()
+                    .any(|x| x.run_id == run && matches!(x.kind, TurnItemKind::Checkpoint { .. }))
+            })
+            .await;
+        }
+        let items = rt.store.get_thread_page("home", None, 200).unwrap().items;
+        let state = rt.store.load_orchestrator_state().unwrap();
+        let targets: Vec<(String, bool)> = items
+            .iter()
+            .filter_map(|x| match &x.kind {
+                TurnItemKind::CreatedThread {
+                    target_thread_id,
+                    side_chat,
+                    ..
+                } => Some((target_thread_id.clone(), *side_chat)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(targets.len(), 2, "{items:#?}");
+        assert!(targets.iter().any(|(_, side)| *side), "a side chat");
+        for (tid, side_chat) in targets {
+            let t = state.threads.get(&tid).expect("created thread exists");
+            assert_eq!(t.project_id, "prj_bot_a");
+            assert_eq!(t.parent_thread_id.as_deref(), Some("home"));
+            assert_eq!(t.is_side_chat, side_chat);
+            assert!(!fondation_orchestrator::is_bot_home_thread(t));
+        }
+    }
+
+    /// Replay `/createdthread`, `/sidechat` and `/workflow`: the items land in the timeline and the    /// Replay `/createdthread`, `/sidechat` and `/workflow`: the items land in the timeline and the
     /// threads they open exist (child of the source thread; side chat flagged).
     #[tokio::test]
     async fn created_thread_and_workflow_members_are_real_threads() {

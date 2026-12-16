@@ -91,13 +91,25 @@ public enum NativeEngineField: Equatable, Sendable {
 }
 
 public extension NativeRefusal {
-    /// The field the refusal is shown under.
-    var field: NativeEngineField {
+    /// The field the refusal is shown under; nil for one shown at the form level. The daemon
+    /// sends `local_token_required` for every guarded bot write (create, mode, policy, engine,
+    /// inbox...), so it is no field's (I6). A key route's refusal is shown in the key row anyway.
+    var field: NativeEngineField? {
         switch self {
         case .modelVendorMismatch, .unpricedModel: .model
-        case .invalidSecretId, .badKey, .vaultNotReady, .localTokenRequired: .key
+        case .invalidSecretId, .badKey, .vaultNotReady: .key
         case .unknownVendor: .vendor
         case .engineUnavailable: .engine
+        case .localTokenRequired: nil
         }
+    }
+}
+
+public extension BotSettingsChange {
+    /// Whether the change sets a native engine: its editor then draws the vendor, model and key
+    /// rows a refusal can be shown under.
+    var setsNativeEngine: Bool {
+        if case .nativeEngine = self { return true }
+        return false
     }
 }

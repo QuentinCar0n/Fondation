@@ -164,7 +164,8 @@ struct NewBotSheet: View {
     @State private var name = ""
     @State private var avatar = ""
     @State private var engine = BotEngineDTO(kind: "")
-    /// Refusal of the last Create; a native one is shown under its engine field.
+    /// Refusal of the last Create shown under an engine field (`engineField`); any other goes to
+    /// `error`.
     @State private var refusal: BotsAPIError?
     @State private var persona = BotTemplate.assistant.presetPersona
     @State private var mode: BotMode = BotTemplate.assistant.presetMode
@@ -359,10 +360,12 @@ struct NewBotSheet: View {
             creating = false
             switch result {
             case .success(let bot): onCreated(bot)
-            case .failure(let e) where e.nativeRefusal != nil:
+            case .failure(let e) where e.engineField(nativeEngine: engine.isNative) != nil:
                 // Shown under its field (model, key...), not at the bottom.
                 refusal = e
-            case .failure(let e): error = e.status == 0 ? "The daemon did not answer. Try again." : e.message
+            case .failure(let e):
+                // Any other refusal, the API token one included, at the bottom (I6).
+                error = e.status == 0 ? "The daemon did not answer. Try again." : e.displayMessage
             }
         }
     }

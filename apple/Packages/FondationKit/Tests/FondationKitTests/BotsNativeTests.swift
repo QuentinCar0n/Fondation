@@ -264,9 +264,85 @@ struct BotsNativeTests {
         #expect(NativeRefusal.invalidSecretId.field == .key)
         #expect(NativeRefusal.badKey.field == .key)
         #expect(NativeRefusal.vaultNotReady.field == .key)
-        #expect(NativeRefusal.localTokenRequired.field == .key)
+        #expect(NativeRefusal.localTokenRequired.field == nil)
         #expect(NativeRefusal.unknownVendor.field == .vendor)
         #expect(NativeRefusal.engineUnavailable.field == .engine)
+    }
+
+    /// I6: `local_token_required` and any refusal without a drawn field go to the form level
+    /// (error line, toast), on a native and on a provider bot alike; the vendor, model and key
+    /// rows exist for a native engine only, the engine choice always.
+    @Test func refusalsWithoutADrawnFieldGoToTheForm() {
+        let token = BotsAPIError(status: 401, message: "x", code: "local_token_required")
+        let oldToken = BotsAPIError(status: 401, message: "This bot action needs the Fondation API token (Authorization: Bearer), even on this Mac.")
+        for e in [token, oldToken] {
+            #expect(e.engineField(nativeEngine: true) == nil)
+            #expect(e.engineField(nativeEngine: false) == nil)
+            // A neutral text: right for a key, a mode or a new bot.
+            #expect(!e.displayMessage.contains("key"), "\(e.displayMessage)")
+            #expect(e.displayMessage.contains("API token"))
+        }
+        let model = BotsAPIError(status: 400, message: "x", code: "model_vendor_mismatch")
+        #expect(model.engineField(nativeEngine: true) == .model)
+        #expect(model.engineField(nativeEngine: false) == nil)
+        let key = BotsAPIError(status: 400, message: "x", code: "invalid_secret_id")
+        #expect(key.engineField(nativeEngine: true) == .key)
+        #expect(key.engineField(nativeEngine: false) == nil)
+        let engine = BotsAPIError(status: 400, message: "x", code: "engine_unavailable")
+        #expect(engine.engineField(nativeEngine: true) == .engine)
+        #expect(engine.engineField(nativeEngine: false) == .engine)
+        for other in [BotsAPIError(status: 403, message: "This connection cannot change bots.", code: "operate_required"),
+                      BotsAPIError(status: 409, message: "x", code: "conflict"),
+                      BotsAPIError(status: 0, message: "unreachable"),
+                      NativeKeyTransport.refusal] {
+            #expect(other.engineField(nativeEngine: true) == nil)
+            #expect(other.engineField(nativeEngine: false) == nil)
+        }
+        #expect(BotSettingsChange.nativeEngine(vendor: "xai", model: "m", secretId: "BOT_XAI_API_KEY").setsNativeEngine)
+        #expect(!BotSettingsChange.engine(providerInstanceId: "claude", model: "m").setsNativeEngine)
+        #expect(!BotSettingsChange.mode(.auto).setsNativeEngine)
+    }
+
+    /// I5: a key goes only to a loopback daemon: this Mac's, or the local end of the Fondation
+    /// Connect tunnel on iPhone and iPad. Never plain HTTP to a LAN or remote address.
+    @Test func keysTravelOnlyOverLoopbackOrTheTunnel() {
+        for ok in ["http://127.0.0.1:7433", "http://localhost:7433", "http://[::1]:7433", "https://127.0.0.1:7433",
+                   "http://127.0.0.1:49152"] {
+            #expect(NativeKeyTransport.allows(URL(string: ok)!), "\(ok)")
+        }
+        for no in ["http://mac.local:7433", "http://192.168.1.20:7433", "http://10.0.0.2:7433", "http://example.com",
+                   "https://mac.example.ts.net", "http://127.0.0.1.example.com:7433", "ws://127.0.0.1:7433",
+                   "http://169.254.1.1:7433"] {
+            #expect(!NativeKeyTransport.allows(URL(string: no)!), "\(no)")
+        }
+        let e = NativeKeyTransport.refusal
+        #expect(e.code == NativeKeyTransport.refusedCode)
+        #expect(e.nativeRefusal == nil)
+        #expect(e.displayMessage == NativeKeyTransport.refusedMessage)
+        // Not a network failure: the field is cleared like after any refusal.
+        #expect(!NativeEngineDraft.keepsKeyAfterSaveFailure(e))
+    }
+
+    @Test func keyRoutesRefuseALanDaemonBeforeSending() async throws {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.protocolClasses = [StubProtocol.self]
+        let session = URLSession(configuration: cfg)
+        let s = FondationStoreViewModel(baseURL: URL(string: "http://mac.local:7433")!, localAuth: LocalDaemonAuth())
+        StubProtocol.reset { _ in (204, Data()) }
+        do {
+            try await s.putNativeKey(vendor: "anthropic", key: "sk-ant-secret", via: session)
+            Issue.record("sent to a LAN address")
+        } catch {
+            #expect(error == NativeKeyTransport.refusal)
+            #expect(!error.message.contains("sk-ant"))
+        }
+        do {
+            try await s.deleteNativeKey(vendor: "anthropic", via: session)
+            Issue.record("sent to a LAN address")
+        } catch {
+            #expect(error == NativeKeyTransport.refusal)
+        }
+        #expect(StubProtocol.requests.isEmpty)
     }
 
     @Test func keyInputAndCostLimitWarnings() {

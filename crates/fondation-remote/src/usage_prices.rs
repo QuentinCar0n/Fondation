@@ -64,10 +64,15 @@ async fn get_prices(State(rt): State<Arc<FondationRuntime>>) -> Json<Vec<ModelPr
     Json(load_prices(&rt.store))
 }
 
+/// Prices set what a native bot's turn costs against its daily cap: a local request needs the
+/// API token, like the bot writes that widen a bot (`bots_glue::price_write_refused`).
 async fn put_prices(
     State(rt): State<Arc<FondationRuntime>>,
     Json(prices): Json<Vec<ModelPrice>>,
 ) -> Result<Json<Vec<ModelPrice>>, (StatusCode, String)> {
+    if let Some(reason) = crate::bots_glue::price_write_refused(&rt) {
+        return Err((StatusCode::UNAUTHORIZED, reason.into()));
+    }
     validate_prices(&prices).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     let v = serde_json::to_value(&prices)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;

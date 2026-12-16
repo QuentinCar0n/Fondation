@@ -158,14 +158,46 @@ public enum NativeRefusal: Equatable, Sendable, CaseIterable {
         case .unknownVendor: "This daemon does not know this vendor. Update Fondation."
         case .vaultNotReady: "The daemon's key vault is not available right now. Try again in a moment."
         case .engineUnavailable: "This daemon cannot run native bots yet. Update Fondation."
-        case .localTokenRequired: "Change bot keys from the Fondation app on the Mac that runs the daemon."
+        case .localTokenRequired: "The daemon asks for its API token for this change. Make it from the Fondation app on the Mac that runs the daemon, or through Fondation Connect."
         }
+    }
+}
+
+/// Where the apps may send a native API key (I5): only to a loopback address. That is the
+/// daemon on this Mac, or on iPhone and iPad the local end of the Fondation Connect tunnel
+/// (`127.0.0.1`, Noise-encrypted to the Mac). Never plain HTTP to a LAN or remote address, where
+/// the key would cross the network in clear before the daemon could refuse it.
+public enum NativeKeyTransport {
+    /// Client-side code of the refusal; never sent by a daemon.
+    public static let refusedCode = "key_transport_refused"
+    public static let refusedMessage =
+        "API keys are sent only to the daemon on this Mac or through Fondation Connect, never over the local network. Connect with Fondation Connect, or save the key on the Mac that runs the daemon."
+
+    /// Whether a key may be sent to the daemon at `baseURL`.
+    public static func allows(_ baseURL: URL) -> Bool {
+        guard let scheme = baseURL.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return false }
+        return LocalDaemonAuth.isLoopback(baseURL)
+    }
+
+    /// The refusal of a key route on a connection that is not allowed (`allows` false).
+    public static var refusal: BotsAPIError {
+        BotsAPIError(status: 403, message: refusedMessage, code: refusedCode)
     }
 }
 
 public extension BotsAPIError {
     /// The refusal this error names: from the daemon's `code`, else from its text.
     var nativeRefusal: NativeRefusal? { NativeRefusal(status: status, message: message, code: code) }
+
+    /// The engine field a bot editor shows this refusal under, or nil to show it at the form level
+    /// (the sheet's error line, the Settings toast). A field only when the editor draws it: the
+    /// vendor, model and key rows exist for a native engine only, the engine choice always.
+    /// `local_token_required` belongs to no field (I6): the daemon sends it for every guarded bot
+    /// write, provider bots included.
+    func engineField(nativeEngine: Bool) -> NativeEngineField? {
+        guard let field = nativeRefusal?.field else { return nil }
+        return nativeEngine || field == .engine ? field : nil
+    }
 
     /// Text for the apps: the refusal's own text, else the daemon's message.
     var displayMessage: String { nativeRefusal?.message ?? message }
@@ -179,7 +211,9 @@ public extension FondationStoreViewModel {
     }
 
     /// Stores `key` as the vendor's API key. The key is sent once in the request body and kept
-    /// nowhere else: not logged, not cached, never part of an error.
+    /// nowhere else: not logged, not cached, never part of an error. Refused before sending
+    /// (`NativeKeyTransport.refusal`) unless the daemon is reached over loopback or Fondation
+    /// Connect.
     func putNativeKey(vendor: String, key: String) async throws(BotsAPIError) {
         try await putNativeKey(vendor: vendor, key: key, via: nil)
     }
@@ -208,6 +242,8 @@ extension FondationStoreViewModel {
     }
 
     func putNativeKey(vendor: String, key: String, via session: URLSession?) async throws(BotsAPIError) {
+        // Before anything else: a key never leaves for a connection that would carry it in clear.
+        guard NativeKeyTransport.allows(baseURL) else { throw NativeKeyTransport.refusal }
         let slug = try Self.vendorSlug(vendor)
         // Only the key is sent, without the spaces a paste brings; an empty key never leaves the
         // app (the daemon refuses both too).
@@ -224,6 +260,7 @@ extension FondationStoreViewModel {
     }
 
     func deleteNativeKey(vendor: String, via session: URLSession?) async throws(BotsAPIError) {
+        guard NativeKeyTransport.allows(baseURL) else { throw NativeKeyTransport.refusal }
         let slug = try Self.vendorSlug(vendor)
         let (code, data) = await nativeRequest("api/bots/native/keys/\(slug)", method: "DELETE", via: session)
         try Self.checkKeyRoute(code, data)

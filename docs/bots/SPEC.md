@@ -354,9 +354,18 @@ l'iPhone.
 | `GET /api/bots/{id}/journal?before=<ms>&limit=<n>` | Journal paginé. |
 | `GET /api/bots/journal/{entry}/thumb` | Miniature. |
 | `GET /api/bots/{id}/screen?since=<etag>&waitMs=<ms>` | Dernière capture, tenue jusqu'à un changement (même principe que `/api/devices/{id}/frame`). |
-| `GET /api/bots/{id}/memory`, `PUT` | Lecture et écriture de `MEMORY.md`. `GET` rend `ETag` (sha256 hex du contenu, entre guillemets). `PUT` avec `If-Match` n'écrit que si le fichier n'a pas changé, sinon 409 `{"error":"MEMORY.md changed since you opened it"}` ; sans `If-Match`, écriture sans condition. |
+| `GET /api/bots/{id}/memory`, `PUT` | Lecture et écriture de `MEMORY.md`. `GET` rend `ETag` (sha256 hex du contenu, entre guillemets). `PUT` avec `If-Match` n'écrit que si le fichier n'a pas changé, sinon 409 `{"error":"MEMORY.md changed since you opened it","code":"conflict"}` ; sans `If-Match`, écriture sans condition. |
 | `GET /api/bots/helper` | État du helper : lancé, permissions Accessibilité, Enregistrement d'écran et Surveillance de l'entrée (`inputMonitoring`, absent quand le helper ne le rapporte pas ; sans elle, les actions sont refusées), version. |
 | `POST /mcp/computer/{thread_id}` | Serveur MCP `fondation-computer`. |
+| `GET /api/bots/native/vendors` | Fournisseurs du moteur natif : `vendor`, `label`, `models`, `defaultModel`, `secretId` (nom fixe dans le coffre) et `hasKey`. La clé elle-même n'est jamais rendue. |
+| `PUT /api/bots/native/keys/{vendor}`, `DELETE` | Enregistre (`{"key": "..."}`) ou retire la clé du fournisseur dans le coffre du démon. Exige le jeton d'API (section 12). Le corps n'est jamais renvoyé ni journalisé. |
+| `GET /api/bots/{id}/cost` | Dépense du jour local du Mac : `day`, `usd` (null avec `error` quand le jour est illisible), `limitUsd`, jetons et requêtes. |
+
+Toute réponse d'erreur d'une route traitée de `/api/bots` est
+`{"error": "<texte>", "code": "<code>"}`. Le texte est pour les personnes et peut changer ; les
+clients décident sur le code. La liste des codes et de leurs statuts est le contrat
+`docs/bots/error-codes.json`, vérifié par un test Rust et un test Swift. Un chemin inconnu ou une
+méthode non prise reçoit le 404 ou 405 nu d'axum, sans code.
 
 Événements poussés aux clients par le flux existant : `bot.updated` (statut), `bot.journal`
 (nouvelle entrée), `bots.stopped` (stop global), `bots.screen` (détenteur de l'écran),
@@ -488,6 +497,22 @@ Captures de chaque écran (Mac, iPhone, iPad) pour la preuve, comme pour la pari
   Connect est acceptée sans lui. C'est le comportement par défaut : seul
   `FONDATION_BOTS_LOCAL_TOKEN=0` le désactive. Les apps Mac lancent le démon avec `1` et
   envoient le jeton.
+- Les prix des modèles fixent ce qu'un tour natif coûte face au plafond du jour : les changer
+  (`PUT /api/usage/prices`, ou `PUT` et `DELETE /api/kv/usage.model_prices`) exige le jeton d'API
+  sous la même règle (401 sans lui, tunnel accepté, `FONDATION_BOTS_LOCAL_TOKEN=0` pour s'en
+  passer).
+- `/api/kv` refuse toujours (403), jeton ou non, l'écriture et la suppression de toute clé
+  `bots.*`, sauf les réglages que les apps éditent (`bots.never_capture`, `bots.stop_hotkey`,
+  `bots.journal_retention_days`). Seul le démon écrit `bots.stopped` et le registre du coût
+  `bots.cost.<bot>.<jour>` : aucune requête ne remet la dépense du jour à zéro.
+- Limite acceptée : un shell natif en mode Auto dans `work/` peut lire le fichier du jeton d'API
+  et passer par l'API avec lui, donc aussi changer les prix. C'est la même classe que la règle
+  « shell Auto jugé sur son dossier » ; la porte du jeton ferme seulement l'accès sans jeton.
+- Une clé de fournisseur natif ne part que vers un démon en loopback : celui du Mac, ou sur
+  iPhone et iPad l'entrée locale du tunnel Fondation Connect (`127.0.0.1`, chiffré Noise jusqu'au
+  Mac). L'app refuse avant tout envoi vers une adresse du réseau local ou distante, où la clé
+  passerait en clair (« API keys are sent only to the daemon on this Mac or through Fondation
+  Connect... »).
 - Les approbations à distance (iPhone) passent par Fondation Connect, déjà chiffré de bout en bout
   (Noise).
 - Les canaux externes (P3) n'acceptent que les expéditeurs listés ; un message d'un inconnu est

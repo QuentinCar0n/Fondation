@@ -514,7 +514,8 @@ final class BotSettingsWriter {
             return nil
         }
         if let error = await store.updateBotError(botId, patch: body) {
-            if !(quietNative && error.nativeRefusal != nil) {
+            // Under its engine field only when the editor draws it; else a toast (I6).
+            if !(quietNative && error.engineField(nativeEngine: change.setsNativeEngine) != nil) {
                 BotSettingsTab.toastError("Could not save the change", error.displayMessage)
             }
             return error

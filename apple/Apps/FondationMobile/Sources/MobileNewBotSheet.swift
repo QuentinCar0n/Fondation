@@ -137,10 +137,12 @@ struct MobileNewBotSheet: View {
             creating = false
             switch result {
             case .success(let bot): onCreated(bot)
-            case .failure(let e) where e.nativeRefusal != nil:
+            case .failure(let e) where e.engineField(nativeEngine: engine.isNative) != nil:
                 // Shown under its field (model, key...), not at the bottom.
                 refusal = e
-            case .failure(let e): failure = e.message
+            case .failure(let e):
+                // Any other refusal, the API token one included, at the bottom (I6).
+                failure = e.status == 0 ? "The daemon did not answer. Try again." : e.displayMessage
             }
         }
     }

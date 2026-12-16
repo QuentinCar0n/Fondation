@@ -3208,6 +3208,11 @@ async fn api_put_kv(
     if let Some(reason) = bots_glue::kv_write_refused(&key) {
         return Err((StatusCode::FORBIDDEN, reason));
     }
+    if bots_glue::kv_key_is_prices(&key)
+        && let Some(reason) = bots_glue::price_write_refused(&rt)
+    {
+        return Err((StatusCode::UNAUTHORIZED, reason.into()));
+    }
     rt.store
         .put_kv(&key, &value, now_ms())
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -3223,6 +3228,11 @@ async fn api_delete_kv(
     }
     if let Some(reason) = bots_glue::kv_write_refused(&key) {
         return Err((StatusCode::FORBIDDEN, reason));
+    }
+    if bots_glue::kv_key_is_prices(&key)
+        && let Some(reason) = bots_glue::price_write_refused(&rt)
+    {
+        return Err((StatusCode::UNAUTHORIZED, reason.into()));
     }
     rt.store
         .delete_kv(&key)

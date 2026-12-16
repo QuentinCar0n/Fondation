@@ -209,7 +209,9 @@ struct MobileBotEngineSection: View {
                     .padding(.horizontal, 12).frame(minHeight: 44)
                     .msInnerField()
                     .accessibilityLabel("\(vendorLabel) API key")
-                if let problem = NativeEngineDraft.keyInputProblem(key) {
+                if !keyTransportAllowed {
+                    message(NativeKeyTransport.refusedMessage)
+                } else if let problem = NativeEngineDraft.keyInputProblem(key) {
                     message(problem)
                 } else if let keyError {
                     message(keyError.displayMessage)
@@ -245,8 +247,12 @@ struct MobileBotEngineSection: View {
         }
     }
 
+    /// I5: a key goes to the Mac only through Fondation Connect (the tunnel's local end), never
+    /// over plain HTTP on the local network (`NativeKeyTransport`).
+    private var keyTransportAllowed: Bool { NativeKeyTransport.allows(store.baseURL) }
+
     private var canSaveKey: Bool {
-        !savingKey && store.isConnected && draft != nil && vendorInfo != nil
+        !savingKey && store.isConnected && keyTransportAllowed && draft != nil && vendorInfo != nil
             && !NativeEngineDraft.trimmedKey(key).isEmpty
             && NativeEngineDraft.keyInputProblem(key) == nil
     }
@@ -347,13 +353,13 @@ struct MobileBotEngineSection: View {
 
     // MARK: Layout
 
-    private var refusalField: NativeEngineField? { refusal?.nativeRefusal?.field }
+    private var refusalField: NativeEngineField? { refusal?.engineField(nativeEngine: engine.isNative) }
 
     /// A refusal decided on its code, when it belongs under `field`.
     @ViewBuilder
     private func fieldRefusal(_ field: NativeEngineField) -> some View {
-        if let r = refusal?.nativeRefusal, r.field == field {
-            message(r.message)
+        if let refusal, refusalField == field {
+            message(refusal.displayMessage)
         }
     }
 

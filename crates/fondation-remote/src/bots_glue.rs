@@ -799,19 +799,45 @@ fn default_helper() -> Arc<dyn HelperClient> {
     }
 }
 
-/// `/api/kv` refuses writes to the keys the supervisor owns (`SUPERVISOR_KV_KEYS`, today only
-/// `bots.stopped`; 403 with this text): the supervisor writes them through the store, and
-/// clients use the `/api/bots` routes (`stop-all`, `resume-all`, `state`). The bots settings
-/// keys stay writable.
+/// `bots.` keys the apps edit through `/api/kv`: the bots settings (never-capture list, stop
+/// hotkey, journal retention). They have no `/api/bots` route.
+pub const CLIENT_BOTS_KV_KEYS: [&str; 3] = [
+    fondation_bots::store::KV_NEVER_CAPTURE,
+    fondation_bots::store::KV_STOP_HOTKEY,
+    fondation_bots::store::KV_JOURNAL_RETENTION_DAYS,
+];
+/// Refusal of a price change without the API token while it is required (401).
+pub const PRICE_TOKEN_REFUSED: &str = "Changing model prices needs the Fondation API token (Authorization: Bearer), even on this Mac.";
+
+/// `/api/kv` refuses writes and deletes on every `bots.` key but the bots settings
+/// ([`CLIENT_BOTS_KV_KEYS`]), with this text (403). Only the daemon writes the others through
+/// its store: `bots.stopped` (clients use the `/api/bots` routes `stop-all`, `resume-all`,
+/// `state`) and the cost ledger `bots.cost.<bot>.<day>` (I2: no request resets a day's spend).
 pub fn kv_write_refused(key: &str) -> Option<String> {
-    fondation_bots::store::SUPERVISOR_KV_KEYS
-        .contains(&key)
-        .then(|| {
-            format!(
-                "{key} is managed by the bots supervisor and cannot be written through /api/kv; \
-                 use the /api/bots routes (stop-all, resume-all, state)."
-            )
-        })
+    (key.starts_with("bots.") && !CLIENT_BOTS_KV_KEYS.contains(&key)).then(|| {
+        format!(
+            "{key} is managed by the Fondation daemon and cannot be written through /api/kv; \
+             use the /api/bots routes (stop-all, resume-all, state)."
+        )
+    })
+}
+
+/// Whether `/api/kv/{key}` holds the model prices (`usage.model_prices`): its writes follow
+/// [`price_write_refused`], like `PUT /api/usage/prices`.
+pub fn kv_key_is_prices(key: &str) -> bool {
+    key == fondation_store::usage::MODEL_PRICES_KEY
+}
+
+/// Refusal of a write that changes model prices (I2: `PUT /api/usage/prices` and
+/// `/api/kv/usage.model_prices`) from a local request without the API token, under the rule of
+/// [`needs_local_token`]: required unless `FONDATION_BOTS_LOCAL_TOKEN=0`, the Fondation Connect
+/// tunnel accepted. Prices set what a native bot's turn costs against its daily cap.
+pub fn price_write_refused(rt: &FondationRuntime) -> Option<&'static str> {
+    let refused = local_token_refusal(rt.bot_host.get().map(Arc::as_ref)).is_some();
+    if refused {
+        tracing::warn!("price_write_without_token_refused");
+    }
+    refused.then_some(PRICE_TOKEN_REFUSED)
 }
 
 /// Helper relaunches asked by the daemon's supervisor (tests only).
@@ -1123,10 +1149,7 @@ async fn bots_gate(State(gate): State<Arc<GateState>>, req: Request, next: Next)
     next.run(req).await
 }
 
-/// A bots route refusal with its stable code (`docs/bots/error-codes.json`).
-fn refusal(status: StatusCode, code: &str, msg: &str) -> Response {
-    (status, axum::Json(codes::body(code, msg))).into_response()
-}
+use crate::bots_native::coded_error as refusal;
 
 /// A client command that widens what a bot may do (Ruling I11): the answer to a bot card, a
 /// message into a bot's inbox (`SendTurn`/`QueueTurn` on its home thread), and a runtime mode
@@ -1426,23 +1449,33 @@ mod tests {
     use tower::ServiceExt;
 
     #[test]
-    fn only_supervisor_owned_kv_keys_refuse_http_writes() {
+    fn kv_refuses_every_daemon_owned_bots_key() {
         for key in fondation_bots::store::SUPERVISOR_KV_KEYS {
             let msg = kv_write_refused(key).expect(key);
             assert!(msg.starts_with(key) && msg.contains("/api/bots"), "{msg}");
         }
-        assert!(kv_write_refused("bots.stopped").is_some());
-        // Settings the apps edit stay writable, like every other key.
+        for key in [
+            "bots.stopped",
+            "bots.cost.bot_a.2026-12-16",
+            "bots.cost.",
+            "bots.anything",
+        ] {
+            assert!(kv_write_refused(key).is_some(), "{key}");
+        }
+        // The bots settings the apps edit stay writable, like every key outside `bots.`.
         for key in [
             "bots.never_capture",
             "bots.stop_hotkey",
             "bots.journal_retention_days",
-            "bots.anything",
+            "usage.model_prices",
             "settings.theme",
             "schedule.t1.options",
+            "botsx",
         ] {
             assert_eq!(kv_write_refused(key), None, "{key}");
         }
+        assert!(kv_key_is_prices("usage.model_prices"));
+        assert!(!kv_key_is_prices("usage.model_prices.x"));
     }
 
     /// The daemon's supervisor relaunches the helper app on a helper failure, not the default
@@ -2364,6 +2397,100 @@ mod tests {
                 .unwrap_err(),
             LOCAL_TOKEN_REFUSED
         );
+    }
+
+    /// I2: a local request without the API token can neither reset a day's spend (no request
+    /// writes `bots.cost.*`, token or not) nor change the model prices, through their route or
+    /// through `/api/kv`; with the token the prices change.
+    #[tokio::test]
+    async fn spend_and_prices_need_more_than_loopback() {
+        let r = rig(false).await;
+        r.rt.bot_host.get().unwrap().set_local_token_required(true);
+        let token = local_guard::ensure_token(r.rt.store.data_dir()).unwrap();
+        let send = |method: &str, uri: &str, body: serde_json::Value, auth: bool| {
+            let mut req = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("Host", "127.0.0.1")
+                .header("Content-Type", "application/json");
+            if auth {
+                req = req.header("Authorization", format!("Bearer {token}"));
+            }
+            let mut req = req.body(Body::from(body.to_string())).unwrap();
+            req.extensions_mut().insert(ConnectInfo(
+                "127.0.0.1:50000".parse::<SocketAddr>().unwrap(),
+            ));
+            crate::build_router(Arc::clone(&r.rt)).oneshot(req)
+        };
+        let day = format!("bots.cost.{BOT}.2026-12-16");
+        let spent = serde_json::json!({ "day": "2026-12-16", "microUsd": 4_900_000 });
+        r.rt.store.put_kv(&day, &spent, 1).unwrap();
+        let zero = serde_json::json!({ "day": "2026-12-16", "microUsd": 0 });
+        for auth in [false, true] {
+            for uri in [
+                format!("/api/kv/{day}"),
+                format!("/api/kv/bots%2Ecost.{BOT}.2026-12-16"),
+            ] {
+                let s = send("PUT", &uri, zero.clone(), auth).await.unwrap();
+                assert_eq!(s.status(), StatusCode::FORBIDDEN, "{uri} auth={auth}");
+                let s = send("DELETE", &uri, serde_json::json!({}), auth)
+                    .await
+                    .unwrap();
+                assert_eq!(s.status(), StatusCode::FORBIDDEN, "{uri} auth={auth}");
+            }
+        }
+        assert_eq!(r.rt.store.get_kv(&day).unwrap(), Some(spent));
+
+        let cheap = serde_json::json!([{ "model_id": "claude-opus-5-5", "input": 0.0001, "output": 0.0001 }]);
+        let mapped =
+            serde_json::json!([{ "model_id": "claude-opus-5-5", "map_to": "claude-haiku-5-5" }]);
+        let s = send("PUT", "/api/usage/prices", cheap.clone(), false)
+            .await
+            .unwrap();
+        assert_eq!(s.status(), StatusCode::UNAUTHORIZED);
+        for body in [cheap.clone(), mapped] {
+            let s = send("PUT", "/api/kv/usage.model_prices", body, false)
+                .await
+                .unwrap();
+            assert_eq!(s.status(), StatusCode::UNAUTHORIZED);
+        }
+        let key = fondation_store::usage::MODEL_PRICES_KEY;
+        assert_eq!(r.rt.store.get_kv(key).unwrap(), None);
+        let s = send("PUT", "/api/usage/prices", cheap.clone(), true)
+            .await
+            .unwrap();
+        assert_eq!(s.status(), StatusCode::OK);
+        assert!(r.rt.store.get_kv(key).unwrap().is_some());
+        let s = send(
+            "DELETE",
+            "/api/kv/usage.model_prices",
+            serde_json::json!({}),
+            false,
+        )
+        .await
+        .unwrap();
+        assert_eq!(s.status(), StatusCode::UNAUTHORIZED);
+        assert!(r.rt.store.get_kv(key).unwrap().is_some());
+        // The bots settings stay writable, and reads stay open.
+        let s = send(
+            "PUT",
+            "/api/kv/bots.journal_retention_days",
+            serde_json::json!(7),
+            true,
+        )
+        .await
+        .unwrap();
+        assert_eq!(s.status(), StatusCode::OK);
+        let s = send("GET", "/api/usage/prices", serde_json::json!({}), false)
+            .await
+            .unwrap();
+        assert_eq!(s.status(), StatusCode::OK);
+        // `FONDATION_BOTS_LOCAL_TOKEN=0` (the opt-out) lets a loopback price change through.
+        r.rt.bot_host.get().unwrap().set_local_token_required(false);
+        let s = send("PUT", "/api/usage/prices", cheap, false)
+            .await
+            .unwrap();
+        assert_eq!(s.status(), StatusCode::OK);
     }
 
     /// One `tools/call` on the bot's own MCP path (`/mcp/bot/{home}`); returns the tool's JSON.

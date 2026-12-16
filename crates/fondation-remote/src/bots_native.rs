@@ -569,8 +569,9 @@ pub fn router() -> Router<Arc<FondationRuntime>> {
         )
 }
 
-/// A refusal with its stable code (`fondation_bots::error_codes`).
-fn error(status: StatusCode, code: &str, msg: &str) -> Response {
+/// A bots route refusal with its stable code (`fondation_bots::error_codes`, contract in
+/// `docs/bots/error-codes.json`). The one helper of the remote crate's bots routes.
+pub(crate) fn coded_error(status: StatusCode, code: &str, msg: &str) -> Response {
     debug_assert!(codes::is_contract(code, status.as_u16()), "{code} {status}");
     (status, axum::Json(codes::body(code, msg))).into_response()
 }
@@ -615,26 +616,26 @@ async fn put_key(
     body: Bytes,
 ) -> Response {
     let Some(vendor) = NativeVendor::from_slug(&vendor) else {
-        return error(StatusCode::NOT_FOUND, codes::UNKNOWN_VENDOR, UNKNOWN_VENDOR);
+        return coded_error(StatusCode::NOT_FOUND, codes::UNKNOWN_VENDOR, UNKNOWN_VENDOR);
     };
     let key = match serde_json::from_slice::<serde_json::Value>(&body) {
         Ok(serde_json::Value::Object(mut m)) => match m.remove("key") {
             Some(serde_json::Value::String(k)) => k,
-            _ => return error(StatusCode::BAD_REQUEST, codes::BAD_KEY_BODY, BAD_KEY_BODY),
+            _ => return coded_error(StatusCode::BAD_REQUEST, codes::BAD_KEY_BODY, BAD_KEY_BODY),
         },
-        _ => return error(StatusCode::BAD_REQUEST, codes::BAD_KEY_BODY, BAD_KEY_BODY),
+        _ => return coded_error(StatusCode::BAD_REQUEST, codes::BAD_KEY_BODY, BAD_KEY_BODY),
     };
     // Pasted keys may come with spaces or a line break around them, never inside: each turn
     // sends the key in a header, where a control character or a space would break it.
     let key = key.trim();
     if key.is_empty() || key.len() > MAX_KEY_BYTES {
-        return error(StatusCode::BAD_REQUEST, codes::BAD_KEY, BAD_KEY_SIZE);
+        return coded_error(StatusCode::BAD_REQUEST, codes::BAD_KEY, BAD_KEY_SIZE);
     }
     if !key.bytes().all(|b| b.is_ascii_graphic()) {
-        return error(StatusCode::BAD_REQUEST, codes::BAD_KEY, BAD_KEY_CHARS);
+        return coded_error(StatusCode::BAD_REQUEST, codes::BAD_KEY, BAD_KEY_CHARS);
     }
     let Some(hub) = device_connectors::installed() else {
-        return error(
+        return coded_error(
             StatusCode::SERVICE_UNAVAILABLE,
             codes::VAULT_UNAVAILABLE,
             NO_VAULT,
@@ -650,7 +651,7 @@ async fn put_key(
         }
         Err(_) => {
             tracing::warn!(vendor = vendor.slug(), "bot_native_key_store_failed");
-            error(
+            coded_error(
                 StatusCode::SERVICE_UNAVAILABLE,
                 codes::VAULT_UNAVAILABLE,
                 VAULT_FAILED,
@@ -665,10 +666,10 @@ async fn delete_key(
     Coded(AxPath(vendor)): Coded<AxPath<String>>,
 ) -> Response {
     let Some(vendor) = NativeVendor::from_slug(&vendor) else {
-        return error(StatusCode::NOT_FOUND, codes::UNKNOWN_VENDOR, UNKNOWN_VENDOR);
+        return coded_error(StatusCode::NOT_FOUND, codes::UNKNOWN_VENDOR, UNKNOWN_VENDOR);
     };
     let Some(hub) = device_connectors::installed() else {
-        return error(
+        return coded_error(
             StatusCode::SERVICE_UNAVAILABLE,
             codes::VAULT_UNAVAILABLE,
             NO_VAULT,
@@ -681,7 +682,7 @@ async fn delete_key(
         }
         Err(e) => {
             tracing::warn!(vendor = vendor.slug(), error = %e, "bot_native_key_delete_failed");
-            error(
+            coded_error(
                 StatusCode::SERVICE_UNAVAILABLE,
                 codes::VAULT_UNAVAILABLE,
                 VAULT_DELETE_FAILED,

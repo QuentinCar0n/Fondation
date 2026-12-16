@@ -56,6 +56,8 @@ struct BotEngineSection: View {
                 showsNative = new.isNative
                 if let d = NativeEngineDraft(engine: new) { localDraft = d }
             }
+            // The typed key never outlives the view (T15, as on iPhone).
+            .onDisappear { key = "" }
             .onChange(of: draft?.vendor) { _, _ in
                 // Another vendor: its own key state and errors.
                 key = ""
@@ -395,8 +397,8 @@ struct BotEngineSection: View {
     /// A refusal decided on its code, when it belongs under `field`.
     @ViewBuilder
     private func fieldRefusal(_ field: NativeEngineField) -> some View {
-        if let refusal, let r = refusal.nativeRefusal, r.field == field {
-            message(r.message, red: true)
+        if let refusal, refusal.engineField(nativeEngine: engine.isNative) == field {
+            message(refusal.displayMessage, red: true)
         }
     }
 

@@ -1,0 +1,154 @@
+import Darwin
+import Foundation
+import Security
+import Testing
+
+@testable import ComputerHelperCore
+
+struct DaemonPeerTests {
+    static let team = "ABCDE12345"
+    static let daemon = PeerCode(
+        signatureValid: true, signingId: "fondationd", verifiedTeamId: team,
+        executablePath: "/Applications/Fondation.app/Contents/Helpers/fondationd")
+
+    @Test func expectationFollowsTheHelpersOwnSignature() {
+        #expect(DaemonPeerPolicy.expectation(ownTeamId: Self.team, helperBundlePath: nil)
+            == .signed(teamId: Self.team, signingId: "fondationd"))
+        // Ad hoc helper inside Fondation.app: the daemon beside it, by exact path.
+        #expect(DaemonPeerPolicy.expectation(
+            ownTeamId: nil,
+            helperBundlePath: "/Applications/Fondation.app/Contents/Helpers/FondationComputerHelper.app")
+            == .path("/Applications/Fondation.app/Contents/Helpers/fondationd"))
+        // Helper outside an app (SwiftPM build, ~/.fondation/computer-helper): nobody.
+        #expect(DaemonPeerPolicy.expectation(
+            ownTeamId: nil, helperBundlePath: "/Users/u/.fondation/computer-helper/FondationComputerHelper.app")
+            == .refuseAll)
+        #expect(DaemonPeerPolicy.expectation(ownTeamId: nil, helperBundlePath: "/x/.build/debug") == .refuseAll)
+        #expect(DaemonPeerPolicy.expectation(ownTeamId: nil, helperBundlePath: nil) == .refuseAll)
+        // A malformed team never becomes a requirement.
+        #expect(DaemonPeerPolicy.expectation(ownTeamId: "abc\" or true", helperBundlePath: nil) == .refuseAll)
+        #expect(DaemonPeerPolicy.isTeamId("M968YV4J8W"))
+        #expect(!DaemonPeerPolicy.isTeamId("m968yv4j8w"))
+        #expect(!DaemonPeerPolicy.isTeamId("M968YV4J8"))
+    }
+
+    @Test func signedPolicyNeedsTeamIdentifierAndValidCode() {
+        let policy = DaemonPeerPolicy.signed(teamId: Self.team, signingId: "fondationd")
+        #expect(policy.accepts(Self.daemon))
+        var other = Self.daemon
+        other.verifiedTeamId = "ZZZZZ99999"
+        #expect(!policy.accepts(other))
+        other = Self.daemon
+        other.verifiedTeamId = nil  // claimed team not chained to Apple
+        #expect(!policy.accepts(other))
+        other = Self.daemon
+        other.signingId = "FondationComputerHelper"  // same team, other program
+        #expect(!policy.accepts(other))
+        other = Self.daemon
+        other.signatureValid = false  // patched in memory or on disk
+        #expect(!policy.accepts(other))
+        #expect(!policy.accepts(nil))
+        // A copy of bash at the daemon's path, unsigned by the team.
+        #expect(!policy.accepts(PeerCode(
+            signatureValid: true, signingId: "com.apple.bash", verifiedTeamId: nil,
+            executablePath: Self.daemon.executablePath)))
+    }
+
+    @Test func pathPolicyNeedsTheExactExecutable() {
+        let policy = DaemonPeerPolicy.path("/A/Fondation.app/Contents/Helpers/fondationd")
+        let adhoc = PeerCode(
+            signatureValid: true, signingId: "fondationd", verifiedTeamId: nil,
+            executablePath: "/A/Fondation.app/Contents/Helpers/fondationd")
+        #expect(policy.accepts(adhoc))
+        for path in ["/A/Fondation.app/Contents/Helpers/fondationd2", "/tmp/fondationd", "/bin/bash", ""] {
+            var p = adhoc
+            p.executablePath = path
+            #expect(!policy.accepts(p), "\(path)")
+        }
+        var noPath = adhoc
+        noPath.executablePath = nil
+        #expect(!policy.accepts(noPath))
+        var broken = adhoc
+        broken.signatureValid = false
+        #expect(!policy.accepts(broken))
+        #expect(!DaemonPeerPolicy.refuseAll.accepts(adhoc))
+    }
+
+    @Test func checkUsesTheInspectorOnlyForARealPeer() {
+        let peer = ConnectionPeer(pid: 10, auditToken: Array(repeating: 0, count: 8))
+        let check = DaemonPeerCheck(policy: .signed(teamId: Self.team, signingId: "fondationd")) { p, _ in
+            p.pid == 10 ? Self.daemon : nil
+        }
+        #expect(check.isDaemon(peer))
+        #expect(!check.isDaemon(ConnectionPeer(pid: 11, auditToken: peer.auditToken)))
+        #expect(!check.isDaemon(nil))
+        #expect(!DaemonPeerCheck.refuseAll.isDaemon(peer))
+        let never = DaemonPeerCheck(policy: .refuseAll) { _, _ in
+            Issue.record("inspector called under refuseAll")
+            return Self.daemon
+        }
+        #expect(!never.isDaemon(peer))
+    }
+
+    /// The kernel's view of a real connection: this test process, by pid and audit token.
+    @Test func socketPeerIsReadFromTheKernel() throws {
+        var fds: [Int32] = [-1, -1]
+        #expect(socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0)
+        defer { close(fds[0]); close(fds[1]) }
+        let peer = try #require(ConnectionPeer.of(socket: fds[0]))
+        #expect(peer.pid == getpid())
+        #expect(peer.auditToken.count == 8)
+        #expect(ConnectionPeer.of(socket: -1) == nil)
+    }
+
+    /// The real inspector on this test process: path and validity come from the code signing
+    /// services by audit token; a path policy on that exact path accepts, any other refuses,
+    /// and a team policy refuses (the test runner is not signed by a team).
+    @Test func realInspectorMatchesThisProcess() throws {
+        var fds: [Int32] = [-1, -1]
+        #expect(socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0)
+        defer { close(fds[0]); close(fds[1]) }
+        let peer = try #require(ConnectionPeer.of(socket: fds[0]))
+        let code = try #require(PeerCodeInspector.inspect(peer, policy: .refuseAll))
+        let own = try #require(Self.ownPath())
+        #expect(code.executablePath == own)
+        #expect(code.verifiedTeamId == nil)
+        let byPath = DaemonPeerCheck(policy: .path(own)) { p, pol in PeerCodeInspector.inspect(p, policy: pol) }
+        #expect(byPath.isDaemon(peer) == code.signatureValid)
+        let wrong = DaemonPeerCheck(policy: .path(own + "x")) { p, pol in PeerCodeInspector.inspect(p, policy: pol) }
+        #expect(!wrong.isDaemon(peer))
+        let team = DaemonPeerCheck(policy: .signed(teamId: Self.team, signingId: "fondationd")) { p, pol in
+            PeerCodeInspector.inspect(p, policy: pol)
+        }
+        #expect(!team.isDaemon(peer))
+        // A forged token (wrong pid version) finds no code.
+        var forged = peer
+        forged.auditToken[7] &+= 1
+        #expect(PeerCodeInspector.inspect(forged, policy: .refuseAll) == nil)
+    }
+
+    /// The socket server hands each line its connection's peer.
+    @Test func serverPassesThePeerToTheHandler() async throws {
+        let path = shortSocketDir() + "/p.sock"
+        let server = try UnixLineServer(path: path, peerHandler: { line, peer in
+            "\(line):\(peer?.pid ?? -1)"
+        })
+        let serving = Task.detached { await server.run() }
+        defer {
+            server.stop()
+            serving.cancel()
+        }
+        let reply = try await Task.detached { try UnixSocket.exchange(path: path, line: "hi") }.value
+        #expect(reply == "hi:\(getpid())")
+    }
+
+    static func ownPath() -> String? {
+        var me: SecCode?
+        guard SecCodeCopySelf([], &me) == errSecSuccess, let me else { return nil }
+        var s: SecStaticCode?
+        guard SecCodeCopyStaticCode(me, [], &s) == errSecSuccess, let s else { return nil }
+        var url: CFURL?
+        guard SecCodeCopyPath(s, [], &url) == errSecSuccess, let url else { return nil }
+        return (url as URL).resolvingSymlinksInPath().path
+    }
+}

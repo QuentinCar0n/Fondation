@@ -11,8 +11,8 @@ public enum MessagesReply: Equatable, Sendable {
 ///
 /// They are not `fondation-computer` tools: they are not in `HelperTools.all`, the daemon
 /// never lists them to a model, and the router asks here only after the twelve tools, without
-/// the global stop or the never capture checks (plan decision 10). The daemon is the only
-/// caller, behind the helper token.
+/// the policy checks (plan decision 10). Only the daemon process may call them (socket peer
+/// check, the token alone is not enough), and `imessage_send` honours the global stop.
 ///
 /// Error messages are fixed words (`full_disk_access`, `automation_messages`, ...): never a
 /// message text, a handle or osascript's output.
@@ -43,13 +43,22 @@ public struct MessagesRequests: Sendable {
         MessagesRequests().handle(tool: tool, args: args)
     }
 
-    /// The router's extra handler: runs the blocking work (SQLite, osascript) on a global
-    /// queue, never on the router's task, and turns the reply into a router reply. An unknown
+    /// Refusal for a caller that is not the Fondation daemon (fixed text).
+    public static let notDaemon = RequestRouter.ExtraReply.failure(.permissionMissing, "daemon_only")
+
+    /// The router's extra handler. In order: only the two `imessage_*` names; only from the
+    /// daemon (`context.fromDaemon`, a bot shell holding the token is refused); `imessage_send`
+    /// refused while the global stop is on (`imessage_poll` is not). The blocking work
+    /// (SQLite, osascript) runs on a global queue, never on the router's task. An unknown
     /// code (none today) becomes `invalid_args`.
     public var routerHandler: RequestRouter.ExtraHandler {
         let requests = self
-        return { tool, args in
+        return { tool, args, context in
             guard Self.tools.contains(tool) else { return nil }
+            guard context.fromDaemon else { return Self.notDaemon }
+            if tool == Self.send, context.stopped {
+                return .failure(HelperFailure.stopped.code, HelperFailure.stopped.message)
+            }
             let reply = await withCheckedContinuation { (cont: CheckedContinuation<MessagesReply?, Never>) in
                 DispatchQueue.global(qos: .userInitiated).async {
                     cont.resume(returning: requests.handle(tool: tool, args: args))

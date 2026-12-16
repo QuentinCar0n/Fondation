@@ -1,0 +1,77 @@
+import Foundation
+import Security
+
+/// Reads the code identity of a socket peer with the code signing services, by audit token
+/// (never by pid alone, so a pid reused or a process that exec'd after `connect` does not
+/// match).
+public enum PeerCodeInspector {
+    public static func inspect(_ peer: ConnectionPeer, policy: DaemonPeerPolicy) -> PeerCode? {
+        guard peer.auditToken.count == 8 else { return nil }
+        let tokenData = peer.auditToken.withUnsafeBytes { Data($0) }
+        let attributes = [kSecGuestAttributeAudit: tokenData] as CFDictionary
+        var guest: SecCode?
+        guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &guest) == errSecSuccess,
+            let code = guest
+        else { return nil }
+
+        let valid = SecCodeCheckValidity(code, [], nil) == errSecSuccess
+        var staticCode: SecStaticCode?
+        guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode else {
+            return nil
+        }
+        var infoRef: CFDictionary?
+        let flags = SecCSFlags(rawValue: kSecCSSigningInformation)
+        _ = SecCodeCopySigningInformation(staticCode, flags, &infoRef)
+        let info = (infoRef as? [String: Any]) ?? [:]
+        let signingId = info[kSecCodeInfoIdentifier as String] as? String
+        let claimedTeam = info[kSecCodeInfoTeamIdentifier as String] as? String
+
+        var verifiedTeam: String?
+        if case .signed(let team, _) = policy, claimedTeam == team, DaemonPeerPolicy.isTeamId(team),
+            satisfies(code, "anchor apple generic and certificate leaf[subject.OU] = \"\(team)\"")
+        {
+            verifiedTeam = team
+        }
+
+        var url: CFURL?
+        var path: String?
+        if SecCodeCopyPath(staticCode, [], &url) == errSecSuccess, let url {
+            path = (url as URL).resolvingSymlinksInPath().path
+        }
+        return PeerCode(
+            signatureValid: valid, signingId: signingId, verifiedTeamId: verifiedTeam,
+            executablePath: path)
+    }
+
+    /// The helper's own team identifier, `nil` when it is unsigned or signed ad hoc.
+    public static func ownTeamId() -> String? {
+        var me: SecCode?
+        guard SecCodeCopySelf([], &me) == errSecSuccess, let me else { return nil }
+        var staticCode: SecStaticCode?
+        guard SecCodeCopyStaticCode(me, [], &staticCode) == errSecSuccess, let staticCode else {
+            return nil
+        }
+        var infoRef: CFDictionary?
+        guard
+            SecCodeCopySigningInformation(
+                staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &infoRef)
+                == errSecSuccess
+        else { return nil }
+        return (infoRef as? [String: Any])?[kSecCodeInfoTeamIdentifier as String] as? String
+    }
+
+    /// The check the app wires for the socket transport.
+    public static func daemonCheck(helperBundlePath: String?) -> DaemonPeerCheck {
+        let policy = DaemonPeerPolicy.expectation(
+            ownTeamId: ownTeamId(), helperBundlePath: helperBundlePath)
+        return DaemonPeerCheck(policy: policy) { peer, policy in inspect(peer, policy: policy) }
+    }
+
+    private static func satisfies(_ code: SecCode, _ requirementText: String) -> Bool {
+        var requirement: SecRequirement?
+        guard SecRequirementCreateWithString(requirementText as CFString, [], &requirement)
+            == errSecSuccess, let requirement
+        else { return false }
+        return SecCodeCheckValidity(code, [], requirement) == errSecSuccess
+    }
+}

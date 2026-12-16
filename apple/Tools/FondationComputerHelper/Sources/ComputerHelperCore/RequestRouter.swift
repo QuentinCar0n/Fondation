@@ -8,7 +8,9 @@ import Foundation
 ///
 /// A name that is none of those goes to `extra` (the `imessage_*` requests of P3) before
 /// the "unknown tool" refusal. Extra requests are not tools a model can call: they skip the
-/// stop, lock, takeover and never captured checks, and can never shadow one of the twelve.
+/// lock, takeover and never captured checks, and can never shadow one of the twelve. They
+/// get an `ExtraContext`: whether the connection comes from the daemon (`peerCheck`) and
+/// whether the global stop is on; the handler decides what each one allows.
 public final class RequestRouter: Sendable {
     /// Reply of an extra request.
     public enum ExtraReply: Sendable, Equatable {
@@ -16,13 +18,28 @@ public final class RequestRouter: Sendable {
         case failure(HelperErrorCode, String)
     }
 
+    /// What an extra request knows about its caller and the helper.
+    public struct ExtraContext: Sendable, Equatable {
+        /// The socket peer is the Fondation daemon (`DaemonPeerCheck`). Always false on stdio.
+        public var fromDaemon: Bool
+        /// The global stop is on, or the user asked to stop and the daemon has not answered.
+        public var stopped: Bool
+
+        public init(fromDaemon: Bool, stopped: Bool) {
+            self.fromDaemon = fromDaemon
+            self.stopped = stopped
+        }
+    }
+
     /// `nil`: not an extra request (the router then answers "unknown tool").
-    public typealias ExtraHandler = @Sendable (_ tool: String, _ args: JSONValue) async -> ExtraReply?
+    public typealias ExtraHandler =
+        @Sendable (_ tool: String, _ args: JSONValue, _ context: ExtraContext) async -> ExtraReply?
 
     private let backend: any ToolBackend
     private let state: HelperState
     private let auth: HelperAuth
     private let extra: ExtraHandler?
+    private let peerCheck: DaemonPeerCheck
 
     /// Socket mode: `token` gives the expected token at each request (the file may be
     /// rewritten by a restarted daemon). `nil` or `""` refuses every request.
@@ -33,19 +50,22 @@ public final class RequestRouter: Sendable {
     }
 
     public init(
-        backend: any ToolBackend, state: HelperState, auth: HelperAuth, extra: ExtraHandler? = nil
+        backend: any ToolBackend, state: HelperState, auth: HelperAuth, extra: ExtraHandler? = nil,
+        peerCheck: DaemonPeerCheck = .refuseAll
     ) {
         self.backend = backend
         self.state = state
         self.auth = auth
         self.extra = extra
+        self.peerCheck = peerCheck
     }
 
-    public func handle(line: String) async -> String {
-        encode(await respond(to: line))
+    /// `peer`: the socket connection's peer; `nil` on stdio (never the daemon for `extra`).
+    public func handle(line: String, peer: ConnectionPeer? = nil) async -> String {
+        encode(await respond(to: line, peer: peer))
     }
 
-    func respond(to line: String) async -> HelperResponse {
+    func respond(to line: String, peer: ConnectionPeer? = nil) async -> HelperResponse {
         let data = Data(line.utf8)
         let decoder = JSONDecoder()
         guard let req = try? decoder.decode(HelperRequest.self, from: data) else {
@@ -92,7 +112,7 @@ public final class RequestRouter: Sendable {
                 await state.setNeverCapture(list)
                 return .success(id: req.id)
             default:
-                return await runTool(req)
+                return await runTool(req, peer: peer)
             }
         } catch let failure as HelperFailure {
             return fail(req.id, failure)
@@ -115,9 +135,9 @@ public final class RequestRouter: Sendable {
         return st
     }
 
-    private func runTool(_ req: HelperRequest) async -> HelperResponse {
+    private func runTool(_ req: HelperRequest, peer: ConnectionPeer?) async -> HelperResponse {
         guard HelperTools.all.contains(req.tool) else {
-            if let extra, let reply = await runExtra(extra, req) {
+            if let extra, let reply = await runExtra(extra, req, peer: peer) {
                 return reply
             }
             return fail(req.id, HelperFailure(.invalidArgs, "unknown tool"))
@@ -150,11 +170,17 @@ public final class RequestRouter: Sendable {
         }
     }
 
-    /// Runs an extra request: no admission, so the global stop and the policy do not apply.
-    private func runExtra(_ extra: ExtraHandler, _ req: HelperRequest) async -> HelperResponse? {
+    /// Runs an extra request: no admission (no lock, takeover or never captured check); the
+    /// handler gets the peer verdict and the stop state and applies its own rules.
+    private func runExtra(_ extra: ExtraHandler, _ req: HelperRequest, peer: ConnectionPeer?) async
+        -> HelperResponse?
+    {
         let clock = ContinuousClock()
         let start = clock.now
-        guard let reply = await extra(req.tool, req.args) else { return nil }
+        let snap = await state.snapshot()
+        let context = ExtraContext(
+            fromDaemon: peerCheck.isDaemon(peer), stopped: snap.stopped || snap.stopRequested)
+        guard let reply = await extra(req.tool, req.args, context) else { return nil }
         switch reply {
         case .ok(let result):
             let elapsed = clock.now - start

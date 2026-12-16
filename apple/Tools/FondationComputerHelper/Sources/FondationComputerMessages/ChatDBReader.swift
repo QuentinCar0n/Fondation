@@ -19,6 +19,25 @@ public struct IMessageRow: Codable, Equatable, Sendable {
     /// Unix time in milliseconds.
     public var dateMs: Int64
 
+    private enum CodingKeys: String, CodingKey {
+        case rowid, guid, handle, chatGuid, isGroup, isFromMe, service, text, dateMs
+    }
+
+    /// Every key is written, `nil` as JSON `null` (the interface writes `"text": null`), so
+    /// the daemon never depends on serde defaults for an absent key.
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(rowid, forKey: .rowid)
+        try c.encode(guid, forKey: .guid)
+        try c.encode(handle, forKey: .handle)
+        try c.encode(chatGuid, forKey: .chatGuid)
+        try c.encode(isGroup, forKey: .isGroup)
+        try c.encode(isFromMe, forKey: .isFromMe)
+        try c.encode(service, forKey: .service)
+        try c.encode(text, forKey: .text)
+        try c.encode(dateMs, forKey: .dateMs)
+    }
+
     public init(
         rowid: Int64, guid: String, handle: String?, chatGuid: String?, isGroup: Bool,
         isFromMe: Bool, service: String?, text: String?, dateMs: Int64
@@ -107,7 +126,7 @@ public final class ChatDBReader: Sendable {
             let stmt = try prepare(db, Self.maxSQL)
             defer { sqlite3_finalize(stmt) }
             let rc = sqlite3_step(stmt)
-            guard rc == SQLITE_ROW || rc == SQLITE_DONE else { throw Self.error(rc) }
+            guard rc == SQLITE_ROW || rc == SQLITE_DONE else { throw error(rc) }
             let max = rc == SQLITE_ROW ? sqlite3_column_int64(stmt, 0) : 0
             return IMessagePollResult(maxRowid: max, rows: [])
         }
@@ -124,7 +143,7 @@ public final class ChatDBReader: Sendable {
         while true {
             let rc = sqlite3_step(stmt)
             if rc == SQLITE_DONE { break }
-            guard rc == SQLITE_ROW else { throw Self.error(rc) }
+            guard rc == SQLITE_ROW else { throw error(rc) }
             let rowid = sqlite3_column_int64(stmt, 0)
             // A message joined to two chats comes twice in a row: keep the first.
             if rowid == lastRowid { continue }
@@ -214,7 +233,7 @@ public final class ChatDBReader: Sendable {
         let rc = sqlite3_open_v2(Self.readOnlyURI(path: path), &db, flags, nil)
         guard rc == SQLITE_OK, let db else {
             if let db { sqlite3_close_v2(db) }
-            throw Self.error(rc)
+            throw error(rc)
         }
         sqlite3_busy_timeout(db, 1000)
         sqlite3_exec(db, "PRAGMA query_only = 1", nil, nil, nil)
@@ -226,19 +245,38 @@ public final class ChatDBReader: Sendable {
         let rc = sqlite3_prepare_v2(db, sql, -1, &stmt, nil)
         guard rc == SQLITE_OK, let stmt else {
             if let stmt { sqlite3_finalize(stmt) }
-            throw Self.error(rc)
+            throw error(rc)
         }
         return stmt
     }
 
-    /// Open errors that mean "not allowed to read the file" become `.noAccess`; the others
-    /// carry SQLite's fixed text for the code (never a message from the database).
-    static func error(_ rc: Int32) -> ChatDBError {
+    /// SQLite's open failures (`CANTOPEN`, `AUTH`, `PERM`) are `.noAccess` only when the main
+    /// file itself refuses a plain read open with `EPERM` (TCC: no Full Disk Access) or
+    /// `EACCES` (mode bits). A WAL database without its `-wal` file, a missing file or any
+    /// other cause is `.unreadable("cannot_open")`, so the user is never told to grant an
+    /// access they already gave. Other codes carry SQLite's fixed text for the code (never a
+    /// message from the database).
+    func error(_ rc: Int32) -> ChatDBError {
+        Self.error(rc, mainFileErrno: Self.readOpenErrno(path))
+    }
+
+    static func error(_ rc: Int32, mainFileErrno: Int32?) -> ChatDBError {
         switch rc & 0xFF {
         case SQLITE_CANTOPEN, SQLITE_AUTH, SQLITE_PERM:
-            return .noAccess
+            if let e = mainFileErrno, e == EPERM || e == EACCES { return .noAccess }
+            return .unreadable("cannot_open")
         default:
             return .unreadable(String(cString: sqlite3_errstr(rc)))
         }
+    }
+
+    /// `errno` of `open(path, O_RDONLY)`, `nil` when it opens. Read only, closed at once.
+    static func readOpenErrno(_ path: String) -> Int32? {
+        let fd = Darwin.open(path, O_RDONLY | O_CLOEXEC)
+        if fd >= 0 {
+            close(fd)
+            return nil
+        }
+        return errno
     }
 }

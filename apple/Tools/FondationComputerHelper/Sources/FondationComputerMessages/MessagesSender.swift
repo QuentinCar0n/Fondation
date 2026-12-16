@@ -55,19 +55,27 @@ public struct MessagesSender: Sendable {
     }
 
     /// Maps osascript's stderr to an error without keeping any of its text.
+    /// Only the parsed AppleScript error number counts: a handle or a text quoted in the
+    /// message (`"a-1743@x.com"`) never decides.
     static func classify(stderr: String) -> MessagesSendError {
-        if stderr.contains("-1743") { return .automationDenied }
-        if let number = errorNumber(in: stderr) { return .messagesFailed("osascript_error \(number)") }
-        return .messagesFailed("osascript_error")
+        guard let number = errorNumber(in: stderr) else { return .messagesFailed("osascript_error") }
+        if number == automationDeniedNumber { return .automationDenied }
+        return .messagesFailed("osascript_error \(number)")
     }
 
-    /// The last `(-NNNN)` of an osascript error line, digits only.
+    /// `errAEEventNotPermitted`: the user denied (or has not allowed) Automation of Messages.
+    static let automationDeniedNumber = -1743
+
+    /// The `(-NNNN)` that ends osascript's error line (`... execution error: <text> (-1743)`),
+    /// digits only. A parenthesis inside the quoted text is never read: the number must close
+    /// the output.
     static func errorNumber(in stderr: String) -> Int? {
-        guard let close = stderr.lastIndex(of: ")"),
-            let open = stderr[..<close].lastIndex(of: "(")
+        let line = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard line.hasSuffix(")"), let open = line.lastIndex(of: "(") else { return nil }
+        let inner = line[line.index(after: open)..<line.index(before: line.endIndex)]
+        guard inner.count <= 8, inner.first == "-" || inner.first?.isNumber == true,
+            let n = Int(inner)
         else { return nil }
-        let inner = stderr[stderr.index(after: open)..<close]
-        guard inner.count <= 8, let n = Int(inner) else { return nil }
         return n
     }
 

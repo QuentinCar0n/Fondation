@@ -242,9 +242,43 @@ struct ChatDBReaderTests {
         #expect(throws: ChatDBError.noAccess) { try f.reader().poll(afterRowid: 0, limit: 10) }
     }
 
-    @Test func missingFileIsNoAccess() {
+    /// A missing file is not a missing permission.
+    @Test func missingFileIsUnreadableNotNoAccess() {
         let reader = ChatDBReader(path: NSTemporaryDirectory() + "no-such-\(UUID().uuidString)/chat.db")
-        #expect(throws: ChatDBError.noAccess) { try reader.poll(afterRowid: nil, limit: 10) }
+        #expect(throws: ChatDBError.unreadable("cannot_open")) { try reader.poll(afterRowid: nil, limit: 10) }
+    }
+
+    /// Review Minor 1: a WAL database copied without its `-wal` file cannot be opened read
+    /// only (SQLite cannot create the WAL), but the file is readable: not `.noAccess`.
+    @Test func walDatabaseWithoutWalFileIsNotNoAccess() throws {
+        let f = try FixtureDB()
+        try f.insert(rowid: 1)
+        try f.exec("PRAGMA wal_checkpoint(TRUNCATE)")
+        let copyDir = f.dir.appendingPathComponent("copy", isDirectory: true)
+        try FileManager.default.createDirectory(at: copyDir, withIntermediateDirectories: true)
+        let copy = copyDir.appendingPathComponent("chat.db").path
+        try FileManager.default.copyItem(atPath: f.path, toPath: copy)
+        #expect(!FileManager.default.fileExists(atPath: copy + "-wal"))
+        let reader = ChatDBReader(path: copy)
+        do {
+            _ = try reader.poll(afterRowid: nil, limit: 10)
+        } catch {
+            #expect(error != .noAccess)
+        }
+    }
+
+    /// Only EPERM (TCC) or EACCES on the main file mean "no access".
+    @Test func openFailureMappingDependsOnTheMainFile() {
+        #expect(ChatDBReader.error(SQLITE_CANTOPEN, mainFileErrno: EPERM) == .noAccess)
+        #expect(ChatDBReader.error(SQLITE_CANTOPEN, mainFileErrno: EACCES) == .noAccess)
+        #expect(ChatDBReader.error(SQLITE_AUTH, mainFileErrno: EPERM) == .noAccess)
+        #expect(ChatDBReader.error(SQLITE_CANTOPEN, mainFileErrno: nil) == .unreadable("cannot_open"))
+        #expect(ChatDBReader.error(SQLITE_CANTOPEN, mainFileErrno: ENOENT) == .unreadable("cannot_open"))
+        #expect(ChatDBReader.error(SQLITE_PERM, mainFileErrno: nil) == .unreadable("cannot_open"))
+        guard case .unreadable = ChatDBReader.error(SQLITE_CORRUPT, mainFileErrno: EPERM) else {
+            Issue.record("corrupt is unreadable")
+            return
+        }
     }
 
     @Test func wrongSchemaIsUnreadable() throws {

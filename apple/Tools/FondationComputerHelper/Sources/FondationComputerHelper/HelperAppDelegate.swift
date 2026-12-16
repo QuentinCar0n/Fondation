@@ -45,10 +45,16 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
         }
         let auth = HelperLaunch.auth(
             for: mode, tokenPath: HelperLaunch.tokenPath(applicationSupport: support))
-        // `imessage_poll` and `imessage_send` (P3): not tools, so outside the stop and the
-        // policy; they never log a text or a handle.
+        // `imessage_poll` and `imessage_send` (P3): not tools, outside the policy; accepted
+        // only from the daemon process (socket peer check; never on stdio); they never log a
+        // text or a handle.
+        let peerCheck =
+            mode == .socket
+            ? PeerCodeInspector.daemonCheck(helperBundlePath: Bundle.main.bundleURL.path)
+            : DaemonPeerCheck.refuseAll
         let router = RequestRouter(
-            backend: backend, state: state, auth: auth, extra: MessagesRequests().routerHandler)
+            backend: backend, state: state, auth: auth, extra: MessagesRequests().routerHandler,
+            peerCheck: peerCheck)
 
         let tapRunning = backend.startMonitoring(state: state)
         if !tapRunning { log.info("helper_takeover_tap_off") }
@@ -73,7 +79,9 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
 
     private func startSocket(path: String, router: RequestRouter) {
         do {
-            let server = try UnixLineServer(path: path) { line in await router.handle(line: line) }
+            let server = try UnixLineServer(
+                path: path,
+                peerHandler: { line, peer in await router.handle(line: line, peer: peer) })
             self.server = server
             serving = Task.detached { await server.run() }
             log.info("helper_socket_serving")

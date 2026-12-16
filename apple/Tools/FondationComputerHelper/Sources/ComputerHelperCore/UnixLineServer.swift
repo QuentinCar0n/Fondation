@@ -22,10 +22,15 @@ public enum UnixLineServerError: Error, Equatable, Sendable {
 /// connection: if the peer hangs up, the handler's task is cancelled (a long tool stops at
 /// its next `ToolContext.checkInterrupted()`). A line longer than `maxLineBytes` is answered
 /// with `invalid_args` `line too long`, then the connection is closed.
+///
+/// The peer of each connection (`ConnectionPeer`, read at accept) is handed to a handler built
+/// with `peerHandler`; the router uses it to tell the daemon from any other local process.
 public struct UnixLineServer: Sendable {
+    public typealias PeerHandler = @Sendable (String, ConnectionPeer?) async -> String
+
     public let path: String
     private let listener: Listener
-    private let handler: @Sendable (String) async -> String
+    private let handler: PeerHandler
     private let maxLineBytes: Int
 
     /// Reply to an oversized line (its id cannot be read).
@@ -36,8 +41,14 @@ public struct UnixLineServer: Sendable {
         path: String, maxLineBytes: Int = 8 << 20,
         handler: @escaping @Sendable (String) async -> String
     ) throws {
+        try self.init(path: path, maxLineBytes: maxLineBytes, peerHandler: { line, _ in await handler(line) })
+    }
+
+    public init(
+        path: String, maxLineBytes: Int = 8 << 20, peerHandler: @escaping PeerHandler
+    ) throws {
         self.path = path
-        self.handler = handler
+        self.handler = peerHandler
         self.maxLineBytes = maxLineBytes
         let dir = (path as NSString).deletingLastPathComponent
         try FileManager.default.createDirectory(
@@ -178,7 +189,7 @@ private final class Listener: Sendable {
         }
     }
 
-    func acceptLoop(handler: @escaping @Sendable (String) async -> String, maxLineBytes: Int) {
+    func acceptLoop(handler: @escaping UnixLineServer.PeerHandler, maxLineBytes: Int) {
         while true {
             var fds = [
                 pollfd(fd: fd, events: Int16(POLLIN), revents: 0),
@@ -201,7 +212,9 @@ private final class Listener: Sendable {
             _ = setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
             var timeout = timeval(tv_sec: 60, tv_usec: 0)
             _ = setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
-            let connection = Connection(fd: client, handler: handler, maxLineBytes: maxLineBytes)
+            let connection = Connection(
+                fd: client, peer: ConnectionPeer.of(socket: client), handler: handler,
+                maxLineBytes: maxLineBytes)
             let thread = Thread { connection.serve() }
             thread.name = "UnixLineServer.connection"
             thread.start()
@@ -229,14 +242,19 @@ private final class Connection: @unchecked Sendable {
     enum ReadResult { case line(String), tooLong, closed }
 
     let fd: Int32
-    let handler: @Sendable (String) async -> String
+    let peer: ConnectionPeer?
+    let handler: UnixLineServer.PeerHandler
     let maxLineBytes: Int
     var buffer: [UInt8] = []
     /// Bytes of `buffer` already known to hold no newline.
     var scanned = 0
 
-    init(fd: Int32, handler: @escaping @Sendable (String) async -> String, maxLineBytes: Int) {
+    init(
+        fd: Int32, peer: ConnectionPeer?, handler: @escaping UnixLineServer.PeerHandler,
+        maxLineBytes: Int
+    ) {
         self.fd = fd
+        self.peer = peer
         self.handler = handler
         self.maxLineBytes = maxLineBytes
     }
@@ -253,8 +271,9 @@ private final class Connection: @unchecked Sendable {
             case .line(let line):
                 let slot = ReplySlot()
                 let handler = self.handler
+                let peer = self.peer
                 let task = Task {
-                    slot.put(await handler(line))
+                    slot.put(await handler(line, peer))
                 }
                 var hungUp = false
                 while slot.done.wait(timeout: .now() + .milliseconds(50)) == .timedOut {

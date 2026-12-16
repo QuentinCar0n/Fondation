@@ -63,6 +63,17 @@ struct MessagesSenderTests {
         #expect(throws: MessagesSendError.messagesFailed("osascript_error -1728")) {
             try MessagesSender(run: rec.runner).send(handle: "+33612345678", text: "hi")
         }
+        // Review Minor 2: a quoted handle holding "-1743" is not the Automation refusal.
+        let quoted = RecordingRunner(
+            status: 1,
+            stderr: "0:120: execution error: Messages got an error: Can’t get participant \"a-1743@x.com (-1743)\". (-1728)\n")
+        #expect(throws: MessagesSendError.messagesFailed("osascript_error -1728")) {
+            try MessagesSender(run: quoted.runner).send(handle: "a-1743@x.com", text: "hi")
+        }
+        #expect(MessagesSender.classify(stderr: "0:65: execution error: Not authorized to send Apple events to Messages. (-1743)\n")
+            == .automationDenied)
+        #expect(MessagesSender.classify(stderr: "text (-1743) more") == .messagesFailed("osascript_error"))
+        #expect(MessagesSender.classify(stderr: "(abc)") == .messagesFailed("osascript_error"))
         let odd = RecordingRunner(status: 1, stderr: "boom +33612345678")
         #expect(throws: MessagesSendError.messagesFailed("osascript_error")) {
             try MessagesSender(run: odd.runner).send(handle: "+33612345678", text: "hi")
@@ -104,7 +115,7 @@ struct MessagesRequestsTests {
             reader: ChatDBReader(path: NSTemporaryDirectory() + "none-\(UUID().uuidString)/chat.db"),
             sender: MessagesSender(run: RecordingRunner().runner))
         #expect(gone.handle(tool: "imessage_poll", args: .object(["afterRowid": .null]))
-            == .error(code: "permission_missing", message: "full_disk_access"))
+            == .error(code: "helper_unavailable", message: "chat_db_unreadable: cannot_open"))
     }
 
     /// The wire shape of the interfaces file.
@@ -130,6 +141,21 @@ struct MessagesRequestsTests {
             "service": .string("iMessage"), "text": .string("Open TextEdit"),
             "dateMs": .int(786_000_000_000 + 978_307_200_000),
         ]))
+    }
+
+    /// Review Minor 3: absent values are written as JSON null, every key present.
+    @Test func nilFieldsAreEncodedAsNull() throws {
+        let row = IMessageRow(
+            rowid: 7, guid: "g", handle: nil, chatGuid: nil, isGroup: true, isFromMe: false,
+            service: nil, text: nil, dateMs: 1)
+        let data = try JSONEncoder().encode(row)
+        let value = try JSONDecoder().decode(JSONValue.self, from: data)
+        for key in ["handle", "chatGuid", "service", "text"] {
+            #expect(value[key] == .null, "\(key)")
+        }
+        let text = String(decoding: data, as: UTF8.self)
+        #expect(text.contains("\"text\":null"))
+        #expect(try JSONDecoder().decode(IMessageRow.self, from: data) == row)
     }
 
     @Test func badArgumentsAreRefusedWithoutEcho() throws {
@@ -173,48 +199,103 @@ struct MessagesRequestsTests {
         #expect(rec.calls.map { Array($0.suffix(2)) } == [["+33612345678", "Saved."]])
     }
 
-    /// Wired into the router: served while the global stop is on, never through the
-    /// backend, and the twelve tools stay out of reach of the extra handler.
-    @Test func routerServesIMessageOutsideTheStop() async throws {
+    /// A peer check that trusts exactly one fake pid (mock identity, no Security call).
+    static let daemonPeer = ConnectionPeer(pid: 4242, auditToken: Array(repeating: 1, count: 8))
+    static let shellPeer = ConnectionPeer(pid: 777, auditToken: Array(repeating: 2, count: 8))
+    static let mockCheck = DaemonPeerCheck(policy: .signed(teamId: "ABCDE12345", signingId: "fondationd")) {
+        peer, _ in
+        peer.pid == 4242
+            ? PeerCode(signatureValid: true, signingId: "fondationd", verifiedTeamId: "ABCDE12345", executablePath: "/A/fondationd")
+            : PeerCode(signatureValid: true, signingId: "com.apple.bash", verifiedTeamId: nil, executablePath: "/bin/bash")
+    }
+
+    func router(_ f: FixtureDB, _ rec: RecordingRunner, state: HelperState = HelperState()) -> RequestRouter {
+        RequestRouter(
+            backend: NoBackend(), state: state, auth: .token({ "tok" }),
+            extra: requests(f, rec).routerHandler, peerCheck: Self.mockCheck)
+    }
+
+    static let pollLine =
+        #"{"id":"r9","token":"tok","tool":"imessage_poll","args":{"afterRowid":null},"workspace":{"kind":"session"}}"#
+    static let sendLine =
+        #"{"id":"r10","token":"tok","tool":"imessage_send","args":{"handle":"+33612345678","text":"Saved."},"workspace":{"kind":"session"}}"#
+
+    /// Served to the daemon, never through the backend; wrong token refused first.
+    @Test func routerServesTheDaemon() async throws {
+        let f = try FixtureDB()
+        try f.insert(rowid: 5)
+        let rec = RecordingRunner()
+        let r = router(f, rec)
+        let poll = try decode(await r.handle(line: Self.pollLine, peer: Self.daemonPeer))
+        #expect(poll.ok)
+        #expect(poll.id == "r9")
+        #expect(poll.result?["maxRowid"] == .int(5))
+        #expect(poll.durationMs != nil)
+        let send = try decode(await r.handle(line: Self.sendLine, peer: Self.daemonPeer))
+        #expect(send.ok)
+        #expect(rec.calls.count == 1)
+        let bad = try decode(await r.handle(line:
+            #"{"id":"r11","token":"nope","tool":"imessage_send","args":{"handle":"+33612345678","text":"x"}}"#,
+            peer: Self.daemonPeer))
+        #expect(bad.error?.code == "unauthorized")
+        #expect(rec.calls.count == 1)
+
+        // Errors keep the protocol codes.
+        let denied = RequestRouter(
+            backend: NoBackend(), state: HelperState(), auth: .token({ "tok" }),
+            extra: requests(f, RecordingRunner(status: 1, stderr: "x (-1743)")).routerHandler,
+            peerCheck: Self.mockCheck)
+        let d = try decode(await denied.handle(line: Self.sendLine, peer: Self.daemonPeer))
+        #expect(d.error == HelperErrorBody(code: .permissionMissing, message: "automation_messages"))
+    }
+
+    /// Review Minor 6 ruling: a process holding the token but not the daemon (a bot shell),
+    /// a connection with no peer and the stdio transport get a fixed refusal; nothing is read
+    /// or sent. The twelve tools are unchanged for that peer.
+    @Test func otherPeersAreRefused() async throws {
+        let f = try FixtureDB()
+        try f.insert(rowid: 5)
+        let rec = RecordingRunner()
+        let r = router(f, rec)
+        for peer in [Self.shellPeer, nil] {
+            for line in [Self.pollLine, Self.sendLine] {
+                let reply = try decode(await r.handle(line: line, peer: peer))
+                #expect(reply.error == HelperErrorBody(code: .permissionMissing, message: "daemon_only"))
+                #expect(reply.result == nil)
+            }
+        }
+        #expect(rec.calls.isEmpty)
+        // Default check (stdio, tests): refuses everyone, even the daemon's identity.
+        let stdio = RequestRouter(
+            backend: NoBackend(), state: HelperState(), auth: .stdioNoToken,
+            extra: requests(f, rec).routerHandler)
+        let s = try decode(await stdio.handle(line:
+            #"{"id":"r9","token":"","tool":"imessage_poll","args":{"afterRowid":null}}"#, peer: Self.daemonPeer))
+        #expect(s.error?.message == "daemon_only")
+        // A computer tool from the same peer is still judged as before (here: the stop).
+        let state = HelperState()
+        await state.setStopped(true)
+        let click = try decode(await router(f, rec, state: state).handle(line:
+            #"{"id":"r12","token":"tok","tool":"click","args":{"x":1,"y":2}}"#, peer: Self.shellPeer))
+        #expect(click.error?.code == "stopped")
+    }
+
+    /// The global stop refuses `imessage_send` (also a pending Stop), never `imessage_poll`.
+    @Test func stopRefusesSendButNotPoll() async throws {
         let f = try FixtureDB()
         try f.insert(rowid: 5)
         let rec = RecordingRunner()
         let state = HelperState()
         await state.setStopped(true)
-        let router = RequestRouter(
-            backend: NoBackend(), state: state, auth: .token({ "tok" }),
-            extra: requests(f, rec).routerHandler)
-
-        let poll = try decode(await router.handle(line:
-            #"{"id":"r9","token":"tok","tool":"imessage_poll","args":{"afterRowid":null},"workspace":{"kind":"session"}}"#))
+        let r = router(f, rec, state: state)
+        let poll = try decode(await r.handle(line: Self.pollLine, peer: Self.daemonPeer))
         #expect(poll.ok)
-        #expect(poll.id == "r9")
-        #expect(poll.result?["maxRowid"] == .int(5))
-        #expect(poll.durationMs != nil)
-
-        let send = try decode(await router.handle(line:
-            #"{"id":"r10","token":"tok","tool":"imessage_send","args":{"handle":"+33612345678","text":"Saved."},"workspace":{"kind":"session"}}"#))
-        #expect(send.ok)
+        let send = try decode(await r.handle(line: Self.sendLine, peer: Self.daemonPeer))
+        #expect(send.error == HelperErrorBody(code: .stopped, message: "bots are stopped"))
+        #expect(rec.calls.isEmpty)
+        await state.setStopped(false)
+        #expect(try decode(await r.handle(line: Self.sendLine, peer: Self.daemonPeer)).ok)
         #expect(rec.calls.count == 1)
-
-        // Wrong token: refused before the extra handler.
-        let bad = try decode(await router.handle(line:
-            #"{"id":"r11","token":"nope","tool":"imessage_send","args":{"handle":"+33612345678","text":"x"}}"#))
-        #expect(bad.error?.code == "unauthorized")
-        #expect(rec.calls.count == 1)
-
-        // The stop still holds for the real tools.
-        let click = try decode(await router.handle(line:
-            #"{"id":"r12","token":"tok","tool":"click","args":{"x":1,"y":2}}"#))
-        #expect(click.error?.code == "stopped")
-
-        // Errors keep the protocol codes.
-        let denied = RequestRouter(
-            backend: NoBackend(), state: HelperState(), auth: .token({ "tok" }),
-            extra: requests(f, RecordingRunner(status: 1, stderr: "(-1743)")).routerHandler)
-        let r = try decode(await denied.handle(line:
-            #"{"id":"r10","token":"tok","tool":"imessage_send","args":{"handle":"+33612345678","text":"Saved."}}"#))
-        #expect(r.error == HelperErrorBody(code: .permissionMissing, message: "automation_messages"))
     }
 
     /// Plan decision 10: `imessage_*` are not `fondation-computer` tools. They are not in the
@@ -235,8 +316,9 @@ struct MessagesRequestsTests {
         // And the Messages handler never answers for one of the twelve tools.
         let f = try FixtureDB()
         let handler = requests(f).routerHandler
-        for tool in HelperTools.all + Array(HelperTools.control) {
-            #expect(await handler(tool, .emptyObject) == nil)
+        let ctx = RequestRouter.ExtraContext(fromDaemon: true, stopped: false)
+        for tool in HelperTools.all + Array(HelperTools.control) + ["IMESSAGE_SEND", "imessage_send ", "imessage"] {
+            #expect(await handler(tool, .emptyObject, ctx) == nil)
         }
     }
 

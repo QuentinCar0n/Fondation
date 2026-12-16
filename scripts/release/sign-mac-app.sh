@@ -14,6 +14,11 @@ ID="${MAC_SIGN_IDENTITY:--}"
 ENT="$ROOT/apple/Apps/FondationMac/Fondation.entitlements"
 HELPER_ENT="$ROOT/apple/Tools/FondationComputerHelper/Support/FondationComputerHelper.entitlements"
 TEAM_ID="${APPLE_TEAM_ID:-M968YV4J8W}"
+# Signing identifier of fondationd. It has no embedded Info.plist, so without --identifier
+# codesign names it "fondationd-<hash>", a new value at every build. The computer helper only
+# serves imessage_* to a peer with this identifier (DaemonPeerPolicy.daemonSigningId in
+# apple/Tools/FondationComputerHelper/Sources/ComputerHelperCore/DaemonPeer.swift): keep both equal.
+DAEMON_ID="com.ultra.fondation.fondationd"
 if [ -n "${MAC_PROVISIONING_PROFILE:-}" ]; then
   cp "$MAC_PROVISIONING_PROFILE" "$APP/Contents/embedded.provisionprofile"
   ENT="$(mktemp -t fondation-ent).plist"
@@ -47,7 +52,7 @@ fi
 for f in "$APP"/Contents/Frameworks/*.framework "$APP"/Contents/Frameworks/*.dylib; do
   [ -e "$f" ] && [ "$f" != "$SPARKLE" ] && sign "$f"
 done
-sign "$APP/Contents/Helpers/fondationd"
+sign --identifier "$DAEMON_ID" "$APP/Contents/Helpers/fondationd"
 # Nested app before the outer one: its own identifier, entitlements and hardened runtime.
 COMPUTER_HELPER="$APP/Contents/Helpers/FondationComputerHelper.app"
 if [ -d "$COMPUTER_HELPER" ]; then
@@ -55,6 +60,23 @@ if [ -d "$COMPUTER_HELPER" ]; then
 fi
 sign --entitlements "$ENT" "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
+# fondationd must carry DAEMON_ID and the helper's team, or the helper refuses its imessage_*
+# requests (daemon_only).
+sig_field() { codesign -dv "$1" 2>&1 | sed -n "s/^$2=//p"; }
+GOT_ID="$(sig_field "$APP/Contents/Helpers/fondationd" Identifier)"
+if [ "$GOT_ID" != "$DAEMON_ID" ]; then
+  echo "fondationd is signed as '$GOT_ID', expected '$DAEMON_ID'" >&2
+  exit 1
+fi
+if [ -d "$COMPUTER_HELPER" ]; then
+  DAEMON_TEAM="$(sig_field "$APP/Contents/Helpers/fondationd" TeamIdentifier)"
+  HELPER_TEAM="$(sig_field "$COMPUTER_HELPER" TeamIdentifier)"
+  if [ "$DAEMON_TEAM" != "$HELPER_TEAM" ]; then
+    echo "fondationd team '$DAEMON_TEAM' differs from the computer helper's '$HELPER_TEAM'" >&2
+    exit 1
+  fi
+fi
+echo "fondationd signing identifier: $GOT_ID"
 if [ "$ID" = "-" ]; then
   echo "signed ad hoc (no MAC_SIGN_IDENTITY): not notarizable"
 else

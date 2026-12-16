@@ -60,7 +60,7 @@ public struct PeerCode: Sendable, Equatable {
 /// Who may send the `imessage_*` requests: only the Fondation daemon (`fondationd`).
 ///
 /// - Signed helper (Developer ID): the peer must be valid code signed by the helper's own
-///   team, with the identifier `fondationd`.
+///   team, with the identifier `daemonSigningId` (given by `scripts/release/sign-mac-app.sh`).
 /// - Unsigned or ad hoc helper (no team): the peer's executable must be exactly the
 ///   `fondationd` beside the helper app (`Fondation.app/Contents/Helpers/`).
 /// - Anything else (helper outside an app, unknown peer): refused.
@@ -69,7 +69,10 @@ public enum DaemonPeerPolicy: Sendable, Equatable {
     case path(String)
     case refuseAll
 
-    public static let daemonSigningId = "fondationd"
+    /// `DAEMON_ID` in `scripts/release/sign-mac-app.sh`, which signs fondationd with
+    /// `--identifier` and fails the release if the identifier differs (fondationd has no
+    /// embedded Info.plist: without it codesign would name it `fondationd-<hash>`).
+    public static let daemonSigningId = "com.ultra.fondation.fondationd"
     public static let daemonExecutableName = "fondationd"
 
     /// The expectation of a helper with team `ownTeamId` whose bundle is at `helperBundlePath`.

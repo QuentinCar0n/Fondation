@@ -8,12 +8,12 @@ import Testing
 struct DaemonPeerTests {
     static let team = "ABCDE12345"
     static let daemon = PeerCode(
-        signatureValid: true, signingId: "fondationd", verifiedTeamId: team,
+        signatureValid: true, signingId: DaemonPeerPolicy.daemonSigningId, verifiedTeamId: team,
         executablePath: "/Applications/Fondation.app/Contents/Helpers/fondationd")
 
     @Test func expectationFollowsTheHelpersOwnSignature() {
         #expect(DaemonPeerPolicy.expectation(ownTeamId: Self.team, helperBundlePath: nil)
-            == .signed(teamId: Self.team, signingId: "fondationd"))
+            == .signed(teamId: Self.team, signingId: DaemonPeerPolicy.daemonSigningId))
         // Ad hoc helper inside Fondation.app: the daemon beside it, by exact path.
         #expect(DaemonPeerPolicy.expectation(
             ownTeamId: nil,
@@ -33,7 +33,7 @@ struct DaemonPeerTests {
     }
 
     @Test func signedPolicyNeedsTeamIdentifierAndValidCode() {
-        let policy = DaemonPeerPolicy.signed(teamId: Self.team, signingId: "fondationd")
+        let policy = DaemonPeerPolicy.signed(teamId: Self.team, signingId: DaemonPeerPolicy.daemonSigningId)
         #expect(policy.accepts(Self.daemon))
         var other = Self.daemon
         other.verifiedTeamId = "ZZZZZ99999"
@@ -45,6 +45,9 @@ struct DaemonPeerTests {
         other.signingId = "FondationComputerHelper"  // same team, other program
         #expect(!policy.accepts(other))
         other = Self.daemon
+        other.signingId = "fondationd-555549446600ae56e25432a3bb758a6b9c715260"  // codesign's default
+        #expect(!policy.accepts(other))
+        other = Self.daemon
         other.signatureValid = false  // patched in memory or on disk
         #expect(!policy.accepts(other))
         #expect(!policy.accepts(nil))
@@ -54,10 +57,24 @@ struct DaemonPeerTests {
             executablePath: Self.daemon.executablePath)))
     }
 
+    /// The release script signs fondationd with the identifier the helper expects, and checks
+    /// it after signing (re-review: codesign's default would be `fondationd-<hash>`).
+    @Test func releaseScriptSignsTheDaemonWithTheExpectedIdentifier() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let script = try String(
+            contentsOf: root.appendingPathComponent("scripts/release/sign-mac-app.sh"), encoding: .utf8)
+        #expect(script.contains("DAEMON_ID=\"\(DaemonPeerPolicy.daemonSigningId)\"\n"))
+        #expect(script.contains("sign --identifier \"$DAEMON_ID\" \"$APP/Contents/Helpers/fondationd\""))
+        #expect(script.contains("[ \"$GOT_ID\" != \"$DAEMON_ID\" ]"))
+        #expect(DaemonPeerPolicy.daemonSigningId.hasPrefix("com.ultra.fondation."))
+    }
+
     @Test func pathPolicyNeedsTheExactExecutable() {
         let policy = DaemonPeerPolicy.path("/A/Fondation.app/Contents/Helpers/fondationd")
         let adhoc = PeerCode(
-            signatureValid: true, signingId: "fondationd", verifiedTeamId: nil,
+            signatureValid: true, signingId: DaemonPeerPolicy.daemonSigningId, verifiedTeamId: nil,
             executablePath: "/A/Fondation.app/Contents/Helpers/fondationd")
         #expect(policy.accepts(adhoc))
         for path in ["/A/Fondation.app/Contents/Helpers/fondationd2", "/tmp/fondationd", "/bin/bash", ""] {
@@ -76,7 +93,7 @@ struct DaemonPeerTests {
 
     @Test func checkUsesTheInspectorOnlyForARealPeer() {
         let peer = ConnectionPeer(pid: 10, auditToken: Array(repeating: 0, count: 8))
-        let check = DaemonPeerCheck(policy: .signed(teamId: Self.team, signingId: "fondationd")) { p, _ in
+        let check = DaemonPeerCheck(policy: .signed(teamId: Self.team, signingId: DaemonPeerPolicy.daemonSigningId)) { p, _ in
             p.pid == 10 ? Self.daemon : nil
         }
         #expect(check.isDaemon(peer))
@@ -117,7 +134,7 @@ struct DaemonPeerTests {
         #expect(byPath.isDaemon(peer) == code.signatureValid)
         let wrong = DaemonPeerCheck(policy: .path(own + "x")) { p, pol in PeerCodeInspector.inspect(p, policy: pol) }
         #expect(!wrong.isDaemon(peer))
-        let team = DaemonPeerCheck(policy: .signed(teamId: Self.team, signingId: "fondationd")) { p, pol in
+        let team = DaemonPeerCheck(policy: .signed(teamId: Self.team, signingId: DaemonPeerPolicy.daemonSigningId)) { p, pol in
             PeerCodeInspector.inspect(p, policy: pol)
         }
         #expect(!team.isDaemon(peer))

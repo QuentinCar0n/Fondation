@@ -102,18 +102,18 @@ struct BotSettingsTab: View {
         SSection("Engine") {
             if bot.engine.kind == "provider" {
                 SRow("Provider", "The agent that runs the bot's turns, as for a thread.") {
-                    SPicker(value: Binding(get: { bot.engine.providerInstanceId ?? "" }, set: setProvider),
+                    SPicker(value: Binding(get: { bot.engine.providerInstanceId ?? "" }, set: { setProvider($0) }),
                             options: providerOptions, width: 220, label: "Provider")
                 }
                 SRow("Model") {
-                    SPicker(value: Binding(get: { bot.engine.model ?? "" }, set: setModel),
+                    SPicker(value: Binding(get: { bot.engine.model ?? "" }, set: { setModel($0) }),
                             options: modelOptions, width: 220, label: "Model")
                 }
             } else {
                 SRow("Engine", [bot.engine.kind, bot.engine.vendor, bot.engine.model].compactMap { $0 }.joined(separator: " · "))
             }
             SRow("Mode", modeDetail) {
-                SPicker(value: Binding(get: { bot.mode.wire }, set: setMode), options: BotMode.allCases.map { ($0.wire, $0.title) }, width: 160, label: "Mode", details: Self.modeDetails)
+                SPicker(value: Binding(get: { bot.mode.wire }, set: { setMode($0) }), options: BotMode.allCases.map { ($0.wire, $0.title) }, width: 160, label: "Mode", details: Self.modeDetails)
             }
         }
     }

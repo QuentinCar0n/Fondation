@@ -53,7 +53,9 @@ async fn silent_provider_turn_fails_with_a_reason_instead_of_working_forever() {
                 instance_id: "claude-ska".into(),
                 label: "Claude SKA".into(),
                 driver_kind: "claude".into(),
-                binary_path: None,
+                // The runtime builds the adapter from this config: without the path it would run
+                // whatever `claude` is on PATH (none on CI, a real signed-in one on a dev Mac).
+                binary_path: Some(bin.display().to_string()),
                 args: vec![],
                 default_model: None,
                 enabled: true,
@@ -126,7 +128,7 @@ async fn silent_provider_turn_fails_with_a_reason_instead_of_working_forever() {
     };
     assert!(
         sent.elapsed() >= Duration::from_secs(2),
-        "not before the limit"
+        "not before the limit: {code}: {message}"
     );
     assert_eq!(code, "provider_no_output");
     assert!(message.contains("No response from Claude SKA"), "{message}");

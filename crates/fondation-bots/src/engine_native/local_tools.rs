@@ -4,8 +4,10 @@
 //!   merged on one pipe in arrival order. The environment is an allow list (no API key, no
 //!   token, no vault-derived variable is inherited; a kept variable whose value holds a secret is
 //!   dropped too). Every chunk goes through a [`StreamRedactor`] before `on_chunk` sees it, and
-//!   the result keeps the last [`SHELL_OUTPUT_TAIL`] bytes of the masked output. Time-out or
-//!   cancel: SIGTERM to the group, SIGKILL 1.5 s later if a member is left. `-f` keeps zsh from
+//!   the result keeps the last [`SHELL_OUTPUT_TAIL`] bytes of the masked output. Time-out,
+//!   cancel (a Stop, the turn's time limit) or the end of the call: SIGTERM to the group,
+//!   SIGKILL 1.5 s later if a member is left, so no background child outlives its call. A
+//!   child that leaves the group (`setsid`) is not followed. `-f` keeps zsh from
 //!   reading any startup file (`~/.zshenv` included), so nothing the user exports there reaches
 //!   the shell; `PATH` comes from the daemon, or a default with Homebrew's folders.
 //! - `read_file` and `write_file` take the path the policy judged (`paths::resolve`, so free of
@@ -176,6 +178,12 @@ async fn run_shell_with_env(
             Ok(Ok(0)) | Ok(Err(_)) | Err(_) => eof = true,
             Ok(Ok(n)) => out.feed(&buf[..n]),
         }
+    }
+    // Whatever the shell left in its group (`cmd &`, `nohup cmd &`) ends with the call.
+    if let Some(pgid) = pgid
+        && group_alive(pgid)
+    {
+        terminate_group(pgid, &mut child).await;
     }
     guard.0 = None;
     Ok(ShellResult {
@@ -1041,6 +1049,67 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         false
+    }
+
+    fn pid_in(dir: &Path, name: &str) -> i32 {
+        fs::read_to_string(dir.join(name))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn background_children_die_when_the_shell_exits() {
+        let (_d, dir) = canon_dir();
+        let r = run_shell_with_env(
+            "sleep 300 & echo $! > a.pid; \
+             nohup sleep 300 >/dev/null 2>&1 & echo $! > b.pid; \
+             (trap '' TERM; exec sleep 300) >/dev/null 2>&1 & echo $! > c.pid; \
+             echo started",
+            &dir,
+            SHELL_DEFAULT_TIMEOUT,
+            &CancellationToken::new(),
+            &Redactor::default(),
+            &mut |_| {},
+            test_env(&dir, &[]),
+        )
+        .await
+        .unwrap();
+        assert_eq!(r.exit_code, Some(0), "{r:?}");
+        assert!(!r.timed_out && !r.cancelled, "{r:?}");
+        assert!(r.output.contains("started"), "{r:?}");
+        // The drain, SIGTERM, then 1.5 s of grace for the child that ignores it.
+        assert!(r.duration_ms < 3_000, "{r:?}");
+        for name in ["a.pid", "b.pid", "c.pid"] {
+            let pid = pid_in(&dir, name);
+            assert!(gone_soon(pid), "{name}: child {pid} outlived the call");
+        }
+    }
+
+    #[tokio::test]
+    async fn background_child_dies_on_stop() {
+        let (_d, dir) = canon_dir();
+        let tok = CancellationToken::new();
+        let cancel = tok.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            cancel.cancel();
+        });
+        let r = run_shell_with_env(
+            "sleep 300 & echo $! > a.pid; sleep 30",
+            &dir,
+            SHELL_DEFAULT_TIMEOUT,
+            &tok,
+            &Redactor::default(),
+            &mut |_| {},
+            test_env(&dir, &[]),
+        )
+        .await
+        .unwrap();
+        assert!(r.cancelled, "{r:?}");
+        let pid = pid_in(&dir, "a.pid");
+        assert!(gone_soon(pid), "child {pid} survived the stop");
     }
 
     #[tokio::test]

@@ -1184,7 +1184,15 @@ impl BotSupervisor {
             return;
         }
         if st.resume_requested {
-            let ids: Vec<String> = self.paused.lock().keys().cloned().collect();
+            // The banner's Resume undoes the daemon's takeover pauses only: a bot can press it
+            // too, and a pause the user chose waits for the user's own resume of that bot.
+            let ids: Vec<String> = self
+                .paused
+                .lock()
+                .iter()
+                .filter(|(_, p)| p.reason == PauseReason::Takeover)
+                .map(|(id, _)| id.clone())
+                .collect();
             for id in ids {
                 self.resume(&id).await;
             }
@@ -1839,17 +1847,35 @@ mod tests {
         assert_eq!(r.banners().last().map(String::as_str), Some("running"));
     }
 
+    /// The banner's Resume only undoes the daemon's own takeover pauses. A pause the user chose
+    /// (API or app) stays until the user resumes that bot: another bot's input on the banner
+    /// must never undo it.
     #[tokio::test]
-    async fn resume_requested_from_banner_resumes() {
+    async fn banner_resume_only_resumes_takeover_pauses() {
         let r = rig();
-        r.engine.script(vec![FakeStep::Gate(gate())]);
-        r.push("x");
-        r.sup.start();
-        wait_until("working", || r.bot().status == BotStatus::Working).await;
+        let (_a, _b, _ga, _gb) = two_turns(&r).await;
         r.sup.pause(BOT, PauseReason::User).await;
-        assert_eq!(r.bot().status, BotStatus::Paused);
+        r.sup.pause(BOT_B, PauseReason::Takeover).await;
+        let status = |id: &str| r.store.get_bot(id).unwrap().unwrap().status;
+        assert_eq!(status(BOT), BotStatus::Paused);
+        assert_eq!(status(BOT_B), BotStatus::Paused);
         r.helper.set_status(json!({"resumeRequested": true}));
-        wait_until("working again", || r.bot().status == BotStatus::Working).await;
+        wait_until("takeover pause undone", || {
+            status(BOT_B) == BotStatus::Working
+        })
+        .await;
+        // Several polls later the user's pause still holds.
+        tokio::time::sleep(r.sup.config.poll_every * 3).await;
+        assert_eq!(status(BOT), BotStatus::Paused);
+        assert!(
+            r.sup
+                .active_turn(BOT)
+                .unwrap()
+                .paused
+                .load(Ordering::SeqCst)
+        );
+        r.sup.resume(BOT).await;
+        assert_eq!(status(BOT), BotStatus::Working);
     }
 
     #[tokio::test]

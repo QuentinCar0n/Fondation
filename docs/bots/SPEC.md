@@ -190,7 +190,9 @@ du bot.
   (`eventSourceUserData`). Dès qu'un événement réel arrive pendant un tour sur la session réelle,
   le bot passe en pause : l'appel en cours rend `user_took_control`, le bandeau propose
   « Reprendre ». Sans action de l'utilisateur pendant 2 minutes, le tour reprend seul si le
-  réglage « Reprendre seul » est actif (actif par défaut).
+  réglage « Reprendre seul » est actif (actif par défaut). Le « Reprendre » du bandeau ne lève
+  que ces pauses de prise de main ; un bot mis en pause par l'utilisateur (app ou API) reste en
+  pause jusqu'à sa propre reprise par l'utilisateur.
 - **Bandeau flottant.** Pendant tout tour sur la session réelle, une fenêtre non activable en haut
   de l'écran affiche « <nom> aux commandes » et un bouton Stop. Elle est exclue des captures.
 - **Apps jamais capturées.** Liste par défaut : 1Password, Bitwarden, Trousseau d'accès,

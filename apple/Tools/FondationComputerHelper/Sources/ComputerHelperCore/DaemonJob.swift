@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 
 /// The launchd job of the app daemon, as `launchctl print gui/<uid>/<label>` shows it.
 ///
@@ -33,7 +34,11 @@ public struct LaunchdJobInfo: Sendable, Equatable {
     /// The value of the one `--data-dir` option (`--data-dir X` or `--data-dir=X`), `nil` when
     /// it is absent, given twice or has no value. Without it `fondationd` uses
     /// `~/.fondation/userdata`, which is not the app's data directory.
-    public var dataDirArgument: String? {
+    public var dataDirArgument: String? { Self.dataDirArgument(in: arguments) }
+
+    /// The one `--data-dir` of an argument vector whose first element is the program (never
+    /// read as an option). `nil` when it is absent, given twice (in either form) or empty.
+    public static func dataDirArgument(in arguments: [String]) -> String? {
         var found: [String] = []
         var i = 1
         while i < arguments.count {
@@ -133,10 +138,24 @@ public enum LaunchdJob {
     /// The job as launchd shows it now, `nil` when it is absent (`launchctl` exits 113), when
     /// `launchctl` fails, times out or prints something the parser refuses.
     public static func current(uid: uid_t = getuid(), label: String = daemonLabel) -> LaunchdJobInfo? {
-        let target = target(uid: uid, label: label)
-        guard let out = run(launchctlPath, ["print", target], timeout: timeout, maxBytes: maxOutputBytes)
-        else { return nil }
-        return LaunchdJobInfo.parse(launchctlPrint: out, target: target)
+        read(
+            target: target(uid: uid, label: label),
+            run: { run(launchctlPath, $0, timeout: timeout, maxBytes: maxOutputBytes) },
+            onUnreadable: DaemonPeerLog.jobUnreadable)
+    }
+
+    /// `run` gives the output of `launchctl <arguments>` (`nil`: absent job, failure, timeout).
+    /// Output that `launchctl` printed with exit status 0 but the parser refuses (a macOS
+    /// update that changed the layout, for example) calls `onUnreadable` and is refused.
+    static func read(
+        target: String, run: ([String]) -> String?, onUnreadable: () -> Void
+    ) -> LaunchdJobInfo? {
+        guard let out = run(["print", target]) else { return nil }
+        guard let job = LaunchdJobInfo.parse(launchctlPrint: out, target: target) else {
+            onUnreadable()
+            return nil
+        }
+        return job
     }
 
     /// Runs `executable` with `arguments`, no stdin, stderr discarded. Returns its stdout when it
@@ -208,6 +227,19 @@ private final class OutputBox: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return overflow ? nil : buffer
+    }
+}
+
+/// Log events of the daemon peer checks. Fixed event names, never a field: no path, no
+/// argument, no environment, no output of `launchctl`.
+enum DaemonPeerLog {
+    private static let log = Logger(subsystem: "com.ultra.fondation.computer-helper", category: "daemon-peer")
+
+    /// `launchctl print` of the daemon job exited 0 but its output could not be parsed: every
+    /// `imessage_*` request from the launchd daemon is refused until the parser follows the
+    /// new layout (docs/bots/proofs/p3.md, section 2.4).
+    @Sendable static func jobUnreadable() {
+        log.error("daemon_job_unreadable")
     }
 }
 

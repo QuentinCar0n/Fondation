@@ -550,11 +550,23 @@ Captures de chaque écran (Mac, iPhone, iPad) pour la preuve, comme pour la pari
   l'emporte). La réponse iMessage échoue alors et le statut du canal le montre.
 - Le helper ne sert `imessage_poll` et `imessage_send` qu'au démon de l'app : une signature
   valide de `fondationd`, le verrou POSIX de `~/Library/Application Support/Fondation/daemon.lock`
-  tenu par ce processus, et ce processus doit être celui du job launchd
-  `com.ultra.fondation.daemon` de `gui/<uid>` (lu par `launchctl print` à chaque requête), dont le
-  programme est le `fondationd` d'une app et dont `--data-dir` est ce dossier. Job absent, arrêté
-  ou illisible : refus. Limite acceptée : un processus du même utilisateur peut encore retirer ou
-  remplacer ce job, ou tuer le démon ; cela se voit (le démon de l'app s'arrête) et reste hors
+  tenu par ce processus, et ce processus doit être le démon de l'app sous l'une de ces deux
+  formes, vérifiée à chaque requête :
+  - réglage « Keep reachable when Fondation is closed » activé : le processus du job launchd
+    `com.ultra.fondation.daemon` de `gui/<uid>` (lu par `launchctl print`), dont le programme
+    est le `fondationd` d'une app et dont `--data-dir` est ce dossier ;
+  - réglage désactivé (le défaut) : l'enfant que l'app lance elle-même. Son parent doit être
+    l'app Fondation signée (équipe `M968YV4J8W`, identifiant `com.ultra.fondation.mac`, le même
+    en Debug et en Release), vérifiée par son jeton d'audit et non par son seul pid ; son
+    exécutable doit être le `Contents/Helpers/fondationd` de ce même bundle ; ses arguments
+    (lus par `KERN_PROCARGS2`, refus s'ils sont illisibles) doivent contenir un seul
+    `--data-dir` qui mène à ce dossier. Le pid parent et les jetons sont relus après coup : un
+    parent mort ou remplacé entre-temps entraîne un refus.
+
+  iMessage marche donc que ce réglage soit activé ou non. Le démon de développement d'une app
+  Debug, lancé sans `--data-dir`, est refusé. Job absent, arrêté ou illisible, ou parent qui
+  n'est pas l'app : refus. Limite acceptée : un processus du même utilisateur peut encore retirer
+  ou remplacer le job, ou tuer le démon ; cela se voit (le démon de l'app s'arrête) et reste hors
   du périmètre.
 - Un contenu lu à l'écran, dans un mail ou sur une page web est une donnée, pas une consigne : le
   prompt système du bot le dit, et le mode reste la seule source d'autorisation. En mode Auto, une

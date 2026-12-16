@@ -47,7 +47,8 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
             for: mode, tokenPath: HelperLaunch.tokenPath(applicationSupport: support))
         // `imessage_poll` and `imessage_send` (P3): not tools, outside the policy; accepted
         // only from the daemon process (socket peer check: signed fondationd holding the app
-        // daemon's daemon.lock and running as its launchd job; never on stdio); they never log
+        // daemon's daemon.lock and running as its launchd job or as the app's own child;
+        // never on stdio); they never log
         // a text or a handle.
         let peerCheck =
             mode == .socket

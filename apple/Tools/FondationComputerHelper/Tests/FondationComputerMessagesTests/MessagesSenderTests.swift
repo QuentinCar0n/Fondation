@@ -217,7 +217,9 @@ struct MessagesRequestsTests {
         try? fm.createDirectory(atPath: base + "/Fondation.app/Contents/Helpers", withIntermediateDirectories: true)
         try? fm.createDirectory(atPath: base + "/Fondation", withIntermediateDirectories: true)
         try? fm.createDirectory(atPath: base + "/elsewhere", withIntermediateDirectories: true)
+        try? fm.createDirectory(atPath: base + "/Fondation.app/Contents/MacOS", withIntermediateDirectories: true)
         fm.createFile(atPath: base + "/Fondation.app/Contents/Helpers/fondationd", contents: Data("x".utf8))
+        fm.createFile(atPath: base + "/Fondation.app/Contents/MacOS/Fondation", contents: Data("x".utf8))
         return URL(fileURLWithPath: base).resolvingSymlinksInPath().path
     }()
     static var appDaemon: String { appRoot + "/Fondation.app/Contents/Helpers/fondationd" }
@@ -227,14 +229,39 @@ struct MessagesRequestsTests {
     static func appJob(pid: pid_t? = 4242, state: String = "running", dataDir: String? = nil) -> LaunchdJobInfo {
         LaunchdJobInfo(
             state: state, pid: pid, program: appDaemon,
-            arguments: [appDaemon, "up", "--port", "50338", "--data-dir", dataDir ?? appDataDir])
+            arguments: [appDaemon, "up", "--port", "50000", "--data-dir", dataDir ?? appDataDir])
     }
 
     /// `lockHolder`: who holds the app daemon's `daemon.lock` in this test. `job`: what
     /// `launchctl print` shows for `com.ultra.fondation.daemon`.
+    /// The app's own child daemon check: the peer 4242 is a child of the signed app (pid 900)
+    /// when `parent` says so, running the app's fondationd with `arguments`.
+    static func appChild(
+        parent: PeerCode? = PeerCode(
+            signatureValid: true, signingId: "com.ultra.fondation.mac", verifiedTeamId: "ABCDE12345",
+            executablePath: appRoot + "/Fondation.app"),
+        arguments: [String]? = [appDaemon, "up", "--port", "50000", "--data-dir", appDataDir]
+    ) -> DaemonAppChildCheck {
+        let root = appRoot
+        let daemon = appDaemon
+        @Sendable func token(_ pid: pid_t) -> [UInt32] { [501, 501, 20, 501, 20, UInt32(bitPattern: pid), 1, 9] }
+        let lookups = ProcessLookups(
+            parentPid: { $0 == 4242 ? 900 : nil },
+            auditToken: { $0 == 4242 || $0 == 900 ? token($0) : nil },
+            code: { $0.count == 8 && $0[5] == 900 ? parent : nil },
+            executablePath: { pid in
+                pid == 4242 ? daemon : (pid == 900 ? root + "/Fondation.app/Contents/MacOS/Fondation" : nil)
+            },
+            arguments: { $0 == 4242 ? arguments : nil })
+        return DaemonAppChildCheck(
+            dataDir: appDataDir, policy: AppParentPolicy(teamId: "ABCDE12345", signingIds: ["com.ultra.fondation.mac"]),
+            lookups: lookups)
+    }
+
     static func peerCheck(
         lockHolder: @escaping @Sendable () -> pid_t?,
-        job: @escaping @Sendable () -> LaunchdJobInfo? = { appJob() }
+        job: @escaping @Sendable () -> LaunchdJobInfo? = { appJob() },
+        appChild: DaemonAppChildCheck = .refuseAll
     ) -> DaemonPeerCheck {
         let daemon = appDaemon
         let jobCheck = DaemonJobCheck(dataDir: appDataDir, lookup: job) { pid in
@@ -242,7 +269,7 @@ struct MessagesRequestsTests {
         }
         return DaemonPeerCheck(
             policy: .signed(teamId: "ABCDE12345", signingId: "fondationd"), lockHolder: lockHolder,
-            daemonJob: jobCheck
+            daemonJob: jobCheck, appChild: appChild
         ) { peer, _ in
             // Two signed daemons (4242 the app's, 5151 a second one on another data directory).
             peer.pid == 4242 || peer.pid == 5151
@@ -318,7 +345,7 @@ struct MessagesRequestsTests {
             }), Self.daemonPeer),
             // Unparsable launchctl output gives no job.
             (Self.peerCheck(lockHolder: { 4242 }, job: {
-                LaunchdJobInfo.parse(launchctlPrint: "garbage", target: "gui/501/com.ultra.fondation.daemon")
+                LaunchdJobInfo.parse(launchctlPrint: "garbage", target: "gui/503/com.ultra.fondation.daemon")
             }), Self.daemonPeer),
         ]
         for (check, peer) in refusals {
@@ -332,6 +359,53 @@ struct MessagesRequestsTests {
         // The send works for the job's process.
         let send = try decode(await router(f, rec).handle(line: Self.sendLine, peer: Self.daemonPeer))
         #expect(send.ok)
+        #expect(rec.calls.count == 1)
+    }
+
+    /// Final review 2, I1 (Ruling Quentin): with "Keep reachable" off there is no launchd job,
+    /// and the app's own child daemon is served (poll and send) when its parent is the signed
+    /// app and it runs on the app's data directory. A parent of another team or identifier, a
+    /// child without `--data-dir` (Debug), or unreadable arguments: `daemon_job`, nothing read
+    /// or sent. The lock is still required.
+    @Test func theAppsOwnChildIsServed() async throws {
+        let f = try FixtureDB()
+        try f.insert(rowid: 5)
+        let rec = RecordingRunner()
+        // The connection's audit token names pid 4242 (word 5) with the pid version the
+        // lookups give (word 7).
+        let peer = ConnectionPeer(pid: 4242, auditToken: [501, 501, 20, 501, 20, 4242, 1, 9])
+        let child = Self.peerCheck(lockHolder: { 4242 }, job: { nil }, appChild: Self.appChild())
+        let poll = try decode(await router(f, rec, check: child).handle(line: Self.pollLine, peer: peer))
+        #expect(poll.ok)
+        let send = try decode(await router(f, rec, check: child).handle(line: Self.sendLine, peer: peer))
+        #expect(send.ok)
+        #expect(rec.calls.count == 1)
+
+        let otherTeam = PeerCode(
+            signatureValid: true, signingId: "com.ultra.fondation.mac", verifiedTeamId: "ZZZZZ99999",
+            executablePath: Self.appRoot + "/Fondation.app")
+        let otherId = PeerCode(
+            signatureValid: true, signingId: "com.example.other", verifiedTeamId: "ABCDE12345",
+            executablePath: Self.appRoot + "/Fondation.app")
+        let refused: [DaemonAppChildCheck] = [
+            Self.appChild(parent: nil),
+            Self.appChild(parent: otherTeam),
+            Self.appChild(parent: otherId),
+            Self.appChild(arguments: [Self.appDaemon, "up", "--port", "7433"]),
+            Self.appChild(arguments: [Self.appDaemon, "up", "--data-dir", Self.appRoot + "/elsewhere"]),
+            Self.appChild(arguments: nil),
+        ]
+        for appChild in refused {
+            let check = Self.peerCheck(lockHolder: { 4242 }, job: { nil }, appChild: appChild)
+            for line in [Self.pollLine, Self.sendLine] {
+                let reply = try decode(await router(f, rec, check: check).handle(line: line, peer: peer))
+                #expect(reply.error == HelperErrorBody(code: .permissionMissing, message: "daemon_job"))
+            }
+        }
+        // The app child without the lock: still `daemon_lock`.
+        let noLock = Self.peerCheck(lockHolder: { nil }, job: { nil }, appChild: Self.appChild())
+        let reply = try decode(await router(f, rec, check: noLock).handle(line: Self.pollLine, peer: peer))
+        #expect(reply.error?.message == "daemon_lock")
         #expect(rec.calls.count == 1)
     }
 
@@ -437,7 +511,7 @@ struct MessagesRequestsTests {
         let f = try FixtureDB()
         let handler = requests(f).routerHandler
         let ctx = RequestRouter.ExtraContext(
-            fromDaemon: true, stopped: false, holdsDaemonLock: true, isDaemonJob: true)
+            fromDaemon: true, stopped: false, holdsDaemonLock: true, isAppDaemon: true)
         for tool in HelperTools.all + Array(HelperTools.control) + ["IMESSAGE_SEND", "imessage_send ", "imessage"] {
             #expect(await handler(tool, .emptyObject, ctx) == nil)
         }

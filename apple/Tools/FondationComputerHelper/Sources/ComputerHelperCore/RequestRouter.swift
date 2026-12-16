@@ -28,17 +28,18 @@ public final class RequestRouter: Sendable {
         /// The socket peer holds the app daemon's `daemon.lock`
         /// (`DaemonPeerCheck.holdsDaemonLock`). Checked only for a peer that is the daemon.
         public var holdsDaemonLock: Bool
-        /// The socket peer is the process of the app daemon's launchd job
-        /// (`DaemonPeerCheck.isDaemonJob`). Checked only for a daemon peer holding the lock.
-        public var isDaemonJob: Bool
+        /// The socket peer is the app's daemon: the process of its launchd job, or the app's
+        /// own child (`DaemonPeerCheck.isAppDaemon`). Checked only for a daemon peer holding
+        /// the lock.
+        public var isAppDaemon: Bool
 
         public init(
-            fromDaemon: Bool, stopped: Bool, holdsDaemonLock: Bool = false, isDaemonJob: Bool = false
+            fromDaemon: Bool, stopped: Bool, holdsDaemonLock: Bool = false, isAppDaemon: Bool = false
         ) {
             self.fromDaemon = fromDaemon
             self.stopped = stopped
             self.holdsDaemonLock = holdsDaemonLock
-            self.isDaemonJob = isDaemonJob
+            self.isAppDaemon = isAppDaemon
         }
     }
 
@@ -191,11 +192,17 @@ public final class RequestRouter: Sendable {
         let snap = await state.snapshot()
         let fromDaemon = peerCheck.isDaemon(peer)
         let holdsLock = fromDaemon && peerCheck.holdsDaemonLock(peer)
-        // Runs `launchctl print` (milliseconds, at most `LaunchdJob.timeout`), only for a
-        // signed daemon holding the lock.
+        // Only for a signed daemon holding the lock. It may run `launchctl print`
+        // (milliseconds, at most `LaunchdJob.timeout`) and waits on it: done on a global queue,
+        // never on a concurrency pool thread.
+        var isAppDaemon = false
+        if holdsLock {
+            let check = peerCheck
+            isAppDaemon = await BlockingWork.run { check.isAppDaemon(peer) }
+        }
         let context = ExtraContext(
             fromDaemon: fromDaemon, stopped: snap.stopped || snap.stopRequested,
-            holdsDaemonLock: holdsLock, isDaemonJob: holdsLock && peerCheck.isDaemonJob(peer))
+            holdsDaemonLock: holdsLock, isAppDaemon: isAppDaemon)
         guard let reply = await extra(req.tool, req.args, context) else { return nil }
         switch reply {
         case .ok(let result):
@@ -228,6 +235,16 @@ public final class RequestRouter: Sendable {
     }
 
     private struct IdOnly: Decodable { var id: String }
+}
+
+/// Blocking work (processes, SQLite, AppleScript) runs on this global queue, never on a Swift
+/// concurrency thread, which must not wait.
+public enum BlockingWork {
+    public static func run<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { (cont: CheckedContinuation<T, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async { cont.resume(returning: work()) }
+        }
+    }
 }
 
 /// How requests authenticate.

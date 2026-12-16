@@ -114,35 +114,41 @@ public enum DaemonPeerPolicy: Sendable, Equatable {
 /// - `isDaemon`: the peer's code is the signed `fondationd` (`DaemonPeerPolicy`).
 /// - `holdsDaemonLock`: the peer is the process holding the POSIX write lock on the app's
 ///   `<Application Support>/Fondation/daemon.lock` (`lockHolder`, `DaemonLockFile.holder`).
-/// - `isDaemonJob`: the peer is the process of the launchd job `com.ultra.fondation.daemon`
-///   in `gui/<uid>`, running an app's `fondationd` on the app's data directory
-///   (`DaemonJobCheck`).
+/// - `isAppDaemon`: the peer is the app's daemon, in one of two ways, both on the app's data
+///   directory: the process of the launchd job `com.ultra.fondation.daemon` in `gui/<uid>`
+///   running an app's `fondationd` ("Keep reachable" on, `DaemonJobCheck`), or the child the
+///   signed Fondation app started from its own bundle ("Keep reachable" off,
+///   `DaemonAppChildCheck`). The signature check is required again for both.
 ///
 /// Any `fondationd` passes the first check, including one a bot shell started on another data
 /// directory with symlinks to `computer.sock` and `computer.token` (final review I2). The lock
 /// alone can be beaten by renaming that second daemon's locked `daemon.lock` over the real one
-/// (review of d102bf9, I1); the launchd job cannot be changed by a file. What remains: a
-/// process of the same user can still boot out or replace the launchd job, or kill the daemon.
-/// That is visible (the app's daemon stops) and out of scope.
+/// (review of d102bf9, I1); neither the launchd job nor the parent of a process can be changed
+/// by a file, and a bot shell's process is never a child of the app. What remains: a process of
+/// the same user can still boot out or replace the launchd job, or kill the daemon. That is
+/// visible (the app's daemon stops) and out of scope.
 public struct DaemonPeerCheck: Sendable {
     private let policy: DaemonPeerPolicy
     private let inspect: @Sendable (ConnectionPeer, DaemonPeerPolicy) -> PeerCode?
     private let lockHolder: @Sendable () -> pid_t?
     private let daemonJob: DaemonJobCheck
+    private let appChild: DaemonAppChildCheck
 
     /// `lockHolder`: the pid holding the POSIX lock on the app daemon's `daemon.lock`, `nil`
     /// when nobody does or the file cannot be checked. `daemonJob`: the launchd job check.
-    /// Both defaults refuse every peer.
+    /// `appChild`: the app's own child daemon check. Every default refuses every peer.
     public init(
         policy: DaemonPeerPolicy,
         lockHolder: @escaping @Sendable () -> pid_t? = { nil },
         daemonJob: DaemonJobCheck = .refuseAll,
+        appChild: DaemonAppChildCheck = .refuseAll,
         inspect: @escaping @Sendable (ConnectionPeer, DaemonPeerPolicy) -> PeerCode?
     ) {
         self.policy = policy
         self.inspect = inspect
         self.lockHolder = lockHolder
         self.daemonJob = daemonJob
+        self.appChild = appChild
     }
 
     /// Refuses every peer (stdio mode, tests).
@@ -160,12 +166,15 @@ public struct DaemonPeerCheck: Sendable {
         return holder == peer.pid
     }
 
-    /// The peer is the running process of the app daemon's launchd job (`DaemonJobCheck`),
-    /// with a valid signature whose executable is the job's program. Looked up at every call.
-    public func isDaemonJob(_ peer: ConnectionPeer?) -> Bool {
+    /// The peer, with a valid signature matching the policy, is the app's daemon: the child
+    /// the signed app started from its bundle (`DaemonAppChildCheck`, system calls only), or
+    /// else the running process of the launchd job (`DaemonJobCheck`, runs `launchctl`).
+    /// Looked up at every call. Blocking: the router calls it off the concurrency pool.
+    public func isAppDaemon(_ peer: ConnectionPeer?) -> Bool {
         guard let peer, policy != .refuseAll else { return false }
         let code = inspect(peer, policy)
         guard policy.accepts(code) else { return false }
+        if appChild.accepts(peer: peer, signedExecutable: code?.executablePath) { return true }
         return daemonJob.accepts(peerPid: peer.pid, signedExecutable: code?.executablePath)
     }
 }

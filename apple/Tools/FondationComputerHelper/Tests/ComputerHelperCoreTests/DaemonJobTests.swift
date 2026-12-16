@@ -33,7 +33,7 @@ struct FakeDaemonApp: Sendable {
         let program = program ?? daemon
         return LaunchdJobInfo(
             state: state, pid: pid, program: program,
-            arguments: [program, "up", "--port", "50338", "--data-dir", dataDir ?? self.dataDir])
+            arguments: [program, "up", "--port", "50000", "--data-dir", dataDir ?? self.dataDir])
     }
 
     /// `lookup` gives the job; the kernel says peer 4242 and 5151 run this app's daemon.
@@ -46,14 +46,15 @@ struct FakeDaemonApp: Sendable {
 }
 
 struct DaemonJobTests {
-    static let target = "gui/501/com.ultra.fondation.daemon"
+    static let target = "gui/503/com.ultra.fondation.daemon"
 
-    /// Real output of `launchctl print gui/501/com.ultra.fondation.daemon` on Quentin's Mac
-    /// (2026-12-16, read only), app daemon pid 73026.
+    /// Output of `launchctl print gui/503/com.ultra.fondation.daemon` on a real Mac (read only),
+    /// with the user name, uid, pids, port and launchd socket replaced by placeholders: the
+    /// layout, keys and nesting are exactly what launchd prints.
     static let daemonSample = ([
-        "gui/501/com.ultra.fondation.daemon = {",
+        "gui/503/com.ultra.fondation.daemon = {",
         "\tactive count = 1",
-        "\tpath = /Users/quentin/Library/LaunchAgents/com.ultra.fondation.daemon.plist",
+        "\tpath = /Users/user/Library/LaunchAgents/com.ultra.fondation.daemon.plist",
         "\ttype = LaunchAgent",
         "\tstate = running",
         "",
@@ -62,17 +63,17 @@ struct DaemonJobTests {
         "\t\t/Applications/Fondation.app/Contents/Helpers/fondationd",
         "\t\tup",
         "\t\t--port",
-        "\t\t50338",
+        "\t\t50000",
         "\t\t--data-dir",
-        "\t\t/Users/quentin/Library/Application Support/Fondation",
+        "\t\t/Users/user/Library/Application Support/Fondation",
         "\t}",
         "",
-        "\tworking directory = /Users/quentin",
+        "\tworking directory = /Users/user",
         "",
-        "\tstdout path = /Users/quentin/Library/Application Support/Fondation/fondationd.log",
-        "\tstderr path = /Users/quentin/Library/Application Support/Fondation/fondationd.log",
+        "\tstdout path = /Users/user/Library/Application Support/Fondation/fondationd.log",
+        "\tstderr path = /Users/user/Library/Application Support/Fondation/fondationd.log",
         "\tinherited environment = {",
-        "\t\tSSH_AUTH_SOCK => /var/run/com.apple.launchd.xKbF3kbSkR/Listeners",
+        "\t\tSSH_AUTH_SOCK => /var/run/com.apple.launchd.AbCdEf1234/Listeners",
         "\t}",
         "",
         "\tdefault environment = {",
@@ -86,14 +87,14 @@ struct DaemonJobTests {
         "\t\tXPC_SERVICE_NAME => com.ultra.fondation.daemon",
         "\t}",
         "",
-        "\tdomain = gui/501 [100024]",
-        "\tasid = 100024",
+        "\tdomain = gui/503 [100000]",
+        "\tasid = 100000",
         "\tminimum runtime = 5",
         "\texit timeout = 30",
         "\truns = 20",
-        "\tpid = 73026",
+        "\tpid = 12345",
         "\timmediate reason = inefficient",
-        "\tforks = 712",
+        "\tforks = 100",
         "\texecs = 1",
         "\tinitialized = 1",
         "\ttrampolined = 1",
@@ -105,7 +106,7 @@ struct DaemonJobTests {
         "\tlast exit code = 0",
         "",
         "\tresource coalition = {",
-        "\t\tID = 12617",
+        "\t\tID = 1001",
         "\t\ttype = resource",
         "\t\tstate = active",
         "\t\tactive count = 1",
@@ -113,7 +114,7 @@ struct DaemonJobTests {
         "\t}",
         "",
         "\tjetsam coalition = {",
-        "\t\tID = 12618",
+        "\t\tID = 1002",
         "\t\ttype = jetsam",
         "\t\tstate = active",
         "\t\tactive count = 1",
@@ -134,24 +135,24 @@ struct DaemonJobTests {
         "}",
     ] as [String]).joined(separator: "\n") + "\n"
 
-    /// Real output for a loaded job that is not running (`com.ultra.fondation.t3watch`, a
-    /// weekly agent): no `pid` line, nested `state = active` in its coalitions.
+    /// Output for a loaded job that is not running (`com.ultra.fondation.t3watch`, a weekly
+    /// agent), same placeholders: no `pid` line, nested `state = active` in its coalitions.
     static let notRunningSample = ([
-        "gui/501/com.ultra.fondation.t3watch = {",
+        "gui/503/com.ultra.fondation.t3watch = {",
         "\tactive count = 0",
-        "\tpath = /Users/quentin/Library/LaunchAgents/com.ultra.fondation.t3watch.plist",
+        "\tpath = /Users/user/Library/LaunchAgents/com.ultra.fondation.t3watch.plist",
         "\ttype = LaunchAgent",
         "\tstate = not running",
         "",
-        "\tprogram = /Users/quentin/Applications/Fondation T3 Watch.app/Contents/MacOS/applet",
+        "\tprogram = /Users/user/Applications/Fondation T3 Watch.app/Contents/MacOS/applet",
         "\targuments = {",
-        "\t\t/Users/quentin/Applications/Fondation T3 Watch.app/Contents/MacOS/applet",
+        "\t\t/Users/user/Applications/Fondation T3 Watch.app/Contents/MacOS/applet",
         "\t}",
         "",
-        "\tstdout path = /Users/quentin/Library/Logs/fondation-t3watch.log",
-        "\tstderr path = /Users/quentin/Library/Logs/fondation-t3watch.log",
+        "\tstdout path = /Users/user/Library/Logs/fondation-t3watch.log",
+        "\tstderr path = /Users/user/Library/Logs/fondation-t3watch.log",
         "\tinherited environment = {",
-        "\t\tSSH_AUTH_SOCK => /var/run/com.apple.launchd.xKbF3kbSkR/Listeners",
+        "\t\tSSH_AUTH_SOCK => /var/run/com.apple.launchd.AbCdEf1234/Listeners",
         "\t}",
         "",
         "\tdefault environment = {",
@@ -164,8 +165,8 @@ struct DaemonJobTests {
         "\t\tXPC_SERVICE_NAME => com.ultra.fondation.t3watch",
         "\t}",
         "",
-        "\tdomain = gui/501 [100024]",
-        "\tasid = 100024",
+        "\tdomain = gui/503 [100000]",
+        "\tasid = 100000",
         "\tminimum runtime = 10",
         "\texit timeout = 5",
         "\truns = 1",
@@ -187,7 +188,7 @@ struct DaemonJobTests {
         "",
         "\tevent channels = {",
         "\t\t\"com.apple.launchd.calendarinterval\" = {",
-        "\t\t\tport = 0x15796b",
+        "\t\t\tport = 0x1a2b3c",
         "\t\t\tactive = 0",
         "\t\t\tmanaged = 1",
         "\t\t\treset = 0",
@@ -197,7 +198,7 @@ struct DaemonJobTests {
         "\t}",
         "",
         "\tresource coalition = {",
-        "\t\tID = 8190",
+        "\t\tID = 1003",
         "\t\ttype = resource",
         "\t\tstate = active",
         "\t\tactive count = 1",
@@ -205,7 +206,7 @@ struct DaemonJobTests {
         "\t}",
         "",
         "\tjetsam coalition = {",
-        "\t\tID = 8191",
+        "\t\tID = 1004",
         "\t\ttype = jetsam",
         "\t\tstate = active",
         "\t\tactive count = 1",
@@ -229,21 +230,21 @@ struct DaemonJobTests {
     @Test func parsesTheRealDaemonJob() throws {
         let job = try #require(LaunchdJobInfo.parse(launchctlPrint: Self.daemonSample, target: Self.target))
         #expect(job.state == "running")
-        #expect(job.pid == 73026)
+        #expect(job.pid == 12345)
         #expect(job.isRunning)
         #expect(job.program == "/Applications/Fondation.app/Contents/Helpers/fondationd")
         #expect(job.arguments == [
-            "/Applications/Fondation.app/Contents/Helpers/fondationd", "up", "--port", "50338",
-            "--data-dir", "/Users/quentin/Library/Application Support/Fondation",
+            "/Applications/Fondation.app/Contents/Helpers/fondationd", "up", "--port", "50000",
+            "--data-dir", "/Users/user/Library/Application Support/Fondation",
         ])
-        #expect(job.dataDirArgument == "/Users/quentin/Library/Application Support/Fondation")
+        #expect(job.dataDirArgument == "/Users/user/Library/Application Support/Fondation")
         #expect(DaemonJobCheck.isAppDaemon(job.program))
         // The target must be the one asked for.
-        #expect(LaunchdJobInfo.parse(launchctlPrint: Self.daemonSample, target: "gui/502/com.ultra.fondation.daemon") == nil)
+        #expect(LaunchdJobInfo.parse(launchctlPrint: Self.daemonSample, target: "gui/504/com.ultra.fondation.daemon") == nil)
     }
 
     @Test func parsesARealJobThatIsNotRunning() throws {
-        let target = "gui/501/com.ultra.fondation.t3watch"
+        let target = "gui/503/com.ultra.fondation.t3watch"
         let job = try #require(LaunchdJobInfo.parse(launchctlPrint: Self.notRunningSample, target: target))
         #expect(job.state == "not running")
         #expect(job.pid == nil)
@@ -267,13 +268,13 @@ struct DaemonJobTests {
         }
         let bad: [String] = [
             "",
-            "Bad request.\nCould not find service \"com.ultra.fondation.daemon\" in domain for user gui: 501\n",
+            "Bad request.\nCould not find service \"com.ultra.fondation.daemon\" in domain for user gui: 503\n",
             String(Self.daemonSample.dropLast(2)),  // no closing brace
             without("\tstate = "),
             without("\tprogram = "),
             lines.filter { !$0.hasPrefix("\targuments = {") }.joined(separator: "\n"),
-            Self.daemonSample.replacingOccurrences(of: "\tpid = 73026", with: "\tpid = abc"),
-            Self.daemonSample.replacingOccurrences(of: "\tpid = 73026", with: "\tpid = -1"),
+            Self.daemonSample.replacingOccurrences(of: "\tpid = 12345", with: "\tpid = abc"),
+            Self.daemonSample.replacingOccurrences(of: "\tpid = 12345", with: "\tpid = -1"),
             // A second top level pid (an argument with a newline could try to add one).
             inserting("\tpid = 666", after: "\tstate = "),
             inserting("\tprogram = /tmp/fondationd", after: "\tpath = "),
@@ -365,7 +366,7 @@ struct DaemonJobTests {
         #expect(!DaemonJobCheck.refuseAll.accepts(peerPid: 4242, signedExecutable: app.daemon))
     }
 
-    /// `DaemonPeerCheck.isDaemonJob`: the signature must be valid and match the policy, then
+    /// `DaemonPeerCheck.isAppDaemon` (launchd branch): the signature must be valid and match the policy, then
     /// the job check runs with the signature's executable. The default refuses.
     @Test func peerCheckCombinesSignatureAndJob() {
         let app = FakeDaemonApp()
@@ -378,16 +379,39 @@ struct DaemonJobTests {
         func check(_ code: PeerCode?, policy: DaemonPeerPolicy = policy) -> DaemonPeerCheck {
             DaemonPeerCheck(policy: policy, lockHolder: { 4242 }, daemonJob: app.check { job }) { _, _ in code }
         }
-        #expect(check(signed).isDaemonJob(peer))
-        #expect(!check(signed).isDaemonJob(nil))
+        #expect(check(signed).isAppDaemon(peer))
+        #expect(!check(signed).isAppDaemon(nil))
         var invalid = signed
         invalid.signatureValid = false
-        #expect(!check(invalid).isDaemonJob(peer))
-        #expect(!check(nil).isDaemonJob(peer))
-        #expect(!check(signed, policy: .refuseAll).isDaemonJob(peer))
+        #expect(!check(invalid).isAppDaemon(peer))
+        #expect(!check(nil).isAppDaemon(peer))
+        #expect(!check(signed, policy: .refuseAll).isAppDaemon(peer))
         // Without a job check (the default) nobody passes.
         let noJob = DaemonPeerCheck(policy: policy, lockHolder: { 4242 }) { _, _ in signed }
-        #expect(!noJob.isDaemonJob(peer))
+        #expect(!noJob.isAppDaemon(peer))
+    }
+
+    /// Final review 2, minor 4: output that `launchctl` printed with exit status 0 but the
+    /// parser refuses is reported (event `daemon_job_unreadable`, no fields) and refused. An
+    /// absent job (exit 113, `run` gives nil) is not reported.
+    @Test func unparsableOutputIsReported() {
+        let reports = Counter()
+        let asked = Counter()
+        func read(_ out: String?) -> LaunchdJobInfo? {
+            LaunchdJob.read(
+                target: Self.target,
+                run: { args in
+                    if args == ["print", Self.target] { _ = asked.next() }
+                    return out
+                },
+                onUnreadable: { _ = reports.next() })
+        }
+        #expect(read(Self.daemonSample)?.pid == 12345)
+        #expect(read(nil) == nil)
+        #expect(read("garbage\n") == nil)
+        #expect(read(Self.daemonSample.replacingOccurrences(of: "\tstate = running", with: "\tstatus = running")) == nil)
+        #expect(reports.next() == 2)
+        #expect(asked.next() == 4)
     }
 
     @Test func launchctlRunnerFailsClosed() {
@@ -406,7 +430,7 @@ struct DaemonJobTests {
     /// When this Mac has the app's job, the real lookup parses it.
     @Test func realLaunchctlLookup() {
         #expect(LaunchdJob.current(label: "com.ultra.fondation.no-such-job-\(UUID().uuidString)") == nil)
-        #expect(LaunchdJob.target(uid: 501) == "gui/501/com.ultra.fondation.daemon")
+        #expect(LaunchdJob.target(uid: 503) == "gui/503/com.ultra.fondation.daemon")
         if FileManager.default.fileExists(
             atPath: NSHomeDirectory() + "/Library/LaunchAgents/\(LaunchdJob.daemonLabel).plist"),
             let job = LaunchdJob.current()

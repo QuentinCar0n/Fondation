@@ -6,8 +6,17 @@ import Security
 /// match).
 public enum PeerCodeInspector {
     public static func inspect(_ peer: ConnectionPeer, policy: DaemonPeerPolicy) -> PeerCode? {
-        guard peer.auditToken.count == 8 else { return nil }
-        let tokenData = peer.auditToken.withUnsafeBytes { Data($0) }
+        var team: String?
+        if case .signed(let expected, _) = policy { team = expected }
+        return inspect(auditToken: peer.auditToken, verifyingTeam: team)
+    }
+
+    /// The code identity of the process with `auditToken`. `verifiedTeamId` is set only when
+    /// `team` is given, the code claims it and its leaf certificate (Apple chain) has it as OU.
+    /// `executablePath` is the bundle path for bundled code (an app), the file otherwise.
+    public static func inspect(auditToken: [UInt32], verifyingTeam team: String?) -> PeerCode? {
+        guard auditToken.count == 8 else { return nil }
+        let tokenData = auditToken.withUnsafeBytes { Data($0) }
         let attributes = [kSecGuestAttributeAudit: tokenData] as CFDictionary
         var guest: SecCode?
         guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &guest) == errSecSuccess,
@@ -27,7 +36,7 @@ public enum PeerCodeInspector {
         let claimedTeam = info[kSecCodeInfoTeamIdentifier as String] as? String
 
         var verifiedTeam: String?
-        if case .signed(let team, _) = policy, claimedTeam == team, DaemonPeerPolicy.isTeamId(team),
+        if let team, claimedTeam == team, DaemonPeerPolicy.isTeamId(team),
             satisfies(code, "anchor apple generic and certificate leaf[subject.OU] = \"\(team)\"")
         {
             verifiedTeam = team
@@ -62,7 +71,8 @@ public enum PeerCodeInspector {
 
     /// The check the app wires for the socket transport. `daemonLockPath`: the app daemon's
     /// `daemon.lock` (`HelperLaunch.daemonLockPath`). `daemonDataDir`: the app daemon's data
-    /// directory (`HelperLaunch.computerDir`), which its launchd job must name.
+    /// directory (`HelperLaunch.computerDir`), which its launchd job, or the app's own child
+    /// daemon, must name.
     public static func daemonCheck(
         helperBundlePath: String?, daemonLockPath: String, daemonDataDir: String
     ) -> DaemonPeerCheck {
@@ -70,7 +80,7 @@ public enum PeerCodeInspector {
             ownTeamId: ownTeamId(), helperBundlePath: helperBundlePath)
         return DaemonPeerCheck(
             policy: policy, lockHolder: { DaemonLockFile.holder(path: daemonLockPath) },
-            daemonJob: .system(dataDir: daemonDataDir)
+            daemonJob: .system(dataDir: daemonDataDir), appChild: .system(dataDir: daemonDataDir)
         ) { peer, policy in inspect(peer, policy: policy) }
     }
 

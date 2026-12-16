@@ -48,33 +48,29 @@ public struct MessagesRequests: Sendable {
     /// Refusal for a signed `fondationd` that does not hold the app daemon's `daemon.lock`
     /// (a second daemon on another data directory, final review I2), or when nobody holds it.
     public static let notLockHolder = RequestRouter.ExtraReply.failure(.permissionMissing, "daemon_lock")
-    /// Refusal for a peer that is not the process of the launchd job
-    /// `com.ultra.fondation.daemon` on the app's data directory, or when that job is absent,
-    /// not running or unreadable (review of d102bf9, I1).
+    /// Refusal for a peer that is neither the process of the launchd job
+    /// `com.ultra.fondation.daemon` nor the signed app's own child daemon, on the app's data
+    /// directory (review of d102bf9, I1; final review 2, I1). The text stays `daemon_job`.
     public static let notDaemonJob = RequestRouter.ExtraReply.failure(.permissionMissing, "daemon_job")
 
     /// The router's extra handler. In order: only the two `imessage_*` names; only from the
     /// daemon (`context.fromDaemon`, a bot shell holding the token is refused); only from the
     /// holder of the app daemon's `daemon.lock` (`context.holdsDaemonLock`); only from the
-    /// process of the app daemon's launchd job (`context.isDaemonJob`); `imessage_send`
-    /// refused while the global stop is on (`imessage_poll` is not). The blocking work
-    /// (SQLite, osascript) runs on a global queue, never on the router's task. An unknown
-    /// code (none today) becomes `invalid_args`.
+    /// app's daemon, its launchd job or the app's own child (`context.isAppDaemon`);
+    /// `imessage_send` refused while the global stop is on (`imessage_poll` is not). The
+    /// blocking work (SQLite, osascript) runs on a global queue (`BlockingWork`), never on the
+    /// router's task. An unknown code (none today) becomes `invalid_args`.
     public var routerHandler: RequestRouter.ExtraHandler {
         let requests = self
         return { tool, args, context in
             guard Self.tools.contains(tool) else { return nil }
             guard context.fromDaemon else { return Self.notDaemon }
             guard context.holdsDaemonLock else { return Self.notLockHolder }
-            guard context.isDaemonJob else { return Self.notDaemonJob }
+            guard context.isAppDaemon else { return Self.notDaemonJob }
             if tool == Self.send, context.stopped {
                 return .failure(HelperFailure.stopped.code, HelperFailure.stopped.message)
             }
-            let reply = await withCheckedContinuation { (cont: CheckedContinuation<MessagesReply?, Never>) in
-                DispatchQueue.global(qos: .userInitiated).async {
-                    cont.resume(returning: requests.handle(tool: tool, args: args))
-                }
-            }
+            let reply = await BlockingWork.run { requests.handle(tool: tool, args: args) }
             switch reply {
             case nil:
                 return nil

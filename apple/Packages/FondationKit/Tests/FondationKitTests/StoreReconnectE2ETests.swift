@@ -21,6 +21,9 @@ import Testing
             p.arguments = ["--data-dir", dir.path, "up", "--port", String(port)]
             var e = ProcessInfo.processInfo.environment
             e["FONDATION_DIRECT_DISABLED"] = "1"
+            // No Computer Helper: its socket client would rewrite the real computer.token and
+            // cut the user's daemon off its helper.
+            e["FONDATION_COMPUTER_HELPER"] = "none"
             p.environment = e
             let log = dir.appendingPathComponent("daemon.log")
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

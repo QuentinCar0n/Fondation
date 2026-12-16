@@ -103,6 +103,7 @@ impl SocketHelperClient {
 #[async_trait::async_trait]
 impl HelperClient for SocketHelperClient {
     async fn call(&self, mut req: HelperRequest) -> Result<HelperResponse, HelperError> {
+        check_args(&req.tool, &req.args)?;
         req.token = self.token.clone();
         let line = encode(&req)?;
         match tokio::time::timeout(timeout_for(&req.tool), self.exchange(&line, &req.id)).await {
@@ -180,6 +181,7 @@ async fn round_trip(run: &mut Running, line: &str) -> Result<String, HelperError
 #[async_trait::async_trait]
 impl HelperClient for ProcessHelperClient {
     async fn call(&self, mut req: HelperRequest) -> Result<HelperResponse, HelperError> {
+        check_args(&req.tool, &req.args)?;
         req.token = String::new();
         let line = encode(&req)?;
         let mut guard = self.state.lock().await;

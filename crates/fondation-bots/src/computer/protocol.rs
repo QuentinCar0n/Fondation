@@ -11,6 +11,15 @@ pub const CONTROL_INSPECT: &str = "inspect";
 /// No args. The user's input events so far answered an approval card: the helper clears its
 /// takeover mark.
 pub const CONTROL_ACK_USER_EVENTS: &str = "ack_user_events";
+/// No args. The helper forgets every banner, its takeover mark and the banner's pending Resume
+/// and Stop requests. The daemon sends it first whenever it resyncs a helper (daemon start,
+/// helper reconnect or relaunch, new `bootId`), then `set_stopped` and one `set_banner` per
+/// running turn.
+pub const CONTROL_RESET_BANNERS: &str = "reset_banners";
+
+/// Longest `type` text the daemon sends in one call. The helper types about one character per
+/// 10 ms and the call times out after 60 s: 2000 characters stay well inside it.
+pub const MAX_TYPE_CHARS: usize = 2000;
 
 /// True for requests that are not tool calls (short timeout, no bot action).
 pub fn is_control(tool: &str) -> bool {
@@ -22,7 +31,23 @@ pub fn is_control(tool: &str) -> bool {
             | CONTROL_NEVER_CAPTURE
             | CONTROL_INSPECT
             | CONTROL_ACK_USER_EVENTS
+            | CONTROL_RESET_BANNERS
     )
+}
+
+/// Arguments the daemon refuses before sending them to the helper. `type` text is capped at
+/// [`MAX_TYPE_CHARS`]: a longer one would outlast the call timeout, and the daemon would then
+/// relaunch a helper that is only typing.
+pub fn check_args(tool: &str, args: &Value) -> Result<(), HelperError> {
+    if tool == "type"
+        && let Some(text) = args.get("text").and_then(Value::as_str)
+        && text.chars().count() > MAX_TYPE_CHARS
+    {
+        return Err(HelperError::InvalidArgs(format!(
+            "text is longer than {MAX_TYPE_CHARS} characters; type it in several calls"
+        )));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -103,6 +128,9 @@ impl HelperError {
             "stopped" => Self::Stopped,
             "not_found" => Self::NotFound(m),
             "invalid_args" => Self::InvalidArgs(m),
+            // The helper refused the token (another daemon rewrote `computer.token`): to the
+            // bot the helper is out of reach, never an argument error.
+            "unauthorized" => Self::HelperUnavailable(format!("unauthorized: {m}")),
             other => Self::Protocol(format!("unknown helper error code {other}: {m}")),
         }
     }
@@ -125,6 +153,10 @@ pub struct HelperStatus {
     pub stopped: bool,
     pub resume_requested: bool,
     pub stop_requested: bool,
+    /// Random id the helper picks at launch. A new value means a new helper process, which
+    /// holds no banner nor stop state: the daemon resyncs it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub boot_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -136,4 +168,43 @@ pub struct InspectResult {
     pub element_frame: Option<[f64; 4]>,
     pub focused_role: Option<String>,
     pub screen_size: Option<[f64; 2]>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn unauthorized_is_helper_unavailable() {
+        let e = HelperError::from_body(&HelperErrorBody {
+            code: "unauthorized".into(),
+            message: "bad token".into(),
+        });
+        assert!(matches!(e, HelperError::HelperUnavailable(_)), "{e:?}");
+        assert_eq!(e.code(), "helper_unavailable");
+    }
+
+    #[test]
+    fn type_text_is_capped() {
+        let ok = "a".repeat(MAX_TYPE_CHARS);
+        assert!(check_args("type", &json!({ "text": ok })).is_ok());
+        // Counted in characters, not bytes.
+        let accents = "\u{e9}".repeat(MAX_TYPE_CHARS);
+        assert!(check_args("type", &json!({ "text": accents })).is_ok());
+        let long = "a".repeat(MAX_TYPE_CHARS + 1);
+        let err = check_args("type", &json!({ "text": long })).unwrap_err();
+        assert_eq!(err.code(), "invalid_args");
+        assert!(err.to_string().contains("2000 characters"), "{err}");
+        assert!(check_args("key", &json!({ "keys": "a ".repeat(3000) })).is_ok());
+    }
+
+    #[test]
+    fn reset_banners_is_control_and_boot_id_is_read() {
+        assert!(is_control(CONTROL_RESET_BANNERS));
+        let st: HelperStatus = serde_json::from_value(json!({ "bootId": "b1" })).unwrap();
+        assert_eq!(st.boot_id.as_deref(), Some("b1"));
+        let old: HelperStatus = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(old.boot_id, None);
+    }
 }

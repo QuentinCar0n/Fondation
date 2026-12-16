@@ -124,15 +124,19 @@ final class BannerPanel: NSObject {
             title.lineBreakMode = .byTruncatingTail
             title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-            let button = FirstClickButton(
-                title: row.button, target: self, action: #selector(pressed(_:)))
-            button.tag = index
-            button.bezelStyle = .rounded
-            button.controlSize = .small
-            button.isEnabled = row.enabled
-            button.setContentHuggingPriority(.required, for: .horizontal)
+            var views: [NSView] = [title]
+            if row.action != nil {
+                let button = FirstClickButton(
+                    title: row.button, target: self, action: #selector(pressed(_:)))
+                button.tag = index
+                button.bezelStyle = .rounded
+                button.controlSize = .small
+                button.isEnabled = row.enabled
+                button.setContentHuggingPriority(.required, for: .horizontal)
+                views.append(button)
+            }
 
-            let line = NSStackView(views: [title, button])
+            let line = NSStackView(views: views)
             line.orientation = .horizontal
             line.alignment = .centerY
             line.spacing = 12
@@ -144,16 +148,18 @@ final class BannerPanel: NSObject {
     /// so a press the user is holding is not cancelled.
     private func updateInPlace() {
         for (row, view) in zip(rows, stack.arrangedSubviews) {
-            guard let line = view as? NSStackView, line.arrangedSubviews.count == 2,
-                let title = line.arrangedSubviews[0] as? NSTextField,
-                let button = line.arrangedSubviews[1] as? NSButton
+            let parts = (view as? NSStackView)?.arrangedSubviews ?? []
+            guard parts.count == (row.action == nil ? 1 : 2),
+                let title = parts.first as? NSTextField
             else {
                 rebuild()
                 return
             }
             title.stringValue = row.title
-            button.title = row.button
-            button.isEnabled = row.enabled
+            if let button = parts.last as? NSButton {
+                button.title = row.button
+                button.isEnabled = row.enabled
+            }
         }
     }
 
@@ -164,8 +170,9 @@ final class BannerPanel: NSObject {
             log.info("helper_banner_press_ignored")
             return
         }
-        guard rows.indices.contains(sender.tag) else { return }
-        let action = rows[sender.tag].action
+        guard rows.indices.contains(sender.tag), let action = rows[sender.tag].action else {
+            return
+        }
         sender.isEnabled = false
         let state = self.state
         Task { @MainActor [weak self] in

@@ -28,7 +28,7 @@ struct BannerTextTests {
 
     @Test func bannerRowsListEveryShownBot() {
         let banners: [String: BannerState] = [
-            "bot_b": BannerState(botId: "bot_b", botName: "Beta", phase: .paused),
+            "bot_b": BannerState(botId: "bot_b", botName: "Beta", phase: .paused, resumable: true),
             "bot_a": BannerState(botId: "bot_a", botName: "Alpha", phase: .running),
         ]
         let rows = BannerModel.rows(
@@ -44,7 +44,7 @@ struct BannerTextTests {
     @Test func pressedButtonsWaitForTheDaemon() {
         let banners: [String: BannerState] = [
             "a": BannerState(botName: "A", phase: .running),
-            "b": BannerState(botName: "B", phase: .paused),
+            "b": BannerState(botName: "B", phase: .paused, resumable: true),
         ]
         let asked = BannerModel.rows(
             banners: banners, stopped: false, stopRequested: true, resumeRequested: true)
@@ -70,7 +70,7 @@ struct BannerTextTests {
         await state.setBanner(BannerState(botId: "bot_1", botName: "Ops", phase: .running))
         await BannerModel.perform(.stop, on: state)
         #expect(await state.stopRequested)
-        await state.setBanner(BannerState(botId: "bot_1", botName: "Ops", phase: .paused))
+        await state.setBanner(BannerState(botId: "bot_1", botName: "Ops", phase: .paused, resumable: true))
         await BannerModel.perform(.resume, on: state)
         #expect(await state.resumeRequested)
     }
@@ -299,5 +299,64 @@ struct HelperLaunchMinorTests {
         var c = a
         c.key = "c"
         #expect(!BannerModel.sameLayout([a], [c]))
+    }
+}
+
+/// Fix round 2, R2-I1: only takeover pauses (`resumable`) offer Resume, and a resume request
+/// never outlives them.
+struct ResumableBannerTests {
+    /// Rule 1: `set_banner` stores `resumable` per banner; missing means false.
+    @Test func setBannerStoresResumable() async throws {
+        let (router, _, state) = makeRouter()
+        _ = await router.handle(line: requestLine("set_banner", #"{"botId":"a","botName":"A","state":"paused","resumable":true}"#))
+        _ = await router.handle(line: requestLine("set_banner", #"{"botId":"b","botName":"B","state":"paused"}"#))
+        let banners = await state.banners
+        #expect(banners["a"]?.resumable == true)
+        #expect(banners["b"]?.resumable == false)
+    }
+
+    /// Rule 2: a user pause shows "<name> is paused" with no button.
+    @Test func onlyResumablePausedRowsOfferResume() {
+        let banners: [String: BannerState] = [
+            "a": BannerState(botId: "a", botName: "A", phase: .paused, resumable: true),
+            "b": BannerState(botId: "b", botName: "B", phase: .paused),
+        ]
+        let rows = BannerModel.rows(
+            banners: banners, stopped: false, stopRequested: false, resumeRequested: false)
+        #expect(rows[0] == BannerRow(key: "a", title: "A is paused", button: "Resume", action: .resume, enabled: true))
+        #expect(rows[1] == BannerRow(key: "b", title: "B is paused", button: "", action: nil, enabled: false))
+        // A row losing its button is a new layout (the view is rebuilt).
+        var changed = rows
+        changed[0] = BannerRow(key: "a", title: "A is paused", button: "", action: nil, enabled: false)
+        #expect(!BannerModel.sameLayout(rows, changed))
+    }
+
+    /// Rule 3: Resume counts only while a paused banner is resumable.
+    @Test func resumeRequestNeedsAResumablePause() async {
+        let state = HelperState()
+        await state.setBanner(BannerState(botId: "b", botName: "B", phase: .paused))
+        await state.requestResume()
+        #expect(await !state.resumeRequested)
+        await state.setBanner(BannerState(botId: "a", botName: "A", phase: .paused, resumable: true))
+        await state.requestResume()
+        #expect(await state.resumeRequested)
+    }
+
+    /// Rule 4: the request is dropped as soon as no paused resumable banner remains, even
+    /// while a user pause is still shown (the stale flag would resume a later takeover).
+    @Test func resumeRequestDroppedWhenNoResumablePauseRemains() async {
+        let state = HelperState()
+        await state.setBanner(BannerState(botId: "b", botName: "B", phase: .paused))
+        await state.setBanner(BannerState(botId: "a", botName: "A", phase: .paused, resumable: true))
+        await state.requestResume()
+        #expect(await state.resumeRequested)
+        await state.setBanner(BannerState(botId: "a", botName: "A", phase: .hidden))
+        #expect(await !state.resumeRequested)
+
+        await state.setBanner(BannerState(botId: "a", botName: "A", phase: .paused, resumable: true))
+        await state.requestResume()
+        // The takeover pause became a user pause: nothing left to resume from the banner.
+        await state.setBanner(BannerState(botId: "a", botName: "A", phase: .paused, resumable: false))
+        #expect(await !state.resumeRequested)
     }
 }

@@ -127,7 +127,7 @@ struct RouterTests {
         let (router, _, state) = makeRouter()
         await state.requestResume()
         #expect(await !state.resumeRequested)
-        _ = await router.handle(line: requestLine("set_banner", #"{"botName":"Ada","state":"paused"}"#))
+        _ = await router.handle(line: requestLine("set_banner", #"{"botName":"Ada","state":"paused","resumable":true}"#))
         await state.requestResume()
         #expect(await state.resumeRequested)
         _ = await router.handle(line: requestLine("set_banner", #"{"botName":"Ada","state":"hidden"}"#))
@@ -313,7 +313,7 @@ struct RouterTests {
 
     @Test func bannerRequestsAreClearedByTheDaemonAnswer() async throws {
         let (router, _, state) = makeRouter()
-        await state.setBanner(BannerState(botName: "Ada", phase: .paused))
+        await state.setBanner(BannerState(botName: "Ada", phase: .paused, resumable: true))
         await state.requestResume()
         await state.requestStop()
         var st = try decodeResponse(await router.handle(line: requestLine("status")))
@@ -328,7 +328,7 @@ struct RouterTests {
     /// a pending resume.
     @Test func pendingBannerRequestsSurviveUnrelatedAnswers() async throws {
         let (router, _, state) = makeRouter()
-        await state.setBanner(BannerState(botName: "Ada", phase: .paused))
+        await state.setBanner(BannerState(botName: "Ada", phase: .paused, resumable: true))
         await state.requestStop()
         await state.requestResume()
         _ = await router.handle(line: requestLine("set_stopped", #"{"stopped":false}"#))

@@ -45,15 +45,16 @@ public enum BannerAction: Sendable, Equatable {
     case resume
 }
 
-/// One line of the banner panel: one per bot with a shown banner.
+/// One line of the banner panel: one per bot with a shown banner. `action` nil: no button
+/// (a pause the user chose is resumed from Fondation, not from the banner).
 public struct BannerRow: Sendable, Equatable {
     public var key: String
     public var title: String
     public var button: String
-    public var action: BannerAction
+    public var action: BannerAction?
     public var enabled: Bool
 
-    public init(key: String, title: String, button: String, action: BannerAction, enabled: Bool) {
+    public init(key: String, title: String, button: String, action: BannerAction?, enabled: Bool) {
         self.key = key
         self.title = title
         self.button = button
@@ -72,14 +73,19 @@ public enum BannerModel {
             .filter { $0.phase != .hidden }
             .sorted { $0.key < $1.key }
             .map { banner in
-                let running = banner.phase == .running
-                return BannerRow(
-                    key: banner.key,
-                    title: BannerText.title(botName: banner.botName, state: banner.phase),
-                    button: BannerText.button(banner.phase),
-                    action: running ? .stop : .resume,
+                let title = BannerText.title(botName: banner.botName, state: banner.phase)
+                if banner.phase == .running {
                     // A pressed button waits for the daemon's answer.
-                    enabled: running ? !(stopped || stopRequested) : !resumeRequested)
+                    return BannerRow(
+                        key: banner.key, title: title, button: BannerText.button(.running),
+                        action: .stop, enabled: !(stopped || stopRequested))
+                }
+                guard banner.resumable else {
+                    return BannerRow(key: banner.key, title: title, button: "", action: nil, enabled: false)
+                }
+                return BannerRow(
+                    key: banner.key, title: title, button: BannerText.button(.paused),
+                    action: .resume, enabled: !resumeRequested)
             }
     }
 
@@ -90,10 +96,11 @@ public enum BannerModel {
         userData != EventMarker.value
     }
 
-    /// Same keys in the same order: the panel updates its rows in place (a press the user is
-    /// holding survives), else it rebuilds them.
+    /// Same keys in the same order, each with or without a button as before: the panel
+    /// updates its rows in place (a press the user is holding survives), else it rebuilds.
     public static func sameLayout(_ old: [BannerRow], _ new: [BannerRow]) -> Bool {
         old.map(\.key) == new.map(\.key)
+            && old.map { $0.action == nil } == new.map { $0.action == nil }
     }
 
     /// Rows for the current state, read in one actor hop.

@@ -57,7 +57,9 @@ public final class RequestRouter: Sendable {
                 else { return fail(req.id, HelperFailure(.invalidArgs, "bad banner state")) }
                 let name = req.args["botName"]?.stringValue ?? ""
                 let botId = req.args["botId"]?.stringValue
-                await state.setBanner(BannerState(botId: botId, botName: name, phase: phase))
+                let resumable = req.args["resumable"]?.boolValue ?? false
+                await state.setBanner(
+                    BannerState(botId: botId, botName: name, phase: phase, resumable: resumable))
                 return .success(id: req.id)
             case HelperTools.ackUserEvents:
                 await state.ackUserEvents()

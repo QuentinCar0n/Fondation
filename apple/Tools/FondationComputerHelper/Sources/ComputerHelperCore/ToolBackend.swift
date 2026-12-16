@@ -71,18 +71,26 @@ public struct ToolContext: Sendable {
     }
 }
 
-/// Banner shown on screen during a bot's turn (`set_banner {"botId"?, "botName", "state"}`).
+/// Banner shown on screen during a bot's turn
+/// (`set_banner {"botId"?, "botName", "state", "resumable"?}`).
 public struct BannerState: Sendable, Equatable {
     public enum Phase: String, Sendable { case running, paused, hidden }
     public var botId: String?
     public var botName: String
     public var phase: Phase
+    /// A paused bot the banner may resume: true only for a takeover pause (the daemon ignores
+    /// a resume request for a pause the user chose). Missing on the wire means false.
+    public var resumable: Bool
 
-    public init(botId: String? = nil, botName: String, phase: Phase) {
+    public init(botId: String? = nil, botName: String, phase: Phase, resumable: Bool = false) {
         self.botId = botId
         self.botName = botName
         self.phase = phase
+        self.resumable = resumable
     }
+
+    /// Paused and resumable from the banner.
+    public var offersResume: Bool { phase == .paused && resumable }
 
     /// One banner per bot: keyed on `botId` when the daemon sends it, else on `botName`.
     public var key: String { botId ?? botName }
@@ -125,9 +133,9 @@ public actor HelperState {
     public private(set) var banners: [String: BannerState] = [:]
     public private(set) var neverCapture: [String]
     public private(set) var screenLocked: Bool
-    /// Set by a banner's Resume button while a banner is paused; read by the daemon through
-    /// `status`; cleared by the next `running` banner (the daemon resumed) or once no banner
-    /// is paused any more.
+    /// Set by a banner's Resume button while a paused banner is resumable; read by the daemon
+    /// through `status`; cleared by the next `running` banner (the daemon resumed) or as soon
+    /// as no paused resumable banner remains (a stale request would resume a later takeover).
     public private(set) var resumeRequested: Bool = false
     /// Set by a banner's Stop button or the stop hotkey while not stopped; cleared by
     /// `set_stopped true`.
@@ -151,6 +159,7 @@ public actor HelperState {
 
     private var anyRunning: Bool { banners.values.contains { $0.phase == .running } }
     private var anyPaused: Bool { banners.values.contains { $0.phase == .paused } }
+    private var anyResumable: Bool { banners.values.contains(where: \.offersResume) }
 
     /// A turn is running and shown: real user events now count as a takeover.
     public var turnActive: Bool { anyRunning && !stopped }
@@ -169,7 +178,7 @@ public actor HelperState {
         } else {
             banners[key] = value
         }
-        if value.phase == .running || !anyPaused { resumeRequested = false }
+        if value.phase == .running || !anyResumable { resumeRequested = false }
         guard value.phase != .paused else { return }
         let othersRunning = banners.contains { $0.key != key && $0.value.phase == .running }
         if !othersRunning { takeover.clear() }
@@ -184,9 +193,10 @@ public actor HelperState {
         screenLocked = value
     }
 
-    /// Ignored while no banner is paused: a stale request would resume a later pause.
+    /// Ignored unless a paused banner is resumable (a takeover pause): a request for a user
+    /// pause would stay pending and resume a later takeover.
     public func requestResume() {
-        if anyPaused { resumeRequested = true }
+        if anyResumable { resumeRequested = true }
     }
 
     /// Ignored while already stopped: the daemon acts on it only when not stopped, so a stale

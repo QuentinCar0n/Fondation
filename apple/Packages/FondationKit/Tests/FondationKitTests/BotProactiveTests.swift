@@ -1,0 +1,170 @@
+import Foundation
+import Testing
+@testable import FondationKit
+
+/// Proactive bots (docs/bots/SPEC.md section 13): the settings and Today feed as the daemon
+/// sends them (`crates/fondation-bots/src/proactive`), the text helpers of the screens, the
+/// notice decision, and the routes the client calls.
+@MainActor
+@Suite(.serialized)
+struct BotProactiveTests {
+    nonisolated static let local = URL(string: "http://127.0.0.1:7481")!
+
+    nonisolated static let feedJSON = Data(#"""
+    {"botId":"bot_a","generatedAt":1765890000000,
+     "proactive":{"enabled":true,"heartbeatMinutes":30,"quietNow":false,"nextCheckAt":1765890720000},
+     "needsYou":[
+       {"kind":"approval","requestId":"botreq_1","threadId":"thr_1","title":"click on this Mac","detail":"Mail","openedAt":1},
+       {"kind":"memory","id":"sug_1","text":"Prefers meetings after 10:00","reason":"declined 3 invites","status":"pending","createdAt":2},
+       {"kind":"loop","id":"loop_1","title":"Follow up with the landlord","dueAt":1765880000000,"status":"open","createdAt":3},
+       {"kind":"future_kind","id":"x"}
+     ],
+     "done":[
+       {"id":"pro_1","kind":"proactive","at":1765880000000,"title":"Ops finished the build","text":"Ops finished the build. 2 flaky tests.","inboxId":"inb_1","deliveredVia":"imessage"},
+       {"id":"pro_2","kind":"briefing","at":1765870000000,"title":"Morning briefing","text":"3 meetings","inboxId":"inb_2","deliveredVia":"app"},
+       {"id":"inb_3","kind":"turn","at":1765860000000,"title":"Rename the files","inboxId":"inb_3","source":"app"}
+     ],
+     "quietChecks":{"count":6,"since":1765850000000},
+     "upcoming":{"nextCheckAt":1765890720000,"morningBriefingAt":null,"eveningBriefingAt":1765904400000,
+       "quietHours":{"enabled":true,"start":"22:00","end":"08:00"},
+       "schedules":[{"id":"sch_1","title":"Nightly build"}],
+       "loops":[{"id":"loop_2","title":"Renew passport","status":"open","createdAt":4}]}}
+    """#.utf8)
+
+    // MARK: Decoding
+
+    @Test func decodesTheTodayFeed() throws {
+        let f = try JSONDecoder().decode(BotTodayFeed.self, from: Self.feedJSON)
+        #expect(f.botId == "bot_a")
+        #expect(f.proactive.enabled)
+        // The unknown kind is skipped, the others keep their order.
+        #expect(f.needsYou.map(\.id) == ["approval:botreq_1", "memory:sug_1", "loop:loop_1"])
+        if case .approval(let c) = f.needsYou[0] {
+            #expect(c.threadId == "thr_1")
+            #expect(c.detail == "Mail")
+        } else { Issue.record("approval first") }
+        #expect(f.done.count == 3)
+        #expect(f.done[0].deliveredVia == .imessage)
+        #expect(f.proactiveDone.map(\.id) == ["pro_1", "pro_2"])
+        #expect(f.quietChecks.count == 6)
+        #expect(f.upcoming.quietHours?.label == "22:00 – 08:00")
+        #expect(f.upcoming.schedules.first?.title == "Nightly build")
+        #expect(f.upcoming.loops.first?.title == "Renew passport")
+        #expect(f.upcoming.morningBriefingAt == nil)
+    }
+
+    @Test func settingsRoundTripAndDefaults() throws {
+        let empty = try JSONDecoder().decode(BotProactiveSettings.self, from: Data("{}".utf8))
+        #expect(empty == BotProactiveSettings())
+        #expect(!empty.enabled && empty.heartbeatMinutes == 30 && empty.quietHours.label == "22:00 – 08:00")
+        let json = #"{"enabled":true,"heartbeatMinutes":15,"quietHours":{"enabled":false,"start":"23:00","end":"07:00"},"sources":["mail_calendar","web","unknown_source"],"instructions":"Family first.","delivery":"telegram","briefings":{"morning":{"enabled":true,"time":"07:30"},"evening":{"enabled":false,"time":"18:00"}}}"#
+        let s = try JSONDecoder().decode(BotProactiveSettings.self, from: Data(json.utf8))
+        #expect(s.sources == [.mailCalendar, .web])
+        #expect(s.delivery == .telegram)
+        #expect(s.briefings.morning == BotBriefingSlot(enabled: true, time: "07:30"))
+        let back = try JSONDecoder().decode(BotProactiveSettings.self, from: JSONEncoder().encode(s))
+        #expect(back == s)
+        let wire = try JSONSerialization.jsonObject(with: JSONEncoder().encode(s)) as? [String: Any]
+        #expect(wire?["sources"] as? [String] == ["mail_calendar", "web"])
+    }
+
+    @Test func templatesMatchTheDaemon() {
+        let a = BotProactiveSettings.template(.assistant)
+        #expect(a?.enabled == true && a?.sources == [.mailCalendar, .channels] && a?.briefings.morning.enabled == true)
+        let o = BotProactiveSettings.template(.opsNight)
+        #expect(o?.heartbeatMinutes == 15 && o?.sources == [.fondationThreads])
+        #expect(BotProactiveSettings.template(.appOperator) == nil)
+        #expect(BotProactiveSettings.template(.empty) == nil)
+    }
+
+    // MARK: Text
+
+    @Test func pillAndTiles() {
+        let now = Date(timeIntervalSince1970: 1_765_890_000)
+        var f = BotTodayFeed(botId: "b", proactive: .init(enabled: true, nextCheckAt: 1_765_890_720_000))
+        #expect(BotProactiveText.pill(f, now: now) == "Proactive · next check in 12 min")
+        f.proactive.nextCheckAt = 1_765_889_000_000
+        #expect(BotProactiveText.nextCheck(f, now: now) == "checking now")
+        f.proactive.quietNow = true
+        f.proactive.nextCheckAt = 1_765_890_000_000 + 3 * 3_600_000
+        #expect(BotProactiveText.nextCheck(f, now: now).hasPrefix("quiet until "))
+        #expect(BotProactiveText.quietChecks(1) == "1 quiet check")
+        #expect(BotProactiveText.quietChecks(6) == "6 quiet checks")
+        #expect(BotProactiveText.followUps([]) == "None")
+        let tomorrow = Int64(Date().addingTimeInterval(86_400).timeIntervalSince1970 * 1000)
+        let loops = [BotLoop(id: "a", title: "x", dueAt: tomorrow), BotLoop(id: "b", title: "y", dueAt: tomorrow),
+                     BotLoop(id: "c", title: "z")]
+        #expect(BotProactiveText.followUps(loops) == "2 tomorrow")
+        #expect(BotProactiveText.followUps([BotLoop(id: "c", title: "z")]) == "1 later")
+    }
+
+    @Test func foldsProactivePromptsAndNothingReplies() {
+        #expect(BotProactiveText.isProactivePrompt("[Fondation heartbeat · 2026-12-16 14:30] This is a scheduled check"))
+        #expect(BotProactiveText.isProactivePrompt("[Fondation morning briefing · 2026-12-16 08:00] ..."))
+        #expect(!BotProactiveText.isProactivePrompt("Rename the files"))
+        for quiet in ["NOTHING", " **NOTHING**\n", "Nothing.", "`NOTHING`"] { #expect(BotProactiveText.isNothing(quiet), "\(quiet)") }
+        #expect(!BotProactiveText.isNothing("NOTHING urgent but the build failed"))
+    }
+
+    @Test func noticeDecision() throws {
+        let after = try JSONDecoder().decode(BotTodayFeed.self, from: Self.feedJSON)
+        var before = after
+        before.done.removeAll { $0.id == "pro_1" }
+        #expect(BotProactiveNotice.decide(before: before, after: after)
+                == .message(title: "Proactive", body: "Ops finished the build. 2 flaky tests."))
+        var quietBefore = after
+        quietBefore.quietChecks.count = 5
+        #expect(BotProactiveNotice.decide(before: quietBefore, after: after) == .quiet)
+        #expect(BotProactiveNotice.decide(before: after, after: after) == .ordinary)
+    }
+
+    // MARK: Requests
+
+    func store() throws -> (FondationStoreViewModel, URLSession) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bp-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data("t0k3n\n".utf8).write(to: dir.appendingPathComponent("api-token"))
+        let auth = LocalDaemonAuth()
+        auth.setProvider { LocalDaemonRegistration(baseURL: Self.local, dataDirectory: dir) }
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.protocolClasses = [ChannelStub.self]
+        return (FondationStoreViewModel(baseURL: Self.local, localAuth: auth), URLSession(configuration: cfg))
+    }
+
+    @Test func routesAndMethods() async throws {
+        let (s, session) = try store()
+        let settingsJSON = Data(#"{"enabled":true,"heartbeatMinutes":20}"#.utf8)
+        ChannelStub.reset { r in
+            switch (r.method, r.path) {
+            case ("GET", "/api/bots/bot_a/today"): return (200, Self.feedJSON)
+            case (_, "/api/bots/bot_a/proactive"): return (200, settingsJSON)
+            case ("POST", "/api/bots/bot_a/loops/loop_1/snooze"): return (200, Data(#"{"id":"loop_1","title":"x","status":"snoozed","createdAt":1}"#.utf8))
+            case ("POST", "/api/bots/bot_a/memory/suggestions/sug_1/accept"): return (200, Data(#"{"etag":"\"abc\""}"#.utf8))
+            case ("POST", "/api/bots/bot_a/memory/suggestions/sug_2/accept"): return (409, Data(#"{"error":"MEMORY.md changed since you opened it","code":"conflict"}"#.utf8))
+            case ("POST", "/api/bots/bot_a/memory/suggestions/sug_1/dismiss"): return (204, Data())
+            default: return (404, Data())
+            }
+        }
+        try await BotProactiveTransport.$session.withValue(session) {
+            let feed = await s.botToday("bot_a")
+            #expect(feed?.needsYou.count == 3)
+            let settings = await s.botProactiveSettings("bot_a")
+            #expect(settings?.heartbeatMinutes == 20)
+            let saved = await s.saveBotProactiveSettings("bot_a", BotProactiveSettings(enabled: true, heartbeatMinutes: 20))
+            #expect((try? saved.get())?.heartbeatMinutes == 20)
+            #expect(await s.botLoopAction("bot_a", loopId: "loop_1", .snooze(untilMs: 42)) == nil)
+            #expect(await s.acceptMemorySuggestion("bot_a", suggestionId: "sug_1", ifMatch: "\"old\"") == .saved(etag: "\"abc\""))
+            #expect(await s.acceptMemorySuggestion("bot_a", suggestionId: "sug_2") == .conflict)
+            #expect(await s.dismissMemorySuggestion("bot_a", suggestionId: "sug_1"))
+            #expect(await s.botLoopAction("bot_a", loopId: "loop_9", .done) != nil)
+            _ = try #require(feed)
+        }
+        let sent = ChannelStub.lock.withLock { ChannelStub.requests }
+        let put = try #require(sent.first { $0.method == "PUT" })
+        #expect(put.authorization == "Bearer t0k3n")
+        let body = try JSONSerialization.jsonObject(with: put.body) as? [String: Any]
+        #expect(body?["heartbeatMinutes"] as? Int == 20)
+        let snooze = try #require(sent.first { $0.path.hasSuffix("/snooze") })
+        #expect((try JSONSerialization.jsonObject(with: snooze.body) as? [String: Any])?["until"] as? Int == 42)
+    }
+}

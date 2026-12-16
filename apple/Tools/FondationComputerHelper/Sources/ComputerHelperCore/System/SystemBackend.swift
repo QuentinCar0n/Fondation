@@ -427,6 +427,11 @@ public final class SystemBackend: ToolBackend {
             guard let combos = KeyCombo.parseSequence(keys) else {
                 throw HelperFailure(.invalidArgs, "unknown key or not on the current layout")
             }
+            // Judged on the keys pressed, after the layout: in every mode, nothing is pressed.
+            if combos.contains(where: { KeyCombo.endsSession($0, layout: KeyLayout.table) }) {
+                throw HelperFailure(
+                    .invalidArgs, "key_refused: this shortcut logs out or locks the Mac")
+            }
             for (i, combo) in combos.enumerated() {
                 if i > 0 {
                     try await pause(Self.stepDelay)

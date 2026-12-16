@@ -75,6 +75,27 @@ public enum KeyCombo {
         return (code, flags)
     }
 
+    /// `kVK_ANSI_Q`: where non-Latin layouts (Russian "й") put the Q of shortcuts.
+    static let ansiQ: CGKeyCode = 12
+
+    /// A resolved combo that logs out (`cmd+shift+q`, `cmd+opt+shift+q`) or locks the screen
+    /// (`ctrl+cmd+q`), judged on the key pressed, never on the character asked for: the key
+    /// that types "q" (with cmd, or plain) on `layout`, or the ANSI Q key (`cmd+shift+й` on a
+    /// Russian layout). Extra modifiers count too. The power and eject keys have no name
+    /// here, so no step can press them.
+    static func endsSession(
+        _ combo: (keyCode: CGKeyCode, flags: CGEventFlags), layout: LayoutTable?
+    ) -> Bool {
+        let flags = combo.flags
+        guard flags.contains(.maskCommand),
+            flags.contains(.maskShift) || flags.contains(.maskControl)
+        else { return false }
+        var qKeys: Set<CGKeyCode> = [ansiQ]
+        if let code = layout?.commandKeys["q"] { qKeys.insert(code) }
+        if let key = layout?.keys["q"] { qKeys.insert(key.keyCode) }
+        return qKeys.contains(combo.keyCode)
+    }
+
     /// Most steps in one sequence (the daemon refuses longer ones before they get here).
     public static let maxSteps = 8
 

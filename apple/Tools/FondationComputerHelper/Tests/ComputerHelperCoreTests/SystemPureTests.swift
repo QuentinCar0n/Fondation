@@ -134,6 +134,45 @@ struct SystemPureTests {
         #expect(PointOwner.menuRoles == ["AXMenuBar", "AXMenuBarItem", "AXMenu", "AXMenuItem"])
     }
 
+    /// Verdict P1: session keys are judged on the key pressed, after the layout. A Russian
+    /// layout types "й" on the ANSI Q key, an AZERTY one "q" on the ANSI A key.
+    @Test func sessionKeysAreRefusedAfterTheLayout() throws {
+        func table(_ id: String, _ map: [CGKeyCode: (String, String, String)]) -> LayoutTable {
+            LayoutTable.build(id: id) { code, modifier in
+                map[code].map {
+                    switch modifier {
+                    case .none: $0.0
+                    case .shift: $0.1
+                    case .command: $0.2
+                    }
+                }
+            }
+        }
+        // Worst case: cmd keeps the Cyrillic letters, so "q" is nowhere on the layout.
+        let russian = table("test.russian", [12: ("й", "Й", "й"), 0: ("ф", "Ф", "ф")])
+        let azerty = table("test.azerty", [12: ("a", "A", "a"), 0: ("q", "Q", "q")])
+        func ends(_ keys: String, _ layout: LayoutTable?) throws -> Bool {
+            let combo = try #require(KeyCombo.parse(keys, layout: layout), "\(keys)")
+            return KeyCombo.endsSession(combo, layout: layout)
+        }
+        for keys in ["cmd+shift+й", "cmd+opt+shift+й", "ctrl+cmd+й", "CMD+Shift+Й"] {
+            #expect(try ends(keys, russian), "\(keys)")
+        }
+        #expect(try !ends("cmd+й", russian))
+        #expect(try !ends("cmd+shift+ф", russian))
+        for keys in ["cmd+shift+q", "cmd+opt+shift+q", "ctrl+cmd+q", "ctrl+opt+cmd+q"] {
+            #expect(try ends(keys, azerty), "\(keys)")
+            #expect(try ends(keys, nil), "\(keys) on ANSI")
+        }
+        #expect(try !ends("cmd+q", azerty))
+        #expect(try !ends("opt+shift+q", azerty))
+        #expect(try !ends("cmd+shift+s", nil))
+        // The power and eject keys cannot be named, so no step presses them.
+        for keys in ["ctrl+cmd+power", "ctrl+opt+cmd+eject", "power", "eject"] {
+            #expect(KeyCombo.parse(keys, layout: azerty) == nil, "\(keys)")
+        }
+    }
+
     /// I4: only a reported "no value" means no focus; any failed read is unknown.
     @Test func focusReadFailsClosed() {
         typealias R = AccessibilityReader

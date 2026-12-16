@@ -11,6 +11,8 @@ import Synchronization
 ///   capture) goes through `context.ensureCapturable(bundleId:)`;
 /// - long actions (`type`, key sequences, `drag`, double clicks) call
 ///   `context.checkInterrupted()` between steps; a drag cut mid-way releases the button;
+/// - every action is refused (`permission_missing`, Input Monitoring) while the takeover tap
+///   is not running: without it a user takeover would go unseen;
 /// - every action result carries a display capture taken after it (when Screen Recording is
 ///   granted), which also becomes the coordinate frame of the next `click`, `scroll`, `drag`.
 ///
@@ -19,11 +21,26 @@ public final class SystemBackend: ToolBackend {
     private let version: String
     private let last = Mutex<LastCapture?>(nil)
     private let monitors = Mutex<Monitors>(Monitors())
+    private let content = ContentCache()
 
     /// Delay between typed characters and between drag steps.
     static let stepDelay: Duration = .milliseconds(8)
-    /// Wait before the capture that follows an action, so the screen shows its effect.
-    static let settleDelay: Duration = .milliseconds(250)
+
+    /// Wait before the capture that follows each action, so the screen shows its effect. AX
+    /// calls return once the target handled them; app launches and window raises animate.
+    /// SPEC 11.4 timings are measured in Task 25 (`durationMs` includes this wait and the
+    /// capture).
+    static let settleDelays: [String: Duration] = [
+        "ax_press": .milliseconds(50),
+        "ax_set_value": .milliseconds(50),
+        "click": .milliseconds(120),
+        "type": .milliseconds(120),
+        "key": .milliseconds(120),
+        "scroll": .milliseconds(120),
+        "drag": .milliseconds(120),
+        "app_open": .milliseconds(400),
+        "window_focus": .milliseconds(400),
+    ]
     static let defaultTreeDepth = 12
     static let maxTreeDepth = 50
     static let maxTreeNodes = 2000
@@ -32,6 +49,11 @@ public final class SystemBackend: ToolBackend {
         self.version =
             version ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
                 as? String) ?? "dev"
+        AccessibilityReader.setGlobalTimeout()
+        let cache = content
+        Task { @MainActor in
+            WorkspaceControl.observeLaunches { cache.invalidate() }
+        }
     }
 
     // MARK: Monitoring
@@ -57,13 +79,17 @@ public final class SystemBackend: ToolBackend {
                 }
             }
         }
-        let tap = InputTap { userData, at in eventSink.yield((userData, at)) }
+        // The helper's own events never reach the stream: a burst of them (a drag, typing)
+        // cannot push a real user event out of the buffer.
+        let tap = InputTap { userData, at in
+            if !EventMarker.isOwn(userData) { eventSink.yield((userData, at)) }
+        }
         let lock = LockMonitor { locked in lockSink.yield(locked) }
         lock.start()
         let tapStarted = tap.start()
         monitors.withLock {
             $0 = Monitors(
-                tap: tapStarted ? tap : nil, lock: lock, consumer: consumer,
+                state: state, tap: tapStarted ? tap : nil, lock: lock, consumer: consumer,
                 finish: {
                     eventSink.finish()
                     lockSink.finish()
@@ -83,6 +109,20 @@ public final class SystemBackend: ToolBackend {
         old.consumer?.cancel()
     }
 
+    /// Whether the takeover tap runs now.
+    public var takeoverWatchRunning: Bool { monitors.withLock { $0.tap?.isRunning ?? false } }
+
+    /// Actions need the takeover tap. If it is down (Input Monitoring was granted after
+    /// launch), monitoring is restarted once with the last state; still down: refused.
+    private func requireTakeoverWatch() throws {
+        if takeoverWatchRunning { return }
+        if Permissions.inputMonitoring, let state = monitors.withLock({ $0.state }) {
+            startMonitoring(state: state)
+            if takeoverWatchRunning { return }
+        }
+        throw Permissions.failure(.inputMonitoring)
+    }
+
     // MARK: ToolBackend
 
     public func run(tool: String, args: JSONValue) async throws -> ToolOutput {
@@ -96,6 +136,7 @@ public final class SystemBackend: ToolBackend {
         }
         if LockState.isLocked() { throw HelperFailure.screenLocked }
         try Permissions.require(for: tool)
+        if HelperTools.isAction(tool) { try requireTakeoverWatch() }
         switch tool {
         case "screenshot":
             return try await screenshot(args, context: context)
@@ -105,7 +146,7 @@ public final class SystemBackend: ToolBackend {
             return ToolOutput(result: await WorkspaceControl.appList(neverCapture: context.neverCapture))
         default:
             let result = try await action(tool, args, context: context)
-            return await withCaptureAfter(result, context: context)
+            return await withCaptureAfter(result, tool: tool, context: context)
         }
     }
 
@@ -114,7 +155,8 @@ public final class SystemBackend: ToolBackend {
             running: true, accessibility: Permissions.accessibility,
             screenRecording: Permissions.screenRecording, version: version,
             screenLocked: LockState.isLocked(),
-            frontmostApp: await frontmost()?.bundleId)
+            frontmostApp: await frontmost()?.bundleId,
+            inputMonitoring: Permissions.inputMonitoring && takeoverWatchRunning)
     }
 
     /// The target the daemon's policy judges, resolved here and never taken from the model:
@@ -132,7 +174,7 @@ public final class SystemBackend: ToolBackend {
             let raw = args["elementId"]?.stringValue, let id = ElementID.parse(raw),
             let app = await WorkspaceControl.app(bundleId: id.bundleId)
         {
-            let info = try? await AXQueue.run {
+            let info = try? await AXQueue.quick {
                 try AccessibilityReader.elementInfo(
                     pid: app.pid, path: id.path, identifier: id.identifier)
             }
@@ -143,7 +185,7 @@ public final class SystemBackend: ToolBackend {
             }
         }
         if HelperTools.isAction(tool) {
-            dto.focusedRole = try? await AXQueue.run { AccessibilityReader.focusedRole() }
+            dto.focusedRole = try? await AXQueue.quick { AccessibilityReader.focusedRole() }
         }
         return dto
     }
@@ -162,8 +204,9 @@ public final class SystemBackend: ToolBackend {
             let index = try optionalInt(args, "display") ?? 0
             target = .display(index: Int(index), app: args["app"]?.stringValue)
         }
-        let capture = try await ScreenCapture.capture(target, width: width, context: context)
-        remember(capture, target: target, width: width)
+        let capture = try await ScreenCapture.capture(
+            target, width: width, context: context, cache: content)
+        remember(capture, width: width)
         return ToolOutput(
             result: .object(capture.info), screenshotJpegB64: capture.jpeg.base64EncodedString(),
             thumbJpegB64: capture.thumb.base64EncodedString())
@@ -187,21 +230,25 @@ public final class SystemBackend: ToolBackend {
         }
         try context.ensureCapturable(bundleId: app.bundleId)
         let maxNodes = Self.maxTreeNodes
-        let root = try await AXQueue.run {
+        let read = try await AXQueue.run {
             try AccessibilityReader.readTree(
                 pid: app.pid, bundleId: app.bundleId, maxDepth: depth, maxNodes: maxNodes)
         }
-        let nodes = pruneTree(root, bundleId: app.bundleId, maxDepth: depth, maxNodes: maxNodes)
+        let nodes = pruneTree(read.root, bundleId: app.bundleId, maxDepth: depth, maxNodes: maxNodes)
+            .filter { $0.role != AccessibilityReader.unreadRole }
         let data = try JSONEncoder().encode(nodes)
         let json = try JSONDecoder().decode(JSONValue.self, from: data)
-        return ToolOutput(result: .object(["app": .string(app.bundleId), "nodes": json]))
+        return ToolOutput(
+            result: .object([
+                "app": .string(app.bundleId), "nodes": json, "truncated": .bool(read.truncated),
+            ]))
     }
 
     /// The app with the keyboard focus (accessibility, always fresh), else what NSWorkspace
     /// reports.
     private func frontmost() async -> AppRef? {
         if Permissions.accessibility,
-            let pid = try? await AXQueue.run({ AccessibilityReader.focusedApplicationPid() }),
+            let pid = try? await AXQueue.quick({ AccessibilityReader.focusedApplicationPid() }),
             let app = await WorkspaceControl.app(pid: pid)
         {
             return app
@@ -251,6 +298,9 @@ public final class SystemBackend: ToolBackend {
             var typed = 0
             for ch in text {
                 try await context.checkInterrupted()
+                // Read the session directly: the monitor's 1 s poll is too slow here (the
+                // next characters could reach the login window's password field).
+                if LockState.isLocked() { throw HelperFailure.screenLocked }
                 EventSynth.post(EventSynth.character(ch))
                 typed += 1
                 try await pause(Self.stepDelay)
@@ -260,13 +310,15 @@ public final class SystemBackend: ToolBackend {
             guard let keys = args["keys"]?.stringValue else {
                 throw HelperFailure(.invalidArgs, "keys required")
             }
+            await KeyLayout.refresh()
             guard let combos = KeyCombo.parseSequence(keys) else {
-                throw HelperFailure(.invalidArgs, "unknown key")
+                throw HelperFailure(.invalidArgs, "unknown key or not on the current layout")
             }
             for (i, combo) in combos.enumerated() {
                 if i > 0 {
                     try await pause(Self.stepDelay)
                     try await context.checkInterrupted()
+                    if LockState.isLocked() { throw HelperFailure.screenLocked }
                 }
                 EventSynth.post(EventSynth.keyPress(keyCode: combo.keyCode, flags: combo.flags))
             }
@@ -339,26 +391,40 @@ public final class SystemBackend: ToolBackend {
 
     // MARK: Capture after an action
 
-    private func withCaptureAfter(_ result: JSONValue, context: ToolContext) async -> ToolOutput {
-        guard Permissions.screenRecording else { return ToolOutput(result: result) }
-        try? await Task.sleep(for: Self.settleDelay)
+    private func withCaptureAfter(_ result: JSONValue, tool: String, context: ToolContext) async
+        -> ToolOutput
+    {
+        guard Permissions.screenRecording, !Task.isCancelled else { return ToolOutput(result: result) }
+        do {
+            try await Task.sleep(for: Self.settleDelays[tool] ?? .milliseconds(120))
+        } catch {
+            // The daemon hung up: skip the capture.
+            return ToolOutput(result: result)
+        }
         let previous = last.withLock { $0 }
-        let index: Int
-        if case .display(let i, _) = previous?.target { index = i } else { index = 0 }
+        let target: CaptureTarget =
+            previous?.displayID.map(CaptureTarget.displayID) ?? .display(index: 0, app: nil)
         let width = previous?.width ?? ScreenCapture.defaultWidth
-        let target = CaptureTarget.display(index: index, app: nil)
-        guard let capture = try? await ScreenCapture.capture(target, width: width, context: context)
+        guard
+            let capture = try? await ScreenCapture.capture(
+                target, width: width, context: context, cache: content)
         else { return ToolOutput(result: result) }
-        remember(capture, target: target, width: width)
+        remember(capture, width: width)
         return ToolOutput(
             result: result, screenshotJpegB64: capture.jpeg.base64EncodedString(),
             thumbJpegB64: capture.thumb.base64EncodedString())
     }
 
-    private func remember(_ capture: Capture, target: CaptureTarget, width: CGFloat) {
+    private func remember(_ capture: Capture, width: CGFloat) {
         last.withLock {
-            $0 = LastCapture(geometry: capture.geometry, target: target, width: width)
+            $0 = LastCapture(geometry: capture.geometry, displayID: capture.displayID, width: width)
         }
+    }
+
+    /// Drops the cached ScreenCaptureKit content (tests; `app_open` already causes it
+    /// through the launch notification).
+    func invalidateCaptureContent() {
+        content.invalidate()
     }
 
     // MARK: Arguments
@@ -430,11 +496,12 @@ public final class SystemBackend: ToolBackend {
 
 private struct LastCapture: Sendable {
     var geometry: CaptureGeometry
-    var target: CaptureTarget
+    var displayID: CGDirectDisplayID?
     var width: CGFloat
 }
 
 private struct Monitors {
+    var state: HelperState?
     var tap: InputTap?
     var lock: LockMonitor?
     var consumer: Task<Void, Never>?

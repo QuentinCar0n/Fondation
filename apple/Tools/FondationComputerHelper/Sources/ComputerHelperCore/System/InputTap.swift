@@ -7,6 +7,11 @@ import Synchronization
 /// `eventSourceUserData` and the time it was seen; `HelperState.observeUserEvent` then
 /// ignores the helper's own events (`EventMarker.value`) and treats the others as the user.
 /// The tap never changes nor drops an event. It runs on its own thread and run loop.
+///
+/// The tap is created only when `CGPreflightListenEventAccess()` says Input Monitoring is
+/// granted: creating a keyboard tap without it makes the system prompt, and the helper never
+/// prompts. While any app has secure input on (a focused password field), the system hides
+/// keyboard events from every tap; mouse takeover still works then.
 public final class InputTap: Sendable {
     private let context: TapContext
 
@@ -14,12 +19,20 @@ public final class InputTap: Sendable {
         context = TapContext(onEvent: onEvent)
     }
 
-    /// Starts the tap. False when it cannot be created (no Accessibility or Input Monitoring
-    /// permission). Calling it again while running returns true.
+    /// Starts the tap. False without Input Monitoring or when the tap cannot be created.
+    /// True when already running; false while another `start()` is in progress. Blocks the
+    /// caller until the tap thread answers (a few ms; called once at launch).
     public func start() -> Bool {
-        if context.running { return true }
+        switch context.claimStart() {
+        case .running: return true
+        case .busy: return false
+        case .claimed: break
+        }
+        guard Permissions.inputMonitoring else {
+            context.abandonStart()
+            return false
+        }
         let ready = DispatchSemaphore(value: 0)
-        let started = StartFlag()
         let ctx = context
         let thread = Thread {
             guard
@@ -28,29 +41,32 @@ public final class InputTap: Sendable {
                     eventsOfInterest: TapContext.mask, callback: inputTapCallback,
                     userInfo: Unmanaged.passUnretained(ctx).toOpaque())
             else {
+                ctx.abandonStart()
                 ready.signal()
                 return
             }
-            guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0),
-                let loop = CFRunLoopGetCurrent()
-            else {
+            guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0) else {
                 CFMachPortInvalidate(port)
+                ctx.abandonStart()
                 ready.signal()
                 return
             }
+            let loop: CFRunLoop = CFRunLoopGetCurrent()
             CFRunLoopAddSource(loop, source, .commonModes)
             CGEvent.tapEnable(tap: port, enable: true)
-            ctx.attach(port: port, loop: loop)
-            started.set()
+            let generation = ctx.attach(TapHandle(port: port, loop: loop))
             ready.signal()
+            guard let generation else { return }
             CFRunLoopRun()
-            ctx.detach()
+            ctx.detach(generation: generation)
         }
         thread.name = "fondation.helper.input-tap"
         thread.start()
         ready.wait()
-        return started.value
+        return context.isRunning
     }
+
+    public var isRunning: Bool { context.isRunning }
 
     /// Stops the tap and its thread. Safe to call more than once.
     public func stop() {
@@ -62,10 +78,31 @@ public final class InputTap: Sendable {
     }
 }
 
-/// Shared with the C callback through `userInfo`.
+/// Shared with the C callback through `userInfo`. The CF objects stay inside the lock.
+/// The tap's CF objects, created on the tap thread and used from `stop()` and the callback.
+///
+/// `@unchecked Sendable` justification: every use from another thread is one of the calls
+/// CoreFoundation and CoreGraphics document as thread safe: `CFRunLoopStop` (meant to be
+/// called from other threads), `CFMachPortInvalidate` and `CGEvent.tapEnable`. Nothing reads
+/// or mutates them otherwise, and the handle is only reached through `TapContext.phase`'s
+/// `Mutex`. Swift region checking cannot follow these CF objects through the lock.
+private struct TapHandle: @unchecked Sendable {
+    let port: CFMachPort
+    let loop: CFRunLoop
+}
+
 private final class TapContext: Sendable {
+    enum Claim { case claimed, running, busy }
+
+    private enum Phase {
+        case idle
+        case starting
+        case running(TapHandle, generation: UInt64)
+    }
+
     let onEvent: @Sendable (Int64, Date) -> Void
-    private let state = Mutex<(port: CFMachPort?, loop: CFRunLoop?)>((nil, nil))
+    private let phase = Mutex<Phase>(.idle)
+    private let generations = Mutex<UInt64>(0)
 
     static let mask: CGEventMask = {
         let types: [CGEventType] = [
@@ -80,40 +117,75 @@ private final class TapContext: Sendable {
         self.onEvent = onEvent
     }
 
-    var running: Bool { state.withLock { $0.port != nil } }
-
-    func attach(port: CFMachPort, loop: CFRunLoop) {
-        state.withLock { $0 = (port, loop) }
+    var isRunning: Bool {
+        phase.withLock {
+            if case .running = $0 { return true }
+            return false
+        }
     }
 
-    func detach() {
-        state.withLock { $0 = (nil, nil) }
+    /// Check and claim in one step, so two callers cannot both create a tap.
+    func claimStart() -> Claim {
+        phase.withLock { p in
+            switch p {
+            case .running: return .running
+            case .starting: return .busy
+            case .idle:
+                p = .starting
+                return .claimed
+            }
+        }
+    }
+
+    func abandonStart() {
+        phase.withLock { p in
+            if case .starting = p { p = .idle }
+        }
+    }
+
+    /// The tap's generation, or nil when `shutdown()` came first (the new tap is then torn
+    /// down at once).
+    func attach(_ handle: TapHandle) -> UInt64? {
+        let generation = generations.withLock { g in
+            g += 1
+            return g
+        }
+        return phase.withLock { p in
+            guard case .starting = p else {
+                CGEvent.tapEnable(tap: handle.port, enable: false)
+                CFMachPortInvalidate(handle.port)
+                return nil
+            }
+            p = .running(handle, generation: generation)
+            return generation
+        }
+    }
+
+    /// Called by the tap thread once its loop ended: clears the state only if it is still
+    /// this tap (a later `start()` may already run another one).
+    func detach(generation: UInt64) {
+        phase.withLock { p in
+            if case .running(_, let current) = p, current == generation { p = .idle }
+        }
     }
 
     /// The system disables a tap that was too slow or after secure input: turn it back on.
-    /// The CF objects stay inside the lock (they are not `Sendable`).
     func reenable() {
-        state.withLock { s in
-            if let port = s.port { CGEvent.tapEnable(tap: port, enable: true) }
+        phase.withLock { p in
+            if case .running(let handle, _) = p { CGEvent.tapEnable(tap: handle.port, enable: true) }
         }
     }
 
     func shutdown() {
-        state.withLock { s in
-            if let port = s.port {
-                CGEvent.tapEnable(tap: port, enable: false)
-                CFMachPortInvalidate(port)
+        phase.withLock { p in
+            if case .running(let handle, _) = p {
+                CGEvent.tapEnable(tap: handle.port, enable: false)
+                CFMachPortInvalidate(handle.port)
+                CFRunLoopStop(handle.loop)
             }
-            if let loop = s.loop { CFRunLoopStop(loop) }
-            s = (nil, nil)
+            p = .idle
         }
     }
-}
-
-private final class StartFlag: Sendable {
-    private let flag = Mutex(false)
-    func set() { flag.withLock { $0 = true } }
-    var value: Bool { flag.withLock { $0 } }
 }
 
 private func inputTapCallback(

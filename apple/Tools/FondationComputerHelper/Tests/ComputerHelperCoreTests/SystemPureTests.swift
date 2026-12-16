@@ -6,7 +6,7 @@ import Testing
 
 /// Pure parts of `System/` that run everywhere: events are built but never posted, no
 /// screen is captured, no permission is asked. Kept out of `ComputerHelperSystemTests` so the
-/// gated run on a granted Mac stays the 11 tests of the plan.
+/// gated filter run on a granted Mac only holds the plan's tests.
 struct SystemPureTests {
     @Test func builtEventsCarryMarker() throws {
         let point = CGPoint(x: 10, y: 20)
@@ -44,16 +44,52 @@ struct SystemPureTests {
     }
 
     @Test func keySequencesAndNames() {
-        #expect(KeyCombo.parse("Cmd+A")?.keyCode == 0)
-        #expect(KeyCombo.parse("ctrl+option+cmd+.")?.flags == [.maskControl, .maskAlternate, .maskCommand])
-        #expect(KeyCombo.parse("escape")?.keyCode == 53)
-        #expect(KeyCombo.parse("f5")?.keyCode == 96)
-        #expect(KeyCombo.parse("") == nil)
-        #expect(KeyCombo.parse("cmd+") == nil)
-        #expect(KeyCombo.parse("cmd") == nil)
-        #expect(KeyCombo.parseSequence("cmd+a delete")?.count == 2)
-        #expect(KeyCombo.parseSequence("cmd+a nokey") == nil)
-        #expect(KeyCombo.parseSequence("   ") == nil)
+        #expect(KeyCombo.parse("Cmd+A", layout: nil)?.keyCode == 0)
+        #expect(
+            KeyCombo.parse("ctrl+option+cmd+.", layout: nil)?.flags
+                == [.maskControl, .maskAlternate, .maskCommand])
+        #expect(KeyCombo.parse("escape", layout: nil)?.keyCode == 53)
+        #expect(KeyCombo.parse("f5", layout: nil)?.keyCode == 96)
+        #expect(KeyCombo.parse("", layout: nil) == nil)
+        #expect(KeyCombo.parse("cmd+", layout: nil) == nil)
+        #expect(KeyCombo.parse("cmd", layout: nil) == nil)
+        #expect(KeyCombo.parseSequence("cmd+a delete", layout: nil)?.count == 2)
+        #expect(KeyCombo.parseSequence("cmd+a nokey", layout: nil) == nil)
+        #expect(KeyCombo.parseSequence("   ", layout: nil) == nil)
+    }
+
+    /// A fake AZERTY layout: shortcuts follow the character, not the ANSI key position.
+    @Test func layoutTableResolvesShortcutsByCharacter() {
+        let azerty: [CGKeyCode: (plain: String, shifted: String)] = [
+            12: ("a", "A"), 0: ("q", "Q"), 13: ("z", "Z"), 6: ("w", "W"), 1: ("s", "S"),
+            18: ("&", "1"), 47: (";", "."), 83: ("1", "1"), 36: ("\r", "\r"),
+        ]
+        let table = LayoutTable.build(id: "test.azerty") { code, shift in
+            azerty[code].map { shift ? $0.shifted : $0.plain }
+        }
+        // cmd+a is the key that types "a" (12), not ANSI A (0, which types "q": cmd+Q).
+        #expect(KeyCombo.parse("cmd+a", layout: table)?.keyCode == 12)
+        #expect(KeyCombo.parse("cmd+q", layout: table)?.keyCode == 0)
+        // A digit that needs shift gets it; the keypad does not win over the main row.
+        let one = KeyCombo.parse("cmd+1", layout: table)
+        #expect(one?.keyCode == 18)
+        #expect(one?.flags == [.maskCommand, .maskShift])
+        // Named keys keep their fixed codes; characters the layout lacks are refused.
+        #expect(KeyCombo.parse("return", layout: table)?.keyCode == 36)
+        #expect(KeyCombo.parse("cmd+x", layout: table) == nil)
+        // Control characters never enter the table.
+        #expect(table.keys["\r"] == nil)
+        #expect(table.keys["a"] == LayoutKey(keyCode: 12, shift: false))
+    }
+
+    @Test func scrollUsesLinesAndPositiveDyScrollsDown() throws {
+        let events = EventSynth.scroll(at: .zero, dx: 2, dy: 3)
+        let wheel = try #require(events.first { $0.type == .scrollWheel })
+        #expect(wheel.getIntegerValueField(.scrollWheelEventIsContinuous) == 0)
+        #expect(wheel.getIntegerValueField(.scrollWheelEventDeltaAxis1) == -3)
+        #expect(wheel.getIntegerValueField(.scrollWheelEventDeltaAxis2) == -2)
+        let huge = try #require(EventSynth.scroll(at: .zero, dx: 0, dy: 1e9).first { $0.type == .scrollWheel })
+        #expect(huge.getIntegerValueField(.scrollWheelEventDeltaAxis1) == -200)
     }
 
     @Test func captureGeometryMapsPixelsToPoints() throws {
@@ -63,6 +99,9 @@ struct SystemPureTests {
         #expect(try g.screenPoint(x: 640, y: 400) == CGPoint(x: 820, y: 500))
         #expect(try g.screenPoint(x: 0, y: 0) == CGPoint(x: 100, y: 50))
         #expect(throws: HelperFailure.self) { try g.screenPoint(x: 1281, y: 10) }
+        // The far edges stay on this display, not the first point of the next one.
+        #expect(try g.screenPoint(x: 1280, y: 800) == CGPoint(x: 1539.5, y: 949.5))
+        #expect(g.imagePoint(CGPoint(x: 820, y: 500)) == CGPoint(x: 640, y: 400))
         #expect(throws: HelperFailure.self) { try g.screenPoint(x: -1, y: 10) }
         #expect(throws: HelperFailure.self) { try g.screenPoint(x: .nan, y: 10) }
 
@@ -119,6 +158,9 @@ struct SystemPureTests {
         // Another user on the console, or no window server session: the screen is not ours.
         #expect(LockState.isLocked(session: ["kCGSSessionOnConsoleKey": false]))
         #expect(LockState.isLocked(session: nil))
+        #expect(LockState.isLocked(session: ["kCGSSessionLoginDoneKey": false]))
+        #expect(
+            !LockState.isLocked(session: ["kCGSSessionLoginDoneKey": true, "kCGSSessionOnConsoleKey": true]))
     }
 
     @Test func toolsNeedTheirPermissions() {
@@ -130,6 +172,9 @@ struct SystemPureTests {
         #expect(
             Permissions.failure(.accessibility)
                 == HelperFailure(.permissionMissing, "accessibility permission missing"))
+        #expect(
+            Permissions.failure(.inputMonitoring)
+                == HelperFailure(.permissionMissing, "input monitoring permission missing"))
     }
 
     private func solidImage(width: Int, height: Int) -> CGImage? {

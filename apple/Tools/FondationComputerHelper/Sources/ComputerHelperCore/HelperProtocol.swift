@@ -208,12 +208,16 @@ public struct HelperStatusDTO: Codable, Sendable, Equatable {
     public var stopped: Bool
     public var resumeRequested: Bool
     public var stopRequested: Bool
+    /// Input Monitoring granted and the takeover tap running. Helper-side addition: Rust's
+    /// `HelperStatus` has no `deny_unknown_fields`, so it ignores the key until the daemon
+    /// reads it.
+    public var inputMonitoring: Bool
 
     public init(
         running: Bool = true, accessibility: Bool = false, screenRecording: Bool = false,
         version: String = "", screenLocked: Bool = false, frontmostApp: String? = nil,
         takeover: Bool = false, lastUserEventMs: Int64? = nil, stopped: Bool = false,
-        resumeRequested: Bool = false, stopRequested: Bool = false
+        resumeRequested: Bool = false, stopRequested: Bool = false, inputMonitoring: Bool = false
     ) {
         self.running = running
         self.accessibility = accessibility
@@ -226,6 +230,7 @@ public struct HelperStatusDTO: Codable, Sendable, Equatable {
         self.stopped = stopped
         self.resumeRequested = resumeRequested
         self.stopRequested = stopRequested
+        self.inputMonitoring = inputMonitoring
     }
 }
 

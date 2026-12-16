@@ -19,6 +19,9 @@ let package = Package(
         .executableTarget(name: "FondationComputerHelper", dependencies: ["ComputerHelperCore"]),
         .executableTarget(name: "ComputerHelperFixture", path: "TestFixture"),
         .testTarget(name: "ComputerHelperCoreTests", dependencies: ["ComputerHelperCore"]),
-        .testTarget(name: "ComputerHelperSystemTests", dependencies: ["ComputerHelperCore"]),
+        // The fixture is a dependency so `swift test --filter` always builds it.
+        .testTarget(
+            name: "ComputerHelperSystemTests",
+            dependencies: ["ComputerHelperCore", "ComputerHelperFixture"]),
     ]
 )

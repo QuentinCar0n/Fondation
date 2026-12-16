@@ -2,16 +2,50 @@ import ApplicationServices
 import CoreGraphics
 import Foundation
 
-/// Runs blocking accessibility calls on one serial queue, off the cooperative pool. AX
-/// messaging is synchronous IPC to the target app (up to `messagingTimeout` per call), so it
-/// must not hold a Swift concurrency thread. `AXUIElement` values never leave the closure.
+/// Runs blocking accessibility calls off the cooperative pool. AX messaging is synchronous
+/// IPC to the target app (up to `AccessibilityReader.messagingTimeout` per call), so it must
+/// not hold a Swift concurrency thread. `AXUIElement` values never leave the closures.
+///
+/// Two lanes: `run` (one serial queue) for tree reads and actions, which are bounded by
+/// `AXBudget`; `quick` (a concurrent queue) for the short lookups of `status` and `inspect`,
+/// so a frozen app being read never delays them.
 enum AXQueue {
-    private static let queue = DispatchQueue(label: "fondation.helper.ax", qos: .userInitiated)
+    private static let serial = DispatchQueue(label: "fondation.helper.ax", qos: .userInitiated)
+    private static let lookups = DispatchQueue(
+        label: "fondation.helper.ax-quick", qos: .userInitiated, attributes: .concurrent)
 
     static func run<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
+        try await on(serial, body)
+    }
+
+    static func quick<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
+        try await on(lookups, body)
+    }
+
+    private static func on<T: Sendable>(
+        _ queue: DispatchQueue, _ body: @escaping @Sendable () throws -> T
+    ) async throws -> T {
         try await withCheckedThrowingContinuation { cont in
             queue.async { cont.resume(with: Result { try body() }) }
         }
+    }
+}
+
+/// Wall-clock budget of one AX operation. Expires at its deadline, or as soon as the target
+/// app answers `cannotComplete` (it is busy or frozen: every further call would wait for the
+/// full messaging timeout).
+final class AXBudget {
+    private let deadline: Date
+    private(set) var stalled = false
+
+    init(seconds: TimeInterval) {
+        deadline = Date().addingTimeInterval(seconds)
+    }
+
+    var expired: Bool { stalled || Date() >= deadline }
+
+    func note(_ error: AXError) {
+        if error == .cannotComplete { stalled = true }
     }
 }
 
@@ -32,6 +66,21 @@ enum AccessibilityReader {
     static let maxValueLength = 2000
     /// Nodes looked at when an element is searched by `AXIdentifier` after the tree moved.
     static let searchBudget = 5000
+    /// Wall-clock budget of a whole `ax_tree` read: past it, the nodes read so far are
+    /// returned with `truncated`.
+    static let treeSeconds: TimeInterval = 2
+    /// Budget of resolving one element (path walk, then identifier search).
+    static let elementSeconds: TimeInterval = 1.5
+    /// Role of a node that was not read (past the depth, the node or the time budget). Such
+    /// nodes keep the children counts and element paths right; they are never returned.
+    static let unreadRole = "FondationUnread"
+
+    /// Sets the messaging timeout of every element (set on the system-wide element, it
+    /// applies globally; on an app element it covers that element only). Called once by
+    /// `SystemBackend.init`.
+    static func setGlobalTimeout() {
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), messagingTimeout)
+    }
 
     /// The role the policy judges: `AXSecureTextField` when it is the subrole (an
     /// `NSSecureTextField` reports role `AXTextField`, subrole `AXSecureTextField`).
@@ -43,37 +92,47 @@ enum AccessibilityReader {
     // MARK: Tree
 
     /// Breadth first from the application element, so the first `maxNodes` read are exactly
-    /// the ones `pruneTree` keeps. Nodes at `maxDepth` get placeholder children (counted,
-    /// not read) so `childCount` stays the app's real count.
+    /// the ones `pruneTree` keeps. Nodes at `maxDepth` get unread placeholder children
+    /// (counted, not read) so `childCount` stays the app's real count. The whole read has a
+    /// `treeSeconds` budget: once it expires (or the app stalls), the remaining nodes stay
+    /// unread and `truncated` is true.
     static func readTree(pid: pid_t, bundleId: String, maxDepth: Int, maxNodes: Int) throws
-        -> AXNode
+        -> (root: AXNode, truncated: Bool)
     {
+        let budget = AXBudget(seconds: treeSeconds)
         let app = application(pid)
+        if let error = probe(app) { throw error }
+        let unread = AXNode(role: unreadRole)
         var nodes: [AXNode] = []
         var parents: [Int?] = []
         var queue: [(element: AXUIElement?, parent: Int?, depth: Int)] = [(app, nil, 0)]
         var head = 0
         var read = 0
+        var truncated = false
         while head < queue.count {
             let (element, parent, depth) = queue[head]
             head += 1
             let index = nodes.count
             parents.append(parent)
             guard let element, depth <= maxDepth, read < maxNodes else {
-                nodes.append(AXNode(role: ""))
+                nodes.append(unread)
+                continue
+            }
+            if index > 0 && budget.expired {
+                truncated = true
+                nodes.append(unread)
                 continue
             }
             read += 1
-            if index == 0 {
-                if let error = probe(element) { throw error }
-            }
-            var node = describe(element)
+            var node = describe(element, budget: budget)
             if index == 0 { node.bundleId = bundleId }
             nodes.append(node)
             if depth < maxDepth {
-                for child in children(element) { queue.append((child, index, depth + 1)) }
+                for child in children(element, budget: budget) {
+                    queue.append((child, index, depth + 1))
+                }
             } else {
-                let count = childCount(element)
+                let count = childCount(element, budget: budget)
                 for _ in 0..<count { queue.append((nil, index, depth + 1)) }
             }
         }
@@ -84,21 +143,38 @@ enum AccessibilityReader {
             node.children = childIndices[i].map(build)
             return node
         }
-        return build(0)
+        return (build(0), truncated || budget.stalled)
     }
 
-    /// Role, subrole, title, value (never for a password field), identifier, frame.
-    static func describe(_ element: AXUIElement) -> AXNode {
-        let role = string(element, kAXRoleAttribute) ?? ""
-        let subrole = string(element, kAXSubroleAttribute)
-        var title = string(element, kAXTitleAttribute)
-        if title?.isEmpty ?? true { title = string(element, kAXDescriptionAttribute) }
+    /// Attributes read in one round trip per node.
+    private static let describeAttributes: [String] = [
+        kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
+        "AXIdentifier", kAXPositionAttribute, kAXSizeAttribute,
+    ]
+
+    /// Role, subrole, title, identifier and frame in one `AXUIElementCopyMultipleAttributeValues`
+    /// round trip; the value in a second one, never for a password field.
+    static func describe(_ element: AXUIElement, budget: AXBudget? = nil) -> AXNode {
+        var raw: CFArray?
+        let err = AXUIElementCopyMultipleAttributeValues(
+            element, describeAttributes as CFArray, AXCopyMultipleAttributeOptions(rawValue: 0),
+            &raw)
+        budget?.note(err)
+        let values: [AnyObject?] =
+            err == .success ? ((raw as? [AnyObject]) ?? []).map(present) : []
+        func at(_ i: Int) -> AnyObject? { i < values.count ? values[i] : nil }
+        let role = (at(0) as? String) ?? ""
+        let subrole = at(1) as? String
+        var title = at(2) as? String
+        if title?.isEmpty ?? true { title = at(3) as? String }
         if title?.isEmpty ?? true { title = nil }
+        let identifier = at(4) as? String
+        let frame = frameFrom(position: at(5), size: at(6))
         let secure = role == AXTree.secureRole || subrole == AXTree.secureRole
         return AXNode(
             role: role, subrole: subrole, title: title.map(clip),
-            value: secure ? nil : valueText(element),
-            identifier: string(element, "AXIdentifier"), frame: frame(element))
+            value: secure ? nil : valueText(element, budget: budget),
+            identifier: identifier, frame: frame)
     }
 
     // MARK: Elements
@@ -106,19 +182,28 @@ enum AccessibilityReader {
     /// The element of an `ElementID` in app `pid`: by its child path, checked against its
     /// `AXIdentifier` when the ID carries one, else searched by that identifier.
     static func element(pid: pid_t, path: [Int], identifier: String?) throws -> AXUIElement {
+        let budget = AXBudget(seconds: elementSeconds)
         let app = application(pid)
         if let error = probe(app) { throw error }
         var current: AXUIElement? = app
         for i in path {
-            guard let el = current else { break }
-            let kids = children(el)
+            guard let el = current, !budget.expired else {
+                current = nil
+                break
+            }
+            let kids = children(el, budget: budget)
             current = i < kids.count ? kids[i] : nil
         }
-        if let el = current, identifier == nil || string(el, "AXIdentifier") == identifier {
+        if let el = current,
+            identifier == nil || string(el, "AXIdentifier", budget: budget) == identifier
+        {
             return el
         }
-        if let identifier, let found = search(identifier, under: app) { return found }
-        throw HelperFailure(.notFound, "element not found")
+        if let identifier, let found = search(identifier, under: app, budget: budget) {
+            return found
+        }
+        throw HelperFailure(
+            .notFound, budget.stalled ? "app did not respond" : "element not found")
     }
 
     static func elementInfo(pid: pid_t, path: [Int], identifier: String?) throws -> ElementInfo {
@@ -230,58 +315,78 @@ enum AccessibilityReader {
         }
     }
 
-    private static func attribute(_ el: AXUIElement, _ name: String) -> CFTypeRef? {
+    private static func attribute(_ el: AXUIElement, _ name: String, budget: AXBudget? = nil)
+        -> CFTypeRef?
+    {
         var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(el, name as CFString, &value) == .success else {
-            return nil
-        }
+        let err = AXUIElementCopyAttributeValue(el, name as CFString, &value)
+        budget?.note(err)
+        guard err == .success else { return nil }
         return value
     }
 
-    private static func string(_ el: AXUIElement, _ name: String) -> String? {
-        attribute(el, name) as? String
+    private static func string(_ el: AXUIElement, _ name: String, budget: AXBudget? = nil)
+        -> String?
+    {
+        attribute(el, name, budget: budget) as? String
     }
 
-    private static func children(_ el: AXUIElement) -> [AXUIElement] {
-        (attribute(el, kAXChildrenAttribute) as? [AXUIElement]) ?? []
+    private static func children(_ el: AXUIElement, budget: AXBudget? = nil) -> [AXUIElement] {
+        (attribute(el, kAXChildrenAttribute, budget: budget) as? [AXUIElement]) ?? []
     }
 
-    private static func childCount(_ el: AXUIElement) -> Int {
+    private static func childCount(_ el: AXUIElement, budget: AXBudget? = nil) -> Int {
         var count: CFIndex = 0
-        guard
-            AXUIElementGetAttributeValueCount(el, kAXChildrenAttribute as CFString, &count)
-                == .success
-        else { return 0 }
+        let err = AXUIElementGetAttributeValueCount(el, kAXChildrenAttribute as CFString, &count)
+        budget?.note(err)
+        guard err == .success else { return 0 }
         return max(0, count)
     }
 
-    private static func valueText(_ el: AXUIElement) -> String? {
-        guard let value = attribute(el, kAXValueAttribute) else { return nil }
+    private static func valueText(_ el: AXUIElement, budget: AXBudget? = nil) -> String? {
+        guard let value = attribute(el, kAXValueAttribute, budget: budget) else { return nil }
         if let s = value as? String { return clip(s) }
         if let n = value as? NSNumber { return n.stringValue }
         return nil
     }
 
+    /// One slot of `AXUIElementCopyMultipleAttributeValues`: a missing attribute comes back
+    /// as an `AXValue` of type `.axError`.
+    private static func present(_ value: AnyObject) -> AnyObject? {
+        let cf = value as CFTypeRef
+        if CFGetTypeID(cf) == AXValueGetTypeID(), AXValueGetType(cf as! AXValue) == .axError {
+            return nil
+        }
+        return value
+    }
+
     private static func frame(_ el: AXUIElement) -> [Double]? {
-        guard let p = attribute(el, kAXPositionAttribute), let s = attribute(el, kAXSizeAttribute),
+        frameFrom(
+            position: attribute(el, kAXPositionAttribute), size: attribute(el, kAXSizeAttribute))
+    }
+
+    private static func frameFrom(position: CFTypeRef?, size: CFTypeRef?) -> [Double]? {
+        guard let p = position, let s = size,
             CFGetTypeID(p) == AXValueGetTypeID(), CFGetTypeID(s) == AXValueGetTypeID()
         else { return nil }
         var point = CGPoint.zero
-        var size = CGSize.zero
+        var extent = CGSize.zero
         guard AXValueGetValue(p as! AXValue, .cgPoint, &point),
-            AXValueGetValue(s as! AXValue, .cgSize, &size)
+            AXValueGetValue(s as! AXValue, .cgSize, &extent)
         else { return nil }
-        return [point.x, point.y, size.width, size.height].map { Double($0) }
+        return [point.x, point.y, extent.width, extent.height].map { Double($0) }
     }
 
-    private static func search(_ identifier: String, under root: AXUIElement) -> AXUIElement? {
+    private static func search(_ identifier: String, under root: AXUIElement, budget: AXBudget)
+        -> AXUIElement?
+    {
         var queue: [AXUIElement] = [root]
         var head = 0
-        while head < queue.count, head < searchBudget {
+        while head < queue.count, head < searchBudget, !budget.expired {
             let el = queue[head]
             head += 1
-            if string(el, "AXIdentifier") == identifier { return el }
-            queue.append(contentsOf: children(el))
+            if string(el, "AXIdentifier", budget: budget) == identifier { return el }
+            queue.append(contentsOf: children(el, budget: budget))
         }
         return nil
     }

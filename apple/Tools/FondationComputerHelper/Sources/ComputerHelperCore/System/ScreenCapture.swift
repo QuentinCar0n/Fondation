@@ -2,6 +2,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import ScreenCaptureKit
+import Synchronization
 import UniformTypeIdentifiers
 
 /// `size` scaled to `toWidth` pixels wide, height rounded, aspect kept. Points or pixels of
@@ -26,21 +27,24 @@ struct CaptureGeometry: Sendable, Equatable {
         CaptureGeometry(frame: bounds, imageSize: scaledSize(bounds.size, toWidth: width))
     }
 
-    /// Screen point of the image pixel `(x, y)`. Points outside the image are refused.
+    /// Screen point of the image pixel `(x, y)`. Points outside the image are refused. The
+    /// right and bottom edges stay on this display (`frame.maxX` is the first point of the
+    /// display on the right).
     func screenPoint(x: Double, y: Double) throws -> CGPoint {
         guard x.isFinite, y.isFinite, imageSize.width > 0, imageSize.height > 0,
             x >= 0, y >= 0, x <= imageSize.width, y <= imageSize.height
         else { throw HelperFailure(.invalidArgs, "point outside the last capture") }
         return CGPoint(
-            x: frame.minX + x * frame.width / imageSize.width,
-            y: frame.minY + y * frame.height / imageSize.height)
+            x: min(frame.minX + x * frame.width / imageSize.width, frame.maxX - 0.5),
+            y: min(frame.minY + y * frame.height / imageSize.height, frame.maxY - 0.5))
     }
-}
 
-/// A running app as seen by ScreenCaptureKit.
-struct CaptureApp: Sendable, Equatable {
-    var bundleId: String?
-    var pid: pid_t
+    /// Image pixel of the screen point `p` (the inverse of `screenPoint`, unclamped).
+    func imagePoint(_ p: CGPoint) -> CGPoint {
+        CGPoint(
+            x: (p.x - frame.minX) * imageSize.width / frame.width,
+            y: (p.y - frame.minY) * imageSize.height / frame.height)
+    }
 }
 
 /// One capture, encoded.
@@ -48,6 +52,9 @@ struct Capture: Sendable {
     var jpeg: Data
     var thumb: Data
     var geometry: CaptureGeometry
+    /// Display shown (for a window, the one holding its centre): the capture after the next
+    /// action goes there.
+    var displayID: CGDirectDisplayID?
     /// What was captured, for the tool result (`display` or `windowId`, `width`, `height`).
     var info: [String: JSONValue]
 }
@@ -56,14 +63,45 @@ struct Capture: Sendable {
 enum CaptureTarget: Sendable, Equatable {
     /// Display by index (0 is the main display), optionally only one app's windows.
     case display(index: Int, app: String?)
+    /// Display by ID (the capture after an action); the main display if it is gone.
+    case displayID(CGDirectDisplayID)
     case window(CGWindowID)
 }
 
+/// One `SCShareableContent` snapshot, so it can be cached across calls.
+///
+/// `@unchecked Sendable` justification: `SCShareableContent` and the `SCDisplay`, `SCWindow`
+/// and `SCRunningApplication` objects it holds are immutable snapshots (every property is
+/// `readonly` and the framework never changes them after delivery). The snapshot is stored
+/// once and only read afterwards. ScreenCaptureKit does not annotate them `Sendable`.
+struct ContentSnapshot: @unchecked Sendable {
+    let content: SCShareableContent
+}
+
+/// `SCShareableContent` kept between captures (a fetch costs tens of ms). The display filter
+/// excludes whole apps, so new windows of known apps need no refetch. The cache is dropped
+/// when an app launches or quits (`SystemBackend` observes NSWorkspace), and refetched once
+/// when a window, app or display is missing or an unknown app shows a window.
+final class ContentCache: Sendable {
+    private let cached = Mutex<ContentSnapshot?>(nil)
+
+    func invalidate() {
+        cached.withLock { $0 = nil }
+    }
+
+    func get(refresh: Bool = false) async throws -> ContentSnapshot {
+        if !refresh, let snapshot = cached.withLock({ $0 }) { return snapshot }
+        let snapshot = try await ScreenCapture.fetchContent()
+        cached.withLock { $0 = snapshot }
+        return snapshot
+    }
+}
+
 /// ScreenCaptureKit captures. A display capture goes through
-/// `SCContentFilter(display:excludingApplications:exceptingWindows:)`, which leaves out the
-/// never captured apps and the helper itself (its banner window). The image is made at the
-/// requested width (1280 by default, never above the source's pixel width), encoded as JPEG
-/// quality 0.7, with a 320 px thumbnail.
+/// `SCContentFilter(display:excludingApplications:exceptingWindows:)` with
+/// `displayExclusions`: the never captured apps and the helper itself (its banner window).
+/// The image is made at the requested width (1280 by default, never above the source's
+/// pixel width), encoded as JPEG quality 0.7, with a 320 px thumbnail.
 enum ScreenCapture {
     static let defaultWidth: CGFloat = 1280
     static let thumbWidth: CGFloat = 320
@@ -86,6 +124,17 @@ enum ScreenCapture {
         if pid == ownPid { return true }
         guard let bundleId, !bundleId.isEmpty else { return false }
         return NeverCapture.contains(bundleId, in: neverCapture)
+    }
+
+    /// The one exclusion list of display captures, used by `capture` and by the gated test.
+    static func displayExclusions(
+        _ content: SCShareableContent, neverCapture: [String], ownPid: pid_t
+    ) -> [SCRunningApplication] {
+        content.applications.filter {
+            isExcluded(
+                bundleId: $0.bundleIdentifier, pid: $0.processID, neverCapture: neverCapture,
+                ownPid: ownPid)
+        }
     }
 
     static func jpeg(_ image: CGImage, quality: Double = jpegQuality) -> Data? {
@@ -114,29 +163,100 @@ enum ScreenCapture {
         return ctx.makeImage()
     }
 
-    /// Apps a display capture leaves out right now.
-    static func excludedApps(neverCapture: [String]) async throws -> [CaptureApp] {
-        let content = try await shareableContent()
-        let own = getpid()
-        return content.applications
-            .filter {
-                isExcluded(
-                    bundleId: $0.bundleIdentifier, pid: $0.processID, neverCapture: neverCapture,
-                    ownPid: own)
-            }
-            .map { CaptureApp(bundleId: $0.bundleIdentifier.isEmpty ? nil : $0.bundleIdentifier, pid: $0.processID) }
+    /// All apps and windows, off-screen ones included: an app whose first window appears
+    /// after the fetch is then still known and excluded.
+    static func fetchContent() async throws -> ContentSnapshot {
+        do {
+            return ContentSnapshot(
+                content: try await SCShareableContent.excludingDesktopWindows(
+                    false, onScreenWindowsOnly: false))
+        } catch {
+            throw captureFailure()
+        }
     }
 
-    /// Captures `target`. A window or a named app is checked with
-    /// `context.ensureCapturable(bundleId:)` once resolved.
-    static func capture(_ target: CaptureTarget, width: CGFloat, context: ToolContext)
-        async throws -> Capture
-    {
-        let content = try await shareableContent()
+    /// Captures `target` with the cached content. A window or a named app is checked with
+    /// `context.ensureCapturable(bundleId:)` once resolved. A missing window, app or display
+    /// refetches the content once. A filtered display capture is taken again once, with
+    /// fresh content, when an app the content did not know shows a window (it could be a
+    /// never captured app that just launched).
+    static func capture(
+        _ target: CaptureTarget, width: CGFloat, context: ToolContext, cache: ContentCache
+    ) async throws -> Capture {
+        var refreshed = false
+        while true {
+            let snapshot = try await cache.get(refresh: refreshed)
+            do {
+                let shot = try await capture(
+                    target, width: width, context: context, content: snapshot.content)
+                if !refreshed, shot.filtered, unknownAppsOnScreen(snapshot.content) {
+                    refreshed = true
+                    continue
+                }
+                return shot.capture
+            } catch let failure as HelperFailure
+                where failure.code == .notFound && failure != .neverCaptured && !refreshed
+            {
+                refreshed = true
+            }
+        }
+    }
+
+    /// True when a normal on-screen window belongs to a process the content does not list.
+    private static func unknownAppsOnScreen(_ content: SCShareableContent) -> Bool {
+        let known = Set(content.applications.map(\.processID))
         let own = getpid()
+        return WindowList.windows().contains {
+            $0.layer == 0 && $0.pid != own && !known.contains($0.pid)
+        }
+    }
+
+    /// The filter of a display target, with its frame and display ID.
+    private static func displayFilter(
+        id: CGDirectDisplayID?, index: Int?, app: String?, context: ToolContext,
+        content: SCShareableContent, info: inout [String: JSONValue]
+    ) throws -> (filter: SCContentFilter, frame: CGRect, id: CGDirectDisplayID, filtered: Bool) {
+        let own = getpid()
+        let ids = orderedDisplays(content.displays.map(\.displayID), main: CGMainDisplayID())
+        var wanted: CGDirectDisplayID?
+        if let id, ids.contains(id) {
+            wanted = id
+        } else if let index {
+            if index >= 0, index < ids.count { wanted = ids[index] }
+        } else {
+            wanted = ids.first
+        }
+        guard let wanted, let display = content.displays.first(where: { $0.displayID == wanted })
+        else { throw HelperFailure(.notFound, "display not found") }
+        if let position = ids.firstIndex(of: wanted) { info["display"] = .int(Int64(position)) }
+        let frame = CGDisplayBounds(wanted)
+        guard let app else {
+            let excluded = displayExclusions(
+                content, neverCapture: context.neverCapture, ownPid: own)
+            let filter = SCContentFilter(
+                display: display, excludingApplications: excluded, exceptingWindows: [])
+            return (filter, frame, wanted, true)
+        }
+        try context.ensureCapturable(bundleId: app)
+        let apps = content.applications.filter {
+            $0.processID != own && $0.bundleIdentifier.caseInsensitiveCompare(app) == .orderedSame
+        }
+        guard let first = apps.first else { throw HelperFailure(.notFound, "app not found") }
+        try context.ensureCapturable(bundleId: first.bundleIdentifier)
+        let filter = SCContentFilter(display: display, including: apps, exceptingWindows: [])
+        return (filter, frame, wanted, false)
+    }
+
+    private static func capture(
+        _ target: CaptureTarget, width: CGFloat, context: ToolContext,
+        content: SCShareableContent
+    ) async throws -> (capture: Capture, filtered: Bool) {
+        let own = getpid()
+        var info: [String: JSONValue] = [:]
         let filter: SCContentFilter
         let frame: CGRect
-        var info: [String: JSONValue] = [:]
+        let displayID: CGDirectDisplayID?
+        var filtered = false
         var isWindow = false
         switch target {
         case .window(let id):
@@ -146,36 +266,20 @@ enum ScreenCapture {
             else { throw HelperFailure(.notFound, "window not found") }
             try context.ensureCapturable(bundleId: owner.bundleIdentifier)
             filter = SCContentFilter(desktopIndependentWindow: window)
-            frame = window.frame
+            // `kCGWindowBounds` is documented in global top-left points; `SCWindow.frame`
+            // is only the fallback.
+            frame = WindowList.window(id: id)?.frame ?? window.frame
+            displayID = displayContaining(CGPoint(x: frame.midX, y: frame.midY))
             info["windowId"] = .int(Int64(id))
             isWindow = true
         case .display(let index, let app):
-            let ids = orderedDisplays(content.displays.map(\.displayID), main: CGMainDisplayID())
-            guard index >= 0, index < ids.count,
-                let display = content.displays.first(where: { $0.displayID == ids[index] })
-            else { throw HelperFailure(.notFound, "display not found") }
-            frame = CGDisplayBounds(display.displayID)
-            info["display"] = .int(Int64(index))
-            if let app {
-                try context.ensureCapturable(bundleId: app)
-                let apps = content.applications.filter {
-                    $0.processID != own
-                        && $0.bundleIdentifier.caseInsensitiveCompare(app) == .orderedSame
-                }
-                guard let first = apps.first else {
-                    throw HelperFailure(.notFound, "app not found")
-                }
-                try context.ensureCapturable(bundleId: first.bundleIdentifier)
-                filter = SCContentFilter(display: display, including: apps, exceptingWindows: [])
-            } else {
-                let excluded = content.applications.filter {
-                    isExcluded(
-                        bundleId: $0.bundleIdentifier, pid: $0.processID,
-                        neverCapture: context.neverCapture, ownPid: own)
-                }
-                filter = SCContentFilter(
-                    display: display, excludingApplications: excluded, exceptingWindows: [])
-            }
+            let d = try displayFilter(
+                id: nil, index: index, app: app, context: context, content: content, info: &info)
+            (filter, frame, displayID, filtered) = (d.filter, d.frame, d.id, d.filtered)
+        case .displayID(let id):
+            let d = try displayFilter(
+                id: id, index: nil, app: nil, context: context, content: content, info: &info)
+            (filter, frame, displayID, filtered) = (d.filter, d.frame, d.id, d.filtered)
         }
 
         let scale = max(1, CGFloat(filter.pointPixelScale))
@@ -202,18 +306,21 @@ enum ScreenCapture {
         let imageSize = CGSize(width: image.width, height: image.height)
         info["width"] = .int(Int64(image.width))
         info["height"] = .int(Int64(image.height))
-        return Capture(
+        let capture = Capture(
             jpeg: jpeg, thumb: thumb,
-            geometry: CaptureGeometry(frame: frame, imageSize: imageSize), info: info)
+            geometry: CaptureGeometry(frame: frame, imageSize: imageSize),
+            displayID: displayID, info: info)
+        return (capture, filtered)
     }
 
-    private static func shareableContent() async throws -> SCShareableContent {
-        do {
-            return try await SCShareableContent.excludingDesktopWindows(
-                false, onScreenWindowsOnly: true)
-        } catch {
-            throw captureFailure()
+    /// The display holding `point` (global points), if any.
+    static func displayContaining(_ point: CGPoint) -> CGDirectDisplayID? {
+        var id: CGDirectDisplayID = 0
+        var count: UInt32 = 0
+        guard CGGetDisplaysWithPoint(point, 1, &id, &count) == .success, count > 0 else {
+            return nil
         }
+        return id
     }
 
     private static func captureFailure() -> HelperFailure {

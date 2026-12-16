@@ -2,13 +2,16 @@ import ApplicationServices
 import CoreGraphics
 
 /// TCC permissions the helper needs. Only checked, never requested: the helper app (Task 19)
-/// and the Mac app's onboarding send the user to System Settings. Neither
-/// `CGRequestScreenCaptureAccess` nor a prompting `AXIsProcessTrustedWithOptions` is called
-/// here.
+/// and the Mac app's onboarding send the user to System Settings. No
+/// `CGRequestScreenCaptureAccess`, `CGRequestListenEventAccess` or prompting
+/// `AXIsProcessTrustedWithOptions` is called here. Input Monitoring is not per tool: every
+/// action is refused while the takeover tap is not running (`SystemBackend.run`).
 public enum Permissions {
     public enum Kind: Sendable, Hashable {
         case accessibility
         case screenRecording
+        /// Listen-only event tap on keyboard events (takeover detection).
+        case inputMonitoring
     }
 
     /// Accessibility (AX reads and actions, posting events).
@@ -17,10 +20,14 @@ public enum Permissions {
     /// Screen Recording (ScreenCaptureKit). Preflight only: it never prompts.
     public static var screenRecording: Bool { CGPreflightScreenCaptureAccess() }
 
+    /// Input Monitoring (the takeover tap). Preflight only: it never prompts.
+    public static var inputMonitoring: Bool { CGPreflightListenEventAccess() }
+
     public static func granted(_ kind: Kind) -> Bool {
         switch kind {
         case .accessibility: return accessibility
         case .screenRecording: return screenRecording
+        case .inputMonitoring: return inputMonitoring
         }
     }
 
@@ -44,6 +51,8 @@ public enum Permissions {
             return HelperFailure(.permissionMissing, "accessibility permission missing")
         case .screenRecording:
             return HelperFailure(.permissionMissing, "screen recording permission missing")
+        case .inputMonitoring:
+            return HelperFailure(.permissionMissing, "input monitoring permission missing")
         }
     }
 

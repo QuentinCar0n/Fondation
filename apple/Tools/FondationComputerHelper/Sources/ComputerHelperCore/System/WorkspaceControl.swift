@@ -130,9 +130,9 @@ enum WorkspaceControl {
                 guard path.hasPrefix("/") else {
                     throw HelperFailure(.invalidArgs, "path must be absolute")
                 }
-                guard FileManager.default.fileExists(atPath: path) else {
-                    throw HelperFailure(.notFound, "file not found")
-                }
+                // No `fileExists` here: touching a protected folder (Desktop, Documents,
+                // Downloads) from the helper could raise a Files and Folders prompt. A missing
+                // file comes back as an NSWorkspace error, mapped to `not_found` below.
                 let url = URL(fileURLWithPath: path)
                 if let appURL {
                     opened = try await workspace.open(
@@ -156,6 +156,21 @@ enum WorkspaceControl {
         if let id = opened.bundleIdentifier { out["bundleId"] = .string(id) }
         return .object(out)
     }
+
+    /// Calls `onChange` whenever an app launches or quits (ScreenCaptureKit's content then
+    /// changes). The observers live as long as the process: the helper has one backend.
+    static func observeLaunches(_ onChange: @escaping @Sendable () -> Void) {
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [
+            NSWorkspace.didLaunchApplicationNotification,
+            NSWorkspace.didTerminateApplicationNotification,
+        ] {
+            launchObservers.append(
+                center.addObserver(forName: name, object: nil, queue: nil) { _ in onChange() })
+        }
+    }
+
+    private static var launchObservers: [any NSObjectProtocol] = []
 
     private static func ref(_ app: NSRunningApplication) -> AppRef? {
         guard let id = app.bundleIdentifier, !id.isEmpty else { return nil }

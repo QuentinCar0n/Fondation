@@ -1,9 +1,17 @@
+import Carbon.HIToolbox
 import CoreGraphics
 import Foundation
+import Synchronization
 
 /// Key shortcuts written like `cmd+s`, `cmd+shift+s`, `return`, `ctrl+option+cmd+.`.
 /// Modifiers: `cmd`/`command`, `shift`, `ctrl`/`control`, `opt`/`option`/`alt`, `fn`. Case is
 /// ignored. An unknown modifier or key gives `nil`.
+///
+/// Named keys (`return`, `tab`, arrows, F-keys, ...) use their fixed virtual key codes.
+/// A printable character goes through the active keyboard layout (`KeyLayout`), so
+/// `cmd+a` presses the key that types "a" on AZERTY too (on ANSI positions it would be
+/// cmd+Q). A character the layout cannot type is refused. Before the layout was read (or
+/// without one), printable characters fall back to their ANSI US positions.
 public enum KeyCombo {
     static let modifiers: [String: CGEventFlags] = [
         "cmd": .maskCommand, "command": .maskCommand,
@@ -13,15 +21,9 @@ public enum KeyCombo {
         "fn": .maskSecondaryFn,
     ]
 
-    /// ANSI virtual key codes (`kVK_*` of HIToolbox `Events.h`).
-    static let keys: [String: CGKeyCode] = {
+    /// Layout independent keys (`kVK_*` of HIToolbox `Events.h`).
+    static let namedKeys: [String: CGKeyCode] = {
         var k: [String: CGKeyCode] = [
-            "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9,
-            "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17,
-            "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "=": 24, "9": 25, "7": 26,
-            "-": 27, "8": 28, "0": 29, "]": 30, "o": 31, "u": 32, "[": 33, "i": 34, "p": 35,
-            "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44, "n": 45,
-            "m": 46, ".": 47, "`": 50,
             "return": 36, "enter": 36, "tab": 48, "space": 49, "delete": 51, "backspace": 51,
             "escape": 53, "esc": 53, "forwarddelete": 117, "help": 114,
             "home": 115, "end": 119, "pageup": 116, "pagedown": 121,
@@ -32,30 +34,149 @@ public enum KeyCombo {
         return k
     }()
 
+    /// ANSI US positions of printable characters (`kVK_ANSI_*`), the fallback layout.
+    static let ansiKeys: [String: CGKeyCode] = [
+        "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9,
+        "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17,
+        "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "=": 24, "9": 25, "7": 26,
+        "-": 27, "8": 28, "0": 29, "]": 30, "o": 31, "u": 32, "[": 33, "i": 34, "p": 35,
+        "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44, "n": 45,
+        "m": 46, ".": 47, "`": 50,
+    ]
+
+    /// Parsed with the active layout as last read by `KeyLayout.refresh()`.
     public static func parse(_ s: String) -> (keyCode: CGKeyCode, flags: CGEventFlags)? {
+        parse(s, layout: KeyLayout.table)
+    }
+
+    /// `layout` nil: ANSI positions for printable characters.
+    static func parse(_ s: String, layout: LayoutTable?) -> (keyCode: CGKeyCode, flags: CGEventFlags)? {
         let text = s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !text.isEmpty else { return nil }
         let parts = text.split(separator: "+", omittingEmptySubsequences: false).map(String.init)
-        guard let name = parts.last, let code = keys[name] else { return nil }
+        guard let name = parts.last, !name.isEmpty else { return nil }
         var flags: CGEventFlags = []
         for part in parts.dropLast() {
             guard let flag = modifiers[part] else { return nil }
             flags.insert(flag)
         }
+        if let code = namedKeys[name] { return (code, flags) }
+        if let layout {
+            guard let key = layout.keys[name] else { return nil }
+            if key.shift { flags.insert(.maskShift) }
+            return (key.keyCode, flags)
+        }
+        guard let code = ansiKeys[name] else { return nil }
         return (code, flags)
     }
 
     /// Several combos separated by spaces (`cmd+a delete`), pressed one after the other.
     /// `nil` if any of them does not parse, so nothing is pressed.
     static func parseSequence(_ s: String) -> [(keyCode: CGKeyCode, flags: CGEventFlags)]? {
+        parseSequence(s, layout: KeyLayout.table)
+    }
+
+    static func parseSequence(_ s: String, layout: LayoutTable?)
+        -> [(keyCode: CGKeyCode, flags: CGEventFlags)]?
+    {
         let steps = s.split(whereSeparator: \.isWhitespace)
         guard !steps.isEmpty else { return nil }
         var out: [(keyCode: CGKeyCode, flags: CGEventFlags)] = []
         for step in steps {
-            guard let combo = parse(String(step)) else { return nil }
+            guard let combo = parse(String(step), layout: layout) else { return nil }
             out.append(combo)
         }
         return out
+    }
+}
+
+/// Key that types a character on a layout.
+struct LayoutKey: Sendable, Equatable {
+    var keyCode: CGKeyCode
+    var shift: Bool
+}
+
+/// Reverse table of one keyboard layout: character to the key (and shift) that types it.
+struct LayoutTable: Sendable, Equatable {
+    var id: String
+    var keys: [String: LayoutKey]
+
+    /// Keypad keys (`kVK_ANSI_Keypad*`): left out so digits and signs map to the main row.
+    static let keypadCodes: Set<CGKeyCode> = [
+        65, 67, 69, 71, 75, 76, 78, 81, 82, 83, 84, 85, 86, 87, 88, 89, 91, 92,
+    ]
+
+    /// Builds the table from `translate(keyCode, shift)`, the character a key types. Key
+    /// codes 0 to 127, unshifted first: the first key that types a character wins, so a
+    /// character reachable without shift never needs it. Only single printable characters
+    /// are kept, lowercased the way `KeyCombo.parse` lowercases its input.
+    static func build(id: String, translate: (CGKeyCode, Bool) -> String?) -> LayoutTable {
+        var keys: [String: LayoutKey] = [:]
+        for shift in [false, true] {
+            for code in CGKeyCode(0)..<128 where !keypadCodes.contains(code) {
+                guard let typed = translate(code, shift), typed.count == 1,
+                    let scalar = typed.unicodeScalars.first,
+                    !CharacterSet.controlCharacters.contains(scalar),
+                    !CharacterSet.whitespacesAndNewlines.contains(scalar)
+                else { continue }
+                let name = typed.lowercased()
+                if keys[name] == nil { keys[name] = LayoutKey(keyCode: code, shift: shift) }
+            }
+        }
+        return LayoutTable(id: id, keys: keys)
+    }
+}
+
+/// The active keyboard layout, read with Text Input Sources and `UCKeyTranslate`. Text
+/// Input Sources must be used on the main thread, hence `@MainActor refresh()`. The table is
+/// rebuilt only when the input source ID changed; `KeyCombo.parse` reads the last table.
+enum KeyLayout {
+    private static let current = Mutex<LayoutTable?>(nil)
+
+    static var table: LayoutTable? { current.withLock { $0 } }
+
+    /// Reads the active layout's ID and rebuilds the table if it changed. Without a
+    /// Unicode layout (rare input methods), the table is dropped: ANSI positions apply.
+    @MainActor
+    static func refresh() {
+        guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue() else {
+            return
+        }
+        let id = stringProperty(source, kTISPropertyInputSourceID) ?? ""
+        if current.withLock({ $0?.id }) == id { return }
+        guard let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else {
+            current.withLock { $0 = nil }
+            return
+        }
+        let data = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue()
+        let kbdType = UInt32(LMGetKbdType())
+        let table: LayoutTable? = withExtendedLifetime(data) {
+            guard let bytes = CFDataGetBytePtr(data) else { return nil }
+            let layout = UnsafeRawPointer(bytes).assumingMemoryBound(to: UCKeyboardLayout.self)
+            return LayoutTable.build(id: id) { code, shift in
+                translate(layout, code: code, shift: shift, kbdType: kbdType)
+            }
+        }
+        current.withLock { $0 = table }
+    }
+
+    private static func translate(
+        _ layout: UnsafePointer<UCKeyboardLayout>, code: CGKeyCode, shift: Bool, kbdType: UInt32
+    ) -> String? {
+        var dead: UInt32 = 0
+        var length = 0
+        var chars = [UniChar](repeating: 0, count: 8)
+        let modifiers: UInt32 = shift ? UInt32((shiftKey >> 8) & 0xFF) : 0
+        let status = UCKeyTranslate(
+            layout, UInt16(code), UInt16(kUCKeyActionDown), modifiers, kbdType,
+            OptionBits(kUCKeyTranslateNoDeadKeysMask), &dead, chars.count, &length, &chars)
+        guard status == noErr, length > 0 else { return nil }
+        return String(utf16CodeUnits: chars, count: length)
+    }
+
+    private static func stringProperty(_ source: TISInputSource, _ key: CFString) -> String? {
+        guard let raw = TISGetInputSourceProperty(source, key) else { return nil }
+        return Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String
     }
 }
 
@@ -139,12 +260,17 @@ enum EventSynth {
         return out
     }
 
-    /// Move to `point`, then a pixel scroll. Positive `dy` scrolls down (the content moves
-    /// up), positive `dx` scrolls right.
+    /// Most lines one `scroll` call moves, each way.
+    static let maxScrollLines = 200.0
+
+    /// Move to `point`, then a line scroll (wheel notches, the unit models think in).
+    /// Positive `dy` scrolls down (the content moves up), positive `dx` scrolls right.
     static func scroll(at point: CGPoint, dx: Double, dy: Double) -> [CGEvent] {
         var out = mouseMove(to: point)
+        let dy = max(-maxScrollLines, min(maxScrollLines, dy))
+        let dx = max(-maxScrollLines, min(maxScrollLines, dx))
         if let e = CGEvent(
-            scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
+            scrollWheelEvent2Source: nil, units: .line, wheelCount: 2,
             wheel1: clamp32(-dy), wheel2: clamp32(-dx), wheel3: 0)
         {
             out.append(mark(e))

@@ -3,7 +3,8 @@
 // `fixture.password` (`NSSecureTextField`, filled from `--secret`), list `fixture.list` with 3
 // rows. Every event it receives is written on stdout, one per line: `ready` once shown,
 // `pressed`, `text=<len>` when the text field's length changes, `selectAll` on cmd+a. The
-// password field's value is never printed.
+// password field's value is never printed. The window background is the key colour
+// #FF00FF.
 import AppKit
 
 func emit(_ line: String) {
@@ -32,6 +33,9 @@ final class FixtureDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegat
             contentRect: NSRect(x: 200, y: 200, width: 420, height: 300),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Fixture"
+        // Key colour #FF00FF: the never-capture test checks it is absent from a filtered
+        // capture and present in an unfiltered one.
+        window.backgroundColor = NSColor(srgbRed: 1, green: 0, blue: 1, alpha: 1)
 
         let button = NSButton(title: "Press me", target: self, action: #selector(pressed))
         button.identifier = NSUserInterfaceItemIdentifier("fixture.button")

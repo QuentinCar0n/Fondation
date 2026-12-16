@@ -71,6 +71,8 @@ struct ProtocolTests {
             "running", "accessibility", "screenRecording", "version", "screenLocked",
             "frontmostApp", "takeover", "lastUserEventMs", "stopped", "resumeRequested",
             "stopRequested",
+            // Task 18 addition, ignored by serde until the daemon reads it.
+            "inputMonitoring",
         ]
         #expect(Set(s.keys).isSubset(of: rustStatusKeys))
         #expect(s["running"] == .bool(true))

@@ -3,19 +3,24 @@ import Foundation
 import Synchronization
 
 /// Whether the GUI session can be driven. Read from `CGSessionCopyCurrentDictionary()`:
-/// `CGSSessionScreenIsLocked` true, or the session not on the console (another user switched
-/// in), or no window server session at all, all mean the screen is not usable.
+/// `CGSSessionScreenIsLocked` true, the session not on the console (another user switched
+/// in), login not finished (`kCGSSessionLoginDoneKey` false), or no window server session at
+/// all, all mean the screen is not usable. So does a sleeping main display (SPEC 4.3 "en
+/// veille": captures come back black and events go nowhere).
 public enum LockState {
     static let lockedKey = "CGSSessionScreenIsLocked"
     static let onConsoleKey = "kCGSSessionOnConsoleKey"
+    static let loginDoneKey = "kCGSSessionLoginDoneKey"
 
     public static func isLocked() -> Bool {
         isLocked(session: CGSessionCopyCurrentDictionary() as? [String: Any])
+            || CGDisplayIsAsleep(CGMainDisplayID()) != 0
     }
 
     static func isLocked(session: [String: Any]?) -> Bool {
         guard let session else { return true }
         if flag(session[onConsoleKey]) == false { return true }
+        if flag(session[loginDoneKey]) == false { return true }
         return flag(session[lockedKey]) ?? false
     }
 

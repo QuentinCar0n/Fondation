@@ -1,4 +1,6 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 import Synchronization
 import Testing
 
@@ -6,12 +8,13 @@ import Testing
 
 /// The gated tests post real events, read real accessibility trees and capture the screen.
 /// They run only with `FONDATION_HELPER_AX_TESTS=1`, on a Mac where the test runner (Terminal
-/// or the IDE) has Accessibility and Screen Recording, with nobody touching the mouse or the
-/// keyboard during the run.
+/// or the IDE) has Accessibility, Screen Recording and Input Monitoring, with nobody touching
+/// the mouse or the keyboard during the run. Every test that posts an event first requires
+/// the fixture to be the focused app (`requireFixtureFocused`) and posts nothing otherwise.
 enum AXGate {
     static let enabled = ProcessInfo.processInfo.environment["FONDATION_HELPER_AX_TESTS"] == "1"
     static let reason: Comment =
-        "needs FONDATION_HELPER_AX_TESTS=1 and Accessibility plus Screen Recording granted"
+        "needs FONDATION_HELPER_AX_TESTS=1 and Accessibility, Screen Recording and Input Monitoring granted"
 }
 
 /// Lines printed by the fixture app on stdout.
@@ -102,6 +105,7 @@ final class Fixture {
     }
 
     func stop() {
+        (process.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
         if process.isRunning { process.terminate() }
         process.waitUntilExit()
         try? FileManager.default.removeItem(at: appURL.deletingLastPathComponent())
@@ -150,13 +154,66 @@ func elementId(_ nodes: [PrunedNode], identifier: String) -> String? {
     nodes.first { ElementID.parse($0.id)?.identifier == identifier }?.id
 }
 
-/// Brings the fixture to the front through the `window_focus` tool.
-func focusFixture(_ backend: SystemBackend) async throws {
+/// Brings the fixture to the front through the `window_focus` tool, then requires it to
+/// hold the keyboard focus (and, with `role`, the focused element to have that role). Fails
+/// the test before anything is posted otherwise: events must never reach the user's apps.
+func focusFixture(_ backend: SystemBackend, _ fixture: Fixture, role: String? = nil)
+    async throws
+{
     _ = try await backend.run(
         tool: "window_focus",
         args: .object(["app": .string(Fixture.bundleId), "title": .string("Fixture")]),
         context: openContext())
-    try await Task.sleep(for: .milliseconds(300))
+    try await requireFixtureFocused(fixture, role: role)
+}
+
+/// `#require`s, polling for up to 2 s, that the fixture is the app with the keyboard focus.
+func requireFixtureFocused(_ fixture: Fixture, role: String? = nil) async throws {
+    let pid = fixture.pid
+    let focused = await eventually(timeout: 2) {
+        let app = try? await AXQueue.quick { AccessibilityReader.focusedApplicationPid() }
+        guard app == pid else { return false }
+        guard let role else { return true }
+        let current = try? await AXQueue.quick { AccessibilityReader.focusedRole() }
+        return current == role
+    }
+    try #require(focused, "the fixture does not have the focus: nothing was posted")
+}
+
+/// Share of key-colour (#FF00FF, within JPEG tolerance) pixels of `capture` inside
+/// `rect` (global screen points).
+func keyColourShare(_ capture: Capture, in rect: CGRect) throws -> Double {
+    let source = try #require(CGImageSourceCreateWithData(capture.jpeg as CFData, nil))
+    let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+    let w = image.width
+    let h = image.height
+    var pixels = [UInt8](repeating: 0, count: w * h * 4)
+    let drawn: Bool = pixels.withUnsafeMutableBytes { buf in
+        guard
+            let ctx = CGContext(
+                data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return false }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return true
+    }
+    try #require(drawn)
+    let g = capture.geometry
+    let a = g.imagePoint(CGPoint(x: rect.minX, y: rect.minY))
+    let b = g.imagePoint(CGPoint(x: rect.maxX, y: rect.maxY))
+    let x0 = max(0, Int(a.x)), x1 = min(w, Int(b.x))
+    let y0 = max(0, Int(a.y)), y1 = min(h, Int(b.y))
+    guard x1 > x0, y1 > y0 else { return 0 }
+    var hits = 0
+    for y in y0..<y1 {
+        for x in x0..<x1 {
+            // Bitmap rows run top to bottom, like the image pixels of `CaptureGeometry`.
+            let i = (y * w + x) * 4
+            if pixels[i] > 200, pixels[i + 1] < 70, pixels[i + 2] > 200 { hits += 1 }
+        }
+    }
+    return Double(hits) / Double((x1 - x0) * (y1 - y0))
 }
 
 /// Polls `condition` for up to `timeout` seconds.

@@ -151,6 +151,9 @@ public enum HelperErrorCode: String, Codable, Sendable, CaseIterable {
     /// The request token does not match `computer.token` (another daemon rewrote it). The
     /// daemon reads it as `helper_unavailable`, never as an argument error.
     case unauthorized = "unauthorized"
+    /// Before a step of `click`, `drag`, `type` or `key`, the active app was not the one the
+    /// daemon judged (`expectPid`, `expectApp`, `expectApps`).
+    case targetChanged = "target_changed"
 }
 
 /// `HelperErrorBody` on the Rust side. `code` stays a string on the wire.
@@ -251,10 +254,22 @@ public struct InspectDTO: Codable, Sendable, Equatable {
     public var elementFrame: [Double]?
     public var focusedRole: String?
     public var screenSize: [Double]?
+    /// Process of `frontmostApp`; the daemon sends it back as `expectPid`.
+    public var frontmostPid: Int32?
+    /// True when the focus was read: nothing has it, or `focusedRole` is its role. Left out
+    /// when the read failed (the daemon then treats the focus as a password field).
+    public var focusKnown: Bool?
+    /// `click`, `scroll`, `drag`: owner of the topmost window under each point, in argument
+    /// order; `nil` (JSON `null`) when the owner has no bundle ID.
+    public var pointApps: [String?]?
+    /// Area the last capture shows, in global screen points (main display before any).
+    public var captureFrame: [Double]?
 
     public init(
         frontmostApp: String? = nil, elementApp: String? = nil, elementRole: String? = nil,
-        elementFrame: [Double]? = nil, focusedRole: String? = nil, screenSize: [Double]? = nil
+        elementFrame: [Double]? = nil, focusedRole: String? = nil, screenSize: [Double]? = nil,
+        frontmostPid: Int32? = nil, focusKnown: Bool? = nil, pointApps: [String?]? = nil,
+        captureFrame: [Double]? = nil
     ) {
         self.frontmostApp = frontmostApp
         self.elementApp = elementApp
@@ -262,10 +277,15 @@ public struct InspectDTO: Codable, Sendable, Equatable {
         self.elementFrame = elementFrame
         self.focusedRole = focusedRole
         self.screenSize = screenSize
+        self.frontmostPid = frontmostPid
+        self.focusKnown = focusKnown
+        self.pointApps = pointApps
+        self.captureFrame = captureFrame
     }
 
     private enum CodingKeys: String, CodingKey {
         case frontmostApp, elementApp, elementRole, elementFrame, focusedRole, screenSize
+        case frontmostPid, focusKnown, pointApps, captureFrame
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -276,6 +296,10 @@ public struct InspectDTO: Codable, Sendable, Equatable {
         if let f = elementFrame, f.count == 4 { try c.encode(f, forKey: .elementFrame) }
         try c.encodeIfPresent(focusedRole, forKey: .focusedRole)
         if let s = screenSize, s.count == 2 { try c.encode(s, forKey: .screenSize) }
+        try c.encodeIfPresent(frontmostPid, forKey: .frontmostPid)
+        try c.encodeIfPresent(focusKnown, forKey: .focusKnown)
+        try c.encodeIfPresent(pointApps, forKey: .pointApps)
+        if let f = captureFrame, f.count == 4 { try c.encode(f, forKey: .captureFrame) }
     }
 }
 
@@ -312,6 +336,8 @@ public struct HelperFailure: Error, Sendable, Equatable {
     public static let screenLocked = HelperFailure(.screenLocked, "screen is locked")
     public static let userTookControl = HelperFailure(.userTookControl, "user input detected")
     public static let neverCaptured = HelperFailure(.notFound, "app is never captured")
+    public static let targetChanged = HelperFailure(
+        .targetChanged, "the active app is not the one the action was checked for")
 }
 
 /// Names of the requests, as in `protocol.rs` and `tools.rs`.

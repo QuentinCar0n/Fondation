@@ -11,6 +11,9 @@ import Synchronization
 ///   capture) goes through `context.ensureCapturable(bundleId:)`;
 /// - long actions (`type`, key sequences, `drag`, double clicks) call
 ///   `context.checkInterrupted()` between steps; a drag cut mid-way releases the button;
+/// - `click`, `drag`, `type` and `key` check, before each step, that the active app is still
+///   the one the daemon judged (`expectPid`, `expectApp`, `expectApps`): `target_changed`
+///   otherwise;
 /// - every action is refused (`permission_missing`, Input Monitoring) while the takeover tap
 ///   is not running: without it a user takeover would go unseen;
 /// - every action result carries a display capture taken after it (when Screen Recording is
@@ -192,11 +195,33 @@ public final class SystemBackend: ToolBackend {
     /// `ax_press` / `ax_set_value`, the focused element's role for every action, the
     /// frontmost app and the main display size. Unknown parts stay `nil` (the daemon fails
     /// closed).
+    ///
+    /// Also: the frontmost app's pid (sent back as `expectPid`), the area the last capture
+    /// shows (to place element frames on the card preview), and for `click`, `scroll` and
+    /// `drag` the owner of the topmost window under each point (CGWindowList, all layers), so
+    /// a click on a background window is judged by that window's app.
     public func inspect(tool: String, args: JSONValue) async -> InspectDTO {
         var dto = InspectDTO()
-        dto.frontmostApp = await frontmost()?.bundleId
+        let front = await frontmost()
+        dto.frontmostApp = front?.bundleId
+        dto.frontmostPid = front?.pid
         let main = CGDisplayBounds(CGMainDisplayID())
         dto.screenSize = [Double(main.width), Double(main.height)]
+        let geometry = currentGeometry()
+        dto.captureFrame = [
+            Double(geometry.frame.minX), Double(geometry.frame.minY),
+            Double(geometry.frame.width), Double(geometry.frame.height),
+        ]
+        if let keys = PointOwner.pointKeys[tool] {
+            let windows = PointOwner.onScreenWindows()
+            var owners: [String?] = []
+            for (xKey, yKey) in keys {
+                owners.append(
+                    await pointOwner(args, xKey, yKey, geometry: geometry, windows: windows,
+                        frontmost: front))
+            }
+            dto.pointApps = owners
+        }
         guard Permissions.accessibility, !LockState.isLocked() else { return dto }
         if tool == "ax_press" || tool == "ax_set_value",
             let raw = args["elementId"]?.stringValue, let id = ElementID.parse(raw),
@@ -215,9 +240,41 @@ public final class SystemBackend: ToolBackend {
             }
         }
         if HelperTools.isAction(tool) {
-            dto.focusedRole = try? await AXQueue.quick { AccessibilityReader.focusedRole() }
+            switch (try? await AXQueue.quick { AccessibilityReader.focusRead() }) ?? .unknown {
+            case .none:
+                dto.focusKnown = true
+            case .role(let role):
+                dto.focusKnown = true
+                dto.focusedRole = role
+            case .unknown:
+                break
+            }
         }
         return dto
+    }
+
+    /// Bundle ID owning the window under a point of the call (`nil`: not a point, or an owner
+    /// without a bundle ID). The menu bar (Window Server) belongs to the frontmost app, the
+    /// bare desktop to Finder.
+    private func pointOwner(
+        _ args: JSONValue, _ xKey: String, _ yKey: String, geometry: CaptureGeometry,
+        windows: [OwnedWindow], frontmost: AppRef?
+    ) async -> String? {
+        guard let x = args[xKey]?.doubleValue, let y = args[yKey]?.doubleValue,
+            let point = try? geometry.screenPoint(x: x, y: y)
+        else { return nil }
+        switch PointOwner.owner(at: point, windows: windows) {
+        case .desktop: return PointOwner.desktopApp
+        case .frontmost: return frontmost?.bundleId
+        case .pid(let pid): return await WorkspaceControl.app(pid: pid)?.bundleId
+        }
+    }
+
+    /// The active app must still be one the daemon judged; checked before each step.
+    private func checkTarget(_ expect: TargetExpectation?) async throws {
+        guard let expect else { return }
+        guard let app = await frontmost(), expect.allows(pid: app.pid, bundleId: app.bundleId)
+        else { throw HelperFailure.targetChanged }
     }
 
     // MARK: Reads
@@ -314,11 +371,17 @@ public final class SystemBackend: ToolBackend {
             let button = try buttonArg(args)
             let count = try optionalInt(args, "count") ?? 1
             guard count == 1 || count == 2 else { throw HelperFailure(.invalidArgs, "bad count") }
-            // Move, then one down/up group per click: a double click checks in between.
+            let expect = try TargetExpectation.parse(args, pointer: true)
+            try await checkTarget(expect)
+            // Move, then one down/up group per click: a double click checks in between (the
+            // first click may have brought a background window's app forward).
             EventSynth.post(EventSynth.mouseMove(to: point))
             let clicks = EventSynth.clickGroups(at: point, button: button, count: Int(count))
             for (i, group) in clicks.enumerated() {
-                if i > 0 { try await context.checkInterrupted() }
+                if i > 0 {
+                    try await context.checkInterrupted()
+                    try await checkTarget(expect)
+                }
                 EventSynth.post(group)
             }
             return .emptyObject
@@ -326,9 +389,11 @@ public final class SystemBackend: ToolBackend {
             guard let text = args["text"]?.stringValue else {
                 throw HelperFailure(.invalidArgs, "text required")
             }
+            let expect = try TargetExpectation.parse(args, pointer: false)
             var typed = 0
             for ch in text {
                 try await context.checkInterrupted()
+                try await checkTarget(expect)
                 // Read the session directly: the monitor's 1 s poll is too slow here (the
                 // next characters could reach the login window's password field).
                 if LockState.isLocked() { throw HelperFailure.screenLocked }
@@ -341,6 +406,10 @@ public final class SystemBackend: ToolBackend {
             guard let keys = args["keys"]?.stringValue else {
                 throw HelperFailure(.invalidArgs, "keys required")
             }
+            if keys.split(whereSeparator: \.isWhitespace).count > KeyCombo.maxSteps {
+                throw HelperFailure(.invalidArgs, "at most \(KeyCombo.maxSteps) key steps")
+            }
+            let expect = try TargetExpectation.parse(args, pointer: false)
             await KeyLayout.refresh()
             guard let combos = KeyCombo.parseSequence(keys) else {
                 throw HelperFailure(.invalidArgs, "unknown key or not on the current layout")
@@ -351,6 +420,7 @@ public final class SystemBackend: ToolBackend {
                     try await context.checkInterrupted()
                     if LockState.isLocked() { throw HelperFailure.screenLocked }
                 }
+                try await checkTarget(expect)
                 EventSynth.post(EventSynth.keyPress(keyCode: combo.keyCode, flags: combo.flags))
             }
             return .object(["pressed": .int(Int64(combos.count))])
@@ -363,7 +433,8 @@ public final class SystemBackend: ToolBackend {
         case "drag":
             let from = try point(args, "fromX", "fromY")
             let to = try point(args, "toX", "toY")
-            try await drag(from: from, to: to, context: context)
+            let expect = try TargetExpectation.parse(args, pointer: true)
+            try await drag(from: from, to: to, expect: expect, context: context)
             return .emptyObject
         case "app_open":
             let bundleId = args["bundleId"]?.stringValue
@@ -378,12 +449,15 @@ public final class SystemBackend: ToolBackend {
 
     /// Button down, dragged steps, button up. An interruption after the button went down
     /// releases it where the pointer is before the refusal is thrown.
-    private func drag(from: CGPoint, to: CGPoint, context: ToolContext) async throws {
+    private func drag(
+        from: CGPoint, to: CGPoint, expect: TargetExpectation?, context: ToolContext
+    ) async throws {
         let groups = EventSynth.dragSteps(from: from, to: to, steps: 12)
         var pressed = false
         do {
             for (i, group) in groups.enumerated() {
                 if i > 0 { try await context.checkInterrupted() }
+                try await checkTarget(expect)
                 EventSynth.post(group)
                 pressed = i < groups.count - 1
                 try await pause(Self.stepDelay)
@@ -475,10 +549,7 @@ public final class SystemBackend: ToolBackend {
     private func point(_ args: JSONValue, _ xKey: String, _ yKey: String) throws -> CGPoint {
         let x = try number(args, xKey)
         let y = try number(args, yKey)
-        let geometry =
-            last.withLock { $0?.geometry }
-            ?? CaptureGeometry.display(
-                bounds: CGDisplayBounds(CGMainDisplayID()), width: ScreenCapture.defaultWidth)
+        let geometry = currentGeometry()
         let point = try geometry.screenPoint(x: x, y: y)
         if let refusal = ReservedArea.refusal(
             at: point, reserved: ReservedArea.currentFrames(), geometry: geometry)
@@ -486,6 +557,13 @@ public final class SystemBackend: ToolBackend {
             throw refusal
         }
         return point
+    }
+
+    /// Frame of the last capture, else the main display at 1280 px wide.
+    private func currentGeometry() -> CaptureGeometry {
+        last.withLock { $0?.geometry }
+            ?? CaptureGeometry.display(
+                bounds: CGDisplayBounds(CGMainDisplayID()), width: ScreenCapture.defaultWidth)
     }
 
     private func element(_ args: JSONValue) async throws
@@ -538,6 +616,99 @@ public final class SystemBackend: ToolBackend {
             try await Task.sleep(for: d)
         } catch {
             throw ToolContext.cancelled
+        }
+    }
+}
+
+/// What the daemon judged for `click`, `drag`, `type` and `key`: before each step the active
+/// app must be the process `pid` (else, without a pid, the app `app`), or for pointer tools
+/// one of `alsoApps` (window owners under the points, judged too: the first click on a
+/// background window brings it forward).
+struct TargetExpectation: Sendable, Equatable {
+    var pid: Int32?
+    var app: String?
+    var alsoApps: Set<String> = []
+
+    /// `nil` when the daemon sent no expectation (Full access). Malformed values are refused.
+    static func parse(_ args: JSONValue, pointer: Bool) throws -> TargetExpectation? {
+        var out = TargetExpectation()
+        if let raw = args["expectPid"], raw != .null {
+            guard let v = raw.intValue, let pid = Int32(exactly: v) else {
+                throw HelperFailure(.invalidArgs, "bad expectPid")
+            }
+            out.pid = pid
+        }
+        if let raw = args["expectApp"], raw != .null {
+            guard let app = raw.stringValue else { throw HelperFailure(.invalidArgs, "bad expectApp") }
+            out.app = app
+        }
+        if pointer, let raw = args["expectApps"], raw != .null {
+            guard let list = raw.arrayValue else { throw HelperFailure(.invalidArgs, "bad expectApps") }
+            for v in list {
+                guard let app = v.stringValue else { throw HelperFailure(.invalidArgs, "bad expectApps") }
+                out.alsoApps.insert(app)
+            }
+        }
+        if out.pid == nil, out.app == nil, out.alsoApps.isEmpty { return nil }
+        return out
+    }
+
+    func allows(pid current: Int32, bundleId: String) -> Bool {
+        if let pid {
+            if pid == current { return true }
+        } else if let app, app == bundleId {
+            return true
+        }
+        return alsoApps.contains(bundleId)
+    }
+}
+
+/// One on-screen window as CGWindowList lists it (front to back).
+struct OwnedWindow: Sendable, Equatable {
+    var pid: pid_t
+    var ownerName: String?
+    var frame: CGRect
+}
+
+/// Owner of the window under a point: the topmost on-screen window of any layer.
+enum PointOwner {
+    enum Owner: Sendable, Equatable {
+        case pid(pid_t)
+        /// The menu bar, drawn by the Window Server: it acts on the frontmost app.
+        case frontmost
+        /// No window: the desktop, which is Finder's.
+        case desktop
+    }
+
+    static let windowServer = "Window Server"
+    static let desktopApp = "com.apple.finder"
+    /// Point arguments of the tools that act at a point, in argument order.
+    static let pointKeys: [String: [(String, String)]] = [
+        "click": [("x", "y")],
+        "scroll": [("x", "y")],
+        "drag": [("fromX", "fromY"), ("toX", "toY")],
+    ]
+
+    static func owner(at point: CGPoint, windows: [OwnedWindow]) -> Owner {
+        guard let w = windows.first(where: { $0.frame.contains(point) }) else { return .desktop }
+        if w.ownerName == windowServer { return .frontmost }
+        return .pid(w.pid)
+    }
+
+    /// Every on-screen window, all layers, front to back (desktop elements left out). Owner
+    /// pids and names need no permission.
+    static func onScreenWindows() -> [OwnedWindow] {
+        guard
+            let raw = CGWindowListCopyWindowInfo(
+                [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        else { return [] }
+        return raw.compactMap { d in
+            guard let pid = (d[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
+                let boundsDict = d[kCGWindowBounds as String] as? NSDictionary,
+                let frame = CGRect(dictionaryRepresentation: boundsDict as CFDictionary)
+            else { return nil }
+            return OwnedWindow(
+                pid: pid, ownerName: d[kCGWindowOwnerName as String] as? String, frame: frame)
         }
     }
 }

@@ -75,8 +75,12 @@ public enum KeyCombo {
         return (code, flags)
     }
 
+    /// Most steps in one sequence (the daemon refuses longer ones before they get here).
+    public static let maxSteps = 8
+
     /// Several combos separated by spaces (`cmd+a delete`), pressed one after the other.
-    /// `nil` if any of them does not parse, so nothing is pressed.
+    /// `nil` if any of them does not parse, or if there are more than `maxSteps`, so nothing
+    /// is pressed.
     static func parseSequence(_ s: String) -> [(keyCode: CGKeyCode, flags: CGEventFlags)]? {
         parseSequence(s, layout: KeyLayout.table)
     }
@@ -85,7 +89,7 @@ public enum KeyCombo {
         -> [(keyCode: CGKeyCode, flags: CGEventFlags)]?
     {
         let steps = s.split(whereSeparator: \.isWhitespace)
-        guard !steps.isEmpty else { return nil }
+        guard !steps.isEmpty, steps.count <= maxSteps else { return nil }
         var out: [(keyCode: CGKeyCode, flags: CGEventFlags)] = []
         for step in steps {
             guard let combo = parse(String(step), layout: layout) else { return nil }

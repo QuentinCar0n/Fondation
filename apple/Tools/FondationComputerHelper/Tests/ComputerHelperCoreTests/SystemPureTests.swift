@@ -61,6 +61,73 @@ struct SystemPureTests {
     }
 
     /// A fake AZERTY layout: shortcuts follow the character, not the ANSI key position.
+    /// C2: at most 8 steps in one `key` call.
+    @Test func keySequencesAreCappedAtEightSteps() {
+        #expect(KeyCombo.parseSequence("a b c d e f g h", layout: nil)?.count == 8)
+        #expect(KeyCombo.parseSequence("a b c d e f g h i", layout: nil) == nil)
+    }
+
+    /// C2: before each step the active app must be the judged one (pid first), or for pointer
+    /// tools a judged window owner. No expectation (Full access): no check.
+    @Test func targetExpectationChecksTheActiveApp() throws {
+        let args: JSONValue = .object([
+            "expectPid": .int(42), "expectApp": .string("com.apple.Safari"),
+            "expectApps": .array([.string("com.apple.dt.Xcode")]),
+        ])
+        let pointer = try #require(try TargetExpectation.parse(args, pointer: true))
+        #expect(pointer.allows(pid: 42, bundleId: "com.apple.Safari"))
+        #expect(pointer.allows(pid: 7, bundleId: "com.apple.dt.Xcode"))
+        #expect(!pointer.allows(pid: 7, bundleId: "com.apple.Terminal"))
+        // Same bundle, another process: refused when a pid was judged.
+        #expect(!pointer.allows(pid: 43, bundleId: "com.apple.Safari"))
+        // `type` and `key` ignore window owners.
+        let keys = try #require(try TargetExpectation.parse(args, pointer: false))
+        #expect(!keys.allows(pid: 7, bundleId: "com.apple.dt.Xcode"))
+        // Without a pid, the bundle ID decides.
+        let byApp = try #require(
+            try TargetExpectation.parse(.object(["expectApp": .string("com.apple.Safari")]), pointer: false))
+        #expect(byApp.allows(pid: 1, bundleId: "com.apple.Safari"))
+        #expect(!byApp.allows(pid: 1, bundleId: "com.apple.Terminal"))
+        #expect(try TargetExpectation.parse(.object(["x": .int(1)]), pointer: true) == nil)
+        for bad: JSONValue in [
+            .object(["expectPid": .string("42")]), .object(["expectApp": .int(1)]),
+            .object(["expectApps": .string("com.apple.Safari")]),
+            .object(["expectApps": .array([.int(1)])]),
+        ] {
+            #expect(throws: HelperFailure.self) { try TargetExpectation.parse(bad, pointer: true) }
+        }
+    }
+
+    /// C2: the topmost window under the point, any layer; the menu bar acts on the
+    /// frontmost app; no window is the desktop.
+    @Test func pointOwnerIsTheTopmostWindow() {
+        let windows = [
+            OwnedWindow(pid: 1, ownerName: "Window Server", frame: CGRect(x: 0, y: 0, width: 1440, height: 24)),
+            OwnedWindow(pid: 2, ownerName: "Panel", frame: CGRect(x: 100, y: 100, width: 50, height: 50)),
+            OwnedWindow(pid: 3, ownerName: "Back", frame: CGRect(x: 0, y: 24, width: 800, height: 600)),
+        ]
+        #expect(PointOwner.owner(at: CGPoint(x: 120, y: 120), windows: windows) == .pid(2))
+        #expect(PointOwner.owner(at: CGPoint(x: 400, y: 300), windows: windows) == .pid(3))
+        #expect(PointOwner.owner(at: CGPoint(x: 10, y: 10), windows: windows) == .frontmost)
+        #expect(PointOwner.owner(at: CGPoint(x: 1000, y: 700), windows: windows) == .desktop)
+    }
+
+    /// I4: only a reported "no value" means no focus; any failed read is unknown.
+    @Test func focusReadFailsClosed() {
+        typealias R = AccessibilityReader
+        #expect(R.classifyFocus(focusError: .noValue, role: nil, roleError: .success, subrole: nil, subroleError: .success) == .none)
+        #expect(R.classifyFocus(focusError: .success, role: "AXTextField", roleError: .success, subrole: nil, subroleError: .noValue) == .role("AXTextField"))
+        #expect(R.classifyFocus(focusError: .success, role: "AXTextField", roleError: .success, subrole: nil, subroleError: .attributeUnsupported) == .role("AXTextField"))
+        #expect(R.classifyFocus(focusError: .success, role: "AXTextField", roleError: .success, subrole: AXTree.secureRole, subroleError: .success) == .role(AXTree.secureRole))
+        for error in [AXError.cannotComplete, .failure, .apiDisabled, .attributeUnsupported] {
+            #expect(R.classifyFocus(focusError: error, role: nil, roleError: .success, subrole: nil, subroleError: .success) == .unknown)
+        }
+        #expect(R.classifyFocus(focusError: .success, role: nil, roleError: .cannotComplete, subrole: nil, subroleError: .noValue) == .unknown)
+        #expect(R.classifyFocus(focusError: .success, role: "", roleError: .success, subrole: nil, subroleError: .noValue) == .unknown)
+        #expect(R.classifyFocus(focusError: .success, role: "AXTextField", roleError: .success, subrole: nil, subroleError: .cannotComplete) == .unknown)
+        #expect(R.classifyFocus(focusError: .success, role: "AXTextField", roleError: .success, subrole: nil, subroleError: .success) == .unknown)
+    }
+
     @Test func layoutTableResolvesShortcutsByCharacter() {
         // (plain, shifted, with cmd). Like Apple's French layout, cmd gives digits.
         let azerty: [CGKeyCode: (String, String, String)] = [

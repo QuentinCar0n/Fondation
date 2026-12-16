@@ -260,6 +260,59 @@ enum AccessibilityReader {
     }
 
     /// Role of the focused element of the whole system (where typed keys go).
+    /// What the policy learns about the keyboard focus.
+    enum FocusRead: Sendable, Equatable {
+        /// No element has the focus.
+        case none
+        /// The focused element's role, `AXSecureTextField` for a password field.
+        case role(String)
+        /// The focus could not be read (error, timeout, unreadable role or subrole).
+        case unknown
+    }
+
+    /// The focused element, telling "no focus" from a failed read (I4: an unreadable focus
+    /// fails closed in the daemon).
+    static func focusRead() -> FocusRead {
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, messagingTimeout)
+        var value: CFTypeRef?
+        let err = AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &value)
+        guard err == .success else {
+            return classifyFocus(
+                focusError: err, role: nil, roleError: .success, subrole: nil, subroleError: .success)
+        }
+        guard let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return .unknown }
+        let el = value as! AXUIElement
+        var role: CFTypeRef?
+        let roleError = AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &role)
+        var subrole: CFTypeRef?
+        let subroleError = AXUIElementCopyAttributeValue(el, kAXSubroleAttribute as CFString, &subrole)
+        return classifyFocus(
+            focusError: .success, role: role as? String, roleError: roleError,
+            subrole: subrole as? String, subroleError: subroleError)
+    }
+
+    /// `none` only when the system reports no focused element; the role must be read and the
+    /// subrole read or reported absent, else `unknown`.
+    static func classifyFocus(
+        focusError: AXError, role: String?, roleError: AXError, subrole: String?,
+        subroleError: AXError
+    ) -> FocusRead {
+        if focusError == .noValue { return .none }
+        guard focusError == .success, roleError == .success, let role, !role.isEmpty else {
+            return .unknown
+        }
+        switch subroleError {
+        case .success:
+            guard let subrole else { return .unknown }
+            return .role(effectiveRole(role: role, subrole: subrole) ?? role)
+        case .noValue, .attributeUnsupported:
+            return .role(role)
+        default:
+            return .unknown
+        }
+    }
+
     static func focusedRole() -> String? {
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, messagingTimeout)

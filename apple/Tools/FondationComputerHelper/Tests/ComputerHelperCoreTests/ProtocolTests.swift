@@ -110,7 +110,24 @@ struct ProtocolTests {
     @Test func errorCodesMatchRust() {
         #expect(HelperErrorCode.allCases.map(\.rawValue).sorted() == [
             "helper_unavailable", "invalid_args", "not_found", "permission_missing",
-            "screen_locked", "stopped", "unauthorized", "user_took_control",
+            "screen_locked", "stopped", "target_changed", "unauthorized", "user_took_control",
         ])
+    }
+
+    /// `pointApps` keeps unknown owners as `null` (Rust `Vec<Option<String>>`), and a capture
+    /// frame of the wrong length is left out like the other frames.
+    @Test func inspectCarriesPointOwnersFocusAndCaptureFrame() throws {
+        let dto = InspectDTO(
+            frontmostApp: "com.apple.Safari", frontmostPid: 42, focusKnown: true,
+            pointApps: ["com.apple.Safari", nil], captureFrame: [-1440, 0, 1440, 900])
+        #expect(try jsonValue(try encodeLine(dto)) == .object([
+            "frontmostApp": .string("com.apple.Safari"),
+            "frontmostPid": .int(42),
+            "focusKnown": .bool(true),
+            "pointApps": .array([.string("com.apple.Safari"), .null]),
+            "captureFrame": .array([.int(-1440), .int(0), .int(1440), .int(900)]),
+        ]))
+        let short = InspectDTO(captureFrame: [1, 2])
+        #expect(try jsonValue(try encodeLine(short)) == .object([:]))
     }
 }

@@ -33,7 +33,8 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use super::cost::{
-    CostError, CostLedger, ModelRates, Usage, limit_cents, local_day, request_cost_usd,
+    CostError, CostLedger, ModelRates, Usage, estimated_request_cost_usd, limit_cents, local_day,
+    request_cost_usd,
 };
 use super::gate::{ActionGrant, NativeTurnRef, ToolGate};
 use super::items::{
@@ -397,15 +398,16 @@ impl Run<'_, '_> {
         })
     }
 
-    /// Bills a request cut in flight: [`estimated_input_tokens`], no output. The turn ends
-    /// anyway, so a ledger error is only logged (by the ledger).
+    /// Bills a request cut in flight: [`estimated_input_tokens`], no output, at the model's long
+    /// tier (the prompt size is only estimated). The turn ends anyway, so a ledger error is only
+    /// logged (by the ledger).
     fn bill_cancelled(&self, req: &ModelRequest) {
         let usage = Usage {
             input: estimated_input_tokens(req),
             ..Usage::default()
         };
         let now = self.now();
-        let usd = request_cost_usd(self.cfg.vendor, self.cfg.rates, &usage);
+        let usd = estimated_request_cost_usd(self.cfg.vendor, self.cfg.rates, &usage);
         let _ = self.deps.ledger.add(
             &self.turn.bot.id,
             &local_day(now),

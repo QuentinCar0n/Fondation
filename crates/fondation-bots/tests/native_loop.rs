@@ -13,7 +13,9 @@ use fondation_bots::engine_native::agent_loop::{
     MAX_MODEL_REQUESTS_PER_TURN, NOT_EXECUTED_COMPUTER, REQUEST_LIMIT_LABEL, first_user_message,
     run_loop,
 };
-use fondation_bots::engine_native::cost::{CostLedger, ModelRates, Usage, cost_key, local_day};
+use fondation_bots::engine_native::cost::{
+    CostLedger, ModelRates, Usage, cost_key, local_day, rates_for,
+};
 use fondation_bots::engine_native::gate::{
     ActionGrant, GateOutcome, NativeJournal, NativeTurnRef, ToolGate,
 };
@@ -294,7 +296,7 @@ fn rig(mode: BotMode) -> Rig {
         // $1 per million tokens of every kind.
         rates: ModelRates {
             rates: (1.0, 1.0, 1.0, 1.0),
-            long_context_tokens: None,
+            long_context: None,
         },
         max_cost_usd_per_day: 5.0,
     };
@@ -854,6 +856,87 @@ async fn model_error_after_client_retries_fails_the_turn() {
     );
     assert_eq!(client.sent(), 1);
     assert_eq!(r.ledger.get(BOT, &r.today()).unwrap().requests, 0);
+}
+
+/// Claude Haiku 5.5 computer-use turn whose prompt grows past 100 000 tokens: the request over
+/// the threshold pays 5 times every price, the ones under it the base price.
+fn haiku_rig() -> Rig {
+    let mut r = rig(BotMode::Auto);
+    r.cfg.model = "claude-haiku-5-5".into();
+    r.cfg.rates = rates_for("claude-haiku-5-5", &[]).unwrap();
+    r
+}
+
+fn haiku_script() -> Vec<Result<ModelReply, ModelError>> {
+    vec![
+        // 90 000 + 10 output: 9 000 + 5 micro-dollars.
+        Ok(reply_with(
+            vec![member("c1", "screenshot", json!({}))],
+            StopKind::ToolUse,
+            90_000,
+        )),
+        // 110 000 + 10 output, over 100 000: 5 x (11 000 + 5) = 55 025 micro-dollars.
+        Ok(reply_with(
+            vec![member("c2", "screenshot", json!({}))],
+            StopKind::ToolUse,
+            110_000,
+        )),
+        // 95 000 + 10 output: 9 500 + 5 micro-dollars.
+        Ok(reply_with(vec![text("done")], StopKind::EndTurn, 95_000)),
+    ]
+}
+
+#[tokio::test]
+async fn haiku_turn_crossing_100k_bills_the_long_tier_on_that_request_only() {
+    let r = haiku_rig();
+    let client = FakeClient::new(haiku_script());
+    let out = r.run(&client, &CancellationToken::new()).await;
+    assert!(matches!(out, TurnOutcome::Done { .. }), "{out:?}");
+    assert_eq!(client.sent(), 3);
+    assert_eq!(r.gate.computer_calls.lock().len(), 2);
+    let day = r.ledger.get(BOT, &r.today()).unwrap();
+    assert_eq!(day.requests, 3);
+    assert_eq!(day.micro_usd, 9_005 + 55_025 + 9_505);
+}
+
+/// The daily cap counts the long tier: a $0.06 cap stops the turn on the request over 100 000
+/// tokens (64 030 micro-dollars spent). At the base price it would have gone on (20 010).
+#[tokio::test]
+async fn daily_cap_stops_at_the_long_tier_spend() {
+    let mut r = haiku_rig();
+    r.cfg.max_cost_usd_per_day = 0.06;
+    let client = FakeClient::new(haiku_script());
+    let out = r.run(&client, &CancellationToken::new()).await;
+    assert_eq!(out, TurnOutcome::LimitReached(COST_LIMIT_LABEL.into()));
+    assert_eq!(client.sent(), 2);
+    // The second reply's screenshot never ran.
+    assert_eq!(r.gate.computer_calls.lock().len(), 1);
+    assert_eq!(
+        r.ledger.get(BOT, &r.today()).unwrap().micro_usd,
+        9_005 + 55_025
+    );
+}
+
+/// A request cut by a cancel on Haiku 5.5 is billed at the long tier: its prompt size is only
+/// an estimate.
+#[tokio::test]
+async fn cancelled_haiku_request_is_billed_at_the_long_tier() {
+    let r = haiku_rig();
+    let client = FakeClient::delayed(vec![(Duration::from_secs(30), end_reply("late"))]);
+    let cancel = CancellationToken::new();
+    let c = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        c.cancel();
+    });
+    assert_eq!(
+        r.run_text(&client, &cancel, &"x".repeat(3_000)).await,
+        TurnOutcome::Interrupted
+    );
+    let day = r.ledger.get(BOT, &r.today()).unwrap();
+    assert!(day.input_tokens < 100_000, "{day:?}");
+    // 0.50 per million (5 x 0.10), rounded up.
+    assert_eq!(day.micro_usd, (day.input_tokens * 5).div_ceil(10));
 }
 
 /// A request cut by a cancel is billed an estimate: stops cannot dodge the cap.

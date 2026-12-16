@@ -348,10 +348,8 @@ type Rates = (f64, f64, f64, f64);
 /// lecture cache, écriture cache), vérifiés le 16 décembre 2026 sur les pages publiques :
 /// platform.claude.com/docs/en/about-claude/pricing, docs.grok.com/docs/models et
 /// developers.openai.com/api/docs/pricing. xAI et OpenAI ne facturent pas l'écriture du cache :
-/// la colonne reprend l'entrée et n'est pas utilisée pour eux. Prix de base seulement : le
-/// palier long de Claude Haiku 5.5 (prompt de plus de 100 000 tokens) et celui des GPT-6 (plus
-/// de 272 000 tokens) ne sont pas appliqués. Prix de base des Grok : voir
-/// [`native_long_context_tokens`].
+/// la colonne reprend l'entrée et n'est pas utilisée pour eux. Ce sont les prix de base ; les
+/// paliers longs sont dans [`native_long_context`].
 const NATIVE_PRICES: [(&str, Rates); 8] = [
     ("claude-opus-5-5", (4.0, 20.0, 0.2, 5.0)),
     ("claude-sonnet-5-5", (2.0, 10.0, 0.1, 2.5)),
@@ -363,8 +361,80 @@ const NATIVE_PRICES: [(&str, Rates); 8] = [
     ("gpt-6.1-terra", (1.0, 5.0, 0.05, 1.0)),
 ];
 
-/// Taille de prompt (tokens) à partir de laquelle xAI double les prix des Grok.
-pub const XAI_LONG_CONTEXT_TOKENS: u64 = 200_000;
+/// Palier de prix long d'un modèle : quand le prompt d'une requête (entrée, lecture et écriture
+/// du cache comprises) dépasse `threshold_tokens`, chaque prix de la requête entière est
+/// multiplié. Les fournisseurs facturent ainsi, requête par requête.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LongContextTier {
+    /// Le palier s'applique quand le prompt compte plus que ce nombre de tokens.
+    pub threshold_tokens: u64,
+    pub input_multiplier: f64,
+    pub output_multiplier: f64,
+    /// Multiplicateur du cache lu ; `None` reprend celui de l'entrée.
+    pub cache_read_multiplier: Option<f64>,
+    /// Multiplicateur du cache écrit ; `None` reprend celui de l'entrée.
+    pub cache_write_multiplier: Option<f64>,
+}
+
+impl LongContextTier {
+    /// Vrai quand le palier s'applique à un prompt de `prompt_tokens` tokens.
+    pub fn applies(&self, prompt_tokens: u64) -> bool {
+        prompt_tokens > self.threshold_tokens
+    }
+
+    /// Multiplicateurs (entrée, sortie, cache lu, cache écrit).
+    pub fn multipliers(&self) -> (f64, f64, f64, f64) {
+        (
+            self.input_multiplier,
+            self.output_multiplier,
+            self.cache_read_multiplier.unwrap_or(self.input_multiplier),
+            self.cache_write_multiplier.unwrap_or(self.input_multiplier),
+        )
+    }
+}
+
+/// xAI (docs.grok.com/docs/models, lu le 16 décembre 2026) : une requête dont le prompt atteint
+/// 200 000 tokens paie le double sur tous ses tokens (entrée, cache, sortie). « Atteint » :
+/// le seuil est donc 199 999.
+const XAI_TIER: LongContextTier = LongContextTier {
+    threshold_tokens: 199_999,
+    input_multiplier: 2.0,
+    output_multiplier: 2.0,
+    cache_read_multiplier: Some(2.0),
+    cache_write_multiplier: None,
+};
+
+/// Claude Haiku 5.5 (platform.claude.com/docs/en/about-claude/pricing, lu le 16 décembre 2026) :
+/// prompt de plus de 100 000 tokens (cache compris), tous les prix x5 (0,50 / 2,50 / 0,05 /
+/// 0,625 au lieu de 0,10 / 0,50 / 0,01 / 0,125). Opus 5.5 et Sonnet 5.5 n'ont pas de palier.
+const HAIKU_5_5_TIER: LongContextTier = LongContextTier {
+    threshold_tokens: 100_000,
+    input_multiplier: 5.0,
+    output_multiplier: 5.0,
+    cache_read_multiplier: Some(5.0),
+    cache_write_multiplier: Some(5.0),
+};
+
+/// GPT-6 (developers.openai.com/api/docs/pricing, lu le 16 décembre 2026) : au-delà de 272 000
+/// tokens d'entrée, entrée et cache x2, sortie x1,5, sur toute la requête. OpenAI ne facture
+/// pas l'écriture du cache.
+const GPT_6_TIER: LongContextTier = LongContextTier {
+    threshold_tokens: 272_000,
+    input_multiplier: 2.0,
+    output_multiplier: 1.5,
+    cache_read_multiplier: Some(2.0),
+    cache_write_multiplier: None,
+};
+
+/// Palier long de chaque modèle du catalogue natif qui en a un (identifiant exact).
+const NATIVE_TIERS: [(&str, LongContextTier); 6] = [
+    ("claude-haiku-5-5", HAIKU_5_5_TIER),
+    ("grok-4.7", XAI_TIER),
+    ("grok-4.3", XAI_TIER),
+    ("gpt-6.2-sol", GPT_6_TIER),
+    ("gpt-6.3-astra", GPT_6_TIER),
+    ("gpt-6.1-terra", GPT_6_TIER),
+];
 
 fn native_rates(model: &str) -> Option<Rates> {
     NATIVE_PRICES
@@ -395,14 +465,15 @@ pub struct NativePrice {
     pub price: ModelPrice,
     /// Identifiant du catalogue atteint par les renvois (le modèle demandé s'il n'y en a pas).
     pub resolved_model: String,
-    /// Seuil de doublement de la ligne résolue : `native_long_context_tokens(resolved_model)`.
-    pub long_context_tokens: Option<u64>,
+    /// Palier long de la ligne résolue : `native_long_context(resolved_model)`.
+    pub long_context: Option<LongContextTier>,
 }
 
 /// [`native_model_price`] avec les prix personnalisés (`load_model_prices`), comparés eux aussi
 /// par identifiant exact. Un renvoi (`map_to`, 8 sauts au plus, sans boucle) doit aboutir à un
 /// modèle du catalogue, sinon `None` : des prix seuls ne rendent pas un modèle inconnu connu.
-/// Le seuil de doublement suit la ligne résolue (`grok-9` renvoyé vers `grok-4.7` le garde).
+/// Le palier long suit la ligne résolue (`grok-9` renvoyé vers `grok-4.7` le garde) ; une ligne
+/// de l'utilisateur n'en porte pas et ne retire donc jamais celui du catalogue.
 /// Un prix personnalisé nul, négatif ou non fini est ignoré (le prix du catalogue reste), pour
 /// qu'une surcharge ne désactive jamais le plafond de coût.
 pub fn native_model_price_with(model: &str, overrides: &[ModelPrice]) -> Option<NativePrice> {
@@ -442,15 +513,17 @@ pub fn native_model_price_with(model: &str, overrides: &[ModelPrice]) -> Option<
     Some(NativePrice {
         price,
         resolved_model: target.to_string(),
-        long_context_tokens: native_long_context_tokens(target),
+        long_context: native_long_context(target),
     })
 }
 
-/// Seuil de doublement des prix d'un identifiant du catalogue ([`XAI_LONG_CONTEXT_TOKENS`] pour
-/// les Grok), `None` sinon. Sur un modèle renvoyé par une surcharge, lire plutôt
-/// [`NativePrice::long_context_tokens`]. Le calcul du coût (tâche 2 de P2) l'applique.
-pub fn native_long_context_tokens(model: &str) -> Option<u64> {
-    (model.starts_with("grok-") && native_rates(model).is_some()).then_some(XAI_LONG_CONTEXT_TOKENS)
+/// Palier long d'un identifiant exact du catalogue, `None` sinon. Sur un modèle renvoyé par une
+/// surcharge, lire plutôt [`NativePrice::long_context`]. Le calcul du coût l'applique.
+pub fn native_long_context(model: &str) -> Option<LongContextTier> {
+    NATIVE_TIERS
+        .iter()
+        .find(|(id, _)| *id == model)
+        .map(|(_, t)| *t)
 }
 
 /// Ligne de prix acceptable : identifiant non vide, chaque prix présent fini et positif ou nul.
@@ -1719,7 +1792,7 @@ mod tests {
         .unwrap();
         assert_eq!(p.price.model_id, "gpt-6.3-astra-pro");
         assert_eq!(p.resolved_model, "gpt-6.3-astra");
-        assert_eq!(p.long_context_tokens, None);
+        assert_eq!(p.long_context, Some(GPT_6_TIER));
         assert_eq!((p.price.input, p.price.output), (Some(8.0), Some(40.0)));
         assert_eq!(
             native_model_price_with("x", &[row("x", Some("gpt-6.3"), None)]),
@@ -1742,6 +1815,46 @@ mod tests {
         assert_eq!(p.resolved_model, "gpt-6.2-sol");
     }
 
+    /// Paliers des pages lues le 16 décembre 2026 : Haiku 5.5 x5 au-delà de 100 000 tokens,
+    /// GPT-6 x2 (entrée, cache) et x1,5 (sortie) au-delà de 272 000, Grok x2 dès 200 000.
+    #[test]
+    fn native_long_context_tiers_follow_the_pricing_pages() {
+        let t = native_long_context("claude-haiku-5-5").unwrap();
+        assert_eq!(t.threshold_tokens, 100_000);
+        assert_eq!(t.multipliers(), (5.0, 5.0, 5.0, 5.0));
+        assert!(!t.applies(100_000) && t.applies(100_001));
+        for m in ["gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.1-terra"] {
+            let t = native_long_context(m).unwrap();
+            assert_eq!(t.threshold_tokens, 272_000, "{m}");
+            assert_eq!(t.multipliers(), (2.0, 1.5, 2.0, 2.0), "{m}");
+            assert!(!t.applies(272_000) && t.applies(272_001), "{m}");
+        }
+        for m in ["grok-4.7", "grok-4.3"] {
+            let t = native_long_context(m).unwrap();
+            assert_eq!(t.multipliers(), (2.0, 2.0, 2.0, 2.0), "{m}");
+            // "Reaches" 200 000: the tier starts at 200 000 exactly.
+            assert!(!t.applies(199_999) && t.applies(200_000), "{m}");
+        }
+        // No tier on the pages for Opus 5.5 and Sonnet 5.5 (1M context at standard price).
+        assert_eq!(native_long_context("claude-opus-5-5"), None);
+        assert_eq!(native_long_context("claude-sonnet-5-5"), None);
+        // Exact ids only, and every tier has its catalog price.
+        assert_eq!(native_long_context("claude-haiku-5-5-fast"), None);
+        assert_eq!(native_long_context("grok-4.7-fast"), None);
+        for (id, _) in NATIVE_TIERS {
+            assert!(native_rates(id).is_some(), "{id}");
+        }
+        // A user row over a catalog model keeps the catalog tier.
+        let rows = [ModelPrice {
+            model_id: "claude-haiku-5-5".into(),
+            input: Some(0.2),
+            ..Default::default()
+        }];
+        let p = native_model_price_with("claude-haiku-5-5", &rows).unwrap();
+        assert_eq!(p.price.input, Some(0.2));
+        assert_eq!(p.long_context, Some(HAIKU_5_5_TIER));
+    }
+
     #[test]
     fn mapped_grok_keeps_the_long_context_threshold() {
         let rows = [ModelPrice {
@@ -1752,7 +1865,7 @@ mod tests {
         let p = native_model_price_with("grok-9", &rows).unwrap();
         assert_eq!(p.price.model_id, "grok-9");
         assert_eq!(p.resolved_model, "grok-4.7");
-        assert_eq!(p.long_context_tokens, Some(XAI_LONG_CONTEXT_TOKENS));
+        assert_eq!(p.long_context, Some(XAI_TIER));
         assert_eq!(
             (
                 p.price.input,
@@ -1782,22 +1895,14 @@ mod tests {
         ];
         let p = native_model_price_with("my-grok", &rows).unwrap();
         assert_eq!(p.resolved_model, "grok-4.3");
-        assert_eq!(p.long_context_tokens, Some(XAI_LONG_CONTEXT_TOKENS));
+        assert_eq!(p.long_context, Some(XAI_TIER));
         assert_eq!((p.price.input, p.price.output), (Some(1.25), Some(3.0)));
         // Without overrides the requested id is the resolved one.
         let p = native_model_price_with("grok-4.7", &[]).unwrap();
         assert_eq!(p.resolved_model, "grok-4.7");
-        assert_eq!(p.long_context_tokens, Some(XAI_LONG_CONTEXT_TOKENS));
+        assert_eq!(p.long_context, Some(XAI_TIER));
         let p = native_model_price_with("claude-opus-5-5", &[]).unwrap();
-        assert_eq!(p.long_context_tokens, None);
-    }
-
-    #[test]
-    fn grok_long_context_threshold() {
-        assert_eq!(native_long_context_tokens("grok-4.7"), Some(200_000));
-        assert_eq!(native_long_context_tokens("grok-4.3"), Some(200_000));
-        assert_eq!(native_long_context_tokens("claude-opus-5-5"), None);
-        assert_eq!(native_long_context_tokens("grok-4.7-fast"), None);
+        assert_eq!(p.long_context, None);
     }
 
     #[test]

@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use chrono::{Local, TimeZone};
 use fondation_store::usage::{
-    ModelPrice, load_model_prices, local_day_from_ms, native_model_price_with,
+    LongContextTier, ModelPrice, load_model_prices, local_day_from_ms, native_model_price_with,
 };
 use fondation_store::{FondationStore, StoreError};
 use parking_lot::Mutex;
@@ -24,12 +24,13 @@ use crate::model::{Bot, BotEngine, NativeVendor};
 /// Input, output, cache read, cache write, in USD per million tokens.
 pub type Rates = (f64, f64, f64, f64);
 
-/// Rates of one native model, with the prompt size from which the vendor doubles them.
+/// Rates of one native model, with its long prompt tier.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ModelRates {
     pub rates: Rates,
-    /// Prompt tokens (input plus cache read and write) from which every rate doubles (Grok).
-    pub long_context_tokens: Option<u64>,
+    /// Higher prices for a request whose prompt (input plus cache read and write) passes the
+    /// tier's threshold (Haiku 5.5, GPT-6, Grok). `None`: one price at any size.
+    pub long_context: Option<LongContextTier>,
 }
 
 /// Tokens of one model request, as the vendor reports them.
@@ -91,7 +92,7 @@ pub fn rates_for(model: &str, prices: &[ModelPrice]) -> Option<ModelRates> {
             p.price.cache_read?,
             p.price.cache_write?,
         ),
-        long_context_tokens: p.long_context_tokens,
+        long_context: p.long_context,
     })
 }
 
@@ -100,21 +101,30 @@ pub fn rates_for_store(model: &str, store: &FondationStore) -> Option<ModelRates
     rates_for(model, &load_model_prices(store))
 }
 
-/// Cost in USD of one request. Every rate doubles when the prompt reaches the model's
-/// long-context threshold.
+/// Cost in USD of one request, as the vendor bills it: when the request's prompt passes the
+/// model's long tier, the tier's multipliers apply to the whole request.
 pub fn request_cost_usd(vendor: NativeVendor, rates: ModelRates, usage: &Usage) -> f64 {
+    cost_usd(vendor, rates, usage, false)
+}
+
+/// Cost in USD of a request whose prompt size is only estimated (a request cut by a cancel):
+/// the long tier always applies, so the estimate never falls under what the vendor bills.
+pub fn estimated_request_cost_usd(vendor: NativeVendor, rates: ModelRates, usage: &Usage) -> f64 {
+    cost_usd(vendor, rates, usage, true)
+}
+
+fn cost_usd(vendor: NativeVendor, rates: ModelRates, usage: &Usage, assume_long: bool) -> f64 {
     let billed = usage.billed(vendor);
     let u = billed.tokens();
     let (i, o, cr, cw) = rates.rates;
-    let factor = match rates.long_context_tokens {
-        Some(t) if u.prompt_tokens() >= t => 2.0,
-        _ => 1.0,
+    let (mi, mo, mcr, mcw) = match rates.long_context {
+        Some(t) if assume_long || t.applies(u.prompt_tokens()) => t.multipliers(),
+        _ => (1.0, 1.0, 1.0, 1.0),
     };
-    factor
-        * (u.input as f64 * i
-            + u.output as f64 * o
-            + u.cache_read as f64 * cr
-            + u.cache_write as f64 * cw)
+    (u.input as f64 * i * mi
+        + u.output as f64 * o * mo
+        + u.cache_read as f64 * cr * mcr
+        + u.cache_write as f64 * cw * mcw)
         / 1_000_000.0
 }
 
@@ -474,7 +484,10 @@ mod tests {
     #[test]
     fn xai_long_context_doubles() {
         let r = rates_for("grok-4.7", &[]).unwrap();
-        assert_eq!(r.long_context_tokens, Some(200_000));
+        assert!(
+            r.long_context
+                .is_some_and(|t| !t.applies(199_999) && t.applies(200_000))
+        );
         let short = Usage {
             input: 199_999,
             ..Default::default()
@@ -496,6 +509,123 @@ mod tests {
         };
         let lo = request_cost_usd(NativeVendor::Xai, r, &long_out);
         assert!(close(lo, 0.8 + 0.012), "{lo}");
+    }
+
+    /// Haiku 5.5: a prompt over 100 000 tokens (cache included) pays 5 times every price.
+    #[test]
+    fn haiku_5_5_tier_starts_just_above_100k() {
+        let r = rates_for("claude-haiku-5-5", &[]).unwrap();
+        let below = Usage {
+            input: 60_000,
+            cache_read: 40_000,
+            output: 1_000,
+            ..Default::default()
+        };
+        let above = Usage {
+            input: 60_001,
+            ..below
+        };
+        let b = request_cost_usd(NativeVendor::Anthropic, r, &below);
+        let a = request_cost_usd(NativeVendor::Anthropic, r, &above);
+        // 60 000 x 0.10 + 40 000 x 0.01 + 1 000 x 0.50, per million.
+        assert!(close(b, 0.006 + 0.0004 + 0.0005), "{b}");
+        // 60 001 x 0.50 + 40 000 x 0.05 + 1 000 x 2.50, per million.
+        assert!(close(a, 0.0300005 + 0.002 + 0.0025), "{a}");
+        assert_eq!(usd_to_micro(b), 6_900);
+        assert_eq!(usd_to_micro(a), 34_501);
+        let write = Usage {
+            input: 1,
+            cache_write: 100_000,
+            ..Default::default()
+        };
+        // 100 001 prompt tokens: the 5-minute write costs 0.625 per million.
+        let w = request_cost_usd(NativeVendor::Anthropic, r, &write);
+        assert!(close(w, 0.0000005 + 0.0625), "{w}");
+    }
+
+    /// GPT-6: above 272 000 prompt tokens, input and cache x2, output x1.5.
+    #[test]
+    fn gpt_6_tier_starts_just_above_272k() {
+        for (model, input_rate, cached_rate, output_rate) in [
+            ("gpt-6.2-sol", 2.0, 0.1, 10.0),
+            ("gpt-6.3-astra", 8.0, 0.4, 40.0),
+            ("gpt-6.1-terra", 1.0, 0.05, 5.0),
+        ] {
+            let r = rates_for(model, &[]).unwrap();
+            let below = Usage {
+                input: 172_000,
+                cache_read: 100_000,
+                output: 10_000,
+                ..Default::default()
+            };
+            let above = Usage {
+                input: 172_001,
+                ..below
+            };
+            let base = |u: &Usage, mi: f64, mo: f64| {
+                (u.input as f64 * input_rate * mi
+                    + u.cache_read as f64 * cached_rate * mi
+                    + u.output as f64 * output_rate * mo)
+                    / 1_000_000.0
+            };
+            let b = request_cost_usd(NativeVendor::Openai, r, &below);
+            let a = request_cost_usd(NativeVendor::Openai, r, &above);
+            assert!(close(b, base(&below, 1.0, 1.0)), "{model} {b}");
+            assert!(close(a, base(&above, 2.0, 1.5)), "{model} {a}");
+        }
+    }
+
+    /// Grok: from 200 000 prompt tokens, every price doubles (cache and output included).
+    #[test]
+    fn grok_tier_starts_at_200k() {
+        let r = rates_for("grok-4.3", &[]).unwrap();
+        let below = Usage {
+            input: 150_000,
+            cache_read: 49_999,
+            output: 1_000,
+            ..Default::default()
+        };
+        let at = Usage {
+            cache_read: 50_000,
+            ..below
+        };
+        let b = request_cost_usd(NativeVendor::Xai, r, &below);
+        let a = request_cost_usd(NativeVendor::Xai, r, &at);
+        assert!(
+            close(b, (150_000.0 * 1.25 + 49_999.0 * 0.2 + 1_000.0 * 2.5) / 1e6),
+            "{b}"
+        );
+        assert!(
+            close(
+                a,
+                2.0 * (150_000.0 * 1.25 + 50_000.0 * 0.2 + 1_000.0 * 2.5) / 1e6
+            ),
+            "{a}"
+        );
+    }
+
+    /// An estimated prompt (cut request) is billed at the long tier whatever its size.
+    #[test]
+    fn estimates_assume_the_long_tier() {
+        let r = rates_for("claude-haiku-5-5", &[]).unwrap();
+        let u = Usage {
+            input: 10_000,
+            ..Default::default()
+        };
+        assert!(close(
+            request_cost_usd(NativeVendor::Anthropic, r, &u),
+            0.001
+        ));
+        assert!(close(
+            estimated_request_cost_usd(NativeVendor::Anthropic, r, &u),
+            0.005
+        ));
+        // A model without a tier keeps its one price.
+        let r = rates_for("claude-opus-5-5", &[]).unwrap();
+        assert!(close(
+            estimated_request_cost_usd(NativeVendor::Anthropic, r, &u),
+            0.04
+        ));
     }
 
     #[test]

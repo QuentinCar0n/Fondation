@@ -142,17 +142,24 @@ pub fn limit_cents(max_cost_usd_per_day: f64) -> u64 {
     (max_cost_usd_per_day * 100.0).round() as u64
 }
 
-/// Spend of one bot on one local day.
+/// Spend of one bot on one local day. A stored day without `microUsd` does not parse (the
+/// ledger reads it as unreadable, never as 0); the other counters default to 0.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct DayCost {
+    #[serde(default)]
     pub day: String,
-    /// Cost in micro-dollars (integer, summed exactly).
+    /// Cost in micro-dollars (integer, summed exactly). Required.
     pub micro_usd: u64,
+    #[serde(default)]
     pub input_tokens: u64,
+    #[serde(default)]
     pub output_tokens: u64,
+    #[serde(default)]
     pub cache_read_tokens: u64,
+    #[serde(default)]
     pub cache_write_tokens: u64,
+    #[serde(default)]
     pub requests: u32,
 }
 
@@ -665,6 +672,71 @@ mod tests {
         assert_eq!(
             CostError::Unreadable.limit_report(),
             "Limit reached: daily cost (unreadable ledger)"
+        );
+    }
+
+    #[test]
+    fn value_without_the_amount_is_unreadable() {
+        let (_d, store) = test_store();
+        let ledger = CostLedger::new(store.clone());
+        let key = cost_key("bot_a", "2026-12-15");
+        for v in [
+            serde_json::json!({}),
+            serde_json::json!({"requests": 3}),
+            serde_json::json!({"microUsd": null}),
+            serde_json::json!({"microUsd": -1}),
+        ] {
+            store.put_kv(&key, &v, 1).unwrap();
+            assert_eq!(
+                ledger.get("bot_a", "2026-12-15"),
+                Err(CostError::Unreadable),
+                "{v}"
+            );
+            assert_eq!(
+                ledger.add("bot_a", "2026-12-15", &billed(1, 1), 0.5, 2),
+                Err(CostError::Unreadable),
+                "{v}"
+            );
+            assert_eq!(store.get_kv(&key).unwrap(), Some(v));
+        }
+        // The amount alone is enough: the other counters default to 0.
+        store
+            .put_kv(&key, &serde_json::json!({"microUsd": 7}), 3)
+            .unwrap();
+        let fresh = CostLedger::new(store);
+        let d = fresh.get("bot_a", "2026-12-15").unwrap();
+        assert_eq!((d.micro_usd, d.requests), (7, 0));
+    }
+
+    #[test]
+    fn get_adds_pending_amounts_to_the_stored_day() {
+        let (_d, store) = test_store();
+        let ledger = CostLedger::new(store.clone());
+        ledger
+            .add("bot_a", "2026-12-15", &billed(2, 1), 1.0, 1)
+            .unwrap();
+        ledger.pending.lock().insert(
+            cost_key("bot_a", "2026-12-15"),
+            DayCost {
+                micro_usd: 250_000,
+                input_tokens: 5,
+                requests: 1,
+                ..DayCost::default()
+            },
+        );
+        let d = ledger.get("bot_a", "2026-12-15").unwrap();
+        assert_eq!((d.micro_usd, d.input_tokens, d.requests), (1_250_000, 7, 2));
+        assert_eq!(d.day, "2026-12-15");
+        // Only this bot and day carry the pending amount.
+        assert_eq!(ledger.get("bot_a", "2026-12-16").unwrap().micro_usd, 0);
+        assert_eq!(ledger.get("bot_b", "2026-12-15").unwrap().micro_usd, 0);
+        // Another ledger sees only what was written.
+        assert_eq!(
+            CostLedger::new(store)
+                .get("bot_a", "2026-12-15")
+                .unwrap()
+                .micro_usd,
+            1_000_000
         );
     }
 

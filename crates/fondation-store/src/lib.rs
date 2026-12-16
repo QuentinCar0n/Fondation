@@ -1338,7 +1338,9 @@ impl FondationStore {
     /// transaction, so concurrent writers (other handles on the same database included) never
     /// lose an update. `f` gets the stored value (`None` when absent) and returns the value to
     /// write with its result; an error from `f` rolls back without writing. A stored text that
-    /// is not JSON is a `StoreError::Json` and is left untouched.
+    /// is not JSON is a `StoreError::Json` and is left untouched. `f` runs while the store's
+    /// connection is locked: it must never call this store (that would deadlock); keep it a
+    /// pure computation on the value.
     pub fn update_kv<T, E>(
         &self,
         key: &str,

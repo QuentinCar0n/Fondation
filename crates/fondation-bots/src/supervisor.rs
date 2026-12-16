@@ -40,8 +40,10 @@ pub const HELPER_BLOCK_GRACE: Duration = Duration::from_secs(5);
 pub const HELPER_PROBE_EVERY: Duration = Duration::from_secs(10);
 const TAKEOVER_REASON: &str = "You took control";
 const USER_PAUSE_REASON: &str = "Paused by you";
-const ENGINE_MISSING: &str = "engine not available";
-const ENGINE_PANICKED: &str = "engine panicked";
+pub(crate) const ENGINE_MISSING: &str = "engine not available";
+pub(crate) const ENGINE_PANICKED: &str = "engine panicked";
+/// Shortest time between two identical not-started reports of a bot (`report_not_started`).
+const NOT_STARTED_REPORT_EVERY_MS: i64 = 10 * 60 * 1000;
 /// How often the turn guard checks the provider quota and the turn duration.
 const GUARD_EVERY: Duration = Duration::from_secs(1);
 /// How often an idle bot loop looks at its inbox without a `notify`.
@@ -283,6 +285,8 @@ pub struct BotSupervisor {
     helper_boot: Mutex<Option<String>>,
     /// Status reason of a bot whose turn waits for the provider quota.
     quota_waits: Mutex<HashMap<String, String>>,
+    /// When each `(bot, code)` not-started report was last posted (`report_not_started`).
+    not_started_posted: Mutex<HashMap<(String, &'static str), i64>>,
     /// `last_user_event_ms` acknowledged by the last resume: the same takeover does not
     /// pause the bots again.
     takeover_ack: Mutex<Option<i64>>,
@@ -439,6 +443,7 @@ impl BotSupervisor {
             helper_synced: AtomicBool::new(false),
             helper_boot: Mutex::default(),
             quota_waits: Mutex::default(),
+            not_started_posted: Mutex::default(),
             takeover_ack: Mutex::new(None),
             card_acks: Mutex::default(),
             helper_failures: Mutex::default(),
@@ -447,6 +452,31 @@ impl BotSupervisor {
             helper_probe_ms: Mutex::default(),
             overheads_us: Mutex::default(),
         })
+    }
+
+    /// Ruling (T11): a native turn that failed before its run opened says why in the home
+    /// thread (fixed text, `engine_native::not_started_report`), at most once per code and bot
+    /// every [`NOT_STARTED_REPORT_EVERY_MS`]. A provider bot's failure is its thread's own.
+    fn report_not_started(&self, bot: &Bot, error: &str) {
+        if !matches!(bot.engine, BotEngine::Native { .. }) {
+            return;
+        }
+        let Some((code, report)) = crate::engine_native::not_started_report(error) else {
+            return;
+        };
+        let now = self.now_ms();
+        {
+            let mut posted = self.not_started_posted.lock();
+            let key = (bot.id.clone(), code);
+            if posted
+                .get(&key)
+                .is_some_and(|at| now - at < NOT_STARTED_REPORT_EVERY_MS)
+            {
+                return;
+            }
+            posted.insert(key, now);
+        }
+        self.host.post_report(&bot.home_thread_id, &report);
     }
 
     /// Wall-clock milliseconds (`SupervisorConfig::now`), the clock of the helper's
@@ -1435,10 +1465,7 @@ impl BotSupervisor {
             _ if !launched => InboxState::Pending,
             TurnOutcome::Done { .. } => InboxState::Done,
             TurnOutcome::Failed { error } => {
-                // Ruling (T11): a failure before the run opened is shown nowhere else.
-                if let Some(report) = crate::engine_native::not_started_report(error) {
-                    self.host.post_report(&bot.home_thread_id, &report);
-                }
+                self.report_not_started(&bot, error);
                 InboxState::Failed
             }
             TurnOutcome::Interrupted => InboxState::Interrupted,
@@ -1897,6 +1924,8 @@ mod tests {
     ) -> Arc<BotSupervisor> {
         let mut engines: HashMap<&'static str, Arc<dyn TurnEngine>> = HashMap::new();
         engines.insert("provider", engine.clone());
+        // Native bots of these tests run on the same fake.
+        engines.insert("native", engine.clone());
         let sup = BotSupervisor::new(
             store.clone(),
             helper,
@@ -2127,10 +2156,32 @@ mod tests {
             },
             |_| {},
         );
+        // This daemon has no native engine.
+        let mut engines: HashMap<&'static str, Arc<dyn TurnEngine>> = HashMap::new();
+        engines.insert("provider", r.engine.clone());
+        let sup = BotSupervisor::new(
+            r.store.clone(),
+            r.helper.clone(),
+            r.host.clone(),
+            r.approvals.clone(),
+            r.paths.clone(),
+            engines,
+            base_config(&r.relaunches),
+        );
+        r.engine.attach(&sup);
+        let r = Rig { sup, ..r };
         let e = r.push("x");
         r.sup.start();
         wait_until("failed", || r.state(&e.id) == InboxState::Failed).await;
         assert!(r.engine.contexts.lock().is_empty());
+        let reports = r.host.reports.lock().clone();
+        assert_eq!(reports.len(), 1);
+        assert!(
+            reports[0]
+                .1
+                .starts_with("Turn not started: engine_not_available. "),
+            "{reports:?}"
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -2645,31 +2696,84 @@ mod tests {
         );
     }
 
-    /// Ruling (T11): a turn that fails before its run opens says why in the home thread; any
-    /// other failure is already shown by the thread's failed run, so nothing more is posted.
+    fn native(bot: &mut Bot) {
+        bot.engine = BotEngine::Native {
+            vendor: crate::NativeVendor::Anthropic,
+            model: "claude-opus-5-5".into(),
+            secret_id: "BOT_ANTHROPIC_API_KEY".into(),
+        };
+    }
+
+    fn failed(error: &str) -> Vec<FakeStep> {
+        vec![FakeStep::Outcome(TurnOutcome::Failed {
+            error: error.into(),
+        })]
+    }
+
+    /// Ruling (T11): a native turn that fails before its run opens says why in the home
+    /// thread, at most once per code and bot every 10 minutes (T12 m5); the entry fails each
+    /// time. A failure the thread already shows posts nothing.
     #[tokio::test]
-    async fn failure_before_the_run_is_reported_once() {
-        let r = rig();
-        r.engine.script(vec![FakeStep::Outcome(TurnOutcome::Failed {
-            error: "missing_api_key: add the Anthropic API key in the bot settings".into(),
-        })]);
-        r.engine.script(vec![FakeStep::Outcome(TurnOutcome::Failed {
-            error: "provider_failed".into(),
-        })]);
-        let first = r.push("x");
-        let second = r.push("y");
+    async fn failure_before_the_run_is_reported_once_per_window() {
+        let skew = Arc::new(std::sync::atomic::AtomicI64::new(0));
+        let s = skew.clone();
+        let r = rig_with(native, move |c| {
+            c.now =
+                Arc::new(move || chrono::Utc::now().timestamp_millis() + s.load(Ordering::SeqCst));
+        });
+        let missing = "missing_api_key: add the Anthropic API key in the bot settings";
+        r.engine.script(failed(missing));
+        r.engine.script(failed(missing));
+        r.engine.script(failed("provider_failed"));
+        r.engine.script(vec![FakeStep::Panic]);
+        let entries: Vec<_> = (0..4).map(|n| r.push(&format!("e{n}"))).collect();
         r.sup.start();
-        wait_until("failed", || r.state(&second.id) == InboxState::Failed).await;
-        assert_eq!(r.state(&first.id), InboxState::Failed);
-        let reports = r.host.reports.lock().clone();
+        for e in &entries {
+            wait_until("failed", || r.state(&e.id) == InboxState::Failed).await;
+        }
+        let texts = |r: &Rig| -> Vec<String> {
+            r.host
+                .reports
+                .lock()
+                .iter()
+                .map(|(_, t)| t.clone())
+                .collect()
+        };
         assert_eq!(
-            reports,
-            [(
-                r.bot().home_thread_id,
-                "Turn not started: missing_api_key. Add the Anthropic API key in the bot settings."
-                    .to_string()
-            )]
+            texts(&r),
+            [
+                "Turn not started: missing_api_key. Add the vendor's API key in the bot settings.",
+                "Turn not started: engine_panicked. The engine stopped on an internal error; try again, and see the daemon log if it repeats.",
+            ]
         );
+        assert!(
+            r.host
+                .reports
+                .lock()
+                .iter()
+                .all(|(t, _)| *t == r.bot().home_thread_id)
+        );
+
+        // Past the window, the same failure is reported again.
+        skew.store(11 * 60 * 1000, Ordering::SeqCst);
+        r.engine.script(failed(missing));
+        let late = r.push("late");
+        r.sup.notify(BOT);
+        wait_until("failed", || r.state(&late.id) == InboxState::Failed).await;
+        assert_eq!(texts(&r).len(), 3);
+    }
+
+    /// T12 m2: the report is the native engine's; a provider bot's failure is its thread's.
+    #[tokio::test]
+    async fn provider_failure_is_never_reported() {
+        let r = rig();
+        r.engine.script(failed(
+            "missing_api_key: add the Anthropic API key in the bot settings",
+        ));
+        let e = r.push("x");
+        r.sup.start();
+        wait_until("failed", || r.state(&e.id) == InboxState::Failed).await;
+        assert!(r.host.reports.lock().is_empty());
     }
 
     #[tokio::test]

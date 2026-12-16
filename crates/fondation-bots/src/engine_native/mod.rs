@@ -76,43 +76,86 @@ pub const NATIVE_TURN_NOT_SENT: &str = "native_turn_not_sent";
 /// Start of the error of a native turn whose run the daemon never started (the run host).
 pub const NATIVE_TURN_NOT_STARTED: &str = "native_turn_not_started";
 
-/// Codes of the failures that end a turn before its run opens in the home thread (or, for
-/// [`NATIVE_TURN_NOT_STARTED`], before it starts): no failed run shows them there.
-const NOT_STARTED_CODES: [&str; 8] = [
-    HOME_UNAVAILABLE_ERROR,
-    MISSING_KEY_ERROR,
-    UNPRICED_MODEL_ERROR,
-    INVALID_SECRET_ID_ERROR,
-    MODEL_VENDOR_ERROR,
-    INVALID_BOT_ID_ERROR,
-    NATIVE_TURN_NOT_SENT,
-    NATIVE_TURN_NOT_STARTED,
+/// Error of a native turn whose job ended without an outcome (its run task stopped on an
+/// internal error): the run host closes the run.
+pub const NATIVE_TURN_LOST: &str = "native_turn_lost";
+
+/// Failures that end a native turn before its run opens in the home thread (or before it
+/// starts), so no failed run shows them there: `(error or error prefix, code, fixed detail)`.
+/// The detail is fixed text: the daemon's own text after the code (an orchestrator error, a
+/// path) never reaches the report. `engine panicked` and `native_turn_lost` may come after the
+/// run opened; neither path emits `TurnFailed`, so the report is still the only trace.
+const NOT_STARTED: [(&str, &str, &str); 11] = [
+    (
+        HOME_UNAVAILABLE_ERROR,
+        HOME_UNAVAILABLE_ERROR,
+        "The daemon has no usable home folder; restart it from the Fondation app",
+    ),
+    (
+        MISSING_KEY_ERROR,
+        MISSING_KEY_ERROR,
+        "Add the vendor's API key in the bot settings",
+    ),
+    (
+        UNPRICED_MODEL_ERROR,
+        UNPRICED_MODEL_ERROR,
+        "Pick a model from the list, or add its price in the usage settings",
+    ),
+    (
+        INVALID_SECRET_ID_ERROR,
+        INVALID_SECRET_ID_ERROR,
+        "Store the key under the vendor's BOT_ name in the bot settings",
+    ),
+    (
+        MODEL_VENDOR_ERROR,
+        MODEL_VENDOR_ERROR,
+        "Pick one of the vendor's models in the bot settings",
+    ),
+    (
+        INVALID_BOT_ID_ERROR,
+        INVALID_BOT_ID_ERROR,
+        "The bot's id is not valid; create the bot again",
+    ),
+    (
+        NATIVE_TURN_NOT_SENT,
+        NATIVE_TURN_NOT_SENT,
+        "The daemon refused the turn; try again",
+    ),
+    (
+        NATIVE_TURN_NOT_STARTED,
+        NATIVE_TURN_NOT_STARTED,
+        "The run did not start in time; try again",
+    ),
+    (
+        NATIVE_TURN_LOST,
+        NATIVE_TURN_LOST,
+        "The turn stopped on an internal error; try again, and see the daemon log if it repeats",
+    ),
+    (
+        crate::supervisor::ENGINE_MISSING,
+        "engine_not_available",
+        "This daemon cannot run the bot's engine; update Fondation",
+    ),
+    (
+        crate::supervisor::ENGINE_PANICKED,
+        "engine_panicked",
+        "The engine stopped on an internal error; try again, and see the daemon log if it repeats",
+    ),
 ];
 
-/// The supervisor's home thread report for a failed turn whose run never opened (Ruling T11):
-/// `Turn not started: <code>. <Detail>.` `None` for any other error: a failure after the run
-/// opened is already shown by the thread's failed run. The errors these codes start are
-/// built from fixed text before the key is read (or by the daemon), so they hold no secret.
-pub fn not_started_report(error: &str) -> Option<String> {
-    let (code, detail) = match error.split_once(": ") {
-        Some((code, detail)) => (code, Some(detail.trim())),
-        None => (error, None),
-    };
-    if !NOT_STARTED_CODES.contains(&code) {
-        return None;
-    }
-    let mut out = format!("Turn not started: {code}.");
-    if let Some(d) = detail.filter(|d| !d.is_empty()) {
-        let mut chars = d.chars();
-        let first = chars.next().map(|c| c.to_uppercase().collect::<String>());
-        out.push(' ');
-        out.push_str(&first.unwrap_or_default());
-        out.push_str(chars.as_str());
-        if !out.ends_with('.') {
-            out.push('.');
-        }
-    }
-    Some(out)
+/// The supervisor's home thread report for a native turn that failed before its run opened
+/// (Ruling T11): `(code, "Turn not started: <code>. <fixed detail>.")`. `None` for any other
+/// error: a failure after the run opened is already shown by the thread's failed run.
+pub fn not_started_report(error: &str) -> Option<(&'static str, String)> {
+    NOT_STARTED
+        .iter()
+        .find(|(m, _, _)| {
+            error == *m
+                || error
+                    .strip_prefix(m)
+                    .is_some_and(|rest| rest.starts_with(": "))
+        })
+        .map(|(_, code, detail)| (*code, format!("Turn not started: {code}. {detail}.")))
 }
 
 /// Text of a refused `secretId` (the turn's error after [`INVALID_SECRET_ID_ERROR`], and the
@@ -213,8 +256,9 @@ pub struct NativeEngineDeps {
     pub store: Arc<FondationStore>,
     /// `~/.fondation/bots`: a bot's folder is `bots_root/<id>`.
     pub bots_root: PathBuf,
-    /// The user's home folder (protected locations, `~` in paths). Not absolute (empty when
-    /// `HOME` is unset): every turn fails with [`HOME_UNAVAILABLE_ERROR`].
+    /// The user's home folder (protected locations, `~` in paths). Not usable (empty when
+    /// `HOME` is unset, `/`, inside the data dir: [`native_policy::usable_home`]): every turn
+    /// fails with [`HOME_UNAVAILABLE_ERROR`].
     pub home: PathBuf,
     pub clients: ClientFactory,
 }
@@ -281,13 +325,11 @@ impl TurnEngine for NativeEngine {
             tracing::warn!(bot_id = %bot_id, vendor = vendor.slug(), "{event}");
             TurnOutcome::Failed { error }
         };
-        // Without a home folder the protected locations (`~/.ssh`...) cannot be placed.
-        if !self.deps.home.is_absolute() {
+        // Without a usable home folder the protected locations (`~/.ssh`...) cannot be placed.
+        if !native_policy::usable_home(&self.deps.home, self.deps.store.data_dir()) {
             return fail(
                 "bot_native_home_unavailable",
-                format!(
-                    "{HOME_UNAVAILABLE_ERROR}: the daemon has no home folder (HOME is not set)"
-                ),
+                format!("{HOME_UNAVAILABLE_ERROR}: the daemon has no usable home folder"),
             );
         }
         let other_vendor = |m: &str| NativeVendor::of_model(m).is_some_and(|v| v != vendor);
@@ -413,45 +455,76 @@ mod not_started_tests {
     use super::*;
 
     #[test]
-    fn only_failures_before_the_run_get_a_report() {
+    fn reports_use_a_fixed_detail_per_code() {
         let cases = [
             (
                 "missing_api_key: add the OpenAI API key in the bot settings",
-                Some(
-                    "Turn not started: missing_api_key. Add the OpenAI API key in the bot settings.",
-                ),
+                "missing_api_key",
+                "Turn not started: missing_api_key. Add the vendor's API key in the bot settings.",
             ),
             (
                 "model_vendor_mismatch: the model is not one of Anthropic's models",
-                Some(
-                    "Turn not started: model_vendor_mismatch. The model is not one of Anthropic's models.",
-                ),
-            ),
-            ("invalid_bot_id", Some("Turn not started: invalid_bot_id.")),
-            (
-                "unpriced_model: the model has no price; pick one from the list",
-                Some(
-                    "Turn not started: unpriced_model. The model has no price; pick one from the list.",
-                ),
+                "model_vendor_mismatch",
+                "Turn not started: model_vendor_mismatch. Pick one of the vendor's models in the bot settings.",
             ),
             (
-                "invalid_secret_id: the xAI Grok key must be stored as BOT_XAI_API_KEY",
-                Some(
-                    "Turn not started: invalid_secret_id. The xAI Grok key must be stored as BOT_XAI_API_KEY.",
-                ),
+                "invalid_bot_id",
+                "invalid_bot_id",
+                "Turn not started: invalid_bot_id. The bot's id is not valid; create the bot again.",
             ),
             (
-                "native_turn_not_started: the run did not start in 120 s",
-                Some("Turn not started: native_turn_not_started. The run did not start in 120 s."),
+                "engine not available",
+                "engine_not_available",
+                "Turn not started: engine_not_available. This daemon cannot run the bot's engine; update Fondation.",
             ),
-            // Shown by the thread's failed run already, or not a code.
-            ("refusal: unspecified", None),
-            ("missing_api_key_x: y", None),
-            ("Stopped: unexpected stop reason pause", None),
-            ("", None),
+            (
+                "engine panicked",
+                "engine_panicked",
+                "Turn not started: engine_panicked. The engine stopped on an internal error; try again, and see the daemon log if it repeats.",
+            ),
+            (
+                "native_turn_lost",
+                "native_turn_lost",
+                "Turn not started: native_turn_lost. The turn stopped on an internal error; try again, and see the daemon log if it repeats.",
+            ),
         ];
-        for (error, want) in cases {
-            assert_eq!(not_started_report(error).as_deref(), want, "{error}");
+        for (error, code, report) in cases {
+            assert_eq!(
+                not_started_report(error),
+                Some((code, report.to_string())),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn daemon_text_never_reaches_a_report() {
+        // The detail after the code is the daemon's text (an orchestrator error, a path...):
+        // the report keeps the code's fixed detail only.
+        let (code, report) =
+            not_started_report("native_turn_not_sent: Thread busy: /Users/q/secret-project")
+                .unwrap();
+        assert_eq!(code, NATIVE_TURN_NOT_SENT);
+        assert!(
+            !report.contains("secret-project") && !report.contains("busy"),
+            "{report}"
+        );
+        for code in NOT_STARTED.iter().map(|e| e.0) {
+            let (_, report) = not_started_report(&format!("{code}: LEAK")).unwrap();
+            assert!(!report.contains("LEAK"), "{report}");
+        }
+    }
+
+    #[test]
+    fn other_failures_get_no_report() {
+        for error in [
+            "refusal: unspecified",
+            "missing_api_key_x: y",
+            "Stopped: unexpected stop reason pause",
+            "engine not available yet",
+            "",
+        ] {
+            assert_eq!(not_started_report(error), None, "{error}");
         }
     }
 }

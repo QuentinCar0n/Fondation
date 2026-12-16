@@ -145,6 +145,27 @@ struct Node {
 /// The protected locations of one daemon and user. [`ProtectedRoots::load`] stats every
 /// location; [`decide_native`] stats them again at each call (about 40 locations, well under a
 /// millisecond), so a location created during the turn is matched by identity too.
+/// Whether `home` can be the native engine's home folder: absolute, not the file system root
+/// (`HOME=/` would put `~/.ssh` at `/.ssh`), and not inside a protected root that does not
+/// derive from the home (the daemon's `data_dir`, the vault deliveries). Otherwise every turn
+/// fails with `home_unavailable`.
+pub fn usable_home(home: &Path, data_dir: &Path) -> bool {
+    if !home.is_absolute() {
+        return false;
+    }
+    let real = canonical(home).unwrap_or_else(|| home.to_path_buf());
+    if real.parent().is_none() {
+        return false;
+    }
+    let vault = std::env::temp_dir().join(VAULT_DELIVERY_FOLDER);
+    let inside = |root: &Path| {
+        real.starts_with(root)
+            || canonical(root).is_some_and(|r| real.starts_with(r))
+            || is_within(home, root)
+    };
+    !inside(data_dir) && !inside(&vault)
+}
+
 #[derive(Debug, Clone)]
 pub struct ProtectedRoots {
     home_path: PathBuf,

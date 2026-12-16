@@ -26,7 +26,8 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, put};
 use fondation_bots::engine_native::{
-    NATIVE_TURN_NOT_SENT, NATIVE_TURN_NOT_STARTED, NativeJob, NativeRunHost, SecretVault,
+    NATIVE_TURN_LOST, NATIVE_TURN_NOT_SENT, NATIVE_TURN_NOT_STARTED, NativeJob, NativeRunHost,
+    SecretVault,
 };
 use fondation_bots::{Bot, BotEngine, NativeVendor, TurnOutcome};
 use fondation_protocol::{
@@ -48,8 +49,6 @@ const NATIVE_LABEL: &str = "Fondation native";
 pub const NATIVE_JOB_MISSING: &str = "native_job_missing";
 /// `TurnFailed` code of a native turn whose engine failed; the message is the engine's error.
 pub const NATIVE_ENGINE_FAILED: &str = "native_engine";
-/// Error of a native turn whose staged job was dropped before it ran.
-pub const NATIVE_TURN_LOST: &str = "native_turn_lost";
 const DAEMON_GONE: &str = "daemon_unavailable";
 /// Reason of the `CancelRun` the run host sends when the bot's turn is stopped.
 pub const STOP_REASON: &str = "bot_stopped";
@@ -418,8 +417,10 @@ impl NativeRunHost for RemoteNativeRunHost {
             }
         };
         // A run the loop ended on its own stop (turn token) is still open: close it. After a
-        // client's stop the run is already cancelled and this changes nothing.
-        if matches!(outcome, TurnOutcome::Interrupted) {
+        // client's stop the run is already cancelled and this changes nothing. A job that ended
+        // without an outcome (its run task stopped on an internal error) left its run open too.
+        let lost = matches!(&outcome, TurnOutcome::Failed { error } if error == NATIVE_TURN_LOST);
+        if lost || matches!(outcome, TurnOutcome::Interrupted) {
             Self::cancel_run(&rt, &thread_id);
         }
         outcome
@@ -712,45 +713,62 @@ mod tests {
         }
     }
 
-    /// M5: `SendTurn` accepted but the run never reaches the adapter (here: no adapter under
-    /// the native id): the host gives the job up after its start timeout and fails the turn.
-    #[tokio::test]
-    async fn run_that_never_starts_fails_and_is_cleaned_up() {
+    /// A runtime over `reg` with the thread `thread_id` of `provider` in its own project.
+    fn runtime_with_threads(
+        dir: &std::path::Path,
+        reg: Arc<fondation_providers::ProviderRegistry>,
+        threads: &[(&str, &str)],
+    ) -> Arc<FondationRuntime> {
         use fondation_auth::{AssetStore, HostIdentity};
-        let dir = tempfile::tempdir().unwrap();
-        let id = HostIdentity::load_or_create(&dir.path().join("id.json")).unwrap();
-        let store =
-            Arc::new(fondation_store::FondationStore::open(&dir.path().join("db")).unwrap());
-        let assets = Arc::new(AssetStore::new(dir.path().join("assets")).unwrap());
-        let reg = Arc::new(fondation_providers::ProviderRegistry::default());
+        let id = HostIdentity::load_or_create(&dir.join("id.json")).unwrap();
+        let store = Arc::new(fondation_store::FondationStore::open(&dir.join("db")).unwrap());
+        let assets = Arc::new(AssetStore::new(dir.join("assets")).unwrap());
         let rt = FondationRuntime::new(id, store, assets, reg, 4321);
         rt.dispatch_bot_runtime(CommandEnvelope {
             idempotency_key: "p".into(),
             command: OrchestrationCommand::CreateProject {
                 project_id: "prj_n".into(),
                 name: "N".into(),
-                root_path: dir.path().display().to_string(),
+                root_path: dir.display().to_string(),
             },
         })
         .unwrap();
-        rt.dispatch_bot_runtime(CommandEnvelope {
-            idempotency_key: "t".into(),
-            command: OrchestrationCommand::CreateThread {
-                thread_id: "thr_n".into(),
-                project_id: "prj_n".into(),
-                title: "N".into(),
-                provider_instance_id: NATIVE_INSTANCE_ID.into(),
-                model_id: Some("claude-opus-5-5".into()),
-                runtime_mode: RuntimeMode::FullAccess,
-                interaction_mode: Default::default(),
-                use_worktree: false,
-                base_branch: None,
-                parent_thread_id: None,
-                link_origin: None,
-                is_side_chat: false,
-            },
-        })
-        .unwrap();
+        for (thread_id, provider) in threads {
+            rt.dispatch_bot_runtime(CommandEnvelope {
+                idempotency_key: format!("t_{thread_id}"),
+                command: OrchestrationCommand::CreateThread {
+                    thread_id: thread_id.to_string(),
+                    project_id: "prj_n".into(),
+                    title: "N".into(),
+                    provider_instance_id: provider.to_string(),
+                    model_id: Some("claude-opus-5-5".into()),
+                    runtime_mode: RuntimeMode::FullAccess,
+                    interaction_mode: Default::default(),
+                    use_worktree: false,
+                    base_branch: None,
+                    parent_thread_id: None,
+                    link_origin: None,
+                    is_side_chat: false,
+                },
+            })
+            .unwrap();
+        }
+        rt
+    }
+
+    fn run_state(rt: &FondationRuntime, thread_id: &str) -> fondation_protocol::RunState {
+        rt.store.load_orchestrator_state().unwrap().threads[thread_id]
+            .run_state
+            .clone()
+    }
+
+    /// M5: `SendTurn` accepted but the run never reaches the adapter (here: no adapter under
+    /// the native id): the host gives the job up after its start timeout and fails the turn.
+    #[tokio::test]
+    async fn run_that_never_starts_fails_and_is_cleaned_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let reg = Arc::new(fondation_providers::ProviderRegistry::default());
+        let rt = runtime_with_threads(dir.path(), reg, &[("thr_n", NATIVE_INSTANCE_ID)]);
         let adapter = Arc::new(NativeBotAdapter::new());
         let mut host = RemoteNativeRunHost::new(&rt, adapter.clone());
         host.start_timeout = Duration::from_millis(300);
@@ -902,5 +920,146 @@ mod tests {
         assert_eq!(a.instance_id(), NATIVE_INSTANCE_ID);
         assert_eq!(a.driver_kind(), NATIVE_INSTANCE_ID);
         assert_eq!(a.label(), "Fondation native");
+    }
+
+    /// T12 m4: a job whose run task stops on an internal error (here: a panic) hands no
+    /// outcome back: the turn fails `native_turn_lost` and its run is closed, not left running.
+    #[tokio::test]
+    async fn lost_job_fails_the_turn_and_closes_its_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let reg = Arc::new(fondation_providers::ProviderRegistry::default());
+        let adapter = Arc::new(NativeBotAdapter::new());
+        reg.register(adapter.clone());
+        let rt = runtime_with_threads(dir.path(), reg, &[("thr_n", NATIVE_INSTANCE_ID)]);
+        let host = RemoteNativeRunHost::new(&rt, adapter.clone());
+        let out = host
+            .run(
+                &native_bot("thr_n"),
+                "go",
+                CancellationToken::new(),
+                Box::new(|_, _, _| async { panic!("job panics") }.boxed()),
+            )
+            .await;
+        assert_eq!(
+            out,
+            TurnOutcome::Failed {
+                error: NATIVE_TURN_LOST.into()
+            }
+        );
+        for _ in 0..200 {
+            if matches!(
+                run_state(&rt, "thr_n"),
+                fondation_protocol::RunState::Cancelled { .. }
+            ) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("run left open: {:?}", run_state(&rt, "thr_n"));
+    }
+
+    /// What a provider adapter was handed: MCP servers, notes, primary MCP URL.
+    #[derive(Default)]
+    struct Recorder {
+        id: String,
+        seen: Mutex<Vec<(usize, usize, Option<String>)>>,
+    }
+
+    #[async_trait]
+    impl ProviderAdapter for Recorder {
+        fn instance_id(&self) -> &str {
+            &self.id
+        }
+        fn label(&self) -> &str {
+            "Recorder"
+        }
+        fn driver_kind(&self) -> &str {
+            "recorder"
+        }
+        fn default_model(&self) -> Option<String> {
+            None
+        }
+        fn models(&self) -> Vec<ModelDescriptor> {
+            Vec::new()
+        }
+        fn capabilities(&self) -> ProviderCapabilities {
+            NativeBotAdapter::new().capabilities()
+        }
+        async fn health_check(&self) -> (bool, Option<String>) {
+            (true, None)
+        }
+        async fn run_turn(
+            &self,
+            req: TurnRequest,
+            tx: mpsc::UnboundedSender<ProviderEvent>,
+        ) -> Result<(), ProviderError> {
+            self.seen.lock().push((
+                req.session_mcp.servers.len(),
+                req.session_mcp.notes.len(),
+                req.mcp_endpoint_url.clone(),
+            ));
+            let _ = tx.send(ProviderEvent::TurnCompleted {
+                thread_id: req.thread_id,
+                run_id: req.run_id,
+            });
+            Ok(())
+        }
+        async fn cancel_turn(&self, _thread_id: &str) -> Result<(), ProviderError> {
+            Ok(())
+        }
+    }
+
+    /// T12 m6 (Ruling T11): a native turn gets no MCP session and no primary MCP URL; another
+    /// provider's turn on the same daemon still gets its primary URL.
+    #[tokio::test]
+    async fn native_turn_gets_no_mcp_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let reg = Arc::new(fondation_providers::ProviderRegistry::default());
+        let native = Arc::new(Recorder {
+            id: NATIVE_INSTANCE_ID.into(),
+            ..Recorder::default()
+        });
+        let other = Arc::new(Recorder {
+            id: "other".into(),
+            ..Recorder::default()
+        });
+        reg.register(native.clone());
+        reg.register(other.clone());
+        let rt = runtime_with_threads(
+            dir.path(),
+            reg,
+            &[("thr_n", NATIVE_INSTANCE_ID), ("thr_o", "other")],
+        );
+        for thread_id in ["thr_n", "thr_o"] {
+            rt.dispatch_bot_runtime(CommandEnvelope {
+                idempotency_key: format!("s_{thread_id}"),
+                command: OrchestrationCommand::SendTurn {
+                    thread_id: thread_id.into(),
+                    run_id: format!("run_{thread_id}"),
+                    text: "go".into(),
+                    attachments: vec![],
+                    model_id: None,
+                    provider_instance_id: None,
+                    runtime_mode: None,
+                    interaction_mode: None,
+                    model_options: None,
+                    sender: None,
+                },
+            })
+            .unwrap();
+        }
+        for _ in 0..500 {
+            if !native.seen.lock().is_empty() && !other.seen.lock().is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(native.seen.lock().as_slice(), [(0, 0, None)]);
+        let seen = other.seen.lock();
+        assert_eq!(seen.len(), 1);
+        assert!(
+            seen[0].2.as_deref().is_some_and(|u| u.ends_with("/mcp")),
+            "{seen:?}"
+        );
     }
 }

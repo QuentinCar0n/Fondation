@@ -702,7 +702,7 @@ async fn missing_key_marks_turn_failed() {
     wait_state(&d, &inbox_id, InboxState::Failed).await;
     assert!(vendor.requests().is_empty());
     // Ruling (T11): the failure says why in the home thread, once; no run opens.
-    let report = "Turn not started: missing_api_key. Add the OpenAI API key in the bot settings.";
+    let report = "Turn not started: missing_api_key. Add the vendor's API key in the bot settings.";
     let page = wait_message(&d, &bot, report).await;
     assert_eq!(assistant_texts(&page), [report]);
     assert!(
@@ -742,8 +742,7 @@ async fn model_of_another_vendor_is_reported() {
         .await;
     let inbox_id = d.push(&bot, "Fais quelque chose").await;
     wait_state(&d, &inbox_id, InboxState::Failed).await;
-    let report =
-        "Turn not started: model_vendor_mismatch. The model is not one of Anthropic's models.";
+    let report = "Turn not started: model_vendor_mismatch. Pick one of the vendor's models in the bot settings.";
     let page = wait_message(&d, &bot, report).await;
     assert_eq!(assistant_texts(&page), [report]);
     assert!(vendor.requests().is_empty());

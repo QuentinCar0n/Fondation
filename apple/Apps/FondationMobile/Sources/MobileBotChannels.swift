@@ -362,12 +362,14 @@ struct MobileBotChannels: View {
         }
     }
 
-    /// One write at a time per channel. The daemon's view replaces the shown one on success; a
-    /// refusal goes under `field`, or at the form level when it asks for the API token.
+    /// One settings write at a time across both channels (as on the Mac): each answer carries the
+    /// whole view, so two writes answered out of order could show, then resave, a stale list. The
+    /// daemon's view replaces the shown one on success; a refusal goes under `field`, or at the form
+    /// level when it asks for the API token.
     private func run(_ channel: String, field: Field, onError: (BotChannelError) -> Void = { _ in },
                      onSuccess: () -> Void = {},
                      _ request: () async -> Result<BotChannelsDTO, BotChannelError>) async {
-        guard !busy.contains(channel) else { return }
+        guard !busy.contains(Self.telegram), !busy.contains(Self.imessage) else { return }
         busy.insert(channel)
         writes += 1
         errors[field] = nil

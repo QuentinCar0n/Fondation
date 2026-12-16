@@ -46,6 +46,9 @@ const ENGINE_PANICKED: &str = "engine panicked";
 const GUARD_EVERY: Duration = Duration::from_secs(1);
 /// How often an idle bot loop looks at its inbox without a `notify`.
 const IDLE_WAKE: Duration = Duration::from_secs(1);
+/// Longest wait of the bot loops for the startup status read (the helper's `status` timeout
+/// is 10 s): a dead or hung helper delays the first turns, never blocks them.
+pub const STARTUP_STATUS_WAIT: Duration = Duration::from_secs(11);
 /// Time an engine gets to return after its turn was cancelled.
 const CANCEL_GRACE: Duration = Duration::from_secs(10);
 const OVERHEAD_SAMPLES: usize = 512;
@@ -264,6 +267,12 @@ pub struct BotSupervisor {
     stop_sync: tokio::sync::Mutex<()>,
     /// Serializes `never_capture` sends, so the last one carries the latest list.
     never_capture_sync: tokio::sync::Mutex<()>,
+    /// Serializes `refresh_status` (status read, banner Stop, resync, list), so two resyncs
+    /// never interleave and the second one sees the first's result.
+    refresh_gate: tokio::sync::Mutex<()>,
+    /// Cancelled once the first status read is done (its Stop applied) or failed: bot loops
+    /// wait for it, up to `STARTUP_STATUS_WAIT`, before their first turn.
+    startup_read: CancellationToken,
     /// The helper holds the current never-capture list. Cleared by any helper failure (it may
     /// have restarted without it); the next GUI call or status answer sends it again.
     never_capture_current: AtomicBool,
@@ -424,6 +433,8 @@ impl BotSupervisor {
             banner_gate: tokio::sync::Mutex::new(()),
             stop_sync: tokio::sync::Mutex::new(()),
             never_capture_sync: tokio::sync::Mutex::new(()),
+            refresh_gate: tokio::sync::Mutex::new(()),
+            startup_read: CancellationToken::new(),
             never_capture_current: AtomicBool::new(false),
             helper_synced: AtomicBool::new(false),
             helper_boot: Mutex::default(),
@@ -465,6 +476,7 @@ impl BotSupervisor {
             if let Some(st) = me.refresh_status().await {
                 me.on_status(&st).await;
             }
+            me.startup_read.cancel();
         });
         let me = self.clone();
         tokio::spawn(async move {
@@ -1199,10 +1211,24 @@ impl BotSupervisor {
         .await
     }
 
+    /// Reads the helper's status and resyncs it when needed. A Stop pressed on the banner
+    /// (`stop_requested`) is honoured here, before any resync: `reset_banners` and
+    /// `set_stopped` clear it on the helper, whichever path (startup, `prepare`, the poller)
+    /// read it first.
     async fn refresh_status(&self) -> Option<HelperStatus> {
+        let _g = self.refresh_gate.lock().await;
         match crate::computer::status(self.helper.as_ref()).await {
             Ok(s) => {
                 *self.status.lock() = s.clone();
+                if s.stop_requested && !self.is_stopped() {
+                    tracing::info!("bots_stop_requested_by_helper");
+                    if let Err(e) = self.stop_all().await {
+                        tracing::warn!(error = %e, "bots_stop_failed");
+                    }
+                }
+                // The first read is in and its Stop applied: bot loops may start turns (a
+                // resync that hangs below does not hold them).
+                self.startup_read.cancel();
                 let rebooted = {
                     let mut boot = self.helper_boot.lock();
                     let changed = s.boot_id.is_some() && *boot != s.boot_id;
@@ -1235,6 +1261,7 @@ impl BotSupervisor {
                 tracing::debug!(code = e.code(), "bot_helper_status_failed");
                 self.never_capture_current.store(false, Ordering::SeqCst);
                 self.helper_synced.store(false, Ordering::SeqCst);
+                self.startup_read.cancel();
                 None
             }
         }
@@ -1265,6 +1292,15 @@ impl BotSupervisor {
     }
 
     async fn bot_loop(self: Arc<Self>, bot_id: String, wake: Arc<Notify>, gone: CancellationToken) {
+        // The startup status read first: a Stop pressed on the banner while no daemon listened
+        // applies before a relaunched entry starts.
+        tokio::select! {
+            () = gone.cancelled() => return,
+            () = self.startup_read.cancelled() => {}
+            () = tokio::time::sleep(STARTUP_STATUS_WAIT) => {
+                tracing::warn!(bot_id = %bot_id, "bot_startup_status_wait_timed_out");
+            }
+        }
         loop {
             while !gone.is_cancelled() {
                 match self.take_next(&bot_id) {
@@ -2728,7 +2764,10 @@ mod tests {
     #[tokio::test]
     async fn pause_during_prepare_keeps_paused_banner() {
         let (r, hook) = hooked(rig(), |c| c.poll_every = Duration::from_secs(3600));
-        let (entered, release) = hook.hold_once(|req| req.tool == "status");
+        // The second status read is `prepare`'s (the first is the startup read).
+        let seen = Arc::new(AtomicUsize::new(0));
+        let (entered, release) = hook
+            .hold_once(move |req| req.tool == "status" && seen.fetch_add(1, Ordering::SeqCst) == 1);
         r.engine.script(vec![FakeStep::Gate(gate())]);
         r.push("x");
         r.sup.start();
@@ -3303,6 +3342,117 @@ mod tests {
         let tools = r.helper.tools();
         let reset = tools.iter().position(|t| t == CONTROL_RESET_BANNERS);
         assert!(reset.is_some(), "{tools:?}");
+    }
+
+    /// A-1: a Stop pressed on the banner while the daemon was down, with an entry relaunched
+    /// at startup: the bot loop waits for the startup status read, which stops everything
+    /// before the relaunched turn could start.
+    #[tokio::test]
+    async fn stop_pressed_while_down_stops_the_relaunched_turn() {
+        let r = rig_with(|_| {}, |c| c.poll_every = Duration::from_secs(3600));
+        r.helper.set_status(json!({ "stopRequested": true }));
+        let a = r.push("a");
+        r.store.mark_running(&a.id, 2).unwrap();
+        r.sup.start();
+        wait_until("stopped", || r.sup.is_stopped()).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(r.engine.contexts.lock().is_empty());
+        let relaunched = r.store.next_pending(BOT).unwrap().unwrap();
+        assert_eq!(relaunched.relaunch_of.as_deref(), Some(a.id.as_str()));
+        assert_eq!(r.stopped_args().last(), Some(&true));
+    }
+
+    /// A-1: when `prepare()`'s status read is the one that resyncs the helper (it failed since
+    /// the last read), a Stop it reads is honoured before the resync clears it.
+    #[tokio::test]
+    async fn stop_seen_first_by_prepare_is_honoured_before_the_resync() {
+        let r = rig_with(|_| {}, |c| c.poll_every = Duration::from_secs(3600));
+        r.sup.start();
+        wait_until("startup resync", || {
+            !r.helper.calls_for(CONTROL_RESET_BANNERS).is_empty()
+        })
+        .await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        r.sup.helper_failed(BOT);
+        r.helper.set_status(json!({ "stopRequested": true }));
+        let before = r.helper.call_count();
+        let stops_before = r.stopped_args().len();
+        let e = r.push("x");
+        r.sup.notify(BOT);
+        wait_until("stopped", || r.sup.is_stopped()).await;
+        wait_until("turn over", || r.sup.active_turn(BOT).is_none()).await;
+        assert!(r.engine.contexts.lock().is_empty());
+        assert_eq!(r.state(&e.id), InboxState::Pending);
+        // The resync that followed gave the helper the stop, never `stopped: false`.
+        let tools = r.helper.tools()[before..].to_vec();
+        assert!(
+            tools.iter().any(|t| t == CONTROL_RESET_BANNERS),
+            "{tools:?}"
+        );
+        wait_until("helper told", || r.stopped_args().last() == Some(&true)).await;
+        let after = r.stopped_args()[stops_before..].to_vec();
+        assert!(!after.contains(&false), "{after:?}");
+    }
+
+    /// A-1: bot loops wait for the startup status read, but no longer than
+    /// `STARTUP_STATUS_WAIT` when the helper does not answer.
+    #[tokio::test(start_paused = true)]
+    async fn bot_loops_wait_for_the_startup_status_read() {
+        let (r, hook) = hooked(rig(), |c| c.poll_every = Duration::from_secs(3600));
+        let (entered, release) = hook.hold_once(|req| req.tool == crate::computer::CONTROL_STATUS);
+        let e = r.push("x");
+        r.sup.start();
+        r.sup.notify(BOT);
+        entered.notified().await;
+        tokio::time::sleep(STARTUP_STATUS_WAIT - Duration::from_secs(1)).await;
+        assert!(
+            r.sup.active_turn(BOT).is_none(),
+            "waits for the startup read"
+        );
+        assert_eq!(r.state(&e.id), InboxState::Pending);
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        // Past the wait the entry is taken; its own status read queues behind the held one.
+        wait_until("taken", || r.sup.active_turn(BOT).is_some()).await;
+        release.notify_one();
+        wait_until("entry ran", || r.state(&e.id) == InboxState::Done).await;
+    }
+
+    /// A-1: two status reads that both find the helper unsynced run one resync, not two
+    /// interleaved ones.
+    #[tokio::test]
+    async fn concurrent_refreshes_run_one_resync() {
+        let (r, hook) = hooked(rig(), |c| c.poll_every = Duration::from_secs(3600));
+        r.engine.script(vec![FakeStep::Gate(gate())]);
+        r.push("x");
+        r.sup.start();
+        wait_until("running banner", || {
+            r.banners().iter().any(|b| b == "running")
+        })
+        .await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let resets = || r.helper.calls_for(CONTROL_RESET_BANNERS).len();
+        let n = resets();
+        let before = r.helper.call_count();
+        r.sup.helper_failed(BOT);
+        let (entered, release) = hook.hold_once(|req| req.tool == CONTROL_RESET_BANNERS);
+        let (a, b) = (r.sup.clone(), r.sup.clone());
+        let first = tokio::spawn(async move { a.refresh_status().await });
+        entered.notified().await;
+        let second = tokio::spawn(async move { b.refresh_status().await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        release.notify_one();
+        assert!(first.await.unwrap().is_some());
+        assert!(second.await.unwrap().is_some());
+        assert_eq!(resets(), n + 1);
+        let tools = r.helper.tools()[before..].to_vec();
+        let at = |t: &str| tools.iter().position(|x| x == t);
+        assert!(
+            matches!(
+                (at(CONTROL_RESET_BANNERS), at(CONTROL_SET_STOPPED), at(CONTROL_SET_BANNER)),
+                (Some(a), Some(b), Some(c)) if a < b && b < c
+            ),
+            "{tools:?}"
+        );
     }
 
     /// C1: after a helper failure (it may come back as a new process without banners), the

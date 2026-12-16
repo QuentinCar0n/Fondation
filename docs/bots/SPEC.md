@@ -510,6 +510,15 @@ Captures de chaque écran (Mac, iPhone, iPad) pour la preuve, comme pour la pari
   « never capture » protège la vie privée : un processus local sans jeton ne peut pas la vider.
   Les apps Mac envoient le jeton sur ces écritures ; l'iPhone passe par le tunnel. La lecture
   reste ouverte.
+- `/api/kv` refuse aussi toujours (403) les clés `import.t3.*` : seul l'import des réglages T3
+  les écrit. L'import réel (`POST /api/import/t3-settings` sans `dry_run`) et son annulation
+  (`POST /api/import/t3-settings/undo`) exigent le jeton sous la même règle. L'annulation ne
+  restaure jamais une clé que `/api/kv` garde (registre du coût, `bots.stopped`, prix, réglages
+  des bots, clés de l'import) : un seul prédicat, `kv_key_guarded`, sert aux deux chemins.
+- Tant que l'hôte des bots n'est pas installé au démarrage du démon, ces écritures gardées sont
+  refusées (échec fermé), jamais permises.
+- Les routes de clé de l'app ne suivent aucune redirection : une réponse 307 ou 308 ne renvoie
+  jamais le corps de la clé vers une autre adresse.
 - Limite acceptée : un shell natif en mode Auto dans `work/` peut lire le fichier du jeton d'API
   et passer par l'API avec lui, donc aussi changer les prix. C'est la même classe que la règle
   « shell Auto jugé sur son dossier » ; la porte du jeton ferme seulement l'accès sans jeton.

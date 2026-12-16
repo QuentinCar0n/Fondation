@@ -73,14 +73,15 @@ enum T3JSON {
 
 @MainActor
 public extension FondationStoreViewModel {
-    /// Plan d'import (dry run) ou import réel des réglages T3 de l'hôte du démon.
+    /// Plan d'import (dry run) ou import réel des réglages T3 de l'hôte du démon. Avec le jeton du
+    /// démon local (`daemonData`) : il refuse l'import réel et l'annulation sans lui.
     func importT3Settings(dryRun: Bool) async -> T3ImportPlan? {
         var req = URLRequest(url: baseURL.appendingPathComponent("api/import/t3-settings"))
         req.httpMethod = "POST"
         req.timeoutInterval = 30
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["dry_run": dryRun])
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await daemonData(for: req),
               (resp as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) == true else { return nil }
         return T3JSON.plan(data)
     }
@@ -91,7 +92,7 @@ public extension FondationStoreViewModel {
         var req = URLRequest(url: baseURL.appendingPathComponent("api/import/t3-settings/undo"))
         req.httpMethod = "POST"
         req.timeoutInterval = 30
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await daemonData(for: req),
               (resp as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) == true,
               let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         return (o["restored"] as? [Any])?.count ?? 0

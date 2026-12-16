@@ -812,17 +812,69 @@ pub const SETTING_TOKEN_REFUSED: &str = "Changing bots settings needs the Fondat
 /// Refusal of a price change without the API token while it is required (401).
 pub const PRICE_TOKEN_REFUSED: &str = "Changing model prices needs the Fondation API token (Authorization: Bearer), even on this Mac.";
 
-/// `/api/kv` refuses writes and deletes on every `bots.` key but the bots settings
-/// ([`CLIENT_BOTS_KV_KEYS`]), with this text (403). Only the daemon writes the others through
-/// its store: `bots.stopped` (clients use the `/api/bots` routes `stop-all`, `resume-all`,
-/// `state`) and the cost ledger `bots.cost.<bot>.<day>` (I2: no request resets a day's spend).
+/// Refusal of a T3 settings import or undo without the API token while it is required (401).
+pub const IMPORT_TOKEN_REFUSED: &str = "Importing or undoing T3 settings needs the Fondation API token (Authorization: Bearer), even on this Mac.";
+/// Keys only the T3 settings import writes (`t3_import`: its backup, last run and the client
+/// preferences it publishes). The undo replays the backup, so no request may plant one (B-I1).
+pub const IMPORT_KV_PREFIX: &str = "import.t3.";
+
+/// `/api/kv` refuses writes and deletes on these keys, with this text (403):
+/// - every `bots.` key but the bots settings ([`CLIENT_BOTS_KV_KEYS`]). Only the daemon writes
+///   them through its store: `bots.stopped` (clients use the `/api/bots` routes `stop-all`,
+///   `resume-all`, `state`) and the cost ledger `bots.cost.<bot>.<day>` (I2: no request resets
+///   a day's spend);
+/// - every `import.t3.` key ([`IMPORT_KV_PREFIX`]): only the importer writes them.
 pub fn kv_write_refused(key: &str) -> Option<String> {
+    if key.starts_with(IMPORT_KV_PREFIX) {
+        return Some(format!(
+            "{key} is written by the T3 settings import only and cannot be written through /api/kv."
+        ));
+    }
     (key.starts_with("bots.") && !CLIENT_BOTS_KV_KEYS.contains(&key)).then(|| {
         format!(
             "{key} is managed by the Fondation daemon and cannot be written through /api/kv; \
              use the /api/bots routes (stop-all, resume-all, state)."
         )
     })
+}
+
+/// Keys whose `/api/kv` writes need the API token ([`kv_token_refusal`]): the model prices and
+/// the bots settings.
+pub fn kv_key_needs_token(key: &str) -> bool {
+    kv_key_is_prices(key) || CLIENT_BOTS_KV_KEYS.contains(&key)
+}
+
+/// Every key `/api/kv` guards (refused, or token only). The one predicate for any path that
+/// writes the KV from data it did not build itself, such as the T3 import's undo replaying its
+/// backup (B-I1): such a path skips these keys, so the lists cannot drift.
+pub fn kv_key_guarded(key: &str) -> bool {
+    kv_write_refused(key).is_some() || kv_key_needs_token(key)
+}
+
+/// Whether a guarded HTTP write outside `/api/bots` (prices, bots settings through `/api/kv`,
+/// T3 import and undo) lacks the API token while it is required: required unless
+/// `FONDATION_BOTS_LOCAL_TOKEN=0`, the Fondation Connect tunnel and the token accepted. Before
+/// the bot host is installed the token counts as required (fails closed, B-m1). The command
+/// path ([`local_token_refusal`]) keeps the host's flag only: commands the daemon dispatches in
+/// process before the install (boot recovery) carry no request auth.
+fn guarded_write_token_refused(rt: &FondationRuntime) -> bool {
+    let required = rt.bot_host.get().is_none_or(|h| h.local_token_required());
+    let without_token = matches!(
+        local_guard::current_request_auth(),
+        None | Some(RequestAuth::NoToken)
+    );
+    required && without_token
+}
+
+/// Refusal of a T3 settings import that writes (not a dry run) or of its undo, from a local
+/// request without the API token, under the rule of [`needs_local_token`]: both write the KV
+/// and the provider instances.
+pub fn import_write_refused(rt: &FondationRuntime) -> Option<&'static str> {
+    let refused = guarded_write_token_refused(rt);
+    if refused {
+        tracing::warn!("t3_import_without_token_refused");
+    }
+    refused.then_some(IMPORT_TOKEN_REFUSED)
 }
 
 /// Whether `/api/kv/{key}` holds the model prices (`usage.model_prices`): its writes follow
@@ -838,10 +890,10 @@ pub fn kv_token_refusal(rt: &FondationRuntime, key: &str) -> Option<&'static str
     if kv_key_is_prices(key) {
         return price_write_refused(rt);
     }
-    if !CLIENT_BOTS_KV_KEYS.contains(&key) {
+    if !kv_key_needs_token(key) {
         return None;
     }
-    let refused = local_token_refusal(rt.bot_host.get().map(Arc::as_ref)).is_some();
+    let refused = guarded_write_token_refused(rt);
     if refused {
         tracing::warn!("bots_setting_write_without_token_refused");
     }
@@ -853,7 +905,7 @@ pub fn kv_token_refusal(rt: &FondationRuntime, key: &str) -> Option<&'static str
 /// [`needs_local_token`]: required unless `FONDATION_BOTS_LOCAL_TOKEN=0`, the Fondation Connect
 /// tunnel accepted. Prices set what a native bot's turn costs against its daily cap.
 pub fn price_write_refused(rt: &FondationRuntime) -> Option<&'static str> {
-    let refused = local_token_refusal(rt.bot_host.get().map(Arc::as_ref)).is_some();
+    let refused = guarded_write_token_refused(rt);
     if refused {
         tracing::warn!("price_write_without_token_refused");
     }
@@ -1155,7 +1207,7 @@ async fn bots_gate(State(gate): State<Arc<GateState>>, req: Request, next: Next)
             let required = gate
                 .host
                 .as_deref()
-                .is_some_and(RuntimeBotHost::local_token_required);
+                .is_none_or(RuntimeBotHost::local_token_required);
             if required && gate.guard.auth_of(&auth) == RequestAuth::NoToken {
                 tracing::warn!(method = %req.method(), "bot_request_without_token_refused");
                 return refusal(
@@ -2590,6 +2642,132 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(s.status(), StatusCode::OK);
+    }
+
+    /// B-I1: no request plants a T3 import backup (`import.t3.*` refused through `/api/kv`, token
+    /// or not), the import and its undo need the API token, and an undo of a planted backup
+    /// leaves the cost ledger, the prices and the never-capture list as they are.
+    #[tokio::test]
+    async fn t3_import_undo_cannot_replay_guarded_keys() {
+        let r = rig(false).await;
+        r.rt.bot_host.get().unwrap().set_local_token_required(true);
+        let token = local_guard::ensure_token(r.rt.store.data_dir()).unwrap();
+        let send = |method: &str, uri: &str, body: serde_json::Value, auth: bool| {
+            let mut req = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("Host", "127.0.0.1")
+                .header("Content-Type", "application/json");
+            if auth {
+                req = req.header("Authorization", format!("Bearer {token}"));
+            }
+            let mut req = req.body(Body::from(body.to_string())).unwrap();
+            req.extensions_mut().insert(ConnectInfo(
+                "127.0.0.1:50000".parse::<SocketAddr>().unwrap(),
+            ));
+            crate::build_router(Arc::clone(&r.rt)).oneshot(req)
+        };
+        let cost = format!("bots.cost.{BOT}.2026-12-16");
+        let trap = serde_json::json!({"kv": {
+            cost.clone(): null,
+            "usage.model_prices": [{"model_id": "claude-opus-5-5", "map_to": "claude-haiku-5-5"}],
+            "bots.never_capture": [],
+        }, "providers": {}});
+        for key in [
+            "import.t3.backup",
+            "import.t3.clientPrefs",
+            "import.t3.last",
+        ] {
+            for auth in [false, true] {
+                let s = send("PUT", &format!("/api/kv/{key}"), trap.clone(), auth)
+                    .await
+                    .unwrap();
+                assert_eq!(s.status(), StatusCode::FORBIDDEN, "{key} auth={auth}");
+            }
+        }
+        assert_eq!(
+            r.rt.store.get_kv(crate::t3_import::BACKUP_KEY).unwrap(),
+            None
+        );
+
+        // A backup planted in the store itself (as a local process with the database could).
+        let spent = serde_json::json!({"day": "2026-12-16", "microUsd": 4_900_000});
+        let prices = serde_json::json!([{"model_id": "claude-opus-5-5", "input": 15.0}]);
+        let never = serde_json::json!(["com.1password.1password"]);
+        r.rt.store.put_kv(&cost, &spent, 1).unwrap();
+        r.rt.store.put_kv("usage.model_prices", &prices, 1).unwrap();
+        r.rt.store.put_kv("bots.never_capture", &never, 1).unwrap();
+        r.rt.store
+            .put_kv(crate::t3_import::BACKUP_KEY, &trap, 1)
+            .unwrap();
+        let undo = "/api/import/t3-settings/undo";
+        let s = send("POST", undo, serde_json::json!({}), false)
+            .await
+            .unwrap();
+        assert_eq!(s.status(), StatusCode::UNAUTHORIZED);
+        let s = send(
+            "POST",
+            "/api/import/t3-settings",
+            serde_json::json!({"dry_run": false}),
+            false,
+        )
+        .await
+        .unwrap();
+        assert_eq!(s.status(), StatusCode::UNAUTHORIZED);
+        assert!(
+            r.rt.store
+                .get_kv(crate::t3_import::BACKUP_KEY)
+                .unwrap()
+                .is_some()
+        );
+        let s = send("POST", undo, serde_json::json!({}), true)
+            .await
+            .unwrap();
+        assert_eq!(s.status(), StatusCode::OK);
+        assert_eq!(r.rt.store.get_kv(&cost).unwrap(), Some(spent));
+        assert_eq!(
+            r.rt.store.get_kv("usage.model_prices").unwrap(),
+            Some(prices)
+        );
+        assert_eq!(
+            r.rt.store.get_kv("bots.never_capture").unwrap(),
+            Some(never)
+        );
+        // The guard and the undo share one predicate.
+        for key in [
+            cost.as_str(),
+            "usage.model_prices",
+            "bots.never_capture",
+            "bots.stopped",
+            "import.t3.backup",
+        ] {
+            assert!(kv_key_guarded(key), "{key}");
+        }
+        assert!(!kv_key_guarded("settings.autoPullDefault"));
+    }
+
+    /// B-m1: before the bot host is installed, the guarded writes fail closed.
+    #[test]
+    fn guarded_writes_fail_closed_without_the_bot_host() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = HostIdentity::load_or_create(&dir.path().join("id.json")).unwrap();
+        let store = Arc::new(FondationStore::open(&dir.path().join("db")).unwrap());
+        let assets = Arc::new(AssetStore::new(dir.path().join("assets")).unwrap());
+        let rt = FondationRuntime::new(
+            id,
+            store,
+            assets,
+            Arc::new(ProviderRegistry::default()),
+            4321,
+        );
+        assert!(rt.bot_host.get().is_none());
+        assert_eq!(price_write_refused(&rt), Some(PRICE_TOKEN_REFUSED));
+        assert_eq!(import_write_refused(&rt), Some(IMPORT_TOKEN_REFUSED));
+        assert_eq!(
+            kv_token_refusal(&rt, "bots.never_capture"),
+            Some(SETTING_TOKEN_REFUSED)
+        );
+        assert_eq!(kv_token_refusal(&rt, "settings.theme"), None);
     }
 
     /// One `tools/call` on the bot's own MCP path (`/mcp/bot/{home}`); returns the tool's JSON.

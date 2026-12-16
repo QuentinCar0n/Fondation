@@ -3099,6 +3099,10 @@ async fn api_import_t3_settings(
     body: Option<Json<ImportT3Body>>,
 ) -> Result<Json<t3_import::Plan>, (StatusCode, String)> {
     let dry_run = body.map(|b| b.0.dry_run).unwrap_or(true);
+    // Applying writes the KV and the provider instances: the API token, like the guarded writes.
+    if !dry_run && let Some(reason) = bots_glue::import_write_refused(&rt) {
+        return Err((StatusCode::UNAUTHORIZED, reason.into()));
+    }
     let rt2 = rt.clone();
     let plan = tokio::task::spawn_blocking(move || {
         let now = now_ms();
@@ -3132,6 +3136,9 @@ async fn api_import_t3_settings(
 async fn api_import_t3_settings_undo(
     State(rt): State<Arc<FondationRuntime>>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
+    if let Some(reason) = bots_glue::import_write_refused(&rt) {
+        return Err((StatusCode::UNAUTHORIZED, reason.into()));
+    }
     let restored =
         t3_import::undo(&rt.store, now_ms()).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     for cfg in rt.store.list_provider_configs().unwrap_or_default() {

@@ -255,14 +255,16 @@ extension FondationStoreViewModel {
         guard let body = try? JSONEncoder().encode(["key": key]) else {
             throw BotsAPIError(status: 0, message: "The key could not be prepared for sending.")
         }
-        let (code, data) = await nativeRequest("api/bots/native/keys/\(slug)", method: "PUT", body: body, via: session)
+        let (code, data) = await nativeRequest("api/bots/native/keys/\(slug)", method: "PUT", body: body,
+                                               via: session, followRedirects: false)
         try Self.checkKeyRoute(code, data)
     }
 
     func deleteNativeKey(vendor: String, via session: URLSession?) async throws(BotsAPIError) {
         guard NativeKeyTransport.allows(baseURL) else { throw NativeKeyTransport.refusal }
         let slug = try Self.vendorSlug(vendor)
-        let (code, data) = await nativeRequest("api/bots/native/keys/\(slug)", method: "DELETE", via: session)
+        let (code, data) = await nativeRequest("api/bots/native/keys/\(slug)", method: "DELETE", via: session,
+                                               followRedirects: false)
         try Self.checkKeyRoute(code, data)
     }
 
@@ -275,9 +277,10 @@ extension FondationStoreViewModel {
     }
 
     /// One request to the daemon with its local token; `(0, empty)` when it did not answer.
-    /// Never cached: the key routes carry a secret.
+    /// Never cached: the key routes carry a secret. `followRedirects: false` (the key routes)
+    /// answers a redirect with its own status instead of following it (`NativeKeyRedirectGuard`).
     private func nativeRequest(_ path: String, method: String = "GET", body: Data? = nil,
-                               via session: URLSession?) async -> (Int, Data) {
+                               via session: URLSession?, followRedirects: Bool = true) async -> (Int, Data) {
         var req = URLRequest(url: baseURL.appendingPathComponent(path))
         req.httpMethod = method
         req.timeoutInterval = 15
@@ -286,8 +289,15 @@ extension FondationStoreViewModel {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = body
         }
-        guard let (data, resp) = try? await daemonData(for: req, via: session),
-              let http = resp as? HTTPURLResponse else { return (0, Data()) }
+        let answer: (Data, URLResponse)?
+        if followRedirects {
+            answer = try? await daemonData(for: req, via: session)
+        } else {
+            let s = session ?? self.session
+            answer = try? await localAuth.send(req) { try await s.data(for: $0, delegate: NativeKeyRedirectGuard.shared) }
+            applyLocalAuth()
+        }
+        guard let (data, resp) = answer, let http = resp as? HTTPURLResponse else { return (0, Data()) }
         return (http.statusCode, data)
     }
 
@@ -318,6 +328,21 @@ extension FondationStoreViewModel {
     nonisolated static func isPathSafe(_ s: String) -> Bool {
         !s.isEmpty && s.count <= 128
             && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }
+    }
+}
+
+/// Task delegate of the key routes (B-m2): never follows a redirect, so the key body cannot leave
+/// for another address on a 307 or 308 (which keep the method and the body). The request ends
+/// with the redirect's own status, a refusal like any other.
+final class NativeKeyRedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    static let shared = NativeKeyRedirectGuard()
+
+    /// The redirect a key request follows: none, whatever the target.
+    static func redirect(to request: URLRequest) -> URLRequest? { nil }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest) async -> URLRequest? {
+        Self.redirect(to: request)
     }
 }
 

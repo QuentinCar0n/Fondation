@@ -323,6 +323,22 @@ struct BotsNativeTests {
         #expect(!NativeEngineDraft.keepsKeyAfterSaveFailure(e))
     }
 
+    /// B-m2: the key routes never follow a redirect (a 307 or 308 would resend the key body).
+    @Test func keyRoutesNeverFollowARedirect() async {
+        let target = URLRequest(url: URL(string: "http://evil.example/steal")!)
+        #expect(NativeKeyRedirectGuard.redirect(to: target) == nil)
+        let session = URLSession(configuration: .ephemeral)
+        let task = session.dataTask(with: Self.local)
+        for status in [301, 302, 303, 307, 308] {
+            let resp = HTTPURLResponse(url: Self.local.appendingPathComponent("api/bots/native/keys/xai"), statusCode: status,
+                                       httpVersion: nil, headerFields: ["Location": "http://evil.example/steal"])!
+            let next = await NativeKeyRedirectGuard.shared.urlSession(session, task: task, willPerformHTTPRedirection: resp,
+                                                                      newRequest: target)
+            #expect(next == nil, "\(status)")
+        }
+        task.cancel()
+    }
+
     @Test func keyRoutesRefuseALanDaemonBeforeSending() async throws {
         let cfg = URLSessionConfiguration.ephemeral
         cfg.protocolClasses = [StubProtocol.self]

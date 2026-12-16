@@ -1756,6 +1756,8 @@ pub fn apply(store: &FondationStore, mut plan: Plan, now_ms: i64) -> Result<Plan
         .entries
         .iter()
         .filter(|e| e.status == Status::Apply && matches!(e.target, Target::Kv | Target::Provider))
+        // Never a key `/api/kv` guards (no rule maps to one; kept so a future rule cannot).
+        .filter(|e| !(e.target == Target::Kv && crate::bots_glue::kv_key_guarded(&e.key)))
         .collect();
     let client = client_prefs(&plan);
     let prev_client = store.get_kv(CLIENT_PREFS_KEY).ok().flatten();
@@ -1872,14 +1874,27 @@ pub fn client_prefs(plan: &Plan) -> Value {
     json!({"undo": false, "mac": mac, "ios": ios})
 }
 
-/// Restores the values kept before the first import. Returns the keys restored.
+/// Restores the values kept before the first import. Returns the keys restored. A key `/api/kv`
+/// guards (`bots_glue::kv_key_guarded`: the bots cost ledger, `bots.stopped`, the prices, the
+/// bots settings, the importer's own keys) is never restored: the import never writes one, so a
+/// backup that holds one was not written by it (B-I1).
 pub fn undo(store: &FondationStore, now_ms: i64) -> Result<Vec<String>, String> {
     let Some(backup) = store.get_kv(BACKUP_KEY).ok().flatten() else {
         return Ok(Vec::new());
     };
     let mut restored = Vec::new();
     if let Some(kv) = backup.get("kv").and_then(Value::as_object) {
+        let skipped = kv
+            .keys()
+            .filter(|k| crate::bots_glue::kv_key_guarded(k))
+            .count();
+        if skipped > 0 {
+            tracing::warn!(skipped, "t3_import_undo_guarded_keys_skipped");
+        }
         for (k, v) in kv {
+            if crate::bots_glue::kv_key_guarded(k) {
+                continue;
+            }
             if v.is_null() {
                 store.delete_kv(k).map_err(|e| e.to_string())?;
             } else {
@@ -1918,6 +1933,45 @@ pub fn undo(store: &FondationStore, now_ms: i64) -> Result<Vec<String>, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// B-I1: a backup holding guarded keys (planted, never written by the import) restores none
+    /// of them: the bots cost ledger, the prices, the never-capture list and `bots.stopped` stay
+    /// as they are; an ordinary key is still restored.
+    #[test]
+    fn undo_never_restores_guarded_keys() {
+        let (s, _d) = store();
+        let cost = "bots.cost.bot_a.2026-12-16";
+        let spent = json!({"day": "2026-12-16", "microUsd": 4_900_000});
+        let prices = json!([{"model_id": "claude-opus-5-5", "input": 15.0}]);
+        let never = json!(["com.1password.1password"]);
+        s.put_kv(cost, &spent, 1).unwrap();
+        s.put_kv("usage.model_prices", &prices, 1).unwrap();
+        s.put_kv("bots.never_capture", &never, 1).unwrap();
+        s.put_kv("bots.stopped", &json!(true), 1).unwrap();
+        s.put_kv("settings.autoPullDefault", &json!(true), 1)
+            .unwrap();
+        let trap = json!({"kv": {
+            "bots.cost.bot_a.2026-12-16": null,
+            "usage.model_prices": [{"model_id": "claude-opus-5-5", "map_to": "claude-haiku-5-5"}],
+            "bots.never_capture": [],
+            "bots.stop_hotkey": "a",
+            "bots.journal_retention_days": 0,
+            "bots.stopped": false,
+            "import.t3.clientPrefs": {"mac": {"x": 1}},
+            "settings.autoPullDefault": null,
+        }, "providers": {}});
+        s.put_kv(BACKUP_KEY, &trap, 1).unwrap();
+        let restored = undo(&s, 2).unwrap();
+        assert_eq!(restored, ["settings.autoPullDefault"]);
+        assert_eq!(s.get_kv(cost).unwrap(), Some(spent));
+        assert_eq!(s.get_kv("usage.model_prices").unwrap(), Some(prices));
+        assert_eq!(s.get_kv("bots.never_capture").unwrap(), Some(never));
+        assert_eq!(s.get_kv("bots.stopped").unwrap(), Some(json!(true)));
+        assert_eq!(s.get_kv("bots.stop_hotkey").unwrap(), None);
+        assert_eq!(s.get_kv("bots.journal_retention_days").unwrap(), None);
+        assert_eq!(s.get_kv("settings.autoPullDefault").unwrap(), None);
+        assert_eq!(s.get_kv(BACKUP_KEY).unwrap(), None);
+    }
 
     fn store() -> (FondationStore, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();

@@ -40,6 +40,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use crate::{FondationRuntime, device_connectors};
+use fondation_bots::error_codes as codes;
 
 /// Provider instance (and driver kind) of the native bot turns.
 pub const NATIVE_INSTANCE_ID: &str = "fondation-native";
@@ -492,8 +493,36 @@ impl Drop for OpenRun<'_> {
         if self.armed {
             tracing::warn!("bot_native_run_dropped");
             self.adapter.stop_run(self.thread_id, self.run_id);
-            RemoteNativeRunHost::cancel_run(self.rt, self.thread_id);
+            // `CancelRun` names a thread, not a run: sent only while this run is the thread's
+            // current one, so a late drop never cancels the next turn's run (review T13 m2).
+            if thread_runs(self.rt, self.thread_id, self.run_id) {
+                RemoteNativeRunHost::cancel_run(self.rt, self.thread_id);
+            }
         }
+    }
+}
+
+/// True when `run_id` is the run in progress on `thread_id` (starting, running, waiting...).
+fn thread_runs(rt: &FondationRuntime, thread_id: &str, run_id: &str) -> bool {
+    use fondation_protocol::RunState;
+    let Ok(state) = rt.store.load_orchestrator_state() else {
+        tracing::warn!("bot_native_run_state_unreadable");
+        return false;
+    };
+    let Some(thread) = state.threads.get(thread_id) else {
+        return false;
+    };
+    match &thread.run_state {
+        RunState::Starting { run_id: r, .. }
+        | RunState::Running { run_id: r, .. }
+        | RunState::AwaitingInput { run_id: r, .. }
+        | RunState::Compacting { run_id: r, .. }
+        | RunState::PausedUsageLimit { run_id: r, .. }
+        | RunState::AwaitingCheckpoint { run_id: r, .. } => r == run_id,
+        RunState::Idle
+        | RunState::Completed { .. }
+        | RunState::Cancelled { .. }
+        | RunState::Failed { .. } => false,
     }
 }
 
@@ -539,14 +568,20 @@ pub fn router() -> Router<Arc<FondationRuntime>> {
         )
 }
 
-fn error(status: StatusCode, msg: &str) -> Response {
-    (status, axum::Json(json!({ "error": msg }))).into_response()
+/// A refusal with its stable code (`fondation_bots::error_codes`).
+fn error(status: StatusCode, code: &str, msg: &str) -> Response {
+    (status, axum::Json(codes::body(code, msg))).into_response()
 }
 
 const UNKNOWN_VENDOR: &str = "Unknown vendor";
 const NO_VAULT: &str = "The vault is not ready yet";
+const VAULT_FAILED: &str = "The vault could not store the key; try again";
+const VAULT_DELETE_FAILED: &str = "The vault could not remove the key; try again";
 const BAD_KEY_BODY: &str = "The body must be {\"key\": \"...\"}";
 const BAD_KEY_CHARS: &str = "The key must be one line of printable characters, without spaces";
+const BAD_KEY_SIZE: &str = "The key must be 1 to 16384 characters";
+/// Longest key the vault takes (`vault_put`).
+const MAX_KEY_BYTES: usize = 16 * 1024;
 
 /// `GET /api/bots/native/vendors`: each vendor, its models and whether its key is stored
 /// (from the vault's names, never a value).
@@ -578,34 +613,46 @@ async fn put_key(
     body: Bytes,
 ) -> Response {
     let Some(vendor) = NativeVendor::from_slug(&vendor) else {
-        return error(StatusCode::NOT_FOUND, UNKNOWN_VENDOR);
+        return error(StatusCode::NOT_FOUND, codes::UNKNOWN_VENDOR, UNKNOWN_VENDOR);
     };
     let key = match serde_json::from_slice::<serde_json::Value>(&body) {
         Ok(serde_json::Value::Object(mut m)) => match m.remove("key") {
             Some(serde_json::Value::String(k)) => k,
-            _ => return error(StatusCode::BAD_REQUEST, BAD_KEY_BODY),
+            _ => return error(StatusCode::BAD_REQUEST, codes::BAD_KEY_BODY, BAD_KEY_BODY),
         },
-        _ => return error(StatusCode::BAD_REQUEST, BAD_KEY_BODY),
+        _ => return error(StatusCode::BAD_REQUEST, codes::BAD_KEY_BODY, BAD_KEY_BODY),
     };
     // Pasted keys may come with spaces or a line break around them, never inside: each turn
     // sends the key in a header, where a control character or a space would break it.
     let key = key.trim();
+    if key.is_empty() || key.len() > MAX_KEY_BYTES {
+        return error(StatusCode::BAD_REQUEST, codes::BAD_KEY, BAD_KEY_SIZE);
+    }
     if !key.bytes().all(|b| b.is_ascii_graphic()) {
-        return error(StatusCode::BAD_REQUEST, BAD_KEY_CHARS);
+        return error(StatusCode::BAD_REQUEST, codes::BAD_KEY, BAD_KEY_CHARS);
     }
     let Some(hub) = device_connectors::installed() else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, NO_VAULT);
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            codes::VAULT_UNAVAILABLE,
+            NO_VAULT,
+        );
     };
     let description = format!("Bot API key ({})", vendor.label());
-    // `vault_put` messages name the rule broken, never the value.
+    // Every rule of `vault_put` (fixed name, size) is checked above: what fails now is the
+    // vault itself (the keychain), never the client's input.
     match hub.vault_put(vendor.vault_name(), key, &description) {
         Ok(()) => {
             tracing::info!(vendor = vendor.slug(), "bot_native_key_saved");
             StatusCode::NO_CONTENT.into_response()
         }
-        Err(e) => {
-            tracing::warn!(vendor = vendor.slug(), "bot_native_key_refused");
-            error(StatusCode::BAD_REQUEST, &e)
+        Err(_) => {
+            tracing::warn!(vendor = vendor.slug(), "bot_native_key_store_failed");
+            error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                codes::VAULT_UNAVAILABLE,
+                VAULT_FAILED,
+            )
         }
     }
 }
@@ -616,10 +663,14 @@ async fn delete_key(
     AxPath(vendor): AxPath<String>,
 ) -> Response {
     let Some(vendor) = NativeVendor::from_slug(&vendor) else {
-        return error(StatusCode::NOT_FOUND, UNKNOWN_VENDOR);
+        return error(StatusCode::NOT_FOUND, codes::UNKNOWN_VENDOR, UNKNOWN_VENDOR);
     };
     let Some(hub) = device_connectors::installed() else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, NO_VAULT);
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            codes::VAULT_UNAVAILABLE,
+            NO_VAULT,
+        );
     };
     match hub.vault_delete(vendor.vault_name()) {
         Ok(_) => {
@@ -628,7 +679,11 @@ async fn delete_key(
         }
         Err(e) => {
             tracing::warn!(vendor = vendor.slug(), error = %e, "bot_native_key_delete_failed");
-            error(StatusCode::INTERNAL_SERVER_ERROR, &e)
+            error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                codes::VAULT_UNAVAILABLE,
+                VAULT_DELETE_FAILED,
+            )
         }
     }
 }
@@ -1078,6 +1133,61 @@ mod tests {
             .expect("job cancelled")
             .unwrap();
         wait_cancelled(&rt, "thr_n").await;
+    }
+
+    /// Review T13 m2: a late drop of an older turn's guard leaves the thread's next run alone;
+    /// the guard of the current run still cancels it.
+    #[tokio::test]
+    async fn late_drop_never_cancels_the_next_run() {
+        let dir = tempfile::tempdir().unwrap();
+        // No adapter under the native id: the run stays `Starting`.
+        let reg = Arc::new(fondation_providers::ProviderRegistry::default());
+        let rt = runtime_with_threads(dir.path(), reg, &[("thr_n", NATIVE_INSTANCE_ID)]);
+        rt.dispatch_bot_runtime(CommandEnvelope {
+            idempotency_key: "s_next".into(),
+            command: OrchestrationCommand::SendTurn {
+                thread_id: "thr_n".into(),
+                run_id: "run_next".into(),
+                text: "go".into(),
+                attachments: vec![],
+                model_id: None,
+                provider_instance_id: None,
+                runtime_mode: None,
+                interaction_mode: None,
+                model_options: None,
+                sender: None,
+            },
+        })
+        .unwrap();
+        let cancel_requested = |rt: &FondationRuntime| match run_state(rt, "thr_n") {
+            fondation_protocol::RunState::Starting {
+                run_id,
+                cancel_requested,
+                ..
+            } => {
+                assert_eq!(run_id, "run_next");
+                cancel_requested
+            }
+            other => panic!("{other:?}"),
+        };
+        assert!(!cancel_requested(&rt));
+        let adapter = NativeBotAdapter::new();
+        drop(OpenRun {
+            rt: &rt,
+            adapter: &adapter,
+            thread_id: "thr_n",
+            run_id: "run_old",
+            armed: true,
+        });
+        assert!(!cancel_requested(&rt));
+        drop(OpenRun {
+            rt: &rt,
+            adapter: &adapter,
+            thread_id: "thr_n",
+            run_id: "run_next",
+            armed: true,
+        });
+        assert!(cancel_requested(&rt));
     }
 
     /// What a provider adapter was handed: MCP servers, notes, primary MCP URL.

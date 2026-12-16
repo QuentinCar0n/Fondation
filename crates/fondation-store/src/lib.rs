@@ -1388,6 +1388,18 @@ impl FondationStore {
         Ok(())
     }
 
+    /// Deletes every client KV row whose key starts with `prefix` (readable or not); the
+    /// number of rows removed. A plain substring match: `_` and `%` are not wildcards.
+    pub fn delete_kv_prefix(&self, prefix: &str) -> Result<usize, StoreError> {
+        let conn = self.conn.lock();
+        let full = format!("kv:{prefix}");
+        let n = conn.execute(
+            "DELETE FROM kv_settings WHERE substr(key, 1, ?2) = ?1",
+            params![full, full.len() as i64],
+        )?;
+        Ok(n)
+    }
+
     /// Client KV rows whose key starts with `prefix`, as `(key, value)` (key without `kv:`).
     pub fn list_kv_prefix(
         &self,

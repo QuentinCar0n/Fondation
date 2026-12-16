@@ -699,6 +699,32 @@ async fn secret_id_must_name_a_bot_key() {
     }
 }
 
+/// Review T13 (Important): another vendor's fixed entry is refused at the turn, so its key
+/// never goes to this vendor's API. A custom `BOT_` name stays allowed.
+#[tokio::test]
+async fn another_vendors_fixed_key_is_refused() {
+    let fake = FakeVendor::start(vec![]).await;
+    for vendor in NativeVendor::ALL {
+        for other in NativeVendor::ALL.into_iter().filter(|o| *o != vendor) {
+            let name = other.vault_name();
+            let r = rig(&fake, secrets(&[(name, KEY)]));
+            let mut bot = native_bot(vendor);
+            bot.engine = BotEngine::Native {
+                vendor,
+                model: vendor.default_model().into(),
+                secret_id: name.into(),
+            };
+            let out = r.engine.run_turn(ctx(bot)).await;
+            assert!(
+                matches!(&out, TurnOutcome::Failed { error } if error.starts_with(INVALID_SECRET_ID_ERROR)),
+                "{vendor:?} with {name}: {out:?}"
+            );
+            assert!(r.host.runs.lock().is_empty());
+        }
+    }
+    assert_eq!(fake.requests.lock().len(), 0);
+}
+
 #[tokio::test]
 async fn model_must_belong_to_the_vendor() {
     let fake = FakeVendor::start(vec![(200, fixture("xai_stop"), None)]).await;

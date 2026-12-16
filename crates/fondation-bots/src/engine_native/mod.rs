@@ -190,12 +190,17 @@ pub fn invalid_secret_id_message(vendor: NativeVendor) -> String {
 /// A vault entry a bot may use as its API key: the vendor's fixed entry
 /// ([`NativeVendor::vault_name`]) or another `BOT_` name (upper-case letters, digits and `_`).
 /// The vault also holds connector secrets (GitHub, voice...): none of them may leave as a
-/// vendor key. Empty is refused too: the bots API checks `secretId` with this function at
-/// creation and update (`check_engine`), and the apps default it to the vendor's entry, so an
-/// emptied field means "no key". The engine checks it again at the start of every turn.
+/// vendor key. Another vendor's fixed entry is refused: an xAI bot naming
+/// `BOT_ANTHROPIC_API_KEY` (a vendor changed without its `secretId`) would send the Anthropic
+/// key to api.x.ai. Empty is refused too: the apps default the field to the vendor's entry, so
+/// an emptied field means "no key". [`check_native_engine`] applies it at creation, at update
+/// and at the start of every turn.
 pub fn valid_secret_id(vendor: NativeVendor, name: &str) -> bool {
     if name == vendor.vault_name() {
         return true;
+    }
+    if NativeVendor::ALL.iter().any(|v| v.vault_name() == name) {
+        return false;
     }
     name.strip_prefix(BOT_SECRET_PREFIX).is_some_and(|rest| {
         !rest.is_empty()
@@ -203,6 +208,76 @@ pub fn valid_secret_id(vendor: NativeVendor, name: &str) -> bool {
                 .bytes()
                 .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
     })
+}
+
+/// Why a native engine's settings are refused, with the code shared by the bots API's 400
+/// (`code` of the error JSON) and the turn's error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EngineRefusal {
+    /// The model is another vendor's, directly or through a user price row.
+    ModelVendorMismatch,
+    /// Neither the catalog nor a user price row prices the model.
+    UnpricedModel,
+    /// `secretId` fails [`valid_secret_id`].
+    InvalidSecretId,
+}
+
+impl EngineRefusal {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::ModelVendorMismatch => MODEL_VENDOR_ERROR,
+            Self::UnpricedModel => UNPRICED_MODEL_ERROR,
+            Self::InvalidSecretId => INVALID_SECRET_ID_ERROR,
+        }
+    }
+
+    /// Fixed text after the code. It never repeats the model or `secretId` (the user's text).
+    pub fn detail(self, vendor: NativeVendor) -> String {
+        match self {
+            Self::ModelVendorMismatch => {
+                format!("the model is not one of {}'s models", vendor.label())
+            }
+            Self::UnpricedModel => "the model has no price; pick one from the list or add its \
+                                    price in the usage settings"
+                .to_string(),
+            Self::InvalidSecretId => invalid_secret_id_message(vendor),
+        }
+    }
+
+    /// The turn's error: `<code>: <detail>`.
+    pub fn error(self, vendor: NativeVendor) -> String {
+        format!("{}: {}", self.code(), self.detail(vendor))
+    }
+}
+
+/// The local checks of a native engine, in this order: the model belongs to the vendor, it has
+/// a price (catalog or `prices`, the user's rows), a price row does not lead to another
+/// vendor's model, and `secret_id` is a key name the vendor may use. The bots API runs it when
+/// an engine is written and the engine at the start of every turn (prices can change between
+/// the two). Returns the model's rates.
+pub fn check_native_engine(
+    vendor: NativeVendor,
+    model: &str,
+    secret_id: &str,
+    prices: &[fondation_store::usage::ModelPrice],
+) -> Result<cost::ModelRates, EngineRefusal> {
+    let other_vendor = |m: &str| NativeVendor::of_model(m).is_some_and(|v| v != vendor);
+    if other_vendor(model) {
+        return Err(EngineRefusal::ModelVendorMismatch);
+    }
+    let (Some(price), Some(rates)) = (
+        native_model_price_with(model, prices),
+        rates_for(model, prices),
+    ) else {
+        return Err(EngineRefusal::UnpricedModel);
+    };
+    if other_vendor(&price.resolved_model) {
+        return Err(EngineRefusal::ModelVendorMismatch);
+    }
+    if !valid_secret_id(vendor, secret_id) {
+        return Err(EngineRefusal::InvalidSecretId);
+    }
+    Ok(rates)
 }
 
 /// The work of one native turn, run by the host in the bot's home thread:
@@ -351,44 +426,18 @@ impl TurnEngine for NativeEngine {
                 format!("{HOME_UNAVAILABLE_ERROR}: the daemon has no usable home folder"),
             );
         }
-        let other_vendor = |m: &str| NativeVendor::of_model(m).is_some_and(|v| v != vendor);
-        let mismatch = || {
-            fail(
-                "bot_native_model_vendor_mismatch",
-                format!(
-                    "{MODEL_VENDOR_ERROR}: the model is not one of {}'s models",
-                    vendor.label()
-                ),
-            )
-        };
-        if other_vendor(&model) {
-            return mismatch();
-        }
         let prices = load_model_prices(&self.deps.store);
-        let priced = native_model_price_with(&model, &prices);
-        let rates = rates_for(&model, &prices);
-        let (Some(price), Some(rates)) = (priced, rates) else {
-            return fail(
-                "bot_native_unpriced_model",
-                format!(
-                    "{UNPRICED_MODEL_ERROR}: the model has no price; pick one from the list or \
-                     add its price in the usage settings"
-                ),
-            );
+        let rates = match check_native_engine(vendor, &model, &secret_id, &prices) {
+            Ok(rates) => rates,
+            Err(refusal) => {
+                let event = match refusal {
+                    EngineRefusal::ModelVendorMismatch => "bot_native_model_vendor_mismatch",
+                    EngineRefusal::UnpricedModel => "bot_native_unpriced_model",
+                    EngineRefusal::InvalidSecretId => "bot_native_invalid_secret_id",
+                };
+                return fail(event, refusal.error(vendor));
+            }
         };
-        // A user price row may point a model at another vendor's row: refused too.
-        if other_vendor(&price.resolved_model) {
-            return mismatch();
-        }
-        if !valid_secret_id(vendor, &secret_id) {
-            return fail(
-                "bot_native_invalid_secret_id",
-                format!(
-                    "{INVALID_SECRET_ID_ERROR}: {}",
-                    invalid_secret_id_message(vendor)
-                ),
-            );
-        }
         let Some(key) = self.api_key(&ctx.bot, vendor, &secret_id).await else {
             return fail(
                 "bot_native_missing_key",

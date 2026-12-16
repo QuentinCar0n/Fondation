@@ -402,6 +402,14 @@ fn home(bot: &Value) -> &str {
 }
 
 /// Polls `check` every 50 ms until it gives a value; panics after `STEP`.
+/// `code` of a bots error body (`docs/bots/error-codes.json`).
+fn code_of(body: &str) -> String {
+    serde_json::from_str::<Value>(body).unwrap()["code"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string()
+}
+
 async fn wait_until<T, F, Fut>(what: &str, mut check: F) -> T
 where
     F: FnMut() -> Fut,
@@ -481,6 +489,7 @@ async fn native_bot_turn_shows_in_home_thread() {
         let (status, body) = d.put_key("anthropic", &bad).await;
         assert_eq!(status, 400, "{body}");
         assert!(!body.contains(ANTHROPIC_KEY), "{body}");
+        assert_eq!(code_of(&body), "bad_key", "{body}");
     }
     let (status, body) = d
         .put_key("anthropic", &format!("  {ANTHROPIC_KEY}\n"))
@@ -490,8 +499,10 @@ async fn native_bot_turn_shows_in_home_thread() {
     let (status, body) = d.put_key("mistral", ANTHROPIC_KEY).await;
     assert_eq!(status, 404, "{body}");
     assert!(!body.contains(ANTHROPIC_KEY), "{body}");
+    assert_eq!(code_of(&body), "unknown_vendor", "{body}");
     let (status, body) = d.put_key("anthropic", "").await;
     assert_eq!(status, 400, "{body}");
+    assert_eq!(code_of(&body), "bad_key", "{body}");
     let (status, body) = d.put_key("xai", XAI_KEY).await;
     assert_eq!(status, 204, "{body}");
     let (vendors, text) = d.vendors().await;
@@ -747,9 +758,34 @@ async fn model_of_another_vendor_is_reported() {
     let dir = tempfile::tempdir().unwrap();
     let vendor = FakeVendor::start(vec![(anthropic_done("never"), None)]).await;
     let d = spawn_daemon(dir.path(), &vendor).await;
-    let bot = d
-        .create_native_bot_with(NativeVendor::Anthropic, "gpt-6.2-sol", None)
+    // Refused when the engine is written, with its code.
+    let (status, v) = d
+        .post(
+            "/api/bots",
+            json!({
+                "name": "Native", "avatar": "N", "template": "empty",
+                "engine": {"kind": "native", "vendor": "anthropic", "model": "gpt-6.2-sol",
+                           "secretId": "BOT_ANTHROPIC_API_KEY"},
+            }),
+        )
         .await;
+    assert_eq!(
+        (status, v["code"].as_str()),
+        (400, Some("model_vendor_mismatch")),
+        "{v}"
+    );
+    // A bot stored before that check (an older daemon's row) is still refused at its turn.
+    let bot = d
+        .create_native_bot_with(NativeVendor::Anthropic, "claude-opus-5-5", None)
+        .await;
+    let store = &d.rt.bots.get().unwrap().store;
+    let mut row = store.get_bot(id(&bot)).unwrap().unwrap();
+    row.engine = fondation_bots::BotEngine::Native {
+        vendor: NativeVendor::Anthropic,
+        model: "gpt-6.2-sol".into(),
+        secret_id: "BOT_ANTHROPIC_API_KEY".into(),
+    };
+    store.update_bot(&row).unwrap();
     let inbox_id = d.push(&bot, "Fais quelque chose").await;
     wait_state(&d, &inbox_id, InboxState::Failed).await;
     let report = "Turn not started: model_vendor_mismatch. Pick one of the vendor's models in the bot settings.";

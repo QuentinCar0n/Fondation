@@ -8,7 +8,7 @@
 //! parse is never overwritten. Each increment is one SQLite transaction
 //! (`FondationStore::update_kv`), so several ledgers on one database never lose an update.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use chrono::{Local, TimeZone};
@@ -288,6 +288,9 @@ pub struct CostLedger {
     store: Arc<FondationStore>,
     /// Amounts not yet written, by kv key.
     pending: Mutex<HashMap<String, DayCost>>,
+    /// Bots deleted in this process (read and written under the `pending` lock): a turn still
+    /// running for one of them writes nothing more. Bot ids are never reused (`bot_<uuid v7>`).
+    forgotten: Mutex<HashSet<String>>,
 }
 
 impl CostLedger {
@@ -295,6 +298,7 @@ impl CostLedger {
         Self {
             store,
             pending: Mutex::new(HashMap::new()),
+            forgotten: Mutex::new(HashSet::new()),
         }
     }
 
@@ -321,24 +325,16 @@ impl CostLedger {
         Ok(d)
     }
 
-    /// Removes every day of `bot_id` (stored and not yet written), at the bot's deletion.
+    /// Removes every day of `bot_id` (stored, unreadable or not yet written), at the bot's
+    /// deletion, and refuses its later amounts: a turn still running cannot bring a row back.
     /// Another bot whose id starts the same is untouched (the key prefix ends with the dot).
     pub fn forget_bot(&self, bot_id: &str) {
         let prefix = format!("bots.cost.{bot_id}.");
-        self.pending
-            .lock()
-            .retain(|key, _| !key.starts_with(&prefix));
-        let rows = match self.store.list_kv_prefix(&prefix) {
-            Ok(rows) => rows,
-            Err(_) => {
-                tracing::warn!(bot_id, "bot_cost_purge_failed");
-                return;
-            }
-        };
-        for (key, _) in rows {
-            if self.store.delete_kv(&key).is_err() {
-                tracing::warn!(bot_id, "bot_cost_purge_failed");
-            }
+        let mut pending = self.pending.lock();
+        self.forgotten.lock().insert(bot_id.to_string());
+        pending.retain(|key, _| !key.starts_with(&prefix));
+        if self.store.delete_kv_prefix(&prefix).is_err() {
+            tracing::warn!(bot_id, "bot_cost_purge_failed");
         }
     }
 
@@ -365,6 +361,11 @@ impl CostLedger {
             requests: 1,
         };
         let mut pending = self.pending.lock();
+        if self.forgotten.lock().contains(bot_id) {
+            // The bot was deleted while this turn ran: nothing is kept for it.
+            tracing::debug!(bot_id, "bot_cost_add_after_delete");
+            return Ok(this);
+        }
         let delta = match pending.get(&key) {
             Some(p) => p.plus(&this),
             None => this,
@@ -1042,6 +1043,48 @@ mod tests {
             assert_ne!(local_day(m), local_day(now), "{now} -> {m}");
         }
         println!("midnight_child_checked");
+    }
+
+    /// Review T13 m3, m4: deleting a bot removes even a row whose JSON does not parse, and a
+    /// turn still running for it writes nothing afterwards.
+    #[test]
+    fn forgotten_bot_leaves_no_row_behind() {
+        let (_d, store) = test_store();
+        let ledger = CostLedger::new(store.clone());
+        store
+            .with_bot_tables(|tx| {
+                tx.execute(
+                    "INSERT INTO kv_settings(key, json, updated_at) VALUES(?1, '{not json', 1)",
+                    [format!("kv:{}", cost_key("bot_a", "2026-12-14"))],
+                )
+            })
+            .unwrap();
+        ledger
+            .add("bot_a", "2026-12-15", &billed(1, 1), 0.5, 1)
+            .unwrap();
+        ledger
+            .add("bot_ab", "2026-12-15", &billed(1, 1), 0.5, 1)
+            .unwrap();
+        let rows = |prefix: &str| {
+            store
+                .with_bot_tables(|tx| {
+                    tx.query_row(
+                        "SELECT count(*) FROM kv_settings WHERE substr(key, 1, ?2) = ?1",
+                        rusqlite::params![format!("kv:{prefix}"), prefix.len() as i64 + 3],
+                        |r| r.get::<_, i64>(0),
+                    )
+                })
+                .unwrap()
+        };
+        assert_eq!(rows("bots.cost.bot_a."), 2);
+        ledger.forget_bot("bot_a");
+        assert_eq!(rows("bots.cost.bot_a."), 0);
+        assert_eq!(rows("bots.cost.bot_ab."), 1);
+        ledger
+            .add("bot_a", "2026-12-15", &billed(1, 1), 0.5, 2)
+            .unwrap();
+        assert_eq!(rows("bots.cost.bot_a."), 0);
+        assert_eq!(ledger.get("bot_a", "2026-12-15").unwrap().micro_usd, 0);
     }
 
     #[test]

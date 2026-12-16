@@ -17,13 +17,15 @@ use serde_json::{Value, json};
 use crate::BotsRuntime;
 use crate::computer::mcp::mcp_routes;
 use crate::computer::{CONTROL_STATUS, HelperRequest, HelperStatus};
-use crate::engine_native::{invalid_secret_id_message, valid_secret_id};
+use crate::engine_native::{EngineRefusal, check_native_engine};
 use crate::error::BotsError;
+use crate::error_codes as codes;
 use crate::inbox::{InboxOrigin, InboxSource, NewInboxEntry, PushOutcome};
 use crate::model::{Bot, BotEngine, BotPatch, BotPolicy, BotStatus, BotWorkspace, NewBot};
 use crate::paths::valid_bot_id;
 use crate::supervisor::PauseReason;
 use crate::templates::template_defaults;
+use fondation_store::usage::load_model_prices;
 
 const MAX_NAME_CHARS: usize = 64;
 const MEMORY_MAX_BYTES: usize = 1024 * 1024;
@@ -38,8 +40,21 @@ pub const COST_UNREADABLE: &str = "Today's spend could not be read";
 type ApiErr = (StatusCode, Json<Value>);
 type ApiResult<T> = Result<T, ApiErr>;
 
-fn api_err(code: StatusCode, msg: impl Into<String>) -> ApiErr {
-    (code, Json(json!({ "error": msg.into() })))
+/// A refusal with its stable code (`error_codes`, contract `docs/bots/error-codes.json`).
+fn refuse(status: StatusCode, code: &str, msg: impl Into<String>) -> ApiErr {
+    (status, Json(codes::body(code, &msg.into())))
+}
+
+/// A refusal whose code follows its status (`bad_request`, `not_found`, `conflict`...).
+fn api_err(status: StatusCode, msg: impl Into<String>) -> ApiErr {
+    let code = match status {
+        StatusCode::NOT_FOUND => codes::NOT_FOUND,
+        StatusCode::CONFLICT => codes::CONFLICT,
+        StatusCode::PAYLOAD_TOO_LARGE => codes::TOO_LARGE,
+        s if s.is_server_error() => codes::INTERNAL,
+        _ => codes::BAD_REQUEST,
+    };
+    refuse(status, code, msg)
 }
 
 fn bad(msg: impl Into<String>) -> ApiErr {
@@ -80,7 +95,11 @@ fn check_id(id: &str) -> ApiResult<()> {
     if valid_bot_id(id) {
         Ok(())
     } else {
-        Err(bad("Invalid bot id"))
+        Err(refuse(
+            StatusCode::BAD_REQUEST,
+            codes::INVALID_BOT_ID,
+            "Invalid bot id",
+        ))
     }
 }
 
@@ -101,19 +120,35 @@ fn engine_kind(e: &BotEngine) -> &'static str {
 
 fn check_engine(rt: &BotsRuntime, e: &BotEngine) -> ApiResult<()> {
     if !rt.engines.contains_key(engine_kind(e)) {
-        return Err(bad(ENGINE_UNAVAILABLE));
+        return Err(refuse(
+            StatusCode::BAD_REQUEST,
+            codes::ENGINE_UNAVAILABLE,
+            ENGINE_UNAVAILABLE,
+        ));
     }
-    // The same rule as the native engine's turn, so a bad `secretId` fails here, not at the
-    // first turn. The message never repeats the value.
+    // The native engine's own turn checks (`check_native_engine`) with the user's prices now,
+    // so a bad engine fails here, not at the first turn. The turn checks again (prices change).
+    // The message never repeats the model or `secretId`.
     if let BotEngine::Native {
-        vendor, secret_id, ..
+        vendor,
+        model,
+        secret_id,
     } = e
-        && !valid_secret_id(*vendor, secret_id)
     {
-        return Err(bad(format!(
-            "Invalid secretId: {}",
-            invalid_secret_id_message(*vendor)
-        )));
+        let prices = load_model_prices(rt.store.fondation());
+        if let Err(refusal) = check_native_engine(*vendor, model, secret_id, &prices) {
+            let lead = match refusal {
+                EngineRefusal::InvalidSecretId => "Invalid secretId",
+                EngineRefusal::ModelVendorMismatch | EngineRefusal::UnpricedModel => {
+                    "Invalid model"
+                }
+            };
+            return Err(refuse(
+                StatusCode::BAD_REQUEST,
+                refusal.code(),
+                format!("{lead}: {}", refusal.detail(*vendor)),
+            ));
+        }
     }
     Ok(())
 }
@@ -1132,7 +1167,99 @@ mod tests {
         let (s, v) = call(&t, "POST", "/api/bots", Some(body)).await;
         assert_eq!(s, StatusCode::BAD_REQUEST);
         assert_eq!(v["error"], "Engine not available yet");
+        assert_eq!(v["code"], codes::ENGINE_UNAVAILABLE);
         assert!(t.host.created.lock().is_empty());
+    }
+
+    /// Review T13: one shared check (`check_native_engine`) refuses, with its code, another
+    /// vendor's fixed key name, a model of another vendor and an unpriced model, on create and
+    /// on patch. A custom `BOT_` name stays allowed.
+    #[tokio::test]
+    async fn native_engine_refusals_carry_their_code() {
+        let (_d, mut t) = rig();
+        t.rt.engines
+            .insert("native", crate::test_support::FakeEngine::new());
+        let cases = [
+            (
+                "xai",
+                "grok-4.7",
+                "BOT_ANTHROPIC_API_KEY",
+                codes::INVALID_SECRET_ID,
+            ),
+            (
+                "openai",
+                "gpt-6.2-sol",
+                "BOT_XAI_API_KEY",
+                codes::INVALID_SECRET_ID,
+            ),
+            (
+                "anthropic",
+                "claude-opus-5-5",
+                "BOT_OPENAI_API_KEY",
+                codes::INVALID_SECRET_ID,
+            ),
+            (
+                "xai",
+                "claude-opus-5-5",
+                "BOT_XAI_API_KEY",
+                codes::MODEL_VENDOR_MISMATCH,
+            ),
+            (
+                "anthropic",
+                "my-model-9",
+                "BOT_ANTHROPIC_API_KEY",
+                codes::UNPRICED_MODEL,
+            ),
+        ];
+        for (vendor, model, secret, code) in cases {
+            let engine =
+                json!({"kind": "native", "vendor": vendor, "model": model, "secretId": secret});
+            let mut body = new_bot_body("empty");
+            body["engine"] = engine.clone();
+            let (s, v) = call(&t, "POST", "/api/bots", Some(body)).await;
+            assert_eq!(
+                (s, v["code"].as_str()),
+                (StatusCode::BAD_REQUEST, Some(code)),
+                "{v}"
+            );
+            assert!(!v["error"].as_str().unwrap().contains(model), "{v}");
+            let (s, v) = call(
+                &t,
+                "PATCH",
+                &format!("/api/bots/{BOT}"),
+                Some(json!({ "engine": engine })),
+            )
+            .await;
+            assert_eq!(
+                (s, v["code"].as_str()),
+                (StatusCode::BAD_REQUEST, Some(code)),
+                "{v}"
+            );
+        }
+        assert!(t.host.created.lock().is_empty());
+        let mut body = new_bot_body("empty");
+        body["engine"] = json!({"kind": "native", "vendor": "xai", "model": "grok-4.7",
+                                "secretId": "BOT_MY_XAI_KEY"});
+        let (s, v) = call(&t, "POST", "/api/bots", Some(body)).await;
+        assert_eq!(s, StatusCode::CREATED, "{v}");
+        // Codes of the generic refusals.
+        let (s, v) = call(&t, "GET", "/api/bots/bot_zz", None).await;
+        assert_eq!(
+            (s, v["code"].as_str()),
+            (StatusCode::NOT_FOUND, Some(codes::NOT_FOUND))
+        );
+        let (s, v) = call(&t, "GET", "/api/bots/..%2Fx", None).await;
+        assert_eq!(
+            (s, v["code"].as_str()),
+            (StatusCode::BAD_REQUEST, Some(codes::INVALID_BOT_ID))
+        );
+        let mut body = new_bot_body("empty");
+        body["name"] = json!("");
+        let (s, v) = call(&t, "POST", "/api/bots", Some(body)).await;
+        assert_eq!(
+            (s, v["code"].as_str()),
+            (StatusCode::BAD_REQUEST, Some(codes::BAD_REQUEST))
+        );
     }
 
     #[tokio::test]
@@ -1856,7 +1983,7 @@ mod tests {
         assert_eq!(s, StatusCode::CONFLICT);
         assert_eq!(
             as_json(&b),
-            json!({"error": "MEMORY.md changed since you opened it"})
+            json!({"error": "MEMORY.md changed since you opened it", "code": "conflict"})
         );
         assert_eq!(
             std::fs::read_to_string(t.rt.paths.memory(BOT)).unwrap(),

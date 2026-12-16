@@ -1,0 +1,21 @@
+{
+  "about": "Stable codes of the bots routes' error JSON: {\"error\": \"<text>\", \"code\": \"<code>\"}. The text is for people and may change; clients match on the code. Checked by crates/fondation-bots/src/error_codes.rs and apple/Packages/FondationKit/Tests/FondationKitTests/BotsErrorCodesContractTests.swift. swift: the NativeRefusal case of the code, or null when the apps show the text as is.",
+  "codes": [
+    {"code": "invalid_secret_id", "status": 400, "swift": "invalidSecretId", "meaning": "secretId is not a key name this vendor may use (another vendor's fixed name included)"},
+    {"code": "model_vendor_mismatch", "status": 400, "swift": "modelVendorMismatch", "meaning": "the model is another vendor's, directly or through a price row"},
+    {"code": "unpriced_model", "status": 400, "swift": "unpricedModel", "meaning": "neither the catalog nor a price row prices the model"},
+    {"code": "bad_key", "status": 400, "swift": "badKey", "meaning": "the API key is empty, too long, or not one line of printable characters"},
+    {"code": "bad_key_body", "status": 400, "swift": "badKey", "meaning": "the key route's body is not {\"key\": \"...\"}"},
+    {"code": "unknown_vendor", "status": 404, "swift": "unknownVendor", "meaning": "the daemon does not know this vendor"},
+    {"code": "vault_unavailable", "status": 503, "swift": "vaultNotReady", "meaning": "the vault is not ready, or the keychain refused the write or delete"},
+    {"code": "engine_unavailable", "status": 400, "swift": "engineUnavailable", "meaning": "this daemon cannot run the bot's engine"},
+    {"code": "local_token_required", "status": 401, "swift": "localTokenRequired", "meaning": "the request needs the daemon's API token, even on this Mac"},
+    {"code": "operate_required", "status": 403, "swift": null, "meaning": "this connection cannot change bots"},
+    {"code": "not_found", "status": 404, "swift": null, "meaning": "no such bot, entry or file"},
+    {"code": "invalid_bot_id", "status": 400, "swift": null, "meaning": "the bot id in the path is not valid"},
+    {"code": "bad_request", "status": 400, "swift": null, "meaning": "any other refused input; the text says which"},
+    {"code": "conflict", "status": 409, "swift": null, "meaning": "the bot already exists, or MEMORY.md changed since it was read"},
+    {"code": "too_large", "status": 413, "swift": null, "meaning": "the body is too large"},
+    {"code": "internal", "status": 500, "swift": null, "meaning": "the daemon failed; see its log"}
+  ]
+}

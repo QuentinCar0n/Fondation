@@ -12,6 +12,7 @@
 //!   ones that widen what a bot may do need the API token even on loopback once
 //!   `FONDATION_BOTS_LOCAL_TOKEN=1` (the apps send it).
 
+use fondation_bots::error_codes as codes;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -728,7 +729,11 @@ async fn bot_mcp(
         .get()
         .and_then(|b| b.store.bot_by_home_thread(&thread_id).ok().flatten());
     let Some(bot) = bot else {
-        return refusal(StatusCode::NOT_FOUND, "No bot has this home thread.");
+        return refusal(
+            StatusCode::NOT_FOUND,
+            codes::NOT_FOUND,
+            "No bot has this home thread.",
+        );
     };
     let state = fondation_mcp::McpState {
         bridge: Arc::new(crate::mcp_bridge::RuntimeMcpBridge {
@@ -1083,7 +1088,11 @@ async fn bots_gate(State(gate): State<Arc<GateState>>, req: Request, next: Next)
     let write = !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
     if write && (path == "/api/bots" || path.starts_with("/api/bots/")) {
         if !(gate.has_operate)() {
-            return refusal(StatusCode::FORBIDDEN, OPERATE_REFUSED);
+            return refusal(
+                StatusCode::FORBIDDEN,
+                codes::OPERATE_REQUIRED,
+                OPERATE_REFUSED,
+            );
         }
         if needs_local_token(req.method(), path) {
             let auth = local_guard::RequestFacts {
@@ -1099,15 +1108,20 @@ async fn bots_gate(State(gate): State<Arc<GateState>>, req: Request, next: Next)
                 .is_some_and(RuntimeBotHost::local_token_required);
             if required && gate.guard.auth_of(&auth) == RequestAuth::NoToken {
                 tracing::warn!(method = %req.method(), "bot_request_without_token_refused");
-                return refusal(StatusCode::UNAUTHORIZED, LOCAL_TOKEN_REFUSED);
+                return refusal(
+                    StatusCode::UNAUTHORIZED,
+                    codes::LOCAL_TOKEN_REQUIRED,
+                    LOCAL_TOKEN_REFUSED,
+                );
             }
         }
     }
     next.run(req).await
 }
 
-fn refusal(status: StatusCode, msg: &str) -> Response {
-    (status, axum::Json(serde_json::json!({ "error": msg }))).into_response()
+/// A bots route refusal with its stable code (`docs/bots/error-codes.json`).
+fn refusal(status: StatusCode, code: &str, msg: &str) -> Response {
+    (status, axum::Json(codes::body(code, msg))).into_response()
 }
 
 /// A client command that widens what a bot may do (Ruling I11): the answer to a bot card, a
@@ -1559,6 +1573,17 @@ mod tests {
             created_at: 1,
             updated_at: 1,
         }
+    }
+
+    /// `code` of a bots refusal body.
+    async fn code_of(resp: Response) -> String {
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["code"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
     }
 
     /// Runtime with the recording provider, bots installed over `OkHelper` and one bot whose
@@ -2078,6 +2103,7 @@ mod tests {
         for (m, uri) in &writes {
             let resp = gate(|| false).oneshot(req(m, uri)).await.unwrap();
             assert_eq!(resp.status(), StatusCode::FORBIDDEN, "{m} {uri}");
+            assert_eq!(code_of(resp).await, codes::OPERATE_REQUIRED);
         }
         let read = gate(|| false)
             .oneshot(req("GET", "/api/bots"))
@@ -2171,6 +2197,7 @@ mod tests {
 
         let s = send("PATCH", patch_uri(), patch(), false).await.unwrap();
         assert_eq!(s.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(code_of(s).await, codes::LOCAL_TOKEN_REQUIRED);
         let inbox = format!("/api/bots/{BOT}/inbox");
         let body = serde_json::json!({ "body": "hi" });
         let s = send("POST", inbox.clone(), body.clone(), false)

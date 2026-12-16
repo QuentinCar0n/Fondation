@@ -6,6 +6,7 @@ pub mod computer;
 pub mod engine_native;
 pub mod engine_provider;
 pub mod error;
+pub mod error_codes;
 pub mod helper_launcher;
 pub mod host;
 pub mod inbox;

@@ -1,0 +1,129 @@
+//! Provider catalog of the native engine: models, base URLs and vault key names.
+
+use crate::model::NativeVendor;
+
+/// Environment variable that points every vendor at one base URL (end-to-end tests).
+const BASE_URL_ENV: &str = "FONDATION_BOTS_NATIVE_BASE_URL";
+
+impl NativeVendor {
+    pub const ALL: [NativeVendor; 3] = [Self::Anthropic, Self::Xai, Self::Openai];
+
+    /// Wire name, the same as the serde form (`anthropic`, `xai`, `openai`).
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::Anthropic => "anthropic",
+            Self::Xai => "xai",
+            Self::Openai => "openai",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Anthropic => "Anthropic",
+            Self::Xai => "xAI Grok",
+            Self::Openai => "OpenAI",
+        }
+    }
+
+    pub fn default_model(self) -> &'static str {
+        self.models()[0]
+    }
+
+    /// Models offered for this vendor, the default first.
+    pub fn models(self) -> &'static [&'static str] {
+        match self {
+            Self::Anthropic => &["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
+            Self::Xai => &["grok-4.7", "grok-4.3"],
+            Self::Openai => &["gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.1-terra"],
+        }
+    }
+
+    pub fn default_base_url(self) -> &'static str {
+        match self {
+            Self::Anthropic => "https://api.anthropic.com",
+            Self::Xai => "https://api.x.ai/v1",
+            Self::Openai => "https://api.openai.com/v1",
+        }
+    }
+
+    /// Fixed vault entry of the vendor's API key (a bot's `secretId` may name another one).
+    pub fn vault_name(self) -> &'static str {
+        match self {
+            Self::Anthropic => "BOT_ANTHROPIC_API_KEY",
+            Self::Xai => "BOT_XAI_API_KEY",
+            Self::Openai => "BOT_OPENAI_API_KEY",
+        }
+    }
+
+    pub fn from_slug(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|v| v.slug() == s)
+    }
+}
+
+/// Base URL of a vendor: `FONDATION_BOTS_NATIVE_BASE_URL` when set (end-to-end tests), else
+/// the vendor's official URL.
+pub fn base_url(vendor: NativeVendor) -> String {
+    base_url_with(vendor, std::env::var(BASE_URL_ENV).ok())
+}
+
+fn base_url_with(vendor: NativeVendor, overridden: Option<String>) -> String {
+    match overridden.map(|u| u.trim().trim_end_matches('/').to_string()) {
+        Some(u) if !u.is_empty() => u,
+        _ => vendor.default_base_url().to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vendor_catalog_values() {
+        assert_eq!(NativeVendor::Anthropic.default_model(), "claude-opus-5-5");
+        assert_eq!(NativeVendor::Xai.default_model(), "grok-4.7");
+        assert_eq!(NativeVendor::Openai.default_model(), "gpt-6.2-sol");
+        assert_eq!(
+            NativeVendor::Anthropic.default_base_url(),
+            "https://api.anthropic.com"
+        );
+        assert_eq!(NativeVendor::Xai.default_base_url(), "https://api.x.ai/v1");
+        assert_eq!(
+            NativeVendor::Openai.default_base_url(),
+            "https://api.openai.com/v1"
+        );
+        assert_eq!(NativeVendor::Xai.vault_name(), "BOT_XAI_API_KEY");
+        assert_eq!(
+            NativeVendor::Anthropic.models(),
+            &["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
+        );
+        assert_eq!(
+            NativeVendor::from_slug("openai"),
+            Some(NativeVendor::Openai)
+        );
+        assert_eq!(NativeVendor::from_slug("gemini"), None);
+    }
+
+    #[test]
+    fn slugs_round_trip_and_match_serde() {
+        for v in NativeVendor::ALL {
+            assert_eq!(NativeVendor::from_slug(v.slug()), Some(v));
+            assert_eq!(serde_json::to_value(v).unwrap(), v.slug());
+            assert_eq!(v.default_model(), v.models()[0]);
+            assert!(fondation_store::usage::price_per_mtok(v.default_model()).0 > 0.0);
+            for m in v.models() {
+                assert!(fondation_store::usage::price_per_mtok(m).0 > 0.0, "{m}");
+            }
+        }
+    }
+
+    #[test]
+    fn base_url_override() {
+        let v = NativeVendor::Xai;
+        assert_eq!(base_url_with(v, None), "https://api.x.ai/v1");
+        assert_eq!(base_url_with(v, Some(" ".into())), "https://api.x.ai/v1");
+        assert_eq!(
+            base_url_with(v, Some("http://127.0.0.1:9/".into())),
+            "http://127.0.0.1:9"
+        );
+    }
+}

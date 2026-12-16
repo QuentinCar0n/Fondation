@@ -3,6 +3,7 @@
 pub mod api;
 pub mod approvals;
 pub mod computer;
+pub mod engine_native;
 pub mod engine_provider;
 pub mod error;
 pub mod helper_launcher;

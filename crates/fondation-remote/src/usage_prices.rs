@@ -9,20 +9,13 @@ use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
 use fondation_store::FondationStore;
-use fondation_store::usage::ModelPrice;
+use fondation_store::usage::{MODEL_PRICES_KEY, ModelPrice, load_model_prices};
 
 use crate::{FondationRuntime, now_ms};
 
-const KEY: &str = "usage.model_prices";
-
 /// Prix enregistrés (liste vide si rien n'est enregistré ou si la valeur est illisible).
 pub fn load_prices(store: &FondationStore) -> Vec<ModelPrice> {
-    store
-        .get_kv(KEY)
-        .ok()
-        .flatten()
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default()
+    load_model_prices(store)
 }
 
 /// Règles de T3 : identifiant requis, pas de doublon, prix positifs ou nuls, pas de boucle de renvois.
@@ -79,7 +72,7 @@ async fn put_prices(
     let v = serde_json::to_value(&prices)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     rt.store
-        .put_kv(KEY, &v, now_ms())
+        .put_kv(MODEL_PRICES_KEY, &v, now_ms())
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(prices))
 }

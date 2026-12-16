@@ -282,7 +282,14 @@ pub fn day_from_ms(ms: i64) -> String {
 /// Prix USD par million de tokens (entrée, sortie, lecture cache, écriture cache). Estimation.
 pub fn price_per_mtok(model: &str) -> (f64, f64, f64, f64) {
     let m = model.to_ascii_lowercase();
-    if m.contains("opus") {
+    // Modèles 5.5 du moteur natif des bots : avant les familles, qui les prendraient sinon.
+    if m.contains("opus-5-5") {
+        (4.0, 20.0, 0.2, 5.0)
+    } else if m.contains("sonnet-5-5") {
+        (2.0, 10.0, 0.1, 2.5)
+    } else if m.contains("haiku-5-5") {
+        (0.1, 0.5, 0.01, 0.125)
+    } else if m.contains("opus") {
         let legacy = m.contains("claude-3") || m.contains("opus-4-1") || m.contains("opus-4-2025");
         if legacy {
             (15.0, 75.0, 1.5, 18.75)
@@ -298,7 +305,24 @@ pub fn price_per_mtok(model: &str) -> (f64, f64, f64, f64) {
             (1.0, 5.0, 0.1, 1.25)
         }
     } else {
-        openai_price(&m).unwrap_or((0.0, 0.0, 0.0, 0.0))
+        xai_price(&m)
+            .or_else(|| openai_price(&m))
+            .unwrap_or((0.0, 0.0, 0.0, 0.0))
+    }
+}
+
+/// Tarifs publics xAI des modèles Grok du moteur natif (USD par million de tokens). Prix de
+/// base : xAI les double quand le prompt atteint 200 000 tokens.
+fn xai_price(m: &str) -> Option<(f64, f64, f64, f64)> {
+    if !m.starts_with("grok-") {
+        return None;
+    }
+    if m.starts_with("grok-4.7") {
+        Some((2.0, 6.0, 0.5, 2.0))
+    } else if m.starts_with("grok-4.3") {
+        Some((1.25, 2.5, 0.2, 1.25))
+    } else {
+        None
     }
 }
 
@@ -313,7 +337,14 @@ fn openai_price(m: &str) -> Option<(f64, f64, f64, f64)> {
     {
         return None;
     }
-    if m.contains("nano") {
+    // Modèles GPT-6 du moteur natif des bots.
+    if m.starts_with("gpt-6.2-sol") {
+        r(2.0, 10.0, 0.1)
+    } else if m.starts_with("gpt-6.3-astra") {
+        r(8.0, 40.0, 0.4)
+    } else if m.starts_with("gpt-6.1-terra") {
+        r(1.0, 5.0, 0.05)
+    } else if m.contains("nano") {
         r(0.05, 0.4, 0.005)
     } else if m.contains("mini") {
         r(0.25, 2.0, 0.025)
@@ -332,6 +363,20 @@ fn openai_price(m: &str) -> Option<(f64, f64, f64, f64)> {
     } else {
         None
     }
+}
+
+/// Clé kv des prix personnalisés de la page /usage ("Model prices").
+pub const MODEL_PRICES_KEY: &str = "usage.model_prices";
+
+/// Prix personnalisés enregistrés (liste vide si rien n'est enregistré ou si la valeur est
+/// illisible).
+pub fn load_model_prices(store: &FondationStore) -> Vec<ModelPrice> {
+    store
+        .get_kv(MODEL_PRICES_KEY)
+        .ok()
+        .flatten()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default()
 }
 
 /// Prix effectifs d'un modèle avec les prix personnalisés : (taux, source).
@@ -1462,6 +1507,41 @@ pub fn merge_agent_usage(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_bot_model_prices() {
+        assert_eq!(price_per_mtok("claude-opus-5-5"), (4.0, 20.0, 0.2, 5.0));
+        assert_eq!(price_per_mtok("claude-sonnet-5-5"), (2.0, 10.0, 0.1, 2.5));
+        assert_eq!(price_per_mtok("claude-haiku-5-5"), (0.1, 0.5, 0.01, 0.125));
+        assert_eq!(price_per_mtok("grok-4.7"), (2.0, 6.0, 0.5, 2.0));
+        assert_eq!(price_per_mtok("grok-4.3"), (1.25, 2.5, 0.2, 1.25));
+        assert_eq!(price_per_mtok("gpt-6.2-sol"), (2.0, 10.0, 0.1, 2.0));
+        assert_eq!(price_per_mtok("gpt-6.3-astra"), (8.0, 40.0, 0.4, 8.0));
+        assert_eq!(price_per_mtok("gpt-6.1-terra"), (1.0, 5.0, 0.05, 1.0));
+        // Existing rows do not move.
+        assert_eq!(price_per_mtok("claude-sonnet-4-6"), (3.0, 15.0, 0.3, 3.75));
+        assert_eq!(price_per_mtok("gpt-5.5"), (1.75, 14.0, 0.175, 1.75));
+    }
+
+    #[test]
+    fn model_prices_load_from_kv() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = FondationStore::open(dir.path()).unwrap();
+        assert!(load_model_prices(&store).is_empty());
+        let rows = vec![ModelPrice {
+            model_id: "grok-4.7".into(),
+            input: Some(3.0),
+            ..Default::default()
+        }];
+        store
+            .put_kv(MODEL_PRICES_KEY, &serde_json::to_value(&rows).unwrap(), 1)
+            .unwrap();
+        assert_eq!(load_model_prices(&store), rows);
+        store
+            .put_kv(MODEL_PRICES_KEY, &serde_json::json!("not a list"), 2)
+            .unwrap();
+        assert!(load_model_prices(&store).is_empty());
+    }
 
     #[test]
     fn reasoning_and_fast_mode_are_priced() {

@@ -2007,3 +2007,75 @@ async fn bot_projects_are_reserved_for_their_bot() {
     assert_eq!(side.project_id, bot_project);
     assert!(side.is_side_chat);
 }
+
+// ---- Helper relaunch ----
+
+/// C1: the helper exits mid-turn (the fake's `fake_exit` path, through its `exitFile`): the
+/// daemon's next call starts a new process, with no banner and not stopped, as when the real
+/// helper crashes or is relaunched between two calls. Its new `bootId` makes the daemon resync
+/// it (`reset_banners`, `set_stopped`, the running banner), so a takeover after the relaunch
+/// still pauses the bot.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn helper_relaunched_mid_turn_gets_its_banner_and_takeover_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let exit = dir.path().join("helper_exit");
+    let user_event = dir.path().join("user_event");
+    let d = spawn_daemon(
+        dir.path(),
+        json!({
+            "frontmostApp": "com.apple.TextEdit",
+            "exitFile": exit,
+            "userEventFile": user_event,
+        }),
+    )
+    .await;
+    d.set_calls(json!([{ "name": "app_list", "arguments": {} }]));
+    let bot = d.create_bot("full_access", None).await;
+    let hang = HangFile::new(&d);
+    d.send_home(&bot, "run_relaunch", "List the apps, then wait")
+        .await;
+    wait_until("agent hanging mid-turn", || async {
+        d.agent_log().iter().any(|(t, _)| t == "HANG").then_some(())
+    })
+    .await;
+    let is_reset = |r: &Value| r["tool"] == "reset_banners";
+    let resets = || d.helper_log().iter().filter(|r| is_reset(r)).count();
+    wait_until("running banner", || async {
+        d.helper_log()
+            .iter()
+            .any(|r| r["tool"] == "set_banner" && r["args"]["state"] == "running")
+            .then_some(())
+    })
+    .await;
+    let before = resets();
+
+    // The helper exits right after its next reply; a fresh one answers the call after.
+    std::fs::write(&exit, "").unwrap();
+    wait_until("helper exited", || async { (!exit.exists()).then_some(()) }).await;
+    let log = wait_until("resync of the new helper", || async {
+        let log = d.helper_log();
+        let at = log.iter().rposition(is_reset)?;
+        let tail = &log[at..];
+        let stop = tail.iter().position(|r| r["tool"] == "set_stopped")?;
+        let banner = tail
+            .iter()
+            .position(|r| r["tool"] == "set_banner" && r["args"]["state"] == "running")?;
+        (resets() > before && stop < banner).then(|| tail.to_vec())
+    })
+    .await;
+    let stop = log.iter().find(|r| r["tool"] == "set_stopped").unwrap();
+    assert_eq!(stop["args"]["stopped"], false, "{stop}");
+    let banner = log.iter().find(|r| r["tool"] == "set_banner").unwrap();
+    assert_eq!(banner["args"]["botId"], bot["id"], "{banner}");
+    assert_eq!(d.status(&bot).await, "working");
+
+    // The user takes the mouse: the new helper sees it during the resynced turn.
+    std::fs::write(&user_event, "").unwrap();
+    wait_until("bot paused by the takeover", || async {
+        (d.status(&bot).await == "paused").then_some(())
+    })
+    .await;
+    let v = d.get(&format!("/api/bots/{}", id(&bot))).await;
+    assert_eq!(v["bot"]["statusReason"], "You took control", "{v}");
+    drop(hang);
+}

@@ -14,8 +14,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::approvals::Approvals;
 use crate::computer::{
-    CONTROL_ACK_USER_EVENTS, CONTROL_NEVER_CAPTURE, CONTROL_SET_BANNER, CONTROL_SET_STOPPED,
-    HelperClient, HelperRequest, HelperStatus,
+    CONTROL_ACK_USER_EVENTS, CONTROL_NEVER_CAPTURE, CONTROL_RESET_BANNERS, CONTROL_SET_BANNER,
+    CONTROL_SET_STOPPED, HelperClient, HelperRequest, HelperStatus,
 };
 use crate::error::BotsResult;
 use crate::host::{BotEvent, BotHost, TurnPoll};
@@ -141,6 +141,10 @@ pub struct ActiveTurn {
     /// The helper got the never-capture list during this turn (at its start, or again after
     /// a reconnect). Until then GUI tools answer `helper_unavailable`.
     pub never_capture_synced: AtomicBool,
+    /// Bot name at turn start: the banner still gets hidden once the bot row is deleted.
+    pub bot_name: String,
+    /// A `running` or `paused` banner went out for this turn: its end must hide it.
+    pub(crate) banner_shown: AtomicBool,
 }
 
 impl ActiveTurn {
@@ -159,6 +163,8 @@ impl ActiveTurn {
             card_takeover_ms: AtomicI64::new(i64::MIN),
             origin: InboxOrigin::Local,
             never_capture_synced: AtomicBool::new(false),
+            bot_name: String::new(),
+            banner_shown: AtomicBool::new(false),
         }
     }
 
@@ -261,6 +267,11 @@ pub struct BotSupervisor {
     /// The helper holds the current never-capture list. Cleared by any helper failure (it may
     /// have restarted without it); the next GUI call or status answer sends it again.
     never_capture_current: AtomicBool,
+    /// The helper holds this daemon's banners and stop state. Cleared by any helper failure;
+    /// the next status answer then resyncs it (`resync_helper`).
+    helper_synced: AtomicBool,
+    /// `bootId` of the last helper status: a new one is a new helper process.
+    helper_boot: Mutex<Option<String>>,
     /// Status reason of a bot whose turn waits for the provider quota.
     quota_waits: Mutex<HashMap<String, String>>,
     /// `last_user_event_ms` acknowledged by the last resume: the same takeover does not
@@ -273,6 +284,9 @@ pub struct BotSupervisor {
     /// Bots blocked with `HELPER_BLOCKED_REASON`, and the wall time (ms) of the last probe of
     /// the helper for them. Empty set: no probe.
     helper_blocked: Mutex<HashSet<String>>,
+    /// Bots blocked for a missing permission (`permission_missing`): the status probe runs
+    /// while any exists and lifts each block once the helper reports the permission granted.
+    permission_blocked: Mutex<HashSet<String>>,
     helper_probe_ms: Mutex<Option<i64>>,
     overheads_us: Mutex<VecDeque<u64>>,
 }
@@ -291,6 +305,44 @@ fn quota_reason(reset_at_ms: i64) -> String {
         .single()
         .map_or_else(|| "--:--".to_string(), |d| d.format("%H:%M").to_string());
     format!("Waiting for provider quota until {at}")
+}
+
+/// A TCC permission the helper reported missing (`permission_missing`, whose message is the
+/// bot's `Blocked` reason: "accessibility permission missing", ...).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MissingPermission {
+    Accessibility,
+    ScreenRecording,
+    InputMonitoring,
+}
+
+impl MissingPermission {
+    /// True when the helper's status reports the permission granted. A helper that does not
+    /// report Input Monitoring never lifts that block (the user's "Try again" still does).
+    fn granted(self, st: &HelperStatus) -> bool {
+        match self {
+            Self::Accessibility => st.accessibility,
+            Self::ScreenRecording => st.screen_recording,
+            Self::InputMonitoring => st.input_monitoring.unwrap_or(false),
+        }
+    }
+}
+
+/// The permission a `Blocked` reason names, if it is a helper `permission_missing` message.
+fn missing_permission(reason: &str) -> Option<MissingPermission> {
+    let r = reason.to_ascii_lowercase();
+    if !r.contains("permission") {
+        return None;
+    }
+    if r.contains("accessibility") {
+        Some(MissingPermission::Accessibility)
+    } else if r.contains("screen recording") {
+        Some(MissingPermission::ScreenRecording)
+    } else if r.contains("input monitoring") {
+        Some(MissingPermission::InputMonitoring)
+    } else {
+        None
+    }
 }
 
 fn wall_ms() -> i64 {
@@ -373,11 +425,14 @@ impl BotSupervisor {
             stop_sync: tokio::sync::Mutex::new(()),
             never_capture_sync: tokio::sync::Mutex::new(()),
             never_capture_current: AtomicBool::new(false),
+            helper_synced: AtomicBool::new(false),
+            helper_boot: Mutex::default(),
             quota_waits: Mutex::default(),
             takeover_ack: Mutex::new(None),
             card_acks: Mutex::default(),
             helper_failures: Mutex::default(),
             helper_blocked: Mutex::default(),
+            permission_blocked: Mutex::default(),
             helper_probe_ms: Mutex::default(),
             overheads_us: Mutex::default(),
         })
@@ -403,8 +458,13 @@ impl BotSupervisor {
         self.purge();
         let me = self.clone();
         tokio::spawn(async move {
-            me.sync_helper_stopped().await;
-            me.sync_never_capture().await;
+            // Not synced yet: the first status answer resyncs the helper (`reset_banners`
+            // drops a previous daemon's banners, then the stop state and the list). The status
+            // read before that reset still carries a Stop pressed on the banner while no daemon
+            // listened: `on_status` honours it.
+            if let Some(st) = me.refresh_status().await {
+                me.on_status(&st).await;
+            }
         });
         let me = self.clone();
         tokio::spawn(async move {
@@ -532,7 +592,13 @@ impl BotSupervisor {
                 tracing::info!(bot_id = %l.bot_id, reason = "stop", "bot_screen_released");
             }
         }
-        self.paused.lock().clear();
+        // A pause the user chose outlives the stop (SPEC 4.2: it waits for the user's own
+        // resume of that bot); takeover pauses end with their turns.
+        let user_paused: HashSet<String> = {
+            let mut p = self.paused.lock();
+            p.retain(|_, pause| pause.reason == PauseReason::User);
+            p.keys().cloned().collect()
+        };
         match self.store.list_bots() {
             Ok(bots) => {
                 for b in &bots {
@@ -542,8 +608,9 @@ impl BotSupervisor {
                             result = Err(e);
                         }
                     }
-                    // A blocked bot keeps its reason (permission, helper).
-                    if b.status != BotStatus::Blocked {
+                    // A blocked bot keeps its reason (permission, helper), a user-paused bot
+                    // its pause.
+                    if b.status != BotStatus::Blocked && !user_paused.contains(&b.id) {
                         self.set_status(&b.id, BotStatus::Stopped, None);
                     }
                 }
@@ -657,6 +724,9 @@ impl BotSupervisor {
         };
         *self.takeover_ack.lock() = Some(self.status.lock().last_user_event_ms.unwrap_or(0));
         self.helper_failures.lock().remove(bot_id);
+        // "Try again" on a blocked bot: the next helper call tells whether the block holds.
+        self.helper_blocked.lock().remove(bot_id);
+        self.permission_blocked.lock().remove(bot_id);
         if let Some(t) = turn {
             {
                 let _g = self.status_gate.lock();
@@ -676,20 +746,34 @@ impl BotSupervisor {
         tracing::info!(bot_id, "bot_resumed");
     }
 
-    /// Stops the bot loop and cancels its turn (the bot is being deleted).
+    /// Stops the bot loop and cancels its turn (the bot is being deleted). The helper is told
+    /// to hide the bot's banner right away, in a task of its own: the turn's own `hidden`
+    /// comes later, maybe after the bot row is gone.
     pub fn remove_bot(&self, bot_id: &str) {
+        // `gone` is cancelled before the `turns` lock is taken: `begin_turn` checks it under
+        // that lock, so a turn either sees it or is found here.
         if let Some(w) = self.workers.lock().remove(bot_id) {
             w.gone.cancel();
         }
-        if let Some(t) = self.active_turn(bot_id) {
-            force_end(&t, TurnOutcome::Interrupted);
+        let turn = self.active_turn(bot_id);
+        if let Some(t) = &turn {
+            force_end(t, TurnOutcome::Interrupted);
         }
         self.release_screen(bot_id, None, "removed");
         self.approvals.stop_bot(bot_id);
         self.paused.lock().remove(bot_id);
         self.helper_failures.lock().remove(bot_id);
         self.helper_blocked.lock().remove(bot_id);
+        self.permission_blocked.lock().remove(bot_id);
         self.card_acks.lock().remove(bot_id);
+        let name = turn.map(|t| t.bot_name.clone()).unwrap_or_default();
+        if let (Some(me), Ok(rt)) = (self.me.upgrade(), tokio::runtime::Handle::try_current()) {
+            let id = bot_id.to_string();
+            rt.spawn(async move {
+                let _g = me.banner_gate.lock().await;
+                me.send_hidden(&id, &name).await;
+            });
+        }
     }
 
     /// Ends the bot's running turn with `outcome` (used by tools, e.g. an action budget).
@@ -703,8 +787,10 @@ impl BotSupervisor {
     /// rate-limits it). Three failures in a row block the bot, once [`HELPER_BLOCK_GRACE`] has
     /// passed since the first one.
     pub fn helper_failed(&self, bot_id: &str) {
-        // A relaunched or reconnected helper may not hold the list any more.
+        // A relaunched or reconnected helper may not hold the list, the banners nor the stop
+        // state any more.
         self.never_capture_current.store(false, Ordering::SeqCst);
+        self.helper_synced.store(false, Ordering::SeqCst);
         (self.config.relaunch_helper)();
         let now = self.now_ms();
         let (n, since_ms) = {
@@ -720,6 +806,7 @@ impl BotSupervisor {
                 // The first probe comes one period after the block.
                 *self.helper_probe_ms.lock() = Some(self.now_ms());
             }
+            let _g = self.status_gate.lock();
             self.set_status(
                 bot_id,
                 BotStatus::Blocked,
@@ -794,10 +881,51 @@ impl BotSupervisor {
         }
     }
 
-    /// True when a helper-blocked bot exists and the last probe for it is `HELPER_PROBE_EVERY`
-    /// old (records the probe).
+    /// The helper's status reports granted the permission a bot is blocked for: the bot goes
+    /// back to rest (`Working` when its turn still runs) and its inbox runs again.
+    fn recover_permission_blocked(&self, st: &HelperStatus) {
+        let ids: Vec<String> = self.permission_blocked.lock().iter().cloned().collect();
+        for id in ids {
+            // Read before `status_gate` (lock order: `turns` comes first).
+            let status = if self.active_turn(&id).is_some() {
+                BotStatus::Working
+            } else {
+                self.rest_status()
+            };
+            {
+                let _g = self.status_gate.lock();
+                let bot = match self.store.get_bot(&id) {
+                    Ok(Some(b)) => b,
+                    Ok(None) => {
+                        self.permission_blocked.lock().remove(&id);
+                        continue;
+                    }
+                    Err(_) => continue,
+                };
+                let perm = (bot.status == BotStatus::Blocked)
+                    .then_some(bot.status_reason.as_deref())
+                    .flatten()
+                    .and_then(missing_permission);
+                let Some(perm) = perm else {
+                    // Resumed, deleted or blocked for another reason meanwhile.
+                    self.permission_blocked.lock().remove(&id);
+                    continue;
+                };
+                if !perm.granted(st) {
+                    continue;
+                }
+                self.permission_blocked.lock().remove(&id);
+                self.set_status(&id, status, None);
+            }
+            tracing::info!(bot_id = %id, "bot_permission_recovered");
+            self.notify(&id);
+        }
+    }
+
+    /// True when a helper-blocked or permission-blocked bot exists and the last probe for it
+    /// is `HELPER_PROBE_EVERY` old (records the probe).
     fn helper_probe_due(&self) -> bool {
-        if self.helper_blocked.lock().is_empty() {
+        if self.helper_blocked.lock().is_empty() && self.permission_blocked.lock().is_empty() {
             return false;
         }
         let now = self.now_ms();
@@ -810,8 +938,21 @@ impl BotSupervisor {
         true
     }
 
-    /// Writes the status and publishes `BotEvent::Updated`.
+    /// Writes the status and publishes `BotEvent::Updated`. A `Blocked` status whose reason is
+    /// a missing permission starts the status probe that lifts it once granted.
     pub fn set_status(&self, bot_id: &str, status: BotStatus, reason: Option<String>) {
+        let permission = (status == BotStatus::Blocked)
+            .then_some(reason.as_deref())
+            .flatten()
+            .and_then(missing_permission);
+        if permission.is_some() {
+            if self.permission_blocked.lock().insert(bot_id.to_string()) {
+                // The first probe comes one period after the block.
+                *self.helper_probe_ms.lock() = Some(self.now_ms());
+            }
+        } else {
+            self.permission_blocked.lock().remove(bot_id);
+        }
         match self
             .store
             .set_status(bot_id, status, reason.as_deref(), self.now_ms())
@@ -852,17 +993,44 @@ impl BotSupervisor {
         }
     }
 
-    /// After a restart no turn runs: `Working`, `WaitingApproval` and `Paused` are stale.
+    /// After a restart no turn runs: `Working` and `WaitingApproval` are stale. A pause the
+    /// user chose stays (SPEC 4.2), and so does a takeover pause of a bot that never resumes
+    /// on its own (`auto_resume` off); any other `Paused` is stale.
     fn reset_stale_statuses(&self) {
         let Ok(bots) = self.store.list_bots() else {
             return;
         };
         let rest = self.rest_status();
+        let now = self.now_ms();
         for b in bots {
-            if b.status == BotStatus::Blocked
-                && b.status_reason.as_deref() == Some(HELPER_BLOCKED_REASON)
-            {
-                self.helper_blocked.lock().insert(b.id.clone());
+            if b.status == BotStatus::Blocked {
+                if b.status_reason.as_deref() == Some(HELPER_BLOCKED_REASON) {
+                    self.helper_blocked.lock().insert(b.id.clone());
+                }
+                if b.status_reason
+                    .as_deref()
+                    .and_then(missing_permission)
+                    .is_some()
+                {
+                    self.permission_blocked.lock().insert(b.id.clone());
+                }
+            }
+            let kept_pause = match (b.status, b.status_reason.as_deref()) {
+                (BotStatus::Paused, Some(USER_PAUSE_REASON)) => Some(PauseReason::User),
+                (BotStatus::Paused, Some(TAKEOVER_REASON)) if !b.policy.auto_resume => {
+                    Some(PauseReason::Takeover)
+                }
+                _ => None,
+            };
+            if let Some(reason) = kept_pause {
+                self.paused.lock().insert(
+                    b.id.clone(),
+                    Pause {
+                        reason,
+                        since_ms: now,
+                    },
+                );
+                continue;
             }
             let stale = match b.status {
                 BotStatus::Working | BotStatus::WaitingApproval | BotStatus::Paused => true,
@@ -882,7 +1050,8 @@ impl BotSupervisor {
         }
     }
 
-    async fn control(&self, tool: &str, args: Value) {
+    /// One control request; true when the helper took it.
+    async fn control(&self, tool: &str, args: Value) -> bool {
         let req = HelperRequest {
             id: uuid::Uuid::new_v4().to_string(),
             token: String::new(),
@@ -890,8 +1059,12 @@ impl BotSupervisor {
             args,
             workspace: BotWorkspace::Session,
         };
-        if let Err(e) = self.helper.call(req).await {
-            tracing::debug!(tool, code = e.code(), "bot_helper_control_failed");
+        match self.helper.call(req).await {
+            Ok(_) => true,
+            Err(e) => {
+                tracing::debug!(tool, code = e.code(), "bot_helper_control_failed");
+                false
+            }
         }
     }
 
@@ -931,61 +1104,128 @@ impl BotSupervisor {
         ok
     }
 
-    /// Sends the current stop state; the last call always carries the latest state.
-    async fn sync_helper_stopped(&self) {
+    /// Sends the current stop state; the last call always carries the latest state. True
+    /// when the helper took it.
+    async fn sync_helper_stopped(&self) -> bool {
         let _g = self.stop_sync.lock().await;
         let stopped = self.is_stopped();
         self.control(CONTROL_SET_STOPPED, json!({ "stopped": stopped }))
-            .await;
+            .await
+    }
+
+    /// Gives the helper this daemon's whole state: `reset_banners` (banners of an older daemon
+    /// or helper, takeover mark, pending Resume and Stop), then `set_stopped`, then one banner
+    /// per turn that runs (`running`, or `paused` with `resumable`). Sent at start, and after a
+    /// helper reconnect, relaunch (`bootId`) or a stop state the helper lost. True when the
+    /// helper took every request.
+    async fn resync_helper(&self) -> bool {
+        let _g = self.banner_gate.lock().await;
+        let mut ok = self.control(CONTROL_RESET_BANNERS, json!({})).await;
+        ok &= self.sync_helper_stopped().await;
+        let turns: Vec<Arc<ActiveTurn>> = self.turns.lock().values().cloned().collect();
+        for t in &turns {
+            ok &= self.send_banner(t).await;
+        }
+        tracing::info!(ok, turns = turns.len(), "bot_helper_resynced");
+        ok
     }
 
     /// Banner for `turn`: `hidden` when it ends, else `paused` or `running` as read at send
     /// time. Skipped once the turn is no longer the bot's active turn (it was hidden).
     async fn sync_banner(&self, turn: &Arc<ActiveTurn>, ending: bool) {
         let _g = self.banner_gate.lock().await;
-        let mut resumable = false;
-        let state = if ending {
-            "hidden"
+        if ending {
+            self.send_hidden(&turn.bot_id, &turn.bot_name).await;
         } else {
-            let current = self
-                .turns
+            self.send_banner(turn).await;
+        }
+    }
+
+    /// `paused` or `running` for `turn`, under `banner_gate`. Nothing for a turn that is no
+    /// longer the bot's active turn or was cancelled (it ends and hides its banner). True when
+    /// nothing had to go or the helper took it.
+    async fn send_banner(&self, turn: &Arc<ActiveTurn>) -> bool {
+        let current = self
+            .turns
+            .lock()
+            .get(&turn.bot_id)
+            .is_some_and(|t| Arc::ptr_eq(t, turn));
+        if !current || turn.cancel.is_cancelled() {
+            return true;
+        }
+        let mut resumable = false;
+        let state = if turn.paused.load(Ordering::SeqCst) {
+            // Resume on the banner lifts only the daemon's takeover pause (`on_status`).
+            resumable = self
+                .paused
                 .lock()
                 .get(&turn.bot_id)
-                .is_some_and(|t| Arc::ptr_eq(t, turn));
-            if !current {
-                return;
-            }
-            if turn.paused.load(Ordering::SeqCst) {
-                // Resume on the banner lifts only the daemon's takeover pause (`on_status`).
-                resumable = self
-                    .paused
-                    .lock()
-                    .get(&turn.bot_id)
-                    .is_some_and(|p| p.reason == PauseReason::Takeover);
-                "paused"
-            } else {
-                "running"
-            }
+                .is_some_and(|p| p.reason == PauseReason::Takeover);
+            "paused"
+        } else {
+            "running"
         };
-        if let Ok(Some(b)) = self.store.get_bot(&turn.bot_id) {
-            self.control(
-                CONTROL_SET_BANNER,
-                json!({
-                    "botId": b.id,
-                    "botName": b.name,
-                    "state": state,
-                    "resumable": resumable,
-                }),
-            )
-            .await;
-        }
+        // The name as stored now (a rename shows); the turn's own once the row is gone.
+        let name = match self.store.get_bot(&turn.bot_id) {
+            Ok(Some(b)) => b.name,
+            _ => turn.bot_name.clone(),
+        };
+        // Before the send: a turn end that races it still sends `hidden` afterwards.
+        turn.banner_shown.store(true, Ordering::SeqCst);
+        self.control(
+            CONTROL_SET_BANNER,
+            json!({
+                "botId": turn.bot_id,
+                "botName": name,
+                "state": state,
+                "resumable": resumable,
+            }),
+        )
+        .await
+    }
+
+    /// `hidden` for `bot_id`, under `banner_gate`. Needs no bot row: the helper keys banners on
+    /// the bot id, so a deleted bot's banner is hidden too.
+    async fn send_hidden(&self, bot_id: &str, bot_name: &str) -> bool {
+        self.control(
+            CONTROL_SET_BANNER,
+            json!({
+                "botId": bot_id,
+                "botName": bot_name,
+                "state": "hidden",
+                "resumable": false,
+            }),
+        )
+        .await
     }
 
     async fn refresh_status(&self) -> Option<HelperStatus> {
         match crate::computer::status(self.helper.as_ref()).await {
             Ok(s) => {
                 *self.status.lock() = s.clone();
-                // The helper answers again (reconnected or relaunched): give it the list.
+                let rebooted = {
+                    let mut boot = self.helper_boot.lock();
+                    let changed = s.boot_id.is_some() && *boot != s.boot_id;
+                    let seen_before = boot.is_some();
+                    if changed {
+                        *boot = s.boot_id.clone();
+                    }
+                    changed && seen_before
+                };
+                if rebooted {
+                    // A new helper process: no banner, no stop state, maybe no list.
+                    tracing::info!("bot_helper_rebooted");
+                    self.helper_synced.store(false, Ordering::SeqCst);
+                    self.never_capture_current.store(false, Ordering::SeqCst);
+                }
+                // The helper answers again (reconnected, relaunched, or it lost the stop
+                // state): give it the banners and the stop state, then the list. The status
+                // read above is the one acted upon: it predates the reset.
+                let lost_stop = s.stopped != self.is_stopped();
+                if !self.helper_synced.load(Ordering::SeqCst) || lost_stop {
+                    let synced = self.resync_helper().await;
+                    self.helper_synced.store(synced, Ordering::SeqCst);
+                }
                 if !self.never_capture_current.load(Ordering::SeqCst) {
                     self.sync_never_capture().await;
                 }
@@ -994,6 +1234,7 @@ impl BotSupervisor {
             Err(e) => {
                 tracing::debug!(code = e.code(), "bot_helper_status_failed");
                 self.never_capture_current.store(false, Ordering::SeqCst);
+                self.helper_synced.store(false, Ordering::SeqCst);
                 None
             }
         }
@@ -1027,7 +1268,7 @@ impl BotSupervisor {
         loop {
             while !gone.is_cancelled() {
                 match self.take_next(&bot_id) {
-                    Next::Run(bot, entry) => self.run_one(*bot, entry).await,
+                    Next::Run(bot, entry) => self.run_one(*bot, entry, Some(&gone)).await,
                     Next::Idle => break,
                     Next::Gone => {
                         self.workers.lock().remove(&bot_id);
@@ -1082,32 +1323,44 @@ impl BotSupervisor {
     }
 
     /// Registers the turn. A pause or a global stop that landed since the take applies
-    /// to it right away.
-    fn begin_turn(&self, bot: &Bot, entry: &InboxEntry) -> Arc<ActiveTurn> {
+    /// to it right away, and so does the removal of the bot (`gone`, checked under the
+    /// `turns` lock: `remove_bot` cancels it before it looks for the turn).
+    fn begin_turn(
+        &self,
+        bot: &Bot,
+        entry: &InboxEntry,
+        gone: Option<&CancellationToken>,
+    ) -> Arc<ActiveTurn> {
         let turn = Arc::new(ActiveTurn {
             origin: entry.origin,
+            bot_name: bot.name.clone(),
             ..ActiveTurn::new(&bot.id, &entry.id, &bot.home_thread_id)
         });
-        let stopped = {
+        let ended = {
             let p = self.paused.lock();
             let mut turns = self.turns.lock();
             turns.insert(bot.id.clone(), turn.clone());
             if p.contains_key(&bot.id) {
                 hold(&turn);
             }
-            self.is_stopped()
+            self.is_stopped() || gone.is_some_and(CancellationToken::is_cancelled)
         };
-        if stopped {
+        if ended {
             force_end(&turn, TurnOutcome::Interrupted);
         }
         turn
     }
 
-    async fn run_one(&self, bot: Bot, entry: InboxEntry) {
+    /// Runs one taken entry. `gone` is the bot loop's removal token (none when a test calls it
+    /// directly).
+    async fn run_one(&self, bot: Bot, entry: InboxEntry, gone: Option<&CancellationToken>) {
         let taken = std::time::Instant::now();
-        let turn = self.begin_turn(&bot, &entry);
+        let turn = self.begin_turn(&bot, &entry, gone);
         let screen = ScreenRelease::new(self, &bot.id, &turn.inbox_id);
         let started = !turn.cancel.is_cancelled();
+        // False until the engine is handed the turn: an entry whose engine never ran was not
+        // worked on, so it goes back to `pending` rather than `interrupted`.
+        let mut launched = false;
         let mut awake = None;
         let mut before_engine = Duration::ZERO;
         let outcome = if started {
@@ -1120,12 +1373,20 @@ impl BotSupervisor {
             self.sync_banner(&turn, false).await;
             let engine = self.engines.get(engine_kind(&bot.engine)).cloned();
             before_engine = taken.elapsed();
-            tracing::info!(bot_id = %bot.id, "bot_turn_started");
-            match engine {
-                Some(engine) => self.guarded(engine, ctx, &turn, &bot).await,
-                None => TurnOutcome::Failed {
-                    error: ENGINE_MISSING.to_string(),
-                },
+            if turn.cancel.is_cancelled() {
+                // Stopped or removed while preparing (the helper calls above can take
+                // seconds): the provider turn never starts.
+                tracing::info!(bot_id = %bot.id, "bot_turn_cancelled_before_start");
+                TurnOutcome::Interrupted
+            } else {
+                tracing::info!(bot_id = %bot.id, "bot_turn_started");
+                launched = true;
+                match engine {
+                    Some(engine) => self.guarded(engine, ctx, &turn, &bot).await,
+                    None => TurnOutcome::Failed {
+                        error: ENGINE_MISSING.to_string(),
+                    },
+                }
             }
         } else {
             // Forced before it started (global stop): nothing to hold, show or run.
@@ -1135,6 +1396,7 @@ impl BotSupervisor {
         let ended = std::time::Instant::now();
         let outcome = turn.forced_outcome.lock().take().unwrap_or(outcome);
         let state = match &outcome {
+            _ if !launched => InboxState::Pending,
             TurnOutcome::Done { .. } => InboxState::Done,
             TurnOutcome::Failed { .. } => InboxState::Failed,
             TurnOutcome::Interrupted => InboxState::Interrupted,
@@ -1144,12 +1406,15 @@ impl BotSupervisor {
                 InboxState::Done
             }
         };
-        // The entry is final before the turn leaves `turns`: a stop from now on finds no
-        // running entry to interrupt.
-        if let Err(e) = self
-            .store
-            .finish_inbox(&turn.inbox_id, state, self.now_ms())
-        {
+        // The entry is final (or queued again) before the turn leaves `turns`: a stop from now
+        // on finds no running entry to interrupt.
+        let written = if launched {
+            self.store
+                .finish_inbox(&turn.inbox_id, state, self.now_ms())
+        } else {
+            self.store.requeue_unstarted(&turn.inbox_id)
+        };
+        if let Err(e) = written {
             tracing::warn!(bot_id = %bot.id, error = %e, "bot_inbox_finish_failed");
         }
         {
@@ -1161,7 +1426,7 @@ impl BotSupervisor {
         // Once the turn is out of `turns`: no call of it can take the lease again.
         drop(screen);
         self.quota_waits.lock().remove(&bot.id);
-        if started {
+        if started || turn.banner_shown.load(Ordering::SeqCst) {
             self.sync_banner(&turn, true).await;
         }
         drop(awake);
@@ -1195,7 +1460,10 @@ impl BotSupervisor {
     ) -> Result<Arc<ActiveTurn>, &'static str> {
         let me = self.me.upgrade().ok_or("Supervisor is shutting down")?;
         let inbox_id = format!("bench_{}", uuid::Uuid::new_v4().simple());
-        let turn = Arc::new(ActiveTurn::new(&bot.id, &inbox_id, &bot.home_thread_id));
+        let turn = Arc::new(ActiveTurn {
+            bot_name: bot.name.clone(),
+            ..ActiveTurn::new(&bot.id, &inbox_id, &bot.home_thread_id)
+        });
         {
             // Même ordre de verrous que `begin_turn` ; le stop global pose son drapeau sous
             // `turns`, donc ce tour le voit ou est annulé par lui.
@@ -1391,6 +1659,7 @@ impl BotSupervisor {
             }
             if let Some(st) = self.refresh_status().await {
                 self.recover_helper_blocked();
+                self.recover_permission_blocked(&st);
                 self.on_status(&st).await;
             }
         }
@@ -2220,7 +2489,11 @@ mod tests {
         let status_calls = || r.helper.calls_for(crate::computer::CONTROL_STATUS).len();
         r.sup.start();
         tokio::time::sleep(HELPER_PROBE_EVERY * 3).await;
-        assert_eq!(status_calls(), 0, "nothing blocked, nothing probed");
+        assert_eq!(
+            status_calls(),
+            1,
+            "start reads it once; nothing blocked, nothing probed"
+        );
         // Helper down: the bot is blocked.
         for _ in 0..3 {
             r.sup.helper_failed(BOT);
@@ -2485,7 +2758,7 @@ mod tests {
         let running = running_copy(&r, &e);
         r.sup.pause(BOT, PauseReason::User).await;
         let (sup, bot) = (r.sup.clone(), r.bot());
-        tokio::spawn(async move { sup.run_one(bot, running).await });
+        tokio::spawn(async move { sup.run_one(bot, running, None).await });
         wait_until("engine runs", || r.engine.contexts.lock().len() == 1).await;
         let turn = r.sup.active_turn(BOT).unwrap();
         assert!(turn.paused.load(Ordering::SeqCst));
@@ -2527,11 +2800,12 @@ mod tests {
         r.sup.stop_all().await.unwrap();
         let e = r.push("x");
         let running = running_copy(&r, &e);
-        r.sup.run_one(r.bot(), running).await;
+        r.sup.run_one(r.bot(), running, None).await;
         assert_eq!(awakes.load(Ordering::SeqCst), 0);
         assert!(r.engine.contexts.lock().is_empty());
         assert!(r.banners().is_empty());
-        assert_eq!(r.state(&e.id), InboxState::Interrupted);
+        // Nothing of it ran: queued again for after "Resume all".
+        assert_eq!(r.state(&e.id), InboxState::Pending);
         assert_eq!(r.bot().status, BotStatus::Stopped);
         assert!(r.sup.active_turn(BOT).is_none());
     }
@@ -2671,7 +2945,7 @@ mod tests {
             panic!("entry not taken");
         };
         assert_eq!(entry.body, "new");
-        r.sup.run_one(*bot, entry).await;
+        r.sup.run_one(*bot, entry, None).await;
         assert_eq!(r.engine.bodies(), ["new"]);
         assert_eq!(r.state(&peeked.id), InboxState::Done);
     }
@@ -2951,5 +3225,314 @@ mod tests {
         assert_eq!(r.sup.take_screen(&a), Ok(()));
         assert_eq!(r.sup.screen_holder().as_deref(), Some(BOT));
         g.notify_one();
+    }
+
+    fn hidden_banners(r: &Rig) -> Vec<HelperRequest> {
+        r.helper
+            .calls_for("set_banner")
+            .into_iter()
+            .filter(|c| c.args["state"] == "hidden")
+            .collect()
+    }
+
+    /// C1: a new helper process (new `bootId`) gets `reset_banners`, the stop state and the
+    /// banner of the running turn again, in that order; so does a helper whose status shows
+    /// it lost the stop state. Polls of the same helper resync nothing.
+    #[tokio::test]
+    async fn helper_relaunch_resyncs_banners_and_stop_state() {
+        let r = rig();
+        let resets = || r.helper.calls_for(CONTROL_RESET_BANNERS).len();
+        r.helper.set_status(json!({ "bootId": "boot_1" }));
+        r.engine.script(vec![FakeStep::Gate(gate())]);
+        r.push("x");
+        r.sup.start();
+        wait_until("running banner", || {
+            r.banners().iter().any(|b| b == "running")
+        })
+        .await;
+        let tools = r.helper.tools();
+        assert_eq!(
+            tools.iter().take(2).map(String::as_str).collect::<Vec<_>>(),
+            [crate::computer::CONTROL_STATUS, CONTROL_RESET_BANNERS],
+            "start reads the status, then resets the banners before anything else"
+        );
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        let settled = resets();
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        assert_eq!(resets(), settled, "same helper, nothing to resync");
+
+        let before = r.helper.call_count();
+        r.helper.set_status(json!({ "bootId": "boot_2" }));
+        wait_until("resync after the relaunch", || resets() == settled + 1).await;
+        wait_until("banner sent again", || {
+            let tools = r.helper.tools()[before..].to_vec();
+            let at = |t: &str| tools.iter().position(|x| x == t);
+            matches!(
+                (at(CONTROL_RESET_BANNERS), at(CONTROL_SET_STOPPED), at(CONTROL_SET_BANNER)),
+                (Some(a), Some(b), Some(c)) if a < b && b < c
+            )
+        })
+        .await;
+        let banner = r.helper.calls_for(CONTROL_SET_BANNER).pop().unwrap();
+        assert_eq!(banner.args["state"], "running");
+        assert_eq!(banner.args["botId"], BOT);
+        assert_eq!(r.stopped_args().last(), Some(&false));
+
+        // The helper says stopped while the daemon is not: it gets the daemon's state back.
+        let n = resets();
+        r.helper
+            .set_status(json!({ "bootId": "boot_2", "stopped": true }));
+        wait_until("resync after a lost stop state", || resets() > n).await;
+        r.helper.set_status(json!({ "bootId": "boot_2" }));
+        assert_eq!(r.stopped_args().last(), Some(&false));
+    }
+
+    /// C1 and M3: a Stop pressed on the banner while no daemon listened (the status read at
+    /// start) stops every bot, although the resync then resets the helper's requests.
+    #[tokio::test]
+    async fn stop_requested_before_start_is_honoured() {
+        let r = rig();
+        r.helper.set_status(json!({ "stopRequested": true }));
+        let e = r.push("x");
+        r.sup.start();
+        wait_until("stopped", || r.sup.is_stopped()).await;
+        r.helper.set_status(json!({ "stopped": true }));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(r.state(&e.id), InboxState::Pending);
+        assert!(r.engine.contexts.lock().is_empty());
+        let tools = r.helper.tools();
+        let reset = tools.iter().position(|t| t == CONTROL_RESET_BANNERS);
+        assert!(reset.is_some(), "{tools:?}");
+    }
+
+    /// C1: after a helper failure (it may come back as a new process without banners), the
+    /// next status answer resyncs it.
+    #[tokio::test]
+    async fn helper_failure_resyncs_on_the_next_answer() {
+        let r = rig();
+        let resets = || r.helper.calls_for(CONTROL_RESET_BANNERS).len();
+        r.engine.script(vec![FakeStep::Gate(gate())]);
+        r.push("x");
+        r.sup.start();
+        wait_until("running banner", || {
+            r.banners().iter().any(|b| b == "running")
+        })
+        .await;
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        let n = resets();
+        let running = r.banners().iter().filter(|b| *b == "running").count();
+        r.sup.helper_failed(BOT);
+        wait_until("resync", || resets() == n + 1).await;
+        wait_until("running banner again", || {
+            r.banners().iter().filter(|b| *b == "running").count() > running
+        })
+        .await;
+    }
+
+    /// I1: a bot deleted during its turn gets its banner hidden although its row is gone: once
+    /// by `remove_bot`, once at the turn end, both keyed on its id.
+    #[tokio::test]
+    async fn deleted_bot_banner_is_hidden_without_its_row() {
+        let r = rig();
+        r.engine.script(vec![FakeStep::Gate(gate())]);
+        r.push("x");
+        r.sup.start();
+        wait_until("running banner", || {
+            r.banners().iter().any(|b| b == "running")
+        })
+        .await;
+        r.sup.remove_bot(BOT);
+        r.store.delete_bot(BOT).unwrap();
+        wait_until("turn over", || r.sup.active_turn(BOT).is_none()).await;
+        wait_until("hidden twice", || hidden_banners(&r).len() >= 2).await;
+        for h in hidden_banners(&r) {
+            assert_eq!(h.args["botId"], BOT, "{}", h.args);
+            assert_eq!(h.args["botName"], "Scout", "{}", h.args);
+        }
+        assert_eq!(r.banners().last().map(String::as_str), Some("hidden"));
+    }
+
+    /// M5: a bot removed between the take and the turn start never gets a turn.
+    #[tokio::test]
+    async fn removed_bot_never_begins_a_turn() {
+        let r = rig();
+        let e = r.push("x");
+        let running = running_copy(&r, &e);
+        let gone = CancellationToken::new();
+        gone.cancel();
+        r.sup.run_one(r.bot(), running, Some(&gone)).await;
+        assert!(r.engine.contexts.lock().is_empty());
+        assert!(r.sup.active_turn(BOT).is_none());
+        assert!(r.banners().is_empty());
+        assert_eq!(r.sup.screen_holder(), None);
+    }
+
+    /// Task 8: a global stop while the turn is being prepared (a slow helper) never starts the
+    /// engine; the entry goes back to `pending` and the banner shown meanwhile is hidden.
+    #[tokio::test]
+    async fn stop_during_prepare_never_starts_the_engine() {
+        let (r, hook) = hooked(rig(), |_| {});
+        let (entered, release) =
+            hook.hold_once(|req| req.tool == CONTROL_SET_BANNER && req.args["state"] == "running");
+        let e = r.push("x");
+        r.sup.start();
+        r.sup.notify(BOT);
+        entered.notified().await;
+        r.sup.stop_all().await.unwrap();
+        release.notify_one();
+        wait_until("turn over", || r.sup.active_turn(BOT).is_none()).await;
+        assert!(r.engine.contexts.lock().is_empty());
+        assert_eq!(r.state(&e.id), InboxState::Pending);
+        wait_until("banner hidden", || {
+            r.banners().last().map(String::as_str) == Some("hidden")
+        })
+        .await;
+    }
+
+    /// I5: a pause the user chose survives "Stop all" then "Resume all", with or without a
+    /// running turn; only the user's own resume of the bot lifts it.
+    #[tokio::test]
+    async fn user_pause_survives_stop_all_and_resume_all() {
+        let r = rig();
+        r.engine.script(vec![FakeStep::Gate(gate())]);
+        let a = r.push("a");
+        r.sup.start();
+        wait_until("a running", || r.sup.active_turn(BOT).is_some()).await;
+        r.sup.pause(BOT, PauseReason::User).await;
+        r.sup.stop_all().await.unwrap();
+        wait_until("turn over", || r.sup.active_turn(BOT).is_none()).await;
+        assert_eq!(r.state(&a.id), InboxState::Interrupted);
+        assert_eq!(r.bot().status, BotStatus::Paused);
+        r.sup.resume_all().await.unwrap();
+        let b = r.push("b");
+        r.sup.notify(BOT);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let bot = r.bot();
+        assert_eq!(bot.status, BotStatus::Paused);
+        assert_eq!(bot.status_reason.as_deref(), Some(USER_PAUSE_REASON));
+        assert_eq!(r.state(&b.id), InboxState::Pending);
+        r.sup.resume(BOT).await;
+        wait_until("b done", || r.state(&b.id) == InboxState::Done).await;
+        wait_until("idle", || r.bot().status == BotStatus::Idle).await;
+    }
+
+    /// I5: after a daemon restart, a user pause stays, and so does a takeover pause of a bot
+    /// that never resumes on its own; a takeover pause with auto-resume goes back to rest.
+    #[tokio::test]
+    async fn restart_keeps_user_pauses_and_sticky_takeover_pauses() {
+        for (auto_resume, reason, kept) in [
+            (true, USER_PAUSE_REASON, true),
+            (false, TAKEOVER_REASON, true),
+            (true, TAKEOVER_REASON, false),
+        ] {
+            let r = rig_with(|b| b.policy.auto_resume = auto_resume, |_| {});
+            r.store
+                .set_status(BOT, BotStatus::Paused, Some(reason), 1)
+                .unwrap();
+            let e = r.push("x");
+            r.sup.start();
+            r.sup.notify(BOT);
+            if kept {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                let bot = r.bot();
+                assert_eq!(bot.status, BotStatus::Paused, "{reason}");
+                assert_eq!(bot.status_reason.as_deref(), Some(reason));
+                assert_eq!(r.state(&e.id), InboxState::Pending, "{reason}");
+                r.sup.resume(BOT).await;
+            }
+            wait_until("entry ran", || r.state(&e.id) == InboxState::Done).await;
+            wait_until("idle", || r.bot().status == BotStatus::Idle).await;
+        }
+    }
+
+    /// I5: a bot paused by the user mid-turn is still paused after a restart; its relaunched
+    /// entry waits for the user's resume.
+    #[tokio::test]
+    async fn user_pause_mid_turn_survives_a_restart() {
+        let r = rig();
+        r.engine.script(vec![FakeStep::Gate(gate())]);
+        r.push("a");
+        r.sup.start();
+        wait_until("a running", || r.sup.active_turn(BOT).is_some()).await;
+        r.sup.pause(BOT, PauseReason::User).await;
+        let engine2 = FakeEngine::new();
+        let sup2 = build(
+            &r.store,
+            r.helper.clone(),
+            &r.host,
+            &r.approvals,
+            &r.paths,
+            &engine2,
+            base_config(&r.relaunches),
+        );
+        sup2.start();
+        sup2.notify(BOT);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(r.bot().status, BotStatus::Paused);
+        assert!(engine2.contexts.lock().is_empty());
+        sup2.resume(BOT).await;
+        wait_until("relaunch ran", || engine2.contexts.lock().len() == 1).await;
+        assert!(
+            engine2.contexts.lock()[0]
+                .entry
+                .body
+                .starts_with(RESTART_NOTE)
+        );
+    }
+
+    /// I7: a bot blocked for a missing permission is probed every `HELPER_PROBE_EVERY` and goes
+    /// back to rest once the helper reports the permission granted; its entry then runs.
+    #[tokio::test(start_paused = true)]
+    async fn permission_block_lifts_once_the_helper_reports_it_granted() {
+        let r = rig();
+        let perms = |ax: bool| json!({ "accessibility": ax, "screenRecording": true, "inputMonitoring": true });
+        r.helper.set_status(perms(false));
+        r.sup.start();
+        r.sup.set_status(
+            BOT,
+            BotStatus::Blocked,
+            Some("accessibility permission missing".into()),
+        );
+        let e = r.push("x");
+        r.sup.notify(BOT);
+        tokio::time::sleep(HELPER_PROBE_EVERY * 2 + Duration::from_secs(1)).await;
+        assert_eq!(r.bot().status, BotStatus::Blocked, "still missing");
+        assert_eq!(r.state(&e.id), InboxState::Pending);
+        r.helper.set_status(perms(true));
+        tokio::time::sleep(HELPER_PROBE_EVERY + Duration::from_secs(1)).await;
+        wait_until("entry ran", || r.state(&e.id) == InboxState::Done).await;
+        wait_until("idle", || r.bot().status == BotStatus::Idle).await;
+
+        // Input Monitoring: a helper that does not report it never lifts the block.
+        r.helper
+            .set_status(json!({ "accessibility": true, "screenRecording": true }));
+        r.sup.set_status(
+            BOT,
+            BotStatus::Blocked,
+            Some("input monitoring permission missing".into()),
+        );
+        tokio::time::sleep(HELPER_PROBE_EVERY * 2 + Duration::from_secs(1)).await;
+        assert_eq!(r.bot().status, BotStatus::Blocked);
+        r.helper.set_status(perms(true));
+        tokio::time::sleep(HELPER_PROBE_EVERY + Duration::from_secs(1)).await;
+        wait_until("idle again", || r.bot().status == BotStatus::Idle).await;
+    }
+
+    /// I7: "Try again" (`resume`) lifts a block, permission or helper, and the inbox runs.
+    #[tokio::test]
+    async fn resume_lifts_a_block() {
+        for reason in ["input monitoring permission missing", HELPER_BLOCKED_REASON] {
+            let r = rig();
+            r.sup.start();
+            r.sup
+                .set_status(BOT, BotStatus::Blocked, Some(reason.into()));
+            let e = r.push("x");
+            r.sup.notify(BOT);
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            assert_eq!(r.state(&e.id), InboxState::Pending, "{reason}");
+            r.sup.resume(BOT).await;
+            wait_until("entry ran", || r.state(&e.id) == InboxState::Done).await;
+            wait_until("idle", || r.bot().status == BotStatus::Idle).await;
+        }
     }
 }

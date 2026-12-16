@@ -1,0 +1,229 @@
+import Foundation
+import Testing
+@testable import FondationKit
+
+/// Native engine API of the bots (P2): vendor list, API keys, today's cost, and the daemon's
+/// refusals as typed errors. Requests go through a stub protocol; JSON is what the daemon sends
+/// (`crates/fondation-remote/src/bots_native.rs`, `crates/fondation-bots/src/api.rs`).
+@MainActor
+@Suite(.serialized)
+struct BotsNativeTests {
+    static let local = URL(string: "http://127.0.0.1:7480")!
+
+    // MARK: Models
+
+    @Test func decodesVendors() throws {
+        let json = #"[{"vendor":"anthropic","label":"Anthropic","models":["claude-opus-5-5","claude-sonnet-5-5","claude-haiku-5-5"],"defaultModel":"claude-opus-5-5","secretId":"BOT_ANTHROPIC_API_KEY","hasKey":false}]"#
+        let v = try JSONDecoder().decode([NativeVendorInfo].self, from: Data(json.utf8))
+        #expect(v[0].defaultModel == "claude-opus-5-5")
+        #expect(v[0].id == "anthropic")
+        #expect(v[0].models.count == 3)
+        #expect(!v[0].hasKey)
+    }
+
+    @Test func nativeEngineRoundTrips() throws {
+        let json = #"{"kind":"native","vendor":"xai","model":"grok-4.7","secretId":"BOT_XAI_API_KEY"}"#
+        let engine = try JSONDecoder().decode(BotEngineDTO.self, from: Data(json.utf8))
+        #expect(engine == .native(vendor: "xai", model: "grok-4.7", secretId: "BOT_XAI_API_KEY"))
+        #expect(engine.isNative)
+        let back = try JSONSerialization.jsonObject(with: JSONEncoder().encode(engine)) as? [String: String]
+        let original = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: String]
+        #expect(back == original)
+        #expect(!BotEngineDTO.provider("claude", model: "opus").isNative)
+    }
+
+    @Test func costLine() {
+        let c = BotDayCost(day: "2026-12-15", usd: 1.234, limitUsd: 5, inputTokens: 0, outputTokens: 0, requests: 1)
+        #expect(c.line == "1.23 $ of 5.00 $ today")
+    }
+
+    /// Ruling (T12): an unreadable day comes back with `usd: null` and `error`, the cap still set.
+    @Test func costWithoutAmountSaysSo() throws {
+        let json = #"{"day":"2026-12-15","usd":null,"limitUsd":5.0,"inputTokens":0,"outputTokens":0,"requests":0,"error":"Today's spend could not be read"}"#
+        let c = try JSONDecoder().decode(BotDayCost.self, from: Data(json.utf8))
+        #expect(c.usd == nil)
+        #expect(c.error == "Today's spend could not be read")
+        #expect(c.line == "Today's spend could not be read (limit 5.00 $)")
+        let ok = #"{"day":"2026-12-15","usd":0.5,"limitUsd":5.0,"inputTokens":1200,"outputTokens":300,"requests":1}"#
+        let d = try JSONDecoder().decode(BotDayCost.self, from: Data(ok.utf8))
+        #expect(d == BotDayCost(day: "2026-12-15", usd: 0.5, limitUsd: 5, inputTokens: 1200, outputTokens: 300, requests: 1))
+        #expect(d.line == "0.50 $ of 5.00 $ today")
+    }
+
+    // MARK: Refusals
+
+    /// The daemon's 400/404/503 messages map to typed refusals the Mac and iOS apps can show.
+    @Test func refusalsAreTyped() {
+        let cases: [(Int, String, NativeRefusal?)] = [
+            (400, "Invalid secretId: the Anthropic key must be stored as BOT_ANTHROPIC_API_KEY or another BOT_ name in the bot settings", .invalidSecretId),
+            (400, "invalid_secret_id: the xAI key must be stored as BOT_XAI_API_KEY", .invalidSecretId),
+            (400, "model_vendor_mismatch: the model is not one of Anthropic's models", .modelVendorMismatch),
+            (400, "The key must be one line of printable characters, without spaces", .badKey),
+            (400, #"The body must be {"key": "..."}"#, .badKey),
+            (404, "Unknown vendor", .unknownVendor),
+            (503, "The vault is not ready yet", .vaultNotReady),
+            (400, "Engine not available yet", .engineUnavailable),
+            (400, "Name must be 1 to 64 characters", nil),
+            (500, "Internal error", nil),
+        ]
+        for (status, message, want) in cases {
+            let e = BotsAPIError(status: status, message: message)
+            #expect(e.nativeRefusal == want, "\(message)")
+            #expect(e.displayMessage == (want?.message ?? message), "\(message)")
+        }
+        #expect(NativeRefusal(status: 400, message: "Invalid secretId: x") == .invalidSecretId)
+    }
+
+    // MARK: Requests
+
+    func store() throws -> (FondationStoreViewModel, URLSession) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bn-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data("t0k3n\n".utf8).write(to: dir.appendingPathComponent("api-token"))
+        let auth = LocalDaemonAuth()
+        let base = Self.local
+        auth.setProvider { LocalDaemonRegistration(baseURL: base, dataDirectory: dir) }
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.protocolClasses = [StubProtocol.self]
+        return (FondationStoreViewModel(baseURL: base, localAuth: auth), URLSession(configuration: cfg))
+    }
+
+    @Test func putKeySendsTheKeyOnceWithTheLocalToken() async throws {
+        let (s, session) = try store()
+        StubProtocol.reset { _ in (204, Data()) }
+        try await s.putNativeKey(vendor: "anthropic", key: "sk-ant-secret", via: session)
+        let sent = try #require(StubProtocol.requests.first)
+        #expect(StubProtocol.requests.count == 1)
+        #expect(sent.method == "PUT")
+        #expect(sent.path == "/api/bots/native/keys/anthropic")
+        #expect(sent.authorization == "Bearer t0k3n")
+        #expect(sent.contentType == "application/json")
+        let body = try JSONSerialization.jsonObject(with: sent.body) as? [String: String]
+        #expect(body == ["key": "sk-ant-secret"])
+        #expect(sent.cachePolicy == .reloadIgnoringLocalAndRemoteCacheData)
+    }
+
+    @Test func putKeyRefusalIsTypedAndNeverCarriesTheKey() async throws {
+        let (s, session) = try store()
+        StubProtocol.reset { _ in
+            (400, Data(#"{"error":"The key must be one line of printable characters, without spaces"}"#.utf8))
+        }
+        do {
+            try await s.putNativeKey(vendor: "anthropic", key: "sk ant", via: session)
+            Issue.record("expected a refusal")
+        } catch {
+            #expect(error.status == 400)
+            #expect(error.nativeRefusal == .badKey)
+            #expect(!error.message.contains("sk ant"))
+            #expect(!"\(error)".contains("sk ant"))
+        }
+        // A vendor that is not a plain slug never reaches the daemon.
+        StubProtocol.reset { _ in (204, Data()) }
+        await #expect(throws: BotsAPIError.self) {
+            try await s.putNativeKey(vendor: "../x", key: "k", via: session)
+        }
+        #expect(StubProtocol.requests.isEmpty)
+    }
+
+    @Test func deleteKeyAndVendors() async throws {
+        let (s, session) = try store()
+        StubProtocol.reset { r in
+            if r.method == "DELETE" { return (204, Data()) }
+            let json = #"[{"vendor":"xai","label":"xAI","models":["grok-4.7"],"defaultModel":"grok-4.7","secretId":"BOT_XAI_API_KEY","hasKey":true},{"vendor":7}]"#
+            return (200, Data(json.utf8))
+        }
+        try await s.deleteNativeKey(vendor: "xai", via: session)
+        let vendors = try await s.nativeVendors(via: session)
+        #expect(vendors.map(\.vendor) == ["xai"])
+        #expect(vendors[0].hasKey)
+        #expect(StubProtocol.requests.map(\.method) == ["DELETE", "GET"])
+        #expect(StubProtocol.requests.map(\.path) == ["/api/bots/native/keys/xai", "/api/bots/native/vendors"])
+        // A daemon without the native engine has no vendor route: no vendors.
+        StubProtocol.reset { _ in (404, Data()) }
+        #expect(try await s.nativeVendors(via: session).isEmpty)
+        StubProtocol.reset { _ in (503, Data(#"{"error":"The vault is not ready yet"}"#.utf8)) }
+        do {
+            try await s.deleteNativeKey(vendor: "xai", via: session)
+            Issue.record("expected a refusal")
+        } catch {
+            #expect(error.nativeRefusal == .vaultNotReady)
+        }
+    }
+
+    @Test func botCostReadsTodayAndMapsErrors() async throws {
+        let (s, session) = try store()
+        StubProtocol.reset { _ in
+            (200, Data(#"{"day":"2026-12-15","usd":1.25,"limitUsd":5.0,"inputTokens":10,"outputTokens":2,"requests":3}"#.utf8))
+        }
+        let cost = try await s.botCost(botId: "bot_abc", via: session)
+        #expect(cost.line == "1.25 $ of 5.00 $ today")
+        #expect(StubProtocol.requests.first?.path == "/api/bots/bot_abc/cost")
+        StubProtocol.reset { _ in (404, Data(#"{"error":"Not found"}"#.utf8)) }
+        do {
+            _ = try await s.botCost(botId: "bot_gone", via: session)
+            Issue.record("expected a refusal")
+        } catch {
+            #expect(error == BotsAPIError(status: 404, message: "Not found"))
+        }
+        StubProtocol.reset { _ in (200, Data("not json".utf8)) }
+        await #expect(throws: BotsAPIError.self) { try await s.botCost(botId: "bot_abc", via: session) }
+    }
+}
+
+/// Answers every request of a session with `handler`, recording what was sent.
+final class StubProtocol: URLProtocol, @unchecked Sendable {
+    struct Sent {
+        let method: String
+        let path: String
+        let authorization: String?
+        let contentType: String?
+        let cachePolicy: URLRequest.CachePolicy
+        let body: Data
+    }
+
+    nonisolated(unsafe) static var handler: (Sent) -> (Int, Data) = { _ in (500, Data()) }
+    nonisolated(unsafe) static var requests: [Sent] = []
+    static let lock = NSLock()
+
+    static func reset(_ handler: @escaping (Sent) -> (Int, Data)) {
+        lock.withLock {
+            self.handler = handler
+            requests = []
+        }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let sent = Sent(method: request.httpMethod ?? "GET", path: request.url?.path ?? "",
+                        authorization: request.value(forHTTPHeaderField: "Authorization"),
+                        contentType: request.value(forHTTPHeaderField: "Content-Type"),
+                        cachePolicy: request.cachePolicy, body: Self.body(of: request))
+        let (code, data) = Self.lock.withLock {
+            Self.requests.append(sent)
+            return Self.handler(sent)
+        }
+        let resp = HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+
+    static func body(of request: URLRequest) -> Data {
+        if let b = request.httpBody { return b }
+        guard let stream = request.httpBodyStream else { return Data() }
+        stream.open()
+        defer { stream.close() }
+        var out = Data()
+        var buf = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let n = stream.read(&buf, maxLength: buf.count)
+            if n <= 0 { break }
+            out.append(buf, count: n)
+        }
+        return out
+    }
+}

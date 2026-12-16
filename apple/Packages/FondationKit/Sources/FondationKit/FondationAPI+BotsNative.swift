@@ -1,0 +1,236 @@
+import Foundation
+
+// Native engine routes of the bots (P2): the vendors and their API keys
+// (`/api/bots/native/vendors`, `/api/bots/native/keys/{vendor}`) and today's cost of a bot
+// (`/api/bots/{id}/cost`). Same transport as `FondationAPI+Bots.swift`: the local daemon's
+// API token (`LocalDaemonAuth`, one retry after a 401) and `BotsAPIError` for a refusal.
+
+/// A vendor the native engine can call (`GET /api/bots/native/vendors`). `hasKey` says whether
+/// its key is stored; the key itself never comes back.
+public struct NativeVendorInfo: Codable, Identifiable, Equatable, Sendable {
+    public let vendor: String
+    public let label: String
+    public let models: [String]
+    public let defaultModel: String
+    /// The vault entry the key is stored under (`BOT_<VENDOR>_API_KEY`).
+    public let secretId: String
+    public let hasKey: Bool
+
+    public var id: String { vendor }
+
+    public init(vendor: String, label: String, models: [String], defaultModel: String, secretId: String, hasKey: Bool) {
+        self.vendor = vendor
+        self.label = label
+        self.models = models
+        self.defaultModel = defaultModel
+        self.secretId = secretId
+        self.hasKey = hasKey
+    }
+}
+
+/// Today's spend of a bot (`GET /api/bots/{id}/cost`, local day of the Mac). A provider bot
+/// spends 0 here. `usd` is nil, with `error`, when the daemon could not read the day (Ruling
+/// T12); `limitUsd` is always the cap as the engine applies it.
+public struct BotDayCost: Codable, Equatable, Sendable {
+    public let day: String
+    public let usd: Double?
+    public let limitUsd: Double
+    public let inputTokens: Int
+    public let outputTokens: Int
+    public let requests: Int
+    public let error: String?
+
+    public init(day: String, usd: Double?, limitUsd: Double, inputTokens: Int, outputTokens: Int,
+                requests: Int, error: String? = nil) {
+        self.day = day
+        self.usd = usd
+        self.limitUsd = limitUsd
+        self.inputTokens = inputTokens
+        self.outputTokens = outputTokens
+        self.requests = requests
+        self.error = error
+    }
+
+    enum CodingKeys: String, CodingKey { case day, usd, limitUsd, inputTokens, outputTokens, requests, error }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        day = try c.decode(String.self, forKey: .day)
+        usd = try c.decodeIfPresent(Double.self, forKey: .usd)
+        limitUsd = try c.decode(Double.self, forKey: .limitUsd)
+        inputTokens = (try? c.decodeIfPresent(Int.self, forKey: .inputTokens)) ?? 0
+        outputTokens = (try? c.decodeIfPresent(Int.self, forKey: .outputTokens)) ?? 0
+        requests = (try? c.decodeIfPresent(Int.self, forKey: .requests)) ?? 0
+        error = try? c.decodeIfPresent(String.self, forKey: .error)
+    }
+
+    /// "1.23 $ of 5.00 $ today", or a line that says the day could not be read.
+    public var line: String {
+        guard let usd else { return String(format: "Today's spend could not be read (limit %.2f $)", limitUsd) }
+        return String(format: "%.2f $ of %.2f $ today", usd, limitUsd)
+    }
+}
+
+/// A refusal of the native engine routes (key routes, bot create and patch) the apps can name.
+/// Matched on the daemon's fixed messages, never on anything the user typed.
+public enum NativeRefusal: Equatable, Sendable {
+    /// The engine's `secretId` is not a `BOT_` vault name (`Invalid secretId: ...`).
+    case invalidSecretId
+    /// The model is not one of the vendor's models (`model_vendor_mismatch: ...`).
+    case modelVendorMismatch
+    /// The key is not one line of printable characters, or the body was not `{"key": ...}`.
+    case badKey
+    /// The daemon does not know this vendor (404 of the key routes).
+    case unknownVendor
+    /// The daemon's vault is not ready yet (503 of the key routes).
+    case vaultNotReady
+    /// The daemon cannot run this kind of engine.
+    case engineUnavailable
+
+    // The daemon's fixed texts (`bots_native.rs`, `api.rs`, `engine_native/mod.rs`).
+    static let badKeyChars = "The key must be one line of printable characters, without spaces"
+    static let badKeyBody = #"The body must be {"key": "..."}"#
+
+    public init?(status: Int, message: String) {
+        let m = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        if m.hasPrefix("Invalid secretId") || m.hasPrefix("invalid_secret_id") {
+            self = .invalidSecretId
+        } else if m.hasPrefix("model_vendor_mismatch") {
+            self = .modelVendorMismatch
+        } else if m == Self.badKeyChars || m == Self.badKeyBody {
+            self = .badKey
+        } else if status == 404, m == "Unknown vendor" {
+            self = .unknownVendor
+        } else if m == "The vault is not ready yet" {
+            self = .vaultNotReady
+        } else if m == "Engine not available yet" {
+            self = .engineUnavailable
+        } else {
+            return nil
+        }
+    }
+
+    /// What the apps show for it.
+    public var message: String {
+        switch self {
+        case .invalidSecretId: "Store the key under the vendor's BOT_ name."
+        case .modelVendorMismatch: "Pick one of the vendor's models."
+        case .badKey: "Paste the key as one line, without spaces."
+        case .unknownVendor: "This daemon does not know this vendor. Update Fondation."
+        case .vaultNotReady: "The daemon's key vault is not ready yet. Try again in a moment."
+        case .engineUnavailable: "This daemon cannot run native bots yet. Update Fondation."
+        }
+    }
+}
+
+public extension BotsAPIError {
+    /// The refusal this error names, when the daemon sent one of the native engine's.
+    var nativeRefusal: NativeRefusal? { NativeRefusal(status: status, message: message) }
+
+    /// Text for the apps: the refusal's own text, else the daemon's message.
+    var displayMessage: String { nativeRefusal?.message ?? message }
+}
+
+@MainActor
+public extension FondationStoreViewModel {
+    /// The vendors of the native engine. Empty from a daemon without it (404).
+    func nativeVendors() async throws(BotsAPIError) -> [NativeVendorInfo] {
+        try await nativeVendors(via: nil)
+    }
+
+    /// Stores `key` as the vendor's API key. The key is sent once in the request body and kept
+    /// nowhere else: not logged, not cached, never part of an error.
+    func putNativeKey(vendor: String, key: String) async throws(BotsAPIError) {
+        try await putNativeKey(vendor: vendor, key: key, via: nil)
+    }
+
+    func deleteNativeKey(vendor: String) async throws(BotsAPIError) {
+        try await deleteNativeKey(vendor: vendor, via: nil)
+    }
+
+    /// Today's spend of the bot.
+    func botCost(botId: String) async throws(BotsAPIError) -> BotDayCost {
+        try await botCost(botId: botId, via: nil)
+    }
+}
+
+// `via`: the session to send with (tests); nil is the store's own.
+@MainActor
+extension FondationStoreViewModel {
+    func nativeVendors(via session: URLSession?) async throws(BotsAPIError) -> [NativeVendorInfo] {
+        let (code, data) = await nativeRequest("api/bots/native/vendors", via: session)
+        if code == 404 { return [] }
+        try Self.checkNative(code, data)
+        guard let list = try? JSONDecoder().decode([Lossy<NativeVendorInfo>].self, from: data) else {
+            throw Self.unexpectedAnswer(code)
+        }
+        return list.compactMap(\.value)
+    }
+
+    func putNativeKey(vendor: String, key: String, via session: URLSession?) async throws(BotsAPIError) {
+        let slug = try Self.vendorSlug(vendor)
+        // Built here and dropped on return: the body is the only copy of the key in the request.
+        let body = try? JSONEncoder().encode(["key": key])
+        let (code, data) = await nativeRequest("api/bots/native/keys/\(slug)", method: "PUT", body: body, via: session)
+        try Self.checkNative(code, data)
+    }
+
+    func deleteNativeKey(vendor: String, via session: URLSession?) async throws(BotsAPIError) {
+        let slug = try Self.vendorSlug(vendor)
+        let (code, data) = await nativeRequest("api/bots/native/keys/\(slug)", method: "DELETE", via: session)
+        try Self.checkNative(code, data)
+    }
+
+    func botCost(botId: String, via session: URLSession?) async throws(BotsAPIError) -> BotDayCost {
+        guard Self.isPathSafe(botId) else { throw BotsAPIError(status: 400, message: "Invalid bot id") }
+        let (code, data) = await nativeRequest("api/bots/\(botId)/cost", via: session)
+        try Self.checkNative(code, data)
+        guard let cost = try? JSONDecoder().decode(BotDayCost.self, from: data) else { throw Self.unexpectedAnswer(code) }
+        return cost
+    }
+
+    /// One request to the daemon with its local token; `(0, empty)` when it did not answer.
+    /// Never cached: the key routes carry a secret.
+    private func nativeRequest(_ path: String, method: String = "GET", body: Data? = nil,
+                               via session: URLSession?) async -> (Int, Data) {
+        var req = URLRequest(url: baseURL.appendingPathComponent(path))
+        req.httpMethod = method
+        req.timeoutInterval = 15
+        req.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        if let body {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = body
+        }
+        guard let (data, resp) = try? await daemonData(for: req, via: session),
+              let http = resp as? HTTPURLResponse else { return (0, Data()) }
+        return (http.statusCode, data)
+    }
+
+    nonisolated static func checkNative(_ code: Int, _ data: Data) throws(BotsAPIError) {
+        guard (200..<300).contains(code) else {
+            throw BotsAPIError(status: code, message: botsErrorMessage(code, data))
+        }
+    }
+
+    nonisolated static func unexpectedAnswer(_ code: Int) -> BotsAPIError {
+        BotsAPIError(status: code, message: "Unexpected answer from the daemon")
+    }
+
+    /// A vendor slug safe in a path (`anthropic`, `xai`...); anything else is an unknown vendor
+    /// and never reaches the daemon.
+    nonisolated static func vendorSlug(_ vendor: String) throws(BotsAPIError) -> String {
+        guard isPathSafe(vendor) else { throw BotsAPIError(status: 404, message: "Unknown vendor") }
+        return vendor
+    }
+
+    nonisolated static func isPathSafe(_ s: String) -> Bool {
+        !s.isEmpty && s.count <= 128
+            && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }
+    }
+}
+
+/// One element of a JSON array that may not decode (skipped).
+private struct Lossy<Element: Decodable>: Decodable {
+    let value: Element?
+    init(from decoder: Decoder) throws { value = try? Element(from: decoder) }
+}

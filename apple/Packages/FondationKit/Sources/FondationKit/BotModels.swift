@@ -288,6 +288,13 @@ public struct BotEngineDTO: Codable, Hashable, Sendable {
     public static func provider(_ instanceId: String, model: String) -> BotEngineDTO {
         BotEngineDTO(kind: "provider", providerInstanceId: instanceId, model: model)
     }
+
+    /// A native engine: the daemon calls `vendor`'s API itself with the key stored as `secretId`.
+    public static func native(vendor: String, model: String, secretId: String) -> BotEngineDTO {
+        BotEngineDTO(kind: "native", model: model, vendor: vendor, secretId: secretId)
+    }
+
+    public var isNative: Bool { kind == "native" }
 }
 
 /// `{"kind":"session"}` in P1, `{"kind":"vm","vmId":...}` later.

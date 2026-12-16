@@ -40,7 +40,7 @@ fn fast_retries(max_retries: u32) -> RetryPolicy {
 #[tokio::test]
 async fn sends_documented_request_shape() {
     let fake = FakeVendor::start(vec![(200, fixture("anthropic_end_turn"), None)]).await;
-    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into());
+    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into(), CancellationToken::new());
     c.send(&hi()).await.unwrap();
     let r = &fake.requests.lock()[0];
     assert_eq!(r.path, "/v1/messages");
@@ -97,7 +97,7 @@ async fn sends_documented_request_shape() {
 #[tokio::test]
 async fn parses_toolset_calls_thinking_and_usage() {
     let fake = FakeVendor::start(vec![(200, fixture("anthropic_tool_use"), None)]).await;
-    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into());
+    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into(), CancellationToken::new());
     let reply = c.send(&hi()).await.unwrap();
     assert_eq!(reply.stop, StopKind::ToolUse);
     assert_eq!(reply.blocks.len(), 5);
@@ -148,7 +148,7 @@ async fn parses_toolset_calls_thinking_and_usage() {
 #[tokio::test]
 async fn tool_results_echo_toolset_name_and_image() {
     let fake = FakeVendor::start(vec![(200, fixture("anthropic_end_turn"), None)]).await;
-    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into());
+    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into(), CancellationToken::new());
     let content = fixture("anthropic_tool_use")["content"].clone();
     let req = req_with(vec![
         ConvItem::User("hi".into()),
@@ -210,14 +210,15 @@ async fn tool_results_echo_toolset_name_and_image() {
 #[tokio::test]
 async fn refusal_and_errors_map() {
     let fake = FakeVendor::start(vec![(200, fixture("anthropic_refusal"), None)]).await;
-    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into());
+    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into(), CancellationToken::new());
     assert_eq!(
         c.send(&hi()).await.unwrap().stop,
         StopKind::Refusal(Some("cyber".into()))
     );
 
     let fake = FakeVendor::start(vec![(401, fixture("anthropic_401"), None)]).await;
-    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into()).with_retry(fast_retries(3));
+    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into(), CancellationToken::new())
+        .with_retry(fast_retries(3));
     assert!(matches!(
         c.send(&hi()).await,
         Err(ModelError::Unauthorized(_))
@@ -225,14 +226,15 @@ async fn refusal_and_errors_map() {
     assert_eq!(fake.requests.lock().len(), 1, "401 is not retried");
 
     let fake = FakeVendor::start(vec![(403, fixture("anthropic_401"), None)]).await;
-    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into());
+    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into(), CancellationToken::new());
     assert!(matches!(
         c.send(&hi()).await,
         Err(ModelError::Unauthorized(_))
     ));
 
     let fake = FakeVendor::start(vec![(529, fixture("anthropic_529"), None)]).await;
-    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into()).with_retry(fast_retries(0));
+    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into(), CancellationToken::new())
+        .with_retry(fast_retries(0));
     assert!(matches!(
         c.send(&hi()).await,
         Err(ModelError::Overloaded(None))
@@ -246,7 +248,8 @@ async fn refusal_and_errors_map() {
         .header("retry-after", "7"),
     ])
     .await;
-    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into()).with_retry(fast_retries(0));
+    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into(), CancellationToken::new())
+        .with_retry(fast_retries(0));
     assert_eq!(
         c.send(&hi()).await.unwrap_err(),
         ModelError::RateLimited {
@@ -255,7 +258,8 @@ async fn refusal_and_errors_map() {
     );
 
     let fake = FakeVendor::start(vec![(503, json!({}), None)]).await;
-    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into()).with_retry(fast_retries(0));
+    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into(), CancellationToken::new())
+        .with_retry(fast_retries(0));
     assert_eq!(c.send(&hi()).await.unwrap_err(), ModelError::Server(503));
 
     let fake = FakeVendor::start(vec![(
@@ -264,7 +268,7 @@ async fn refusal_and_errors_map() {
         None,
     )])
     .await;
-    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into());
+    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into(), CancellationToken::new());
     assert_eq!(
         c.send(&hi()).await.unwrap_err(),
         ModelError::BadRequest("max_tokens: too large".into())
@@ -272,7 +276,7 @@ async fn refusal_and_errors_map() {
     assert_eq!(fake.requests.lock().len(), 1, "400 is not retried");
 
     let fake = FakeVendor::start(vec![(200, json!({"not": "a message"}), None)]).await;
-    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into());
+    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into(), CancellationToken::new());
     assert!(matches!(c.send(&hi()).await, Err(ModelError::Decode(_))));
 }
 
@@ -285,7 +289,8 @@ async fn retries_429_529_and_5xx_then_succeeds() {
         Reply::new(200, fixture("anthropic_end_turn")),
     ])
     .await;
-    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into()).with_retry(fast_retries(3));
+    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into(), CancellationToken::new())
+        .with_retry(fast_retries(3));
     let reply = c.send(&hi()).await.unwrap();
     assert_eq!(reply.stop, StopKind::EndTurn);
     assert_eq!(fake.requests.lock().len(), 4);
@@ -296,7 +301,8 @@ async fn gives_up_after_three_retries() {
     let fake =
         FakeVendor::start_replies(vec![Reply::new(429, json!({})).header("retry-after", "0")])
             .await;
-    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into()).with_retry(fast_retries(3));
+    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into(), CancellationToken::new())
+        .with_retry(fast_retries(3));
     assert_eq!(
         c.send(&hi()).await.unwrap_err(),
         ModelError::RateLimited {
@@ -312,9 +318,8 @@ async fn cancel_stops_retries_at_once() {
         FakeVendor::start_replies(vec![Reply::new(429, json!({})).header("retry-after", "30")])
             .await;
     let cancel = CancellationToken::new();
-    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into())
-        .with_retry(fast_retries(3))
-        .with_cancel(cancel.clone());
+    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into(), cancel.clone())
+        .with_retry(fast_retries(3));
     let started = Instant::now();
     let canceller = tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(200)).await;
@@ -335,7 +340,7 @@ async fn cancel_stops_retries_at_once() {
     );
     assert_eq!(fake.requests.lock().len(), 1);
 
-    // Already cancelled: no request at all is retried, and a slow answer is abandoned.
+    // A slow answer is abandoned once the turn is cancelled.
     let fake = FakeVendor::start(vec![(
         200,
         fixture("anthropic_end_turn"),
@@ -343,7 +348,7 @@ async fn cancel_stops_retries_at_once() {
     )])
     .await;
     let cancel = CancellationToken::new();
-    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into()).with_cancel(cancel.clone());
+    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into(), cancel.clone());
     let started = Instant::now();
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(200)).await;
@@ -351,6 +356,40 @@ async fn cancel_stops_retries_at_once() {
     });
     assert!(matches!(c.send(&hi()).await, Err(ModelError::Transport(_))));
     assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[tokio::test]
+async fn missing_usage_is_charged_an_estimate() {
+    let mut reply = fixture("anthropic_end_turn");
+    reply.as_object_mut().unwrap().remove("usage");
+    let fake = FakeVendor::start(vec![(200, reply, None)]).await;
+    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into(), CancellationToken::new());
+    let r = c.send(&hi()).await.unwrap();
+    let sent = fake.requests.lock()[0].body.to_string().len() as u64;
+    assert_eq!(r.usage.input, sent / 3);
+    assert!(r.usage.input > 0);
+    assert_eq!(r.usage.output, 16_000);
+    // A reply with usage keeps its numbers.
+    let fake = FakeVendor::start(vec![(200, fixture("anthropic_end_turn"), None)]).await;
+    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into(), CancellationToken::new());
+    let u = c.send(&hi()).await.unwrap().usage;
+    assert_eq!((u.input, u.output, u.cache_write), (1200, 40, 900));
+}
+
+#[tokio::test]
+async fn turn_secrets_are_redacted_too() {
+    let fake = FakeVendor::start(vec![(
+        400,
+        json!({"type": "error", "error": {"type": "invalid_request_error", "message": "saw hook-secret-123456 in body"}}),
+        None,
+    )])
+    .await;
+    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into(), CancellationToken::new())
+        .with_secrets(["hook-secret-123456"]);
+    assert_eq!(
+        c.send(&hi()).await.unwrap_err(),
+        ModelError::BadRequest("saw [redacted] in body".into())
+    );
 }
 
 #[tokio::test]
@@ -363,7 +402,7 @@ async fn key_never_leaks_in_errors_or_debug() {
         None,
     )])
     .await;
-    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into());
+    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into(), CancellationToken::new());
     let err = c.send(&hi()).await.unwrap_err();
     let shown = format!("{err} {err:?}");
     assert!(!shown.contains(KEY), "{shown}");
@@ -378,7 +417,7 @@ async fn key_never_leaks_in_errors_or_debug() {
         None,
     )])
     .await;
-    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into());
+    let c = AnthropicClient::new(fake.base_url.clone(), KEY.into(), CancellationToken::new());
     let shown = c.send(&hi()).await.unwrap_err().to_string();
     assert!(!shown.contains(KEY), "{shown}");
 }

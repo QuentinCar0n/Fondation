@@ -1,6 +1,7 @@
 //! Native engine: a Rust agent loop that calls Anthropic, xAI Grok or OpenAI directly.
 
 pub mod anthropic;
+pub mod client_common;
 pub mod cost;
 pub mod local_tools;
 pub mod native_policy;

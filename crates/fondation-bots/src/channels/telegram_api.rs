@@ -28,6 +28,14 @@ const MAX_DESCRIPTION_CHARS: usize = 300;
 const DEFAULT_RETRY_AFTER_SECS: u64 = 1;
 /// Replaces the token wherever Telegram quotes it.
 const REDACTED: &str = "[redacted]";
+/// Largest answer body read for `getUpdates` (100 updates of 4096-character texts fit).
+const MAX_UPDATES_BODY_BYTES: usize = 8 * 1024 * 1024;
+/// Largest answer body read for any other method.
+const MAX_BODY_BYTES: usize = 1024 * 1024;
+/// Text of an answer that cannot be read as Telegram's JSON envelope.
+const UNREADABLE: &str = "Unreadable answer from Telegram.";
+/// Text of an error whose envelope has no (or a blank) description.
+const NO_DESCRIPTION: &str = "No description from Telegram.";
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum TgError {
@@ -64,12 +72,18 @@ pub struct TgMessage {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TgUser {
     pub id: i64,
-    #[serde(default)]
+    /// A sender without the field counts as a bot (the cautious choice: its messages are
+    /// ignored).
+    #[serde(default = "default_is_bot")]
     pub is_bot: bool,
     #[serde(default)]
     pub first_name: String,
     #[serde(default)]
     pub username: Option<String>,
+}
+
+fn default_is_bot() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -189,48 +203,71 @@ impl TelegramApi {
             .await
             .map_err(network_error)?;
         let status = i64::from(resp.status().as_u16());
-        let bytes = resp.bytes().await.map_err(network_error)?;
+        let cap = if method == "getUpdates" {
+            MAX_UPDATES_BODY_BYTES
+        } else {
+            MAX_BODY_BYTES
+        };
+        let bytes = read_capped(resp, cap).await?;
         let unreadable = || TgError::Api {
             code: status,
-            description: "Unreadable answer from Telegram.".into(),
+            description: UNREADABLE.into(),
         };
         let Ok(env) = serde_json::from_slice::<Envelope>(&bytes) else {
+            // Not Telegram's envelope (a proxy page, an empty body): a 404 here says nothing
+            // about the token, so it stays a generic error the poller retries.
             return Err(self
-                .status_error(status, None, None)
+                .status_error(status, None, None, false)
                 .unwrap_or_else(unreadable));
         };
         if env.ok && (200..300).contains(&status) {
             let result = env.result.unwrap_or(Value::Null);
             return serde_json::from_value(result).map_err(|_| unreadable());
         }
+        let telegram_404 = !env.ok && env.error_code == Some(404);
         let code = env.error_code.unwrap_or(status);
         let retry_after = env.parameters.and_then(|p| p.retry_after);
         Err(self
-            .status_error(code, env.description.as_deref(), retry_after)
+            .status_error(code, env.description.as_deref(), retry_after, telegram_404)
             .unwrap_or_else(|| TgError::Api {
                 code,
-                description: self.scrub(env.description.as_deref().unwrap_or("")),
+                description: self.describe(env.description.as_deref()),
             }))
     }
 
-    /// The error of a status Fondation acts on (`None` for any other).
+    /// The error of a status Fondation acts on (`None` for any other). A 404 means the token
+    /// only when Telegram's own envelope says so (`telegram_404`).
     fn status_error(
         &self,
         code: i64,
         description: Option<&str>,
         retry_after: Option<u64>,
+        telegram_404: bool,
     ) -> Option<TgError> {
         match code {
             // Telegram answers 404 to a token it does not know at all, 401 to a revoked one;
-            // the path is fixed, so a 404 always means the token.
-            401 | 404 => Some(TgError::Unauthorized),
-            409 => Some(TgError::Conflict(
-                self.scrub(description.unwrap_or("Conflict")),
-            )),
+            // the method path is fixed, so its own 404 envelope always means the token.
+            401 => Some(TgError::Unauthorized),
+            404 if telegram_404 => Some(TgError::Unauthorized),
+            409 => Some(TgError::Conflict(match description {
+                Some(d) if !d.trim().is_empty() => self.scrub(d),
+                _ => "Conflict".into(),
+            })),
             429 => Some(TgError::RateLimited {
                 retry_after_secs: retry_after.unwrap_or(DEFAULT_RETRY_AFTER_SECS),
             }),
             _ => None,
+        }
+    }
+
+    /// The scrubbed description, or a fixed text when Telegram gave none (so an error never
+    /// ends on a bare colon).
+    fn describe(&self, description: Option<&str>) -> String {
+        let text = self.scrub(description.unwrap_or(""));
+        if text.trim().is_empty() {
+            NO_DESCRIPTION.into()
+        } else {
+            text
         }
     }
 
@@ -270,6 +307,21 @@ fn network_error(e: reqwest::Error) -> TgError {
         "The request to Telegram failed."
     };
     TgError::Network(text.into())
+}
+
+/// The answer body, read chunk by chunk; past `cap` bytes the read stops with a fixed error
+/// (a huge body is never held in memory whole).
+async fn read_capped(mut resp: reqwest::Response, cap: usize) -> Result<Vec<u8>, TgError> {
+    let mut out = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(network_error)? {
+        if out.len() + chunk.len() > cap {
+            return Err(TgError::Network(
+                "The answer from Telegram was too large.".into(),
+            ));
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
 }
 
 /// An update as Telegram sent it; one whose message has an unexpected shape keeps its id with

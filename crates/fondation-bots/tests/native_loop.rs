@@ -879,6 +879,47 @@ async fn cancelled_request_is_billed_an_estimate() {
     assert!(day.micro_usd > 0);
 }
 
+/// 40 screenshots in the conversation: the estimate of a cancelled request counts each at a
+/// flat 1,600 tokens, never base64 bytes / 3, so it stays under twice the real cost.
+#[tokio::test]
+async fn cancelled_request_with_screenshots_stays_near_the_real_cost() {
+    const SHOTS: usize = 40;
+    let r = rig(BotMode::Auto);
+    let shot = "A".repeat(60_000);
+    for _ in 0..SHOTS {
+        r.gate
+            .outcomes
+            .lock()
+            .push_back(helper_ok(json!({}), Some(&shot)));
+    }
+    let mut script: Vec<_> = (0..SHOTS)
+        .map(|n| {
+            let call = custom(&format!("s{n}"), "screenshot", json!({}));
+            (Duration::ZERO, tool_reply(vec![call]))
+        })
+        .collect();
+    script.push((Duration::from_secs(30), end_reply("late")));
+    let client = FakeClient::delayed(script);
+    let cancel = CancellationToken::new();
+    let watch = async {
+        while client.sent() <= SHOTS {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        cancel.cancel();
+    };
+    let (out, ()) = tokio::join!(r.run(&client, &cancel), watch);
+    assert_eq!(out, TurnOutcome::Interrupted);
+    let day = r.ledger.get(BOT, &r.today()).unwrap();
+    assert_eq!(day.requests as usize, SHOTS + 1);
+    assert_eq!(day.output_tokens, 10 * SHOTS as u64);
+    // Each served reply reported 100 input tokens: the rest is the estimate.
+    let estimate = day.input_tokens - 100 * SHOTS as u64;
+    // What the vendors bill: a capture by its pixels (about 1,600 tokens), plus a little text.
+    let real = SHOTS as u64 * 1_600;
+    assert!(estimate >= real, "{estimate}");
+    assert!(estimate < 2 * real, "estimate {estimate}, real {real}");
+}
+
 #[tokio::test]
 async fn max_tokens_fails_and_never_runs_truncated_calls() {
     for blocks in [
@@ -945,6 +986,66 @@ async fn computer_results_are_bounded() {
         tail.starts_with("[truncated ") && tail.ends_with(" bytes]"),
         "{tail}"
     );
+}
+
+/// The result is redacted before the cut: a key across the 32 KiB cut never shows in part.
+#[tokio::test]
+async fn computer_result_is_redacted_before_the_cut() {
+    let r = rig(BotMode::Auto);
+    // `{"tree":"` is 9 bytes: the key starts 10 bytes before the cut.
+    let tree = format!(
+        "{}{KEY}{}",
+        "a".repeat(32 * 1024 - 9 - 10),
+        "b".repeat(1_000)
+    );
+    r.gate
+        .outcomes
+        .lock()
+        .push_back(helper_ok(json!({ "tree": tree }), None));
+    let client = FakeClient::new(vec![
+        tool_reply(vec![custom(
+            "t1",
+            "ax_tree",
+            json!({"app": "com.apple.Notes"}),
+        )]),
+        end_reply("ok"),
+    ]);
+    r.run(&client, &CancellationToken::new()).await;
+    let out = &tool_results(&client.requests.lock()[1])[0];
+    let near_cut = &out.text[32 * 1024 - 40..];
+    assert!(!out.text.contains("sk-test"), "{near_cut}");
+    assert!(out.text.contains("[redacted]"), "{near_cut}");
+    assert!(out.text.contains("\n[truncated "), "{near_cut}");
+}
+
+/// Live output of one command stops at 256 KiB, then one notice; the result keeps its tail.
+#[tokio::test]
+async fn command_output_events_are_capped_per_command() {
+    let mut r = rig(BotMode::Auto);
+    let client = FakeClient::new(vec![
+        tool_reply(vec![custom(
+            "t1",
+            "shell",
+            json!({"command": "head -c 400000 /dev/zero | tr '\\0' a"}),
+        )]),
+        end_reply("ok"),
+    ]);
+    r.run(&client, &CancellationToken::new()).await;
+    let result = &tool_results(&client.requests.lock()[1])[0];
+    assert!(!result.is_error, "{}", result.text);
+    let live: Vec<u8> = r
+        .events()
+        .into_iter()
+        .filter_map(|e| match e {
+            ProviderEvent::CommandOutput { data, .. } => Some(data),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let notice = "\n[live output capped at 256 KiB]\n";
+    assert_eq!(live.len(), 256 * 1024 + notice.len());
+    assert!(live.ends_with(notice.as_bytes()));
+    assert!(live[..256 * 1024].iter().all(|&b| b == b'a'));
 }
 
 /// OpenAI and xAI keep the 3 latest screenshots; Anthropic clears old tool uses server side.

@@ -8,13 +8,15 @@
 //! toward the turn's `max_actions_per_turn`. The turn duration (`max_turn_secs`) is enforced by
 //! the supervisor, which cancels `cancel`. A cancel or the global stop ends the loop at once,
 //! during a model request, a card wait or a shell run too. A request cut by a cancel is still
-//! billed an estimate (prompt bytes / 3, no output), so stops cannot dodge the cap. New
+//! billed an estimate (text bytes / 3, [`IMAGE_TOKENS_ESTIMATE`] per screenshot, no output),
+//! so stops cannot dodge the cap. New
 //! attempts after a rate limit or an overload live in the clients only; a request that still
 //! fails ends the turn.
 //!
 //! A reply cut by the output limit or ending for an unknown reason fails the turn: its tool
-//! calls (maybe truncated) never run. Computer tool results are bounded like the shell's, and
-//! for OpenAI and xAI (no server-side clearing) only the latest screenshots stay in the
+//! calls (maybe truncated) never run. Computer tool results are redacted, then bounded like the
+//! shell's; a command's live output stops after [`COMMAND_OUTPUT_MAX`] bytes. For
+//! OpenAI and xAI (no server-side clearing) only the latest screenshots stay in the
 //! conversation.
 //!
 //! Every text that leaves the loop (tool results, thread rows, journal targets, the outcome)
@@ -40,6 +42,7 @@ use super::items::{
 use super::local_tools::{FileWrite, SHELL_OUTPUT_TAIL, read_file, run_shell, write_file};
 use super::native_policy::{NativeToolCall, ProtectedRoots, decide_native};
 use super::paths::resolve;
+use super::redact::Redactor;
 use super::tools::{NOT_EXECUTED_TEXT, Routed, ToolCatalog, route};
 use super::wire::{
     ConvItem, ModelClient, ModelError, ModelReply, ModelRequest, ReplyBlock, StopKind, ToolCall,
@@ -53,12 +56,18 @@ use crate::model::{BotMode, NativeVendor};
 use crate::policy::{Decision, RefuseReason, effective_mode};
 use crate::supervisor::TurnOutcome;
 
-/// Model requests of one turn at most (decision 10), counted per client call.
-pub const MAX_MODEL_REQUESTS_PER_TURN: u32 = 400;
+pub use crate::limits::MAX_MODEL_REQUESTS_PER_TURN;
 /// Longest computer tool result sent back to the model, like the shell's output tail.
 pub const TOOL_RESULT_MAX: usize = SHELL_OUTPUT_TAIL;
 /// Screenshots kept in the conversation for OpenAI and xAI (the latest ones).
 pub const SCREENSHOTS_KEPT: usize = 3;
+/// Input tokens counted per screenshot when a cancelled request is billed an estimate: about
+/// what the vendors charge for a 1280x800 capture, whatever its base64 size.
+pub const IMAGE_TOKENS_ESTIMATE: u64 = 1_600;
+/// Live output (`CommandOutput` events) of one shell command at most; a notice follows.
+pub const COMMAND_OUTPUT_MAX: usize = 256 * 1024;
+/// Last live chunk of a command whose output went past [`COMMAND_OUTPUT_MAX`].
+pub const COMMAND_OUTPUT_CAPPED: &str = "\n[live output capped at 256 KiB]\n";
 /// Text that replaces an older screenshot.
 pub const SCREENSHOT_REMOVED: &str = "[earlier screenshot removed]";
 /// Report of a reply cut by the model's output limit.
@@ -388,11 +397,11 @@ impl Run<'_, '_> {
         })
     }
 
-    /// Bills a request cut in flight: prompt tokens at one per 3 bytes, no output. The turn
-    /// ends anyway, so a ledger error is only logged (by the ledger).
+    /// Bills a request cut in flight: [`estimated_input_tokens`], no output. The turn ends
+    /// anyway, so a ledger error is only logged (by the ledger).
     fn bill_cancelled(&self, req: &ModelRequest) {
         let usage = Usage {
-            input: (request_bytes(req) / 3) as u64,
+            input: estimated_input_tokens(req),
             ..Usage::default()
         };
         let now = self.now();
@@ -529,7 +538,8 @@ impl Run<'_, '_> {
             }
         }
         let resp = last.expect("at least one call ran");
-        let text = bounded(resp.result.clone().unwrap_or_else(|| json!({})).to_string());
+        let raw = resp.result.clone().unwrap_or_else(|| json!({})).to_string();
+        let text = bounded(&raw, &self.turn.redactor);
         let result = CallResult {
             image: resp.screenshot_jpeg_b64,
             ..CallResult::ok(text)
@@ -681,10 +691,25 @@ impl Run<'_, '_> {
         };
         let events = self.deps.events.clone();
         let chunk_id = id.clone();
+        let mut sent = 0usize;
+        let mut capped = false;
         let mut on_chunk = move |c: &[u8]| {
+            if capped {
+                return;
+            }
+            let room = COMMAND_OUTPUT_MAX - sent;
+            let mut data = c[..c.len().min(room)].to_vec();
+            sent += data.len();
+            if c.len() > room {
+                capped = true;
+                data.extend_from_slice(COMMAND_OUTPUT_CAPPED.as_bytes());
+            }
+            if data.is_empty() {
+                return;
+            }
             let _ = events.send(ProviderEvent::CommandOutput {
                 command_id: chunk_id.clone(),
-                data: c.to_vec(),
+                data,
             });
         };
         let ran = run_shell(
@@ -837,10 +862,12 @@ const NO_WRITE: FileWrite = FileWrite {
     removed: 0,
 };
 
-/// `text` cut to [`TOOL_RESULT_MAX`] bytes (on a character boundary), with the size cut.
-fn bounded(text: String) -> String {
+/// `text` redacted, then cut to [`TOOL_RESULT_MAX`] bytes (on a character boundary) with the
+/// size cut. Redacting first means a key across the cut never shows in part.
+fn bounded(text: &str, redactor: &Redactor) -> String {
+    let text = redactor.redact(text);
     if text.len() <= TOOL_RESULT_MAX {
-        return text;
+        return text.into_owned();
     }
     let mut end = TOOL_RESULT_MAX;
     while !text.is_char_boundary(end) {
@@ -849,14 +876,17 @@ fn bounded(text: String) -> String {
     format!("{}\n[truncated {} bytes]", &text[..end], text.len() - end)
 }
 
-/// Size of a request as sent, about: system, tools and conversation (captures included).
-fn request_bytes(req: &ModelRequest) -> usize {
+/// Input tokens of a request as sent, about: its text (system, tools, conversation) at one
+/// token per 3 bytes, plus [`IMAGE_TOKENS_ESTIMATE`] per screenshot. Base64 bytes are not
+/// counted: vendors bill images by their pixel size, far below base64 bytes / 3.
+fn estimated_input_tokens(req: &ModelRequest) -> u64 {
     let tools: usize = req
         .catalog
         .custom
         .iter()
         .map(|t| t.name.len() + t.description.len() + t.input_schema.to_string().len())
         .sum();
+    let mut images: u64 = 0;
     let conversation: usize = req
         .conversation
         .iter()
@@ -866,14 +896,14 @@ fn request_bytes(req: &ModelRequest) -> usize {
             ConvItem::ToolResults(outs) => outs
                 .iter()
                 .map(|o| {
-                    o.call_id.len()
-                        + o.text.len()
-                        + o.image_jpeg_b64.as_ref().map_or(0, String::len)
+                    images += u64::from(o.image_jpeg_b64.is_some());
+                    o.call_id.len() + o.text.len()
                 })
                 .sum(),
         })
         .sum();
-    req.system.len() + req.model.len() + tools + conversation
+    let text_bytes = req.system.len() + req.model.len() + tools + conversation;
+    (text_bytes / 3) as u64 + images * IMAGE_TOKENS_ESTIMATE
 }
 
 /// Keeps the `keep` latest screenshots of the conversation; older ones become

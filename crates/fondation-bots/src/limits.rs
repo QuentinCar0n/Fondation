@@ -7,6 +7,10 @@ use parking_lot::Mutex;
 use std::time::Duration;
 use tokio::time::Instant;
 
+/// Model requests of one native turn at most (decision 10), counted per client call. Fixed,
+/// not a `BotLimits` field; its report label is `max_model_requests_per_turn`.
+pub const MAX_MODEL_REQUESTS_PER_TURN: u32 = 400;
+
 /// `Err(LimitReached("max_actions_per_turn"))` once the turn has used its action budget.
 pub fn action_budget(limits: &BotLimits, actions_so_far: u32) -> Result<(), RefuseReason> {
     if actions_so_far >= limits.max_actions_per_turn {
@@ -98,6 +102,9 @@ pub fn limit_report(which: &str, limits: &BotLimits) -> String {
             "Limit reached: daily cost (${:.2})",
             limits.max_cost_usd_per_day
         ),
+        "max_model_requests_per_turn" => {
+            format!("Limit reached: model requests per turn ({MAX_MODEL_REQUESTS_PER_TURN})")
+        }
         other => format!("Limit reached: {other}"),
     }
 }
@@ -175,6 +182,10 @@ mod tests {
         assert_eq!(
             limit_report("max_cost_usd_per_day", &d),
             "Limit reached: daily cost ($5.00)"
+        );
+        assert_eq!(
+            limit_report("max_model_requests_per_turn", &d),
+            "Limit reached: model requests per turn (400)"
         );
         let custom = BotLimits {
             max_turn_secs: 600,

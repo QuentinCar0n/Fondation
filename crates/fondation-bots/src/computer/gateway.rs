@@ -2358,4 +2358,43 @@ mod tests {
             ActionGrant::NoTurn
         );
     }
+
+    /// A `key` member with `repeat` runs once per repeat through the real gate: each repeat
+    /// is one action, and the repeat past the budget is refused without a helper call.
+    #[tokio::test]
+    async fn repeated_key_counts_one_action_per_repeat() {
+        use crate::engine_native::tools::{Routed, route};
+        use crate::engine_native::wire::ToolCall;
+        let (_d, t) = rig(|b| {
+            auto_textedit(b);
+            b.limits.max_actions_per_turn = 2;
+        });
+        let (turn, _gate) = running_turn(&t).await;
+        let gate = SupervisorToolGate::with_runtime(t.rt.clone());
+        let nt = native(&t);
+        let call = ToolCall {
+            id: "k1".into(),
+            name: "key".into(),
+            input: json!({"text": "Return", "repeat": 3}),
+            toolset: Some("computer".into()),
+        };
+        let Routed::Computer { tool, args, repeat } = route(&call) else {
+            panic!("key is not routed to the computer");
+        };
+        assert_eq!((tool.as_str(), repeat), ("key", 3));
+        let mut outs = Vec::new();
+        for _ in 0..repeat {
+            inspect_textedit(&t);
+            outs.push(gate.computer(&nt, &tool, args.clone()).await);
+        }
+        assert!(outs[0].result.is_ok(), "{:?}", outs[0].result);
+        assert!(outs[1].result.is_ok(), "{:?}", outs[1].result);
+        assert_eq!(
+            outs[2].limit_reached.as_deref(),
+            Some("max_actions_per_turn")
+        );
+        assert_eq!(t.helper.calls_for("key").len(), 2);
+        assert_eq!(turn.actions.load(Ordering::SeqCst), 2);
+        assert_eq!(journal(&t).len(), 3);
+    }
 }

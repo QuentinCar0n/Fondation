@@ -514,4 +514,38 @@ public enum BotProactiveNotice: Equatable, Sendable {
         if after.quietChecks.count > (before?.quietChecks.count ?? 0) { return .quiet }
         return .ordinary
     }
+
+    /// What was already accounted for when the last notice was decided: the proactive items
+    /// notified, and the quiet checks counted. Kept apart from the shown feed, which the Today
+    /// tab may refresh before the notice is decided.
+    public struct Base: Equatable, Sendable {
+        public var notified: Set<String>
+        public var quietCount: Int
+        public var quietSince: Int64?
+
+        public init(notified: Set<String> = [], quietCount: Int = 0, quietSince: Int64? = nil) {
+            self.notified = notified
+            self.quietCount = quietCount
+            self.quietSince = quietSince
+        }
+
+        public init(feed: BotTodayFeed?) {
+            self.init(notified: Set(feed?.proactiveDone.map(\.id) ?? []), quietCount: feed?.quietChecks.count ?? 0,
+                      quietSince: feed?.quietChecks.since)
+        }
+    }
+
+    /// Same decision against a `Base`: a proactive item not notified yet and written in the last
+    /// 3 minutes is the message; one more quiet check (or the first of a new day) is quiet.
+    public static func decide(base: Base, after: BotTodayFeed, now: Date = Date()) -> BotProactiveNotice {
+        guard after.proactive.enabled || !after.proactiveDone.isEmpty else { return .ordinary }
+        let recent = Int64(now.timeIntervalSince1970 * 1000) - 180_000
+        if let fresh = after.proactiveDone.first(where: { !base.notified.contains($0.id) && $0.at >= recent }) {
+            let title = fresh.kind == "briefing" ? fresh.title : "Proactive"
+            return .message(title: title, body: fresh.text ?? fresh.title)
+        }
+        let q = after.quietChecks
+        if q.count > base.quietCount || (q.count > 0 && q.since != base.quietSince) { return .quiet }
+        return .ordinary
+    }
 }

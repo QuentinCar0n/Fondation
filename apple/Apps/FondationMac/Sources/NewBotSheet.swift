@@ -172,6 +172,8 @@ struct NewBotSheet: View {
     @State private var creating = false
     @State private var error: String?
     @State private var confirmFullAccess = false
+    /// Proactive on create: on for the templates that come proactive (SPEC 13.1).
+    @State private var proactiveOn = BotProactiveSettings.template(.assistant) != nil
 
     static let maxNameChars = 64
 
@@ -212,6 +214,7 @@ struct NewBotSheet: View {
             field("Persona") {
                 STextArea(placeholder: "Who the bot is and how it works.", text: $persona, height: 84, label: "Persona")
             }
+            proactiveField
             field("Allowed apps") {
                 if template.presetApps.isEmpty {
                     Text("None yet. Add apps in the bot's settings once it exists.")
@@ -258,7 +261,45 @@ struct NewBotSheet: View {
             // A persona the user has not touched follows the template.
             if persona == old.presetPersona { persona = new.presetPersona }
             if mode == old.presetMode { mode = new.presetMode }
+            proactiveOn = BotProactiveSettings.template(new) != nil
         }
+    }
+
+    // MARK: Proactive
+
+    private var proactiveSettings: BotProactiveSettings {
+        var s = BotProactiveSettings.template(template) ?? BotProactiveSettings()
+        s.enabled = proactiveOn
+        return s
+    }
+
+    private var proactiveField: some View {
+        HStack(alignment: .center, spacing: 12) {
+            TodayTile(symbol: BotProactiveStyle.sparkle, tint: BotProactiveStyle.pink, size: 30)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Proactive").font(SFont.ui(13, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+                Text(proactiveOn ? Self.proactiveSummary(proactiveSettings) : "Off. The bot only answers what it receives.")
+                    .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            SSwitch(isOn: $proactiveOn.animation(.spring(response: 0.3, dampingFraction: 0.9)), label: "Proactive")
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
+            .fill(proactiveOn ? BotProactiveStyle.pink.opacity(scheme == .dark ? 0.08 : 0.05) : SettingsColors.strong(scheme).opacity(0.02)))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
+            .stroke(proactiveOn ? BotProactiveStyle.pink.opacity(0.3) : SettingsColors.cardBorder(scheme), lineWidth: 1))
+    }
+
+    /// "Checks in every 30 min · Mail & Calendar, Unanswered messages · morning briefing at 08:00".
+    static func proactiveSummary(_ s: BotProactiveSettings) -> String {
+        var parts = ["Checks in \(BotProactiveSettingsSection.intervalText(s.heartbeatMinutes))"]
+        if !s.sources.isEmpty { parts.append(s.sources.map(\.label).joined(separator: ", ")) }
+        if s.briefings.morning.enabled { parts.append("morning briefing at \(s.briefings.morning.time)") }
+        if s.briefings.evening.enabled { parts.append("evening briefing at \(s.briefings.evening.time)") }
+        if s.quietHours.enabled { parts.append("quiet \(s.quietHours.label)") }
+        return parts.joined(separator: " · ")
     }
 
     // MARK: Templates
@@ -281,6 +322,11 @@ struct NewBotSheet: View {
                 Image(systemName: Self.templateSymbol(t)).font(.system(size: 12, weight: .medium))
                 Text(t.title).font(SFont.ui(13.5, .semibold))
                 Spacer(minLength: 0)
+                if BotProactiveSettings.template(t) != nil {
+                    Image(systemName: BotProactiveStyle.sparkle).font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(BotProactiveStyle.pink)
+                        .help("Proactive")
+                }
                 if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(T3.accent(scheme)) }
             }
             .foregroundStyle(SettingsColors.strong(scheme))
@@ -357,13 +403,21 @@ struct NewBotSheet: View {
         Task {
             let result = await store.createBot(name: trimmedName, avatar: emoji, template: template,
                                                engine: engine, persona: custom, mode: pickedMode)
-            creating = false
             switch result {
-            case .success(let bot): onCreated(bot)
+            case .success(let bot):
+                // The daemon applied the template's proactive settings; a changed switch is saved
+                // over them before the page opens.
+                if proactiveOn != (BotProactiveSettings.template(template) != nil) {
+                    _ = await store.saveBotProactiveSettings(bot.id, proactiveSettings)
+                }
+                creating = false
+                onCreated(bot)
             case .failure(let e) where e.engineField(nativeEngine: engine.isNative) != nil:
+                creating = false
                 // Shown under its field (model, key...), not at the bottom.
                 refusal = e
             case .failure(let e):
+                creating = false
                 // Any other refusal, the API token one included, at the bottom (I6).
                 error = e.status == 0 ? "The daemon did not answer. Try again." : e.displayMessage
             }

@@ -32,6 +32,7 @@ struct BotSettingsTab: View {
                 accessSection
                 limitsSection
                 BotChannelsSettings(store: store, botId: bot.id)
+                BotProactiveSettingsSection(store: store, bot: bot)
                 memorySection
                 schedulesSection
                 deleteSection
@@ -307,7 +308,7 @@ struct BotSettingsTab: View {
     // MARK: Memory
 
     private var memorySection: some View {
-        SSection("Memory", subtitle: "MEMORY.md, read in full at the start of every turn. The bot writes to it too.") {
+        SSection("Memory", subtitle: "MEMORY.md and USER.md, read in full at the start of every turn. The bot writes to MEMORY.md too.") {
             SBlock {
                 if memoryFailed {
                     HStack(spacing: 8) {
@@ -348,6 +349,7 @@ struct BotSettingsTab: View {
                     }
                 }
             }
+            BotUserFileEditor(store: store, bot: bot)
         }
     }
 

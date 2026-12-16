@@ -63,4 +63,7 @@ pub struct BotsRuntime {
     pub mcp_tokens: Arc<McpTokens>,
     pub approvals: Arc<Approvals>,
     pub screens: Arc<ScreenSlots>,
+    /// The daemon's one cost ledger, shared with the native engine (amounts not yet written
+    /// count too): today's spend of each native bot.
+    pub ledger: Arc<engine_native::cost::CostLedger>,
 }

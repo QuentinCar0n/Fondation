@@ -870,23 +870,23 @@ pub fn install_full(
     // through the same gate chain as `fondation-computer`, wired once the runtime exists.
     let gate = Arc::new(SupervisorToolGate::new());
     let adapter = crate::bots_native::install(rt);
-    engines.insert(
-        "native",
-        Arc::new(NativeEngine::new(NativeEngineDeps {
-            secrets: Arc::new(crate::bots_native::VaultSecretSource),
-            host: Arc::new(crate::bots_native::RemoteNativeRunHost::new(rt, adapter)),
-            gate: gate.clone(),
-            store: Arc::clone(&rt.store),
-            bots_root: paths.root().to_path_buf(),
-            // Unset `HOME`: an empty path, so every native turn fails (`home_unavailable`)
-            // and says so in its home thread; never another folder in its place.
-            home: native_home(std::env::var_os("HOME")).unwrap_or_else(|| {
-                tracing::error!("bot_native_home_unset");
-                PathBuf::new()
-            }),
-            clients: native_clients.unwrap_or_else(default_client_factory),
-        })),
-    );
+    let native = Arc::new(NativeEngine::new(NativeEngineDeps {
+        secrets: Arc::new(crate::bots_native::VaultSecretSource),
+        host: Arc::new(crate::bots_native::RemoteNativeRunHost::new(rt, adapter)),
+        gate: gate.clone(),
+        store: Arc::clone(&rt.store),
+        bots_root: paths.root().to_path_buf(),
+        // Unset `HOME`: an empty path, so every native turn fails (`home_unavailable`)
+        // and says so in its home thread; never another folder in its place.
+        home: native_home(std::env::var_os("HOME")).unwrap_or_else(|| {
+            tracing::error!("bot_native_home_unset");
+            PathBuf::new()
+        }),
+        clients: native_clients.unwrap_or_else(default_client_factory),
+    }));
+    // The cost route and the usage limit cards read the engine's own ledger.
+    let ledger = Arc::clone(native.ledger());
+    engines.insert("native", native);
     let supervisor = BotSupervisor::new(
         Arc::clone(&store),
         Arc::clone(&helper),
@@ -906,6 +906,7 @@ pub fn install_full(
         mcp_tokens: Arc::new(McpTokens::new()),
         approvals,
         screens: Arc::new(ScreenSlots::new()),
+        ledger,
     };
     gate.install(bots.clone());
     if rt.bots.set(bots.clone()).is_err() {

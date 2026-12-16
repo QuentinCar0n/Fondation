@@ -31,6 +31,9 @@ const DEFAULT_JOURNAL_LIMIT: u32 = 50;
 const DEFAULT_SCREEN_WAIT_MS: u64 = 1500;
 const MAX_SCREEN_WAIT_MS: u64 = 5000;
 const ENGINE_UNAVAILABLE: &str = "Engine not available yet";
+/// `error` of `GET /api/bots/{id}/cost` when today's stored spend cannot be read (the bot's
+/// native turns are refused until it can).
+pub const COST_UNREADABLE: &str = "Today's spend could not be read";
 
 type ApiErr = (StatusCode, Json<Value>);
 type ApiResult<T> = Result<T, ApiErr>;
@@ -299,6 +302,43 @@ async fn patch_bot(
     }
     publish_updated(&rt, &bot);
     Ok(Json(bot))
+}
+
+/// Today's spend of a bot (local day of the Mac). Money is summed in integer micro-dollars and
+/// turned into dollars only here. `limitUsd` is the cap as the native engine applies it (whole
+/// cents). A provider bot spends nothing on this ledger: 0, with its cap. A day that cannot be
+/// read gives `usd: null` and `error`.
+async fn get_cost(
+    State(rt): State<BotsRuntime>,
+    AxPath(id): AxPath<String>,
+) -> ApiResult<Json<Value>> {
+    use crate::engine_native::cost::{DayCost, limit_cents, local_day};
+    let bot = load_bot(&rt, &id)?;
+    let day = local_day(now_ms(&rt));
+    let limit_usd = limit_cents(bot.limits.max_cost_usd_per_day) as f64 / 100.0;
+    let read = match bot.engine {
+        BotEngine::Native { .. } => rt.ledger.get(&bot.id, &day).map_err(|_| ()),
+        BotEngine::Provider { .. } => Ok(DayCost::default()),
+    };
+    Ok(Json(match read {
+        Ok(d) => json!({
+            "day": day,
+            "usd": d.usd(),
+            "limitUsd": limit_usd,
+            "inputTokens": d.input_tokens,
+            "outputTokens": d.output_tokens,
+            "requests": d.requests,
+        }),
+        Err(()) => json!({
+            "day": day,
+            "usd": null,
+            "limitUsd": limit_usd,
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "requests": 0,
+            "error": COST_UNREADABLE,
+        }),
+    }))
 }
 
 async fn delete_bot(
@@ -841,6 +881,7 @@ pub(crate) fn bots_router_with(rt: BotsRuntime, bench: bool) -> Router {
         )
         .route("/api/bots/{id}/inbox", post(post_inbox))
         .route("/api/bots/{id}/schedules", get(get_schedules))
+        .route("/api/bots/{id}/cost", get(get_cost))
         .route("/api/bots/{id}/pause", post(pause_bot))
         .route("/api/bots/{id}/resume", post(resume_bot))
         .route("/api/bots/{id}/journal", get(get_journal))
@@ -921,6 +962,81 @@ mod tests {
             "engine": {"kind": "provider", "providerInstanceId": "claude", "model": "m"},
             "template": template,
         })
+    }
+
+    fn native_bot(id: &str, thread: &str) -> Bot {
+        let mut b = test_bot(id, thread);
+        b.engine = BotEngine::Native {
+            vendor: crate::model::NativeVendor::Anthropic,
+            model: "claude-opus-5-5".into(),
+            secret_id: "BOT_ANTHROPIC_API_KEY".into(),
+        };
+        b
+    }
+
+    #[tokio::test]
+    async fn cost_route_reports_today() {
+        use crate::engine_native::cost::{Usage, local_day};
+        let (_d, t) = rig();
+        t.rt.store
+            .create_bot(&native_bot("bot_n", "thread_n"))
+            .unwrap();
+        let today = local_day(t.rt.supervisor.now_ms());
+        let usage = Usage {
+            input: 1200,
+            output: 300,
+            ..Default::default()
+        }
+        .billed(crate::model::NativeVendor::Anthropic);
+        t.rt.ledger.add("bot_n", &today, &usage, 0.5, 1).unwrap();
+        // Another day is not today's spend.
+        t.rt.ledger
+            .add("bot_n", "2000-01-01", &usage, 3.0, 1)
+            .unwrap();
+        let (s, v) = call(&t, "GET", "/api/bots/bot_n/cost", None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(
+            v,
+            json!({
+                "day": today,
+                "usd": 0.5,
+                "limitUsd": 5.0,
+                "inputTokens": 1200,
+                "outputTokens": 300,
+                "requests": 1,
+            })
+        );
+        // A provider bot spends nothing on this ledger; its cap is still shown.
+        let (s, v) = call(&t, "GET", &format!("/api/bots/{BOT}/cost"), None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(
+            (v["usd"].as_f64(), v["limitUsd"].as_f64()),
+            (Some(0.0), Some(5.0))
+        );
+        assert_eq!(v["requests"], 0);
+        let (s, _) = call(&t, "GET", "/api/bots/bot_zz/cost", None).await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        let (s, _) = call(&t, "GET", "/api/bots/..%2Fx/cost", None).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn cost_route_says_when_today_cannot_be_read() {
+        use crate::engine_native::cost::{cost_key, local_day};
+        let (_d, t) = rig();
+        t.rt.store
+            .create_bot(&native_bot("bot_n", "thread_n"))
+            .unwrap();
+        let today = local_day(t.rt.supervisor.now_ms());
+        t.rt.store
+            .fondation()
+            .put_kv(&cost_key("bot_n", &today), &json!({"broken": true}), 1)
+            .unwrap();
+        let (s, v) = call(&t, "GET", "/api/bots/bot_n/cost", None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(v["error"], COST_UNREADABLE);
+        assert_eq!(v["usd"], json!(null));
+        assert_eq!(v["limitUsd"], 5.0);
     }
 
     #[tokio::test]

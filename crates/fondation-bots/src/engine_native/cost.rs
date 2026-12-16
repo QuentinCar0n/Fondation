@@ -253,6 +253,31 @@ pub fn local_day_in<Tz: TimeZone>(tz: &Tz, now_ms: i64) -> String {
     local_day_from_ms(now_ms, offset_min)
 }
 
+const DAY_MS: i64 = 86_400_000;
+
+/// First instant (ms) of the Mac's next local civil day after `now_ms`: when today's spend
+/// starts again from 0. Follows daylight saving (a day can last 23 or 25 hours).
+pub fn next_local_midnight_ms(now_ms: i64) -> i64 {
+    next_local_midnight_in(&Local, now_ms)
+}
+
+/// [`next_local_midnight_ms`] in the zone `tz`. A zone whose clocks jump forward at midnight
+/// has no 00:00 that day: the day starts at its first local time that exists.
+pub fn next_local_midnight_in<Tz: TimeZone>(tz: &Tz, now_ms: i64) -> i64 {
+    let Some(next_day) = tz
+        .timestamp_millis_opt(now_ms)
+        .single()
+        .and_then(|now| now.date_naive().succ_opt())
+    else {
+        return now_ms.saturating_add(DAY_MS);
+    };
+    let midnight = next_day.and_time(chrono::NaiveTime::MIN);
+    (0..=24 * 4)
+        .map(|q| midnight + chrono::TimeDelta::minutes(15 * q))
+        .find_map(|t| tz.from_local_datetime(&t).earliest())
+        .map_or(now_ms.saturating_add(DAY_MS), |d| d.timestamp_millis())
+}
+
 /// Per-bot, per-day cost ledger in `kv_settings` (`bots.cost.<bot_id>.<day>`).
 ///
 /// Each `add` is one `BEGIN IMMEDIATE` transaction (read, add, write), so any number of ledgers
@@ -872,6 +897,130 @@ mod tests {
         assert_eq!(local_day(1_797_407_999_000), "2026-12-15");
         assert_eq!(local_day(1_797_408_000_000), "2026-12-16");
         println!("dst_child_checked");
+    }
+
+    #[test]
+    fn next_midnight_is_the_start_of_the_next_local_day() {
+        let la_winter = chrono::FixedOffset::west_opt(8 * 3600).unwrap();
+        // 2026-12-15 20:00 UTC is noon in Los Angeles; the next midnight is 08:00 UTC.
+        assert_eq!(
+            next_local_midnight_in(&la_winter, 1_797_364_800_000),
+            1_797_408_000_000
+        );
+        // Exactly at midnight, the next one is a full day later.
+        assert_eq!(
+            next_local_midnight_in(&la_winter, 1_797_408_000_000),
+            1_797_408_000_000 + 86_400_000
+        );
+    }
+
+    /// A zone whose clocks jump from 00:00 to 01:00 on 2026-09-06 (UTC-4 to UTC-3): that day
+    /// has no local midnight.
+    #[derive(Clone, Copy)]
+    struct NoMidnight;
+
+    impl NoMidnight {
+        fn jump_local() -> chrono::NaiveDateTime {
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 6)
+                .unwrap()
+                .and_time(chrono::NaiveTime::MIN)
+        }
+    }
+
+    impl TimeZone for NoMidnight {
+        type Offset = chrono::FixedOffset;
+        fn from_offset(_: &chrono::FixedOffset) -> Self {
+            NoMidnight
+        }
+        fn offset_from_local_date(
+            &self,
+            _: &chrono::NaiveDate,
+        ) -> chrono::LocalResult<chrono::FixedOffset> {
+            chrono::LocalResult::None
+        }
+        fn offset_from_local_datetime(
+            &self,
+            local: &chrono::NaiveDateTime,
+        ) -> chrono::LocalResult<chrono::FixedOffset> {
+            let jump = Self::jump_local();
+            if *local < jump {
+                chrono::LocalResult::Single(chrono::FixedOffset::west_opt(4 * 3600).unwrap())
+            } else if *local < jump + chrono::TimeDelta::hours(1) {
+                chrono::LocalResult::None
+            } else {
+                chrono::LocalResult::Single(chrono::FixedOffset::west_opt(3 * 3600).unwrap())
+            }
+        }
+        fn offset_from_utc_date(&self, _: &chrono::NaiveDate) -> chrono::FixedOffset {
+            chrono::FixedOffset::west_opt(4 * 3600).unwrap()
+        }
+        fn offset_from_utc_datetime(&self, utc: &chrono::NaiveDateTime) -> chrono::FixedOffset {
+            // The jump is 2026-09-06 04:00 UTC.
+            if *utc < Self::jump_local() + chrono::TimeDelta::hours(4) {
+                chrono::FixedOffset::west_opt(4 * 3600).unwrap()
+            } else {
+                chrono::FixedOffset::west_opt(3 * 3600).unwrap()
+            }
+        }
+    }
+
+    #[test]
+    fn a_day_without_midnight_starts_at_its_first_local_time() {
+        // 2026-09-05 12:00 local (16:00 UTC): the next day starts at 01:00 local, 04:00 UTC.
+        assert_eq!(
+            next_local_midnight_in(&NoMidnight, 1_788_624_000_000),
+            1_788_667_200_000
+        );
+        assert_eq!(
+            local_day_in(&NoMidnight, 1_788_667_200_000 - 1),
+            "2026-09-05"
+        );
+        assert_eq!(local_day_in(&NoMidnight, 1_788_667_200_000), "2026-09-06");
+    }
+
+    /// Runs `midnight_child` in a child process per zone (`TZ`), so `chrono::Local` follows the
+    /// zone's daylight saving changes (the parent's zone is left alone). Santiago changes its
+    /// clocks at midnight.
+    #[test]
+    fn next_midnight_follows_daylight_saving() {
+        for tz in ["America/Los_Angeles", "America/Santiago", "Europe/Paris"] {
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "engine_native::cost::tests::midnight_child",
+                    "--nocapture",
+                    "--test-threads=1",
+                ])
+                .env("TZ", tz)
+                .env("FONDATION_COST_MIDNIGHT_CHILD", tz)
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&out.stdout);
+            assert!(out.status.success(), "{tz}: {text}");
+            assert!(text.contains("midnight_child_checked"), "{tz}: {text}");
+        }
+    }
+
+    #[test]
+    fn midnight_child() {
+        let Ok(tz) = std::env::var("FONDATION_COST_MIDNIGHT_CHILD") else {
+            return;
+        };
+        if tz == "America/Los_Angeles" {
+            // 2026-03-08 is 23 hours long, 2026-11-01 is 25 hours long.
+            assert_eq!(next_local_midnight_ms(1_772_956_800_000), 1_773_039_600_000);
+            assert_eq!(next_local_midnight_ms(1_793_516_400_000), 1_793_606_400_000);
+        }
+        // Every hour of 2026: the next midnight is the first instant of the next local day.
+        let start = 1_767_225_600_000_i64; // 2026-01-01 00:00 UTC
+        for h in 0..(366 * 24) {
+            let now = start + h * 3_600_000;
+            let m = next_local_midnight_ms(now);
+            assert!(m > now && m - now <= 25 * 3_600_000, "{now} -> {m}");
+            assert_eq!(local_day(m - 1), local_day(now), "{now} -> {m}");
+            assert_ne!(local_day(m), local_day(now), "{now} -> {m}");
+        }
+        println!("midnight_child_checked");
     }
 
     #[test]

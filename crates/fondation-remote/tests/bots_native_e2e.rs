@@ -588,6 +588,16 @@ async fn native_bot_turn_shows_in_home_thread() {
     assert_eq!(journal.len(), 1, "{journal:?}");
     assert_eq!(journal[0].tool, "screenshot");
 
+    // Today's spend: both requests, through the daemon's own router and ledger.
+    let cost = d
+        .get(&format!("/api/bots/{}/cost", bot["id"].as_str().unwrap()))
+        .await;
+    assert_eq!(cost["requests"], 2, "{cost}");
+    assert!(cost["usd"].as_f64().unwrap() > 0.0, "{cost}");
+    assert_eq!(cost["limitUsd"], 5.0, "{cost}");
+    assert!(cost["inputTokens"].as_u64().unwrap() > 0, "{cost}");
+    assert!(!cost.to_string().contains(ANTHROPIC_KEY));
+
     let requests = vendor.requests();
     assert_eq!(requests.len(), 2, "{requests:?}");
     assert_eq!(requests[0].path, "/v1/messages");

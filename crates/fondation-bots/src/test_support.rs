@@ -400,6 +400,7 @@ pub fn test_bot(id: &str, thread_id: &str) -> Bot {
 /// Runtime with its store in `dir` and bot folders under `dir/bots`.
 pub fn runtime(dir: &Path) -> TestRuntime {
     let fs = Arc::new(fondation_store::FondationStore::open(dir).expect("open store"));
+    let ledger = Arc::new(crate::engine_native::cost::CostLedger::new(fs.clone()));
     let store = Arc::new(BotStore::new(fs));
     let helper = Arc::new(FakeHelper::new());
     let approvals = Arc::new(Approvals::new());
@@ -436,6 +437,7 @@ pub fn runtime(dir: &Path) -> TestRuntime {
             mcp_tokens: Arc::new(crate::McpTokens::new()),
             approvals,
             screens: Arc::new(ScreenSlots::new()),
+            ledger,
         },
         helper,
         host,

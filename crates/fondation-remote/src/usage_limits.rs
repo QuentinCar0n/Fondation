@@ -17,6 +17,9 @@
 //! Results are cached (stale-while-revalidate): the last report is served at once, kept on disk
 //! in the daemon data dir (`usage-limits-cache-v1.json`), and read again in the background when it
 //! is older than a minute.
+//!
+//! Native bots get one card each (`fondation-bot`): today's spend against the bot's daily cap,
+//! read from the cost ledger on every request (never cached).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -1359,12 +1362,89 @@ async fn limits_report(rt: &Arc<FondationRuntime>, fresh: bool) -> LimitsReport 
         .report
 }
 
+/// Error row of a native bot card whose day cannot be read.
+const BOT_COST_UNREADABLE: &str = "Today's spend could not be read; the bot's turns are refused";
+
+/// One card per native bot: today's spend against its daily cap, reset at the next local
+/// midnight. Money stays in integer micro-dollars and cents until the label and the percent.
+/// A cap of 0 (or below) refuses every request: the card is full.
+fn native_bot_pools(
+    spend: &[fondation_bots::engine_native::cost::BotSpend],
+    now_ms: i64,
+) -> Vec<LimitPool> {
+    use fondation_bots::engine_native::cost::next_local_midnight_ms;
+    let resets_at_ms = next_local_midnight_ms(now_ms);
+    spend
+        .iter()
+        .map(|s| {
+            let mut acc = LimitAccount {
+                key: format!("bot-{}", s.bot_id),
+                label: s.bot_name.clone(),
+                plan: None,
+                windows: Vec::new(),
+                observed_at_ms: now_ms,
+                email: None,
+                reset_credits: None,
+                error: None,
+            };
+            if s.ledger_error.is_some() {
+                acc.error = Some(BOT_COST_UNREADABLE.into());
+            } else {
+                let micro = s.today.micro_usd;
+                let cap_micro = s.limit_cents.saturating_mul(10_000);
+                let used_percent = if cap_micro == 0 {
+                    100.0
+                } else {
+                    (micro as f64 / cap_micro as f64 * 100.0).min(100.0)
+                };
+                acc.plan = Some(format!(
+                    "{:.2} $ / {:.2} $",
+                    micro as f64 / 1_000_000.0,
+                    s.limit_cents as f64 / 100.0
+                ));
+                acc.windows.push(LimitWindow {
+                    id: "cost_day".into(),
+                    label: "Today".into(),
+                    used_percent,
+                    window_minutes: Some(1440),
+                    resets_at_ms: Some(resets_at_ms),
+                });
+            }
+            pool(
+                "fondation-bot",
+                &format!("bot-{}", s.bot_id),
+                &s.bot_name,
+                acc,
+            )
+        })
+        .collect()
+}
+
+/// The native bot cards of the daemon's live bots (a deleted bot has no row, so no card). None
+/// before the bots runtime exists.
+fn bot_limit_pools(rt: &FondationRuntime, now_ms: i64) -> Vec<LimitPool> {
+    let Some(bots) = rt.bots.get() else {
+        return Vec::new();
+    };
+    let list = match bots.store.list_bots() {
+        Ok(l) => l,
+        Err(e) => {
+            tracing::warn!(error = %e, "usage_limits_bot_list_failed");
+            return Vec::new();
+        }
+    };
+    let spend = fondation_bots::engine_native::cost::native_bot_spend(&bots.ledger, &list, now_ms);
+    native_bot_pools(&spend, now_ms)
+}
+
 async fn api_limits(
     State(rt): State<Arc<FondationRuntime>>,
     Query(query): Query<LimitsQuery>,
 ) -> Json<LimitsReport> {
     let fresh = query.fresh.is_some_and(|f| f == "1" || f == "true");
     let mut report = limits_report(&rt, fresh).await;
+    // Bot cards are read live, after the (cached) account read.
+    report.pools.extend(bot_limit_pools(&rt, now_ms()));
     // Names and colors follow the saved instances live (the read itself stays cached).
     apply_instance_appearance(
         &mut report,
@@ -1710,5 +1790,136 @@ mod tests {
         let t = claude_targets(&dir, &[], None);
         let _ = std::fs::remove_dir_all(&dir);
         assert!(t.is_empty());
+    }
+
+    // ── Native bot cards ──
+
+    fn spend(
+        id: &str,
+        name: &str,
+        usd: f64,
+        limit: f64,
+    ) -> fondation_bots::engine_native::cost::BotSpend {
+        use fondation_bots::engine_native::cost::{BotSpend, DayCost, limit_cents, usd_to_micro};
+        BotSpend {
+            bot_id: id.into(),
+            bot_name: name.into(),
+            today: DayCost {
+                day: "2026-12-15".into(),
+                micro_usd: usd_to_micro(usd),
+                ..DayCost::default()
+            },
+            limit_usd: limit,
+            limit_cents: limit_cents(limit),
+            ledger_error: None,
+        }
+    }
+
+    const NOW: i64 = 1_797_364_800_000;
+
+    #[test]
+    fn native_bot_pool_shows_daily_spend() {
+        let p = native_bot_pools(&[spend("b1", "Ops", 1.25, 5.0)], NOW);
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].driver, "fondation-bot");
+        assert_eq!(p[0].key, "bot-b1");
+        assert_eq!(p[0].label, "Ops");
+        let acc = &p[0].accounts[0];
+        assert_eq!(acc.plan.as_deref(), Some("1.25 $ / 5.00 $"));
+        assert_eq!(acc.error, None);
+        let w = &acc.windows[0];
+        assert_eq!((w.id.as_str(), w.label.as_str()), ("cost_day", "Today"));
+        assert_eq!(w.used_percent, 25.0);
+        assert_eq!(w.window_minutes, Some(1440));
+        assert_eq!(
+            w.resets_at_ms,
+            Some(fondation_bots::engine_native::cost::next_local_midnight_ms(
+                NOW
+            ))
+        );
+        let over = native_bot_pools(&[spend("b1", "Ops", 9.0, 5.0)], NOW);
+        assert_eq!(over[0].accounts[0].windows[0].used_percent, 100.0);
+    }
+
+    /// A cap of 0 (or below) refuses every request: the card is full, never a division by 0.
+    #[test]
+    fn zero_cap_card_is_full() {
+        for limit in [0.0, -1.0, f64::NAN] {
+            let p = native_bot_pools(&[spend("b1", "Ops", 0.0, limit)], NOW);
+            let acc = &p[0].accounts[0];
+            assert_eq!(acc.windows[0].used_percent, 100.0, "{limit}");
+            assert_eq!(acc.plan.as_deref(), Some("0.00 $ / 0.00 $"), "{limit}");
+        }
+    }
+
+    #[test]
+    fn unreadable_day_is_an_error_card() {
+        let mut s = spend("b1", "Ops", 0.0, 5.0);
+        s.ledger_error = Some(fondation_bots::engine_native::cost::CostError::Unreadable);
+        let p = native_bot_pools(&[s], NOW);
+        let acc = &p[0].accounts[0];
+        assert!(acc.windows.is_empty());
+        assert_eq!(acc.plan, None);
+        assert_eq!(acc.error.as_deref(), Some(BOT_COST_UNREADABLE));
+    }
+
+    /// Cards come from the live bot list: a provider bot has none, a deleted bot loses its card
+    /// even though its spend stays in the ledger.
+    #[tokio::test]
+    async fn bot_cards_follow_the_live_native_bots() {
+        use fondation_bots::engine_native::cost::{Usage, local_day};
+        use fondation_bots::model::{
+            Bot, BotEngine, BotLimits, BotMode, BotPolicy, BotStatus, BotWorkspace, NativeVendor,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let id = fondation_auth::HostIdentity::load_or_create(&dir.path().join("id.json")).unwrap();
+        let store =
+            Arc::new(fondation_store::FondationStore::open(&dir.path().join("db")).unwrap());
+        let assets = Arc::new(fondation_auth::AssetStore::new(dir.path().join("assets")).unwrap());
+        let reg = Arc::new(fondation_providers::ProviderRegistry::default());
+        let rt = FondationRuntime::new(id, store, assets, reg, 4321);
+        assert!(bot_limit_pools(&rt, NOW).is_empty(), "no bots runtime yet");
+        let _router = crate::bots_glue::install_with(&rt, None, Some(dir.path().join("bots")));
+        let bots = rt.bots.get().expect("installed");
+        let mk = |id: &str, engine: BotEngine| Bot {
+            id: id.into(),
+            name: format!("Bot {id}"),
+            avatar: "B".into(),
+            persona: "p".into(),
+            engine,
+            mode: BotMode::Supervised,
+            workspace: BotWorkspace::Session,
+            policy: BotPolicy::default(),
+            limits: BotLimits::default(),
+            home_thread_id: format!("thread_{id}"),
+            status: BotStatus::Idle,
+            status_reason: None,
+            created_at: 1,
+            updated_at: 1,
+        };
+        let native = BotEngine::Native {
+            vendor: NativeVendor::Anthropic,
+            model: "claude-opus-5-5".into(),
+            secret_id: "BOT_ANTHROPIC_API_KEY".into(),
+        };
+        let provider = BotEngine::Provider {
+            provider_instance_id: "claude".into(),
+            model: "m".into(),
+        };
+        bots.store.create_bot(&mk("bot_n", native)).unwrap();
+        bots.store.create_bot(&mk("bot_p", provider)).unwrap();
+        let usage = Usage::default().billed(NativeVendor::Anthropic);
+        bots.ledger
+            .add("bot_n", &local_day(NOW), &usage, 2.5, NOW)
+            .unwrap();
+        let p = bot_limit_pools(&rt, NOW);
+        assert_eq!(p.len(), 1);
+        assert_eq!(
+            (p[0].key.as_str(), p[0].label.as_str()),
+            ("bot-bot_n", "Bot bot_n")
+        );
+        assert_eq!(p[0].accounts[0].windows[0].used_percent, 50.0);
+        bots.store.delete_bot("bot_n").unwrap();
+        assert!(bot_limit_pools(&rt, NOW).is_empty());
     }
 }

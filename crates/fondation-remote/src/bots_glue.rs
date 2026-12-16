@@ -819,13 +819,31 @@ pub const IMPORT_TOKEN_REFUSED: &str = "Importing or undoing T3 settings needs t
 /// preferences it publishes). The undo replays the backup, so no request may plant one (B-I1).
 pub const IMPORT_KV_PREFIX: &str = "import.t3.";
 
+/// Keys of the device connectors (`device_connectors.rs`): the vault index (its names include
+/// the bots' `TELEGRAM_BOT_*` tokens), the `/mcp/device` bearer, devices, grants, log and the
+/// password sources. Only the daemon writes them, through the `/api/device-connectors` routes.
+pub const DEVICE_CONNECTORS_KV_PREFIX: &str = "device_connectors.";
+/// Refusal of an `/api/kv` write or delete of a device connectors key (403).
+pub const DEVICE_CONNECTORS_KV_WRITE_REFUSED: &str = "Device connectors data is managed by the Fondation daemon and cannot be written through /api/kv; use the /api/device-connectors routes.";
+/// Refusal of an `/api/kv` read of a device connectors key without the API token (401).
+pub const DEVICE_CONNECTORS_KV_READ_REFUSED: &str = "Reading device connectors data needs the Fondation API token (Authorization: Bearer), even on this Mac.";
+
 /// `/api/kv` refuses writes and deletes on these keys, with this text (403):
 /// - every `bots.` key but the bots settings ([`CLIENT_BOTS_KV_KEYS`]). Only the daemon writes
 ///   them through its store: `bots.stopped` (clients use the `/api/bots` routes `stop-all`,
 ///   `resume-all`, `state`) and the cost ledger `bots.cost.<bot>.<day>` (I2: no request resets
 ///   a day's spend);
-/// - every `import.t3.` key ([`IMPORT_KV_PREFIX`]): only the importer writes them.
+/// - every `import.t3.` key ([`IMPORT_KV_PREFIX`]): only the importer writes them;
+/// - every `device_connectors.` key ([`DEVICE_CONNECTORS_KV_PREFIX`]), token or not: dropping
+///   a `TELEGRAM_BOT_*` entry from the vault index would hide the token from the channel hub
+///   after the next start (T8 rereview I1).
+///
+/// Keys are matched after the path is decoded (`%2E` is a dot), case included: the KV keys are
+/// case sensitive, so `Device_Connectors.vault` is another, unused key.
 pub fn kv_write_refused(key: &str) -> Option<String> {
+    if key.starts_with(DEVICE_CONNECTORS_KV_PREFIX) {
+        return Some(DEVICE_CONNECTORS_KV_WRITE_REFUSED.to_string());
+    }
     if key.starts_with(IMPORT_KV_PREFIX) {
         return Some(format!(
             "{key} is written by the T3 settings import only and cannot be written through /api/kv."
@@ -892,11 +910,19 @@ pub fn kv_key_is_channel_data(key: &str) -> bool {
     })
 }
 
-/// Refusal of an `/api/kv` read of channel data ([`kv_key_is_channel_data`]) without the API
-/// token, under the rule of [`needs_local_token`] (the channel view needs it too): who may
-/// drive a bot from Telegram or iMessage is not for any local process to read. `None` for any
-/// other key.
+/// Refusal of an `/api/kv` read of channel data ([`kv_key_is_channel_data`]) or of a device
+/// connectors key ([`DEVICE_CONNECTORS_KV_PREFIX`]) without the API token, under the rule of
+/// [`needs_local_token`] (the channel view needs it too): who may drive a bot from Telegram or
+/// iMessage, the vault's names and the `/mcp/device` bearer are not for any local process to
+/// read. `None` for any other key.
 pub fn kv_read_refusal(rt: &FondationRuntime, key: &str) -> Option<&'static str> {
+    if key.starts_with(DEVICE_CONNECTORS_KV_PREFIX) {
+        let refused = guarded_write_token_refused(rt);
+        if refused {
+            tracing::warn!("device_connectors_kv_read_without_token_refused");
+        }
+        return refused.then_some(DEVICE_CONNECTORS_KV_READ_REFUSED);
+    }
     if !kv_key_is_channel_data(key) {
         return None;
     }
@@ -2714,6 +2740,115 @@ mod tests {
         );
     }
 
+    /// T8 rereview I1: `/api/kv` never writes nor deletes a `device_connectors.` key (the vault
+    /// index lists the bots' Telegram tokens, `mcp_token` is the `/mcp/device` bearer), token
+    /// or not, path encoded or not; reading one needs the token (tunnel accepted). Other keys
+    /// keep their rules. Tried on the real router.
+    #[tokio::test]
+    async fn device_connectors_keys_through_kv_are_guarded() {
+        let r = rig(false).await;
+        r.rt.bot_host.get().unwrap().set_local_token_required(true);
+        let token = local_guard::ensure_token(r.rt.store.data_dir()).unwrap();
+        let send = |method: &str, uri: &str, body: serde_json::Value, auth: bool, tunnel: bool| {
+            let mut req = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("Host", "127.0.0.1")
+                .header("Content-Type", "application/json");
+            if auth {
+                req = req.header("Authorization", format!("Bearer {token}"));
+            }
+            let mut req = req.body(Body::from(body.to_string())).unwrap();
+            req.extensions_mut().insert(ConnectInfo(
+                "127.0.0.1:50000".parse::<SocketAddr>().unwrap(),
+            ));
+            if tunnel {
+                req.extensions_mut().insert(local_guard::TunnelPeer);
+            }
+            crate::build_router(Arc::clone(&r.rt)).oneshot(req)
+        };
+        let text = |resp: axum::response::Response| async move {
+            let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            String::from_utf8_lossy(&bytes).into_owned()
+        };
+        let vault = serde_json::json!([
+            {"name": "TELEGRAM_BOT_AB12", "description": "Telegram token of bot Ops"},
+            {"name": "GITHUB_TOKEN", "description": "gh"},
+        ]);
+        let mcp = serde_json::json!("mcp-bearer-secret");
+        r.rt.store
+            .put_kv("device_connectors.vault", &vault, 1)
+            .unwrap();
+        r.rt.store
+            .put_kv("device_connectors.mcp_token", &mcp, 1)
+            .unwrap();
+        for (key, kept) in [
+            ("device_connectors.vault", &vault),
+            ("device_connectors.mcp_token", &mcp),
+        ] {
+            let encoded = key.replace('.', "%2E");
+            for uri in [format!("/api/kv/{key}"), format!("/api/kv/{encoded}")] {
+                for auth in [false, true] {
+                    let s = send("PUT", &uri, serde_json::json!([]), auth, false)
+                        .await
+                        .unwrap();
+                    assert_eq!(s.status(), StatusCode::FORBIDDEN, "{uri} auth={auth}");
+                    assert_eq!(text(s).await, DEVICE_CONNECTORS_KV_WRITE_REFUSED);
+                    let s = send("DELETE", &uri, serde_json::json!({}), auth, false)
+                        .await
+                        .unwrap();
+                    assert_eq!(s.status(), StatusCode::FORBIDDEN, "{uri} auth={auth}");
+                    assert_eq!(text(s).await, DEVICE_CONNECTORS_KV_WRITE_REFUSED);
+                }
+                let s = send("GET", &uri, serde_json::json!({}), false, false)
+                    .await
+                    .unwrap();
+                assert_eq!(s.status(), StatusCode::UNAUTHORIZED, "{uri}");
+                let body = text(s).await;
+                assert_eq!(body, DEVICE_CONNECTORS_KV_READ_REFUSED);
+                assert!(!body.contains("TELEGRAM_BOT") && !body.contains("mcp-bearer"));
+                for (auth, tunnel) in [(true, false), (false, true)] {
+                    let s = send("GET", &uri, serde_json::json!({}), auth, tunnel)
+                        .await
+                        .unwrap();
+                    assert_eq!(s.status(), StatusCode::OK, "{uri} auth={auth}");
+                    let got: serde_json::Value = serde_json::from_str(&text(s).await).unwrap();
+                    assert_eq!(&got, kept);
+                }
+            }
+            assert_eq!(r.rt.store.get_kv(key).unwrap().as_ref(), Some(kept));
+            assert!(kv_key_guarded(key), "{key}: the T3 undo skips it too");
+        }
+        // Another key under the prefix (no value yet) cannot be planted either.
+        let s = send(
+            "PUT",
+            "/api/kv/device_connectors.grants",
+            serde_json::json!([]),
+            true,
+            false,
+        )
+        .await
+        .unwrap();
+        assert_eq!(s.status(), StatusCode::FORBIDDEN);
+        assert_eq!(r.rt.store.get_kv("device_connectors.grants").unwrap(), None);
+        // Other keys keep their rules: a plain setting is written, read and deleted bare.
+        for (method, body, want) in [
+            ("PUT", serde_json::json!("dark"), StatusCode::OK),
+            ("GET", serde_json::json!({}), StatusCode::OK),
+            ("DELETE", serde_json::json!({}), StatusCode::OK),
+        ] {
+            let s = send(method, "/api/kv/settings.theme", body, false, false)
+                .await
+                .unwrap();
+            assert_eq!(s.status(), want, "{method}");
+        }
+        assert_eq!(r.rt.store.get_kv("settings.theme").unwrap(), None);
+        assert!(!kv_key_guarded("device_connectorsx"));
+        assert_eq!(kv_write_refused("device_connectorsx"), None);
+    }
+
     #[test]
     fn native_home_needs_an_absolute_home() {
         assert_eq!(
@@ -3160,6 +3295,10 @@ mod tests {
             Some(CHANNEL_KV_READ_REFUSED)
         );
         assert_eq!(kv_read_refusal(&rt, "bots.never_capture"), None);
+        assert_eq!(
+            kv_read_refusal(&rt, "device_connectors.vault"),
+            Some(DEVICE_CONNECTORS_KV_READ_REFUSED)
+        );
     }
 
     /// One `tools/call` on the bot's own MCP path (`/mcp/bot/{home}`); returns the tool's JSON.

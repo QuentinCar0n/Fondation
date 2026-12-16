@@ -627,6 +627,34 @@ async fn configure_after_remove_is_404() {
     assert_eq!(r.put_telegram(SCOUT, Some(TOKEN)).await.0, StatusCode::OK);
 }
 
+/// DELETE /api/bots/{id} whose store delete fails (rereview minor 1): the route answers the
+/// error, the bot stays listed, and its channels answer again instead of `not_found`. What the
+/// hub erased first (settings, token) stays erased: both channels are off.
+#[tokio::test]
+async fn failed_bot_delete_leaves_the_channels_usable() {
+    let r = Rig::new(false).await;
+    assert_eq!(r.put_telegram(OPS, Some(TOKEN)).await.0, StatusCode::OK);
+    // `delete_bot` clears the bot's journal before the bot: without the table it fails.
+    rusqlite::Connection::open(r._dir.path().join("state.sqlite"))
+        .unwrap()
+        .execute_batch("ALTER TABLE bot_journal RENAME TO bot_journal_gone;")
+        .unwrap();
+    let (s, v) = r.call("DELETE", &format!("/api/bots/{OPS}"), None).await;
+    assert_eq!(s, StatusCode::INTERNAL_SERVER_ERROR, "{v}");
+    assert_eq!(v["code"], "internal");
+    assert!(r.rt.store.get_bot(OPS).unwrap().is_some(), "still listed");
+    let view = r.rt.channels.view(OPS);
+    assert!(view.telegram.is_none() && view.imessage.is_none(), "erased");
+    assert!(r.vault.items.lock().is_empty(), "the token left the vault");
+    let (s, body) = r.put_telegram(OPS, Some(TOKEN)).await;
+    assert_eq!(s, StatusCode::OK, "configurable again: {body}");
+    let (s, v) = r
+        .call("GET", &format!("/api/bots/{OPS}/channels"), None)
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["telegram"]["hasToken"], true);
+}
+
 /// Turning a channel off in the same window (after `remove_bot`, before the bot leaves the
 /// store) writes nothing: no settings are left behind the deleted bot.
 #[tokio::test]

@@ -613,6 +613,16 @@ impl ChannelHub {
         tracing::info!(bot_id, "bots_channels_removed");
     }
 
+    /// Undoes the removed mark of [`ChannelHub::remove_bot`] when the route could not delete
+    /// the bot from the store: the bot stays listed, so its channels must answer again instead
+    /// of `not_found`. What `remove_bot` erased (settings, counters, token) stays erased: the
+    /// bot comes back with both channels off, and the user sets them up again.
+    pub async fn restore_bot(&self, bot_id: &str) {
+        let _g = self.config_gate.lock().await;
+        self.removed.lock().remove(bot_id);
+        tracing::info!(bot_id, "bots_channels_restored");
+    }
+
     /// The bot's channels. Never reads the vault. Settings that cannot be read show both
     /// channels off, with the error in their status.
     pub fn view(&self, bot_id: &str) -> BotChannelsView {

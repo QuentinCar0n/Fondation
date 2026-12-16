@@ -408,11 +408,19 @@ async fn delete_bot(
     rt.channels.remove_bot(&id).await;
     rt.supervisor.remove_bot(&id);
     let now = now_ms(&rt);
-    rt.store.fail_pending(&id, now).map_err(store_err)?;
+    // A store failure leaves the bot listed: its channels must not stay in the removed state
+    // (every channel route would answer `not_found` until the next start).
+    if let Err(e) = rt.store.fail_pending(&id, now) {
+        rt.channels.restore_bot(&id).await;
+        return Err(store_err(e));
+    }
     if let Err(e) = rt.host.archive_thread(&bot.home_thread_id) {
         tracing::warn!(bot_id = %id, error = %e, "bot_thread_archive_failed");
     }
-    rt.store.delete_bot(&id).map_err(store_err)?;
+    if let Err(e) = rt.store.delete_bot(&id) {
+        rt.channels.restore_bot(&id).await;
+        return Err(store_err(e));
+    }
     rt.ledger.forget_bot(&id);
     rt.screens.remove(&id);
     // Captures and card previews go with the bot (I8). `work/` stays: it is the root of the

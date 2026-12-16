@@ -4,19 +4,25 @@ import SwiftUI
 
 /// Settings tab of a bot: identity and persona, engine and model, mode, allowed apps and
 /// folders, limits, approvals, `MEMORY.md`, the scheduled tasks aimed at it, and Delete.
-/// Each change goes to `PATCH /api/bots/{id}` at once (memory: `PUT .../memory` on Save).
+/// Each change goes to `PATCH /api/bots/{id}` at once, one at a time (`BotSettingsWriter`);
+/// memory goes to `PUT .../memory` on Save, guarded by the version it was read at.
 struct BotSettingsTab: View {
     @Bindable var store: FondationStoreViewModel
     let bot: Bot
     let onDeleted: () -> Void
     @Environment(\.colorScheme) private var scheme
+    @State private var writer = BotSettingsWriter()
     @State private var persona = ""
     @State private var memory = ""
     @State private var memorySaved: String?
+    @State private var memoryEtag: String?
     @State private var memoryFailed = false
+    @State private var memoryConflict = false
     @State private var schedules: [ScheduledTask]?
     @State private var newApp = ""
     @State private var newFolder = ""
+    @State private var openApps: [(id: String, name: String)] = []
+    @State private var confirmFullAccess = false
 
     var body: some View {
         ScrollView {
@@ -35,10 +41,30 @@ struct BotSettingsTab: View {
         }
         .task(id: bot.id) {
             persona = bot.persona
+            openApps = Self.runningApps()
             await loadMemory()
             schedules = await store.botSchedules(bot.id)
         }
         .onChange(of: bot.persona) { old, new in if persona == old { persona = new } }
+        // The bot writes MEMORY.md during its turns: shown again when a turn ends, unless the
+        // user is editing it.
+        .onChange(of: bot.status) { old, new in
+            if old == .working, new == .idle, memorySaved != nil, memory == memorySaved, !memoryConflict {
+                Task { await loadMemory() }
+            }
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { _ in
+            openApps = Self.runningApps()
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didTerminateApplicationNotification)) { _ in
+            openApps = Self.runningApps()
+        }
+        .alert("Give \(bot.name) full access?", isPresented: $confirmFullAccess) {
+            Button("Cancel", role: .cancel) {}
+            Button("Give full access", role: .destructive) { apply(.mode(.fullAccess)) }
+        } message: {
+            Text("It acts without asking, even outside its allowed apps and folders. Turns started by a webhook still ask.")
+        }
     }
 
     // MARK: Identity
@@ -48,13 +74,13 @@ struct BotSettingsTab: View {
             SRow("Name") {
                 SCommitField(placeholder: "Name", value: bot.name, width: 260) { v in
                     let name = v.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !name.isEmpty, name != bot.name { save(["name": name], done: "Name saved") }
+                    if !name.isEmpty, name != bot.name { apply(.name(name)) }
                 }
             }
             SRow("Avatar", "An emoji shown in the sidebar.") {
                 SCommitField(placeholder: "Emoji", value: bot.avatar, width: 80) { v in
                     let avatar = v.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if avatar != bot.avatar { save(["avatar": avatar], done: "Avatar saved") }
+                    if avatar != bot.avatar { apply(.avatar(avatar)) }
                 }
             }
             SStackRow("Persona", "Who the bot is and how it works. Sent at the start of every turn.") {
@@ -64,7 +90,7 @@ struct BotSettingsTab: View {
                     if persona != bot.persona {
                         SSmallButton("Revert") { persona = bot.persona }
                     }
-                    SSmallButton("Save persona", prominent: persona != bot.persona) { save(["persona": persona], done: "Persona saved") }
+                    SSmallButton("Save persona", prominent: persona != bot.persona) { apply(.persona(persona)) }
                         .disabled(persona == bot.persona)
                 }
             }
@@ -88,9 +114,7 @@ struct BotSettingsTab: View {
                 SRow("Engine", [bot.engine.kind, bot.engine.vendor, bot.engine.model].compactMap { $0 }.joined(separator: " · "))
             }
             SRow("Mode", modeDetail) {
-                SPicker(value: Binding(get: { bot.mode.wire }, set: { v in
-                    if v != bot.mode.wire { save(["mode": v], done: "Mode saved") }
-                }), options: BotMode.allCases.map { ($0.wire, $0.title) }, width: 160, label: "Mode", details: Self.modeDetails)
+                SPicker(value: Binding(get: { bot.mode.wire }, set: setMode), options: BotMode.allCases.map { ($0.wire, $0.title) }, width: 160, label: "Mode", details: Self.modeDetails)
             }
         }
     }
@@ -127,6 +151,13 @@ struct BotSettingsTab: View {
         return opts.isEmpty ? [("", "No models available")] : opts
     }
 
+    /// Full access asks first: the bot then acts outside its lists without asking.
+    private func setMode(_ wire: String) {
+        let mode = BotMode(wire: wire)
+        guard mode != bot.mode else { return }
+        if mode == .fullAccess { confirmFullAccess = true } else { apply(.mode(mode)) }
+    }
+
     private func setProvider(_ id: String) {
         guard !id.isEmpty, id != bot.engine.providerInstanceId,
               let p = store.providers.first(where: { $0.instanceId == id }) else { return }
@@ -140,7 +171,7 @@ struct BotSettingsTab: View {
     }
 
     private func saveEngine(provider: String, model: String) {
-        save(["engine": ["kind": "provider", "providerInstanceId": provider, "model": model]], done: "Engine saved")
+        apply(.engine(providerInstanceId: provider, model: model))
     }
 
     // MARK: Apps, folders, approvals
@@ -148,16 +179,15 @@ struct BotSettingsTab: View {
     private var accessSection: some View {
         SSection("Access") {
             SStackRow("Allowed apps", "Apps the bot may act in. In Auto mode it acts there without asking.") {
-                chips(bot.policy.allowedApps, display: Self.appName) { id in
-                    savePolicy("Apps saved") { $0.allowedApps.removeAll { $0 == id } }
-                }
+                chips(bot.policy.allowedApps, display: Self.appName) { id in apply(.removeApp(id)) }
                 HStack(spacing: 7) {
                     STextField(placeholder: "Bundle ID, like com.apple.Notes", text: $newApp, width: nil, height: 28) { addApp(newApp) }
                         .accessibilityLabel("Bundle ID to allow")
                     SSmallButton("Add", icon: "plus") { addApp(newApp) }
                         .disabled(newApp.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .accessibilityLabel("Add app")
                     Menu {
-                        let open = Self.openApps.filter { !bot.policy.allowedApps.contains($0.id) }
+                        let open = openApps.filter { !bot.policy.allowedApps.contains($0.id) }
                         if open.isEmpty { Text("No other app is open") }
                         ForEach(open, id: \.id) { app in
                             Button(app.name) { addApp(app.id) }
@@ -170,29 +200,25 @@ struct BotSettingsTab: View {
                 }
             }
             SStackRow("Allowed folders", "Folders the bot may open files in. Paths starting with ~ are kept under your home folder.") {
-                chips(bot.policy.allowedFolders, display: { $0 }) { path in
-                    savePolicy("Folders saved") { $0.allowedFolders.removeAll { $0 == path } }
-                }
+                chips(bot.policy.allowedFolders, display: { $0 }) { path in apply(.removeFolder(path)) }
                 HStack(spacing: 7) {
                     STextField(placeholder: "~/Documents/Invoices", text: $newFolder, width: nil, height: 28) { addFolder(newFolder) }
                         .accessibilityLabel("Folder to allow")
                     SSmallButton("Add", icon: "plus") { addFolder(newFolder) }
                         .disabled(newFolder.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .accessibilityLabel("Add folder")
                     SSmallButton("Choose…", icon: "folder") { chooseFolder() }
                 }
             }
             SRow("Approval timeout", "A card left unanswered this long counts as denied.") {
                 HStack(spacing: 6) {
-                    SStepperField(value: Binding(get: { max(1, bot.policy.approvalTimeoutSecs / 60) }, set: { m in
-                        if m * 60 != bot.policy.approvalTimeoutSecs { savePolicy("Approval timeout saved") { $0.approvalTimeoutSecs = m * 60 } }
-                    }), range: 1...1440, label: "Approval timeout in minutes")
+                    BotNumberField(shown: BotSettingsPatch.minutesText(bot.policy.approvalTimeoutSecs), range: 1...1440,
+                                   label: "Approval timeout in minutes") { m in await applyNow(.approvalTimeoutSecs(m * 60)) }
                     Text("min").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
                 }
             }
             SRow("Resume on its own", "After you take the mouse or keyboard, the bot goes on once you leave them alone for 2 minutes.") {
-                SSwitch(isOn: Binding(get: { bot.policy.autoResume }, set: { on in
-                    savePolicy(on ? "The bot resumes on its own" : "The bot waits for you to resume it") { $0.autoResume = on }
-                }), label: "Resume on its own")
+                SSwitch(isOn: Binding(get: { bot.policy.autoResume }, set: { on in apply(.autoResume(on)) }), label: "Resume on its own")
             }
         }
     }
@@ -202,7 +228,7 @@ struct BotSettingsTab: View {
         if items.isEmpty {
             Text("None yet").font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
         } else {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 6, alignment: .leading)], alignment: .leading, spacing: 6) {
+            ForgeFlowLayout(spacing: 6) {
                 ForEach(items, id: \.self) { item in
                     SChip(text: display(item)) { remove(item) }.help(item)
                 }
@@ -215,15 +241,18 @@ struct BotSettingsTab: View {
         guard !id.isEmpty else { return }
         newApp = ""
         guard !bot.policy.allowedApps.contains(id) else { return }
-        savePolicy("Apps saved") { $0.allowedApps.append(id) }
+        if NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) == nil {
+            _ = ToastCenter.shared.show(.warning, "No app with this bundle ID is installed",
+                                        description: "\(id) is allowed anyway, in case you install it later.")
+        }
+        apply(.addApp(id))
     }
 
     private func addFolder(_ raw: String) {
         let path = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !path.isEmpty else { return }
         newFolder = ""
-        guard !bot.policy.allowedFolders.contains(path) else { return }
-        savePolicy("Folders saved") { $0.allowedFolders.append(path) }
+        apply(.addFolder(path))
     }
 
     private func chooseFolder() {
@@ -236,7 +265,7 @@ struct BotSettingsTab: View {
     }
 
     /// Apps open now with a Dock icon, for "Add an open app".
-    static var openApps: [(id: String, name: String)] {
+    static func runningApps() -> [(id: String, name: String)] {
         var seen = Set<String>()
         return NSWorkspace.shared.runningApplications.compactMap { app -> (id: String, name: String)? in
             guard app.activationPolicy == .regular, let id = app.bundleIdentifier, seen.insert(id).inserted else { return nil }
@@ -245,10 +274,18 @@ struct BotSettingsTab: View {
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    /// "Notes (com.apple.Notes)" for an installed app, else the bundle ID.
+    /// Names already looked up: Launch Services is not asked again at every render.
+    @MainActor private static var appNames: [String: String] = [:]
+
+    /// Name of an installed app, else the bundle ID.
     static func appName(_ bundleId: String) -> String {
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) else { return bundleId }
-        return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+        if let known = appNames[bundleId] { return known }
+        var name = bundleId
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) {
+            name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+        }
+        appNames[bundleId] = name
+        return name
     }
 
     // MARK: Limits
@@ -257,23 +294,22 @@ struct BotSettingsTab: View {
         SSection("Limits", subtitle: "A turn that reaches a limit stops and reports which one.") {
             SRow("Turn duration") {
                 HStack(spacing: 6) {
-                    SStepperField(value: Binding(get: { max(1, bot.limits.maxTurnSecs / 60) }, set: { m in
-                        if m * 60 != bot.limits.maxTurnSecs { saveLimits { $0.maxTurnSecs = m * 60 } }
-                    }), range: 1...1440, label: "Turn duration in minutes")
+                    BotNumberField(shown: BotSettingsPatch.minutesText(bot.limits.maxTurnSecs), range: 1...1440,
+                                   label: "Turn duration in minutes") { m in await applyNow(.maxTurnSecs(m * 60)) }
                     Text("min").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
                 }
             }
             SRow("Actions per turn") {
-                SStepperField(value: Binding(get: { bot.limits.maxActionsPerTurn }, set: { n in
-                    if n != bot.limits.maxActionsPerTurn { saveLimits { $0.maxActionsPerTurn = n } }
-                }), range: 1...10_000, label: "Actions per turn")
+                BotNumberField(shown: String(bot.limits.maxActionsPerTurn), range: 1...10_000,
+                               label: "Actions per turn") { n in await applyNow(.maxActionsPerTurn(n)) }
             }
-            SRow("Spending per day", "For bots on a native engine, billed by the model's vendor.") {
+            // Whole dollars, at least $1: there is no "no limit" value. An amount with cents set
+            // elsewhere is shown as it is and only replaced when the user types a new one.
+            SRow("Spending per day", "Whole dollars, at least $1. For bots on a native engine, billed by the model's vendor.") {
                 HStack(spacing: 6) {
                     Text("$").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
-                    SStepperField(value: Binding(get: { Int(bot.limits.maxCostUsdPerDay.rounded()) }, set: { d in
-                        if Double(d) != bot.limits.maxCostUsdPerDay { saveLimits { $0.maxCostUsdPerDay = Double(d) } }
-                    }), range: 0...1000, label: "Spending per day in dollars")
+                    BotNumberField(shown: BotSettingsPatch.dollarsText(bot.limits.maxCostUsdPerDay), range: 1...1000,
+                                   label: "Spending per day in whole dollars") { d in await applyNow(.maxCostUsdPerDay(Double(d))) }
                 }
             }
         }
@@ -292,6 +328,19 @@ struct BotSettingsTab: View {
                 } else if memorySaved == nil {
                     ProgressView().controlSize(.small)
                 } else {
+                    if memoryConflict {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11))
+                                .foregroundStyle(FondationPalette.amber)
+                            Text("MEMORY.md changed while you were editing").font(.system(size: 12.5))
+                                .foregroundStyle(T3.textStrong(scheme))
+                            Spacer()
+                            SSmallButton("Reload") { Task { await loadMemory() } }
+                                .help("Show the current file and drop your edit")
+                            SSmallButton("Overwrite", prominent: true) { saveMemory(overwrite: true) }
+                                .help("Save your text over the current file")
+                        }
+                    }
                     STextArea(placeholder: "Nothing remembered yet", text: $memory, height: 220, label: "MEMORY.md")
                         .font(.system(size: 12.5, design: .monospaced))
                     HStack(spacing: 8) {
@@ -299,8 +348,8 @@ struct BotSettingsTab: View {
                             .foregroundStyle(T3.textMuted(scheme))
                         Spacer()
                         SSmallButton("Reload") { Task { await loadMemory() } }
-                        SSmallButton("Save memory", prominent: memory != memorySaved) { saveMemory() }
-                            .disabled(memory == memorySaved)
+                        SSmallButton("Save memory", prominent: memory != memorySaved && !memoryConflict) { saveMemory(overwrite: false) }
+                            .disabled(memory == memorySaved || memoryConflict)
                     }
                 }
             }
@@ -309,22 +358,33 @@ struct BotSettingsTab: View {
 
     private func loadMemory() async {
         memoryFailed = false
-        if let text = await store.botMemory(bot.id) {
-            memory = text
-            memorySaved = text
+        if let file = await store.botMemoryFile(bot.id) {
+            memory = file.text
+            memorySaved = file.text
+            memoryEtag = file.etag
+            memoryConflict = false
         } else {
             memoryFailed = true
         }
     }
 
-    private func saveMemory() {
+    /// Saves only over the version that was read (`If-Match`), unless `overwrite`: the bot may
+    /// have written to the file meanwhile.
+    private func saveMemory(overwrite: Bool) {
         let text = memory
+        let ifMatch = overwrite ? nil : memoryEtag
         Task {
-            if let msg = await store.saveBotMemory(bot.id, text) {
-                Self.toastError("Could not save the memory", msg)
-            } else {
+            switch await store.saveBotMemory(bot.id, text, ifMatch: ifMatch) {
+            case .saved(let etag):
                 memorySaved = text
+                memoryConflict = false
+                memoryEtag = etag
+                if etag == nil, let file = await store.botMemoryFile(bot.id), file.text == text { memoryEtag = file.etag }
                 _ = ToastCenter.shared.show(.success, "Memory saved")
+            case .conflict:
+                memoryConflict = true
+            case .failed(let msg):
+                Self.toastError("Could not save the memory", msg)
             }
         }
     }
@@ -382,31 +442,109 @@ struct BotSettingsTab: View {
 
     // MARK: Saving
 
-    private func save(_ patch: [String: Any], done: String) {
-        Task {
-            if let msg = await store.updateBot(bot.id, patch: patch) {
-                Self.toastError("Could not save the change", msg)
-            } else {
-                _ = ToastCenter.shared.show(.success, done)
-            }
-        }
+    private func apply(_ change: BotSettingsChange) {
+        Task { _ = await applyNow(change) }
+    }
+
+    private func applyNow(_ change: BotSettingsChange) async -> Bool {
+        await writer.apply(change, to: bot.id, store: store)
     }
 
     static func toastError(_ title: String, _ message: String) {
         _ = ToastCenter.shared.show(.error, title, description: message)
     }
+}
 
-    private func savePolicy(_ done: String, _ change: (inout BotPolicyDTO) -> Void) {
-        var p = bot.policy
-        change(&p)
-        save(["policy": ["allowedApps": p.allowedApps, "allowedFolders": p.allowedFolders,
-                         "approvalTimeoutSecs": p.approvalTimeoutSecs, "autoResume": p.autoResume]], done: done)
+/// Saves the Settings tab changes one at a time. `PATCH /api/bots/{id}` replaces `policy` and
+/// `limits` whole, so each change re-reads the bot and applies only itself to that fresh copy:
+/// two quick edits, or an edit made elsewhere meanwhile, are never undone by a stale body.
+@MainActor
+final class BotSettingsWriter {
+    private var tail: Task<Void, Never>?
+
+    /// True when the change is stored (or already was).
+    func apply(_ change: BotSettingsChange, to botId: String, store: FondationStoreViewModel) async -> Bool {
+        let previous = tail
+        let run = Task { @MainActor () -> Bool in
+            await previous?.value
+            return await Self.save(change, botId: botId, store: store)
+        }
+        tail = Task { _ = await run.value }
+        return await run.value
     }
 
-    private func saveLimits(_ change: (inout BotLimitsDTO) -> Void) {
-        var l = bot.limits
-        change(&l)
-        save(["limits": ["maxTurnSecs": l.maxTurnSecs, "maxActionsPerTurn": l.maxActionsPerTurn,
-                         "maxCostUsdPerDay": l.maxCostUsdPerDay]], done: "Limits saved")
+    private static func save(_ change: BotSettingsChange, botId: String, store: FondationStoreViewModel) async -> Bool {
+        guard let fresh = await store.botDetail(botId)?.bot else {
+            BotSettingsTab.toastError("Could not save the change", "Could not read the bot from the daemon")
+            return false
+        }
+        guard let body = BotSettingsPatch.body(applying: change, to: fresh) else {
+            // Already stored (a second commit of the same edit): show what the daemon has.
+            if let i = store.bots.firstIndex(where: { $0.id == botId }) {
+                var bot = fresh
+                bot.pending = bot.pending ?? store.bots[i].pending
+                bot.screenHolder = store.bots[i].screenHolder
+                if store.bots[i] != bot { store.bots[i] = bot }
+            }
+            return true
+        }
+        if let msg = await store.updateBot(botId, patch: body) {
+            BotSettingsTab.toastError("Could not save the change", msg)
+            return false
+        }
+        let saved = store.bots.first { $0.id == botId } ?? fresh
+        _ = ToastCenter.shared.show(.success, BotSettingsPatch.confirmation(for: change, saved: saved))
+        return true
+    }
+}
+
+/// Number field of the bot settings. The value is sent once per commit (Return, then the focus
+/// loss that follows, is one commit), shows what the daemon stored once it answered, and a value
+/// the user did not touch (like "2.50" or "1.5") is never rewritten.
+struct BotNumberField: View {
+    /// The stored value, as shown.
+    let shown: String
+    let range: ClosedRange<Int>
+    let label: String
+    let save: (Int) async -> Bool
+    @State private var draft = ""
+    @State private var lastSent: Int?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("", text: $draft)
+            .textFieldStyle(.plain)
+            .font(SFont.ui(13))
+            .foregroundStyle(SettingsColors.strong(scheme))
+            .multilineTextAlignment(.center)
+            .frame(width: 80, height: 28)
+            .sField()
+            .focused($focused)
+            .onAppear { draft = shown }
+            .onChange(of: shown) { _, v in
+                lastSent = nil
+                if !focused { draft = v }
+            }
+            .onChange(of: focused) { _, f in if !f { commit() } }
+            .onSubmit(commit)
+            .accessibilityLabel(label)
+    }
+
+    @Environment(\.colorScheme) private var scheme
+
+    private func commit() {
+        guard let value = BotNumberDraft.valueToSend(draft: draft, shown: shown, lastSent: lastSent, range: range) else {
+            // Not a whole number, or clamped onto what is stored: show the stored value again.
+            if let sent = lastSent, draft.trimmingCharacters(in: .whitespaces) == String(sent) { return }
+            draft = shown
+            return
+        }
+        lastSent = value
+        draft = String(value)
+        Task {
+            if await save(value) { return }
+            lastSent = nil
+            draft = shown
+        }
     }
 }

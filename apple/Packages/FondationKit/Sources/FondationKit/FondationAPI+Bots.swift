@@ -25,6 +25,27 @@ struct BotsStateDTO: Decodable {
     let screenHolder: String?
 }
 
+/// `MEMORY.md` of a bot with its version (`ETag` of `GET /api/bots/{id}/memory`).
+public struct BotMemoryFile: Equatable, Sendable {
+    public let text: String
+    /// Sent back as `If-Match` on save; nil from a daemon that does not version the file.
+    public let etag: String?
+
+    public init(text: String, etag: String?) {
+        self.text = text
+        self.etag = etag
+    }
+}
+
+/// Result of `PUT /api/bots/{id}/memory`.
+public enum BotMemorySaveResult: Equatable, Sendable {
+    /// Saved; the new version when the daemon sent one.
+    case saved(etag: String?)
+    /// The file changed since it was read (`If-Match` mismatch: 409, or 412).
+    case conflict
+    case failed(String)
+}
+
 /// True for a card preview route (`/api/bots/{id}/cards/{request}/preview`): the only daemon
 /// path a `preview_path` may load.
 public func isBotPreviewPath(_ path: String) -> Bool {
@@ -245,6 +266,33 @@ public extension FondationStoreViewModel {
         return String(decoding: data, as: UTF8.self)
     }
 
+    /// `MEMORY.md` and its version; nil when it could not be read.
+    func botMemoryFile(_ id: String) async -> BotMemoryFile? {
+        let (code, data, headers) = await botsRequestWithHeaders("api/bots/\(id)/memory")
+        guard (200..<300).contains(code) else { return nil }
+        return BotMemoryFile(text: String(decoding: data, as: UTF8.self), etag: Self.etag(headers))
+    }
+
+    /// Saves `MEMORY.md` only if it is still at version `ifMatch` (nil: overwrite whatever is there).
+    func saveBotMemory(_ id: String, _ text: String, ifMatch: String?) async -> BotMemorySaveResult {
+        var extra: [String: String] = [:]
+        if let ifMatch { extra["If-Match"] = ifMatch }
+        let (code, data, headers) = await botsRequestWithHeaders("api/bots/\(id)/memory", method: "PUT", body: Data(text.utf8),
+                                                                 contentType: "text/markdown; charset=utf-8", headers: extra)
+        return Self.memorySaveResult(code: code, data: data, headers: headers)
+    }
+
+    nonisolated static func memorySaveResult(code: Int, data: Data, headers: [String: String]) -> BotMemorySaveResult {
+        if (200..<300).contains(code) { return .saved(etag: etag(headers)) }
+        if code == 409 || code == 412 { return .conflict }
+        return .failed(botsErrorMessage(code, data))
+    }
+
+    nonisolated static func etag(_ headers: [String: String]) -> String? {
+        let tag = headers["ETag"] ?? headers["Etag"] ?? headers["etag"]
+        return (tag?.isEmpty ?? true) ? nil : tag
+    }
+
     /// nil on success, else the daemon's message.
     func saveBotMemory(_ id: String, _ text: String) async -> String? {
         let (code, data) = await botsRequest("api/bots/\(id)/memory", method: "PUT", body: Data(text.utf8),
@@ -332,7 +380,8 @@ public extension FondationStoreViewModel {
 
     private func botsRequestWithHeaders(_ path: String, method: String = "GET", query: [URLQueryItem] = [], body: Data? = nil,
                                         contentType: String = "application/json",
-                                        timeout: TimeInterval = 15) async -> (Int, Data, [String: String]) {
+                                        timeout: TimeInterval = 15,
+                                        headers extra: [String: String] = [:]) async -> (Int, Data, [String: String]) {
         var url = baseURL.appendingPathComponent(path)
         if !query.isEmpty, var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) {
             comps.queryItems = query
@@ -341,6 +390,7 @@ public extension FondationStoreViewModel {
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.timeoutInterval = timeout
+        for (k, v) in extra { req.setValue(v, forHTTPHeaderField: k) }
         if let body {
             req.setValue(contentType, forHTTPHeaderField: "Content-Type")
             req.httpBody = body

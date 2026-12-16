@@ -621,7 +621,16 @@ struct FondationMacRootView: View {
         .onChange(of: store.selectedThreadId) { old, new in
             if let old, old != new, !navigatingHistory { backStack.append(old); forwardStack.removeAll() }
             navigatingHistory = false
-            if new != nil, !(page == .bot && new == botHomeThreadId) { page = nil }
+            if let new, let bot = store.bots.first(where: { $0.homeThreadId == new }) {
+                // A bot's home thread (notification, search, history) opens on its page.
+                if !(page == .bot && selectedBotId == bot.id) {
+                    selectedBotId = bot.id
+                    botTab = .conversation
+                    page = .bot
+                }
+            } else if new != nil {
+                page = nil
+            }
             shellThreadChanged(from: old, to: new)
             guestMonitor.watch(store, threadId: new)
         }
@@ -772,7 +781,7 @@ struct FondationMacRootView: View {
                         .padding(.horizontal, 8).frame(height: 28).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .keyboardShortcut(.escape, modifiers: [])
+                    .keyboardShortcut(page == .bot ? nil : KeyboardShortcut(.escape, modifiers: []))
                     Spacer()
                 }
                 .padding(.horizontal, 10)
@@ -966,6 +975,7 @@ struct FondationMacRootView: View {
             Spacer(minLength: 12)
             sidebarShelves
         } else {
+            botsSection
             if store.shell != nil && sidebarProjects.isEmpty && pinnedThreads.isEmpty && activeThreads.isEmpty {
                 // T3 : état vide sans projet, bouton "Add project".
                 SidebarEmptyProjects { showAddProject = true }
@@ -982,7 +992,6 @@ struct FondationMacRootView: View {
                 }
             }
             draftRow
-            botsSection
             if draggingThreadId != nil { sectionLabel("Pinned", target: true).onDrop(of: [.text], isTargeted: nil) { dropThread($0, onto: nil, section: "pinned") } }
             // Les groupes épinglés gardent leur en-tête (menu "Unpin group").
             ForEach(grouped(pinnedThreads), id: \.key) { entry in
@@ -1018,26 +1027,26 @@ struct FondationMacRootView: View {
             shelfHeader("Snoozed", count: snoozedThreads.count, expanded: showSnoozedDrawer) { showSnoozedDrawer.toggle() }
             if showSnoozedDrawer { ForEach(snoozedThreads) { slimRow($0, kind: .snoozed) } }
         }
-        shelfHeader("Settled", count: Int(store.shell?.settledCount ?? UInt64(store.settledThreads.count)), expanded: showSettledDrawer) {
+        shelfHeader("Settled", count: settledShownCount, expanded: showSettledDrawer) {
             showSettledDrawer.toggle()
             if showSettledDrawer { Task { await store.refreshSettledThreads() } }
         }
         .onDrop(of: [.text], isTargeted: nil) { dropThread($0, onto: nil, section: "settled") }
         .contextMenu {
-            Button("Archive settled") { archiveSettled() }.disabled((store.shell?.settledCount ?? 0) == 0)
+            Button("Archive settled") { archiveSettled() }.disabled(settledShownCount == 0)
             Button("Show archived threads") { openSettings(.archive) }
         }
         // An open Settled drawer follows settles made elsewhere (auto-settle, another client) live.
         .task(id: store.shell?.settledCount) { if showSettledDrawer { await store.refreshSettledThreads() } }
         .task(id: store.shell != nil) { await sb.migrateLegacyAutoSettleOptOut(store) }
         if showSettledDrawer {
-            let settled = store.settledThreads.filter { inScope($0) }
+            let settled = store.settledThreads.filter { inScope($0) && !isBotProject($0.projectId) }
             if settled.isEmpty {
                 Text("No settled threads").font(T3.small).foregroundStyle(T3.textMuted(scheme)).padding(.horizontal, 18).frame(height: 30)
             }
             ForEach(settled.prefix(sections.settledLimit)) { slimRow($0, kind: .settled) }
             SettledMoreRow(state: sections, loaded: settled.count,
-                           total: max(settled.count, Int(store.shell?.settledCount ?? 0))) {
+                           total: max(settled.count, settledShownCount)) {
                 await SidebarSectionState.loadSettled(store)
             }
             if !settled.isEmpty {
@@ -1234,6 +1243,19 @@ struct FondationMacRootView: View {
     /// Home thread of the bot whose page is open.
     private var botHomeThreadId: String? { store.bots.first { $0.id == selectedBotId }?.homeThreadId }
 
+    /// Settled count of the shelf: the bots' home threads are hidden (only the loaded ones are
+    /// known, the daemon leaves them out of its count too once it filters them).
+    private var settledShownCount: Int {
+        let botSettled = store.settledThreads.filter { isBotProject($0.projectId) }.count
+        return max(0, Int(store.shell?.settledCount ?? UInt64(store.settledThreads.count)) - botSettled)
+    }
+
+    /// Title of a page in the column header; a bot page shows the bot's name.
+    private var columnPageTitle: String? {
+        guard columnPage == .bot else { return columnPage?.title }
+        return store.bots.first { $0.id == selectedBotId }?.name ?? columnPage?.title
+    }
+
     /// Opens a bot's page and its home thread (the Conversation tab).
     private func openBot(_ id: String, tab: BotTab? = nil) {
         if let tab { botTab = tab } else if selectedBotId != id { botTab = .conversation }
@@ -1363,8 +1385,14 @@ struct FondationMacRootView: View {
     /// T3 « Archive settled » : tous les fils réglés de la portée courante.
     private func archiveSettled() {
         let project = (sb.scope == "all" || sb.scope == "none") ? nil : sb.scope
+        // A bot's home thread is never archived with the shelf: when one is among the settled
+        // threads, the ones the shelf shows are archived by id instead.
+        let loaded = store.settledThreads
+        let hasBotThread = loaded.contains { isBotProject($0.projectId) }
+        let ids = loaded.filter { inScope($0) && !isBotProject($0.projectId) }.map(\.id)
+        if hasBotThread && ids.isEmpty { return }
         Task {
-            let r = await store.archiveSettledThreads(projectId: project)
+            let r = hasBotThread ? await store.archiveThreads(ids) : await store.archiveSettledThreads(projectId: project)
             ArchiveFeedback.report(r, total: r.done.count + r.failures.count)
             guard !r.done.isEmpty else { return }
             let done = r.done
@@ -1874,10 +1902,10 @@ struct FondationMacRootView: View {
                     if !headerRenaming, t.linkOrigin == "fork" { MacMergeBackButton(store: store, thread: t) { open($0) } } // T3 "Merge back to <parent>"
                     if !headerRenaming { GuestShareBanner(monitor: guestMonitor, store: store).padding(.leading, 8) } // T3 GuestShareIndicator
                 } else {
-                    MainPageTitle(title: showNoProjectsHero ? "" : columnPage?.title ?? "New thread", isPullRequests: columnPage == .pullRequests && !showNoProjectsHero)
+                    MainPageTitle(title: showNoProjectsHero ? "" : columnPageTitle ?? "New thread", isPullRequests: columnPage == .pullRequests && !showNoProjectsHero)
                 }
                 Spacer()
-                if columnPage == nil && !showNoProjectsHero {
+                if columnPage == nil && page != .bot && !showNoProjectsHero {
                     T3IconButton(icon: .panelList, active: envCardShown, help: "Toggle thread details panel (⌘⇧B)") {
                         toggleThreadDetails()
                     }
@@ -1968,11 +1996,11 @@ struct FondationMacRootView: View {
                     }
                 }
 
-                if showEnvCard && columnPage == nil && !showNoProjectsHero && !showRightPanel { // ne recouvre pas le panneau Diff
+                if showEnvCard && columnPage == nil && page != .bot && !showNoProjectsHero && !showRightPanel { // ne recouvre pas le panneau Diff
                     environmentCard
                         .padding(.top, 12)
                         .padding(.trailing, 12)
-                } else if envCardPeek && showRightPanel && columnPage == nil && !showNoProjectsHero {
+                } else if envCardPeek && showRightPanel && columnPage == nil && page != .bot && !showNoProjectsHero {
                     // Panneau droit ouvert : la carte s'ouvre sous son bouton, par-dessus le fil, comme un popover.
                     // Rendue dans l'arbre de la fenêtre (pas un NSPopover) pour que ses propres popovers
                     // (sélecteur de branche) passent toujours par t3PopoverHost.

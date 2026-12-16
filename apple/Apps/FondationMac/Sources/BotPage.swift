@@ -87,6 +87,7 @@ struct BotPageHeader: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .bottom) { Rectangle().fill(T3.divider(scheme)).frame(height: 1) }
         .task(id: botId) {
+            listChecked = false
             if !store.bots.contains(where: { $0.id == botId }) { await store.loadBots() }
             listChecked = true
         }
@@ -135,8 +136,9 @@ struct BotPageHeader: View {
         let reason = (bot.statusReason ?? "").isEmpty ? "The bot cannot use this Mac right now." : (bot.statusReason ?? "")
         return HStack(alignment: .center, spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(FondationPalette.diffRed)
-            Text(reason).font(.system(size: 12.5)).foregroundStyle(T3.fg(scheme))
+            Text(BotPermissionLink.message(forReason: reason) ?? reason).font(.system(size: 12.5)).foregroundStyle(T3.fg(scheme))
                 .fixedSize(horizontal: false, vertical: true)
+                .help(reason)
             Spacer(minLength: 8)
             if let url = BotPermissionLink.settingsURL(forReason: reason) {
                 SSmallButton("Open Settings", icon: "gearshape") { NSWorkspace.shared.open(url) }
@@ -193,12 +195,32 @@ struct BotTabBar: View {
             }
             Spacer()
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Bot tabs")
     }
 }
 
 /// System Settings pane for a missing permission, from the block reason the helper wrote
 /// ("Accessibility permission is missing", "Screen Recording permission is missing"...).
 enum BotPermissionLink {
+    /// "Fondation Computer Helper needs Accessibility permission." for a known missing
+    /// permission; nil for any other reason (shown as the helper wrote it).
+    static func message(forReason reason: String) -> String? {
+        let r = reason.lowercased()
+        guard r.contains("permission") || r.contains("not allowed") else { return nil }
+        let name: String
+        if r.contains("screen recording") || r.contains("screen capture") {
+            name = "Screen Recording"
+        } else if r.contains("input monitoring") {
+            name = "Input Monitoring"
+        } else if r.contains("accessibility") {
+            name = "Accessibility"
+        } else {
+            return nil
+        }
+        return "Fondation Computer Helper needs \(name) permission."
+    }
+
     static func settingsURL(forReason reason: String) -> URL? {
         let r = reason.lowercased()
         guard r.contains("permission") || r.contains("not allowed") else { return nil }

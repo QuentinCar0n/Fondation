@@ -20,6 +20,9 @@ struct BotJournalTab: View {
     @State private var loading = false
     @State private var loaded = false
     @State private var hasMore = false
+    /// Bumped by each reload from the top: a page that comes back after a newer reload (the
+    /// filter changed meanwhile) is dropped.
+    @State private var generation = 0
 
     static let pageSize = 50
 
@@ -72,6 +75,8 @@ struct BotJournalTab: View {
             if turnFilter == nil || turnFilter == e.inboxId { entries.insert(e, at: 0) }
         }
         .onChange(of: bot.status) { _, _ in Task { await loadDetail() } }
+        // An entry queued while the bot works changes the count only.
+        .onChange(of: bot.pending) { _, _ in Task { await loadDetail() } }
     }
 
     // MARK: Queue
@@ -156,11 +161,15 @@ struct BotJournalTab: View {
     }
 
     private func loadPage(reset: Bool) async {
-        guard !loading else { return }
+        if loading && !reset { return }
+        if reset { generation += 1 }
+        let gen = generation
         loading = true
-        defer { loading = false }
         let before = reset ? nil : entries.last?.createdAt
         let page = await store.botJournal(bot.id, before: before, limit: Self.pageSize, inboxId: turnFilter)
+        // A newer reload owns the list (and `loading`) now.
+        guard gen == generation else { return }
+        loading = false
         if reset { entries = [] }
         for e in page where !entries.contains(where: { $0.id == e.id }) {
             entries.append(e)
@@ -262,6 +271,8 @@ struct BotJournalThumb: View {
     /// nil: the entry has no thumbnail.
     let url: URL?
     @State private var image: NSImage?
+    /// Thumbnails already loaded: scrolling back does not fetch them again.
+    private static let cache = NSCache<NSURL, NSImage>()
 
     var body: some View {
         RoundedRectangle(cornerRadius: 5, style: .continuous)
@@ -281,9 +292,11 @@ struct BotJournalThumb: View {
             .accessibilityHidden(true)
             .task(id: url) {
                 guard let url else { return }
+                if let hit = Self.cache.object(forKey: url as NSURL) { image = hit; return }
                 guard let (data, resp) = try? await URLSession.shared.data(from: url),
-                      (resp as? HTTPURLResponse)?.statusCode == 200 else { return }
-                image = NSImage(data: data)
+                      (resp as? HTTPURLResponse)?.statusCode == 200, let loaded = NSImage(data: data) else { return }
+                Self.cache.setObject(loaded, forKey: url as NSURL)
+                image = loaded
             }
     }
 }

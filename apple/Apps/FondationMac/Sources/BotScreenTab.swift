@@ -135,15 +135,21 @@ struct BotScreenTab: View {
         updatedAt = nil
         while !Task.isCancelled {
             let started = Date()
+            var fresh = false
             if let (data, tag) = await store.botScreen(bot.id, since: etag, waitMs: 1500) {
                 if let img = NSImage(data: data) {
                     image = img
                     updatedAt = Date()
                 }
-                etag = tag.isEmpty ? nil : tag
-            } else if Date().timeIntervalSince(started) < 0.5 {
-                // Failed at once (daemon away, no route): do not spin.
-                try? await Task.sleep(for: .seconds(2))
+                // A reply without a tag keeps the last one: asking with no tag would return the
+                // same capture at once, again and again.
+                fresh = !tag.isEmpty && tag != etag
+                if !tag.isEmpty { etag = tag }
+            }
+            // Any reply that came back at once: a new capture waits 0.5 s (at most two frames a
+            // second), anything else (an error, the daemon away, no tag) 2 s. Never a busy loop.
+            if !Task.isCancelled, Date().timeIntervalSince(started) < 0.5 {
+                try? await Task.sleep(for: .seconds(fresh ? 0.5 : 2))
             }
         }
     }

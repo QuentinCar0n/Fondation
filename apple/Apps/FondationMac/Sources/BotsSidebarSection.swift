@@ -120,13 +120,32 @@ struct BotAvatar: View {
     }
 }
 
-/// Status dot of a bot (`BotStatus.color`).
+/// Status mark of a bot (`BotStatus.color`): a dot while it runs or waits, a glyph when it
+/// cannot act (paused, blocked, stopped), so those read apart without relying on color.
 struct BotStatusDot: View {
     let status: BotStatus
     var size: CGFloat = 7
 
     var body: some View {
-        Circle().fill(status.color).frame(width: size, height: size)
-            .accessibilityLabel(status.label)
+        Group {
+            if let glyph = Self.glyph(status) {
+                Image(systemName: glyph)
+                    .font(.system(size: size + 4, weight: .semibold))
+                    .foregroundStyle(status.color)
+                    .frame(width: size + 4, height: size + 4)
+            } else {
+                Circle().fill(status.color).frame(width: size, height: size)
+            }
+        }
+        .accessibilityLabel(status.label)
+    }
+
+    static func glyph(_ status: BotStatus) -> String? {
+        switch status {
+        case .paused: "pause.circle.fill"
+        case .blocked: "exclamationmark.circle.fill"
+        case .stopped: "stop.circle.fill"
+        default: nil
+        }
     }
 }

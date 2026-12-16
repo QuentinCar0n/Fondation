@@ -301,8 +301,15 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
     /// `browser_intervention` (EXTRA Fondation) : onglet du navigateur et ce que la page demande.
     public let tabId: String?
     public let reasons: [String]?
+    /// `approval_request` of a bot: capture shown on the card (daemon path
+    /// `/api/bots/{id}/cards/{request_id}/preview`, see `botPreviewURL`).
+    public let previewPath: String?
+    /// Target `[x, y, width, height]` on that capture, in fractions of the image (`previewRingRect`).
+    public let previewTarget: [Double]?
 
     enum CodingKeys: String, CodingKey {
+        case previewPath = "preview_path"
+        case previewTarget = "preview_target"
         case sender, workflow, preview, trace
         case fields, placeholder, reasons
         case tabId = "tab_id"

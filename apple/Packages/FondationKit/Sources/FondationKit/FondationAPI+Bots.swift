@@ -1,0 +1,280 @@
+import Foundation
+
+// `/api/bots` routes (docs/bots/SPEC.md section 7) and the live bot events (`bot.updated`,
+// `bot.journal`, `bots.stopped`, `bots.screen`). Those events are pushed with sequence 0 and
+// never stored in the event log: the list is fetched again on every `shell` frame so a client
+// that missed some while disconnected catches up.
+
+/// Decodes the elements of a JSON array one by one: an element that does not decode is skipped.
+private struct LossyList<Element: Decodable>: Decodable {
+    let items: [Element]
+
+    private struct Slot: Decodable {
+        let value: Element?
+        init(from decoder: Decoder) throws { value = try? Element(from: decoder) }
+    }
+
+    init(from decoder: Decoder) throws {
+        items = try [Slot](from: decoder).compactMap(\.value)
+    }
+}
+
+@MainActor
+public extension FondationStoreViewModel {
+    // MARK: URLs
+
+    /// Image URL of a card preview: `preview_path` is a daemon path (`/api/bots/{id}/cards/{request}/preview`).
+    func botPreviewURL(_ path: String) -> URL {
+        baseURL.appendingPathComponent(String(path.drop { $0 == "/" }))
+    }
+
+    /// Thumbnail of a journal entry (`hasThumb`).
+    func botThumbURL(_ entryId: String) -> URL {
+        baseURL.appendingPathComponent("api/bots/journal/\(entryId)/thumb")
+    }
+
+    // MARK: List
+
+    /// `GET /api/bots`; nil when the request failed. Updates `bots` and `botScreenHolder`.
+    @discardableResult
+    func loadBots() async -> [Bot]? {
+        let (code, data) = await botsRequest("api/bots")
+        guard (200..<300).contains(code),
+              let list = try? JSONDecoder().decode(LossyList<Bot>.self, from: data).items else { return nil }
+        bots = list
+        botScreenHolder = list.first?.screenHolder
+        return list
+    }
+
+    /// Bot list and global stop state (`bots.stopped` in the daemon's KV).
+    func refreshBots() async {
+        async let list = loadBots()
+        async let stopped = fetchKVStatus("bots.stopped")
+        _ = await list
+        let (code, data) = await stopped
+        if code == 404 {
+            botsStopped = false
+        } else if (200..<300).contains(code),
+                  let flag = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed) as? Bool {
+            botsStopped = flag
+        }
+    }
+
+    /// `GET /api/bots/{id}`: the bot with its waiting inbox entries and the turn in progress.
+    func botDetail(_ id: String) async -> BotDetail? {
+        let (code, data) = await botsRequest("api/bots/\(id)")
+        guard (200..<300).contains(code) else { return nil }
+        return try? JSONDecoder().decode(BotDetail.self, from: data)
+    }
+
+    // MARK: Create, edit, delete
+
+    func createBot(name: String, avatar: String, template: BotTemplate, engine: BotEngineDTO) async -> Result<Bot, BotsAPIError> {
+        let body = try? JSONEncoder().encode(BotCreateRequest(name: name, avatar: avatar, template: template, engine: engine))
+        let (code, data) = await botsRequest("api/bots", method: "POST", body: body)
+        guard (200..<300).contains(code) else {
+            return .failure(BotsAPIError(status: code, message: Self.botsErrorMessage(code, data)))
+        }
+        guard let bot = try? JSONDecoder().decode(Bot.self, from: data) else {
+            return .failure(BotsAPIError(status: code, message: "Unexpected answer from the daemon"))
+        }
+        if !bots.contains(where: { $0.id == bot.id }) { bots.append(bot) }
+        requestBotsRefresh()
+        return .success(bot)
+    }
+
+    /// `PATCH /api/bots/{id}` with camelCase fields (`name`, `mode`, `policy`...). nil on
+    /// success, else the daemon's message.
+    func updateBot(_ id: String, patch: [String: Any]) async -> String? {
+        let body = try? JSONSerialization.data(withJSONObject: patch)
+        let (code, data) = await botsRequest("api/bots/\(id)", method: "PATCH", body: body)
+        guard (200..<300).contains(code) else { return Self.botsErrorMessage(code, data) }
+        if var bot = try? JSONDecoder().decode(Bot.self, from: data),
+           let i = bots.firstIndex(where: { $0.id == id }) {
+            bot.pending = bot.pending ?? bots[i].pending
+            bot.screenHolder = bots[i].screenHolder
+            bots[i] = bot
+        }
+        return nil
+    }
+
+    func deleteBot(_ id: String) async -> String? {
+        let (code, data) = await botsRequest("api/bots/\(id)", method: "DELETE")
+        guard (200..<300).contains(code) else { return Self.botsErrorMessage(code, data) }
+        bots.removeAll { $0.id == id }
+        botLatestJournal[id] = nil
+        return nil
+    }
+
+    // MARK: Pause, resume, global stop
+
+    func pauseBot(_ id: String) async -> String? {
+        let (code, data) = await botsRequest("api/bots/\(id)/pause", method: "POST")
+        return (200..<300).contains(code) ? nil : Self.botsErrorMessage(code, data)
+    }
+
+    func resumeBot(_ id: String) async -> String? {
+        let (code, data) = await botsRequest("api/bots/\(id)/resume", method: "POST")
+        return (200..<300).contains(code) ? nil : Self.botsErrorMessage(code, data)
+    }
+
+    func stopAllBots() async {
+        let (code, _) = await botsRequest("api/bots/stop-all", method: "POST")
+        if (200..<300).contains(code) { botsStopped = true }
+        await refreshBots()
+    }
+
+    func resumeAllBots() async {
+        let (code, _) = await botsRequest("api/bots/resume-all", method: "POST")
+        if (200..<300).contains(code) { botsStopped = false }
+        await refreshBots()
+    }
+
+    // MARK: Journal, screen, memory, schedules
+
+    /// Newest first. `before` is an exclusive `createdAt` cursor; `inboxId` keeps one turn.
+    func botJournal(_ id: String, before: Int64? = nil, limit: Int = 50, inboxId: String? = nil) async -> [BotJournalEntry] {
+        var query = [URLQueryItem(name: "limit", value: String(limit))]
+        if let before { query.append(URLQueryItem(name: "before", value: String(before))) }
+        if let inboxId { query.append(URLQueryItem(name: "inbox", value: inboxId)) }
+        let (code, data) = await botsRequest("api/bots/\(id)/journal", query: query)
+        guard (200..<300).contains(code) else { return [] }
+        return (try? JSONDecoder().decode(LossyList<BotJournalEntry>.self, from: data).items) ?? []
+    }
+
+    /// Latest capture of the bot's screen, held up to `waitMs` until it differs from `since`
+    /// (an ETag from an earlier call). Image and its tag, or nil when nothing changed or the
+    /// request failed.
+    func botScreen(_ id: String, since: String? = nil, waitMs: Int = 1500) async -> (Data, String)? {
+        var query = [URLQueryItem(name: "waitMs", value: String(waitMs))]
+        if let since { query.append(URLQueryItem(name: "since", value: since)) }
+        let timeout = TimeInterval(waitMs) / 1000 + 15
+        let (code, data, headers) = await botsRequestWithHeaders("api/bots/\(id)/screen", query: query, timeout: timeout)
+        guard code == 200, !data.isEmpty else { return nil }
+        let tag = (headers["Etag"] ?? headers["ETag"] ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+        return (data, tag)
+    }
+
+    /// `MEMORY.md` of the bot; nil when it could not be read.
+    func botMemory(_ id: String) async -> String? {
+        let (code, data) = await botsRequest("api/bots/\(id)/memory")
+        guard (200..<300).contains(code) else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// nil on success, else the daemon's message.
+    func saveBotMemory(_ id: String, _ text: String) async -> String? {
+        let (code, data) = await botsRequest("api/bots/\(id)/memory", method: "PUT", body: Data(text.utf8),
+                                             contentType: "text/markdown; charset=utf-8")
+        return (200..<300).contains(code) ? nil : Self.botsErrorMessage(code, data)
+    }
+
+    /// Scheduled tasks whose destination is this bot.
+    func botSchedules(_ id: String) async -> [ScheduledTask] {
+        let (code, data) = await botsRequest("api/bots/\(id)/schedules")
+        guard (200..<300).contains(code) else { return [] }
+        return (try? JSONDecoder().decode(LossyList<ScheduledTask>.self, from: data).items) ?? []
+    }
+
+    // MARK: Helper
+
+    func botHelperStatus() async -> BotHelperStatus? {
+        let (code, data) = await botsRequest("api/bots/helper")
+        guard (200..<300).contains(code) else { return nil }
+        return try? JSONDecoder().decode(BotHelperStatus.self, from: data)
+    }
+
+    /// Permissions self test: reads the Finder accessibility tree and takes one capture.
+    func botHelperTest() async -> BotHelperTestResult? {
+        let (code, data) = await botsRequest("api/bots/helper/test", method: "POST", timeout: 45)
+        guard (200..<300).contains(code) else { return nil }
+        return try? JSONDecoder().decode(BotHelperTestResult.self, from: data)
+    }
+
+    // MARK: Live events
+
+    /// Applies a bot event of the stream (sequence 0). False when `type` is not a bot event.
+    @discardableResult
+    func applyBotEvent(_ type: String, _ ev: [String: Any]) -> Bool {
+        switch type {
+        case "bot.updated":
+            guard let id = ev["bot_id"] as? String else { return true }
+            if let i = bots.firstIndex(where: { $0.id == id }) {
+                if let s = ev["status"] as? String { bots[i].status = BotStatus(wire: s) }
+                bots[i].statusReason = ev["status_reason"] as? String
+            }
+            // The event carries the status only: a new bot, a renamed one and the pending
+            // count come with the list.
+            requestBotsRefresh()
+        case "bot.journal":
+            guard let raw = ev["entry"],
+                  let data = try? JSONSerialization.data(withJSONObject: raw),
+                  let entry = try? JSONDecoder().decode(BotJournalEntry.self, from: data) else { return true }
+            botLatestJournal[(ev["bot_id"] as? String) ?? entry.botId] = entry
+        case "bots.stopped":
+            if let stopped = ev["stopped"] as? Bool { botsStopped = stopped }
+        case "bots.screen":
+            let holder = ev["bot_id"] as? String
+            botScreenHolder = holder
+            for i in bots.indices where bots[i].screenHolder != holder { bots[i].screenHolder = holder }
+        default:
+            return false
+        }
+        return true
+    }
+
+    /// Fetches the list again shortly: a burst of events makes one request.
+    func requestBotsRefresh() {
+        guard botsRefreshTask == nil else { return }
+        botsRefreshTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard let self, !Task.isCancelled else { return }
+            // Cleared before the request: an event that arrives during it asks for a new one.
+            self.botsRefreshTask = nil
+            await self.refreshBots()
+        }
+    }
+
+    // MARK: Requests
+
+    private func botsRequest(_ path: String, method: String = "GET", query: [URLQueryItem] = [], body: Data? = nil,
+                             contentType: String = "application/json", timeout: TimeInterval = 15) async -> (Int, Data) {
+        let (code, data, _) = await botsRequestWithHeaders(path, method: method, query: query, body: body,
+                                                           contentType: contentType, timeout: timeout)
+        return (code, data)
+    }
+
+    private func botsRequestWithHeaders(_ path: String, method: String = "GET", query: [URLQueryItem] = [], body: Data? = nil,
+                                        contentType: String = "application/json",
+                                        timeout: TimeInterval = 15) async -> (Int, Data, [String: String]) {
+        var url = baseURL.appendingPathComponent(path)
+        if !query.isEmpty, var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            comps.queryItems = query
+            url = comps.url ?? url
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.timeoutInterval = timeout
+        if let body {
+            req.setValue(contentType, forHTTPHeaderField: "Content-Type")
+            req.httpBody = body
+        }
+        guard let (data, resp) = try? await session.data(for: req),
+              let http = resp as? HTTPURLResponse else { return (0, Data(), [:]) }
+        var headers: [String: String] = [:]
+        for (k, v) in http.allHeaderFields {
+            if let k = k as? String, let v = v as? String { headers[k] = v }
+        }
+        if let tag = http.value(forHTTPHeaderField: "ETag") { headers["ETag"] = tag }
+        return (http.statusCode, data, headers)
+    }
+
+    /// `{"error": "..."}` of the daemon, else its text, else a generic message.
+    nonisolated static func botsErrorMessage(_ code: Int, _ data: Data) -> String {
+        if code == 0 { return "Could not reach the daemon" }
+        if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let msg = obj["error"] as? String, !msg.isEmpty { return msg }
+        let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? "Request failed (\(code))" : text
+    }
+}

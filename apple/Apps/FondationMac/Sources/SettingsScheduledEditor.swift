@@ -151,13 +151,6 @@ enum MacSchedule {
         }
     }
 
-    /// Bots de l'environnement (id, nom) pour le choix de destination, lus sur /api/bots. nil : échec.
-    static func bots(_ store: FondationStoreViewModel) async -> [(String, String)]? {
-        let (code, data) = await request(store, "api/bots", method: "GET")
-        guard (200..<300).contains(code), let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return nil }
-        return list.compactMap { b in (b["id"] as? String).map { ($0, (b["name"] as? String) ?? $0) } }
-    }
-
     static func webhookURL(_ store: FondationStoreViewModel, _ t: ScheduledTask) -> String {
         store.baseURL.appendingPathComponent("api/hooks/\(t.webhookToken)").absoluteString
     }
@@ -343,7 +336,7 @@ struct ScheduledTaskEditorSheet: View {
         if bots != nil && !botsFailed { return }
         bots = nil
         botsFailed = false
-        let list = await MacSchedule.bots(store)
+        let list = await store.loadBots()?.map { ($0.id, $0.name) }
         guard !Task.isCancelled else { return }
         bots = list ?? []
         botsFailed = list == nil

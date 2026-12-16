@@ -99,6 +99,12 @@ public struct TimelineApprovalRow: View {
                 if let d = item.kind.hookDigest {
                     Text("hook \(d.prefix(8))").font(.system(size: 11, design: .monospaced)).foregroundStyle(T3.fgMuted(scheme))
                 }
+                // Bot card: the screen with the target of the action ringed.
+                if let path = item.kind.previewPath {
+                    BotApprovalPreview(path: path, target: item.kind.previewTarget, maxHeight: 220)
+                        .frame(maxWidth: 420, alignment: .leading)
+                        .padding(.vertical, 4)
+                }
                 HStack(spacing: 8) {
                     HStack(spacing: 4) {
                         Image(systemName: "clock").font(.system(size: 10))

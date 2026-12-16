@@ -36,6 +36,15 @@ public final class FondationStoreViewModel {
     public var currentPage: TimelinePage?
     public var sideChatThreadId: String?
     public var sideChatPage: TimelinePage?
+    /// Bots of this daemon (`GET /api/bots`, live `bot.*` events; FondationAPI+Bots.swift).
+    public var bots: [Bot] = []
+    /// Global bot stop (`bots.stopped`).
+    public var botsStopped = false
+    /// Bot driving the screen now (`bots.screen`), nil when none.
+    public var botScreenHolder: String?
+    /// Latest journal entry per bot id (live `bot.journal`).
+    public var botLatestJournal: [String: BotJournalEntry] = [:]
+    @ObservationIgnored var botsRefreshTask: Task<Void, Never>?
     public var currentDiffs: [DiffFile] = []
     /// T3 DiffPanel : « Loading diff… » pendant la lecture, « Retry loading diff » si elle échoue.
     public var diffLoading = false
@@ -535,6 +544,8 @@ public final class FondationStoreViewModel {
                 // happened in between is missing (no gap between the initial fetch and the
                 // subscription).
                 requestRefresh { $0.thread = true; $0.settled = true }
+                // Bot events are live only (sequence 0): fetch the bots missed meanwhile.
+                requestBotsRefresh()
             }
 
         case "event_delta":
@@ -564,6 +575,8 @@ public final class FondationStoreViewModel {
                 }
                 // Perf: the event carries the item; refetch the page only when it cannot be placed.
                 if !applyStreamedItem(ev) { requestRefresh { $0.thread = true } }
+            case "bot.updated", "bot.journal", "bots.stopped", "bots.screen":
+                applyBotEvent(evType, ev)
             default:
                 break
             }

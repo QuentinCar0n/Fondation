@@ -622,19 +622,10 @@ struct MobileSettingsTaskEditor: View {
         if bots != nil && !botsFailed { return }
         bots = nil
         botsFailed = false
-        let list = await fetchBots()
+        let list = await store.loadBots()?.map { ($0.id, $0.name) }
         guard !Task.isCancelled else { return }
         bots = list ?? []
         botsFailed = list == nil
-    }
-
-    /// Bots de l'environnement (id, nom) lus sur /api/bots, à part du brouillon. nil : échec.
-    private func fetchBots() async -> [(String, String)]? {
-        var req = URLRequest(url: store.baseURL.appendingPathComponent("api/bots"))
-        req.timeoutInterval = 10
-        guard let (d, r) = try? await URLSession.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200,
-              let list = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]] else { return nil }
-        return list.compactMap { b in (b["id"] as? String).map { ($0, (b["name"] as? String) ?? $0) } }
     }
 
     /// T3 : la liste des tâches reste suivie pendant l'édition ; une tâche supprimée ailleurs ne peut plus être enregistrée.

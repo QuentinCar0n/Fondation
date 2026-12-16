@@ -131,6 +131,11 @@ struct MobileApprovalCard: View {
                     .foregroundStyle(MT3.warningFg(scheme))
             }
             let live = MobileThreadCards.isLive(item, store)
+            // Bot card: the screen with the target of the action ringed, while the card waits.
+            if live, item.kind.decision == nil, let path = item.kind.previewPath {
+                BotApprovalPreview(path: path, target: item.kind.previewTarget, maxHeight: 260)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             if !live { MobileRequestGoneNotice() }
             if let reqId = item.kind.requestId {
                 VStack(spacing: 8) {

@@ -6,6 +6,7 @@ mod support;
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -54,10 +55,14 @@ impl InboxSink for RecordingSink {
 #[derive(Default)]
 struct MemoryVault {
     items: Mutex<HashMap<String, (String, String)>>,
+    gets: AtomicUsize,
+    /// `delete` sleeps this long (a slow Keychain), in ms.
+    slow_delete_ms: AtomicU64,
 }
 
 impl SecretVault for MemoryVault {
     fn get(&self, name: &str) -> Result<Option<String>, String> {
+        self.gets.fetch_add(1, Ordering::SeqCst);
         Ok(self.items.lock().get(name).map(|(v, _)| v.clone()))
     }
     fn put(&self, name: &str, value: &str, description: &str) -> Result<(), String> {
@@ -68,6 +73,10 @@ impl SecretVault for MemoryVault {
         Ok(())
     }
     fn delete(&self, name: &str) -> Result<(), String> {
+        let ms = self.slow_delete_ms.load(Ordering::SeqCst);
+        if ms > 0 {
+            std::thread::sleep(Duration::from_millis(ms));
+        }
         self.items.lock().remove(name);
         Ok(())
     }
@@ -536,7 +545,8 @@ async fn imessage_handle_belongs_to_one_bot() {
     let scout = bot("bot_b2", "Scout");
     match r.imessage(&scout, &["+33 6 12 34 56 78"]).await {
         Err(ChannelError::Config(text)) => {
-            assert_eq!(text, format!("{ME} already talks to Ops."))
+            assert_eq!(text, "This sender already talks to another bot (Ops).");
+            assert!(!text.contains(ME));
         }
         other => panic!("{other:?}"),
     }
@@ -662,5 +672,220 @@ async fn send_test_uses_first_allowed_sender() {
         Err(ChannelError::Config(text)) => assert_eq!(text, "Add an allowed sender first."),
         other => panic!("{other:?}"),
     }
+    r.hub.shutdown();
+}
+
+fn tg_entry(chat: &str) -> InboxEntry {
+    entry("bot_b1", InboxSource::Telegram, Some(chat))
+}
+
+fn too_many_requests(secs: u64) -> serde_json::Value {
+    json!({"ok": false, "error_code": 429, "description": "Too Many Requests",
+           "parameters": {"retry_after": secs}})
+}
+
+/// I1: `disable` writes the settings before it cancels. A turn that ends while `disable` is
+/// still deleting the token (a slow Keychain) reads the channel off and sends nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn turn_ending_during_disable_sends_nothing() {
+    let r = Rig::new().await;
+    r.telegram(Some(TOKEN), vec![7]).await.unwrap();
+    r.vault.slow_delete_ms.store(800, Ordering::SeqCst);
+    let hub = r.hub.clone();
+    let disabling = tokio::spawn(async move { hub.disable("bot_b1", ChannelKind::Telegram).await });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!disabling.is_finished());
+    r.hub
+        .on_turn_end(&r.ops, &tg_entry("7"), &done("after disable"))
+        .await;
+    disabling.await.unwrap();
+    r.settle().await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(r.tg.sent().is_empty(), "{:?}", r.tg.sent());
+    r.hub.shutdown();
+}
+
+/// I1, same for a deleted bot.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn turn_ending_during_remove_bot_sends_nothing() {
+    let r = Rig::new().await;
+    r.telegram(Some(TOKEN), vec![7]).await.unwrap();
+    r.vault.slow_delete_ms.store(800, Ordering::SeqCst);
+    let hub = r.hub.clone();
+    let removing = tokio::spawn(async move { hub.remove_bot("bot_b1").await });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!removing.is_finished());
+    r.hub
+        .on_turn_end(&r.ops, &tg_entry("7"), &done("after remove"))
+        .await;
+    removing.await.unwrap();
+    r.settle().await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(r.tg.sent().is_empty(), "{:?}", r.tg.sent());
+    r.hub.shutdown();
+}
+
+/// M2: replies to one chat never interleave: a split report goes out whole before the next
+/// reply starts.
+#[tokio::test]
+async fn replies_to_one_conversation_go_one_after_the_other() {
+    let r = Rig::new().await;
+    r.telegram(Some(TOKEN), vec![7]).await.unwrap();
+    let long = format!("{}\n\n{}", "a".repeat(3000), "b".repeat(3000));
+    r.hub
+        .on_turn_end(&r.ops, &tg_entry("7"), &done(&long))
+        .await;
+    r.hub
+        .on_turn_end(&r.ops, &tg_entry("7"), &done("short"))
+        .await;
+    r.settle().await;
+    let texts: Vec<String> = r.tg.sent().into_iter().map(|(_, t)| t).collect();
+    assert_eq!(
+        texts,
+        vec!["a".repeat(3000), "b".repeat(3000), "short".into()]
+    );
+    r.hub.shutdown();
+}
+
+/// M2: at most `MAX_REPLIES_PER_BOT` in flight per bot: the oldest waiting ones are dropped
+/// and counted; the turn end never waits.
+#[tokio::test]
+async fn replies_in_flight_are_capped_per_bot() {
+    let r = Rig::new().await;
+    r.telegram(Some(TOKEN), vec![7]).await.unwrap();
+    r.tg.fail_next("sendMessage", 429, too_many_requests(2));
+    for i in 1..=6 {
+        let started = Instant::now();
+        r.hub
+            .on_turn_end(&r.ops, &tg_entry("7"), &done(&format!("r{i}")))
+            .await;
+        assert!(started.elapsed() < Duration::from_millis(500));
+        if i == 1 {
+            wait_until("first reply sending", || {
+                r.tg.methods().iter().any(|m| m == "sendMessage")
+            })
+            .await;
+        }
+    }
+    assert_eq!(r.hub.replies_dropped(), 2);
+    r.settle().await;
+    let texts: Vec<String> = r.tg.sent().into_iter().map(|(_, t)| t).collect();
+    assert_eq!(texts, vec!["r1", "r4", "r5", "r6"]);
+    r.hub.shutdown();
+}
+
+/// M3: `view` never reads the vault, and a reply that is not allowed is refused before any
+/// vault read.
+#[tokio::test]
+async fn view_and_refused_replies_never_read_the_vault() {
+    let r = Rig::new().await;
+    r.telegram(Some(TOKEN), vec![7]).await.unwrap();
+    r.hub.disable("bot_b1", ChannelKind::Telegram).await;
+    let before = r.vault.gets.load(Ordering::SeqCst);
+    for _ in 0..3 {
+        let _ = r.hub.view("bot_b1");
+    }
+    r.hub.on_turn_end(&r.ops, &tg_entry("7"), &done("x")).await;
+    r.hub.on_turn_end(&r.ops, &tg_entry("99"), &done("x")).await;
+    r.settle().await;
+    assert_eq!(r.vault.gets.load(Ordering::SeqCst), before);
+    assert!(!r.hub.view("bot_b1").telegram.unwrap().has_token);
+    r.hub.shutdown();
+}
+
+/// M4: a test message needs the channel on, and `disable` cancels one on its way.
+#[tokio::test]
+async fn send_test_needs_the_channel_on_and_disable_cancels_it() {
+    let r = Rig::new().await;
+    r.imessage(&r.ops, &[ME]).await.unwrap();
+    r.hub.disable("bot_b1", ChannelKind::Imessage).await;
+    match r.hub.send_test(&r.ops, ChannelKind::Imessage, None).await {
+        Err(ChannelError::Config(text)) => assert_eq!(text, "Turn the channel on first."),
+        other => panic!("{other:?}"),
+    }
+    assert!(r.helper.calls(IMESSAGE_SEND).is_empty());
+
+    r.telegram(Some(TOKEN), vec![7]).await.unwrap();
+    r.tg.fail_next("sendMessage", 429, too_many_requests(2));
+    let hub = r.hub.clone();
+    let ops = r.ops.clone();
+    let test = tokio::spawn(async move { hub.send_test(&ops, ChannelKind::Telegram, None).await });
+    wait_until("test sending", || {
+        r.tg.methods().iter().any(|m| m == "sendMessage")
+    })
+    .await;
+    r.hub.disable("bot_b1", ChannelKind::Telegram).await;
+    assert!(test.await.unwrap().is_err());
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert!(r.tg.sent().is_empty());
+    r.hub.shutdown();
+}
+
+/// M5: settings that cannot be read fail closed: no reply, no rewrite, the error shown.
+#[tokio::test]
+async fn unreadable_settings_fail_closed() {
+    let r = Rig::new().await;
+    r.telegram(Some(TOKEN), vec![7]).await.unwrap();
+    let key = fondation_bots::channels::config::channels_key("bot_b1");
+    let garbage = json!("garbage");
+    r.store.put_kv(&key, &garbage, 1).unwrap();
+    r.hub.on_turn_end(&r.ops, &tg_entry("7"), &done("x")).await;
+    assert_eq!(r.hub.replies_in_flight(), 0);
+    let view = r.hub.view("bot_b1");
+    let tg = view.telegram.unwrap();
+    assert_eq!(tg.status.health, ChannelHealth::Error);
+    assert_eq!(
+        tg.status.last_error.as_deref(),
+        Some("Could not read the channel settings.")
+    );
+    assert!(matches!(
+        r.imessage(&r.ops, &[ME]).await,
+        Err(ChannelError::Local(_))
+    ));
+    assert!(matches!(
+        r.telegram(None, vec![7]).await,
+        Err(ChannelError::Local(_))
+    ));
+    r.hub.disable("bot_b1", ChannelKind::Imessage).await;
+    r.hub.disable("bot_b1", ChannelKind::Telegram).await;
+    // Never rewritten, and the token stays (the settings still point at it).
+    assert_eq!(r.store.get_kv(&key).unwrap(), Some(garbage));
+    assert!(
+        r.vault
+            .get(&telegram_secret_name("bot_b1"))
+            .unwrap()
+            .is_some()
+    );
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(r.tg.sent().is_empty());
+    // Another bot cannot take a handle while this bot's settings are unreadable.
+    assert!(matches!(
+        r.imessage(&bot("bot_b2", "Scout"), &[ME]).await,
+        Err(ChannelError::Local(_))
+    ));
+    r.hub.shutdown();
+}
+
+/// M1: a new token stops the old poll before the offset is erased: the next poll starts from
+/// the backlog (`-1`), never from an offset the old poll wrote.
+#[tokio::test]
+async fn new_token_poll_starts_from_the_backlog() {
+    let r = Rig::new().await;
+    r.telegram(Some(TOKEN), vec![7]).await.unwrap();
+    wait_until("connected", || {
+        r.hub.view("bot_b1").telegram.unwrap().status.health == ChannelHealth::Connected
+    })
+    .await;
+    r.tg.push_text(7, "private", "one");
+    wait_until("pushed", || !r.sink.pushed.lock().is_empty()).await;
+    assert!(r.state.telegram_offset("bot_b1").unwrap() > 0);
+    let before = r.tg.get_updates_calls().len();
+    r.telegram(Some(TOKEN), vec![7]).await.unwrap();
+    wait_until("polled from the backlog", || {
+        r.tg.get_updates_calls()[before..]
+            .iter()
+            .any(|c| c["offset"] == -1)
+    })
+    .await;
     r.hub.shutdown();
 }

@@ -4038,9 +4038,9 @@ mod tests {
     }
 
     /// The hook is the hub's business (it ignores app entries); the supervisor calls it for
-    /// every finished turn, the native engine's included, and never for a re-queued entry.
+    /// every finished turn, the native engine's included.
     #[tokio::test]
-    async fn reply_hook_sees_every_final_state_and_never_a_requeued_entry() {
+    async fn reply_hook_sees_every_final_state() {
         let r = rig_with(native, |_| {});
         let hook = hook_on(&r, None);
         r.engine.script(vec![FakeStep::Outcome(TurnOutcome::Failed {
@@ -4055,14 +4055,35 @@ mod tests {
         assert_eq!(entry.state, InboxState::Failed);
         assert_eq!(stored, InboxState::Failed);
         assert!(matches!(outcome, TurnOutcome::Failed { .. }));
+    }
 
-        // Stopped before the engine got it: back to pending, no hook call.
-        r.sup.stop_all().await.unwrap();
-        let b = push_from(&r, InboxSource::Imessage, Some("+33612345678"), "b");
+    /// An entry taken, then stopped while the turn is prepared (before the engine got it), goes
+    /// back to `pending` through `requeue_unstarted`: no reply hook call. Its later run calls
+    /// the hook once.
+    #[tokio::test]
+    async fn reply_hook_skips_an_entry_requeued_before_its_engine_ran() {
+        let (r, helper) = hooked(rig(), |_| {});
+        let hook = hook_on(&r, None);
+        let (entered, release) = helper
+            .hold_once(|req| req.tool == CONTROL_SET_BANNER && req.args["state"] == "running");
+        let e = push_from(&r, InboxSource::Telegram, Some("7"), "x");
+        r.sup.start();
         r.sup.notify(BOT);
+        entered.notified().await;
+        // Taken: the entry is running while the turn is prepared.
+        assert_eq!(r.state(&e.id), InboxState::Running);
+        r.sup.stop_all().await.unwrap();
+        release.notify_one();
+        wait_until("turn over", || r.sup.active_turn(BOT).is_none()).await;
+        assert!(r.engine.contexts.lock().is_empty());
+        assert_eq!(r.state(&e.id), InboxState::Pending);
         tokio::time::sleep(Duration::from_millis(200)).await;
-        assert_eq!(r.state(&b.id), InboxState::Pending);
-        assert_eq!(hook.calls.lock().len(), 1);
+        assert!(hook.calls.lock().is_empty());
+        r.sup.resume_all().await.unwrap();
+        r.sup.notify(BOT);
+        wait_until("hook after the real run", || hook.calls.lock().len() == 1).await;
+        assert_eq!(hook.calls.lock()[0].1.id, e.id);
+        assert_eq!(hook.calls.lock()[0].3, InboxState::Done);
     }
 
     /// A hook that hangs holds the bot loop at most `REPLY_HOOK_WAIT`: the next entry runs.

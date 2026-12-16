@@ -9,7 +9,10 @@
 //! sender leaves the list, the channel is turned off, the bot is removed or the hub shuts
 //! down. A reply runs detached from the turn end (a split reply can take minutes: 1 s between
 //! Telegram messages, 429 waits, up to 5 iMessage sends of up to 60 s each) and is bounded by
-//! [`REPLY_TIMEOUT`]. A failed reply sets the channel's `last_error` and is never sent again.
+//! [`REPLY_TIMEOUT`]. Replies to one conversation go one after the other, in turn-end order;
+//! a bot keeps at most [`MAX_REPLIES_PER_BOT`] in flight (the oldest waiting one is dropped and
+//! counted). A failed reply sets the channel's `last_error` and is never sent again. Settings
+//! that cannot be read fail closed: no reply, no rewrite, the error in the status.
 //!
 //! Logs carry the bot id, the channel and an error kind: never a token, a handle, a chat id or
 //! a text.
@@ -23,19 +26,20 @@ use async_trait::async_trait;
 use fondation_store::FondationStore;
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
+use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use super::config::{
-    BotChannelsConfig, ChannelState, ChannelStats, IMessageConfig, TelegramConfig, UnknownSender,
-    normalize_handle, telegram_offset_key, telegram_secret_name,
+    BotChannelsConfig, CONFIG_READ_FAILED, ChannelState, ChannelStats, IMessageConfig,
+    TelegramConfig, UnknownSender, normalize_handle, telegram_offset_key, telegram_secret_name,
 };
 use super::imessage::{IMessageChannel, IMessageRunner};
 use super::telegram::{self, TelegramChannel, TelegramRunner};
 use super::telegram_api::{TelegramApi, TgError};
 use super::{
-    Channel, ChannelError, ChannelKind, ChannelStatus, InboxSink, SecretVault, TurnReplyHook,
-    imessage, report_text,
+    Channel, ChannelError, ChannelHealth, ChannelKind, ChannelStatus, InboxSink, SecretVault,
+    TurnReplyHook, imessage, report_text,
 };
 use crate::computer::HelperClient;
 use crate::inbox::InboxEntry;
@@ -50,6 +54,11 @@ pub const REPLY_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const POLL_TIMEOUT_SECS: u32 = 50;
 /// Longest wait for a cancelled runner to finish the batch it was processing.
 const RUNNER_STOP_WAIT: Duration = Duration::from_secs(10);
+/// Most replies of one bot waiting or on their way; past it the oldest waiting one is dropped.
+pub const MAX_REPLIES_PER_BOT: usize = 4;
+/// Pause after a sent Telegram reply before the next one to the same chat (one message per
+/// second per chat, Bot API FAQ).
+const TELEGRAM_REPLY_GAP: Duration = Duration::from_secs(1);
 
 pub const TOKEN_REFUSED_TEXT: &str = "Telegram refused this token.";
 pub const NEED_TOKEN_TEXT: &str = "Add the bot token from @BotFather.";
@@ -58,6 +67,9 @@ pub const NO_SENDER_TEXT: &str = "Add an allowed sender first.";
 pub const VAULT_TEXT: &str = "The Fondation vault is not available.";
 pub const REPLY_TIMEOUT_TEXT: &str = "The report took too long to send.";
 pub const SHUT_DOWN_TEXT: &str = "Fondation is shutting down.";
+pub const CHANNEL_OFF_TEXT: &str = "Turn the channel on first.";
+pub const CANCELLED_TEXT: &str = "The message was cancelled.";
+pub const BUSY_TEXT: &str = "Too many replies are on their way. Try again later.";
 const LIST_FAILED_TEXT: &str = "Could not read the bots.";
 const CURSOR_RESET_TEXT: &str = "Could not save the channel position.";
 
@@ -147,6 +159,8 @@ struct Reply {
     /// Normalised conversation (chat id or handle), to cancel the reply when it leaves the list.
     conversation: String,
     cancel: CancellationToken,
+    /// Its turn came: it is sending (it no longer waits for an earlier reply).
+    started: bool,
 }
 
 /// How one reply ended.
@@ -246,14 +260,34 @@ pub struct ChannelHub {
     /// Serialises configuration changes: one change of settings, runners and routes at a time.
     config_gate: tokio::sync::Mutex<()>,
     telegram: Mutex<HashMap<String, TelegramSlot>>,
+    /// Whether the vault holds the bot's Telegram token, as last seen by this hub (start,
+    /// configure, disable): `view` never reads the vault.
+    tokens: Mutex<HashMap<String, bool>>,
     imessage: Mutex<Option<Runner>>,
     imessage_status: Arc<Mutex<ChannelStatus>>,
     /// Normalised handle -> bot id, read by the iMessage runner at each poll.
     routes: Arc<RwLock<HashMap<String, String>>>,
+    /// Replies waiting or on their way, by id (ids grow in turn-end order). Lock order:
+    /// `replies`, then the store (the settings are read under it).
     replies: Mutex<HashMap<u64, Reply>>,
     next_reply: AtomicU64,
-    /// Fixed text of the last failed reply per bot and channel, cleared by the next one sent.
+    /// Woken when a reply leaves `replies`: the next one of its conversation may start.
+    lane_changed: Notify,
+    /// Replies dropped because their bot already had [`MAX_REPLIES_PER_BOT`] in flight.
+    dropped: AtomicU64,
+    /// Fixed text of the last failed reply (or unreadable settings) per bot and channel,
+    /// cleared by the next reply sent.
     reply_errors: Mutex<HashMap<(String, ChannelKind), String>>,
+}
+
+/// Why no reply was registered.
+enum Skip {
+    /// The settings could not be read: fail closed, the error goes in the status.
+    Unreadable,
+    /// The channel is off or the conversation is not on its list.
+    NotAllowed,
+    /// The bot has [`MAX_REPLIES_PER_BOT`] replies in flight and none of them waits.
+    Full,
 }
 
 impl ChannelHub {
@@ -268,11 +302,14 @@ impl ChannelHub {
             shutdown: CancellationToken::new(),
             config_gate: tokio::sync::Mutex::new(()),
             telegram: Mutex::default(),
+            tokens: Mutex::default(),
             imessage: Mutex::default(),
             imessage_status: Arc::default(),
             routes: Arc::default(),
             replies: Mutex::default(),
             next_reply: AtomicU64::new(0),
+            lane_changed: Notify::new(),
+            dropped: AtomicU64::new(0),
             reply_errors: Mutex::default(),
         })
     }
@@ -282,23 +319,38 @@ impl ChannelHub {
         &self.state
     }
 
-    /// Starts the channels turned on in the settings of `bot_ids` (daemon start).
+    /// Starts the channels turned on in the settings of `bot_ids` (daemon start), and notes
+    /// which bots have a Telegram token.
     pub async fn start_all(self: &Arc<Self>, bot_ids: &[String]) {
         let _g = self.config_gate.lock().await;
         if self.shutdown.is_cancelled() {
             return;
         }
         for bot_id in bot_ids {
-            let Some(tg) = self.state.config(bot_id).telegram.filter(|t| t.enabled) else {
+            let Ok(cfg) = self.state.try_config(bot_id) else {
+                self.note_unreadable(bot_id, ChannelKind::Telegram);
                 continue;
             };
-            match self.deps.vault.get(&tg.secret_name) {
-                Ok(Some(token)) => {
+            let Some(tg) = cfg.telegram else {
+                continue;
+            };
+            let token = match self.vault_get(&tg.secret_name).await {
+                Ok(t) => t,
+                Err(_) => {
+                    tracing::warn!(bot_id = %bot_id, "bots_telegram_vault_unavailable");
+                    continue;
+                }
+            };
+            self.tokens.lock().insert(bot_id.clone(), token.is_some());
+            match token {
+                Some(token) if tg.enabled => {
                     let api = Arc::new(TelegramApi::new(&self.deps.telegram_api_url, token));
                     self.start_telegram(bot_id, api).await;
                 }
-                Ok(None) => tracing::warn!(bot_id = %bot_id, "bots_telegram_token_missing"),
-                Err(_) => tracing::warn!(bot_id = %bot_id, "bots_telegram_vault_unavailable"),
+                None if tg.enabled => {
+                    tracing::warn!(bot_id = %bot_id, "bots_telegram_token_missing");
+                }
+                _ => {}
             }
         }
         if let Err(e) = self.sync_imessage().await {
@@ -311,15 +363,21 @@ impl ChannelHub {
         self.shutdown.cancel();
     }
 
-    /// Replies still on their way.
+    /// Replies waiting or on their way.
     pub fn replies_in_flight(&self) -> usize {
         self.replies.lock().len()
     }
 
+    /// Replies dropped since the start because their bot had too many in flight.
+    pub fn replies_dropped(&self) -> u64 {
+        self.dropped.load(Ordering::Relaxed)
+    }
+
     /// Saves the Telegram settings of `bot`. A new `token` is checked with `getMe` first (a
-    /// refused one is never stored), stored in the vault, and erases the offset (a new token
-    /// may be another Telegram bot); the poll then (re)starts. Turning the channel on without
-    /// any token stored is refused.
+    /// refused one is never stored); the old poll is stopped and awaited, then the token is
+    /// stored and the offset erased (a new token may be another Telegram bot, and the old poll
+    /// can no longer write its offset), and the poll restarts. Turning the channel on without
+    /// any token stored is refused. Settings that cannot be read are never rewritten.
     pub async fn configure_telegram(
         self: &Arc<Self>,
         bot: &Bot,
@@ -330,7 +388,7 @@ impl ChannelHub {
             return Err(ChannelError::Local(SHUT_DOWN_TEXT.into()));
         }
         let secret = telegram_secret_name(&bot.id);
-        let mut cfg = self.state.config(&bot.id);
+        let mut cfg = self.read_config(&bot.id, ChannelKind::Telegram)?;
         let old = cfg.telegram.clone().unwrap_or_default();
         let token = input
             .token
@@ -344,27 +402,32 @@ impl ChannelHub {
                     tracing::warn!(bot_id = %bot.id, "bots_telegram_token_refused");
                     token_error(e)
                 })?;
-                self.deps
+                // The old poll ends before anything changes: it can no longer write an offset
+                // of the old Telegram bot after the erase below.
+                self.stop_telegram(&bot.id).await;
+                let description = format!("Telegram token of bot {}", bot.name);
+                if let Err(e) = self.vault_put(&secret, &token, &description).await {
+                    tracing::warn!(bot_id = %bot.id, "bots_telegram_vault_unavailable");
+                    self.restart_from_vault(&bot.id, old.enabled).await;
+                    return Err(e);
+                }
+                self.tokens.lock().insert(bot.id.clone(), true);
+                if self
+                    .deps
                     .store
                     .delete_kv(&telegram_offset_key(&bot.id))
-                    .map_err(|_| ChannelError::Local(CURSOR_RESET_TEXT.into()))?;
-                self.deps
-                    .vault
-                    .put(
-                        &secret,
-                        &token,
-                        &format!("Telegram token of bot {}", bot.name),
-                    )
-                    .map_err(|_| {
-                        tracing::warn!(bot_id = %bot.id, "bots_telegram_vault_unavailable");
-                        ChannelError::Local(VAULT_TEXT.into())
-                    })?;
+                    .is_err()
+                {
+                    tracing::warn!(bot_id = %bot.id, "bots_telegram_offset_reset_failed");
+                    return Err(ChannelError::Local(CURSOR_RESET_TEXT.into()));
+                }
                 username = info.username;
                 Some(api)
             }
             None => None,
         };
-        let has_token = new_api.is_some() || self.stored_token(&secret)?.is_some();
+        let has_token =
+            new_api.is_some() || (input.enabled && self.has_token(&bot.id, &secret).await?);
         if input.enabled && !has_token {
             return Err(ChannelError::Config(NEED_TOKEN_TEXT.into()));
         }
@@ -377,6 +440,7 @@ impl ChannelHub {
         self.state
             .save_config(&bot.id, &cfg)
             .map_err(ChannelError::Local)?;
+        // Written first, cancelled second: a turn ending from now on reads the new settings.
         if new_api.is_some() {
             // Replies on their way use the old token.
             self.cancel_replies(|r| r.bot_id == bot.id && r.kind == ChannelKind::Telegram);
@@ -387,9 +451,8 @@ impl ChannelHub {
             self.stop_telegram(&bot.id).await;
         } else if let Some(api) = new_api {
             self.start_telegram(&bot.id, api).await;
-        } else if !running && let Some(token) = self.stored_token(&secret)? {
-            let api = Arc::new(TelegramApi::new(&self.deps.telegram_api_url, token));
-            self.start_telegram(&bot.id, api).await;
+        } else if !running {
+            self.restart_from_vault(&bot.id, true).await;
         }
         tracing::info!(bot_id = %bot.id, enabled = input.enabled, "bots_telegram_configured");
         Ok(self.view(&bot.id))
@@ -398,7 +461,8 @@ impl ChannelHub {
     /// Saves the iMessage settings of `bot`. Handles are normalised; a handle another bot
     /// already listed (channel on) is refused: the Mac has one Apple ID, so a handle routes
     /// to one bot. The shared poll then follows the routes: started with the first one,
-    /// stopped with the last.
+    /// stopped with the last. Settings that cannot be read (this bot's or another's) refuse
+    /// the change.
     pub async fn configure_imessage(
         self: &Arc<Self>,
         bot: &Bot,
@@ -417,25 +481,28 @@ impl ChannelHub {
             .map(|h| normalize_handle(h).map_err(ChannelError::Config))
             .collect::<Result<Vec<_>, _>>()?;
         let handles = dedup(handles);
+        let mut cfg = self.read_config(&bot.id, ChannelKind::Imessage)?;
         if input.enabled {
             let others = self.bots.list_bots().map_err(|e| {
                 tracing::warn!(error = %e, "bots_channel_list_failed");
                 ChannelError::Local(LIST_FAILED_TEXT.into())
             })?;
             for other in others.iter().filter(|o| o.id != bot.id) {
-                let Some(theirs) = self.state.config(&other.id).imessage.filter(|i| i.enabled)
-                else {
+                let theirs = self
+                    .state
+                    .try_config(&other.id)
+                    .map_err(ChannelError::Local)?;
+                let Some(theirs) = theirs.imessage.filter(|i| i.enabled) else {
                     continue;
                 };
-                if let Some(h) = handles.iter().find(|h| theirs.allowed_handles.contains(h)) {
+                if handles.iter().any(|h| theirs.allowed_handles.contains(h)) {
                     return Err(ChannelError::Config(format!(
-                        "{h} already talks to {}.",
+                        "This sender already talks to another bot ({}).",
                         other.name
                     )));
                 }
             }
         }
-        let mut cfg = self.state.config(&bot.id);
         cfg.imessage = Some(IMessageConfig {
             enabled: input.enabled,
             allowed_handles: handles,
@@ -449,58 +516,84 @@ impl ChannelHub {
         Ok(self.view(&bot.id))
     }
 
-    /// Turns a channel off and cancels its replies on their way. Telegram also stops its poll
-    /// and deletes the token from the vault; iMessage keeps the list (the handles stay with
-    /// the bot only while the channel is on).
+    /// Turns a channel off. The settings are written first, then the replies on their way
+    /// (test messages included) are cancelled: a turn ending meanwhile reads the channel off.
+    /// Telegram then stops its poll and deletes the token from the vault; iMessage keeps the
+    /// list (the handles stay with the bot only while the channel is on). Settings that cannot
+    /// be read are not rewritten: the error goes in the status, and the replies and the
+    /// Telegram poll stop all the same.
     pub async fn disable(self: &Arc<Self>, bot_id: &str, kind: ChannelKind) -> BotChannelsView {
         let _g = self.config_gate.lock().await;
-        self.cancel_replies(|r| r.bot_id == bot_id && r.kind == kind);
         self.reply_errors.lock().remove(&(bot_id.to_string(), kind));
-        let mut cfg = self.state.config(bot_id);
+        let written = match self.read_config(bot_id, kind) {
+            Ok(mut cfg) => {
+                match kind {
+                    ChannelKind::Telegram => {
+                        if let Some(tg) = cfg.telegram.as_mut() {
+                            tg.enabled = false;
+                            tg.bot_username = None;
+                        }
+                    }
+                    ChannelKind::Imessage => {
+                        if let Some(im) = cfg.imessage.as_mut() {
+                            im.enabled = false;
+                        }
+                    }
+                }
+                match self.state.save_config(bot_id, &cfg) {
+                    Ok(()) => true,
+                    Err(e) => {
+                        tracing::warn!(bot_id, "bots_channel_disable_save_failed");
+                        self.reply_errors
+                            .lock()
+                            .insert((bot_id.to_string(), kind), e);
+                        false
+                    }
+                }
+            }
+            Err(_) => false,
+        };
+        self.cancel_replies(|r| r.bot_id == bot_id && r.kind == kind);
         match kind {
             ChannelKind::Telegram => {
                 self.stop_telegram(bot_id).await;
-                self.delete_token(bot_id);
-                if let Some(tg) = cfg.telegram.as_mut() {
-                    tg.enabled = false;
-                    tg.bot_username = None;
+                if written {
+                    self.delete_token(bot_id).await;
                 }
             }
             ChannelKind::Imessage => {
-                if let Some(im) = cfg.imessage.as_mut() {
-                    im.enabled = false;
+                if let Err(e) = self.sync_imessage().await {
+                    tracing::warn!(error = error_kind(&e), "bots_imessage_sync_failed");
                 }
             }
-        }
-        if let Err(e) = self.state.save_config(bot_id, &cfg) {
-            tracing::warn!(bot_id, error = %e, "bots_channel_disable_save_failed");
-        }
-        if kind == ChannelKind::Imessage
-            && let Err(e) = self.sync_imessage().await
-        {
-            tracing::warn!(error = error_kind(&e), "bots_imessage_sync_failed");
         }
         tracing::info!(bot_id, channel = kind.label(), "bots_channel_disabled");
         self.view(bot_id)
     }
 
-    /// A deleted bot: its poll stops, its replies are cancelled, its token leaves the vault and
-    /// its channel settings, counters and offset are erased.
+    /// A deleted bot: its channel settings, counters and offset are erased first, then its
+    /// replies are cancelled, its poll stops and its token leaves the vault.
     pub async fn remove_bot(&self, bot_id: &str) {
         let _g = self.config_gate.lock().await;
+        self.state.forget_bot(bot_id);
         self.cancel_replies(|r| r.bot_id == bot_id);
         self.reply_errors.lock().retain(|(b, _), _| b != bot_id);
         self.stop_telegram(bot_id).await;
-        self.delete_token(bot_id);
-        self.state.forget_bot(bot_id);
+        self.delete_token(bot_id).await;
+        self.tokens.lock().remove(bot_id);
         if let Err(e) = self.sync_imessage().await {
             tracing::warn!(error = error_kind(&e), "bots_imessage_sync_failed");
         }
         tracing::info!(bot_id, "bots_channels_removed");
     }
 
+    /// The bot's channels. Never reads the vault. Settings that cannot be read show both
+    /// channels off, with the error in their status.
     pub fn view(&self, bot_id: &str) -> BotChannelsView {
-        let cfg = self.state.config(bot_id);
+        let cfg = match self.state.try_config(bot_id) {
+            Ok(cfg) => cfg,
+            Err(e) => return unreadable_view(&e),
+        };
         let reply_error = |kind| {
             self.reply_errors
                 .lock()
@@ -514,10 +607,9 @@ impl ChannelHub {
                 .lock()
                 .get(bot_id)
                 .map(|s| s.status.lock().clone());
-            let has_token = matches!(self.deps.vault.get(&t.secret_name), Ok(Some(_)));
             TelegramView {
                 enabled: t.enabled,
-                has_token,
+                has_token: self.tokens.lock().get(bot_id).copied().unwrap_or(false),
                 bot_username: t.bot_username,
                 allowed_user_ids: t.allowed_user_ids,
                 status: merged_status(live, t.enabled, &stats, reply_error(ChannelKind::Telegram)),
@@ -541,52 +633,134 @@ impl ChannelHub {
     }
 
     /// Sends `Test message from <bot name> (Fondation).` to `to` when it is on the list, else
-    /// to the first allowed sender. Waits for the send (bounded by [`REPLY_TIMEOUT`]).
+    /// to the first allowed sender. Refused when the channel is off. Waits for the send, in
+    /// line with the replies to that conversation; `disable` and `remove_bot` cancel it.
     pub async fn send_test(
         &self,
         bot: &Bot,
         kind: ChannelKind,
         to: Option<String>,
     ) -> Result<(), ChannelError> {
-        let cfg = self.state.config(&bot.id);
-        let allowed: Vec<String> = match kind {
-            ChannelKind::Telegram => cfg
-                .telegram
-                .map(|t| t.allowed_user_ids.iter().map(i64::to_string).collect())
-                .unwrap_or_default(),
-            ChannelKind::Imessage => cfg.imessage.map(|i| i.allowed_handles).unwrap_or_default(),
+        let cfg = self
+            .state
+            .try_config(&bot.id)
+            .map_err(ChannelError::Local)?;
+        let (enabled, allowed): (bool, Vec<String>) = match kind {
+            ChannelKind::Telegram => cfg.telegram.map_or((false, Vec::new()), |t| {
+                (
+                    t.enabled,
+                    t.allowed_user_ids.iter().map(i64::to_string).collect(),
+                )
+            }),
+            ChannelKind::Imessage => cfg
+                .imessage
+                .map_or((false, Vec::new()), |i| (i.enabled, i.allowed_handles)),
         };
+        if !enabled {
+            return Err(ChannelError::Config(CHANNEL_OFF_TEXT.into()));
+        }
         let wanted = to.and_then(|t| normalize_ref(kind, &t));
         let target = wanted
             .filter(|t| allowed.contains(t))
             .or_else(|| allowed.first().cloned())
             .ok_or_else(|| ChannelError::Config(NO_SENDER_TEXT.into()))?;
-        let channel = self.channel_for(&bot.id, kind)?;
+        let Some(hub) = self.me.upgrade() else {
+            return Err(ChannelError::Local(SHUT_DOWN_TEXT.into()));
+        };
+        let (id, target, cancel) = match self.register(&bot.id, kind, &target) {
+            Ok(r) => r,
+            Err(Skip::Unreadable) => {
+                return Err(ChannelError::Local(CONFIG_READ_FAILED.into()));
+            }
+            Err(Skip::NotAllowed) => return Err(ChannelError::Config(CHANNEL_OFF_TEXT.into())),
+            Err(Skip::Full) => return Err(ChannelError::Remote(BUSY_TEXT.into())),
+        };
         let text = format!("Test message from {} (Fondation).", bot.name);
-        let cancel = self.shutdown.child_token();
-        match deliver(channel.as_ref(), &target, &text, &cancel, REPLY_TIMEOUT).await {
+        match hub
+            .run_reply(id, bot.id.clone(), kind, target, text, cancel)
+            .await
+        {
             Delivery::Sent => Ok(()),
             Delivery::Failed(e) => Err(e),
             Delivery::TimedOut => Err(ChannelError::Remote(REPLY_TIMEOUT_TEXT.into())),
-            Delivery::Cancelled => Err(ChannelError::Local(SHUT_DOWN_TEXT.into())),
+            Delivery::Cancelled => Err(ChannelError::Local(CANCELLED_TEXT.into())),
         }
     }
 
-    fn stored_token(&self, secret: &str) -> Result<Option<String>, ChannelError> {
-        self.deps
-            .vault
-            .get(secret)
+    /// The bot's settings, or a fixed-text error noted in the channel's status.
+    fn read_config(
+        &self,
+        bot_id: &str,
+        kind: ChannelKind,
+    ) -> Result<BotChannelsConfig, ChannelError> {
+        self.state.try_config(bot_id).map_err(|e| {
+            self.note_unreadable(bot_id, kind);
+            ChannelError::Local(e)
+        })
+    }
+
+    fn note_unreadable(&self, bot_id: &str, kind: ChannelKind) {
+        self.reply_errors
+            .lock()
+            .insert((bot_id.to_string(), kind), CONFIG_READ_FAILED.to_string());
+    }
+
+    /// The vault, off the async workers (a Keychain call can block on a prompt).
+    async fn vault_get(&self, name: &str) -> Result<Option<String>, ChannelError> {
+        let vault = self.deps.vault.clone();
+        let name = name.to_string();
+        tokio::task::spawn_blocking(move || vault.get(&name))
+            .await
+            .map_err(|_| ChannelError::Local(VAULT_TEXT.into()))?
             .map_err(|_| ChannelError::Local(VAULT_TEXT.into()))
     }
 
-    fn delete_token(&self, bot_id: &str) {
-        if self
-            .deps
-            .vault
-            .delete(&telegram_secret_name(bot_id))
-            .is_err()
-        {
+    async fn vault_put(
+        &self,
+        name: &str,
+        value: &str,
+        description: &str,
+    ) -> Result<(), ChannelError> {
+        let vault = self.deps.vault.clone();
+        let (name, value, description) =
+            (name.to_string(), value.to_string(), description.to_string());
+        tokio::task::spawn_blocking(move || vault.put(&name, &value, &description))
+            .await
+            .map_err(|_| ChannelError::Local(VAULT_TEXT.into()))?
+            .map_err(|_| ChannelError::Local(VAULT_TEXT.into()))
+    }
+
+    async fn delete_token(&self, bot_id: &str) {
+        let vault = self.deps.vault.clone();
+        let name = telegram_secret_name(bot_id);
+        let deleted = tokio::task::spawn_blocking(move || vault.delete(&name)).await;
+        if !matches!(deleted, Ok(Ok(()))) {
             tracing::warn!(bot_id, "bots_telegram_token_delete_failed");
+        }
+        self.tokens.lock().insert(bot_id.to_string(), false);
+    }
+
+    /// Whether a token is stored: the noted answer, else one vault read.
+    async fn has_token(&self, bot_id: &str, secret: &str) -> Result<bool, ChannelError> {
+        if let Some(known) = self.tokens.lock().get(bot_id).copied() {
+            return Ok(known);
+        }
+        let present = self.vault_get(secret).await?.is_some();
+        self.tokens.lock().insert(bot_id.to_string(), present);
+        Ok(present)
+    }
+
+    /// Starts the bot's poll with the stored token when `enabled` (after a failed change).
+    async fn restart_from_vault(&self, bot_id: &str, enabled: bool) {
+        if !enabled {
+            return;
+        }
+        match self.vault_get(&telegram_secret_name(bot_id)).await {
+            Ok(Some(token)) => {
+                let api = Arc::new(TelegramApi::new(&self.deps.telegram_api_url, token));
+                self.start_telegram(bot_id, api).await;
+            }
+            _ => tracing::warn!(bot_id, "bots_telegram_restart_failed"),
         }
     }
 
@@ -626,7 +800,8 @@ impl ChannelHub {
     }
 
     /// Rebuilds the handle routes from the bots' settings (channel on), then starts the shared
-    /// iMessage poll when a route exists, or stops it when none is left.
+    /// iMessage poll when a route exists, or stops it when none is left. A bot whose settings
+    /// cannot be read gets no route (its senders are ignored, never sent to another bot).
     async fn sync_imessage(&self) -> Result<(), ChannelError> {
         if !self.deps.imessage_supported {
             return Ok(());
@@ -637,7 +812,11 @@ impl ChannelHub {
         })?;
         let mut routes = HashMap::new();
         for b in &bots {
-            let Some(im) = self.state.config(&b.id).imessage.filter(|i| i.enabled) else {
+            let Ok(cfg) = self.state.try_config(&b.id) else {
+                self.note_unreadable(&b.id, ChannelKind::Imessage);
+                continue;
+            };
+            let Some(im) = cfg.imessage.filter(|i| i.enabled) else {
                 continue;
             };
             for handle in im.allowed_handles {
@@ -677,8 +856,9 @@ impl ChannelHub {
     }
 
     /// The channel that sends a reply of `bot_id`: Telegram with the running poll's client
-    /// (else one built from the stored token), iMessage through the helper.
-    fn channel_for(
+    /// (else one built from the stored token), iMessage through the helper. Called once the
+    /// reply is allowed: the vault is read only then.
+    async fn channel_for(
         &self,
         bot_id: &str,
         kind: ChannelKind,
@@ -690,7 +870,8 @@ impl ChannelHub {
                     Some(api) => api,
                     None => {
                         let token = self
-                            .stored_token(&telegram_secret_name(bot_id))?
+                            .vault_get(&telegram_secret_name(bot_id))
+                            .await?
                             .ok_or_else(|| ChannelError::Config(NEED_TOKEN_TEXT.into()))?;
                         Arc::new(TelegramApi::new(&self.deps.telegram_api_url, token))
                     }
@@ -730,6 +911,117 @@ impl ChannelHub {
         allowed.then_some(target)
     }
 
+    /// Registers a reply after reading the bot's settings under the `replies` lock: a change
+    /// of settings writes first and cancels second (under the same lock), so a reply is either
+    /// seen and cancelled, or registered after the change and checked against it. A bot with
+    /// [`MAX_REPLIES_PER_BOT`] replies in flight drops its oldest waiting one (counted), or
+    /// this one when none waits.
+    fn register(
+        &self,
+        bot_id: &str,
+        kind: ChannelKind,
+        conversation: &str,
+    ) -> Result<(u64, String, CancellationToken), Skip> {
+        let mut replies = self.replies.lock();
+        let cfg = self
+            .state
+            .try_config(bot_id)
+            .map_err(|_| Skip::Unreadable)?;
+        let target = self
+            .allowed_target(&cfg, kind, conversation)
+            .ok_or(Skip::NotAllowed)?;
+        let live: Vec<(u64, bool)> = replies
+            .iter()
+            .filter(|(_, r)| r.bot_id == bot_id && !r.cancel.is_cancelled())
+            .map(|(id, r)| (*id, r.started))
+            .collect();
+        if live.len() >= MAX_REPLIES_PER_BOT {
+            self.dropped.fetch_add(1, Ordering::Relaxed);
+            tracing::warn!(bot_id, channel = kind.label(), "bots_channel_reply_dropped");
+            let oldest_waiting = live.iter().filter(|(_, s)| !s).map(|(id, _)| *id).min();
+            match oldest_waiting.and_then(|id| replies.get(&id)) {
+                Some(r) => r.cancel.cancel(),
+                None => return Err(Skip::Full),
+            }
+        }
+        let id = self.next_reply.fetch_add(1, Ordering::Relaxed);
+        let cancel = self.shutdown.child_token();
+        replies.insert(
+            id,
+            Reply {
+                bot_id: bot_id.to_string(),
+                kind,
+                conversation: target.clone(),
+                cancel: cancel.clone(),
+                started: false,
+            },
+        );
+        Ok((id, target, cancel))
+    }
+
+    /// True when `id` is the oldest live reply of its conversation; it is then marked started.
+    fn take_turn(&self, id: u64) -> bool {
+        let mut replies = self.replies.lock();
+        let Some(me) = replies.get(&id) else {
+            return false;
+        };
+        let ahead = replies.iter().any(|(other, r)| {
+            *other < id
+                && !r.cancel.is_cancelled()
+                && r.bot_id == me.bot_id
+                && r.kind == me.kind
+                && r.conversation == me.conversation
+        });
+        if ahead {
+            return false;
+        }
+        if let Some(me) = replies.get_mut(&id) {
+            me.started = true;
+        }
+        true
+    }
+
+    /// Waits for the replies before it to the same conversation, then sends. Telegram keeps
+    /// one second after a sent reply before the next one starts (Bot API FAQ).
+    async fn run_reply(
+        self: Arc<Self>,
+        id: u64,
+        bot_id: String,
+        kind: ChannelKind,
+        target: String,
+        text: String,
+        cancel: CancellationToken,
+    ) -> Delivery {
+        loop {
+            let changed = self.lane_changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            if self.take_turn(id) {
+                break;
+            }
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => {
+                    self.finish_reply(id, &bot_id, kind, &Delivery::Cancelled);
+                    return Delivery::Cancelled;
+                }
+                _ = changed => {}
+            }
+        }
+        let outcome = match self.channel_for(&bot_id, kind).await {
+            Ok(channel) => deliver(channel.as_ref(), &target, &text, &cancel, REPLY_TIMEOUT).await,
+            Err(e) => Delivery::Failed(e),
+        };
+        if matches!(outcome, Delivery::Sent) && kind == ChannelKind::Telegram {
+            tokio::select! {
+                _ = cancel.cancelled() => {}
+                _ = tokio::time::sleep(TELEGRAM_REPLY_GAP) => {}
+            }
+        }
+        self.finish_reply(id, &bot_id, kind, &outcome);
+        outcome
+    }
+
     fn cancel_replies(&self, pick: impl Fn(&Reply) -> bool) {
         for r in self.replies.lock().values().filter(|r| pick(r)) {
             r.cancel.cancel();
@@ -737,8 +1029,7 @@ impl ChannelHub {
     }
 
     /// Cancels the bot's replies whose conversation `cfg` no longer allows. Runs after the new
-    /// settings are saved; `on_turn_end` reads them under the same lock it registers a reply
-    /// with, so no reply starts toward a conversation just removed.
+    /// settings are saved (see [`Self::register`]).
     fn cancel_replies_not_allowed(&self, bot_id: &str, cfg: &BotChannelsConfig) {
         for r in self.replies.lock().values() {
             if r.bot_id == bot_id && self.allowed_target(cfg, r.kind, &r.conversation).is_none() {
@@ -747,8 +1038,9 @@ impl ChannelHub {
         }
     }
 
-    fn finish_reply(&self, id: u64, bot_id: &str, kind: ChannelKind, outcome: Delivery) {
+    fn finish_reply(&self, id: u64, bot_id: &str, kind: ChannelKind, outcome: &Delivery) {
         self.replies.lock().remove(&id);
+        self.lane_changed.notify_waiters();
         let key = (bot_id.to_string(), kind);
         match outcome {
             Delivery::Sent => {
@@ -759,10 +1051,10 @@ impl ChannelHub {
                 tracing::warn!(
                     bot_id,
                     channel = kind.label(),
-                    error = error_kind(&e),
+                    error = error_kind(e),
                     "bots_channel_reply_failed"
                 );
-                self.reply_errors.lock().insert(key, failure_text(kind, &e));
+                self.reply_errors.lock().insert(key, failure_text(kind, e));
             }
             Delivery::TimedOut => {
                 tracing::warn!(
@@ -782,6 +1074,30 @@ impl ChannelHub {
                 );
             }
         }
+    }
+}
+
+/// Both channels off, with `error` in their status: settings that could not be read.
+fn unreadable_view(error: &str) -> BotChannelsView {
+    let status = ChannelStatus {
+        health: ChannelHealth::Error,
+        last_error: Some(error.to_string()),
+        ..ChannelStatus::default()
+    };
+    BotChannelsView {
+        telegram: Some(TelegramView {
+            enabled: false,
+            has_token: false,
+            bot_username: None,
+            allowed_user_ids: Vec::new(),
+            status: status.clone(),
+            recent_unknown: Vec::new(),
+        }),
+        imessage: Some(IMessageView {
+            enabled: false,
+            allowed_handles: Vec::new(),
+            status,
+        }),
     }
 }
 
@@ -806,9 +1122,11 @@ impl Drop for ChannelHub {
 
 #[async_trait]
 impl TurnReplyHook for ChannelHub {
-    /// Starts the reply of a channel entry and returns: the send runs detached, bounded by
-    /// [`REPLY_TIMEOUT`]. Nothing for an entry from elsewhere, without a conversation, or whose
-    /// conversation the bot's settings no longer allow.
+    /// Registers the reply of a channel entry and returns: it waits for the replies before it
+    /// to the same conversation and is sent detached, bounded by [`REPLY_TIMEOUT`]. Nothing
+    /// for an entry from elsewhere, without a conversation, or whose conversation the bot's
+    /// settings no longer allow (checked before any vault read). Unreadable settings: no
+    /// reply, the error goes in the status.
     async fn on_turn_end(&self, bot: &Bot, entry: &InboxEntry, outcome: &TurnOutcome) {
         let Some(kind) = ChannelKind::from_source(&entry.source) else {
             return;
@@ -819,59 +1137,30 @@ impl TurnReplyHook for ChannelHub {
         if self.shutdown.is_cancelled() {
             return;
         }
-        let channel = self.channel_for(&bot.id, kind);
-        let id = self.next_reply.fetch_add(1, Ordering::Relaxed);
-        let cancel = self.shutdown.child_token();
-        let (channel, target) = {
-            let mut replies = self.replies.lock();
-            let cfg = self.state.config(&bot.id);
-            let Some(target) = self.allowed_target(&cfg, kind, conversation) else {
+        let Some(hub) = self.me.upgrade() else {
+            return;
+        };
+        let (id, target, cancel) = match self.register(&bot.id, kind, conversation) {
+            Ok(r) => r,
+            Err(Skip::Unreadable) => {
+                tracing::warn!(bot_id = %bot.id, channel = kind.label(), "bots_channel_reply_unreadable_settings");
+                self.note_unreadable(&bot.id, kind);
+                return;
+            }
+            Err(Skip::NotAllowed) => {
                 tracing::info!(bot_id = %bot.id, channel = kind.label(), "bots_channel_reply_skipped");
                 return;
-            };
-            let channel = match channel {
-                Ok(c) => c,
-                Err(e) => {
-                    drop(replies);
-                    tracing::warn!(
-                        bot_id = %bot.id,
-                        channel = kind.label(),
-                        error = error_kind(&e),
-                        "bots_channel_reply_failed"
-                    );
-                    self.reply_errors
-                        .lock()
-                        .insert((bot.id.clone(), kind), failure_text(kind, &e));
-                    return;
-                }
-            };
-            replies.insert(
-                id,
-                Reply {
-                    bot_id: bot.id.clone(),
-                    kind,
-                    conversation: target.clone(),
-                    cancel: cancel.clone(),
-                },
-            );
-            (channel, target)
+            }
+            Err(Skip::Full) => return,
         };
         let text = report_text(outcome);
-        let me = self.me.clone();
-        let bot_id = bot.id.clone();
-        tokio::spawn(async move {
-            let outcome = deliver(channel.as_ref(), &target, &text, &cancel, REPLY_TIMEOUT).await;
-            if let Some(hub) = me.upgrade() {
-                hub.finish_reply(id, &bot_id, kind, outcome);
-            }
-        });
+        tokio::spawn(hub.run_reply(id, bot.id.clone(), kind, target, text, cancel));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::channels::ChannelHealth;
 
     /// A channel that never answers, or records what it sent.
     #[derive(Default)]

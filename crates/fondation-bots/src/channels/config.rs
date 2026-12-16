@@ -39,6 +39,8 @@ const BAD_PHONE_LENGTH: &str = "A phone number has 8 to 15 digits after the +.";
 const BAD_HANDLE: &str = "Enter a phone number like +33612345678 or an email address.";
 const BAD_EMAIL: &str = "Enter an email address like name@example.com.";
 const SAVE_FAILED: &str = "Could not save the channel settings.";
+/// A bot's channel settings could not be read ([`ChannelState::try_config`]).
+pub const CONFIG_READ_FAILED: &str = "Could not read the channel settings.";
 const CURSOR_SAVE_FAILED: &str = "Could not save the channel position.";
 const CURSOR_READ_FAILED: &str = "Could not read the channel position.";
 
@@ -321,6 +323,23 @@ impl ChannelState {
         self.read(&channels_key(bot_id))
     }
 
+    /// Like [`Self::config`], but a store failure or an unreadable value is an error, never
+    /// "no channel": a caller must not rewrite (and so erase) settings it could not read, nor
+    /// answer a sender it cannot check.
+    pub fn try_config(&self, bot_id: &str) -> Result<BotChannelsConfig, String> {
+        match self.store.get_kv(&channels_key(bot_id)) {
+            Ok(Some(v)) => serde_json::from_value(v).map_err(|_| {
+                tracing::warn!(bot_id, "bots_channel_state_unreadable");
+                CONFIG_READ_FAILED.to_string()
+            }),
+            Ok(None) => Ok(BotChannelsConfig::default()),
+            Err(e) => {
+                tracing::warn!(bot_id, error = %e, "bots_channel_state_read_failed");
+                Err(CONFIG_READ_FAILED.to_string())
+            }
+        }
+    }
+
     pub fn save_config(&self, bot_id: &str, c: &BotChannelsConfig) -> Result<(), String> {
         self.write(&channels_key(bot_id), c)
             .map_err(|_| SAVE_FAILED.to_string())
@@ -550,6 +569,22 @@ mod tests {
         matches!(c.next(), Some(ch) if ch.is_ascii_alphabetic() || ch == '_')
             && n.len() <= 64
             && c.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    }
+
+    #[test]
+    fn try_config_fails_closed_on_an_unreadable_value() {
+        let dir = tempfile::tempdir().unwrap();
+        let st = state(dir.path());
+        assert_eq!(
+            st.try_config("bot_a").unwrap(),
+            BotChannelsConfig::default()
+        );
+        st.store
+            .put_kv(&channels_key("bot_a"), &serde_json::json!("garbage"), 1)
+            .unwrap();
+        assert_eq!(st.try_config("bot_a").unwrap_err(), CONFIG_READ_FAILED);
+        // The lenient reader still says "no channel".
+        assert_eq!(st.config("bot_a"), BotChannelsConfig::default());
     }
 
     #[test]

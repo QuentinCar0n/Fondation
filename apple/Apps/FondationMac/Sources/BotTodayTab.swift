@@ -561,3 +561,21 @@ struct ProactivePill: View {
         .accessibilityElement(children: .combine)
     }
 }
+
+/// "✦ Proactive" above a reply the bot wrote on its own initiative, in its home thread.
+struct ProactiveMessageBadge: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: BotProactiveStyle.sparkle).font(.system(size: 9, weight: .bold))
+            Text("Proactive").font(.system(size: 11, weight: .semibold))
+        }
+        .foregroundStyle(BotProactiveStyle.pinkText(scheme))
+        .padding(.horizontal, 7).frame(height: 18)
+        .background(Capsule().fill(BotProactiveStyle.pink.opacity(scheme == .dark ? 0.14 : 0.09)))
+        .padding(.bottom, -10)
+        .accessibilityLabel("Written by the bot on its own initiative")
+        .help("The bot wrote this on its own, during a check")
+    }
+}

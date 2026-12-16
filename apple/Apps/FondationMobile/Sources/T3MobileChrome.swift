@@ -30,6 +30,8 @@ enum TimelineBlock: Identifiable {
     /// du store, et `build` reparcourait toute la page (O(n)) à chaque fois, défilement compris.
     @MainActor private static var memoKey: MemoKey?
     @MainActor private static var memoValue: [TimelineBlock] = []
+    /// [bots] Replies a bot wrote on its own in the last page built: shown with "✦ Proactive".
+    @MainActor static var proactiveIds: Set<String> = []
     private struct MemoKey: Equatable {
         let count: Int, firstId: String?, lastId: String?, lastUpdated: Int64?, lastTextCount: Int?, running: String?
         /// [ios-threads] Newest update anywhere in the page: an answered card in the middle of the thread
@@ -43,9 +45,13 @@ enum TimelineBlock: Identifiable {
                           lastUpdated: items.last?.updatedAtMs, lastTextCount: items.last?.kind.text?.utf8.count,
                           running: workingRunId, maxUpdated: items.reduce(Int64.min) { max($0, $1.updatedAtMs) })
         if key == memoKey { return memoValue }
-        let v = build(items, workingRunId: workingRunId)
+        // [bots] A bot's heartbeat invites and quiet checks are folded (BotProactiveTimeline);
+        // nothing changes in a thread without them.
+        let folded = BotProactiveTimeline.fold(items)
+        let v = build(folded.items, workingRunId: workingRunId)
         memoKey = key
         memoValue = v
+        proactiveIds = folded.proactiveIds
         return v
     }
 

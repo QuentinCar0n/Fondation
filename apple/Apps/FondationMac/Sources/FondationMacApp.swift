@@ -2112,10 +2112,13 @@ struct FondationMacRootView: View {
                             }
                             TimelineThreadHeader(store: store, page: page) { if !openTabs.contains(.terminal) { openTabs.append(.terminal) }; rightSurface = .terminal; showRightPanel = true }
                             let workingRun = page.thread.runState.isWorking ? page.thread.runState.runId : nil
-                            ForEach(TimelineBlock.build(page.items, workingRunId: workingRun)) { block in
-                                TimelineGapRow(store: store, block: block, items: page.items, threadId: page.thread.id)
+                            // A bot's heartbeat invites and quiet checks are folded (BotProactiveTimeline).
+                            let folded = BotProactiveTimeline.fold(page.items)
+                            ForEach(TimelineBlock.build(folded.items, workingRunId: workingRun)) { block in
+                                TimelineGapRow(store: store, block: block, items: folded.items, threadId: page.thread.id)
                                 switch block {
                                 case .item(let item):
+                                    if folded.proactiveIds.contains(item.id) { ProactiveMessageBadge() }
                                     row(item, threadId: page.thread.id).id(item.id)
                                         .minimapVisibility(minimapState, id: item.id)
                                 case .work(_, let items, let dur, let running):

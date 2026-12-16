@@ -118,10 +118,7 @@ struct BotProactiveSettingsSection: View {
         }
     }
 
-    static func intervalText(_ m: Int) -> String {
-        if m % 60 == 0 { return m == 60 ? "every hour" : "every \(m / 60) hours" }
-        return "every \(m) min"
-    }
+    static func intervalText(_ m: Int) -> String { BotProactiveText.interval(m) }
 
     /// The usual choices, plus the stored value when it is another one (set through the API).
     static func options(for current: Int) -> [(Int, String)] {

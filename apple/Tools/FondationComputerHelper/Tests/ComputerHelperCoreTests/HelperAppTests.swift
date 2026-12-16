@@ -185,3 +185,119 @@ private final class Replies: Sendable {
     func append(_ line: String) { lines.withLock { $0.append(line) } }
     var all: [String] { lines.withLock { $0 } }
 }
+
+/// Fix round 1, I2: bot input never reaches the banner, the banner never reaches the bot.
+struct BannerGuardTests {
+    /// (a) A press carried by an event the helper posted is ignored.
+    @Test func bannerPressIgnoresMarkedEvents() {
+        #expect(!BannerModel.shouldHandle(userData: EventMarker.value))
+        #expect(BannerModel.shouldHandle(userData: 0))
+        #expect(BannerModel.shouldHandle(userData: nil))
+    }
+
+    // Main display 1440x900 points, captured at 720x450: one image pixel is two points.
+    let geometry = CaptureGeometry(
+        frame: CGRect(x: 0, y: 0, width: 1440, height: 900), imageSize: CGSize(width: 720, height: 450))
+    let banner = CGRect(x: 600, y: 24, width: 240, height: 40)
+
+    /// (b) A point inside an own window is refused with the rectangle in capture pixels.
+    @Test func pointOnBannerIsRefused() {
+        let refusal = ReservedArea.refusal(
+            at: CGPoint(x: 700, y: 40), reserved: [banner], geometry: geometry)
+        #expect(refusal?.code == .invalidArgs)
+        #expect(
+            refusal?.message
+                == "the point is on the Fondation banner (300,12,120,20); the banner is not part of the screen you control")
+        #expect(ReservedArea.refusal(at: CGPoint(x: 700, y: 80), reserved: [banner], geometry: geometry) == nil)
+        #expect(ReservedArea.refusal(at: CGPoint(x: 700, y: 40), reserved: [], geometry: geometry) == nil)
+    }
+
+    /// (b) The capture info lists the reserved rectangles that fall in the image, clipped.
+    @Test func reservedRectsInCaptureInfo() {
+        let offscreen = CGRect(x: 2000, y: 0, width: 100, height: 40)
+        let edge = CGRect(x: 1400, y: 0, width: 100, height: 40)
+        let rects = ReservedArea.imageRects(reserved: [banner, offscreen, edge], geometry: geometry)
+        #expect(rects == [CGRect(x: 300, y: 12, width: 120, height: 20), CGRect(x: 700, y: 0, width: 20, height: 20)])
+        #expect(
+            ReservedArea.infoValue(rects)
+                == .array([
+                    .array([.int(300), .int(12), .int(120), .int(20)]),
+                    .array([.int(700), .int(0), .int(20), .int(20)]),
+                ]))
+    }
+
+    /// (c) The helper's own app is never an AX or focus target: `not_found`, like a capture
+    /// of its window.
+    @Test func helperOwnAppIsNeverTargeted() async throws {
+        let (router, backend, _) = makeRouter()
+        let own = "com.ultra.fondation.computer-helper"
+        let cases: [(String, String)] = [
+            ("ax_tree", #"{"app":"\#(own)"}"#),
+            ("ax_tree", #"{"app":"COM.ULTRA.FONDATION.COMPUTER-HELPER"}"#),
+            ("ax_press", #"{"elementId":"\#(own)|0.1"}"#),
+            ("ax_set_value", #"{"elementId":"\#(own)|0","value":"x"}"#),
+            ("window_focus", #"{"app":"\#(own)"}"#),
+            ("screenshot", #"{"app":"\#(own)"}"#),
+        ]
+        for (tool, args) in cases {
+            let reply = try decodeResponse(await router.handle(line: requestLine(tool, args)))
+            #expect(reply.error?.code == "not_found", "\(tool) \(args)")
+            #expect(reply.error?.message == HelperFailure.helperItself.message)
+        }
+        #expect(backend.callNames.isEmpty)
+        let other = try decodeResponse(await router.handle(line: requestLine("ax_tree", #"{"app":"com.apple.TextEdit"}"#)))
+        #expect(other.ok)
+    }
+
+    @Test func helperItselfByBundleOrPid() {
+        #expect(SelfTarget.isHelper(bundleId: "com.ultra.fondation.computer-helper"))
+        #expect(SelfTarget.isHelper(bundleId: "Com.Ultra.Fondation.Computer-Helper"))
+        #expect(!SelfTarget.isHelper(bundleId: "com.ultra.fondation.mac"))
+        #expect(!SelfTarget.isHelper(bundleId: nil))
+        #expect(SelfTarget.isHelper(pid: 42, ownPid: 42))
+        #expect(!SelfTarget.isHelper(pid: 43, ownPid: 42))
+    }
+}
+
+/// Fix round 1 minors.
+struct HelperLaunchMinorTests {
+    /// m6: `--stdio` needs a real parent holding the pipes; launchd (pid 1) as parent means
+    /// Launch Services started it, which gives the socket mode.
+    @Test func stdioNeedsARealParent() {
+        let args = ["/x/FondationComputerHelper", "--stdio"]
+        #expect(HelperLaunch.mode(arguments: args, parentPid: 4242) == .stdio)
+        #expect(HelperLaunch.mode(arguments: args, parentPid: 1) == .socket)
+    }
+
+    /// m5: a build under `.build/` never registers a login item.
+    @Test func devBundlesSkipTheLoginItem() {
+        #expect(LoginItemPlan.isDevBundle(path: "/r/apple/Tools/FondationComputerHelper/.build/FondationComputerHelper.app"))
+        #expect(!LoginItemPlan.isDevBundle(path: "/Applications/Fondation.app/Contents/Helpers/FondationComputerHelper.app"))
+    }
+
+    /// m8: one helper per data dir; a second lock on the same file fails while the first is held.
+    @Test func instanceLockIsExclusive() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("helper-lock-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let path = dir.appendingPathComponent("computer.lock").path
+        let first = try #require(InstanceLock.acquire(path: path))
+        #expect(InstanceLock.acquire(path: path) == nil)
+        first.release()
+        let again = InstanceLock.acquire(path: path)
+        #expect(again != nil)
+        again?.release()
+        #expect(HelperLaunch.lockPath(applicationSupport: URL(fileURLWithPath: "/S")) == "/S/Fondation/computer.lock")
+    }
+
+    /// m3: rows with the same keys are updated in place (a held press survives).
+    @Test func sameKeysUpdateInPlace() {
+        let a = BannerRow(key: "a", title: "A is in control", button: "Stop", action: .stop, enabled: true)
+        var b = a
+        b.enabled = false
+        #expect(BannerModel.sameLayout([a], [b]))
+        #expect(!BannerModel.sameLayout([a], [a, b]))
+        var c = a
+        c.key = "c"
+        #expect(!BannerModel.sameLayout([a], [c]))
+    }
+}

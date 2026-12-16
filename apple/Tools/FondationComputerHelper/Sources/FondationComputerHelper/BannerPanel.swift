@@ -1,5 +1,6 @@
 import AppKit
 import ComputerHelperCore
+import os
 
 /// The on-screen banner: one panel at the top centre of the main screen, one row per bot with
 /// a shown banner (`"<name> is in control"` + `Stop`, `"<name> is paused"` + `Resume`).
@@ -25,6 +26,8 @@ final class BannerPanel: NSObject {
     private var rows: [BannerRow] = []
     private var shownWindow: CGWindowID?
     private var poller: Task<Void, Never>?
+    private var screenObserver: NSObjectProtocol?
+    private let log = Logger(subsystem: "com.ultra.fondation.computer-helper", category: "banner")
 
     init(state: HelperState) {
         self.state = state
@@ -36,6 +39,12 @@ final class BannerPanel: NSObject {
             defer: false)
         super.init()
         configurePanel()
+        // A display added, removed or rearranged: place the shown banner again.
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.placeIfShown() }
+        }
         poller = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
@@ -47,6 +56,7 @@ final class BannerPanel: NSObject {
 
     func close() {
         poller?.cancel()
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
         hide()
         panel.close()
     }
@@ -90,9 +100,13 @@ final class BannerPanel: NSObject {
     private func refresh() async {
         let next = await BannerModel.rows(state: state)
         guard next != rows else { return }
+        let inPlace = !rows.isEmpty && BannerModel.sameLayout(rows, next)
         rows = next
         if rows.isEmpty {
             hide()
+        } else if inPlace {
+            updateInPlace()
+            show()
         } else {
             rebuild()
             show()
@@ -126,7 +140,30 @@ final class BannerPanel: NSObject {
         }
     }
 
+    /// Same bots in the same order: new titles and button states without replacing the views,
+    /// so a press the user is holding is not cancelled.
+    private func updateInPlace() {
+        for (row, view) in zip(rows, stack.arrangedSubviews) {
+            guard let line = view as? NSStackView, line.arrangedSubviews.count == 2,
+                let title = line.arrangedSubviews[0] as? NSTextField,
+                let button = line.arrangedSubviews[1] as? NSButton
+            else {
+                rebuild()
+                return
+            }
+            title.stringValue = row.title
+            button.title = row.button
+            button.isEnabled = row.enabled
+        }
+    }
+
     @objc private func pressed(_ sender: NSButton) {
+        // An event the helper posted (a bot click that landed here) never stops or resumes.
+        let userData = NSApp.currentEvent?.cgEvent?.getIntegerValueField(.eventSourceUserData)
+        guard BannerModel.shouldHandle(userData: userData) else {
+            log.info("helper_banner_press_ignored")
+            return
+        }
         guard rows.indices.contains(sender.tag) else { return }
         let action = rows[sender.tag].action
         sender.isEnabled = false
@@ -135,6 +172,10 @@ final class BannerPanel: NSObject {
             await BannerModel.perform(action, on: state)
             await self?.refresh()
         }
+    }
+
+    private func placeIfShown() {
+        if shownWindow != nil { show() }
     }
 
     private func show() {

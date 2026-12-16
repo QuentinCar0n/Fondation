@@ -15,6 +15,7 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
     private var banner: BannerPanel?
     private var server: UnixLineServer?
     private var serving: Task<Void, Never>?
+    private var instanceLock: InstanceLock?
     private let log = Logger(subsystem: "com.ultra.fondation.computer-helper", category: "app")
 
     init(mode: HelperLaunch.Mode) {
@@ -23,6 +24,17 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let support = HelperLaunch.applicationSupport
+        if mode == .socket {
+            // One socket helper per data folder, taken before anything starts (a login item
+            // start and a relaunch can race past the stale-socket check).
+            guard let lock = InstanceLock.acquire(path: HelperLaunch.lockPath(applicationSupport: support))
+            else {
+                log.info("helper_already_running")
+                NSApp.terminate(nil)
+                return
+            }
+            instanceLock = lock
+        }
         let auth = HelperLaunch.auth(
             for: mode, tokenPath: HelperLaunch.tokenPath(applicationSupport: support))
         let router = RequestRouter(backend: backend, state: state, auth: auth)

@@ -200,7 +200,9 @@ public final class SystemBackend: ToolBackend {
         guard Permissions.accessibility, !LockState.isLocked() else { return dto }
         if tool == "ax_press" || tool == "ax_set_value",
             let raw = args["elementId"]?.stringValue, let id = ElementID.parse(raw),
-            let app = await WorkspaceControl.app(bundleId: id.bundleId)
+            let app = await WorkspaceControl.app(bundleId: id.bundleId),
+            // The helper's own elements are never resolved (the call itself is refused).
+            !SelfTarget.isHelper(pid: app.pid)
         {
             let info = try? await AXQueue.quick {
                 try AccessibilityReader.elementInfo(
@@ -256,6 +258,7 @@ public final class SystemBackend: ToolBackend {
             }
             app = front
         }
+        if SelfTarget.isHelper(pid: app.pid) { throw HelperFailure.helperItself }
         try context.ensureCapturable(bundleId: app.bundleId)
         let maxNodes = Self.maxTreeNodes
         let read = try await AXQueue.run {
@@ -399,6 +402,9 @@ public final class SystemBackend: ToolBackend {
             guard let info = WindowList.window(id: windowId),
                 let app = await WorkspaceControl.app(pid: info.pid)
             else { throw HelperFailure(.notFound, "window not found") }
+            if SelfTarget.isHelper(pid: info.pid) || OwnWindows.shared.ids.contains(windowId) {
+                throw HelperFailure.helperItself
+            }
             try await AXQueue.run {
                 try AccessibilityReader.focusWindow(pid: info.pid, frame: info.frame, title: info.title)
             }
@@ -410,6 +416,7 @@ public final class SystemBackend: ToolBackend {
         guard let app = await WorkspaceControl.app(bundleId: name) else {
             throw HelperFailure(.notFound, "app not found")
         }
+        if SelfTarget.isHelper(pid: app.pid) { throw HelperFailure.helperItself }
         let title = args["title"]?.stringValue
         try await AXQueue.run {
             try AccessibilityReader.focusWindow(pid: app.pid, frame: nil, title: title)
@@ -438,8 +445,13 @@ public final class SystemBackend: ToolBackend {
                 target, width: width, context: context, cache: content)
         else { return ToolOutput(result: result) }
         remember(capture, width: width)
+        var merged = result
+        if case .object(var fields) = result, let rects = capture.info["reservedRects"] {
+            fields["reservedRects"] = rects
+            merged = .object(fields)
+        }
         return ToolOutput(
-            result: result, screenshotJpegB64: capture.jpeg.base64EncodedString(),
+            result: merged, screenshotJpegB64: capture.jpeg.base64EncodedString(),
             thumbJpegB64: capture.thumb.base64EncodedString())
     }
 
@@ -458,7 +470,8 @@ public final class SystemBackend: ToolBackend {
     // MARK: Arguments
 
     /// Screen point of the capture pixel named by `xKey`, `yKey`. Before any capture, the
-    /// main display at 1280 px wide (what the daemon assumes).
+    /// main display at 1280 px wide (what the daemon assumes). A point on the helper's own
+    /// banner is refused (`ReservedArea`): `click`, `scroll` and both ends of `drag` come here.
     private func point(_ args: JSONValue, _ xKey: String, _ yKey: String) throws -> CGPoint {
         let x = try number(args, xKey)
         let y = try number(args, yKey)
@@ -466,7 +479,13 @@ public final class SystemBackend: ToolBackend {
             last.withLock { $0?.geometry }
             ?? CaptureGeometry.display(
                 bounds: CGDisplayBounds(CGMainDisplayID()), width: ScreenCapture.defaultWidth)
-        return try geometry.screenPoint(x: x, y: y)
+        let point = try geometry.screenPoint(x: x, y: y)
+        if let refusal = ReservedArea.refusal(
+            at: point, reserved: ReservedArea.currentFrames(), geometry: geometry)
+        {
+            throw refusal
+        }
+        return point
     }
 
     private func element(_ args: JSONValue) async throws
@@ -481,6 +500,7 @@ public final class SystemBackend: ToolBackend {
         guard let app = await WorkspaceControl.app(bundleId: id.bundleId) else {
             throw HelperFailure(.notFound, "app not found")
         }
+        if SelfTarget.isHelper(pid: app.pid) { throw HelperFailure.helperItself }
         return (app, id)
     }
 

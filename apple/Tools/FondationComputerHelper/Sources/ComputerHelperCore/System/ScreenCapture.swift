@@ -394,9 +394,15 @@ enum ScreenCapture {
         let imageSize = CGSize(width: image.width, height: image.height)
         info["width"] = .int(Int64(image.width))
         info["height"] = .int(Int64(image.height))
+        let geometry = CaptureGeometry(frame: frame, imageSize: imageSize)
+        // The banner is left out of the image; the bot learns where it sits (pointer tools
+        // there are refused).
+        let reserved = ReservedArea.imageRects(
+            reserved: ReservedArea.currentFrames(), geometry: geometry)
+        if !reserved.isEmpty { info["reservedRects"] = ReservedArea.infoValue(reserved) }
         return Capture(
             jpeg: jpeg, thumb: thumb,
-            geometry: CaptureGeometry(frame: frame, imageSize: imageSize),
+            geometry: geometry,
             displayID: displayID, info: info)
     }
 

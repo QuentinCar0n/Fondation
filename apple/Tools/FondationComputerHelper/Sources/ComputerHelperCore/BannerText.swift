@@ -83,6 +83,19 @@ public enum BannerModel {
             }
     }
 
+    /// Whether a banner button acts on the event that pressed it: never for an event the
+    /// helper posted itself (`EventMarker.value` in `eventSourceUserData`), so a bot click
+    /// that lands on the banner cannot stop or resume bots.
+    public static func shouldHandle(userData: Int64?) -> Bool {
+        userData != EventMarker.value
+    }
+
+    /// Same keys in the same order: the panel updates its rows in place (a press the user is
+    /// holding survives), else it rebuilds them.
+    public static func sameLayout(_ old: [BannerRow], _ new: [BannerRow]) -> Bool {
+        old.map(\.key) == new.map(\.key)
+    }
+
     /// Rows for the current state, read in one actor hop.
     public static func rows(state: HelperState) async -> [BannerRow] {
         await state.bannerRows()

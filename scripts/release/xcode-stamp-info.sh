@@ -68,4 +68,8 @@ if [ -n "${FONDATION_EMBED_COMPUTER_HELPER:-}" ]; then
   rm -rf "$HELPERS/FondationComputerHelper.app"
   ditto "$FONDATION_EMBED_COMPUTER_HELPER" "$HELPERS/FondationComputerHelper.app"
   echo "embedded $FONDATION_EMBED_COMPUTER_HELPER"
+else
+  # Not asked for: drop a copy an earlier build left in the same DerivedData, so a stale helper
+  # never ships.
+  rm -rf "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/FondationComputerHelper.app"
 fi

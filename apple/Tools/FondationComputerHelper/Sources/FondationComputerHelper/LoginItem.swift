@@ -6,13 +6,15 @@ import os
 /// The helper opens at login (`SMAppService.mainApp`), so bots find it after a restart.
 /// Registering is idempotent: done only when the system has no record of it.
 enum LoginItem {
-    static let bundleId = "com.ultra.fondation.computer-helper"
+    static let bundleId = SelfTarget.bundleId
 
     @MainActor
     static func registerIfNeeded(log: Logger) {
-        // A bare `swift run` binary or a renamed copy is not the shipped app: never register it.
+        // A bare `swift run` binary, a renamed copy or a local `.build/` bundle is not the
+        // shipped app: never register it.
         // `FONDATION_HELPER_NO_LOGIN_ITEM=1` turns it off for local builds.
         guard Bundle.main.bundleIdentifier == bundleId,
+            !LoginItemPlan.isDevBundle(path: Bundle.main.bundleURL.path),
             ProcessInfo.processInfo.environment["FONDATION_HELPER_NO_LOGIN_ITEM"] != "1"
         else { return }
         let service = SMAppService.mainApp

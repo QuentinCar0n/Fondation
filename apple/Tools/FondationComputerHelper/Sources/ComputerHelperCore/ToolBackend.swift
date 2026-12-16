@@ -66,6 +66,7 @@ public struct ToolContext: Sendable {
     /// Throws `not_found` when `bundleId` is a never captured app. Call it once the target app
     /// of a read is known.
     public func ensureCapturable(bundleId: String) throws {
+        if SelfTarget.isHelper(bundleId: bundleId) { throw HelperFailure.helperItself }
         if NeverCapture.contains(bundleId, in: neverCapture) { throw HelperFailure.neverCaptured }
     }
 }
@@ -231,6 +232,10 @@ public actor HelperState {
     public func admit(tool: String, args: JSONValue) -> Admission {
         if let refusal = refusal(forTool: tool) {
             return Admission(refusal: refusal, neverCapture: neverCapture, turnGeneration: turnGeneration)
+        }
+        if SelfTarget.isHelper(bundleId: SelfTarget.namedBundleId(tool: tool, args: args)) {
+            return Admission(
+                refusal: .helperItself, neverCapture: neverCapture, turnGeneration: turnGeneration)
         }
         if tool == "ax_tree" || tool == "screenshot", let app = args["app"]?.stringValue,
             NeverCapture.contains(app, in: neverCapture)

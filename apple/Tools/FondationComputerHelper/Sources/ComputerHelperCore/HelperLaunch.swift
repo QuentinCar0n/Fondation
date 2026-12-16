@@ -13,8 +13,11 @@ public enum HelperLaunch {
     public static let stdioFlag = "--stdio"
 
     /// `arguments` is `CommandLine.arguments` (the program path first, never a flag).
-    public static func mode(arguments: [String]) -> Mode {
-        arguments.dropFirst().contains(stdioFlag) ? .stdio : .socket
+    /// `--stdio` counts only with a real parent holding the pipes: a parent pid of 1 means
+    /// Launch Services started the app (`open --args --stdio`), which gets the socket mode
+    /// and its token.
+    public static func mode(arguments: [String], parentPid: pid_t = getppid()) -> Mode {
+        arguments.dropFirst().contains(stdioFlag) && parentPid != 1 ? .stdio : .socket
     }
 
     /// The Mac app daemon's data directory, `<Application Support>/Fondation`.
@@ -30,6 +33,12 @@ public enum HelperLaunch {
     public static func tokenPath(applicationSupport: URL) -> String {
         computerDir(applicationSupport: applicationSupport)
             .appendingPathComponent("computer.token").path
+    }
+
+    /// `InstanceLock` file: one socket helper per data folder.
+    public static func lockPath(applicationSupport: URL) -> String {
+        computerDir(applicationSupport: applicationSupport)
+            .appendingPathComponent("computer.lock").path
     }
 
     /// `~/Library/Application Support` of the user (the helper is not sandboxed).
@@ -85,6 +94,12 @@ public enum LoginItemPlan {
 
     /// Registers only when absent. `requiresApproval` waits for the user in System Settings:
     /// registering again would only repeat the system notice.
+    /// A local SwiftPM build (`.build/`): the daily cache sweep deletes that folder, which
+    /// would leave a login item pointing nowhere.
+    public static func isDevBundle(path: String) -> Bool {
+        path.contains("/.build/")
+    }
+
     public static func shouldRegister(_ status: Status) -> Bool {
         switch status {
         case .notRegistered, .notFound: return true

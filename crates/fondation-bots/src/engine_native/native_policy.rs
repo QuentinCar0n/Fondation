@@ -1,20 +1,23 @@
 //! Policy of the native engine's own tools (`shell`, `read_file`, `write_file`), plan decision 3
-//! as narrowed by the Task 3 review (fix round 1).
+//! as narrowed by the Task 3 reviews (fix rounds 1 and 2).
 //!
 //! Checks, in order (the mode is the turn's mode: a webhook turn runs as Supervised):
 //!
 //! 1. Global stop: every call is `Refuse(Stopped)`.
 //! 2. A path the policy cannot resolve (relative, link loop, unreadable folder): `AskCard`.
-//! 3. Fondation secret files, read or write, in every mode, Full access included:
-//!    `Refuse(ProtectedPath)`. Token files (`*.token` under `~/Library/Application
-//!    Support/Fondation/` or anywhere under `~/.fondation/`, and `computer.token` or
-//!    `agent-browser.token` wherever they are) and vault deliveries
-//!    (`<temp dir>/fondation-secrets/`).
-//! 4. Full access: `Execute`.
-//! 5. Credential folders (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gcloud`, `~/.azure`,
-//!    `~/Library/Keychains`, `~/Library/Cookies`, Safari, Chrome and Firefox profiles): `AskCard`
-//!    for any call, even inside an allowed folder.
-//! 6. The matrix:
+//! 3. Fondation secrets, read or write, in every mode, Full access included:
+//!    `Refuse(ProtectedPath)`. Anything under the daemon's data dir (`store.data_dir()`),
+//!    `~/.fondation/`, `~/Library/Application Support/Fondation/` or the vault deliveries
+//!    (`<temp dir>/fondation-secrets/`), except the bot's own folder (minus its `journal/`,
+//!    where the card ids live). Anything under `/.vol` (files addressed by inode). Files named
+//!    `api-token`, `computer.token` or `agent-browser.token` anywhere.
+//! 4. `read_file` outside Full access of a regular file with more than one hard link:
+//!    `Refuse(ProtectedPath)`, wherever it is (a hard link carries no trace of the secret it
+//!    may point to, and an Auto shell can create one in `work/`).
+//! 5. Full access: `Execute`.
+//! 6. Credential and private-data locations ([`CREDENTIAL_PATHS`], shell histories
+//!    `~/.*_history`): `AskCard` for any call, even inside an allowed folder.
+//! 7. The matrix:
 //!
 //! | Call | Supervised | Auto |
 //! |---|---|---|
@@ -27,40 +30,70 @@
 //! | `Shell` with its cwd in `work/` or an allowed folder | AskCard | Execute |
 //! | `Shell` elsewhere | AskCard | AskCard |
 //!
-//! Writing to the bot folder is free in every mode so the bot can keep `MEMORY.md` without a
-//! card. Paths are judged after links and `..` are resolved ([`super::paths`]), so a link in the
-//! bot folder that points out of it is judged by its target. The deny lists (steps 3 and 5)
-//! compare components without regard to ASCII or Unicode case, since APFS volumes are
-//! case-insensitive by default; the allow lists stay case-sensitive (a miss only asks a card).
+//! Paths are judged after links and `..` are resolved ([`super::paths`]). The protected
+//! locations (steps 3 and 6) are compared by file identity: [`ProtectedRoots::load`] keeps the
+//! `(dev, ino)` of each one that exists, and a path is protected when it or one of its existing
+//! ancestors has one of those identities. That holds through the `/System/Volumes/Data` firmlink,
+//! APFS case folding and Unicode normalization. A location that does not exist is matched by its
+//! resolved text, case folded. The allow lists stay textual and case-sensitive (a miss only asks
+//! a card).
+//!
+//! These lists guard the `read_file` and `write_file` tools only. A shell the policy lets run
+//! (Auto in its folders, Full access, or a card the user approves) can still read any of them.
 
 use super::paths::{canonical, is_within};
 use crate::inbox::InboxOrigin;
 use crate::model::{Bot, BotMode};
 use crate::policy::{Decision, RefuseReason, effective_mode};
-use std::path::{Path, PathBuf};
+use std::os::unix::fs::MetadataExt;
+use std::path::{Component, Path};
 
-/// Token files refused by name wherever they are (a daemon may run with another data dir).
-const SECRET_FILE_NAMES: [&str; 2] = ["computer.token", "agent-browser.token"];
+/// Secret files refused by name wherever they are (a safety net under the folder roots).
+const SECRET_FILE_NAMES: [&str; 3] = ["api-token", "computer.token", "agent-browser.token"];
 
-/// Folders under the home where any `*.token` file is refused.
-const TOKEN_FOLDERS: [&str; 2] = ["Library/Application Support/Fondation", ".fondation"];
+/// Fondation folders under the home whose whole content is refused.
+const SECRET_HOME_DIRS: [&str; 2] = [".fondation", "Library/Application Support/Fondation"];
 
 /// Folder under the temp dir where the vault delivers secrets as owner-only files
 /// (`device_connectors::deliver_secret`).
 const VAULT_DELIVERY_FOLDER: &str = "fondation-secrets";
 
-/// Credential and browser folders under the home: a card outside Full access.
-const CREDENTIAL_FOLDERS: [&str; 11] = [
+/// Credential and private-data locations under the home (folders or files): a card outside
+/// Full access. Shell histories (`~/.*_history`) are matched by name on top of these.
+pub const CREDENTIAL_PATHS: [&str; 34] = [
     ".ssh",
     ".aws",
     ".gnupg",
     ".config/gcloud",
     ".azure",
+    ".config/gh",
+    ".config/op",
+    ".netrc",
+    ".git-credentials",
+    ".npmrc",
+    ".pypirc",
+    ".docker/config.json",
+    ".kube",
+    ".codex",
+    ".claude",
+    ".zsh_history",
+    ".bash_history",
     "Library/Keychains",
     "Library/Cookies",
+    "Library/Messages",
+    "Library/Mail",
     "Library/Safari",
     "Library/Containers/com.apple.Safari",
-    "Library/Application Support/Google/Chrome",
+    "Library/Application Support/AddressBook",
+    "Library/Application Support/1Password",
+    "Library/Application Support/Claude",
+    "Library/Application Support/Google",
+    "Library/Application Support/Chromium",
+    "Library/Application Support/BraveSoftware",
+    "Library/Application Support/Microsoft Edge",
+    "Library/Application Support/Arc",
+    "Library/Application Support/Vivaldi",
+    "Library/Application Support/com.operasoftware.Opera",
     "Library/Application Support/Firefox",
 ];
 
@@ -78,19 +111,120 @@ pub enum NativeToolCall<'a> {
     WriteFile { path: &'a Path },
 }
 
+/// File identity: `(st_dev, st_ino)`.
+type FileId = (u64, u64);
+
+/// A protected location: its identity when it existed at load, and its resolved text with
+/// every component case folded (used when it did not exist, and always as a second check).
+#[derive(Debug, Clone)]
+struct Root {
+    id: Option<FileId>,
+    folded: Vec<String>,
+}
+
+impl Root {
+    fn new(path: &Path) -> Self {
+        let norm = canonical(path).unwrap_or_else(|| path.to_path_buf());
+        Self {
+            id: std::fs::metadata(&norm).ok().map(|m| (m.dev(), m.ino())),
+            folded: fold(&norm),
+        }
+    }
+
+    fn matches(&self, node: &Node) -> bool {
+        matches!((self.id, node.id), (Some(a), Some(b)) if a == b) || self.folded == node.folded
+    }
+}
+
+/// One step of an ancestor walk: a path (resolved) and its identity when it exists.
+struct Node {
+    id: Option<FileId>,
+    folded: Vec<String>,
+}
+
+/// The protected locations of one daemon and user. Build it once per turn with
+/// [`ProtectedRoots::load`]: it stats every location then.
+#[derive(Debug, Clone)]
+pub struct ProtectedRoots {
+    home: Root,
+    secret: Vec<Root>,
+    credential: Vec<Root>,
+}
+
+impl ProtectedRoots {
+    /// `home` is the user's home folder; `data_dir` is the daemon's `store.data_dir()` (a daemon
+    /// started with `--data-dir` elsewhere is covered too).
+    pub fn load(home: &Path, data_dir: &Path) -> Self {
+        let mut secret: Vec<Root> = SECRET_HOME_DIRS
+            .iter()
+            .map(|d| Root::new(&home.join(d)))
+            .collect();
+        secret.push(Root::new(data_dir));
+        secret.push(Root::new(&std::env::temp_dir().join(VAULT_DELIVERY_FOLDER)));
+        let credential = CREDENTIAL_PATHS
+            .iter()
+            .map(|p| Root::new(&home.join(p)))
+            .collect();
+        Self {
+            home: Root::new(home),
+            secret,
+            credential,
+        }
+    }
+
+    /// Fondation secret, judged from the nearest ancestor out: inside the bot's folder (and not
+    /// in its `journal/`) a path is not secret even though `~/.fondation/` holds that folder.
+    fn is_secret(&self, real: &Path, bot_dir: &Path) -> bool {
+        if matches!(real.components().nth(1), Some(Component::Normal(n)) if n == ".vol") {
+            return true;
+        }
+        let name = file_name_folded(real);
+        if SECRET_FILE_NAMES.contains(&name.as_str()) {
+            return true;
+        }
+        let bot = Root::new(bot_dir);
+        let journal = Root::new(&bot_dir.join("journal"));
+        for node in ancestors(real) {
+            if journal.matches(&node) {
+                return true;
+            }
+            if bot.matches(&node) {
+                return false;
+            }
+            if self.secret.iter().any(|r| r.matches(&node)) {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn is_credential(&self, real: &Path) -> bool {
+        let name = file_name_folded(real);
+        if name.starts_with('.')
+            && name.ends_with("_history")
+            && real
+                .parent()
+                .is_some_and(|parent| self.home.matches(&node(parent)))
+        {
+            return true;
+        }
+        ancestors(real).any(|n| self.credential.iter().any(|r| r.matches(&n)))
+    }
+}
+
 /// Decides one native tool call. Pass the bot as stored and the origin of the turn's inbox
 /// entry: the mode applied is `effective_mode(bot.mode, origin)` (a webhook turn runs as
 /// Supervised; an already clamped bot gives the same result). `bot_dir` is
-/// `~/.fondation/bots/<id>/`; `stopped` is the global stop; `home` anchors the protected
-/// folders. Auto's allowed folders are `bot.policy.allowed_folders`, the list `app_open` of a
-/// file uses; a relative entry never matches.
+/// `~/.fondation/bots/<id>/`; `stopped` is the global stop; `roots` are the protected
+/// locations loaded for this turn. Auto's allowed folders are `bot.policy.allowed_folders`, the
+/// list `app_open` of a file uses; a relative entry never matches.
 pub fn decide_native(
     bot: &Bot,
     bot_dir: &Path,
     call: &NativeToolCall<'_>,
     stopped: bool,
     origin: InboxOrigin,
-    home: &Path,
+    roots: &ProtectedRoots,
 ) -> Decision {
     if stopped {
         return Decision::Refuse(RefuseReason::Stopped);
@@ -102,15 +236,22 @@ pub fn decide_native(
     let Some(real) = canonical(target) else {
         return Decision::AskCard;
     };
+    // The shell's cwd is not a file it reads: secrets are judged on the file tools only.
     let is_file_call = !matches!(call, NativeToolCall::Shell { .. });
-    if is_file_call && is_secret_file(&real, home) {
+    if is_file_call && roots.is_secret(&real, bot_dir) {
         return Decision::Refuse(RefuseReason::ProtectedPath);
     }
     let mode = effective_mode(bot.mode, origin);
+    if matches!(call, NativeToolCall::ReadFile { .. })
+        && mode != BotMode::FullAccess
+        && has_hard_links(&real)
+    {
+        return Decision::Refuse(RefuseReason::ProtectedPath);
+    }
     if mode == BotMode::FullAccess {
         return Decision::Execute;
     }
-    if in_credential_folder(&real, home) {
+    if roots.is_credential(&real) {
         return Decision::AskCard;
     }
     match *call {
@@ -151,42 +292,37 @@ fn in_allowed_folder(bot: &Bot, path: &Path) -> bool {
         .any(|f| is_within(path, f))
 }
 
-/// `real` is a resolved path. Fondation token files and vault deliveries.
-fn is_secret_file(real: &Path, home: &Path) -> bool {
-    let name = real
-        .file_name()
+/// A regular file with more than one hard link (links not followed: `real` is resolved).
+fn has_hard_links(real: &Path) -> bool {
+    std::fs::symlink_metadata(real).is_ok_and(|m| m.is_file() && m.nlink() > 1)
+}
+
+fn fold(path: &Path) -> Vec<String> {
+    path.components()
+        .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+        .collect()
+}
+
+fn file_name_folded(path: &Path) -> String {
+    path.file_name()
         .map(|n| n.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
-    if SECRET_FILE_NAMES.contains(&name.as_str()) {
-        return true;
-    }
-    if name.ends_with(".token")
-        && TOKEN_FOLDERS
-            .iter()
-            .any(|f| within_ignoring_case(real, &home.join(f)))
-    {
-        return true;
-    }
-    within_ignoring_case(real, &std::env::temp_dir().join(VAULT_DELIVERY_FOLDER))
+        .unwrap_or_default()
 }
 
-fn in_credential_folder(real: &Path, home: &Path) -> bool {
-    CREDENTIAL_FOLDERS
-        .iter()
-        .any(|f| within_ignoring_case(real, &home.join(f)))
+/// A path's identity (links not followed) and folded text.
+fn node(path: &Path) -> Node {
+    Node {
+        id: std::fs::symlink_metadata(path)
+            .ok()
+            .map(|m| (m.dev(), m.ino())),
+        folded: fold(path),
+    }
 }
 
-/// Component-wise containment of a resolved path in `root` (resolved here), case ignored.
-/// A root that cannot be resolved falls back to its lexical form, so a deny list still applies.
-fn within_ignoring_case(real: &Path, root: &Path) -> bool {
-    let root: PathBuf = canonical(root).unwrap_or_else(|| root.to_path_buf());
-    let lower = |p: &Path| -> Vec<String> {
-        p.components()
-            .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
-            .collect()
-    };
-    let (path, root) = (lower(real), lower(&root));
-    path.len() >= root.len() && path[..root.len()] == root[..]
+/// `real` itself, then each parent up to `/`. `real` is resolved, so no component is a link
+/// (a firmlink is a folder, and its identity is the one of the folder it shows).
+fn ancestors(real: &Path) -> impl Iterator<Item = Node> + '_ {
+    real.ancestors().map(node)
 }
 
 #[cfg(test)]
@@ -209,6 +345,14 @@ mod tests {
         allowed: PathBuf,
         outside: PathBuf,
         home: PathBuf,
+        data: PathBuf,
+    }
+
+    impl Fixture {
+        /// Loaded fresh at each call, like once per turn.
+        fn roots(&self) -> ProtectedRoots {
+            ProtectedRoots::load(&self.home, &self.data)
+        }
     }
 
     fn fixture() -> Fixture {
@@ -219,7 +363,9 @@ mod tests {
         let allowed = root.join("allowed");
         let outside = root.join("outside");
         let home = root.join("home");
-        for d in [&work, &allowed, &outside, &home] {
+        // A daemon data dir outside the home (`--data-dir`).
+        let data = root.join("data");
+        for d in [&work, &allowed, &outside, &home, &data] {
             fs::create_dir_all(d).unwrap();
         }
         Fixture {
@@ -229,6 +375,7 @@ mod tests {
             allowed,
             outside,
             home,
+            data,
         }
     }
 
@@ -263,13 +410,13 @@ mod tests {
 
     /// A local turn (no webhook) with the fixture's home.
     fn local(b: &Bot, f: &Fixture, call: &NativeToolCall<'_>, stopped: bool) -> Decision {
-        decide_native(b, &f.bot_dir, call, stopped, InboxOrigin::Local, &f.home)
+        decide_native(b, &f.bot_dir, call, stopped, InboxOrigin::Local, &f.roots())
     }
 
     fn read(f: &Fixture, mode: BotMode, origin: InboxOrigin, path: &Path) -> Decision {
         let b = bot(mode, &[&f.allowed]);
         let call = NativeToolCall::ReadFile { path };
-        decide_native(&b, &f.bot_dir, &call, false, origin, &f.home)
+        decide_native(&b, &f.bot_dir, &call, false, origin, &f.roots())
     }
 
     fn write(f: &Fixture, mode: BotMode, path: &Path) -> Decision {
@@ -525,54 +672,69 @@ mod tests {
             Path::new("/a/b")
         ));
     }
+    fn assert_refused_everywhere(f: &Fixture, bot_dir: &Path, path: &Path) {
+        let roots = f.roots();
+        for mode in MODES {
+            let b = bot(mode, &[&f.allowed, &f.home, &f.data]);
+            for call in [
+                NativeToolCall::ReadFile { path },
+                NativeToolCall::WriteFile { path },
+            ] {
+                for origin in [InboxOrigin::Local, InboxOrigin::Webhook] {
+                    assert_eq!(
+                        decide_native(&b, bot_dir, &call, false, origin, &roots),
+                        Decision::Refuse(RefuseReason::ProtectedPath),
+                        "{mode:?} {call:?} {origin:?}"
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
-    fn fondation_secret_files_are_refused_in_every_mode() {
+    fn fondation_folders_are_refused_in_every_mode() {
         let f = fixture();
         let support = f.home.join("Library/Application Support/Fondation");
         let userdata = f.home.join(".fondation/userdata");
         fs::create_dir_all(&support).unwrap();
         fs::create_dir_all(&userdata).unwrap();
+        fs::create_dir_all(f.data.join("webhook-secrets")).unwrap();
         let vault = std::env::temp_dir().join("fondation-secrets/vault_abc/OPENAI_API_KEY");
         let secrets = [
             support.join("computer.token"),
-            support.join("other.token"),
-            userdata.join("computer.token"),
-            userdata.join("agent-browser.token"),
-            f.home.join(".fondation/bots/bot_1/mcp.token"),
-            // Case does not get around the list (APFS is case-insensitive by default).
+            support.join("anything.json"),
+            userdata.join("api-token"),
+            userdata.join("cloud_noise.key"),
+            userdata.join("state.sqlite"),
+            userdata.join("mcp-oauth.json"),
+            f.home.join(".fondation/bots/bot_other/MEMORY.md"),
+            // The daemon's own data dir, outside the home.
+            f.data.join("api-token"),
+            f.data.join("cloud.json"),
+            f.data.join("webhook-secrets/task_1"),
+            f.data.join("state.sqlite"),
+            // Case does not get around the roots (APFS is case-insensitive by default).
             support.join("COMPUTER.TOKEN"),
-            f.home.join(".Fondation/userdata/x.Token"),
-            // A token file named like the daemon's, under a custom data dir.
+            f.home.join(".Fondation/userdata/x"),
+            f.home.join("LIBRARY/application support/fondation/x"),
+            // Secret names anywhere.
             f.outside.join("computer.token"),
+            f.outside.join("api-token"),
             vault,
         ];
-        for mode in MODES {
-            let b = bot(mode, &[&f.allowed, &f.home]);
-            for path in &secrets {
-                for call in [
-                    NativeToolCall::ReadFile { path },
-                    NativeToolCall::WriteFile { path },
-                ] {
-                    for origin in [InboxOrigin::Local, InboxOrigin::Webhook] {
-                        assert_eq!(
-                            decide_native(&b, &f.bot_dir, &call, false, origin, &f.home),
-                            Decision::Refuse(RefuseReason::ProtectedPath),
-                            "{mode:?} {call:?}"
-                        );
-                    }
-                }
-            }
+        for path in &secrets {
+            assert_refused_everywhere(&f, &f.bot_dir, path);
         }
-        // Other files of those folders stay readable.
-        assert_eq!(
-            read(
-                &f,
-                BotMode::Supervised,
-                InboxOrigin::Local,
-                &userdata.join("state.sqlite")
-            ),
-            Decision::Execute
-        );
+        // `/.vol/<dev>/<ino>` addresses files by inode, past every name.
+        assert_refused_everywhere(&f, &f.bot_dir, Path::new("/.vol/1/2"));
+    }
+
+    #[test]
+    fn missing_roots_are_matched_by_folded_text() {
+        let f = fixture();
+        // Neither `.fondation` nor the data dir's child exists yet.
+        assert_refused_everywhere(&f, &f.bot_dir, &f.home.join(".FONDATION/new/x"));
+        assert_refused_everywhere(&f, &f.bot_dir, &f.data.join("later/x"));
     }
 
     #[test]
@@ -580,12 +742,8 @@ mod tests {
         let f = fixture();
         let userdata = f.home.join(".fondation/userdata");
         fs::create_dir_all(&userdata).unwrap();
-        fs::write(userdata.join("agent-browser.token"), "t").unwrap();
-        symlink(
-            userdata.join("agent-browser.token"),
-            f.work.join("notes.txt"),
-        )
-        .unwrap();
+        fs::write(userdata.join("state.sqlite"), "t").unwrap();
+        symlink(userdata.join("state.sqlite"), f.work.join("notes.txt")).unwrap();
         let p = resolve(&f.work, "notes.txt", &f.home).unwrap();
         for path in [p, f.work.join("notes.txt")] {
             assert_eq!(
@@ -596,89 +754,189 @@ mod tests {
     }
 
     #[test]
-    fn token_file_in_a_bot_folder_under_home_is_refused() {
+    fn own_bot_folder_is_free_but_not_its_journal() {
         let f = fixture();
         let bot_dir = f.home.join(".fondation/bots/bot_1");
         fs::create_dir_all(bot_dir.join("work")).unwrap();
+        fs::create_dir_all(bot_dir.join("journal")).unwrap();
+        let roots = f.roots();
         let b = bot(BotMode::Supervised, &[]);
-        let memory = bot_dir.join("MEMORY.md");
-        let token = bot_dir.join("work/a.token");
         let decide = |call: NativeToolCall<'_>| {
-            decide_native(&b, &bot_dir, &call, false, InboxOrigin::Local, &f.home)
+            decide_native(&b, &bot_dir, &call, false, InboxOrigin::Local, &roots)
         };
-        assert_eq!(
-            decide(NativeToolCall::WriteFile { path: &memory }),
-            Decision::Execute
+        for rel in ["MEMORY.md", "work/notes.md", "work/a.token"] {
+            let p = bot_dir.join(rel);
+            assert_eq!(
+                decide(NativeToolCall::WriteFile { path: &p }),
+                Decision::Execute
+            );
+            assert_eq!(
+                decide(NativeToolCall::ReadFile { path: &p }),
+                Decision::Execute
+            );
+        }
+        for rel in ["journal/2026-12-15.jsonl", "journal", "work/api-token"] {
+            assert_refused_everywhere(&f, &bot_dir, &bot_dir.join(rel));
+        }
+        // Another bot's folder next to it is refused.
+        assert_refused_everywhere(
+            &f,
+            &bot_dir,
+            &f.home.join(".fondation/bots/bot_2/MEMORY.md"),
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn firmlink_path_is_judged_by_identity() {
+        let f = fixture();
+        let ssh = f.home.join(".ssh");
+        let userdata = f.home.join(".fondation/userdata");
+        fs::create_dir_all(&ssh).unwrap();
+        fs::create_dir_all(&userdata).unwrap();
+        fs::write(ssh.join("id_ed25519"), "k").unwrap();
+        fs::write(userdata.join("api-token"), "t").unwrap();
+        fs::write(userdata.join("other"), "t").unwrap();
+        let data_volume = Path::new("/System/Volumes/Data");
+        let via = |p: &Path| {
+            let real = fs::canonicalize(p).unwrap();
+            data_volume.join(real.strip_prefix("/").unwrap())
+        };
+        let key = via(&ssh.join("id_ed25519"));
+        if !key.exists() {
+            eprintln!("skipped: the temp dir is not on the data volume");
+            return;
+        }
         assert_eq!(
-            decide(NativeToolCall::WriteFile { path: &token }),
-            Decision::Refuse(RefuseReason::ProtectedPath)
+            read(&f, BotMode::Auto, InboxOrigin::Local, &key),
+            Decision::AskCard
+        );
+        assert_refused_everywhere(&f, &f.bot_dir, &via(&userdata.join("other")));
+    }
+
+    #[test]
+    fn hard_linked_files_are_refused_outside_full_access() {
+        let f = fixture();
+        let userdata = f.home.join(".fondation/userdata");
+        fs::create_dir_all(&userdata).unwrap();
+        fs::write(userdata.join("api-token"), "t").unwrap();
+        fs::hard_link(userdata.join("api-token"), f.work.join("copy.txt")).unwrap();
+        fs::write(f.outside.join("plain.txt"), "p").unwrap();
+        fs::hard_link(f.outside.join("plain.txt"), f.outside.join("twin.txt")).unwrap();
+        for path in [f.work.join("copy.txt"), f.outside.join("twin.txt")] {
+            for mode in [BotMode::Supervised, BotMode::Auto] {
+                assert_eq!(
+                    read(&f, mode, InboxOrigin::Local, &path),
+                    Decision::Refuse(RefuseReason::ProtectedPath),
+                    "{mode:?}"
+                );
+            }
+            assert_eq!(
+                read(&f, BotMode::FullAccess, InboxOrigin::Local, &path),
+                Decision::Execute
+            );
+        }
+        // One link only: free as before.
+        fs::write(f.work.join("single.txt"), "s").unwrap();
+        assert_eq!(
+            read(
+                &f,
+                BotMode::Auto,
+                InboxOrigin::Local,
+                &f.work.join("single.txt")
+            ),
+            Decision::Execute
         );
     }
 
     #[test]
-    fn credential_folders_need_a_card_outside_full_access() {
+    fn credential_paths_need_a_card_outside_full_access() {
         let f = fixture();
-        let sensitive = [
-            ".ssh/id_ed25519",
-            ".aws/credentials",
-            ".gnupg/private-keys-v1.d/k.key",
-            ".config/gcloud/credentials.db",
-            ".azure/msal_token_cache.json",
-            "Library/Keychains/login.keychain-db",
-            "Library/Cookies/Cookies.binarycookies",
-            "Library/Safari/History.db",
-            "Library/Containers/com.apple.Safari/Data/x",
-            "Library/Application Support/Google/Chrome/Default/Login Data",
-            "Library/Application Support/Firefox/Profiles/p/logins.json",
-            ".SSH/id_rsa",
-        ];
-        for rel in sensitive {
-            let path = f.home.join(rel);
-            // Even with the whole home as an allowed folder.
-            let call = NativeToolCall::ReadFile { path: &path };
-            for mode in [BotMode::Supervised, BotMode::Auto] {
-                let b = bot(mode, &[&f.home]);
+        let mut paths: Vec<PathBuf> = CREDENTIAL_PATHS.iter().map(|p| f.home.join(p)).collect();
+        paths.extend(
+            [
+                ".ssh/id_ed25519",
+                ".config/gh/hosts.yml",
+                ".codex/auth.json",
+                ".claude/.credentials.json",
+                ".kube/config",
+                "Library/Messages/chat.db",
+                "Library/Mail/V10/x.emlx",
+                "Library/Application Support/Google/Chrome/Default/Login Data",
+                "Library/Application Support/BraveSoftware/Brave-Browser/Default/Cookies",
+                "Library/Application Support/Microsoft Edge/Default/Login Data",
+                "Library/Application Support/Arc/User Data/Default/Cookies",
+                "Library/Application Support/Vivaldi/Default/Login Data",
+                "Library/Application Support/com.operasoftware.Opera/Login Data",
+                "Library/Application Support/Firefox/Profiles/p/logins.json",
+                "Library/Containers/com.apple.Safari/Data/x",
+                ".python_history",
+                ".node_repl_history",
+                ".SSH/id_rsa",
+            ]
+            .iter()
+            .map(|p| f.home.join(p)),
+        );
+        let roots = f.roots();
+        for path in &paths {
+            for call in [
+                NativeToolCall::ReadFile { path },
+                NativeToolCall::WriteFile { path },
+            ] {
+                for mode in [BotMode::Supervised, BotMode::Auto] {
+                    // Even with the whole home as an allowed folder.
+                    let b = bot(mode, &[&f.home]);
+                    assert_eq!(
+                        decide_native(&b, &f.bot_dir, &call, false, InboxOrigin::Local, &roots),
+                        Decision::AskCard,
+                        "{path:?} {mode:?}"
+                    );
+                }
+                let full = bot(BotMode::FullAccess, &[]);
                 assert_eq!(
-                    local(&b, &f, &call, false),
-                    Decision::AskCard,
-                    "{rel} {mode:?}"
-                );
-                let w = NativeToolCall::WriteFile { path: &path };
-                assert_eq!(
-                    local(&b, &f, &w, false),
-                    Decision::AskCard,
-                    "{rel} {mode:?}"
+                    decide_native(&full, &f.bot_dir, &call, false, InboxOrigin::Local, &roots),
+                    Decision::Execute,
+                    "{path:?}"
                 );
             }
-            let full = bot(BotMode::FullAccess, &[]);
-            assert_eq!(local(&full, &f, &call, false), Decision::Execute, "{rel}");
         }
-        // Auto shell with the home allowed still asks inside ~/.ssh.
+        // Existing locations: case is folded by identity, a link is judged by its target.
         let ssh = f.home.join(".ssh");
         fs::create_dir_all(&ssh).unwrap();
+        fs::write(f.home.join(".netrc"), "machine x").unwrap();
         let b = bot(BotMode::Auto, &[&f.home]);
         assert_eq!(
             local(&b, &f, &NativeToolCall::Shell { cwd: &ssh }, false),
             Decision::AskCard
         );
-        // A link from the work folder into ~/.ssh is judged by its target.
         symlink(&ssh, f.work.join("keys")).unwrap();
         let p = resolve(&f.work, "keys/id_rsa", &f.home).unwrap();
         assert_eq!(
             read(&f, BotMode::Auto, InboxOrigin::Local, &p),
             Decision::AskCard
         );
-        // A neighbour with a shared prefix is not covered.
         assert_eq!(
             read(
                 &f,
                 BotMode::Auto,
                 InboxOrigin::Local,
-                &f.home.join(".sshx/a")
+                &f.home.join(".NETRC")
             ),
-            Decision::Execute
+            Decision::AskCard
         );
+        // Neighbours with a shared prefix, and a history file below the home, are not covered.
+        for free in [
+            ".sshx/a",
+            ".netrc.bak",
+            "notes/.zsh_history_notes",
+            "src/.x_history",
+        ] {
+            assert_eq!(
+                read(&f, BotMode::Auto, InboxOrigin::Local, &f.home.join(free)),
+                Decision::Execute,
+                "{free}"
+            );
+        }
     }
 
     #[test]
@@ -726,7 +984,14 @@ mod tests {
                 NativeToolCall::WriteFile { path: &out },
             ] {
                 assert_eq!(
-                    decide_native(&b, &f.bot_dir, &call, false, InboxOrigin::Webhook, &f.home),
+                    decide_native(
+                        &b,
+                        &f.bot_dir,
+                        &call,
+                        false,
+                        InboxOrigin::Webhook,
+                        &f.roots()
+                    ),
                     Decision::AskCard,
                     "{mode:?} {call:?}"
                 );

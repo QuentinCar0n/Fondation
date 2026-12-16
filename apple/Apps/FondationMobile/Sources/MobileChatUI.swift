@@ -136,9 +136,19 @@ struct MobileEmptyThreadState: View {
     let page: TimelinePage
     @Environment(\.colorScheme) private var scheme
 
+    @Environment(\.mobileBotChrome) private var botChrome
+
     private var working: Bool { page.thread.runState.isWorking }
 
     var body: some View {
+        if let botChrome {
+            MobileBotEmptyThread(bot: botChrome, working: working)
+        } else {
+            genericBody
+        }
+    }
+
+    private var genericBody: some View {
         VStack(spacing: 10) {
             Image(systemName: working ? "sparkles" : "bubble.left.and.text.bubble.right")
                 .font(.system(size: 28, weight: .light))

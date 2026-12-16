@@ -1,0 +1,46 @@
+import FondationKit
+import SwiftUI
+
+// [bots] Set by the bot page on its embedded thread view: the conversation reads as a chat with the
+// bot (its name in the composer, its face on an empty thread) and drops the coding chrome a bot does
+// not use (model chip, devices pill). Nil everywhere else.
+
+struct MobileBotChrome: Equatable {
+    let name: String
+    let avatar: String
+}
+
+private struct MobileBotChromeKey: EnvironmentKey {
+    static let defaultValue: MobileBotChrome? = nil
+}
+
+extension EnvironmentValues {
+    var mobileBotChrome: MobileBotChrome? {
+        get { self[MobileBotChromeKey.self] }
+        set { self[MobileBotChromeKey.self] = newValue }
+    }
+}
+
+/// Empty home thread of a bot: its face, its name, one line on what to do.
+struct MobileBotEmptyThread: View {
+    let bot: MobileBotChrome
+    let working: Bool
+
+    var body: some View {
+        VStack(spacing: 14) {
+            MobileBotAvatar(avatar: bot.avatar, name: bot.name, size: 64)
+            Text(bot.name)
+                .font(.system(size: 30, weight: .semibold, design: .serif))
+                .foregroundStyle(T3M.fg)
+            Text(working ? "Getting ready…" : "Tell \(bot.name) what to do. It works on your Mac and asks before anything sensitive.")
+                .font(.system(size: 15))
+                .foregroundStyle(T3M.muted)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 290)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 120)
+        .padding(.bottom, 24)
+        .accessibilityElement(children: .combine)
+    }
+}

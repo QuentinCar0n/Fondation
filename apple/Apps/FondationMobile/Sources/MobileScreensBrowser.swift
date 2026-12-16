@@ -65,12 +65,14 @@ struct MobileScreensThreadPreviewControls: View {
     @Bindable var store: FondationStoreViewModel
     let threadId: String
     private let registry = MobileScreensPreviewRegistry.shared
+    @Environment(\.mobileBotChrome) private var botChrome
 
     private var bootedDevices: [DeviceInfo] { store.devices.filter { $0.state == "Booted" } }
 
     var body: some View {
         let tabs = registry.tabs
-        let devices = bootedDevices
+        // [bots] simulators booted on the Mac say nothing about a bot's conversation.
+        let devices = botChrome == nil ? bootedDevices : []
         VStack(spacing: 8) {
             if let fid = registry.floatingTabId, let tab = tabs.first(where: { $0.tabId == fid }) {
                 MobileScreensBrowserFloat(tab: tab, daemon: store.baseURL,

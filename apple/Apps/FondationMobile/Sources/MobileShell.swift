@@ -11,6 +11,7 @@ import UniformTypeIdentifiers
 /// composer T3, panneau droit en tiroir, tiroir terminal et popover "Thread details".
 struct MobileShellView: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.mobileBotChrome) private var botChrome // [bots] MobileBotChrome.swift
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Bindable var store: FondationStoreViewModel
     let voice: VoiceController
@@ -1179,7 +1180,7 @@ struct MobileShellView: View {
                     }
                 }
                 // iPhone : logo du fournisseur et pastille du compte à portée du pouce, juste après le +.
-                if !isPad { compactModelChip }
+                if !isPad && botChrome == nil { compactModelChip } // [bots] the bot's engine is set in its Settings
                 Spacer(minLength: 4)
                 if let tid = store.selectedThreadId { MobileThreadB1CompactControl(store: store, threadId: tid) } // [threads-B1]
                 if isPad { modelChip }
@@ -2027,6 +2028,7 @@ struct MobileShellView: View {
             return t.providerInstanceId.hasPrefix("claude")
                 ? "Send feedback to decline this request" : "Send a message to decline and redirect the agent"
         }
+        if let botChrome { return "Message \(botChrome.name)" }
         return "Ask anything. @ files, $ skills, / commands"
     }
 

@@ -64,6 +64,7 @@ struct FondationMobileApp: App {
             .msDebugDeepLinks(store: store) // [ios-settings] liens de test, Debug seulement
             .msDictationLive(store: store) // [voice] Live Activity de dictée, alertes micro, dictées enregistrées
             .mobileWidgetPublisher(store: store) // [ios-parity2] widgets Agents et Usage, raccourcis de l'icône
+            .mobileWhatsNew(store: store) // release notes, once per edition (MobileWhatsNew.swift)
             .task {
                 // iOS navigates by pushed routes: the store must never pick a thread on its own.
                 // Without this, the first shell after launch selected the latest thread and the

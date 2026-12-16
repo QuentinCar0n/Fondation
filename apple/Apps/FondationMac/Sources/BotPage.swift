@@ -2,16 +2,32 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-/// The four tabs of a bot's page (docs/bots/SPEC.md 8.1).
+/// The tabs of a bot's page (docs/bots/SPEC.md 8.1 and 13.7): Today and Conversation in the bar,
+/// Screen, Journal and Settings in its overflow menu.
 enum BotTab: String, CaseIterable {
-    case conversation, screen, journal, settings
+    case today, conversation, screen, journal, settings
+
+    /// Shown in the bar; the others go in the overflow menu.
+    static let primary: [BotTab] = [.today, .conversation]
+    static let overflow: [BotTab] = [.screen, .journal, .settings]
 
     var title: String {
         switch self {
+        case .today: "Today"
         case .conversation: "Conversation"
         case .screen: "Screen"
         case .journal: "Journal"
         case .settings: "Settings"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .today: "sun.max"
+        case .conversation: "bubble.left.and.bubble.right"
+        case .screen: "display"
+        case .journal: "list.bullet.rectangle"
+        case .settings: "gearshape"
         }
     }
 }
@@ -31,6 +47,8 @@ struct BotPage: View {
             if let bot = store.bots.first(where: { $0.id == botId }) {
                 Group {
                     switch tab {
+                    case .today: BotTodayTab(store: store, bot: bot, openConversation: { tab = .conversation },
+                                             openSettings: { tab = .settings })
                     case .conversation: Color.clear
                     case .screen: BotScreenTab(store: store, bot: bot)
                     case .journal: BotJournalTab(store: store, bot: bot)
@@ -46,7 +64,8 @@ struct BotPage: View {
 }
 
 /// Top of a bot's page: avatar, name, status (with the reason of a block and "Open Settings" for
-/// a missing permission), Pause or Resume, then the tab bar.
+/// a missing permission), the "✦ Proactive" pill of a proactive bot, Pause or Resume, then the
+/// tab bar.
 struct BotPageHeader: View {
     @Bindable var store: FondationStoreViewModel
     let botId: String
@@ -56,6 +75,7 @@ struct BotPageHeader: View {
     @State private var actionError: String?
     /// The list was fetched once since the page opened: a missing bot is gone, not loading.
     @State private var listChecked = false
+    @State private var proactive = BotProactiveStore.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -66,7 +86,7 @@ struct BotPageHeader: View {
                 if let actionError {
                     Text(actionError).font(.system(size: 12)).foregroundStyle(FondationPalette.diffRed)
                 }
-                BotTabBar(tab: $tab)
+                BotTabBar(tab: $tab, needsYou: proactive.needsYouCount(bot.id))
             } else if listChecked {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("This bot no longer exists").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3.fg(scheme))
@@ -90,12 +110,13 @@ struct BotPageHeader: View {
             listChecked = false
             if !store.bots.contains(where: { $0.id == botId }) { await store.loadBots() }
             listChecked = true
+            await proactive.refresh(botId, store: store)
         }
     }
 
     private func identity(_ bot: Bot) -> some View {
         HStack(spacing: 12) {
-            BotAvatar(avatar: bot.avatar, name: bot.name, size: 30)
+            BotAvatar(avatar: bot.avatar, name: bot.name, size: 36)
             VStack(alignment: .leading, spacing: 3) {
                 Text(bot.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
                 HStack(spacing: 6) {
@@ -110,10 +131,16 @@ struct BotPageHeader: View {
                 .accessibilityElement(children: .combine)
             }
             Spacer(minLength: 12)
+            if let feed = proactive.feed(bot.id), feed.proactive.enabled {
+                ProactivePill(feed: feed)
+                    .onTapGesture { tab = .settings }
+                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            }
             // The Screen tab has its own "Take control" and "Resume".
             if tab != .screen { pauseButton(bot) }
         }
         .padding(.top, 6)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: proactive.isProactive(bot.id))
     }
 
     @ViewBuilder
@@ -177,31 +204,82 @@ struct BotPageHeader: View {
     }
 }
 
-/// Tab bar of the bot page: text tabs with an underline on the open one.
+/// Tab bar of the bot page: Today and Conversation with an underline on the open one, then
+/// "Screen · Journal · Settings" in an overflow menu on the right (the open one is named there).
 struct BotTabBar: View {
     @Binding var tab: BotTab
+    var needsYou = 0
     @Environment(\.colorScheme) private var scheme
+    @Namespace private var underline
 
     var body: some View {
-        HStack(spacing: 18) {
-            ForEach(BotTab.allCases, id: \.self) { t in
-                Button { tab = t } label: {
-                    Text(t.title)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(t == tab ? T3.fg(scheme) : T3.fgMuted(scheme))
-                        .padding(.vertical, 8)
-                        .overlay(alignment: .bottom) {
-                            Rectangle().fill(t == tab ? T3.fg(scheme) : .clear).frame(height: 2)
+        HStack(spacing: 20) {
+            ForEach(BotTab.primary, id: \.self) { t in
+                Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { tab = t } } label: {
+                    HStack(spacing: 6) {
+                        Text(t.title)
+                        if t == .today, needsYou > 0 {
+                            Text("\(needsYou)")
+                                .font(.system(size: 10.5, weight: .bold).monospacedDigit())
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 5).frame(minWidth: 16, minHeight: 16)
+                                .background(Capsule().fill(BotProactiveStyle.pink))
+                                .contentTransition(.numericText())
                         }
-                        .contentShape(Rectangle())
+                    }
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(t == tab ? T3.fg(scheme) : T3.fgMuted(scheme))
+                    .padding(.vertical, 9)
+                    .overlay(alignment: .bottom) {
+                        if t == tab {
+                            Rectangle().fill(BotProactiveStyle.pink).frame(height: 2)
+                                .matchedGeometryEffect(id: "underline", in: underline)
+                        }
+                    }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(t == tab ? .isSelected : [])
+                .accessibilityLabel(t == .today && needsYou > 0 ? "Today, \(needsYou) need you" : t.title)
             }
             Spacer()
+            overflowMenu
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Bot tabs")
+    }
+
+    private var overflowMenu: some View {
+        let open = BotTab.overflow.contains(tab)
+        return Menu {
+            ForEach(BotTab.overflow, id: \.self) { t in
+                Button { tab = t } label: { Label(t.title, systemImage: t == tab ? "checkmark" : t.symbol) }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                if open {
+                    Text(tab.title).foregroundStyle(T3.fg(scheme))
+                } else {
+                    Text(BotTab.overflow.map(\.title).joined(separator: " · "))
+                }
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+            }
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(T3.fgMuted(scheme))
+            .padding(.vertical, 9)
+            .overlay(alignment: .bottom) {
+                if open {
+                    Rectangle().fill(BotProactiveStyle.pink).frame(height: 2)
+                        .matchedGeometryEffect(id: "underline", in: underline)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel("More tabs")
     }
 }
 

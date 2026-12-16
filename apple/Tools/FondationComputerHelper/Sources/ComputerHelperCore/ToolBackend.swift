@@ -98,6 +98,7 @@ public struct BannerState: Sendable, Equatable {
 
 /// Everything `status` reports from the state, read in one actor hop.
 public struct HelperStateSnapshot: Sendable, Equatable {
+    public var bootId: String
     public var stopped: Bool
     public var takeover: Bool
     public var lastUserEventMs: Int64?
@@ -118,16 +119,23 @@ public struct Admission: Sendable {
 /// Banners: one per bot (`BannerState.key`). A turn is active while any banner is `running`
 /// and the helper is not stopped; real user events then set the takeover mark.
 ///
-/// Takeover clearing: `set_stopped` and `ack_user_events` (an approval card was answered)
-/// always clear the mark. A `running` or `hidden` banner
+/// Takeover clearing: `set_stopped`, `ack_user_events` (an approval card was answered) and
+/// `reset_banners` always clear the mark. A `running` or `hidden` banner
 /// clears it only when no other bot is still `running` (another bot's turn keeps its
 /// detection). `paused` never clears it. The daemon sends `running` at turn start and on
 /// resume, `paused` when it pauses, `hidden` at turn end, `ack_user_events` after a card
 /// answer.
 ///
+/// Resync: a new helper process has no banner and is not stopped. It reports a fresh `bootId`
+/// in `status`; the daemon then sends `reset_banners`, `set_stopped` and one banner per running
+/// turn, so the takeover detection and the refusals come back without waiting for a new turn.
+///
 /// The screen lock has one source of truth, `setScreenLocked`, which Task 18 drives from the
 /// lock notifications; `status` and the refusals both read it.
 public actor HelperState {
+    /// Random id of this helper process, reported in `status`: a new value tells the daemon
+    /// the helper restarted and holds none of its state.
+    public nonisolated let bootId: String
     public private(set) var stopped: Bool
     public private(set) var takeover: TakeoverDetector
     public private(set) var banners: [String: BannerState] = [:]
@@ -138,7 +146,8 @@ public actor HelperState {
     /// as no paused resumable banner remains (a stale request would resume a later takeover).
     public private(set) var resumeRequested: Bool = false
     /// Set by a banner's Stop button or the stop hotkey while not stopped; cleared by
-    /// `set_stopped true`.
+    /// `set_stopped` (either value: the daemon has answered) and `reset_banners`. Actions are
+    /// refused while it is set, before the daemon's next poll turns it into a global stop.
     public private(set) var stopRequested: Bool = false
     /// Counts turn starts and resumes: a banner moving to `running` from any other phase, and
     /// `ack_user_events`. The backend drops its cached ScreenCaptureKit content when it changes.
@@ -148,7 +157,11 @@ public actor HelperState {
     /// memory only (tests, stdio mode).
     private let neverCapturePath: String?
 
-    public init(stopped: Bool = false, screenLocked: Bool = false, neverCapturePath: String? = nil) {
+    public init(
+        stopped: Bool = false, screenLocked: Bool = false, neverCapturePath: String? = nil,
+        bootId: String = UUID().uuidString
+    ) {
+        self.bootId = bootId
         self.stopped = stopped
         self.takeover = TakeoverDetector()
         self.neverCapturePath = neverCapturePath
@@ -172,8 +185,18 @@ public actor HelperState {
 
     public func setStopped(_ value: Bool) {
         stopped = value
-        if value { stopRequested = false }
+        stopRequested = false
         takeover.clear()
+    }
+
+    /// `reset_banners`: the daemon is about to send its whole state (after a daemon start, a
+    /// helper relaunch or a reconnect). Drops every banner, the takeover mark and the banner's
+    /// pending Resume and Stop requests; `lastUserEvent` is kept for the idle count.
+    public func resetBanners() {
+        banners = [:]
+        takeover.clear()
+        resumeRequested = false
+        stopRequested = false
     }
 
     public func setBanner(_ value: BannerState) {
@@ -233,11 +256,12 @@ public actor HelperState {
     }
 
     /// Refusal for a tool call right now, in the daemon's order (`policy.rs`): stop, lock,
-    /// takeover. Reads are refused only by the lock. Takeover covers the mark and a paused
-    /// banner while no other bot runs (the daemon pauses every running turn on a takeover).
+    /// takeover. Reads are refused only by the lock. Stop covers a pending Stop request of the
+    /// banner too. Takeover covers the mark and a paused banner while no other bot runs (the
+    /// daemon pauses every running turn on a takeover).
     public func refusal(forTool tool: String) -> HelperFailure? {
         let action = HelperTools.isAction(tool)
-        if action && stopped { return .stopped }
+        if action && (stopped || stopRequested) { return .stopped }
         if screenLocked { return .screenLocked }
         if action && (takeover.takenOver || (anyPaused && !anyRunning)) {
             return .userTookControl
@@ -266,7 +290,7 @@ public actor HelperState {
 
     public func snapshot() -> HelperStateSnapshot {
         HelperStateSnapshot(
-            stopped: stopped, takeover: takeover.takenOver,
+            bootId: bootId, stopped: stopped, takeover: takeover.takenOver,
             lastUserEventMs: takeover.lastUserEventMs, screenLocked: screenLocked,
             resumeRequested: resumeRequested, stopRequested: stopRequested)
     }

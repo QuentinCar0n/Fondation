@@ -6,7 +6,8 @@ import Foundation
 /// `EventMarker.value` are the helper's own and are ignored. Any other event refreshes
 /// `lastUserEvent` (the daemon uses it for the auto-resume after 120 s idle) and, during an
 /// active turn, sets the takeover mark. The mark stays until `clear()`, which `HelperState`
-/// calls on `set_banner` and `set_stopped` (see `HelperState`).
+/// calls on `set_banner`, `set_stopped`, `ack_user_events` and `reset_banners` (see
+/// `HelperState`).
 public struct TakeoverDetector: Sendable, Equatable {
     public private(set) var takenOver: Bool = false
     public var lastUserEvent: Date?

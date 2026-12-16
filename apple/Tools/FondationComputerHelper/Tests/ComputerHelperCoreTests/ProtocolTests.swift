@@ -62,7 +62,7 @@ struct ProtocolTests {
         let err = try jsonValue(await router.handle(line: requestLine("click", "{}", token: "nope")))
         #expect(err == .object([
             "id": .string("r1"), "ok": .bool(false),
-            "error": .object(["code": .string("invalid_args"), "message": .string("bad token")]),
+            "error": .object(["code": .string("unauthorized"), "message": .string("bad token")]),
         ]))
 
         let status = try jsonValue(await router.handle(line: requestLine("status")))
@@ -71,8 +71,10 @@ struct ProtocolTests {
             "running", "accessibility", "screenRecording", "version", "screenLocked",
             "frontmostApp", "takeover", "lastUserEventMs", "stopped", "resumeRequested",
             "stopRequested",
-            // Task 18 addition, ignored by serde until the daemon reads it.
+            // Task 18 addition, read by the daemon for permission blocks.
             "inputMonitoring",
+            // Helper process id: a change makes the daemon resync.
+            "bootId",
         ]
         #expect(Set(s.keys).isSubset(of: rustStatusKeys))
         #expect(s["running"] == .bool(true))
@@ -108,7 +110,7 @@ struct ProtocolTests {
     @Test func errorCodesMatchRust() {
         #expect(HelperErrorCode.allCases.map(\.rawValue).sorted() == [
             "helper_unavailable", "invalid_args", "not_found", "permission_missing",
-            "screen_locked", "stopped", "user_took_control",
+            "screen_locked", "stopped", "unauthorized", "user_took_control",
         ])
     }
 }

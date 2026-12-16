@@ -64,6 +64,9 @@ public final class RequestRouter: Sendable {
             case HelperTools.ackUserEvents:
                 await state.ackUserEvents()
                 return .success(id: req.id)
+            case HelperTools.resetBanners:
+                await state.resetBanners()
+                return .success(id: req.id)
             case HelperTools.neverCapture:
                 var list: [String]?
                 if let items = req.args["bundleIds"]?.arrayValue {
@@ -85,6 +88,7 @@ public final class RequestRouter: Sendable {
         var st = await backend.status()
         let snap = await state.snapshot()
         st.running = true
+        st.bootId = snap.bootId
         st.stopped = snap.stopped
         st.takeover = snap.takeover
         st.lastUserEventMs = snap.lastUserEventMs

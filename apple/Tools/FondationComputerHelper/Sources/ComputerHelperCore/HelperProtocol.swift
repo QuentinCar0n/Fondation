@@ -148,6 +148,9 @@ public enum HelperErrorCode: String, Codable, Sendable, CaseIterable {
     case stopped = "stopped"
     case notFound = "not_found"
     case invalidArgs = "invalid_args"
+    /// The request token does not match `computer.token` (another daemon rewrote it). The
+    /// daemon reads it as `helper_unavailable`, never as an argument error.
+    case unauthorized = "unauthorized"
 }
 
 /// `HelperErrorBody` on the Rust side. `code` stays a string on the wire.
@@ -208,16 +211,19 @@ public struct HelperStatusDTO: Codable, Sendable, Equatable {
     public var stopped: Bool
     public var resumeRequested: Bool
     public var stopRequested: Bool
-    /// Input Monitoring granted and the takeover tap running. Helper-side addition: Rust's
-    /// `HelperStatus` has no `deny_unknown_fields`, so it ignores the key until the daemon
-    /// reads it.
+    /// Input Monitoring granted and the takeover tap running. The daemon lifts a bot's
+    /// "input monitoring permission missing" block once it reads true.
     public var inputMonitoring: Bool
+    /// `HelperState.bootId`: random per helper process. A change tells the daemon to resync
+    /// (`reset_banners`, `set_stopped`, banners).
+    public var bootId: String?
 
     public init(
         running: Bool = true, accessibility: Bool = false, screenRecording: Bool = false,
         version: String = "", screenLocked: Bool = false, frontmostApp: String? = nil,
         takeover: Bool = false, lastUserEventMs: Int64? = nil, stopped: Bool = false,
-        resumeRequested: Bool = false, stopRequested: Bool = false, inputMonitoring: Bool = false
+        resumeRequested: Bool = false, stopRequested: Bool = false, inputMonitoring: Bool = false,
+        bootId: String? = nil
     ) {
         self.running = running
         self.accessibility = accessibility
@@ -231,6 +237,7 @@ public struct HelperStatusDTO: Codable, Sendable, Equatable {
         self.resumeRequested = resumeRequested
         self.stopRequested = stopRequested
         self.inputMonitoring = inputMonitoring
+        self.bootId = bootId
     }
 }
 
@@ -299,7 +306,7 @@ public struct HelperFailure: Error, Sendable, Equatable {
         self.message = message
     }
 
-    public static let badToken = HelperFailure(.invalidArgs, "bad token")
+    public static let badToken = HelperFailure(.unauthorized, "bad token")
     public static let badRequest = HelperFailure(.invalidArgs, "bad request")
     public static let stopped = HelperFailure(.stopped, "bots are stopped")
     public static let screenLocked = HelperFailure(.screenLocked, "screen is locked")
@@ -317,9 +324,12 @@ public enum HelperTools {
     /// Sent by the daemon once an approval card is answered (approve once, approve for the
     /// session, deny): the user's input that answered it is not a takeover. No args.
     public static let ackUserEvents = "ack_user_events"
+    /// Sent by the daemon before it resyncs the helper: drop every banner, the takeover mark
+    /// and the pending Resume and Stop requests. No args.
+    public static let resetBanners = "reset_banners"
 
     public static let control: Set<String> = [
-        status, setBanner, setStopped, neverCapture, inspect, ackUserEvents,
+        status, setBanner, setStopped, neverCapture, inspect, ackUserEvents, resetBanners,
     ]
 
     /// Reads (`READ_TOOLS` in `policy.rs`); every other tool is an action.

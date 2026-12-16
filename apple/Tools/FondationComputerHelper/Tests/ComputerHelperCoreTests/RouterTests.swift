@@ -11,11 +11,11 @@ struct RouterTests {
         let (router, backend, _) = makeRouter()
         for token in ["nope", "", testToken + "0", String(testToken.dropLast())] {
             let r = try decodeResponse(await router.handle(line: requestLine("ax_press", token: token)))
-            #expect(r.error == HelperErrorBody(code: .invalidArgs, message: "bad token"))
+            #expect(r.error == HelperErrorBody(code: .unauthorized, message: "bad token"))
         }
         // Missing token, and control requests too.
         let missing = try decodeResponse(await router.handle(line: requestLine("status", token: nil)))
-        #expect(missing.error == HelperErrorBody(code: .invalidArgs, message: "bad token"))
+        #expect(missing.error == HelperErrorBody(code: .unauthorized, message: "bad token"))
         let stop = try decodeResponse(await router.handle(line: requestLine("set_stopped", token: "x")))
         #expect(stop.error?.message == "bad token")
         // No expected token at all: everything is refused.
@@ -305,6 +305,7 @@ struct RouterTests {
         _ = await router.handle(line: requestLine("set_stopped", #"{"stopped":false}"#))
         _ = await router.handle(line: requestLine("never_capture", #"{"bundleIds":[]}"#))
         _ = await router.handle(line: requestLine("ack_user_events"))
+        _ = await router.handle(line: requestLine("reset_banners"))
         #expect(backend.callNames.isEmpty)
         _ = await router.handle(line: requestLine("status"))
         _ = await router.handle(line: requestLine("inspect", #"{"tool":"click","args":{}}"#))
@@ -324,9 +325,10 @@ struct RouterTests {
         #expect(st.result?["resumeRequested"] == .bool(false) && st.result?["stopRequested"] == .bool(false))
     }
 
-    /// m8: `set_stopped false` (daemon start-up) keeps a pending stop; a `paused` banner keeps
-    /// a pending resume.
-    @Test func pendingBannerRequestsSurviveUnrelatedAnswers() async throws {
+    /// M3: any `set_stopped` answers a pending stop (the daemon read it before it sent either
+    /// value), so a stale one never stops the next turn; a `paused` banner keeps a pending
+    /// resume.
+    @Test func setStoppedAnswersAPendingStopEitherWay() async throws {
         let (router, _, state) = makeRouter()
         await state.setBanner(BannerState(botName: "Ada", phase: .paused, resumable: true))
         await state.requestStop()
@@ -334,7 +336,57 @@ struct RouterTests {
         _ = await router.handle(line: requestLine("set_stopped", #"{"stopped":false}"#))
         _ = await router.handle(line: requestLine("set_banner", #"{"botName":"Bob","state":"paused"}"#))
         let st = try decodeResponse(await router.handle(line: requestLine("status")))
-        #expect(st.result?["stopRequested"] == .bool(true) && st.result?["resumeRequested"] == .bool(true))
+        #expect(st.result?["stopRequested"] == .bool(false) && st.result?["resumeRequested"] == .bool(true))
+    }
+
+    /// M3: the banner's Stop refuses actions at once, before the daemon's next poll; reads
+    /// are still served.
+    @Test func pendingStopRefusesActions() async throws {
+        let (router, backend, state) = makeRouter()
+        _ = await router.handle(line: requestLine("set_banner", #"{"botName":"Ada","state":"running"}"#))
+        await state.requestStop()
+        #expect(try decodeResponse(await router.handle(line: requestLine("click"))).error?.code == "stopped")
+        #expect(try decodeResponse(await router.handle(line: requestLine("app_list"))).ok)
+        #expect(backend.callNames == ["app_list"])
+        _ = await router.handle(line: requestLine("set_stopped", #"{"stopped":false}"#))
+        #expect(try decodeResponse(await router.handle(line: requestLine("click"))).ok)
+    }
+
+    /// C1: `reset_banners` drops every banner, the takeover mark and the pending requests, so
+    /// the daemon's resync starts from a clean helper. The idle time is kept.
+    @Test func resetBannersClearsBannersMarkAndRequests() async throws {
+        let (router, backend, state) = makeRouter()
+        await state.setBanner(BannerState(botId: "a", botName: "Ada", phase: .running))
+        await state.setBanner(BannerState(botId: "b", botName: "Bob", phase: .paused, resumable: true))
+        let t = Date()
+        await state.observeUserEvent(userData: 0, at: t)
+        await state.requestResume()
+        await state.requestStop()
+        let r = try decodeResponse(await router.handle(line: requestLine("reset_banners")))
+        #expect(r.ok)
+        #expect(await state.banners.isEmpty)
+        #expect(await !state.turnActive)
+        #expect(await !state.takeover.takenOver)
+        #expect(await state.takeover.lastUserEvent == t)
+        let st = try decodeResponse(await router.handle(line: requestLine("status")))
+        #expect(st.result?["resumeRequested"] == .bool(false) && st.result?["stopRequested"] == .bool(false))
+        #expect(st.result?["takeover"] == .bool(false))
+        #expect(backend.callNames == ["status"])
+        // The daemon then sends its banner again: detection is back.
+        _ = await router.handle(line: requestLine("set_banner", #"{"botId":"a","botName":"Ada","state":"running"}"#))
+        #expect(await state.observeUserEvent(userData: 0, at: Date()))
+    }
+
+    /// C1: `status` carries the process's `bootId`, the same at every call; a new helper
+    /// (a new state) has another.
+    @Test func statusCarriesABootId() async throws {
+        let (router, _, state) = makeRouter()
+        let a = try decodeResponse(await router.handle(line: requestLine("status")))
+        let b = try decodeResponse(await router.handle(line: requestLine("status")))
+        #expect(a.result?["bootId"] == .string(state.bootId))
+        #expect(b.result?["bootId"] == a.result?["bootId"])
+        #expect(!state.bootId.isEmpty)
+        #expect(HelperState().bootId != state.bootId)
     }
 
     /// `set_stopped` during a long `type`: the backend checks between characters and the

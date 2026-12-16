@@ -531,12 +531,8 @@ impl FondationRuntime {
             self.store
                 .get_shell_snapshot(self.descriptor())
                 .ok()
-                // A bot's project is reserved for its bot: never the default.
                 .and_then(|s| {
-                    s.projects
-                        .iter()
-                        .find(|p| !fondation_orchestrator::is_bot_project(&p.id))
-                        .map(|p| p.id.clone())
+                    fondation_orchestrator::default_project(&s.projects).map(|p| p.id.clone())
                 })
                 .ok_or_else(|| "no project registered for scheduled task".to_string())?
         };

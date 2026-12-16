@@ -180,7 +180,7 @@ Chaque plan liste ses propres ajouts en fin de document. Points communs tranché
   projet `prj_bot_` ou avec un `link_origin` `bot:` (`BotProjectReserved`, « Bot projects are
   reserved for their bot. »). Seul `FondationRuntime::dispatch_bot_runtime` (qui appelle
   `decide_for_bot_runtime`) les crée : `bots_glue` l'utilise pour le projet et le thread maison.
-  Fork, sous-agent et `CreateThread` dont le `parent_thread_id` est un thread du même projet (side chat, threads créés par le provider pendant un tour du bot) restent permis s'ils n'ont pas de lien `bot:`. MCP
+  Fork, sous-agent et `CreateThread` dont le `parent_thread_id` est un thread non archivé du même projet (side chat, threads créés par le provider pendant un tour du bot) restent permis s'ils n'ont pas de lien `bot:`. MCP
   `t3_thread_launch` sans `project_id` ne choisit jamais un projet de bot. Un déplacement refusé
   par les règles des bots (`BotHomeThreadMove`, `MoveIntoBotProject`) rend 409 sur
   `/api/shell/threads/{id}/move`, comme turn-into-project et le handoff ; `/api/dispatch` garde

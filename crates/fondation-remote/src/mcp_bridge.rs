@@ -208,14 +208,11 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                     .and_then(Value::as_str)
                     .map(String::from)
                     .or_else(|| {
-                        // A bot's project is reserved for its bot: never the default.
                         rt.store
                             .get_shell_snapshot(rt.descriptor())
                             .ok()
                             .and_then(|s| {
-                                s.projects
-                                    .iter()
-                                    .find(|p| !fondation_orchestrator::is_bot_project(&p.id))
+                                fondation_orchestrator::default_project(&s.projects)
                                     .map(|p| p.id.clone())
                             })
                     })

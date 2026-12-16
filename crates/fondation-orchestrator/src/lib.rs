@@ -97,6 +97,12 @@ pub fn is_bot_project(project_id: &str) -> bool {
     project_id.starts_with("prj_bot_")
 }
 
+/// Default project of a run that names none (scheduled task, workflows labs, remote agent, MCP
+/// launch): the first one that is not a bot's, which is reserved for its bot.
+pub fn default_project<'a>(projects: impl IntoIterator<Item = &'a Project>) -> Option<&'a Project> {
+    projects.into_iter().find(|p| !is_bot_project(&p.id))
+}
+
 /// Whether the auto-settle ticker may settle `thread` at `now_ms` after `after_ms` of inactivity.
 /// `Err` names the first rule that keeps the thread out. Pure: the caller passes the clock.
 pub fn auto_settle_eligibility(
@@ -410,7 +416,8 @@ pub fn decide_for_bot_runtime(
 /// clients (`BotProjectReserved`):
 /// - `CreateProject` of a `prj_bot_` id;
 /// - `CreateThread` with a `bot:` link, anywhere;
-/// - `CreateThread` in a `prj_bot_` project without a parent thread of that same project.
+/// - `CreateThread` in a `prj_bot_` project without a parent thread of that same project that is
+///   not archived.
 ///
 /// A child of a thread already in the bot's project stays allowed: a side chat, or a thread the
 /// provider creates during a bot turn (`created_by_tool`, workflow members). Like forks and
@@ -430,10 +437,14 @@ pub fn guard_bot_project_reserved(
             let bot_link = link_origin
                 .as_deref()
                 .is_some_and(|o| o.starts_with("bot:"));
+            // A live parent only: once the bot is deleted its threads are archived, and nothing
+            // new attaches to them (R7-m1).
             let child_of_project = parent_thread_id
                 .as_deref()
                 .and_then(|p| state.threads.get(p))
-                .is_some_and(|parent| &parent.project_id == project_id);
+                .is_some_and(|parent| {
+                    &parent.project_id == project_id && parent.archived_at_ms.is_none()
+                });
             bot_link || (is_bot_project(project_id) && !child_of_project)
         }
         _ => false,
@@ -2892,6 +2903,43 @@ mod tests {
             decide(&s, child("c6", Some("home"), "bot:bot_a", false), 2000).err(),
             refused
         );
+    }
+
+    /// R7-m1: after the bot is deleted its home thread is archived; no child attaches to it.
+    #[test]
+    fn no_child_attaches_to_an_archived_bot_thread() {
+        let mut s = home_state();
+        archive_home(&mut s);
+        let side_chat = OrchestrationCommand::CreateThread {
+            thread_id: "c1".into(),
+            project_id: "prj_bot_a".into(),
+            title: "Side chat".into(),
+            provider_instance_id: "claude-default".into(),
+            model_id: None,
+            runtime_mode: RuntimeMode::Auto,
+            interaction_mode: InteractionMode::Default,
+            use_worktree: false,
+            base_branch: None,
+            parent_thread_id: Some("home".into()),
+            link_origin: Some("side_chat".into()),
+            is_side_chat: true,
+        };
+        assert_eq!(
+            decide(&s, side_chat, 3000).err(),
+            Some(OrchestratorError::BotProjectReserved)
+        );
+    }
+
+    /// The default project of a run that names none is never a bot's.
+    #[test]
+    fn default_project_skips_bot_projects() {
+        let s = home_state();
+        let mut projects: Vec<&Project> = s.projects.values().collect();
+        projects.sort_by(|a, b| b.id.cmp(&a.id));
+        assert_eq!(projects[0].id, "prj_bot_a", "the bot project comes first");
+        assert_eq!(default_project(projects).map(|p| p.id.as_str()), Some("p1"));
+        let only_bot = s.projects.values().filter(|p| p.id == "prj_bot_a");
+        assert!(default_project(only_bot).is_none());
     }
 
     #[test]

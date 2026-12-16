@@ -301,7 +301,7 @@ mod tests {
         }
     }
 
-    /// Replay `/createdthread`, `/sidechat` and `/workflow`: the items land in the timeline and the    /// Replay `/createdthread`, `/sidechat` and `/workflow`: the items land in the timeline and the
+    /// Replay `/createdthread`, `/sidechat` and `/workflow`: the items land in the timeline and the
     /// threads they open exist (child of the source thread; side chat flagged).
     #[tokio::test]
     async fn created_thread_and_workflow_members_are_real_threads() {

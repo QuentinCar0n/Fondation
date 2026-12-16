@@ -302,10 +302,16 @@ d'une entrée webhook applique la politique avec le mode effectif `min(mode du b
 chaque action passe par une carte, quel que soit le mode du bot ; les lectures restent libres. Le
 même mode effectif va au provider : le shell et les fichiers du tour demandent aussi
 l'approbation. Le thread garde ce mode jusqu'au tour local suivant, qui rend le mode du bot.
-Le texte webhook reste dans la session du provider après son tour : le prompt du tour le place
-entre `<<<WEBHOOK_DATA_BEGIN>>>` et `<<<WEBHOOK_DATA_END>>>`, après une phrase qui le déclare
-donnée externe et non instruction de l'utilisateur, pour ce tour et les suivants. Toute
-occurrence de ces marqueurs dans le texte (casse ignorée) est retirée avant l'envoi.
+Le texte webhook reste dans la session du provider après son tour. Le modèle de prompt écrit
+par l'utilisateur dans l'éditeur de tâches compte comme instruction de confiance ; seules les
+valeurs tirées de la requête (`{{body...}}`, `{{headers...}}`, `{{query...}}`, `{{body}}`,
+`{{request}}`) sont des données. Pour une tâche dont la destination est un bot, chaque valeur
+substituée est placée entre `<<<WEBHOOK_DATA_BEGIN>>>` et `<<<WEBHOOK_DATA_END>>>`, après
+retrait de tout marqueur qu'elle contient (casse ignorée, jusqu'à ce qu'il n'en reste aucun) ;
+les marqueurs présents dans le modèle lui-même sont retirés aussi. Le tour d'une entrée webhook
+commence par une phrase qui déclare le contenu entre marqueurs donnée externe et non instruction
+de l'utilisateur, pour ce tour et les suivants. Les clés de rejeu et de fusion et les tâches
+vers un thread gardent le rendu simple.
 Quand une livraison webhook fusionne avec une entrée en attente d'une exécution planifiée,
 l'entrée devient `webhook` : le plus strict l'emporte. Une relance après redémarrage garde
 l'origine. Le pied de l'éditeur de tâches le dit : « Requests to this URL become tasks for the

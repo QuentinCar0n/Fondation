@@ -1350,6 +1350,23 @@ async fn webhook_turn_cards_an_auto_bot_action() {
     assert_eq!(entries.len(), 2);
     assert_eq!(entries[0].origin, fondation_bots::InboxOrigin::Local);
     assert_eq!(entries[1].origin, fondation_bots::InboxOrigin::Webhook);
+    // The template the user wrote stays plain; only the request value is wrapped as data,
+    // after the preamble that names the markers.
+    let prompts: Vec<String> = d
+        .agent_log()
+        .into_iter()
+        .filter(|(t, _)| t == "PROMPT")
+        .map(|(_, v)| v.as_str().unwrap_or_default().to_string())
+        .collect();
+    let hook_prompt = prompts.last().expect("webhook turn ran");
+    let preamble = fondation_bots::engine_provider::WEBHOOK_PREAMBLE;
+    assert!(!prompts[0].contains(preamble), "{}", prompts[0]);
+    assert!(hook_prompt.contains(preamble), "{hook_prompt}");
+    assert!(
+        hook_prompt
+            .contains("Click in TextEdit for PR <<<WEBHOOK_DATA_BEGIN>>>7<<<WEBHOOK_DATA_END>>>"),
+        "{hook_prompt}"
+    );
     assert!(
         !d.helper_log()
             .iter()
@@ -1386,7 +1403,7 @@ async fn webhook_task(d: &Daemon, bot: &Value, task_id: &str, token: &str) {
         id: task_id.into(),
         project_id: "prj_none".into(),
         title: "On PR".into(),
-        prompt: "Click in TextEdit".into(),
+        prompt: "Click in TextEdit for PR {{body.pr}}".into(),
         provider_instance_id: PROVIDER.into(),
         runtime_mode: fondation_protocol::RuntimeMode::Auto,
         interval_secs: 86_400,

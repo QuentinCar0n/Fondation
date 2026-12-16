@@ -3,7 +3,8 @@ import SwiftUI
 
 /// [bots] "New bot" sheet on iPhone and iPad (docs/bots/SPEC.md 8.1 and 8.2): the same four
 /// templates as the Mac, which prefill persona, mode and allowed apps on the daemon, plus name,
-/// avatar (an emoji), provider and model. Creates the bot with `POST /api/bots`.
+/// avatar (an emoji) and engine (a provider and its model, or a native API with its vendor, model
+/// and key, `MobileBotEngineSection`). Creates the bot with `POST /api/bots`.
 struct MobileNewBotSheet: View {
     @Bindable var store: FondationStoreViewModel
     let onCreated: (Bot) -> Void
@@ -11,8 +12,9 @@ struct MobileNewBotSheet: View {
     @State private var template: BotTemplate = .assistant
     @State private var name = ""
     @State private var avatar = ""
-    @State private var providerId = ""
-    @State private var model = ""
+    @State private var engine = BotEngineDTO(kind: "")
+    /// Refusal of the last Create; a native one is shown under its engine field.
+    @State private var refusal: BotsAPIError?
     @State private var creating = false
     @State private var failure: String?
     @FocusState private var nameFocused: Bool
@@ -52,21 +54,7 @@ struct MobileNewBotSheet: View {
                     }
                     .padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 58)
                 }
-                MSSection("Engine", footer: "The agent that runs the bot's turns on your Mac, as for a thread.") {
-                    if store.providers.isEmpty {
-                        MSRowLayout(label: "No providers available", description: "Connect to your Mac to choose a provider.")
-                    } else {
-                        pickerRow("Provider", value: store.providers.first { $0.instanceId == providerId }?.label ?? "Choose",
-                                  options: store.providers.map { ($0.instanceId, $0.label) }) { id in
-                            providerId = id
-                            model = defaultModel(for: id)
-                        }
-                        MSSeparator()
-                        let models = store.providers.first { $0.instanceId == providerId }?.models ?? []
-                        pickerRow("Model", value: models.first { $0.id == model }?.label ?? (model.isEmpty ? "Default" : model),
-                                  options: models.map { ($0.id, $0.label) }) { model = $0 }
-                    }
-                }
+                MobileBotEngineSection(store: store, engine: $engine, refusal: refusal)
                 if let failure {
                     Text(failure).font(MSType.footnote).foregroundStyle(FondationPalette.diffRed)
                         .padding(.horizontal, 16)
@@ -85,7 +73,7 @@ struct MobileNewBotSheet: View {
                     } else {
                         Button("Create") { create() }
                             .fontWeight(.semibold)
-                            .disabled(providerId.isEmpty)
+                            .disabled(!Self.engineIsComplete(engine))
                     }
                 }
             }
@@ -93,9 +81,11 @@ struct MobileNewBotSheet: View {
         .presentationDetents([.large])
         .task {
             if store.providers.isEmpty { await store.refreshProviders() }
-            if providerId.isEmpty { pickDefaultProvider() }
+            if engine.kind.isEmpty { pickDefaultProvider() }
         }
-        .onChange(of: store.providers) { _, _ in if providerId.isEmpty { pickDefaultProvider() } }
+        .onChange(of: store.providers) { _, _ in if engine.kind.isEmpty { pickDefaultProvider() } }
+        // A new pick answers the refusal it was shown for.
+        .onChange(of: engine) { _, _ in refusal = nil }
     }
 
     /// What the template prefills (crates/fondation-bots/src/templates.rs).
@@ -119,47 +109,37 @@ struct MobileNewBotSheet: View {
         }
     }
 
-    private func pickerRow(_ label: String, value: String, options: [(String, String)], pick: @escaping (String) -> Void) -> some View {
-        Menu {
-            ForEach(options, id: \.0) { o in
-                Button { pick(o.0) } label: {
-                    if o.1 == value { Label(o.1, systemImage: "checkmark") } else { Text(o.1) }
-                }
-            }
-        } label: {
-            MSRowLayout(label: label, detail: value) {
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.chevron)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(MSPressStyle())
-        .accessibilityLabel("\(label), \(value)")
-    }
-
     private func pickDefaultProvider() {
         let available = store.providers.filter(\.available)
         let preferred = store.settings?.defaultProviderInstanceId
         guard let p = available.first(where: { $0.instanceId == preferred }) ?? available.first ?? store.providers.first else { return }
-        providerId = p.instanceId
-        model = defaultModel(for: p.instanceId)
+        engine = .provider(p.instanceId, model: p.defaultModel ?? p.models.first?.id ?? "")
     }
 
-    private func defaultModel(for id: String) -> String {
-        let p = store.providers.first { $0.instanceId == id }
-        return p?.defaultModel ?? p?.models.first?.id ?? ""
+    /// A provider with a model, or a native engine with vendor, model and key name. A missing
+    /// key does not block Create (the bot reports it at its first turn).
+    static func engineIsComplete(_ e: BotEngineDTO) -> Bool {
+        if e.isNative {
+            return !(e.vendor ?? "").isEmpty && !(e.model ?? "").isEmpty && !(e.secretId ?? "").isEmpty
+        }
+        return e.kind == "provider" && !(e.providerInstanceId ?? "").isEmpty && !(e.model ?? "").isEmpty
     }
 
     private func create() {
         let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let finalName = typed.isEmpty ? Self.suggestedName(template) : typed
         failure = nil
+        refusal = nil
         creating = true
         Task {
             let result = await store.createBot(name: finalName, avatar: avatar.trimmingCharacters(in: .whitespacesAndNewlines),
-                                               template: template, engine: .provider(providerId, model: model))
+                                               template: template, engine: engine)
             creating = false
             switch result {
             case .success(let bot): onCreated(bot)
+            case .failure(let e) where e.nativeRefusal != nil:
+                // Shown under its field (model, key...), not at the bottom.
+                refusal = e
             case .failure(let e): failure = e.message
             }
         }

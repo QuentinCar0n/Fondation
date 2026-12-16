@@ -46,6 +46,12 @@ public struct NativeEngineDraft: Equatable, Sendable {
         return models
     }
 
+    /// The key line on iPhone and iPad: where the key is when it is stored (the vault of the Mac
+    /// that runs the daemon, `host`), else what to paste. The key never stays on the device.
+    public static func keyHint(hasKey: Bool, host: String, label: String) -> String {
+        hasKey ? "Saved on \(host)" : "Paste your \(label) key"
+    }
+
     /// The key as it is sent: without the spaces or line breaks a paste brings around it.
     public static func trimmedKey(_ key: String) -> String { key.trimmingCharacters(in: .whitespacesAndNewlines) }
 

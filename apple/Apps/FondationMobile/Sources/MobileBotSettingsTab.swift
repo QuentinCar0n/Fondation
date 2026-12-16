@@ -27,6 +27,7 @@ struct MobileBotSettingsTab: View {
     @State private var macHome: String?
     @State private var confirmFullAccess = false
     @State private var confirmDelete = false
+    @State private var engineRefusal: BotsAPIError?
     @State private var notices = MobileBotNotices.shared
     @FocusState private var focus: Field?
 
@@ -158,65 +159,28 @@ struct MobileBotSettingsTab: View {
 
     // MARK: Engine and mode
 
-    @ViewBuilder
     private var engineSection: some View {
-        MSSection("Engine", footer: "The agent that runs the bot's turns, as for a thread.") {
-            if bot.engine.kind == "provider" {
-                menuRow("Provider", value: providerLabel, options: providerOptions) { setProvider($0) }
-                MSSeparator()
-                menuRow("Model", value: modelLabel, options: modelOptions) { setModel($0) }
-            } else {
-                MSRowLayout(label: "Engine", detail: [bot.engine.kind, bot.engine.vendor, bot.engine.model].compactMap { $0 }.joined(separator: " · "))
-            }
+        MobileBotEngineSection(store: store, engine: Binding(get: { bot.engine }, set: setEngine), botId: bot.id,
+                               refusal: engineRefusal, costLimitUsd: bot.limits.maxCostUsdPerDay,
+                               saveCostLimit: { d in await applyNow(.maxCostUsdPerDay(Double(d))) })
+    }
+
+    /// Each engine pick is saved at once. A native refusal (wrong model, unpriced model, key
+    /// name) is shown under its field instead of a notice.
+    private func setEngine(_ engine: BotEngineDTO) {
+        let change: BotSettingsChange
+        if engine.isNative {
+            guard let vendor = engine.vendor, let model = engine.model, let secretId = engine.secretId,
+                  !vendor.isEmpty, !model.isEmpty, !secretId.isEmpty else { return }
+            change = .nativeEngine(vendor: vendor, model: model, secretId: secretId)
+        } else {
+            guard let provider = engine.providerInstanceId, let model = engine.model, !provider.isEmpty, !model.isEmpty else { return }
+            change = .engine(providerInstanceId: provider, model: model)
         }
-    }
-
-    private func menuRow(_ label: String, value: String, options: [(String, String)], pick: @escaping (String) -> Void) -> some View {
-        Menu {
-            ForEach(options, id: \.0) { o in
-                Button { pick(o.0) } label: {
-                    if o.1 == value { Label(o.1, systemImage: "checkmark") } else { Text(o.1) }
-                }
-            }
-        } label: {
-            MSRowLayout(label: label, detail: value) {
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.chevron)
-            }
-            .contentShape(Rectangle())
+        engineRefusal = nil
+        Task {
+            engineRefusal = await MobileBotSettingsWriter.shared(for: bot.id).applyReporting(change, to: bot.id, store: store)
         }
-        .buttonStyle(MSPressStyle())
-        .accessibilityLabel("\(label), \(value)")
-    }
-
-    private var providerLabel: String {
-        let id = bot.engine.providerInstanceId ?? ""
-        return store.providers.first { $0.instanceId == id }?.label ?? (id.isEmpty ? "None" : id)
-    }
-
-    private var modelLabel: String {
-        let provider = store.providers.first { $0.instanceId == bot.engine.providerInstanceId }
-        let model = bot.engine.model ?? ""
-        return provider?.models.first { $0.id == model }?.label ?? (model.isEmpty ? "Default" : model)
-    }
-
-    private var providerOptions: [(String, String)] {
-        store.providers.map { ($0.instanceId, $0.label) }
-    }
-
-    private var modelOptions: [(String, String)] {
-        let provider = store.providers.first { $0.instanceId == bot.engine.providerInstanceId }
-        return (provider?.models ?? []).map { ($0.id, $0.label) }
-    }
-
-    private func setProvider(_ id: String) {
-        guard !id.isEmpty, id != bot.engine.providerInstanceId,
-              let p = store.providers.first(where: { $0.instanceId == id }) else { return }
-        apply(.engine(providerInstanceId: id, model: p.defaultModel ?? p.models.first?.id ?? ""))
-    }
-
-    private func setModel(_ model: String) {
-        guard !model.isEmpty, model != bot.engine.model, let p = bot.engine.providerInstanceId else { return }
-        apply(.engine(providerInstanceId: p, model: model))
     }
 
     private var modeSection: some View {
@@ -365,7 +329,7 @@ struct MobileBotSettingsTab: View {
     // MARK: Limits
 
     private var limitsSection: some View {
-        MSSection("Limits", footer: "A turn that reaches a limit stops and reports which one. Spending is in whole dollars, at least $1, for bots on a native engine.") {
+        MSSection("Limits", footer: bot.engine.isNative ? "A turn that reaches a limit stops and reports which one." : "A turn that reaches a limit stops and reports which one. Spending is in whole dollars, at least $1, for bots on a native engine.") {
             fieldRow("Turn duration") {
                 HStack(spacing: 6) {
                     MobileBotNumberField(shown: BotSettingsPatch.minutesText(bot.limits.maxTurnSecs), range: 1...1440,
@@ -378,15 +342,18 @@ struct MobileBotSettingsTab: View {
                 MobileBotNumberField(shown: String(bot.limits.maxActionsPerTurn), range: 1...10_000,
                                      label: "Actions per turn") { n in await applyNow(.maxActionsPerTurn(n)) }
             }
-            MSSeparator()
             // Whole dollars, at least $1: there is no "no limit" value. An amount with cents set
-            // elsewhere is shown as it is and only replaced when the user types a new one.
-            fieldRow("Spending per day") {
-                HStack(spacing: 6) {
-                    Text("$").font(MSType.footnote).foregroundStyle(T3M.muted)
-                    MobileBotNumberField(shown: BotSettingsPatch.dollarsText(bot.limits.maxCostUsdPerDay), range: 1...1000,
-                                         label: "Spending per day in whole dollars",
-                                         hint: "Enter whole dollars, at least $1.") { d in await applyNow(.maxCostUsdPerDay(Double(d))) }
+            // elsewhere is shown as it is and only replaced when the user types a new one. A native
+            // bot shows it in its Spending section, next to today's spend (Ruling T14).
+            if !bot.engine.isNative {
+                MSSeparator()
+                fieldRow("Spending per day") {
+                    HStack(spacing: 6) {
+                        Text("$").font(MSType.footnote).foregroundStyle(T3M.muted)
+                        MobileBotNumberField(shown: BotSettingsPatch.dollarsText(bot.limits.maxCostUsdPerDay), range: 1...1000,
+                                             label: "Spending per day in whole dollars",
+                                             hint: "Enter whole dollars, at least $1.") { d in await applyNow(.maxCostUsdPerDay(Double(d))) }
+                    }
                 }
             }
         }
@@ -572,20 +539,30 @@ final class MobileBotSettingsWriter {
 
     /// True when the change is stored (or already was).
     func apply(_ change: BotSettingsChange, to botId: String, store: FondationStoreViewModel) async -> Bool {
+        await run(change, botId: botId, store: store, quietNative: false) == nil
+    }
+
+    /// `apply` that hands back the daemon's refusal (nil when stored). A native engine refusal
+    /// gets no notice: the caller shows it under its field.
+    func applyReporting(_ change: BotSettingsChange, to botId: String, store: FondationStoreViewModel) async -> BotsAPIError? {
+        await run(change, botId: botId, store: store, quietNative: true)
+    }
+
+    private func run(_ change: BotSettingsChange, botId: String, store: FondationStoreViewModel, quietNative: Bool) async -> BotsAPIError? {
         let previous = tail
-        let run = Task { @MainActor () -> Bool in
+        let run = Task { @MainActor () -> BotsAPIError? in
             await previous?.value
-            return await Self.save(change, botId: botId, store: store)
+            return await Self.save(change, botId: botId, store: store, quietNative: quietNative)
         }
         tail = Task { _ = await run.value }
         return await run.value
     }
 
-    private static func save(_ change: BotSettingsChange, botId: String, store: FondationStoreViewModel) async -> Bool {
+    private static func save(_ change: BotSettingsChange, botId: String, store: FondationStoreViewModel, quietNative: Bool) async -> BotsAPIError? {
         let notices = MobileBotNotices.shared
         guard let fresh = await store.botDetail(botId)?.bot else {
             notices.error("Could not save the change", "Could not read the bot from the daemon")
-            return false
+            return BotsAPIError(status: 0, message: "Could not read the bot from the daemon")
         }
         // `~` stays as typed: the daemon expands it under the Mac's home folder, not this device's.
         guard let body = BotSettingsPatch.body(applying: change, to: fresh, home: "~") else {
@@ -596,15 +573,17 @@ final class MobileBotSettingsWriter {
                 bot.screenHolder = store.bots[i].screenHolder
                 if store.bots[i] != bot { store.bots[i] = bot }
             }
-            return true
+            return nil
         }
-        if let msg = await store.updateBot(botId, patch: body) {
-            notices.error("Could not save the change", msg)
-            return false
+        if let error = await store.updateBotError(botId, patch: body) {
+            if !(quietNative && error.nativeRefusal != nil) {
+                notices.error("Could not save the change", error.displayMessage)
+            }
+            return error
         }
         let saved = store.bots.first { $0.id == botId } ?? fresh
         notices.success(BotSettingsPatch.confirmation(for: change, saved: saved))
-        return true
+        return nil
     }
 }
 

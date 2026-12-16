@@ -363,6 +363,8 @@ struct MobileScreensUsageLimits: View {
         case "antigravity": "Antigravity"
         case "opencode": "OpenCode"
         case "cursor": "Grok Build"
+        // Native bots: one card per bot, today's spend against its daily cap (Task 12).
+        case "fondation-bot": "Bots"
         default: d.capitalized
         }
     }
@@ -516,6 +518,8 @@ struct MobileLimitBar: View {
         case "claude": return T3.hex(0xD97757)
         case "codex": return T3.hex(0x8B8B8B)
         case "antigravity": return T3.hex(0x4C8BF5)
+        // Bots are not a vendor: a neutral gray (not Codex's), as on the Mac.
+        case "fondation-bot": return T3.hex(0xA1A1AA)
         default: return T3M.emerald
         }
     }

@@ -235,6 +235,11 @@ struct BotsNativeTests {
             == ["grok-4.7", "grok-4.7-mini"])
     }
 
+    @Test func mobileKeyHintCopy() {
+        #expect(NativeEngineDraft.keyHint(hasKey: true, host: "Quentin's MacBook", label: "xAI Grok") == "Saved on Quentin's MacBook")
+        #expect(NativeEngineDraft.keyHint(hasKey: false, host: "Quentin's MacBook", label: "xAI Grok") == "Paste your xAI Grok key")
+    }
+
     @Test func refusalsGoUnderTheirField() {
         #expect(NativeRefusal.modelVendorMismatch.field == .model)
         #expect(NativeRefusal.unpricedModel.field == .model)

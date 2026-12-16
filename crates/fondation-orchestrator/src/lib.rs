@@ -1284,6 +1284,16 @@ fn decide_inner(
                     });
                     rid
                 }
+                // No provider process is left: the run just ends, and no auto-resume (a bot's
+                // or the usage-limit ticker's) picks it up again.
+                RunState::PausedUsageLimit { run_id, .. } => {
+                    let rid = run_id.clone();
+                    thread.pending_approvals = 0;
+                    thread.run_state = RunState::Cancelled {
+                        run_id: rid.clone(),
+                    };
+                    rid
+                }
                 _ => return Ok(d),
             };
 
@@ -3549,6 +3559,45 @@ mod tests {
             message: "Claude CLI was stopped by a signal".into(),
             detail: None,
         }
+    }
+
+    /// A run paused on a usage limit has no provider process left: a stop (bot cancel, global
+    /// stop) ends it as `Cancelled`, so nothing resumes it later.
+    #[test]
+    fn cancel_ends_a_run_paused_on_a_usage_limit() {
+        let mut s = base_state();
+        send_and_start(&mut s, "r1", 6000);
+        let d = decide(
+            &s,
+            OrchestrationCommand::ProviderUsageLimited {
+                thread_id: "t1".into(),
+                run_id: "r1".into(),
+                reset_at_ms: 9_000,
+                auto_resume: true,
+            },
+            6010,
+        )
+        .unwrap();
+        apply(&mut s, &d);
+        assert!(matches!(
+            s.threads["t1"].run_state,
+            RunState::PausedUsageLimit { .. }
+        ));
+        let d = decide(
+            &s,
+            OrchestrationCommand::CancelRun {
+                thread_id: "t1".into(),
+                reason: "bot_cancel".into(),
+            },
+            6020,
+        )
+        .unwrap();
+        assert!(d.effects.is_empty(), "no provider turn to cancel");
+        apply(&mut s, &d);
+        assert!(matches!(
+            s.threads["t1"].run_state,
+            RunState::Cancelled { ref run_id } if run_id == "r1"
+        ));
     }
 
     #[test]

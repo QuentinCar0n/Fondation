@@ -580,14 +580,66 @@ async fn cancel_during_card_wait_and_shell() {
     });
     let started = Instant::now();
     assert_eq!(r.run(&client, &cancel).await, TurnOutcome::Interrupted);
-    assert!(started.elapsed() < Duration::from_secs(4));
+    assert!(started.elapsed() < Duration::from_secs(2));
     assert_eq!(client.sent(), 1);
     assert_eq!(r.gate.journal.lock()[0].outcome, JournalOutcome::Stopped);
 }
 
-/// A denied local call answers "Denied by the user" and does not stop the batch.
+/// A computer action denied on its card is a failed computer action: "Denied by the user",
+/// then every later block, computer or local, gets the exact text and does not run. So does
+/// a refusal by policy (`target_changed` here).
 #[tokio::test]
-async fn denial_is_returned_and_the_batch_goes_on() {
+async fn denial_stops_the_rest_of_the_batch() {
+    for (decision, text, want) in [
+        (
+            JournalDecision::Denied,
+            "The user denied this action.",
+            DENIED_TEXT,
+        ),
+        (
+            JournalDecision::Timeout,
+            "No answer within 1 minute",
+            DENIED_TEXT,
+        ),
+        (
+            JournalDecision::Blocked,
+            "target_changed: The app changed",
+            "target_changed: The app changed",
+        ),
+    ] {
+        let r = rig(BotMode::Supervised);
+        r.gate
+            .outcomes
+            .lock()
+            .push_back(gate_error(decision, text, None));
+        let client = FakeClient::new(vec![
+            tool_reply(vec![
+                custom("t1", "ax_press", json!({"elementId": "e1"})),
+                member("t2", "type", json!({"text": "hello"})),
+                custom("t3", "shell", json!({"command": "touch ran"})),
+            ]),
+            end_reply("ok"),
+        ]);
+        let out = r.run(&client, &CancellationToken::new()).await;
+        assert!(matches!(out, TurnOutcome::Done { .. }), "{out:?}");
+        let results = tool_results(&client.requests.lock()[1]);
+        assert_eq!(results[0].text, want);
+        assert!(results[0].is_error);
+        for o in &results[1..] {
+            assert_eq!(o.text, NOT_EXECUTED_COMPUTER);
+            assert!(o.is_error);
+        }
+        assert_eq!(r.gate.computer_calls.lock().len(), 1);
+        assert!(r.gate.approvals.lock().is_empty());
+        assert!(r.gate.journal.lock().is_empty());
+        assert!(!r.cfg.work_dir.join("ran").exists());
+    }
+}
+
+/// A local call denied on its card is a local failure: "Denied by the user", and the batch
+/// goes on.
+#[tokio::test]
+async fn denied_local_call_lets_the_batch_go_on() {
     let r = rig(BotMode::Supervised);
     *r.gate.approve_answer.lock() = Some(JournalDecision::Denied);
     std::fs::write(r.cfg.bot_dir.join("MEMORY.md"), "notes").unwrap();
@@ -784,46 +836,159 @@ async fn stop_global_between_calls() {
     );
 }
 
+/// New attempts live in the clients only: an error that reaches the loop ends the turn, and
+/// the failed request costs nothing.
 #[tokio::test]
-async fn retries_rate_limit_then_succeeds() {
+async fn model_error_after_client_retries_fails_the_turn() {
     let r = rig(BotMode::Auto);
     let client = FakeClient::new(vec![
         Err(ModelError::RateLimited {
             retry_after_ms: Some(10),
         }),
-        Err(ModelError::Overloaded(Some(10))),
-        end_reply("ok"),
+        end_reply("never"),
     ]);
     let out = r.run(&client, &CancellationToken::new()).await;
-    assert_eq!(
-        out,
-        TurnOutcome::Done {
-            report: "ok".into()
-        }
+    assert!(
+        matches!(&out, TurnOutcome::Failed { error } if error == "model_error: rate limited"),
+        "{out:?}"
     );
-    assert_eq!(client.sent(), 3);
-    // Failed attempts cost nothing.
-    assert_eq!(r.ledger.get(BOT, &r.today()).unwrap().requests, 1);
+    assert_eq!(client.sent(), 1);
+    assert_eq!(r.ledger.get(BOT, &r.today()).unwrap().requests, 0);
+}
+
+/// A request cut by a cancel is billed an estimate: stops cannot dodge the cap.
+#[tokio::test]
+async fn cancelled_request_is_billed_an_estimate() {
+    let r = rig(BotMode::Auto);
+    let client = FakeClient::delayed(vec![(Duration::from_secs(30), end_reply("late"))]);
+    let cancel = CancellationToken::new();
+    let c = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        c.cancel();
+    });
+    assert_eq!(
+        r.run_text(&client, &cancel, &"x".repeat(3_000)).await,
+        TurnOutcome::Interrupted
+    );
+    let day = r.ledger.get(BOT, &r.today()).unwrap();
+    assert_eq!(day.requests, 1);
+    assert_eq!(day.output_tokens, 0);
+    // The prompt alone is 3 000 bytes, so at least 1 000 tokens.
+    assert!(day.input_tokens >= 1_000, "{day:?}");
+    assert!(day.micro_usd > 0);
 }
 
 #[tokio::test]
-async fn retries_stop_after_max() {
+async fn max_tokens_fails_and_never_runs_truncated_calls() {
+    for blocks in [
+        vec![
+            text("Half a repo"),
+            custom("t1", "shell", json!({"command": "touch ran"})),
+        ],
+        vec![text("Half a repo")],
+    ] {
+        let r = rig(BotMode::Auto);
+        let client = FakeClient::new(vec![Ok(reply(blocks, StopKind::MaxTokens))]);
+        let out = r.run(&client, &CancellationToken::new()).await;
+        assert_eq!(
+            out,
+            TurnOutcome::Failed {
+                error: "Stopped: the model hit its output limit".into()
+            }
+        );
+        assert_eq!(client.sent(), 1);
+        assert!(!r.cfg.work_dir.join("ran").exists());
+        assert!(r.gate.journal.lock().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn unknown_stop_reason_fails_the_turn() {
     let r = rig(BotMode::Auto);
-    let client = FakeClient::new(
-        (0..5)
-            .map(|_| {
-                Err(ModelError::RateLimited {
-                    retry_after_ms: Some(1),
-                })
-            })
-            .collect(),
-    );
+    let client = FakeClient::new(vec![Ok(reply(
+        vec![member("t1", "screenshot", json!({}))],
+        StopKind::Other("pause_turn".into()),
+    ))]);
     let out = r.run(&client, &CancellationToken::new()).await;
-    assert!(
-        matches!(&out, TurnOutcome::Failed { error } if error.starts_with("model_error: rate limited")),
-        "{out:?}"
+    assert_eq!(
+        out,
+        TurnOutcome::Failed {
+            error: "Stopped: unexpected stop reason pause_turn".into()
+        }
     );
-    assert_eq!(client.sent(), 4);
+    assert!(r.gate.computer_calls.lock().is_empty());
+}
+
+#[tokio::test]
+async fn computer_results_are_bounded() {
+    let r = rig(BotMode::Auto);
+    r.gate
+        .outcomes
+        .lock()
+        .push_back(helper_ok(json!({ "tree": "é".repeat(60_000) }), None));
+    let client = FakeClient::new(vec![
+        tool_reply(vec![custom(
+            "t1",
+            "ax_tree",
+            json!({"app": "com.apple.Notes"}),
+        )]),
+        end_reply("ok"),
+    ]);
+    r.run(&client, &CancellationToken::new()).await;
+    let out = &tool_results(&client.requests.lock()[1])[0];
+    assert!(!out.is_error);
+    let (head, tail) = out.text.rsplit_once('\n').unwrap();
+    assert!(head.len() <= 32 * 1024, "{}", head.len());
+    assert!(head.len() > 32 * 1024 - 4);
+    assert!(
+        tail.starts_with("[truncated ") && tail.ends_with(" bytes]"),
+        "{tail}"
+    );
+}
+
+/// OpenAI and xAI keep the 3 latest screenshots; Anthropic clears old tool uses server side.
+#[tokio::test]
+async fn function_vendors_keep_the_three_latest_screenshots() {
+    for (vendor, kept) in [
+        (NativeVendor::Openai, 3),
+        (NativeVendor::Xai, 3),
+        (NativeVendor::Anthropic, 5),
+    ] {
+        let mut r = rig(BotMode::Auto);
+        r.cfg.vendor = vendor;
+        r.cfg.catalog = catalog_for(vendor);
+        let mut replies: Vec<_> = (0..5)
+            .map(|n| tool_reply(vec![custom(&format!("s{n}"), "screenshot", json!({}))]))
+            .collect();
+        replies.push(end_reply("ok"));
+        let client = FakeClient::new(replies);
+        r.run(&client, &CancellationToken::new()).await;
+        let last = client.requests.lock().last().unwrap().clone();
+        let outs: Vec<_> = last
+            .conversation
+            .iter()
+            .filter_map(|i| match i {
+                ConvItem::ToolResults(o) => Some(o[0].clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(outs.len(), 5);
+        let with_image = outs.iter().filter(|o| o.image_jpeg_b64.is_some()).count();
+        assert_eq!(with_image, kept, "{vendor:?}");
+        for o in &outs[..5 - kept] {
+            assert!(o.image_jpeg_b64.is_none());
+            assert!(
+                o.text.ends_with("[earlier screenshot removed]"),
+                "{}",
+                o.text
+            );
+        }
+        for o in &outs[5 - kept..] {
+            assert!(o.image_jpeg_b64.is_some(), "{vendor:?}");
+            assert!(!o.text.contains("removed"));
+        }
+    }
 }
 
 #[tokio::test]

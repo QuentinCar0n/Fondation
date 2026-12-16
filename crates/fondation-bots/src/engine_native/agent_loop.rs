@@ -7,7 +7,15 @@
 //! action (each computer call and `key` repeat, `shell`, `read_file`, `write_file`) counts
 //! toward the turn's `max_actions_per_turn`. The turn duration (`max_turn_secs`) is enforced by
 //! the supervisor, which cancels `cancel`. A cancel or the global stop ends the loop at once,
-//! during a model request, a card wait or a shell run too.
+//! during a model request, a card wait or a shell run too. A request cut by a cancel is still
+//! billed an estimate (prompt bytes / 3, no output), so stops cannot dodge the cap. New
+//! attempts after a rate limit or an overload live in the clients only; a request that still
+//! fails ends the turn.
+//!
+//! A reply cut by the output limit or ending for an unknown reason fails the turn: its tool
+//! calls (maybe truncated) never run. Computer tool results are bounded like the shell's, and
+//! for OpenAI and xAI (no server-side clearing) only the latest screenshots stay in the
+//! conversation.
 //!
 //! Every text that leaves the loop (tool results, thread rows, journal targets, the outcome)
 //! passes through the turn's [`Redactor`](super::redact::Redactor). The conversation starts
@@ -22,12 +30,14 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use super::cost::{CostError, CostLedger, ModelRates, limit_cents, local_day, request_cost_usd};
+use super::cost::{
+    CostError, CostLedger, ModelRates, Usage, limit_cents, local_day, request_cost_usd,
+};
 use super::gate::{ActionGrant, NativeTurnRef, ToolGate};
 use super::items::{
     RowStatus, assistant_row, computer_row, file_change_row, read_file_row, set_status, shell_row,
 };
-use super::local_tools::{FileWrite, read_file, run_shell, write_file};
+use super::local_tools::{FileWrite, SHELL_OUTPUT_TAIL, read_file, run_shell, write_file};
 use super::native_policy::{NativeToolCall, ProtectedRoots, decide_native};
 use super::paths::resolve;
 use super::tools::{NOT_EXECUTED_TEXT, Routed, ToolCatalog, route};
@@ -43,10 +53,16 @@ use crate::model::{BotMode, NativeVendor};
 use crate::policy::{Decision, RefuseReason, effective_mode};
 use crate::supervisor::TurnOutcome;
 
-/// Model requests of one turn at most (decision 10), retries included.
+/// Model requests of one turn at most (decision 10), counted per client call.
 pub const MAX_MODEL_REQUESTS_PER_TURN: u32 = 400;
-/// New attempts after a rate limit, an overload or a server error.
-pub const MAX_RETRIES: u32 = 3;
+/// Longest computer tool result sent back to the model, like the shell's output tail.
+pub const TOOL_RESULT_MAX: usize = SHELL_OUTPUT_TAIL;
+/// Screenshots kept in the conversation for OpenAI and xAI (the latest ones).
+pub const SCREENSHOTS_KEPT: usize = 3;
+/// Text that replaces an older screenshot.
+pub const SCREENSHOT_REMOVED: &str = "[earlier screenshot removed]";
+/// Report of a reply cut by the model's output limit.
+pub const MAX_TOKENS_ERROR: &str = "Stopped: the model hit its output limit";
 /// Result of every later call of a batch (computer or local) once a computer call of the
 /// batch failed (Anthropic's batch rule). A failed local call does not stop the batch.
 pub const NOT_EXECUTED_COMPUTER: &str = NOT_EXECUTED_TEXT;
@@ -65,8 +81,6 @@ pub const STOPPED_TEXT: &str = "stopped: The turn was stopped. Do not retry.";
 pub const TURN_FINISHED: &str = "Turn finished.";
 const CARD_FAILED_TEXT: &str =
     "The approval card could not be shown: the action was not performed.";
-/// Longest wait taken from a `retry-after`.
-const RETRY_AFTER_MAX: Duration = Duration::from_secs(60);
 /// Longest command kept in a journal target.
 const JOURNAL_COMMAND_MAX: usize = 200;
 
@@ -282,6 +296,20 @@ impl Run<'_, '_> {
                     error: format!("refusal: {}", c.as_deref().unwrap_or("unspecified")),
                 };
             }
+            // Cut or unknown: the tool calls may be truncated and never run.
+            match &reply.stop {
+                StopKind::MaxTokens => {
+                    return TurnOutcome::Failed {
+                        error: MAX_TOKENS_ERROR.into(),
+                    };
+                }
+                StopKind::Other(x) => {
+                    return TurnOutcome::Failed {
+                        error: format!("Stopped: unexpected stop reason {x}"),
+                    };
+                }
+                _ => {}
+            }
             if reply.stop != StopKind::ToolUse || calls.is_empty() {
                 return TurnOutcome::Done {
                     report: last_text.unwrap_or_else(|| TURN_FINISHED.to_string()),
@@ -290,6 +318,9 @@ impl Run<'_, '_> {
             conversation.push(ConvItem::Assistant(reply.assistant.clone()));
             let (outputs, end) = self.run_calls(&calls).await;
             conversation.push(ConvItem::ToolResults(outputs));
+            if self.cfg.vendor != NativeVendor::Anthropic {
+                prune_screenshots(&mut conversation, SCREENSHOTS_KEPT);
+            }
             match end {
                 CallEnd::Normal => {}
                 CallEnd::Stopped => return TurnOutcome::Interrupted,
@@ -330,61 +361,49 @@ impl Run<'_, '_> {
         }
     }
 
-    /// One model request, raced against the cancel, with up to [`MAX_RETRIES`] new attempts
-    /// after a rate limit, an overload or a server error.
+    /// One model request, raced against the cancel. The client makes its own new attempts; an
+    /// error left after them ends the turn. A request cut by the cancel is billed an estimate.
     async fn send(&mut self, req: &ModelRequest) -> Result<ModelReply, TurnOutcome> {
-        let mut attempt = 0;
-        loop {
-            if self.requests >= MAX_MODEL_REQUESTS_PER_TURN {
-                return Err(TurnOutcome::LimitReached(REQUEST_LIMIT_LABEL.into()));
-            }
-            self.requests += 1;
-            let r = tokio::select! {
-                biased;
-                () = self.cancel.cancelled() => return Err(TurnOutcome::Interrupted),
-                r = self.deps.client.send(req) => r,
-            };
-            let e = match r {
-                Ok(reply) => return Ok(reply),
-                Err(e) => e,
-            };
-            let wait = match &e {
-                ModelError::RateLimited { retry_after_ms } => Some(*retry_after_ms),
-                ModelError::Overloaded(ms) => Some(*ms),
-                ModelError::Server(_) => Some(None),
-                _ => None,
-            };
-            match wait {
-                Some(after) if attempt < MAX_RETRIES => {
-                    attempt += 1;
-                    let wait = after.map_or_else(
-                        || Duration::from_secs(1 << attempt),
-                        |ms| Duration::from_millis(ms).min(RETRY_AFTER_MAX),
-                    );
-                    tracing::info!(
-                        bot_id = %self.turn.bot.id,
-                        attempt,
-                        wait_ms = u64::try_from(wait.as_millis()).unwrap_or(u64::MAX),
-                        "bot_model_retry"
-                    );
-                    tokio::select! {
-                        biased;
-                        () = self.cancel.cancelled() => return Err(TurnOutcome::Interrupted),
-                        () = tokio::time::sleep(wait) => {}
-                    }
-                }
-                _ => {
-                    let error = match e {
-                        ModelError::Unauthorized(m) => format!("invalid_api_key: {m}"),
-                        other => format!("model_error: {other}"),
-                    };
-                    tracing::warn!(bot_id = %self.turn.bot.id, "bot_model_request_failed");
-                    return Err(TurnOutcome::Failed {
-                        error: self.mask(&error),
-                    });
-                }
-            }
+        if self.requests >= MAX_MODEL_REQUESTS_PER_TURN {
+            return Err(TurnOutcome::LimitReached(REQUEST_LIMIT_LABEL.into()));
         }
+        self.requests += 1;
+        let r = tokio::select! {
+            biased;
+            () = self.cancel.cancelled() => {
+                self.bill_cancelled(req);
+                return Err(TurnOutcome::Interrupted);
+            }
+            r = self.deps.client.send(req) => r,
+        };
+        r.map_err(|e| {
+            let error = match e {
+                ModelError::Unauthorized(m) => format!("invalid_api_key: {m}"),
+                other => format!("model_error: {other}"),
+            };
+            tracing::warn!(bot_id = %self.turn.bot.id, "bot_model_request_failed");
+            TurnOutcome::Failed {
+                error: self.mask(&error),
+            }
+        })
+    }
+
+    /// Bills a request cut in flight: prompt tokens at one per 3 bytes, no output. The turn
+    /// ends anyway, so a ledger error is only logged (by the ledger).
+    fn bill_cancelled(&self, req: &ModelRequest) {
+        let usage = Usage {
+            input: (request_bytes(req) / 3) as u64,
+            ..Usage::default()
+        };
+        let now = self.now();
+        let usd = request_cost_usd(self.cfg.vendor, self.cfg.rates, &usage);
+        let _ = self.deps.ledger.add(
+            &self.turn.bot.id,
+            &local_day(now),
+            &usage.billed(self.cfg.vendor),
+            usd,
+            now,
+        );
     }
 
     /// The calls of one reply, in order, one at a time. After the first failed computer call,
@@ -510,7 +529,7 @@ impl Run<'_, '_> {
             }
         }
         let resp = last.expect("at least one call ran");
-        let text = resp.result.clone().unwrap_or_else(|| json!({})).to_string();
+        let text = bounded(resp.result.clone().unwrap_or_else(|| json!({})).to_string());
         let result = CallResult {
             image: resp.screenshot_jpeg_b64,
             ..CallResult::ok(text)
@@ -817,6 +836,70 @@ const NO_WRITE: FileWrite = FileWrite {
     added: 0,
     removed: 0,
 };
+
+/// `text` cut to [`TOOL_RESULT_MAX`] bytes (on a character boundary), with the size cut.
+fn bounded(text: String) -> String {
+    if text.len() <= TOOL_RESULT_MAX {
+        return text;
+    }
+    let mut end = TOOL_RESULT_MAX;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}\n[truncated {} bytes]", &text[..end], text.len() - end)
+}
+
+/// Size of a request as sent, about: system, tools and conversation (captures included).
+fn request_bytes(req: &ModelRequest) -> usize {
+    let tools: usize = req
+        .catalog
+        .custom
+        .iter()
+        .map(|t| t.name.len() + t.description.len() + t.input_schema.to_string().len())
+        .sum();
+    let conversation: usize = req
+        .conversation
+        .iter()
+        .map(|item| match item {
+            ConvItem::User(t) => t.len(),
+            ConvItem::Assistant(v) => v.to_string().len(),
+            ConvItem::ToolResults(outs) => outs
+                .iter()
+                .map(|o| {
+                    o.call_id.len()
+                        + o.text.len()
+                        + o.image_jpeg_b64.as_ref().map_or(0, String::len)
+                })
+                .sum(),
+        })
+        .sum();
+    req.system.len() + req.model.len() + tools + conversation
+}
+
+/// Keeps the `keep` latest screenshots of the conversation; older ones become
+/// [`SCREENSHOT_REMOVED`] in their result text.
+fn prune_screenshots(conversation: &mut [ConvItem], keep: usize) {
+    let mut seen = 0;
+    for item in conversation.iter_mut().rev() {
+        let ConvItem::ToolResults(outs) = item else {
+            continue;
+        };
+        for o in outs.iter_mut().rev() {
+            if o.image_jpeg_b64.is_none() {
+                continue;
+            }
+            seen += 1;
+            if seen > keep {
+                o.image_jpeg_b64 = None;
+                o.text = if o.text.is_empty() {
+                    SCREENSHOT_REMOVED.to_string()
+                } else {
+                    format!("{}\n{SCREENSHOT_REMOVED}", o.text)
+                };
+            }
+        }
+    }
+}
 
 fn command_id() -> String {
     format!("cmd_{}", uuid::Uuid::now_v7().simple())

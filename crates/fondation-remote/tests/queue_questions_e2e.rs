@@ -269,12 +269,16 @@ async fn a_dismissible_question_can_be_dismissed() {
         },
     )
     .unwrap();
+    // The turn is over, checkpoint included: the next `send` would hit a busy thread before.
     wait_for(|| {
         let st = rt.store.load_orchestrator_state().unwrap();
-        (!matches!(
+        matches!(
             st.threads["td"].run_state,
-            RunState::AwaitingInput { .. } | RunState::Running { .. }
-        ))
+            RunState::Idle
+                | RunState::Completed { .. }
+                | RunState::Cancelled { .. }
+                | RunState::Failed { .. }
+        )
         .then_some(())
     })
     .await;

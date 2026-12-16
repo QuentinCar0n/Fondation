@@ -5,6 +5,7 @@ pub mod client_common;
 pub mod cost;
 pub mod local_tools;
 pub mod native_policy;
+pub mod openai_compat;
 pub mod paths;
 pub mod redact;
 pub mod tools;

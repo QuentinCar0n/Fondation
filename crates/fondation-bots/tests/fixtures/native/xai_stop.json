@@ -1,0 +1,20 @@
+{
+  "id": "xai-test-02",
+  "object": "chat.completion",
+  "created": 1797300010,
+  "model": "grok-4.7",
+  "choices": [
+    {
+      "index": 0,
+      "message": { "role": "assistant", "content": "Done. The folder has 3 files." },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 900,
+    "completion_tokens": 40,
+    "total_tokens": 940,
+    "prompt_tokens_details": { "cached_tokens": 0 },
+    "completion_tokens_details": { "reasoning_tokens": 0 }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "id": "chatcmpl-test-02",
+  "object": "chat.completion",
+  "created": 1797300010,
+  "model": "gpt-6.2-sol",
+  "choices": [
+    {
+      "index": 0,
+      "message": { "role": "assistant", "content": "Done. The folder has 3 files.", "refusal": null },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": { "prompt_tokens": 900, "completion_tokens": 40, "total_tokens": 940 }
+}

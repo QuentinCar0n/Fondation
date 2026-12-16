@@ -70,6 +70,9 @@ pub const MAX_WAIT: Duration = Duration::from_secs(300);
 pub const MAX_SCROLL_AMOUNT: u64 = 200;
 /// Most repeats of one `key` member.
 pub const MAX_KEY_REPEAT: u64 = 100;
+/// Key of the input an OpenAI-compatible client gives a call whose `arguments` string is not
+/// JSON (the raw text is its value); [`route`] refuses such a call before any tool runs.
+pub const INVALID_JSON_KEY: &str = "__invalid_json";
 
 const SHELL_DESC: &str = "Run a command with /bin/zsh -c. It starts in the bot's work/ folder, or in `cwd` (a relative `cwd` starts at the bot's folder). Returns the exit code and the last 32 KiB of output. Stopped after `timeout_secs` (120 by default, 600 at most). Subject to the bot's mode: in Supervised the user approves each command.";
 const READ_FILE_DESC: &str = "Read a UTF-8 text file, 256 KiB at most. A relative path starts at the bot's folder, which holds MEMORY.md and work/.";
@@ -256,6 +259,12 @@ impl std::fmt::Debug for Routed {
 
 /// Validates a tool call and turns it into what the engine runs.
 pub fn route(call: &ToolCall) -> Routed {
+    if call.input.get(INVALID_JSON_KEY).is_some() {
+        return Routed::Invalid(format!(
+            "{}: the arguments are not valid JSON; send a JSON object",
+            call.name
+        ));
+    }
     let result = match call.toolset.as_deref() {
         Some(TOOLSET_NAME) => route_member(&call.name, &call.input),
         Some(other) => Err(format!("unknown toolset {other}")),
@@ -797,6 +806,17 @@ mod tests {
         assert_eq!(xdotool_to_mac_keys("Up"), "up");
         assert_eq!(xdotool_to_mac_keys("shift+Left"), "shift+left");
         assert_eq!(xdotool_to_mac_keys(" cmd+Tab "), "cmd+tab");
+    }
+
+    #[test]
+    fn unreadable_arguments_are_refused_for_every_tool() {
+        for name in ["screenshot", "click", "type", "shell", "read_file"] {
+            let r = custom(name, json!({ INVALID_JSON_KEY: "{oops" }));
+            match r {
+                Routed::Invalid(m) => assert!(m.contains("not valid JSON"), "{name}: {m}"),
+                other => panic!("{name}: {other:?}"),
+            }
+        }
     }
 
     #[test]

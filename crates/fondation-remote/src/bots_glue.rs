@@ -19,8 +19,9 @@ use fondation_bots::computer::{
 };
 use fondation_bots::{
     Approvals, Bot, BotEngine, BotEvent, BotHost, BotMode, BotPaths, BotStore, BotSupervisor,
-    BotsRuntime, CardAnswer, CardRequest, HomeTurn, InboxSource, McpTokens, NewInboxEntry,
-    ProviderEngine, PushOutcome, ScreenSlots, SupervisorConfig, TurnEngine, TurnPoll, bots_router,
+    BotsRuntime, CardAnswer, CardRequest, HomeTurn, InboxOrigin, InboxSource, McpTokens,
+    NewInboxEntry, ProviderEngine, PushOutcome, ScreenSlots, SupervisorConfig, TurnEngine,
+    TurnPoll, bots_router,
 };
 use fondation_protocol::{
     ApprovalDecision, CommandEnvelope, CommandReceipt, DomainEvent, InteractionMode,
@@ -601,6 +602,7 @@ pub fn intercept(
             source_ref: Some(run_id.clone()),
             coalesce_key: None,
             body: text.clone(),
+            origin: InboxOrigin::Local,
         },
         now_ms(),
     );
@@ -632,8 +634,9 @@ pub fn is_missing_bot(error: &str) -> bool {
 }
 
 /// A scheduled task run aimed at a bot (SPEC section 6): a `schedule` entry in its inbox, with
-/// the task id as `source_ref`, merged with a pending run of the same key. Returns the bot's
-/// home thread, and true when the run merged into a pending entry. Fails with
+/// the task id as `source_ref`, merged with a pending run of the same key. `origin` is
+/// `Webhook` for a webhook delivery (a merge makes the pending entry a webhook one). Returns the
+/// bot's home thread, and true when the run merged into a pending entry. Fails with
 /// `Bot not found: <id>` for an unknown bot, `BOTS_NOT_READY` before the bots runtime exists.
 pub fn push_scheduled(
     rt: &Arc<FondationRuntime>,
@@ -641,6 +644,7 @@ pub fn push_scheduled(
     task: &fondation_protocol::ScheduledTask,
     body: String,
     coalesce_key: String,
+    origin: InboxOrigin,
 ) -> Result<(String, bool), String> {
     let bots = rt.bots.get().ok_or_else(|| BOTS_NOT_READY.to_string())?;
     let bot = bots
@@ -657,6 +661,7 @@ pub fn push_scheduled(
                 source_ref: Some(task.id.clone()),
                 coalesce_key: Some(coalesce_key),
                 body,
+                origin,
             },
             now_ms(),
         )
@@ -665,7 +670,14 @@ pub fn push_scheduled(
         bots.supervisor.notify(&bot.id);
     }
     let coalesced = matches!(pushed, PushOutcome::Coalesced(_));
-    tracing::info!(bot_id = %bot.id, task_id = %task.id, coalesced, "bot_schedule_queued");
+    let webhook = origin == InboxOrigin::Webhook;
+    tracing::info!(
+        bot_id = %bot.id,
+        task_id = %task.id,
+        coalesced,
+        webhook,
+        "bot_schedule_queued"
+    );
     Ok((bot.home_thread_id, coalesced))
 }
 

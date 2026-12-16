@@ -18,7 +18,7 @@ use crate::BotsRuntime;
 use crate::computer::mcp::mcp_routes;
 use crate::computer::{CONTROL_STATUS, HelperRequest, HelperStatus};
 use crate::error::BotsError;
-use crate::inbox::{InboxSource, NewInboxEntry, PushOutcome};
+use crate::inbox::{InboxOrigin, InboxSource, NewInboxEntry, PushOutcome};
 use crate::model::{Bot, BotEngine, BotPatch, BotPolicy, BotStatus, BotWorkspace, NewBot};
 use crate::paths::valid_bot_id;
 use crate::supervisor::PauseReason;
@@ -147,10 +147,13 @@ fn publish_updated(rt: &BotsRuntime, bot: &Bot) {
     });
 }
 
+/// A bot with its pending count and `screenHolder`: the id of the bot driving the screen now
+/// (the same for every bot of the list), or null.
 fn bot_json(rt: &BotsRuntime, bot: &Bot) -> ApiResult<Value> {
     let pending = rt.store.pending(&bot.id).map_err(store_err)?.len();
     let mut v = serde_json::to_value(bot).map_err(|e| internal("bot_api_encode_failed", e))?;
     v["pending"] = json!(pending);
+    v["screenHolder"] = json!(rt.supervisor.screen_holder());
     Ok(v)
 }
 
@@ -226,9 +229,12 @@ async fn get_bot(
             "actions": t.actions.load(std::sync::atomic::Ordering::SeqCst),
         })
     });
-    Ok(Json(
-        json!({ "bot": bot, "pending": pending, "active": active }),
-    ))
+    Ok(Json(json!({
+        "bot": bot,
+        "pending": pending,
+        "active": active,
+        "screenHolder": rt.supervisor.screen_holder(),
+    })))
 }
 
 async fn patch_bot(
@@ -323,6 +329,7 @@ async fn post_inbox(
                 source_ref: p.source_ref,
                 coalesce_key: p.coalesce_key,
                 body: p.body,
+                origin: InboxOrigin::Local,
             },
             now_ms(&rt),
         )
@@ -875,6 +882,7 @@ mod tests {
                     source_ref: None,
                     coalesce_key: None,
                     body: "hello".into(),
+                    origin: InboxOrigin::Local,
                 },
                 5,
             )
@@ -1004,6 +1012,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn list_and_detail_show_the_screen_holder() {
+        let (_d, t) = rig();
+        let (_, v) = call(&t, "GET", "/api/bots", None).await;
+        assert!(v[0]["screenHolder"].is_null(), "{v}");
+        let gate = std::sync::Arc::new(tokio::sync::Notify::new());
+        t.engine
+            .script(vec![crate::test_support::FakeStep::Gate(gate.clone())]);
+        t.rt.supervisor.start();
+        let uri = format!("/api/bots/{BOT}/inbox");
+        call(&t, "POST", &uri, Some(json!({"body": "go"}))).await;
+        let mut turn = None;
+        for _ in 0..250 {
+            turn = t.rt.supervisor.active_turn(BOT);
+            if turn.is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        t.rt.supervisor.take_screen(&turn.expect("turn")).unwrap();
+        let (_, v) = call(&t, "GET", "/api/bots", None).await;
+        assert_eq!(v[0]["screenHolder"], BOT, "{v}");
+        let (_, v) = call(&t, "GET", &format!("/api/bots/{BOT}"), None).await;
+        assert_eq!(v["screenHolder"], BOT, "{v}");
+        gate.notify_one();
+    }
+
+    #[tokio::test]
     async fn inbox_post_starts_a_turn() {
         let (_d, t) = rig();
         t.rt.supervisor.start();
@@ -1030,6 +1065,7 @@ mod tests {
                     source_ref: None,
                     coalesce_key: None,
                     body: "x".into(),
+                    origin: InboxOrigin::Local,
                 },
                 5,
             )

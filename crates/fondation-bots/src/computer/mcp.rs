@@ -29,7 +29,10 @@ use crate::journal::{JournalDecision, JournalEntry, JournalOutcome, new_journal_
 use crate::limits::action_budget;
 use crate::model::{Bot, BotStatus, BotWorkspace, SCREENSHOT_WIDTH};
 use crate::paths::valid_bot_id;
-use crate::policy::{ComputerCall, ComputerState, Decision, RefuseReason, decide, grant_key};
+use crate::policy::{
+    ComputerCall, ComputerState, Decision, RefuseReason, decide, effective_mode, grant_key,
+    needs_screen,
+};
 use crate::store::to_snake;
 use crate::supervisor::{ActiveTurn, PauseReason, TurnOutcome};
 
@@ -46,6 +49,8 @@ const SCREEN_LOCKED_TEXT: &str = "screen_locked: The Mac is locked, so GUI tools
     Go on with other tools and list the GUI steps you could not do in your report.";
 const TOOK_CONTROL_TEXT: &str = "user_took_control: The user took control of the Mac. \
     Do not use GUI tools until the turn resumes.";
+/// Name of a lease holder that no longer exists (deleted meanwhile).
+const SOMEONE_ELSE: &str = "Another bot";
 const HELPER_UNAVAILABLE_TEXT: &str =
     "helper_unavailable: Fondation Computer Helper is not responding.";
 const DENIED_TEXT: &str = "The user denied this action.";
@@ -170,7 +175,18 @@ async fn tools_call(rt: &BotsRuntime, thread_id: &str, params: &Value) -> Value 
     }
 }
 
+fn screen_busy_text(holder: &str) -> String {
+    format!(
+        "screen_busy: {holder} is using the screen. Continue with work that does not need the \
+         screen, or end your turn and try later."
+    )
+}
+
 /// Runs one tool for the bot's running turn and returns the MCP `tools/call` result.
+///
+/// A GUI tool first takes the screen lease: while another bot holds it, the call is journaled
+/// `screen_busy` and refused at once, before policy, card or helper. A turn on a webhook entry
+/// is policed with its mode lowered to Supervised (`effective_mode`).
 pub async fn call_tool(
     rt: &BotsRuntime,
     bot: &Bot,
@@ -180,6 +196,36 @@ pub async fn call_tool(
 ) -> Value {
     let Some(spec) = computer_tool_specs().into_iter().find(|s| s.name == name) else {
         return text_result(format!("Unknown tool: {name}"), true);
+    };
+    if needs_screen(spec.name)
+        && let Err(holder) = rt.supervisor.take_screen(turn)
+    {
+        let row = CallRow::arm(
+            rt,
+            bot,
+            turn,
+            spec.name,
+            sanitize_target(spec.name, args, None),
+            JournalDecision::Blocked,
+            Instant::now(),
+        );
+        row.save(JournalDecision::Blocked, JournalOutcome::ScreenBusy);
+        let name = match rt.store.get_bot(&holder) {
+            Ok(Some(b)) => b.name,
+            _ => SOMEONE_ELSE.to_string(),
+        };
+        return text_result(screen_busy_text(&name), true);
+    }
+    let mode = effective_mode(bot.mode, turn.origin);
+    let clamped;
+    let bot = if mode == bot.mode {
+        bot
+    } else {
+        clamped = Bot {
+            mode,
+            ..bot.clone()
+        };
+        &clamped
     };
     if spec.is_action {
         return run_action(rt, bot, turn, spec.name, args).await;
@@ -1581,6 +1627,7 @@ mod tests {
                     source_ref: None,
                     coalesce_key: None,
                     body: "look".into(),
+                    origin: crate::inbox::InboxOrigin::Local,
                 },
                 1,
             )
@@ -1763,6 +1810,7 @@ mod tests {
                     source_ref: None,
                     coalesce_key: None,
                     body: "work".into(),
+                    origin: crate::inbox::InboxOrigin::Local,
                 },
                 1,
             )
@@ -2945,5 +2993,200 @@ mod tests {
                 ("screenshot", JournalDecision::Auto, JournalOutcome::Stopped)
             );
         }
+    }
+
+    // ---- screen lease and webhook turns ----
+
+    const BOT_B: &str = "bot_b";
+    const THREAD_B: &str = "thread_b";
+    const BUSY_TEXT: &str = "screen_busy: Ada is using the screen. Continue with work that does \
+        not need the screen, or end your turn and try later.";
+
+    /// Bot A ("Ada", Full access) and bot B ("Bea", Full access), each in a running turn.
+    async fn two_running(
+        t: &TestRuntime,
+    ) -> (
+        Arc<ActiveTurn>,
+        Arc<ActiveTurn>,
+        Vec<Arc<tokio::sync::Notify>>,
+    ) {
+        set_bot(t, |b| {
+            b.name = "Ada".into();
+            b.mode = BotMode::FullAccess;
+        });
+        let mut b = test_bot(BOT_B, THREAD_B);
+        b.name = "Bea".into();
+        b.mode = BotMode::FullAccess;
+        t.rt.store.create_bot(&b).unwrap();
+        let (a, ga) = running_turn(t).await;
+        let gb = Arc::new(tokio::sync::Notify::new());
+        t.engine.script(vec![FakeStep::Gate(gb.clone())]);
+        t.rt.store
+            .push_inbox(
+                NewInboxEntry {
+                    bot_id: BOT_B.into(),
+                    source: InboxSource::App,
+                    source_ref: None,
+                    coalesce_key: None,
+                    body: "work".into(),
+                    origin: crate::inbox::InboxOrigin::Local,
+                },
+                1,
+            )
+            .unwrap();
+        t.rt.supervisor.notify(BOT_B);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let b = loop {
+            if let Some(turn) = t.rt.supervisor.active_turn(BOT_B) {
+                break turn;
+            }
+            assert!(tokio::time::Instant::now() < deadline, "b never started");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        };
+        (a, b, vec![ga, gb])
+    }
+
+    fn bot_b(t: &TestRuntime) -> Bot {
+        t.rt.store.get_bot(BOT_B).unwrap().unwrap()
+    }
+
+    #[tokio::test]
+    async fn second_bot_gets_screen_busy_before_policy_cards_or_helper() {
+        let (_d, t) = rig();
+        let (a, b, _gates) = two_running(&t).await;
+        t.helper.push_reply("screenshot", Ok(capture_reply()));
+        let out = call_tool(&t.rt, &bot(&t), &a, "screenshot", &json!({})).await;
+        assert_eq!(out["isError"], false, "{out}");
+        assert_eq!(t.rt.supervisor.screen_holder().as_deref(), Some(BOT));
+        let calls_before = t.helper.call_count();
+
+        for (tool, args) in [
+            ("screenshot", json!({})),
+            ("ax_tree", json!({"app": NOTES})),
+            ("click", json!({"x": 1, "y": 2})),
+        ] {
+            let out = call_tool(&t.rt, &bot_b(&t), &b, tool, &args).await;
+            assert_eq!(out["isError"], true, "{out}");
+            assert_eq!(text_of(&out), BUSY_TEXT);
+        }
+        // Nothing reached the helper (no inspect either), no card opened.
+        assert_eq!(t.helper.call_count(), calls_before);
+        assert!(t.host.cards.lock().is_empty());
+        let mut rows = t.rt.store.journal_page(BOT_B, None, 10, None).unwrap();
+        rows.reverse();
+        let got: Vec<_> = rows
+            .iter()
+            .map(|e| (e.tool.as_str(), e.decision, e.outcome))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (
+                    "screenshot",
+                    JournalDecision::Blocked,
+                    JournalOutcome::ScreenBusy
+                ),
+                (
+                    "ax_tree",
+                    JournalDecision::Blocked,
+                    JournalOutcome::ScreenBusy
+                ),
+                (
+                    "click",
+                    JournalDecision::Blocked,
+                    JournalOutcome::ScreenBusy
+                ),
+            ]
+        );
+        assert_eq!(rows[1].target, json!({"app": NOTES}));
+        assert_eq!(b.actions.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn holder_is_never_blocked_and_app_list_ignores_the_lease() {
+        let (_d, t) = rig();
+        let (a, b, _gates) = two_running(&t).await;
+        t.helper.push_reply("screenshot", Ok(capture_reply()));
+        call_tool(&t.rt, &bot(&t), &a, "screenshot", &json!({})).await;
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        let out = call_tool(&t.rt, &bot(&t), &a, "click", &json!({"x": 1, "y": 2})).await;
+        assert_eq!(out["isError"], false, "{out}");
+        assert_eq!(t.helper.calls_for("click").len(), 1);
+        // `app_list` neither needs nor takes the lease.
+        let out = call_tool(&t.rt, &bot_b(&t), &b, "app_list", &json!({})).await;
+        assert_eq!(out["isError"], false, "{out}");
+        assert_eq!(t.rt.supervisor.screen_holder().as_deref(), Some(BOT));
+    }
+
+    #[tokio::test]
+    async fn lease_moves_once_the_holder_turn_ends() {
+        let (_d, t) = rig();
+        let (a, b, gates) = two_running(&t).await;
+        call_tool(&t.rt, &bot(&t), &a, "screenshot", &json!({})).await;
+        let out = call_tool(&t.rt, &bot_b(&t), &b, "screenshot", &json!({})).await;
+        assert_eq!(text_of(&out), BUSY_TEXT);
+        gates[0].notify_one();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while t.rt.supervisor.active_turn(BOT).is_some() {
+            assert!(tokio::time::Instant::now() < deadline, "a never ended");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let out = call_tool(&t.rt, &bot_b(&t), &b, "screenshot", &json!({})).await;
+        assert_eq!(out["isError"], false, "{out}");
+        assert_eq!(t.rt.supervisor.screen_holder().as_deref(), Some(BOT_B));
+    }
+
+    fn webhook_turn() -> Arc<ActiveTurn> {
+        Arc::new(ActiveTurn {
+            origin: crate::inbox::InboxOrigin::Webhook,
+            ..ActiveTurn::new(BOT, "inbox_1", THREAD)
+        })
+    }
+
+    #[tokio::test]
+    async fn webhook_turn_cards_an_auto_bot_action() {
+        let (_d, t) = rig();
+        set_bot(&t, |b| {
+            b.mode = BotMode::Auto;
+            b.policy.allowed_apps = vec![NOTES.into()];
+        });
+        // A timed run of the same bot clicks without a card.
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        let out = call_tool(
+            &t.rt,
+            &bot(&t),
+            &new_turn(),
+            "click",
+            &json!({"x": 1, "y": 2}),
+        )
+        .await;
+        assert_eq!(out["isError"], false, "{out}");
+        assert!(t.host.cards.lock().is_empty());
+        // The same click in a webhook turn waits for a card.
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        let turn = webhook_turn();
+        let call = spawn_call(&t, &turn, "click", json!({"x": 1, "y": 2}));
+        let card = wait_card(&t, 1).await;
+        assert!(t.host.answer_card(&card.request_id, true, None));
+        let out = call.await.unwrap();
+        assert_eq!(out["isError"], false, "{out}");
+        assert_eq!(journal(&t)[1].decision, JournalDecision::ApprovedOnce);
+    }
+
+    #[tokio::test]
+    async fn webhook_turn_cards_a_full_access_bot_action() {
+        let (_d, t) = rig();
+        set_bot(&t, |b| b.mode = BotMode::FullAccess);
+        inspect_reply(&t, json!({"frontmostApp": NOTES}));
+        let turn = webhook_turn();
+        let call = spawn_call(&t, &turn, "click", json!({"x": 1, "y": 2}));
+        let card = wait_card(&t, 1).await;
+        assert!(t.host.answer_card(&card.request_id, false, None));
+        let out = call.await.unwrap();
+        assert_eq!(out["isError"], true, "{out}");
+        assert!(t.helper.calls_for("click").is_empty());
+        // Reads stay free in a webhook turn.
+        let out = call_tool(&t.rt, &bot(&t), &turn, "app_list", &json!({})).await;
+        assert_eq!(out["isError"], false, "{out}");
     }
 }

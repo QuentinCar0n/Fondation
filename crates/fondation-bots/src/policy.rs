@@ -1,6 +1,7 @@
 //! Computer-call policy (SPEC section 4): decides whether a bot's computer tool call runs,
 //! needs an approval card, or is refused.
 
+use crate::inbox::InboxOrigin;
 use crate::model::{Bot, BotMode};
 use std::collections::HashSet;
 use std::path::Path;
@@ -88,6 +89,27 @@ const SECURE_FIELD_SAFE_ACTIONS: [&str; 2] = ["click", "scroll"];
 /// Everything that is not a known read is an action: an unknown tool fails closed.
 pub fn is_action(tool: &str) -> bool {
     !READ_TOOLS.contains(&tool)
+}
+
+/// Computer tools that do not use the screen lease. `app_list` reads the running apps and their
+/// window list from NSWorkspace and the window server: no pixels, no accessibility tree, no
+/// input. It cannot disturb the bot driving the screen nor be disturbed by it, and a waiting bot
+/// can still see what is open.
+pub const SCREEN_FREE_TOOLS: [&str; 1] = ["app_list"];
+
+/// True for a computer tool that needs the screen lease (one bot at a time drives the screen):
+/// every action, `screenshot` and `ax_tree`.
+pub fn needs_screen(tool: &str) -> bool {
+    !SCREEN_FREE_TOOLS.contains(&tool)
+}
+
+/// Mode the policy applies to a turn. A turn on a webhook entry runs in Supervised mode at
+/// most: text from an outside request never gets an action without a card.
+pub fn effective_mode(mode: BotMode, origin: InboxOrigin) -> BotMode {
+    match origin {
+        InboxOrigin::Local => mode,
+        InboxOrigin::Webhook => BotMode::Supervised,
+    }
 }
 
 /// Key of an "allow for the session" grant. `app_open` carries its target:
@@ -290,6 +312,25 @@ mod tests {
     use serde_json::json;
     use std::fs;
     use std::os::unix::fs::{PermissionsExt, symlink};
+
+    #[test]
+    fn webhook_turns_never_run_above_supervised() {
+        for mode in [BotMode::Supervised, BotMode::Auto, BotMode::FullAccess] {
+            assert_eq!(effective_mode(mode, InboxOrigin::Local), mode);
+            assert_eq!(
+                effective_mode(mode, InboxOrigin::Webhook),
+                BotMode::Supervised
+            );
+        }
+    }
+
+    #[test]
+    fn every_tool_but_app_list_needs_the_screen() {
+        assert!(!needs_screen("app_list"));
+        for tool in ACTIONS.iter().chain(["screenshot", "ax_tree"].iter()) {
+            assert!(needs_screen(tool), "{tool}");
+        }
+    }
 
     const ACTIONS: [&str; 9] = [
         "ax_press",

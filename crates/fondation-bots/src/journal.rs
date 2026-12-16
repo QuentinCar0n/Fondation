@@ -22,12 +22,15 @@ pub enum JournalDecision {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+/// Stored as `ok | error | screen_locked | user_took_control | stopped | screen_busy`.
 pub enum JournalOutcome {
     Ok,
     Error,
     ScreenLocked,
     UserTookControl,
     Stopped,
+    /// Another bot held the screen lease: the GUI call never ran.
+    ScreenBusy,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

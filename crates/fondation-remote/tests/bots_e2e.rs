@@ -198,8 +198,13 @@ impl Daemon {
 
     /// `POST /api/bots` from the empty template with the fake provider. Returns the bot JSON.
     async fn create_bot(&self, mode: &str, policy: Option<Value>) -> Value {
+        self.create_named_bot("Scout", mode, policy).await
+    }
+
+    /// `create_bot` with its own name.
+    async fn create_named_bot(&self, name: &str, mode: &str, policy: Option<Value>) -> Value {
         let mut body = json!({
-            "name": "Scout",
+            "name": name,
             "avatar": "S",
             "engine": { "kind": "provider", "providerInstanceId": PROVIDER, "model": "claude-opus-4-6" },
             "mode": mode,
@@ -1176,4 +1181,233 @@ async fn computer_server_refuses_ordinary_thread() {
             .status(),
         403
     );
+}
+
+// ---- Screen lease, webhook turns ----
+
+/// Removes the fake agent's hang file when dropped: a failing test never leaves agents waiting.
+struct HangFile(PathBuf);
+
+impl HangFile {
+    fn new(d: &Daemon) -> Self {
+        let p = d.agent_dir.join("hang");
+        std::fs::write(&p, "").unwrap();
+        Self(p)
+    }
+}
+
+impl Drop for HangFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// `screenHolder` of `GET /api/bots` (the same on every bot).
+async fn screen_holder(d: &Daemon) -> Value {
+    d.get("/api/bots").await[0]["screenHolder"].clone()
+}
+
+/// Two Auto bots: A takes the screen and stays mid-turn; B's `screenshot` gets `screen_busy`
+/// (nothing reaches the helper); once A's turn ends, B's next `screenshot` runs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn second_bot_waits_for_the_screen() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = spawn_daemon(dir.path(), textedit_helper()).await;
+    d.set_calls(json!([{ "name": "screenshot", "arguments": {} }]));
+    let a = d.create_named_bot("Ada", "auto", None).await;
+    let b = d.create_named_bot("Bea", "auto", None).await;
+    let hang = HangFile::new(&d);
+
+    d.send_home(&a, "run_a", "Look at the screen").await;
+    let ja = wait_until("A's screenshot", || async {
+        let j = d.journal(&a).await;
+        (!j.is_empty()).then_some(j)
+    })
+    .await;
+    assert_eq!(
+        rows(&ja),
+        [("screenshot", JournalDecision::Auto, JournalOutcome::Ok)]
+    );
+    assert_eq!(screen_holder(&d).await, a["id"]);
+    // A's agent now waits on the hang file, its turn still running.
+    wait_until("A's agent hanging", || async {
+        d.agent_log().iter().any(|(t, _)| t == "HANG").then_some(())
+    })
+    .await;
+    let shots_before = d
+        .helper_log()
+        .iter()
+        .filter(|r| r["tool"] == "screenshot")
+        .count();
+
+    d.send_home(&b, "run_b", "Look at the screen").await;
+    let jb = wait_until("B's refused screenshot", || async {
+        let j = d.journal(&b).await;
+        (!j.is_empty()).then_some(j)
+    })
+    .await;
+    assert_eq!(
+        rows(&jb),
+        [(
+            "screenshot",
+            JournalDecision::Blocked,
+            JournalOutcome::ScreenBusy
+        )]
+    );
+    let busy = wait_until("B's result in the agent log", || async {
+        let c = d.calls_logged();
+        (c.len() == 2).then(|| c[1].clone())
+    })
+    .await;
+    assert_eq!(busy["result"]["isError"], true, "{busy}");
+    assert_eq!(
+        result_text(&busy),
+        "screen_busy: Ada is using the screen. Continue with work that does not need the \
+         screen, or end your turn and try later."
+    );
+    let shots = d
+        .helper_log()
+        .iter()
+        .filter(|r| r["tool"] == "screenshot")
+        .count();
+    assert_eq!(
+        shots, shots_before,
+        "B's screenshot never reached the helper"
+    );
+    assert_eq!(screen_holder(&d).await, a["id"]);
+
+    // A's turn ends: the lease is free.
+    drop(hang);
+    wait_turn_end(&d, &a, &ja[0].inbox_id, InboxState::Done).await;
+    wait_until("B's first turn done", || async {
+        (d.inbox(&jb[0].inbox_id).state == InboxState::Done).then_some(())
+    })
+    .await;
+    wait_until("lease free", || async {
+        screen_holder(&d).await.is_null().then_some(())
+    })
+    .await;
+
+    d.send_home(&b, "run_b2", "Look again").await;
+    let jb = wait_until("B's second screenshot", || async {
+        let j = d.journal(&b).await;
+        (j.len() == 2).then_some(j)
+    })
+    .await;
+    assert_eq!(
+        rows(&jb)[1],
+        ("screenshot", JournalDecision::Auto, JournalOutcome::Ok)
+    );
+    wait_turn_end(&d, &b, &jb[1].inbox_id, InboxState::Done).await;
+    let c = d.calls_logged();
+    assert_eq!(c[2]["result"]["isError"], false, "{}", c[2]);
+    wait_until("lease free at the end", || async {
+        screen_holder(&d).await.is_null().then_some(())
+    })
+    .await;
+}
+
+/// An Auto bot clicks an allowed app without a card on "Run now"; the same click in the turn
+/// of a webhook delivery to the same task waits for a card (webhook turns run Supervised).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn webhook_turn_cards_an_auto_bot_action() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = spawn_daemon(dir.path(), textedit_helper()).await;
+    d.set_calls(json!([{ "name": "click", "arguments": { "x": 40, "y": 60 } }]));
+    let bot = d
+        .create_bot(
+            "auto",
+            Some(json!({ "allowedApps": ["com.apple.TextEdit"] })),
+        )
+        .await;
+    let task = fondation_protocol::ScheduledTask {
+        id: "sched_hook".into(),
+        project_id: "prj_none".into(),
+        title: "On PR".into(),
+        prompt: "Click in TextEdit".into(),
+        provider_instance_id: PROVIDER.into(),
+        runtime_mode: fondation_protocol::RuntimeMode::Auto,
+        interval_secs: 86_400,
+        cron_expr: None,
+        enabled: true,
+        webhook_token: "whk_e2e_bot".into(),
+        last_run_at_ms: None,
+        last_thread_id: None,
+        run_count: 0,
+    };
+    let (status, body) = d
+        .post("/api/schedules", serde_json::to_value(&task).unwrap())
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let options = schedule_options::ScheduleOptions {
+        mode: "webhook".into(),
+        destination: Some(schedule_options::ScheduleDestination::Bot {
+            bot_id: id(&bot).into(),
+        }),
+        ..Default::default()
+    };
+    let (status, body) = d
+        .request(
+            reqwest::Method::PUT,
+            &format!("/api/kv/{}", schedule_options::options_key("sched_hook")),
+            Some(serde_json::to_value(&options).unwrap()),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+
+    // "Run now": a local run, the click runs without a card.
+    let (status, run) = d.post("/api/schedules/sched_hook/run", json!({})).await;
+    assert_eq!(status, 200, "{run}");
+    let journal = wait_until("timed click", || async {
+        let j = d.journal(&bot).await;
+        (!j.is_empty()).then_some(j)
+    })
+    .await;
+    assert_eq!(
+        rows(&journal),
+        [("click", JournalDecision::Auto, JournalOutcome::Ok)]
+    );
+    wait_turn_end(&d, &bot, &journal[0].inbox_id, InboxState::Done).await;
+    assert_eq!(bot_cards(&d.page(home(&bot)).await), 0);
+
+    // A webhook delivery: same task, same bot, same click, now behind a card.
+    let (status, hook) = d.post("/api/hooks/whk_e2e_bot", json!({ "pr": 7 })).await;
+    assert_eq!(status, 200, "{hook}");
+    assert_eq!(hook["status"], "triggered", "{hook}");
+    let request_id = wait_until("approval card", || async {
+        open_card(&d.page(home(&bot)).await)
+    })
+    .await;
+    let entries = all_entries(&d, &bot);
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].origin, fondation_bots::InboxOrigin::Local);
+    assert_eq!(entries[1].origin, fondation_bots::InboxOrigin::Webhook);
+    assert!(
+        !d.helper_log()
+            .iter()
+            .skip_while(|r| r["tool"] != "click")
+            .skip(1)
+            .any(|r| r["tool"] == "click"),
+        "the second click waits for the card"
+    );
+    d.dispatch(
+        "answer_hook_card",
+        OrchestrationCommand::RespondApproval {
+            thread_id: home(&bot).into(),
+            request_id,
+            decision: ApprovalDecision::ApproveOnce,
+        },
+    )
+    .await;
+    let journal = wait_until("webhook click", || async {
+        let j = d.journal(&bot).await;
+        (j.len() == 2).then_some(j)
+    })
+    .await;
+    assert_eq!(
+        rows(&journal)[1],
+        ("click", JournalDecision::ApprovedOnce, JournalOutcome::Ok)
+    );
+    assert_eq!(journal[1].inbox_id, entries[1].id);
+    wait_turn_end(&d, &bot, &entries[1].id, InboxState::Done).await;
 }

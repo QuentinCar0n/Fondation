@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS bot_inbox (
   created_at INTEGER NOT NULL,
   started_at INTEGER,
   finished_at INTEGER,
-  relaunch_of TEXT
+  relaunch_of TEXT,
+  origin TEXT NOT NULL DEFAULT 'local'
 );
 
 CREATE TABLE IF NOT EXISTS bot_journal (
@@ -52,15 +53,22 @@ CREATE INDEX IF NOT EXISTS idx_bot_inbox_bot_state ON bot_inbox(bot_id, state, c
 CREATE INDEX IF NOT EXISTS idx_bot_journal_bot_time ON bot_journal(bot_id, created_at DESC);
 "#;
 
-/// Creates the bot tables and indexes (idempotent). Adds `bot_inbox.relaunch_of` to a
-/// table created before it existed.
+/// Creates the bot tables and indexes (idempotent). Adds `bot_inbox.relaunch_of` and
+/// `bot_inbox.origin` to a table created before they existed.
 pub fn migrate(conn: &Connection) -> Result<(), StoreError> {
     conn.execute_batch(BOTS_SQL)?;
-    let has_relaunch_of: bool = conn
-        .prepare("SELECT 1 FROM pragma_table_info('bot_inbox') WHERE name = 'relaunch_of'")?
-        .exists([])?;
-    if !has_relaunch_of {
-        conn.execute_batch("ALTER TABLE bot_inbox ADD COLUMN relaunch_of TEXT;")?;
+    add_inbox_column(conn, "relaunch_of", "TEXT")?;
+    // `local` (typed in the app, timed run, "Run now", another bot) or `webhook`.
+    add_inbox_column(conn, "origin", "TEXT NOT NULL DEFAULT 'local'")?;
+    Ok(())
+}
+
+fn add_inbox_column(conn: &Connection, name: &str, decl: &str) -> Result<(), StoreError> {
+    let exists: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('bot_inbox') WHERE name = ?1")?
+        .exists([name])?;
+    if !exists {
+        conn.execute_batch(&format!("ALTER TABLE bot_inbox ADD COLUMN {name} {decl};"))?;
     }
     Ok(())
 }
@@ -105,6 +113,28 @@ mod tests {
             )
             .unwrap();
         assert_eq!(relaunch_of, None);
+    }
+
+    #[test]
+    fn inbox_gains_origin_once_and_old_rows_are_local() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE bot_inbox (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, \
+             source TEXT NOT NULL, source_ref TEXT, coalesce_key TEXT, body TEXT NOT NULL, \
+             state TEXT NOT NULL, created_at INTEGER NOT NULL, started_at INTEGER, \
+             finished_at INTEGER, relaunch_of TEXT);
+             INSERT INTO bot_inbox(id, bot_id, source, body, state, created_at) \
+             VALUES('i1', 'bot_a', 'schedule', 'b', 'pending', 1);",
+        )
+        .unwrap();
+        migrate(&conn).unwrap();
+        migrate(&conn).unwrap();
+        let origin: String = conn
+            .query_row("SELECT origin FROM bot_inbox WHERE id = 'i1'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(origin, "local");
     }
 
     #[test]

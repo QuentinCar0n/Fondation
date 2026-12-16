@@ -19,6 +19,19 @@ pub enum InboxSource {
     Telegram,
 }
 
+/// Where an entry was triggered from. A turn on a `Webhook` entry runs its computer tools in
+/// Supervised mode at most (`policy::effective_mode`): text from an outside HTTP request never
+/// gets more than carded actions.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InboxOrigin {
+    /// Typed in the app, a timed run, "Run now", another bot.
+    #[default]
+    Local,
+    /// A webhook delivery (`/api/hooks/{token}`), or a pending entry one merged into.
+    Webhook,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum InboxState {
@@ -46,6 +59,8 @@ pub struct InboxEntry {
     /// entry the restart interrupted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relaunch_of: Option<String>,
+    #[serde(default)]
+    pub origin: InboxOrigin,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,6 +70,7 @@ pub struct NewInboxEntry {
     pub source_ref: Option<String>,
     pub coalesce_key: Option<String>,
     pub body: String,
+    pub origin: InboxOrigin,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,7 +89,7 @@ impl PushOutcome {
 }
 
 const COLS: &str = "id, bot_id, source, source_ref, coalesce_key, body, state, created_at, \
-    started_at, finished_at, relaunch_of";
+    started_at, finished_at, relaunch_of, origin";
 
 /// Raw row, converted outside the SQLite closure so enum errors stay typed.
 struct Raw {
@@ -88,6 +104,7 @@ struct Raw {
     started_at: Option<i64>,
     finished_at: Option<i64>,
     relaunch_of: Option<String>,
+    origin: String,
 }
 
 impl Raw {
@@ -104,6 +121,7 @@ impl Raw {
             started_at: r.get(8)?,
             finished_at: r.get(9)?,
             relaunch_of: r.get(10)?,
+            origin: r.get(11)?,
         })
     }
 
@@ -120,6 +138,7 @@ impl Raw {
             started_at: self.started_at,
             finished_at: self.finished_at,
             relaunch_of: self.relaunch_of,
+            origin: from_snake(&self.origin)?,
         })
     }
 }
@@ -149,8 +168,11 @@ enum Pushed {
 
 impl BotStore {
     /// Writes the entry to SQLite (committed) before returning.
+    /// A webhook entry merged into a pending one makes it a webhook entry: the strictest
+    /// origin wins.
     pub fn push_inbox(&self, new: NewInboxEntry, now: i64) -> BotsResult<PushOutcome> {
         let source = to_snake(&new.source)?;
+        let origin = to_snake(&new.origin)?;
         let pushed = self.fondation().with_bot_tables(|tx| {
             if new.source == InboxSource::App
                 && let Some(r) = &new.source_ref
@@ -180,8 +202,10 @@ impl BotStore {
                     .optional()?;
                 if let Some(id) = id {
                     tx.execute(
-                        "UPDATE bot_inbox SET body = ?2 WHERE id = ?1",
-                        params![id, new.body],
+                        "UPDATE bot_inbox SET body = ?2, \
+                         origin = CASE WHEN ?3 = 'webhook' THEN 'webhook' ELSE origin END \
+                         WHERE id = ?1",
+                        params![id, new.body, origin],
                     )?;
                     return Ok(Pushed::Coalesced(must_select(tx, &id)?));
                 }
@@ -190,7 +214,7 @@ impl BotStore {
             tx.execute(
                 &format!(
                     "INSERT INTO bot_inbox({COLS}) \
-                     VALUES(?1,?2,?3,?4,?5,?6,'pending',?7,NULL,NULL,NULL)"
+                     VALUES(?1,?2,?3,?4,?5,?6,'pending',?7,NULL,NULL,NULL,?8)"
                 ),
                 params![
                     id,
@@ -199,7 +223,8 @@ impl BotStore {
                     new.source_ref,
                     new.coalesce_key,
                     new.body,
-                    now
+                    now,
+                    origin
                 ],
             )?;
             Ok(Pushed::Created(must_select(tx, &id)?))
@@ -298,7 +323,7 @@ impl BotStore {
     }
 
     /// Interrupts every `running` entry (all bots) and re-queues each as a new `pending`
-    /// entry carrying the restart note, with the original `created_at`. Atomic.
+    /// entry carrying the restart note, with the original `created_at` and origin. Atomic.
     /// Returns the new pending entries.
     pub fn recover_after_restart(&self, now: i64) -> BotsResult<Vec<InboxEntry>> {
         let rows = self.fondation().with_bot_tables(|tx| {
@@ -310,7 +335,7 @@ impl BotStore {
                 tx.execute(
                     &format!(
                         "INSERT INTO bot_inbox({COLS}) \
-                         VALUES(?1,?2,?3,?4,NULL,?5,'pending',?6,NULL,NULL,?7)"
+                         VALUES(?1,?2,?3,?4,NULL,?5,'pending',?6,NULL,NULL,?7,?8)"
                     ),
                     params![
                         id,
@@ -319,7 +344,8 @@ impl BotStore {
                         old.source_ref,
                         body,
                         old.created_at,
-                        old.id
+                        old.id,
+                        old.origin
                     ],
                 )?;
                 out.push(must_select(tx, &id)?);
@@ -374,7 +400,19 @@ mod tests {
             source_ref: None,
             coalesce_key: key.map(Into::into),
             body: body.into(),
+            origin: InboxOrigin::Local,
         }
+    }
+
+    fn hook(s: &BotStore, key: &str, body: &str, t: i64) -> PushOutcome {
+        s.push_inbox(
+            NewInboxEntry {
+                origin: InboxOrigin::Webhook,
+                ..new(Some(key), body)
+            },
+            t,
+        )
+        .unwrap()
     }
 
     fn push(s: &BotStore, key: &str, body: &str, t: i64) -> PushOutcome {
@@ -417,6 +455,48 @@ mod tests {
         assert_eq!(p.len(), 1);
         assert_eq!(p[0].body, "v2");
         assert_eq!(p[0].created_at, 1);
+    }
+
+    #[test]
+    fn webhook_marker_is_stored_on_push() {
+        let (_d, s) = store();
+        let timed = push(&s, "timed", "v", 1).entry().clone();
+        let hooked = hook(&s, "hooked", "w", 2).entry().clone();
+        assert_eq!(timed.origin, InboxOrigin::Local);
+        assert_eq!(hooked.origin, InboxOrigin::Webhook);
+        assert_eq!(
+            s.get_inbox(&hooked.id).unwrap().unwrap().origin,
+            InboxOrigin::Webhook
+        );
+        assert_eq!(
+            s.get_inbox(&timed.id).unwrap().unwrap().origin,
+            InboxOrigin::Local
+        );
+    }
+
+    #[test]
+    fn webhook_merged_into_timed_entry_makes_it_webhook() {
+        let (_d, s) = store();
+        let timed = push(&s, "k", "v1", 1).entry().clone();
+        let merged = hook(&s, "k", "v2", 2);
+        assert!(matches!(merged, PushOutcome::Coalesced(ref e) if e.id == timed.id));
+        assert_eq!(merged.entry().origin, InboxOrigin::Webhook);
+        // A later timed run merged into it never lowers the marker.
+        let again = push(&s, "k", "v3", 3);
+        assert!(matches!(again, PushOutcome::Coalesced(_)));
+        assert_eq!(again.entry().origin, InboxOrigin::Webhook);
+        assert_eq!(again.entry().body, "v3");
+        let taken = s.mark_running(&timed.id, 4).unwrap();
+        assert_eq!(taken.origin, InboxOrigin::Webhook);
+    }
+
+    #[test]
+    fn restart_keeps_the_webhook_marker() {
+        let (_d, s) = store();
+        let a = hook(&s, "k", "a", 1).entry().clone();
+        s.mark_running(&a.id, 2).unwrap();
+        let fresh = s.recover_after_restart(3).unwrap();
+        assert_eq!(fresh[0].origin, InboxOrigin::Webhook);
     }
 
     #[test]

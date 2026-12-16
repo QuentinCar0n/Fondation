@@ -209,6 +209,20 @@ shell et les MCP qui ne passent pas par l'écran (builds, git, navigateur agent,
 écrit dans son rapport les actions GUI qu'il n'a pas pu faire. Un bot réglé sur « VM » (P4) n'a pas
 cette limite.
 
+### 4.4 Un seul bot à l'écran
+
+Le démon tient un bail d'écran unique pour tous les bots. Le premier appel d'un outil GUI d'un
+tour (`screenshot`, `ax_tree` et toutes les actions) prend le bail s'il est libre ; le bot le garde
+jusqu'à la fin de son tour. Le bail est aussi rendu à la pause, à la prise de main, au stop global,
+à la suppression du bot et si le tour plante. Ses propres appels ne bloquent jamais le bot qui le
+tient. Tant qu'un autre bot le tient, un outil GUI rend aussitôt, avant la politique, la carte et
+le helper : `screen_busy: <nom du bot> is using the screen. Continue with work that does not need
+the screen, or end your turn and try later.` L'appel est journalisé avec le résultat
+`screen_busy` ; le bot continue avec le shell et les MCP qui ne passent pas par l'écran.
+`app_list` ne prend pas le bail et n'est jamais bloqué : il lit la liste des apps et des fenêtres
+(NSWorkspace), sans pixels, sans arbre d'accessibilité ni saisie. `GET /api/bots` et
+`GET /api/bots/{id}` donnent `screenHolder` : l'id du bot qui tient l'écran, ou `null`.
+
 ## 5. Modèle de données
 
 Tables SQLite dans `fondation-store`, créées par migration comme les tables existantes.
@@ -243,7 +257,8 @@ CREATE TABLE IF NOT EXISTS bot_inbox (
   created_at INTEGER NOT NULL,
   started_at INTEGER,
   finished_at INTEGER,
-  relaunch_of TEXT                 -- entrée interrompue qu'une relance après redémarrage reprend
+  relaunch_of TEXT,                -- entrée interrompue qu'une relance après redémarrage reprend
+  origin TEXT NOT NULL DEFAULT 'local'  -- local | webhook (section 6)
 );
 
 CREATE TABLE IF NOT EXISTS bot_journal (
@@ -253,7 +268,7 @@ CREATE TABLE IF NOT EXISTS bot_journal (
   tool TEXT NOT NULL,
   target_json TEXT NOT NULL,       -- app, élément, coordonnées ; jamais le texte saisi
   decision TEXT NOT NULL,          -- auto | approved_once | approved_session | denied | timeout | blocked
-  outcome TEXT NOT NULL,           -- ok | error | screen_locked | user_took_control | stopped
+  outcome TEXT NOT NULL,           -- ok | error | screen_locked | user_took_control | stopped | screen_busy
   duration_ms INTEGER NOT NULL,
   thumb_path TEXT,                 -- miniature JPEG dans ~/.fondation/bots/<id>/journal/
   created_at INTEGER NOT NULL
@@ -273,6 +288,15 @@ webhook, le script de garde et la clé de fusion existants s'appliquent avant l'
 L'éditeur de tâches Mac (`SettingsScheduledEditor.swift`) et iOS
 (`MobileSettingsTaskEditor.swift`) ajoutent « Bot » au choix de destination.
 
+**Tours déclenchés par un webhook.** L'entrée écrite par une livraison webhook porte
+`origin = webhook` ; une exécution planifiée et « Run now » écrivent `origin = local`. Le tour
+d'une entrée webhook applique la politique avec le mode effectif `min(mode du bot, Supervisé)` :
+chaque action passe par une carte, quel que soit le mode du bot ; les lectures restent libres.
+Quand une livraison webhook fusionne avec une entrée en attente d'une exécution planifiée,
+l'entrée devient `webhook` : le plus strict l'emporte. Une relance après redémarrage garde
+l'origine. Le pied de l'éditeur de tâches le dit : « Requests to this URL become tasks for the
+bot. Each action needs your approval. »
+
 ## 7. API du démon
 
 Toutes les routes passent par l'authentification existante et par Fondation Connect pour
@@ -280,7 +304,7 @@ l'iPhone.
 
 | Route | Rôle |
 |---|---|
-| `GET /api/bots` | Liste des bots avec statut. |
+| `GET /api/bots` | Liste des bots avec statut et `screenHolder` (bot qui tient l'écran, section 4.4). |
 | `POST /api/bots` | Crée un bot (avec un modèle : `assistant`, `ops_night`, `app_operator`, ou vide). Crée le thread maison. |
 | `GET /api/bots/{id}` | Détail. |
 | `PATCH /api/bots/{id}` | Modifie nom, persona, moteur, mode, politique, limites, espace de travail. |

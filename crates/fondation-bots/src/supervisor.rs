@@ -19,7 +19,7 @@ use crate::computer::{
 };
 use crate::error::BotsResult;
 use crate::host::{BotEvent, BotHost, TurnPoll};
-use crate::inbox::{InboxEntry, InboxState};
+use crate::inbox::{InboxEntry, InboxOrigin, InboxState};
 use crate::journal::{JournalEntry, purge_journal};
 use crate::keep_awake::KeepAwake;
 use crate::limits::{TurnClock, limit_report};
@@ -130,6 +130,8 @@ pub struct ActiveTurn {
     /// Newest real user event seen while a card was waiting (`i64::MIN`: none). Until a card
     /// answer acknowledges it, every call of the turn answers `user_took_control`.
     pub(crate) card_takeover_ms: AtomicI64,
+    /// Origin of the entry the turn runs: a webhook turn is policed as Supervised at most.
+    pub origin: InboxOrigin,
 }
 
 impl ActiveTurn {
@@ -146,6 +148,7 @@ impl ActiveTurn {
             forced_outcome: Mutex::new(None),
             card_waits: AtomicU32::new(0),
             card_takeover_ms: AtomicI64::new(i64::MIN),
+            origin: InboxOrigin::Local,
         }
     }
 
@@ -178,6 +181,38 @@ struct Worker {
     gone: CancellationToken,
 }
 
+/// The screen lease: the one turn, across all bots, whose GUI tools may drive the screen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ScreenLease {
+    bot_id: String,
+    inbox_id: String,
+}
+
+/// Frees the screen lease of one turn when dropped, so a turn that ends any way (outcome,
+/// panic, future dropped) never keeps it.
+struct ScreenRelease<'a> {
+    sup: &'a BotSupervisor,
+    bot_id: String,
+    inbox_id: String,
+}
+
+impl<'a> ScreenRelease<'a> {
+    fn new(sup: &'a BotSupervisor, bot_id: &str, inbox_id: &str) -> Self {
+        Self {
+            sup,
+            bot_id: bot_id.to_string(),
+            inbox_id: inbox_id.to_string(),
+        }
+    }
+}
+
+impl Drop for ScreenRelease<'_> {
+    fn drop(&mut self) {
+        self.sup
+            .release_screen(&self.bot_id, Some(&self.inbox_id), "turn_end");
+    }
+}
+
 enum Next {
     Run(Box<Bot>, InboxEntry),
     Idle,
@@ -197,8 +232,11 @@ pub struct BotSupervisor {
     stopped: AtomicBool,
     status: Mutex<HelperStatus>,
     workers: Mutex<HashMap<String, Worker>>,
-    // Lock order: `paused`, then `turns`, then `status_gate`.
+    // Lock order: `paused`, then `turns`, then `screen`, then `status_gate`.
     turns: Mutex<HashMap<String, Arc<ActiveTurn>>>,
+    /// Who drives the screen now (SPEC section 4.2): taken by the first GUI tool call of a
+    /// turn, freed at turn end, pause, takeover, global stop and bot removal.
+    screen: Mutex<Option<ScreenLease>>,
     paused: Mutex<HashMap<String, Pause>>,
     /// Serializes "read `ActiveTurn.paused`, then write the status" so a pause is never
     /// overwritten by `Working`.
@@ -307,6 +345,7 @@ impl BotSupervisor {
             status: Mutex::default(),
             workers: Mutex::default(),
             turns: Mutex::default(),
+            screen: Mutex::default(),
             paused: Mutex::default(),
             status_gate: Mutex::new(()),
             banner_gate: tokio::sync::Mutex::new(()),
@@ -384,6 +423,57 @@ impl BotSupervisor {
         self.status.lock().screen_locked
     }
 
+    /// Id of the bot whose turn holds the screen lease, if any.
+    pub fn screen_holder(&self) -> Option<String> {
+        self.screen.lock().as_ref().map(|l| l.bot_id.clone())
+    }
+
+    /// The screen lease for a GUI tool call of `turn`. `Err` carries the id of the other bot
+    /// that holds it: the call must not run. `Ok` when the bot already holds it or took it now.
+    /// A turn that cannot drive the screen anyway (over, cancelled, paused, global stop) gets
+    /// `Ok` without taking it: the policy refuses its call.
+    pub fn take_screen(&self, turn: &ActiveTurn) -> Result<(), String> {
+        let turns = self.turns.lock();
+        let mut screen = self.screen.lock();
+        if let Some(l) = screen.as_ref() {
+            return if l.bot_id == turn.bot_id {
+                Ok(())
+            } else {
+                Err(l.bot_id.clone())
+            };
+        }
+        // Read under the `screen` lock: a pause, stop or turn end that frees the lease
+        // after this check also frees what is taken here.
+        let current = turns
+            .get(&turn.bot_id)
+            .is_some_and(|t| t.inbox_id == turn.inbox_id);
+        if !current
+            || turn.cancel.is_cancelled()
+            || turn.paused.load(Ordering::SeqCst)
+            || self.is_stopped()
+        {
+            return Ok(());
+        }
+        *screen = Some(ScreenLease {
+            bot_id: turn.bot_id.clone(),
+            inbox_id: turn.inbox_id.clone(),
+        });
+        tracing::info!(bot_id = %turn.bot_id, "bot_screen_taken");
+        Ok(())
+    }
+
+    /// Frees the lease when `bot_id` holds it (and, with `inbox_id`, only for that turn).
+    fn release_screen(&self, bot_id: &str, inbox_id: Option<&str>, reason: &'static str) {
+        let mut screen = self.screen.lock();
+        let held = screen
+            .as_ref()
+            .is_some_and(|l| l.bot_id == bot_id && inbox_id.is_none_or(|i| l.inbox_id == i));
+        if held {
+            *screen = None;
+            tracing::info!(bot_id, reason, "bot_screen_released");
+        }
+    }
+
     /// Global stop: persisted, pending cards answered `Stopped`, every turn cancelled,
     /// running entries `interrupted`, bots `Stopped`. The helper is told afterwards, in a
     /// task of its own, so a helper that does not answer cannot delay the stop.
@@ -400,6 +490,9 @@ impl BotSupervisor {
         self.approvals.stop_all();
         for t in &turns {
             force_end(t, TurnOutcome::Interrupted);
+        }
+        if let Some(l) = self.screen.lock().take() {
+            tracing::info!(bot_id = %l.bot_id, reason = "stop", "bot_screen_released");
         }
         self.paused.lock().clear();
         match self.store.list_bots() {
@@ -480,6 +573,11 @@ impl BotSupervisor {
             }
             turn
         };
+        let why = match reason {
+            PauseReason::Takeover => "takeover",
+            PauseReason::User => "pause",
+        };
+        self.release_screen(bot_id, None, why);
         let text = match reason {
             PauseReason::Takeover => TAKEOVER_REASON,
             PauseReason::User => USER_PAUSE_REASON,
@@ -536,6 +634,7 @@ impl BotSupervisor {
         if let Some(t) = self.active_turn(bot_id) {
             force_end(&t, TurnOutcome::Interrupted);
         }
+        self.release_screen(bot_id, None, "removed");
         self.approvals.stop_bot(bot_id);
         self.paused.lock().remove(bot_id);
         self.helper_failures.lock().remove(bot_id);
@@ -820,7 +919,10 @@ impl BotSupervisor {
     /// Registers the turn. A pause or a global stop that landed since the take applies
     /// to it right away.
     fn begin_turn(&self, bot: &Bot, entry: &InboxEntry) -> Arc<ActiveTurn> {
-        let turn = Arc::new(ActiveTurn::new(&bot.id, &entry.id, &bot.home_thread_id));
+        let turn = Arc::new(ActiveTurn {
+            origin: entry.origin,
+            ..ActiveTurn::new(&bot.id, &entry.id, &bot.home_thread_id)
+        });
         let stopped = {
             let p = self.paused.lock();
             let mut turns = self.turns.lock();
@@ -839,6 +941,7 @@ impl BotSupervisor {
     async fn run_one(&self, bot: Bot, entry: InboxEntry) {
         let taken = std::time::Instant::now();
         let turn = self.begin_turn(&bot, &entry);
+        let screen = ScreenRelease::new(self, &bot.id, &turn.inbox_id);
         let started = !turn.cancel.is_cancelled();
         let mut awake = None;
         let mut before_engine = Duration::ZERO;
@@ -887,6 +990,8 @@ impl BotSupervisor {
                 turns.remove(&bot.id);
             }
         }
+        // Once the turn is out of `turns`: no call of it can take the lease again.
+        drop(screen);
         self.quota_waits.lock().remove(&bot.id);
         if started {
             self.sync_banner(&turn, true).await;
@@ -1288,6 +1393,7 @@ mod tests {
                         source_ref: None,
                         coalesce_key: None,
                         body: body.into(),
+                        origin: crate::inbox::InboxOrigin::Local,
                     },
                     1,
                 )
@@ -2144,6 +2250,7 @@ mod tests {
                         source_ref: Some("s1".into()),
                         coalesce_key: Some("schedule:s1".into()),
                         body: body.into(),
+                        origin: crate::inbox::InboxOrigin::Local,
                     },
                     1,
                 )
@@ -2159,5 +2266,191 @@ mod tests {
         r.sup.run_one(*bot, entry).await;
         assert_eq!(r.engine.bodies(), ["new"]);
         assert_eq!(r.state(&peeked.id), InboxState::Done);
+    }
+
+    // ---- screen lease ----
+
+    const BOT_B: &str = "bot_b";
+
+    /// Adds `BOT_B` (home thread `thread_b`) and queues one entry for it.
+    fn push_b(r: &Rig, body: &str) -> InboxEntry {
+        if r.store.get_bot(BOT_B).unwrap().is_none() {
+            let mut b = test_bot();
+            b.id = BOT_B.into();
+            b.name = "Bea".into();
+            b.home_thread_id = "thread_b".into();
+            r.store.create_bot(&b).unwrap();
+        }
+        r.store
+            .push_inbox(
+                NewInboxEntry {
+                    bot_id: BOT_B.into(),
+                    source: InboxSource::App,
+                    source_ref: None,
+                    coalesce_key: None,
+                    body: body.into(),
+                    origin: crate::inbox::InboxOrigin::Local,
+                },
+                1,
+            )
+            .unwrap()
+            .entry()
+            .clone()
+    }
+
+    /// Bot A running (held at `ga`) with the lease, bot B running (held at `gb`).
+    async fn two_turns(r: &Rig) -> (Arc<ActiveTurn>, Arc<ActiveTurn>, Arc<Notify>, Arc<Notify>) {
+        let (ga, gb) = (gate(), gate());
+        r.engine.script(vec![FakeStep::Gate(ga.clone())]);
+        r.push("a");
+        r.sup.start();
+        wait_until("a running", || r.sup.active_turn(BOT).is_some()).await;
+        let a = r.sup.active_turn(BOT).unwrap();
+        assert_eq!(r.sup.take_screen(&a), Ok(()));
+        r.engine.script(vec![FakeStep::Gate(gb.clone())]);
+        push_b(r, "b");
+        r.sup.notify(BOT_B);
+        wait_until("b running", || r.sup.active_turn(BOT_B).is_some()).await;
+        let b = r.sup.active_turn(BOT_B).unwrap();
+        (a, b, ga, gb)
+    }
+
+    #[tokio::test]
+    async fn screen_lease_one_bot_at_a_time() {
+        let r = rig();
+        assert_eq!(r.sup.screen_holder(), None);
+        let (a, b, ga, gb) = two_turns(&r).await;
+        assert_eq!(r.sup.screen_holder().as_deref(), Some(BOT));
+        // The holder is never blocked by its own calls.
+        assert_eq!(r.sup.take_screen(&a), Ok(()));
+        assert_eq!(r.sup.take_screen(&b), Err(BOT.to_string()));
+        assert_eq!(r.sup.screen_holder().as_deref(), Some(BOT));
+        // A's turn ends: the lease is free and B takes it.
+        ga.notify_one();
+        wait_until("a done", || r.sup.active_turn(BOT).is_none()).await;
+        assert_eq!(r.sup.screen_holder(), None);
+        assert_eq!(r.sup.take_screen(&b), Ok(()));
+        assert_eq!(r.sup.screen_holder().as_deref(), Some(BOT_B));
+        // A turn that is over never takes it back.
+        assert_eq!(r.sup.take_screen(&a), Err(BOT_B.to_string()));
+        gb.notify_one();
+        wait_until("b done", || r.sup.active_turn(BOT_B).is_none()).await;
+        assert_eq!(r.sup.screen_holder(), None);
+        assert_eq!(r.sup.take_screen(&a), Ok(()));
+        assert_eq!(r.sup.screen_holder(), None, "an ended turn takes nothing");
+    }
+
+    #[tokio::test]
+    async fn screen_lease_released_on_pause_and_takeover() {
+        let r = rig();
+        let (a, b, _ga, _gb) = two_turns(&r).await;
+        r.sup.pause(BOT, PauseReason::User).await;
+        assert_eq!(r.sup.screen_holder(), None);
+        // A paused turn does not take the lease back (its GUI calls are refused anyway).
+        assert_eq!(r.sup.take_screen(&a), Ok(()));
+        assert_eq!(r.sup.screen_holder(), None);
+        assert_eq!(r.sup.take_screen(&b), Ok(()));
+        assert_eq!(r.sup.screen_holder().as_deref(), Some(BOT_B));
+        r.sup.pause(BOT_B, PauseReason::Takeover).await;
+        assert_eq!(r.sup.screen_holder(), None);
+        r.sup.resume(BOT).await;
+        assert_eq!(r.sup.take_screen(&a), Ok(()));
+        assert_eq!(r.sup.screen_holder().as_deref(), Some(BOT));
+        // Another bot's pause leaves the lease alone.
+        r.sup.resume(BOT_B).await;
+        r.sup.pause(BOT_B, PauseReason::User).await;
+        assert_eq!(r.sup.screen_holder().as_deref(), Some(BOT));
+    }
+
+    #[tokio::test]
+    async fn screen_lease_released_on_global_stop() {
+        let r = rig();
+        let (a, b, _ga, _gb) = two_turns(&r).await;
+        r.sup.stop_all().await.unwrap();
+        assert_eq!(r.sup.screen_holder(), None);
+        assert_eq!(r.sup.take_screen(&a), Ok(()));
+        assert_eq!(r.sup.take_screen(&b), Ok(()));
+        assert_eq!(
+            r.sup.screen_holder(),
+            None,
+            "nothing is taken while stopped"
+        );
+    }
+
+    #[tokio::test]
+    async fn screen_lease_released_when_the_bot_is_deleted() {
+        let r = rig();
+        let (_a, b, _ga, _gb) = two_turns(&r).await;
+        r.sup.remove_bot(BOT);
+        assert_eq!(r.sup.screen_holder(), None);
+        assert_eq!(r.sup.take_screen(&b), Ok(()));
+        assert_eq!(r.sup.screen_holder().as_deref(), Some(BOT_B));
+    }
+
+    #[tokio::test]
+    async fn screen_lease_released_when_the_engine_panics() {
+        let r = rig();
+        let g = gate();
+        r.engine
+            .script(vec![FakeStep::Gate(g.clone()), FakeStep::Panic]);
+        let e = r.push("a");
+        r.sup.start();
+        wait_until("running", || r.sup.active_turn(BOT).is_some()).await;
+        let a = r.sup.active_turn(BOT).unwrap();
+        r.sup.take_screen(&a).unwrap();
+        assert_eq!(r.sup.screen_holder().as_deref(), Some(BOT));
+        g.notify_one();
+        wait_until("failed", || r.state(&e.id) == InboxState::Failed).await;
+        wait_until("lease free", || r.sup.screen_holder().is_none()).await;
+    }
+
+    /// The guard frees the lease even when the turn's own task unwinds.
+    #[tokio::test]
+    async fn screen_lease_guard_releases_on_panic() {
+        let r = rig();
+        let g = gate();
+        r.engine.script(vec![FakeStep::Gate(g.clone())]);
+        r.push("a");
+        r.sup.start();
+        wait_until("running", || r.sup.active_turn(BOT).is_some()).await;
+        let a = r.sup.active_turn(BOT).unwrap();
+        r.sup.take_screen(&a).unwrap();
+        let sup = r.sup.clone();
+        let inbox = a.inbox_id.clone();
+        let crashed = tokio::spawn(async move {
+            let _guard = ScreenRelease::new(&sup, BOT, &inbox);
+            panic!("turn crashed");
+        })
+        .await;
+        assert!(crashed.unwrap_err().is_panic());
+        assert_eq!(r.sup.screen_holder(), None);
+        g.notify_one();
+    }
+
+    #[tokio::test]
+    async fn turn_keeps_the_entry_origin() {
+        let r = rig();
+        let g = gate();
+        r.engine.script(vec![FakeStep::Gate(g.clone())]);
+        r.store
+            .push_inbox(
+                NewInboxEntry {
+                    bot_id: BOT.into(),
+                    source: InboxSource::Schedule,
+                    source_ref: Some("s1".into()),
+                    coalesce_key: Some("schedule:s1".into()),
+                    body: "hook".into(),
+                    origin: crate::inbox::InboxOrigin::Webhook,
+                },
+                1,
+            )
+            .unwrap();
+        r.sup.start();
+        wait_until("running", || r.sup.active_turn(BOT).is_some()).await;
+        assert_eq!(
+            r.sup.active_turn(BOT).unwrap().origin,
+            crate::inbox::InboxOrigin::Webhook
+        );
+        g.notify_one();
     }
 }

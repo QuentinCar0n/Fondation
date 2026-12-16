@@ -243,7 +243,7 @@ struct MobileSettingsTaskEditor: View {
         let botValue: String = bots?.first { $0.0 == botId }?.1
             ?? (botsFailed ? "Could not load bots" : bots == nil ? "Loading bots…" : bots?.isEmpty == true ? "No bots yet" : "Choose bot")
         let botFooter: String = "Each run goes to the bot's inbox. The bot works on it in its own thread."
-            + (o.mode == "webhook" ? " Requests to this URL become tasks for the bot." : "")
+            + (o.mode == "webhook" ? " Requests to this URL become tasks for the bot. Each action needs your approval." : "")
         return MSSection("Destination", footer: toBot ? botFooter : destinationFooter) {
             msSelect("Runs go to", value: modeValue, options: MSTaskText.destinations, selected: choice) { v in
                 if v == ScheduleDestinationDTO.botKind {

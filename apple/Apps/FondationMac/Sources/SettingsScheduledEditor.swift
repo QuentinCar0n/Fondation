@@ -384,7 +384,7 @@ struct ScheduledTaskEditorSheet: View {
                         options: botOptions,
                         width: 320, label: "Bot")
                 SMuted("Each run goes to the bot's inbox. The bot works on it in its own thread.")
-                if o.mode == "webhook" { SMuted("Requests to this URL become tasks for the bot.") }
+                if o.mode == "webhook" { SMuted("Requests to this URL become tasks for the bot. Each action needs your approval.") }
             } else if o.threadMode != "new_thread" {
                 Button { threadOpen.toggle() } label: {
                     SDropdownLabel(text: current.map { $0.title.isEmpty ? "Untitled thread" : $0.title } ?? "First run starts it", width: 320, icon: "message-square-text")

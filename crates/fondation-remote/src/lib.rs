@@ -460,19 +460,26 @@ impl FondationRuntime {
         prompt: Option<String>,
         coalesce: Option<String>,
     ) -> Result<String, String> {
-        self.trigger_scheduled_run(task_id, prompt, coalesce)
-            .map(|run| run.thread_id)
+        self.trigger_scheduled_run(
+            task_id,
+            prompt,
+            coalesce,
+            fondation_bots::InboxOrigin::Local,
+        )
+        .map(|run| run.thread_id)
     }
 
     /// `trigger_scheduled_task_keyed` that also tells whether a bot destination merged the run
-    /// into a pending entry (`api_hook` logs such a delivery as `coalesced`).
+    /// into a pending entry (`api_hook` logs such a delivery as `coalesced`). `origin` marks
+    /// the bot inbox entry: `Webhook` for a webhook delivery, whose turn runs Supervised at most.
     pub fn trigger_scheduled_run(
         self: &Arc<Self>,
         task_id: &str,
         prompt: Option<String>,
         coalesce: Option<String>,
+        origin: fondation_bots::InboxOrigin,
     ) -> Result<schedule_options::ScheduledRun, String> {
-        let res = self.run_scheduled_task(task_id, prompt, coalesce);
+        let res = self.run_scheduled_task(task_id, prompt, coalesce, origin);
         schedule_options::record_run_result(
             &self.store,
             task_id,
@@ -486,6 +493,7 @@ impl FondationRuntime {
         task_id: &str,
         prompt: Option<String>,
         coalesce: Option<String>,
+        origin: fondation_bots::InboxOrigin,
     ) -> Result<schedule_options::ScheduledRun, String> {
         let mut opts = schedule_options::load(&self.store, task_id);
         let tasks = self
@@ -501,7 +509,8 @@ impl FondationRuntime {
             let body = prompt.unwrap_or_else(|| task.prompt.clone());
             let key =
                 schedule_options::bot_coalesce_key(&task.id, coalesce.as_deref().unwrap_or(""));
-            let (home, coalesced) = bots_glue::push_scheduled(self, bot_id, &task, body, key)?;
+            let (home, coalesced) =
+                bots_glue::push_scheduled(self, bot_id, &task, body, key, origin)?;
             task.last_run_at_ms = Some(now_ms());
             task.last_thread_id = Some(home.clone());
             task.run_count += 1;

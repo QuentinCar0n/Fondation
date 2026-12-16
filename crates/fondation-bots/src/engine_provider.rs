@@ -159,7 +159,7 @@ impl TurnEngine for ProviderEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::inbox::{InboxEntry, InboxState, RESTART_NOTE};
+    use crate::inbox::{InboxEntry, InboxOrigin, InboxState, RESTART_NOTE};
     use crate::journal::{JournalDecision, JournalEntry, JournalOutcome};
     use crate::model::*;
     use crate::test_support::FakeHost;
@@ -203,6 +203,7 @@ mod tests {
                 started_at: Some(1),
                 finished_at: None,
                 relaunch_of: None,
+                origin: InboxOrigin::Local,
             },
             memory: "likes tea".into(),
             journal_summary: vec![],

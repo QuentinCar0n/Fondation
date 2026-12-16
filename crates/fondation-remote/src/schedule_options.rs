@@ -19,6 +19,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use axum::{Json, Router};
 use chrono::{Datelike, Local, TimeZone, Timelike};
+use fondation_bots::InboxOrigin;
 use fondation_orchestrator::Decision;
 use fondation_protocol::{DomainEvent, RunState};
 use fondation_store::FondationStore;
@@ -665,7 +666,12 @@ async fn api_hook(
                     let rt3 = Arc::clone(&rt2);
                     let id2 = id.clone();
                     let res = tokio::task::spawn_blocking(move || {
-                        rt3.trigger_scheduled_run(&id2, Some(text), Some(rendered_key))
+                        rt3.trigger_scheduled_run(
+                            &id2,
+                            Some(text),
+                            Some(rendered_key),
+                            InboxOrigin::Webhook,
+                        )
                     })
                     .await;
                     let (merged, err) = match res {
@@ -701,10 +707,12 @@ async fn api_hook(
     delivery.rendered_prompt = Some(text.clone());
     let id = task.id.clone();
     let rt2 = Arc::clone(&rt);
-    let res = tokio::task::spawn_blocking(move || rt2.trigger_scheduled_run(&id, Some(text), None))
-        .await
-        .map_err(|e| e.to_string())
-        .and_then(|r| r);
+    let res = tokio::task::spawn_blocking(move || {
+        rt2.trigger_scheduled_run(&id, Some(text), None, InboxOrigin::Webhook)
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(|r| r);
     match res {
         Ok(run) if run.coalesced => {
             finish(delivery, "coalesced", Some(MERGED_INTO_BOT_RUN));
@@ -1256,7 +1264,7 @@ mod tests {
         use super::fresh_session::runtime;
         use fondation_bots::{
             Bot, BotEngine, BotLimits, BotMode, BotPolicy, BotStatus, BotStore, BotWorkspace,
-            InboxEntry, InboxSource,
+            InboxEntry, InboxOrigin, InboxSource,
         };
         use fondation_protocol::{RuntimeMode, ScheduledTask};
         use tower::ServiceExt;
@@ -1386,6 +1394,11 @@ mod tests {
             assert_eq!(entries[0].source_ref.as_deref(), Some("s1"));
             assert_eq!(entries[0].body, "Run the tests");
             assert_eq!(entries[0].coalesce_key.as_deref(), Some("schedule:s1"));
+            assert_eq!(
+                entries[0].origin,
+                InboxOrigin::Local,
+                "a manual run is local"
+            );
             let t = task(&rt);
             assert_eq!(t.run_count, 1);
             assert_eq!(t.last_thread_id.as_deref(), Some(home.as_str()));
@@ -1427,6 +1440,11 @@ mod tests {
             save(&rt.store, "s1", &opts);
             run_due_task(&rt, "s1");
             assert_eq!(pending(&rt).len(), 1);
+            assert_eq!(
+                pending(&rt)[0].origin,
+                InboxOrigin::Local,
+                "a timed run is local"
+            );
             rt.bots.get().unwrap().store.fail_pending(BOT, 2).unwrap();
             // Webhook filters: a request that does not match writes nothing.
             let mut t = task(&rt);
@@ -1464,6 +1482,37 @@ mod tests {
             assert_eq!(entries.len(), 1);
             assert_eq!(entries[0].body, "PR 2");
             assert_eq!(entries[0].source, InboxSource::Schedule);
+            assert_eq!(entries[0].origin, InboxOrigin::Webhook);
+        }
+
+        /// A delivery merged into the pending timed run of the same task: the entry becomes a
+        /// webhook entry (the strictest origin wins).
+        #[tokio::test]
+        async fn webhook_merged_into_timed_run_marks_it_webhook() {
+            let dir = tempfile::tempdir().unwrap();
+            let (rt, _) = rig(dir.path(), BOT);
+            run_due_task(&rt, "s1");
+            assert_eq!(pending(&rt)[0].origin, InboxOrigin::Local);
+            let mut t = task(&rt);
+            t.webhook_token = "whk_merge".into();
+            t.prompt = "PR {{body.pr}}".into();
+            rt.store.upsert_scheduled_task(&t, 300).unwrap();
+            let mut opts = load(&rt.store, "s1");
+            opts.mode = "webhook".into();
+            save(&rt.store, "s1", &opts);
+            let req = axum::http::Request::post("/api/hooks/whk_merge")
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(r#"{"pr":9}"#))
+                .unwrap();
+            let resp = schedule_options_router(Arc::clone(&rt))
+                .oneshot(req)
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+            let entries = pending(&rt);
+            assert_eq!(entries.len(), 1, "merged into the timed run");
+            assert_eq!(entries[0].body, "PR 9");
+            assert_eq!(entries[0].origin, InboxOrigin::Webhook);
         }
 
         #[test]

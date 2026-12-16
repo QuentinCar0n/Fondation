@@ -1,8 +1,9 @@
 // swift-tools-version: 6.0
 // Computer helper of the Fondation bots: the daemon talks to it over a Unix socket, one JSON
 // line per message. `ComputerHelperCore` holds everything testable without macOS permissions
-// (protocol, token, routing, AX tree model, takeover detection). The executables are filled
-// in by later tasks.
+// (protocol, token, routing, AX tree model, takeover detection) and, under `System/`, the
+// access to macOS (ScreenCaptureKit, accessibility, CGEvent, NSWorkspace).
+// `ComputerHelperFixture` is the AppKit test app driven by the gated system tests.
 import PackageDescription
 
 let package = Package(
@@ -16,7 +17,8 @@ let package = Package(
     targets: [
         .target(name: "ComputerHelperCore"),
         .executableTarget(name: "FondationComputerHelper", dependencies: ["ComputerHelperCore"]),
-        .executableTarget(name: "ComputerHelperFixture", dependencies: ["ComputerHelperCore"]),
+        .executableTarget(name: "ComputerHelperFixture", path: "TestFixture"),
         .testTarget(name: "ComputerHelperCoreTests", dependencies: ["ComputerHelperCore"]),
+        .testTarget(name: "ComputerHelperSystemTests", dependencies: ["ComputerHelperCore"]),
     ]
 )

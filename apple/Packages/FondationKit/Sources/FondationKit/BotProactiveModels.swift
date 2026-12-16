@@ -452,6 +452,23 @@ public enum BotProactiveText {
         return f.string(from: Date(timeIntervalSince1970: Double(ms) / 1000))
     }
 
+    /// "every 30 min", "every hour", "every 2 hours".
+    public static func interval(_ m: Int) -> String {
+        if m % 60 == 0 { return m == 60 ? "every hour" : "every \(m / 60) hours" }
+        return "every \(m) min"
+    }
+
+    /// "Checks in every 30 min · Mail & Calendar, Unanswered messages · morning briefing at 08:00 ·
+    /// quiet 22:00 – 08:00", for the New bot sheets.
+    public static func summary(_ s: BotProactiveSettings) -> String {
+        var parts = ["Checks in \(interval(s.heartbeatMinutes))"]
+        if !s.sources.isEmpty { parts.append(s.sources.map(\.label).joined(separator: ", ")) }
+        if s.briefings.morning.enabled { parts.append("morning briefing at \(s.briefings.morning.time)") }
+        if s.briefings.evening.enabled { parts.append("evening briefing at \(s.briefings.evening.time)") }
+        if s.quietHours.enabled { parts.append("quiet \(s.quietHours.label)") }
+        return parts.joined(separator: " · ")
+    }
+
     public static func quietChecks(_ n: Int) -> String {
         n == 1 ? "1 quiet check" : "\(n) quiet checks"
     }
@@ -484,9 +501,10 @@ public enum BotProactiveText {
     /// The heartbeat or briefing invite the daemon writes in the home thread (folded in the
     /// conversation, SPEC 13.7).
     public static func isProactivePrompt(_ text: String) -> Bool {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return t.hasPrefix("[Fondation heartbeat") || t.hasPrefix("[Fondation morning briefing")
-            || t.hasPrefix("[Fondation evening briefing")
+        // The invite starts the text, or follows the daemon's restart note.
+        let head = text.prefix(2000)
+        return head.contains("[Fondation heartbeat ·") || head.contains("[Fondation morning briefing ·")
+            || head.contains("[Fondation evening briefing ·")
     }
 
     /// A `NOTHING` reply (spaces, `*`, `` ` ``, `_`, quotes and `.` ignored, any case).
@@ -547,5 +565,40 @@ public enum BotProactiveNotice: Equatable, Sendable {
         let q = after.quietChecks
         if q.count > base.quietCount || (q.count > 0 && q.since != base.quietSince) { return .quiet }
         return .ordinary
+    }
+}
+
+/// A bot's home thread with its proactive turns folded (SPEC 13.7): the heartbeat or briefing
+/// invite the daemon writes is not shown, a check that answered `NOTHING` disappears entirely
+/// (Today counts it), and the reply of a check that had something to say is marked proactive.
+public enum BotProactiveTimeline {
+    public struct Folded: Equatable, Sendable {
+        public var items: [TurnItem]
+        /// Assistant messages written on the bot's own initiative: shown with a "✦ Proactive" badge.
+        public var proactiveIds: Set<String>
+    }
+
+    public static func fold(_ items: [TurnItem]) -> Folded {
+        let promptRuns = Set(items.filter { $0.kind.type == "user_message" && BotProactiveText.isProactivePrompt($0.kind.text ?? "") }
+            .map(\.runId))
+        guard !promptRuns.isEmpty else { return Folded(items: items, proactiveIds: []) }
+        var hiddenRuns: Set<String> = []
+        var proactiveIds: Set<String> = []
+        for run in promptRuns {
+            let replies = items.filter { $0.runId == run && $0.kind.type == "assistant_message" }
+            guard let last = replies.last else { continue }
+            if last.kind.streaming == true { continue }
+            if BotProactiveText.isNothing(last.kind.text ?? last.kind.markdown ?? "") {
+                hiddenRuns.insert(run)
+            } else {
+                proactiveIds.insert(last.id)
+            }
+        }
+        let kept = items.filter { it in
+            if hiddenRuns.contains(it.runId) { return false }
+            if promptRuns.contains(it.runId), it.kind.type == "user_message" { return false }
+            return true
+        }
+        return Folded(items: kept, proactiveIds: proactiveIds)
     }
 }

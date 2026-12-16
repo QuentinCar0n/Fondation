@@ -1591,11 +1591,23 @@ struct MobileShellView: View {
                 TimelineHandoffItemRow(item: item)
                     .id(item.id)
             } else {
+            if botChrome != nil, TimelineBlock.proactiveIds.contains(item.id) {
+                // [bots] A reply the bot wrote on its own (BotProactiveTimeline).
+                VStack(alignment: .leading, spacing: 6) {
+                    MobileProactiveBadge()
+                    MobileTimelineRow(item: item, output: item.kind.commandId.flatMap { store.commandOutputs[$0] }) {
+                        row(item, threadId: threadId).modifier(W4CopyThought(item: item))
+                    }
+                    .equatable()
+                }
+                .id(item.id)
+            } else {
             MobileTimelineRow(item: item, output: item.kind.commandId.flatMap { store.commandOutputs[$0] }) {
                 row(item, threadId: threadId).modifier(W4CopyThought(item: item)) // [w4] « Copy thought »
             }
             .equatable()
             .id(item.id)
+            }
             }
         case .work(_, let items, let dur, let running):
             MobileWorkFoldRow(items: items, durationMs: dur, running: running,

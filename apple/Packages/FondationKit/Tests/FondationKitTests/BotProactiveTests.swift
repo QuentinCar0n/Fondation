@@ -106,6 +106,26 @@ struct BotProactiveTests {
         #expect(!BotProactiveText.isNothing("NOTHING urgent but the build failed"))
     }
 
+    @Test func timelineFold() throws {
+        func item(_ id: String, _ run: String, _ type: String, _ text: String) -> String {
+            #"{"id":"\#(id)","thread_id":"t","run_id":"\#(run)","ordinal":1,"created_at_ms":1,"updated_at_ms":1,"kind":{"type":"\#(type)","text":"\#(text)"}}"#
+        }
+        let json = "[" + [
+            item("u1", "r1", "user_message", "Rename the files"),
+            item("a1", "r1", "assistant_message", "Done."),
+            item("u2", "r2", "user_message", "[Fondation heartbeat · 2026-12-16 14:30] check"),
+            item("c2", "r2", "command_execution", "ls"),
+            item("a2", "r2", "assistant_message", "NOTHING"),
+            item("u3", "r3", "user_message", "[Fondation morning briefing · 2026-12-16 08:00] brief"),
+            item("a3", "r3", "assistant_message", "3 meetings today."),
+        ].joined(separator: ",") + "]"
+        let items = try JSONDecoder().decode([TurnItem].self, from: Data(json.utf8))
+        let folded = BotProactiveTimeline.fold(items)
+        #expect(folded.items.map(\.id) == ["u1", "a1", "a3"])
+        #expect(folded.proactiveIds == ["a3"])
+        #expect(BotProactiveTimeline.fold(Array(items.prefix(2))).items.count == 2)
+    }
+
     @Test func noticeDecision() throws {
         let after = try JSONDecoder().decode(BotTodayFeed.self, from: Self.feedJSON)
         var before = after

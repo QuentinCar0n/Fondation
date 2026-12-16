@@ -278,7 +278,7 @@ struct NewBotSheet: View {
             TodayTile(symbol: BotProactiveStyle.sparkle, tint: BotProactiveStyle.pink, size: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Proactive").font(SFont.ui(13, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
-                Text(proactiveOn ? Self.proactiveSummary(proactiveSettings) : "Off. The bot only answers what it receives.")
+                Text(proactiveOn ? BotProactiveText.summary(proactiveSettings) : "Off. The bot only answers what it receives.")
                     .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -292,15 +292,6 @@ struct NewBotSheet: View {
             .stroke(proactiveOn ? BotProactiveStyle.pink.opacity(0.3) : SettingsColors.cardBorder(scheme), lineWidth: 1))
     }
 
-    /// "Checks in every 30 min · Mail & Calendar, Unanswered messages · morning briefing at 08:00".
-    static func proactiveSummary(_ s: BotProactiveSettings) -> String {
-        var parts = ["Checks in \(BotProactiveSettingsSection.intervalText(s.heartbeatMinutes))"]
-        if !s.sources.isEmpty { parts.append(s.sources.map(\.label).joined(separator: ", ")) }
-        if s.briefings.morning.enabled { parts.append("morning briefing at \(s.briefings.morning.time)") }
-        if s.briefings.evening.enabled { parts.append("evening briefing at \(s.briefings.evening.time)") }
-        if s.quietHours.enabled { parts.append("quiet \(s.quietHours.label)") }
-        return parts.joined(separator: " · ")
-    }
 
     // MARK: Templates
 

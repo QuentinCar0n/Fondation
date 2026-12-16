@@ -72,6 +72,7 @@ struct FondationMobileApp: App {
                 MobileDictation.shared.bind(store) // [voice] moteurs Mac et cloud via l'environnement connecté
                 MSNotifier.shared.start(store)
                 MSTurnActivity.shared.start(store) // [connect] Live Activity locale du tour en cours
+                MobileBotActivity.shared.start(store) // [bots] Live Activity of a bot at work, Stop = global stop
                 // [browser] "Prendre la main" ouvre l'écran Browser sur l'onglet ; notification d'intervention.
                 PreviewStreamRouter.open = { tab in MobileScreens.push(.browser(tabId: tab)) }
                 BrowserInterventionNotifier.shared.start(store)

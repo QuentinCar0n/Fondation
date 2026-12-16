@@ -118,7 +118,8 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         if !change.drafts.isEmpty {
             // Before alerting from the background, learn whether the user is on another device.
             if !nc.appActive() { await NoticePresenceSync.shared.refreshIfStale() }
-            for d in change.drafts { nc.submit(d) }
+            // [bots] A bot's home thread speaks as the bot (MobileBotActivity).
+            for d in change.drafts { nc.submit(await MobileBotActivity.notice(for: d, store: store)) }
         }
         await checkPullRequests(store)
     }

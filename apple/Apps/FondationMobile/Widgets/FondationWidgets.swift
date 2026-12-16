@@ -15,6 +15,7 @@ struct FondationWidgetsBundle: WidgetBundle {
         FondationCustomWidget()
         FondationTurnLiveActivity()
         FondationDictationLiveActivity()
+        FondationBotLiveActivity()
     }
 }
 

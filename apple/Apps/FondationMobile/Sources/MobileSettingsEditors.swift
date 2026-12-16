@@ -779,7 +779,7 @@ struct MobileScheduledTaskEditor: View {
             }
             MSSection("Context") {
                 Menu {
-                    ForEach(projects) { p in MSMenuCheck(title: p.name, on: projectId == p.id) { projectId = p.id } }
+                    ForEach(store.userProjects) { p in MSMenuCheck(title: p.name, on: projectId == p.id) { projectId = p.id } }
                 } label: {
                     MSRowLayout(icon: "folder", label: "Project", detail: projects.first { $0.id == projectId }?.name ?? (projects.isEmpty ? "No projects available" : "Choose project"))
                         .contentShape(Rectangle())
@@ -831,7 +831,7 @@ struct MobileScheduledTaskEditor: View {
             if let t = task {
                 title = t.title; prompt = t.prompt; projectId = t.projectId; providerId = t.providerInstanceId; interval = t.intervalSecs
             } else {
-                projectId = MSFilter.shared.projectId ?? store.shell?.projects.first?.id ?? ""
+                projectId = MSFilter.shared.projectId.flatMap { isBotProject($0) ? nil : $0 } ?? store.userProjects.first?.id ?? ""
                 providerId = store.settings?.defaultProviderInstanceId ?? store.providers.first?.instanceId ?? ""
             }
         }

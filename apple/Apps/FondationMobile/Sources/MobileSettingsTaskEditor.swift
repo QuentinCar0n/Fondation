@@ -219,9 +219,12 @@ struct MobileSettingsTaskEditor: View {
     }
 
     private var contextSection: some View {
+        // The shown name comes from every project (an existing task keeps its name); the choices
+        // leave out the bots' projects (`prj_bot_`), reserved for their bot.
         let projects = store.shell?.projects ?? []
-        let projectValue: String = projects.first { $0.id == projectId }?.name ?? (projects.isEmpty ? "No projects available" : "Choose project")
-        let projectOptions: [(String, String)] = projects.map { ($0.id, $0.name) }
+        let choices = store.userProjects
+        let projectValue: String = projects.first { $0.id == projectId }?.name ?? (choices.isEmpty ? "No projects available" : "Choose project")
+        let projectOptions: [(String, String)] = choices.map { ($0.id, $0.name) }
         let modelValue: String = store.providers.first { $0.instanceId == providerId }?.label ?? (store.providers.isEmpty ? "No models available" : "Choose model")
         let modelOptions: [(String, String)] = store.providers.map { ($0.instanceId, $0.label) }
         return MSSection("Context") {
@@ -609,7 +612,7 @@ struct MobileSettingsTaskEditor: View {
                 o.workspace = "root"
             }
         } else {
-            projectId = MSFilter.shared.projectId ?? store.shell?.projects.first?.id ?? ""
+            projectId = MSFilter.shared.projectId.flatMap { isBotProject($0) ? nil : $0 } ?? store.userProjects.first?.id ?? ""
             providerId = store.settings?.defaultProviderInstanceId ?? store.providers.first?.instanceId ?? ""
         }
         maxAgeText = o.maxDeliveryAgeMinutes.map(String.init) ?? ""

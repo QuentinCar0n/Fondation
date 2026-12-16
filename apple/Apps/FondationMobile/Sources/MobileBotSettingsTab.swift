@@ -23,6 +23,8 @@ struct MobileBotSettingsTab: View {
     @State private var newApp = ""
     @State private var newFolder = ""
     @State private var choosingFolder = false
+    /// The Mac's home folder (`/api/sources/browse`), to compare `~/X` with `/Users/<u>/X`.
+    @State private var macHome: String?
     @State private var confirmFullAccess = false
     @State private var confirmDelete = false
     @State private var notices = MobileBotNotices.shared
@@ -49,6 +51,7 @@ struct MobileBotSettingsTab: View {
             if store.providers.isEmpty { await store.refreshProviders() }
             await loadMemory()
             schedules = await store.botSchedules(bot.id)
+            if macHome == nil { macHome = await MobileAddProjectAPI.browse(store.baseURL, path: nil)?.home }
         }
         .onChange(of: bot.name) { old, new in if name == old || focus != .name { name = new } }
         .onChange(of: bot.avatar) { old, new in if avatar == old || focus != .avatar { avatar = new } }
@@ -344,7 +347,19 @@ struct MobileBotSettingsTab: View {
     }
 
     private func allowFolder(_ path: String) {
-        if !bot.policy.allowedFolders.contains(path) { apply(.addFolder(path)) }
+        let key = Self.folderKey(path, home: macHome)
+        if !bot.policy.allowedFolders.contains(where: { Self.folderKey($0, home: macHome) == key }) { apply(.addFolder(path)) }
+    }
+
+    /// One spelling per folder: `~` and `~/X` become the Mac's home path, a trailing slash goes.
+    static func folderKey(_ path: String, home: String?) -> String {
+        var p = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let home, !home.isEmpty {
+            let h = home.hasSuffix("/") ? String(home.dropLast()) : home
+            if p == "~" { p = h } else if p.hasPrefix("~/") { p = h + p.dropFirst(1) }
+        }
+        while p.count > 1 && p.hasSuffix("/") { p.removeLast() }
+        return p
     }
 
     // MARK: Limits
@@ -699,7 +714,16 @@ private struct MobileBotFolderPicker: View {
     let base: URL
     let onPick: (String) -> Void
     @State private var path = ""
+    /// The Mac's home folder, as the daemon spells it (`home`) and as it lists it (`path`).
+    @State private var homePaths: Set<String> = []
     @Environment(\.dismiss) private var dismiss
+
+    /// The whole home folder or the disk root is never offered: in Auto mode the bot would open
+    /// any file there without asking.
+    private var tooBroad: Bool {
+        let key = MobileBotSettingsTab.folderKey(path, home: nil)
+        return key == "/" || homePaths.contains(key)
+    }
 
     var body: some View {
         NavigationStack {
@@ -710,6 +734,11 @@ private struct MobileBotFolderPicker: View {
                         .lineLimit(2).truncationMode(.middle)
                         .padding(.horizontal, 16)
                         .accessibilityLabel("Selected folder, \(path)")
+                    if tooBroad && !path.isEmpty {
+                        Text("Open a folder inside it. The whole home folder or disk can't be allowed.")
+                            .font(.system(size: 13)).foregroundStyle(T3M.muted)
+                            .padding(.horizontal, 16)
+                    }
                     MobileFolderBrowser(base: base, path: $path)
                 }
                 .padding(.vertical, 12).padding(.horizontal, 16)
@@ -724,7 +753,12 @@ private struct MobileBotFolderPicker: View {
                         onPick(path)
                         dismiss()
                     }
-                    .disabled(path.isEmpty)
+                    .disabled(path.isEmpty || tooBroad)
+                }
+            }
+            .task {
+                if let l = await MobileAddProjectAPI.browse(base, path: nil) {
+                    homePaths = Set([l.home, l.path].map { MobileBotSettingsTab.folderKey($0, home: nil) })
                 }
             }
         }

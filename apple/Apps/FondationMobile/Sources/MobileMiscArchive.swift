@@ -148,12 +148,19 @@ struct MobileArchivedThreadsScreen: View {
         .frame(minHeight: MSMetrics.iconRow)
         .contentShape(Rectangle())
         .contextMenu {
-            Button { Task { await unarchive(t) } } label: { Label("Unarchive", systemImage: "arrow.uturn.backward") }
+            // [bots] A deleted bot's home thread (`prj_bot_`) cannot come back: Delete only.
+            if !isBotProject(t.projectId) {
+                Button { Task { await unarchive(t) } } label: { Label("Unarchive", systemImage: "arrow.uturn.backward") }
+            }
             Button(role: .destructive) { confirmDelete = t } label: { Label("Delete", systemImage: "trash") }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityAction(named: "Unarchive \(t.title)") { Task { await unarchive(t) } }
-        .accessibilityAction(named: "Delete") { confirmDelete = t }
+        .accessibilityActions {
+            if !isBotProject(t.projectId) {
+                Button("Unarchive \(t.title)") { Task { await unarchive(t) } }
+            }
+            Button("Delete") { confirmDelete = t }
+        }
     }
 
     private var bottomBar: some View {

@@ -91,6 +91,42 @@ struct BotModelsTests {
         #expect(engine["vendor"] == nil)
     }
 
+    @Test func createRequestSendsPersonaAndModeOnlyWhenSet() throws {
+        let engine = BotEngineDTO.provider("claude", model: "opus")
+        let plain = BotCreateRequest(name: "Scout", avatar: "", template: .assistant, engine: engine)
+        let p = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(plain)) as? [String: Any])
+        #expect(p["persona"] == nil)
+        #expect(p["mode"] == nil)
+        let custom = BotCreateRequest(name: "Scout", avatar: "", template: .assistant, engine: engine,
+                                      persona: "Be brief.", mode: .fullAccess)
+        let c = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(custom)) as? [String: Any])
+        #expect(c["persona"] as? String == "Be brief.")
+        #expect(c["mode"] as? String == "full_access")
+    }
+
+    /// Same values as `crates/fondation-bots/src/templates.rs` and SPEC 8.1.
+    @Test func templatePresetsMatchDaemon() {
+        #expect(BotTemplate.assistant.presetMode == .auto)
+        #expect(BotTemplate.assistant.presetApps == ["com.apple.Safari", "com.apple.mail", "com.apple.iCal", "com.apple.finder", "com.apple.Notes"])
+        #expect(BotTemplate.opsNight.presetMode == .auto)
+        #expect(BotTemplate.opsNight.presetApps == ["com.apple.Terminal", "com.apple.dt.Xcode", "com.apple.iphonesimulator"])
+        #expect(BotTemplate.appOperator.presetMode == .supervised)
+        #expect(BotTemplate.appOperator.presetApps.isEmpty)
+        #expect(BotTemplate.empty.presetPersona.isEmpty)
+        #expect(BotTemplate.assistant.presetPersona.hasPrefix("You are a personal assistant running on the user's Mac."))
+        #expect(BotTemplate.allCases.map(\.title) == ["Assistant", "Ops at night", "App operator", "Empty"])
+    }
+
+    @Test func globalSettingsFallBackToDaemonDefaults() {
+        #expect(BotsKV.neverCaptureList(nil) == BotsKV.defaultNeverCapture)
+        #expect(BotsKV.neverCaptureList(Data("[\"com.a\"]".utf8)) == ["com.a"])
+        #expect(BotsKV.neverCaptureList(Data("[]".utf8)).isEmpty)
+        #expect(BotsKV.neverCaptureList(Data("7".utf8)) == BotsKV.defaultNeverCapture)
+        #expect(BotsKV.journalRetentionDays(nil) == 14)
+        #expect(BotsKV.journalRetentionDays(Data("30".utf8)) == 30)
+        #expect(BotsKV.journalRetentionDays(Data("\"x\"".utf8)) == 14)
+    }
+
     @Test func journalEntryDecodesWithoutThumb() throws {
         let json = #"""
         {"id":"jrn_1","botId":"bot_1","inboxId":"inb_1","tool":"click","target":{"x":10,"y":20,"app":"Safari"},

@@ -129,6 +129,8 @@ struct FondationMacApp: App {
                     _ = AppUpdater.shared
                     ThreadNotifier.shared.start(store)
                     SnapShotService.shared.start() // Settings > SnapShots : raccourci global de capture
+                    ComputerHelperLauncher.launchIfBundled() // bots: the helper that drives the screen
+                    BotsStopHotkey.shared.start(store) // bots: global stop shortcut (KV bots.stop_hotkey)
                     // [browser] "Prendre la main" ouvre le panneau Browser sur l'onglet ; notification d'intervention.
                     PreviewStreamRouter.open = { tab in
                         ServerBrowserSelection.requestedTabId = tab
@@ -198,6 +200,8 @@ struct FondationMacApp: App {
         Settings {
             FondationSettingsView(store: store)
         }
+
+        BotsMenuBarExtra(store: store)
     }
 }
 
@@ -636,6 +640,7 @@ struct FondationMacRootView: View {
         }
         .onAppear { guestMonitor.watch(store, threadId: store.selectedThreadId) }
         .onAppear { applyLaunchStateIfNeeded() }
+        .botsSheetHost(store: store) { openBot($0) } // New bot and helper permissions sheets
         .onChange(of: store.isConnected) { _, _ in applyLaunchStateIfNeeded() }
         .onChange(of: store.shell?.activeThreads) { _, threads in
             let working = threads?.contains(where: { $0.runState.isWorking }) ?? false

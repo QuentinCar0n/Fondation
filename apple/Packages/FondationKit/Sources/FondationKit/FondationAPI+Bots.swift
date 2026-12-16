@@ -174,8 +174,10 @@ public extension FondationStoreViewModel {
 
     // MARK: Create, edit, delete
 
-    func createBot(name: String, avatar: String, template: BotTemplate, engine: BotEngineDTO) async -> Result<Bot, BotsAPIError> {
-        let body = try? JSONEncoder().encode(BotCreateRequest(name: name, avatar: avatar, template: template, engine: engine))
+    func createBot(name: String, avatar: String, template: BotTemplate, engine: BotEngineDTO,
+                   persona: String? = nil, mode: BotMode? = nil) async -> Result<Bot, BotsAPIError> {
+        let request = BotCreateRequest(name: name, avatar: avatar, template: template, engine: engine, persona: persona, mode: mode)
+        let body = try? JSONEncoder().encode(request)
         let (code, data) = await botsRequest("api/bots", method: "POST", body: body)
         guard (200..<300).contains(code) else {
             return .failure(BotsAPIError(status: code, message: Self.botsErrorMessage(code, data)))

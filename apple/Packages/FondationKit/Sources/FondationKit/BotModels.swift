@@ -126,6 +126,69 @@ public enum BotTemplate: BotWireEnum {
         case .unknown(let raw): botWireLabel(raw)
         }
     }
+
+    // What the daemon fills in for this template when the request leaves the field out
+    // (`crates/fondation-bots/src/templates.rs`). The New bot sheet shows them before creating.
+
+    public var presetPersona: String {
+        switch self {
+        case .assistant:
+            "You are a personal assistant running on the user's Mac. You triage mail, manage the calendar, take notes and keep files tidy. You stay concise and ask before doing anything irreversible."
+        case .opsNight:
+            "You are a night ops agent. You run builds, tests and simulators while the user is away, watch for failures and leave a clear report of what passed, what failed and what you changed."
+        case .appOperator:
+            "You operate desktop apps on behalf of the user, one step at a time. You look at the screen before each action and describe what you are about to do. You only touch apps the user has explicitly allowed."
+        case .empty, .unknown: ""
+        }
+    }
+
+    public var presetMode: BotMode {
+        switch self {
+        case .assistant, .opsNight: .auto
+        case .appOperator, .empty, .unknown: .supervised
+        }
+    }
+
+    public var presetApps: [String] {
+        switch self {
+        case .assistant: ["com.apple.Safari", "com.apple.mail", "com.apple.iCal", "com.apple.finder", "com.apple.Notes"]
+        case .opsNight: ["com.apple.Terminal", "com.apple.dt.Xcode", "com.apple.iphonesimulator"]
+        case .appOperator, .empty, .unknown: []
+        }
+    }
+}
+
+/// Global bot settings in the daemon's KV store (`/api/kv/{key}`) and the defaults the daemon
+/// uses while a key is unset (`crates/fondation-bots/src/store.rs`). `bots.stopped` belongs to
+/// the supervisor: `/api/kv` refuses to write it.
+public enum BotsKV {
+    public static let stopped = "bots.stopped"
+    /// JSON array of bundle IDs.
+    public static let neverCapture = "bots.never_capture"
+    /// JSON string, `StopHotkey` spec.
+    public static let stopHotkey = "bots.stop_hotkey"
+    /// JSON number of days.
+    public static let journalRetentionDays = "bots.journal_retention_days"
+
+    public static let defaultNeverCapture = [
+        "com.1password.1password", "com.agilebits.onepassword7", "com.bitwarden.desktop",
+        "com.apple.keychainaccess", "com.apple.Passwords",
+    ]
+    public static let defaultJournalRetentionDays = 14
+    public static let journalRetentionRange = 1...365
+
+    /// `bots.never_capture` value: an absent key (nil) or a value that is not a list of strings
+    /// means the defaults, as on the daemon.
+    public static func neverCaptureList(_ data: Data?) -> [String] {
+        guard let data, let list = try? JSONDecoder().decode([String].self, from: data) else { return defaultNeverCapture }
+        return list
+    }
+
+    /// `bots.journal_retention_days` value, default when absent or not a whole number of days.
+    public static func journalRetentionDays(_ data: Data?) -> Int {
+        guard let data, let n = try? JSONDecoder().decode(Int.self, from: data), n >= 0 else { return defaultJournalRetentionDays }
+        return n
+    }
 }
 
 public enum BotJournalDecision: BotWireEnum {
@@ -358,12 +421,19 @@ public struct BotCreateRequest: Encodable, Sendable {
     public var avatar: String
     public var template: BotTemplate
     public var engine: BotEngineDTO
+    /// Left out (nil): the daemon uses the template's persona.
+    public var persona: String?
+    /// Left out (nil): the daemon uses the template's mode.
+    public var mode: BotMode?
 
-    public init(name: String, avatar: String, template: BotTemplate, engine: BotEngineDTO) {
+    public init(name: String, avatar: String, template: BotTemplate, engine: BotEngineDTO,
+                persona: String? = nil, mode: BotMode? = nil) {
         self.name = name
         self.avatar = avatar
         self.template = template
         self.engine = engine
+        self.persona = persona
+        self.mode = mode
     }
 }
 

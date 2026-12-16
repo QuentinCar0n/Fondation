@@ -13,6 +13,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case customize = "Customize", connectors = "Connectors", memory = "Memory"
     case secrets = "Secrets"
     case notifications = "Notifications"
+    case bots = "Bots"
     var id: String { rawValue }
 
     /// Libellé de la barre latérale (carte des réglages façon ChatGPT), le titre de page reste `rawValue`.
@@ -39,6 +40,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .keybindings: "keyboard"
         case .voice: "mic"
         case .snapshots: "camera"
+        case .bots: "desktopcomputer"
         case .providers: "sparkles"
         case .tools: "puzzlepiece.extension"
         case .threads: "text.bubble"
@@ -76,6 +78,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .keybindings: "keyboard"
         case .voice: "mic"
         case .snapshots: "snap-shot"
+        case .bots: "monitor"
         case .providers: "bot"
         case .tools: "plug"
         case .threads: "messages-square"
@@ -110,6 +113,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .keybindings: "keybindings"
         case .voice: "voice"
         case .snapshots: "snap-shot"
+        case .bots: "bots"
         case .providers: "providers"
         case .tools: "tools"
         case .threads: "threads"
@@ -178,6 +182,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .keybindings: ["Shortcuts", "Keyboard", "keybindings.json"]
         case .voice: ["Microphone", "Test microphone", "Dictation shortcut", "Transcribe with", "Silence filtering", "Remove filler words", "Dictionary", "Clean up transcripts", "Read aloud", "Speech provider"]
         case .snapshots: ["Capture a window"]
+        case .bots: ["New bot", "Computer helper", "Permissions", "Stop shortcut", "Stop all bots", "Never captured", "Journal retention"]
         case .tools: ["MCP servers", "Add server", "Found in your agents", "Show servers from"]
         case .providers: ["Update all", "Add provider", "Binary path", "Launch arguments", "CODEX_HOME", "Models", "Sign in", "Install", "Usage providers", "Text generators", "Provider health check interval", "Compact idle threads"]
         case .threads: ["Add project starts in", "Clone into host folders", "Model", "Fallback model", "Permissions", "Workspace", "Snooze options", "Resume after usage limits", "Auto-settle", "Stream reasoning", "Automatic checkpoints"]
@@ -206,7 +211,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     /// Providers, MCP servers et Connectors s'ouvrent depuis Customize.
     static let groups: [(String?, [SettingsPage])] = [
         (nil, [.general, .notifications, .appearance, .chat, .voice, .keybindings]),
-        ("Workspace", [.threads, .projects, .diffs, .sourceControl, .worktrees, .scheduled, .browser, .devices, .snapshots]),
+        ("Workspace", [.threads, .projects, .diffs, .sourceControl, .worktrees, .scheduled, .bots, .browser, .devices, .snapshots]),
         (nil, [.environments, .sharing, .secrets]),
         (nil, [.maintenance, .archive, .labs, .about]),
     ]
@@ -467,6 +472,7 @@ struct T3SettingsView: View {
         case .keybindings: KeybindingsSettingsPage(store: store, scopeProject: $scopeProject)
         case .voice: VoiceSettingsPage(store: store, scopeProject: $scopeProject)
         case .snapshots: SnapshotsSettingsPage()
+        case .bots: BotsSettingsPage(store: store)
         case .providers: ProvidersSettingsPage(store: store, scopeProject: $scopeProject)
         case .tools: ToolsSettingsPage(store: store, scopeProject: $scopeProject)
         case .threads: ThreadsSettingsPage(store: store, scopeProject: $scopeProject)

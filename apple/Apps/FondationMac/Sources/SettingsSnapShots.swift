@@ -113,7 +113,12 @@ final class SnapShotService {
         }
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         if handler == nil {
-            InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+            // Only this shortcut's events ("FNSS"): the bots' stop shortcut shares the target.
+            InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+                var id = EventHotKeyID()
+                let status = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                                               nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
+                guard status == noErr, id.signature == OSType(0x464E_5353) else { return OSStatus(eventNotHandledErr) }
                 Task { @MainActor in SnapShotService.shared.fire() }
                 return noErr
             }, 1, &spec, nil, &handler)

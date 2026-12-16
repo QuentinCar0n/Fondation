@@ -185,6 +185,8 @@ du bot.
   (par défaut `ctrl+option+cmd+.`), sur l'iPhone et l'iPad, et dans la Live Activity. Effet :
   le tour en cours de chaque bot est annulé, le helper refuse toute action jusqu'à « Reprendre ».
   L'état d'arrêt survit au redémarrage du démon.
+  Limite P1 : l'app Mac enregistre le raccourci (lu dans `bots.stop_hotkey`) ; app fermée, seul
+  le bouton Stop du bandeau du helper arrête les bots depuis le Mac.
 - **Prise de main.** Le helper surveille les événements souris et clavier réels (event tap en
   écoute seule) et les distingue de ses propres événements par un marqueur
   (`eventSourceUserData`). Dès qu'un événement réel arrive pendant un tour sur la session réelle,

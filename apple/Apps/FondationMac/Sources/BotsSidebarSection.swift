@@ -3,7 +3,8 @@ import SwiftUI
 
 /// "Bots" section of the sidebar, above the projects (docs/bots/SPEC.md 8.1): one row per bot with
 /// its avatar, name, status dot and the cards waiting in its home thread. Hidden while the daemon
-/// has no bot (the "New bot" sheet adds the first one).
+/// has no bot (the first one comes from File > New Bot…, Settings > Bots or the menu bar); the
+/// header's "+" opens the New bot sheet.
 struct BotsSidebarSection: View {
     @Bindable var store: FondationStoreViewModel
     /// Bot whose page is open: its row is highlighted.
@@ -23,6 +24,13 @@ struct BotsSidebarSection: View {
                             .foregroundStyle(FondationPalette.diffRed)
                             .help("Every bot is stopped. Resume them from a bot's page or the menu bar.")
                     }
+                    Button { NotificationCenter.default.post(name: .fondationNewBot, object: nil) } label: {
+                        Image(systemName: "plus").font(.system(size: 11, weight: .medium))
+                            .frame(width: 18, height: 18).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("New bot")
+                    .accessibilityLabel("New bot")
                 }
                 .foregroundStyle(T3.textMuted(scheme))
                 .padding(.leading, 18).padding(.trailing, 14)

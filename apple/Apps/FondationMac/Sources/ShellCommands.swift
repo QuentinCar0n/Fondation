@@ -188,6 +188,7 @@ struct FondationCommands: Commands {
             Button("New Thread Without Project" + glyph("chat.newWithoutProject")) { post("chat.newWithoutProject") }
             Divider()
             Button("Add Project…") { post("addProject") }
+            Button("New Bot…") { NotificationCenter.default.post(name: .fondationNewBot, object: nil) }
         }
         CommandGroup(replacing: .appSettings) {
             Button("Settings…") { post("settings") }.keyboardShortcut(",", modifiers: .command)

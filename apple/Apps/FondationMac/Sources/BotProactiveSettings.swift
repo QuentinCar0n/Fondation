@@ -14,12 +14,13 @@ struct BotProactiveSettingsSection: View {
     @State private var failed = false
     @State private var instructions = ""
     @State private var saving: Task<Void, Never>?
+    @Environment(\.botQuietFooters) private var quiet
 
     static let intervals: [(Int, String)] = [(15, "Every 15 min"), (30, "Every 30 min"), (60, "Every hour"),
                                              (120, "Every 2 hours"), (240, "Every 4 hours")]
 
     var body: some View {
-        SSection("Proactive", subtitle: "The bot checks in on its own and writes only when something deserves you. Checks with nothing to say stay quiet.") {
+        SSection(quiet ? "" : "Proactive", subtitle: quiet ? "" : "The bot checks in on its own and writes only when something deserves you. Checks with nothing to say stay quiet.") {
             if let settings {
                 content(settings)
             } else if failed {
@@ -38,7 +39,7 @@ struct BotProactiveSettingsSection: View {
 
     @ViewBuilder
     private func content(_ s: BotProactiveSettings) -> some View {
-        SRow("Proactive", s.enabled ? "On. \(bot.name) checks in \(Self.intervalText(s.heartbeatMinutes))." : "Off. The bot only answers what it receives.") {
+        SRow(quiet ? "Check in on its own" : "Proactive", s.enabled ? "On. \(bot.name) checks in \(Self.intervalText(s.heartbeatMinutes))." : "Off. The bot only answers what it receives.") {
             SSwitch(isOn: bind(\.enabled), label: "Proactive")
         }
         if s.enabled {

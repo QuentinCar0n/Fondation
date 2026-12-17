@@ -36,6 +36,20 @@ public enum ApprovalDecisionValue: Codable, Sendable, Equatable {
 /// Rangée T3 `TimelinePendingApprovalRow` (ReadOnlyThreadTimeline `kf`) : icône + "Command" et la
 /// commande en monospace, puis, retrait 30 px, "Waiting for approval" et les actions
 /// Decline / Approve + "More approval options" (Cancel, Always allow this session).
+private struct TimelineBotPanelRequestIdsKey: EnvironmentKey {
+    static let defaultValue: Set<String>? = nil
+}
+
+public extension EnvironmentValues {
+    /// [bots] Mac bot page: request ids of the open cards its bottom panel shows in place of the
+    /// composer. The thread leaves those cards out; once answered, each reads as one gray line
+    /// ("Approved · Open TextEdit"). Nil everywhere else.
+    var timelineBotPanelRequestIds: Set<String>? {
+        get { self[TimelineBotPanelRequestIdsKey.self] }
+        set { self[TimelineBotPanelRequestIdsKey.self] = newValue }
+    }
+}
+
 /// Une fois tranchée, la demande reste dans la timeline comme trace T3 "Approval requested · <commande>".
 public struct TimelineApprovalRow: View {
     @Environment(\.colorScheme) private var scheme
@@ -63,9 +77,14 @@ public struct TimelineApprovalRow: View {
     /// [bots] A bot's card reads as one plain sentence ("Ops wants to · Open TextEdit"), no tool jargon.
     private var isBot: Bool { context.isBotThread || BotApprovalText.isBotCard(previewPath: item.kind.previewPath) }
 
+    @Environment(\.timelineBotPanelRequestIds) private var panelIds
+
     public var body: some View {
         if isBot {
-            if pending { botPendingRow } else { botResolvedRow }
+            if pending, let reqId = item.kind.requestId, panelIds?.contains(reqId) == true {
+                // [bots] The Mac bot page's bottom panel asks for it: nothing here until it is answered.
+                Color.clear.frame(height: 0).accessibilityHidden(true)
+            } else if pending { botPendingRow } else { botResolvedRow }
         } else if pending { pendingRow } else { resolvedRow }
     }
 

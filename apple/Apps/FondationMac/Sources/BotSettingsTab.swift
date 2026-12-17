@@ -6,11 +6,17 @@ import SwiftUI
 /// folders, workspace (session or VM), limits, approvals, channels (Telegram, iMessage), team, `MEMORY.md`, the scheduled tasks aimed at it, and Delete.
 /// Each change goes to `PATCH /api/bots/{id}` at once, one at a time (`BotSettingsWriter`);
 /// memory goes to `PUT .../memory` on Save, guarded by the version it was read at.
+///
+/// The bot's profile (BotProfile.swift) shows a few parts per page (`parts`), without the
+/// explanatory section footers (`botQuietFooters`).
 struct BotSettingsTab: View {
     @Bindable var store: FondationStoreViewModel
     let bot: Bot
     let onDeleted: () -> Void
+    /// The parts shown, in their fixed order.
+    var parts: Set<BotSettingsPart> = Set(BotSettingsPart.allCases)
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.botQuietFooters) private var quiet
     @State private var persona = ""
     @State private var memory = ""
     @State private var memorySaved: String?
@@ -27,27 +33,30 @@ struct BotSettingsTab: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                identitySection
-                engineSection
-                accessSection
-                BotWorkspaceSection(store: store, bot: bot)
-                limitsSection
-                BotChannelsSettings(store: store, botId: bot.id)
-                BotTeamSettingsSection(store: store, bot: bot)
-                BotProactiveSettingsSection(store: store, bot: bot)
-                memorySection
-                schedulesSection
-                deleteSection
+                if parts.contains(.identity) { identitySection }
+                if parts.contains(.engine) || parts.contains(.mode) { engineSection }
+                if parts.contains(.access) { accessSection }
+                if parts.contains(.approvals) && !quiet { approvalsSection }
+                if parts.contains(.workspace) { BotWorkspaceSection(store: store, bot: bot) }
+                if parts.contains(.limits) { limitsSection }
+                // Profile, Advanced page: Workspace, Limits, then Approvals.
+                if parts.contains(.approvals) && quiet { approvalsSection }
+                if parts.contains(.channels) { BotChannelsSettings(store: store, botId: bot.id) }
+                if parts.contains(.team) { BotTeamSettingsSection(store: store, bot: bot) }
+                if parts.contains(.proactive) { BotProactiveSettingsSection(store: store, bot: bot) }
+                if parts.contains(.memory) { memorySection }
+                if parts.contains(.schedules) { schedulesSection }
+                if parts.contains(.delete) { deleteSection }
             }
             .padding(.horizontal, 24).padding(.vertical, 20)
-            .frame(maxWidth: 820, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: quiet ? 680 : 820, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: quiet ? .center : .leading)
         }
         .task(id: bot.id) {
             persona = bot.persona
             openApps = Self.runningApps()
-            await loadMemory()
-            schedules = await store.botSchedules(bot.id)
+            if parts.contains(.memory) { await loadMemory() }
+            if parts.contains(.schedules) { schedules = await store.botSchedules(bot.id) }
         }
         .onChange(of: bot.persona) { old, new in if persona == old { persona = new } }
         // The bot writes MEMORY.md during its turns: shown again when a turn ends (idle, paused,
@@ -108,8 +117,10 @@ struct BotSettingsTab: View {
             BotEngineSection(store: store, engine: Binding(get: { bot.engine }, set: setEngine), botId: bot.id,
                              style: .settings, refusal: engineRefusal, costLimitUsd: bot.limits.maxCostUsdPerDay,
                              saveCostLimit: { d in await applyNow(.maxCostUsdPerDay(Double(d))) })
+            if parts.contains(.mode) {
             SRow("Mode", bot.mode.settingsDetail) {
                 SPicker(value: Binding(get: { bot.mode.wire }, set: setMode), options: BotMode.allCases.map { ($0.wire, $0.title) }, width: 160, label: "Mode", details: BotMode.pickerDetails)
+            }
             }
         }
     }
@@ -175,6 +186,11 @@ struct BotSettingsTab: View {
                     SSmallButton("Choose…", icon: "folder") { chooseFolder() }
                 }
             }
+        }
+    }
+
+    private var approvalsSection: some View {
+        SSection("Approvals") {
             SRow("Approval timeout", "A card left unanswered this long counts as denied.") {
                 HStack(spacing: 6) {
                     BotNumberField(shown: BotSettingsPatch.minutesText(bot.policy.approvalTimeoutSecs), range: 1...1440,
@@ -280,7 +296,7 @@ struct BotSettingsTab: View {
     // MARK: Limits
 
     private var limitsSection: some View {
-        SSection("Limits", subtitle: "A turn that reaches a limit stops and reports which one.") {
+        SSection("Limits", subtitle: quiet ? "" : "A turn that reaches a limit stops and reports which one.") {
             SRow("Turn duration") {
                 HStack(spacing: 6) {
                     BotNumberField(shown: BotSettingsPatch.minutesText(bot.limits.maxTurnSecs), range: 1...1440,
@@ -310,7 +326,7 @@ struct BotSettingsTab: View {
     // MARK: Memory
 
     private var memorySection: some View {
-        SSection("Memory", subtitle: "MEMORY.md and USER.md, read in full at the start of every turn. The bot writes to MEMORY.md too.") {
+        SSection("Memory", subtitle: quiet ? "" : "MEMORY.md and USER.md, read in full at the start of every turn. The bot writes to MEMORY.md too.") {
             SBlock {
                 if memoryFailed {
                     HStack(spacing: 8) {
@@ -391,7 +407,7 @@ struct BotSettingsTab: View {
     // MARK: Schedules
 
     private var schedulesSection: some View {
-        SSection("Scheduled tasks", subtitle: "Tasks whose runs go to this bot's inbox. Edit them in Settings, Scheduled tasks.") {
+        SSection("Scheduled tasks", subtitle: quiet ? "" : "Tasks whose runs go to this bot's inbox. Edit them in Settings, Scheduled tasks.") {
             if let schedules {
                 if schedules.isEmpty {
                     SRow("No scheduled task", "Pick this bot as the destination of a scheduled task or a webhook.")
@@ -457,6 +473,12 @@ struct BotSettingsTab: View {
     static func toastError(_ title: String, _ message: String) {
         _ = ToastCenter.shared.show(.error, title, description: message)
     }
+}
+
+/// A part of a bot's settings (`BotSettingsTab.parts`). `.access` is the allowed apps and folders,
+/// `.memory` holds MEMORY.md and USER.md.
+enum BotSettingsPart: CaseIterable, Hashable {
+    case identity, engine, mode, access, approvals, workspace, limits, channels, team, proactive, memory, schedules, delete
 }
 
 /// Saves the Settings tab changes one at a time. `PATCH /api/bots/{id}` replaces `policy` and

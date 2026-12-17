@@ -2306,11 +2306,7 @@ async fn usage_limit_in_a_bot_turn_resumes_after_the_reset() {
         .filter(|(t, _)| t == "PROMPT")
         .map(|(_, v)| v)
         .collect();
-    // The fake agent never gives a session id, so the relaunch cannot resume a session: the
-    // thread is replayed ahead of the message (timeline::lost_session_context), which still
-    // ends with "Continue".
-    let last = prompts.last().and_then(Value::as_str).unwrap_or_default();
-    assert!(last == "Continue" || last.ends_with("\n\nContinue"), "{last}");
+    assert_eq!(prompts.last(), Some(&json!("Continue")));
     match home_run_state(&d, &bot) {
         fondation_protocol::RunState::Completed { run_id, .. } => assert_ne!(run_id, "run_quota"),
         other => panic!("{other:?}"),

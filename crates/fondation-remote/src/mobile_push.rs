@@ -456,12 +456,25 @@ pub fn alert_requests(
                 "body": body,
                 "thread_id": t.id,
                 "notice_key": kind.key(&t.id),
-                "occurrence": format!("{}:{}", run_kind(&t.run_state), run_id(&t.run_state)),
+                "occurrence": occurrence(kind, &t.run_state),
                 "devices": devices,
                 "silent": silent,
             })
         })
         .collect()
+}
+
+/// What the alert is about. An approval names its request (`approval:<request id>`, as the
+/// phone's own notices do), so Approve / Deny on the notification answer that request.
+fn occurrence(kind: PushKind, r: &RunState) -> String {
+    match (kind, r) {
+        (PushKind::Approval, RunState::AwaitingInput { request_id, .. })
+            if !request_id.is_empty() =>
+        {
+            format!("approval:{request_id}")
+        }
+        _ => format!("{}:{}", run_kind(r), run_id(r)),
+    }
 }
 
 fn wants_alert(p: &PhoneRegistration, kind: PushKind, t: &ThreadSummary) -> bool {
@@ -954,6 +967,17 @@ mod tests {
         let text = reqs[0].to_string();
         assert!(!text.contains("leaked") && !text.contains("Fix the login bug"));
         assert_eq!(reqs[0]["title"], "Turn failed in Fondation");
+    }
+
+    /// Approve / Deny on an approval push answer the request it names, never "the latest open".
+    #[test]
+    fn approval_pushes_name_their_request() {
+        let mut a = thread("thr_a", awaiting());
+        a.pending_approvals = 1;
+        let reqs = alert_requests(PushKind::Approval, &a, "fondation", &[phone("d")], 0);
+        assert_eq!(reqs[0]["occurrence"], "approval:req_1");
+        let reqs = alert_requests(PushKind::Question, &a, "fondation", &[phone("d")], 0);
+        assert_eq!(reqs[0]["occurrence"], "awaiting_input:run_1");
     }
 
     #[test]

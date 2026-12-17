@@ -320,8 +320,10 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
             }
             return
         }
-        // The approval request the notification was posted for (local notice or push).
-        let requestId = (info[MSNotificationActions.requestIdKey] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        // The approval request the notification was posted for: `requestId` on a local notice,
+        // `occurrence` (`approval:<request id>`) on a push from the Mac.
+        let requestId = ((info[MSNotificationActions.requestIdKey] as? String).flatMap { $0.isEmpty ? nil : $0 })
+            ?? MSNotificationActions.approvalRequestId(occurrence: info["occurrence"] as? String)
         await handle(action: action, key: key, threadId: threadId, requestId: requestId, text: text)
     }
 
@@ -380,6 +382,13 @@ enum MSNotificationActions {
         var out = d
         out.occurrence = approvalPrefix + rid
         return out
+    }
+
+    /// Demande d'une occurrence `approval:<request id>` (push du Mac), sinon nil.
+    nonisolated static func approvalRequestId(occurrence: String?) -> String? {
+        guard let o = occurrence, o.hasPrefix(approvalPrefix) else { return nil }
+        let rid = String(o.dropFirst(approvalPrefix.count))
+        return rid.isEmpty ? nil : rid
     }
 
     /// `userInfo` d'une notice d'approbation liée : la demande qu'Approve / Deny peuvent viser.

@@ -12,8 +12,8 @@ pub use session_mcp::{SessionMcp, SessionMcpServer, SessionMcpStdio};
 /// 96x54 PNG (four colour bands) used by the replay agent's `/image` answer.
 const REPLAY_CHART_PNG_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAAGAAAAA2CAYAAAA4T5zSAAAAiklEQVR42u3RMQ0AIAwAsElADJJIOFCBLGShYBjg3dejChp93ayUJ0q1s0vlmKVCgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIEPD3ALJCYI2ax7N6AAAAAElFTkSuQmCC";
 
-use std::collections::HashMap;
-use std::path::PathBuf;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 
@@ -133,6 +133,13 @@ pub enum ProviderEvent {
         key: String,
         text: String,
     },
+    /// The agent is alive and working on the turn without visible output yet: an ACP
+    /// `session/update` other than message text (title, usage, config, commands, retry notice).
+    /// Counts as progress for the first-output watchdog; nothing is shown for it.
+    AgentActivity {
+        thread_id: String,
+        run_id: String,
+    },
 }
 
 #[async_trait]
@@ -160,6 +167,10 @@ pub trait ProviderAdapter: Send + Sync {
     /// Product behind the instance for its logo (`opencode`, `gemini`...), when the driver kind
     /// does not say it (every ACP agent is `acp`).
     fn brand(&self) -> Option<String> {
+        None
+    }
+    /// Binary the instance runs: resolved path when found, else the name looked up.
+    fn binary(&self) -> Option<String> {
         None
     }
     /// Where `models()` comes from (`ProviderInstanceStatus::model_source`), and the Unix time of
@@ -1484,7 +1495,7 @@ impl ClaudeCliAdapter {
         tx: &mpsc::UnboundedSender<ProviderEvent>,
         turn_started: &mut bool,
     ) -> Result<ClaudeRunOutcome, ProviderError> {
-        let mut cmd = Command::new(&self.binary);
+        let mut cmd = Command::new(exe(&self.binary));
         // The account is the instance's, never the daemon's: a daemon started from a Claude Code
         // shell would otherwise hand that shell's account folder to the default instance.
         for var in claude_session::INHERITED_ENV_REMOVED {
@@ -2047,7 +2058,7 @@ impl ProviderAdapter for ClaudeCliAdapter {
     }
 
     async fn health_check(&self) -> (bool, Option<String>) {
-        match Command::new(&self.binary)
+        match Command::new(exe(&self.binary))
             .arg("--version")
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -2220,7 +2231,7 @@ impl CodexAppServerAdapter {
         }
         let out = tokio::time::timeout(
             std::time::Duration::from_secs(15),
-            Command::new(&self.binary)
+            Command::new(exe(&self.binary))
                 .args(["debug", "models"])
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
@@ -2311,7 +2322,7 @@ impl ProviderAdapter for CodexAppServerAdapter {
         }
     }
     async fn health_check(&self) -> (bool, Option<String>) {
-        match Command::new(&self.binary)
+        match Command::new(exe(&self.binary))
             .arg("--version")
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -2342,7 +2353,7 @@ impl ProviderAdapter for CodexAppServerAdapter {
             .or_else(|| self.default_model())
             .unwrap_or_else(|| "gpt-6.3-astra".into());
         let efforts = self.supported_efforts(&model);
-        let mut child = Command::new(&self.binary)
+        let mut child = Command::new(exe(&self.binary))
             .arg("app-server")
             .envs(req.env.iter().cloned())
             .current_dir(&req.cwd)
@@ -2552,6 +2563,79 @@ fn unix_now() -> u64 {
         .unwrap_or(0)
 }
 
+/// Folders where provider CLIs are commonly installed, searched after `PATH`: a daemon started by
+/// launchd has a minimal PATH, and a login-shell PATH can miss tool-specific folders.
+pub fn common_bin_dirs() -> Vec<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let mut dirs = vec![
+        home.join(".local/bin"),
+        PathBuf::from("/opt/homebrew/bin"),
+        PathBuf::from("/usr/local/bin"),
+        home.join(".bun/bin"),
+        home.join(".opencode/bin"),
+        home.join(".npm-global/bin"),
+        home.join(".cargo/bin"),
+        home.join(".volta/bin"),
+        home.join("Library/pnpm"),
+        home.join(".deno/bin"),
+    ];
+    dirs.retain(|d| d.is_absolute());
+    dirs
+}
+
+fn is_executable(p: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        p.is_file()
+    }
+}
+
+/// Full path of a provider binary: an existing path as is (`~/` expanded), else the first
+/// executable of that name on `PATH`, then in [`common_bin_dirs`]. None: not installed.
+pub fn resolve_binary(cmd: &str) -> Option<PathBuf> {
+    let cmd = cmd.trim();
+    if cmd.is_empty() {
+        return None;
+    }
+    let expanded = match cmd.strip_prefix("~/") {
+        Some(rest) => std::env::var_os("HOME").map(|h| PathBuf::from(h).join(rest))?,
+        None => PathBuf::from(cmd),
+    };
+    if expanded.components().count() > 1 || expanded.is_absolute() {
+        return is_executable(&expanded).then_some(expanded);
+    }
+    let path_dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    path_dirs
+        .into_iter()
+        .chain(common_bin_dirs())
+        .map(|d| d.join(cmd))
+        .find(|p| is_executable(p))
+}
+
+/// What to spawn for `bin`: its resolved path, else the name as given (the spawn error then says
+/// it is missing).
+pub fn exe(bin: &Path) -> PathBuf {
+    resolve_binary(&bin.to_string_lossy()).unwrap_or_else(|| bin.to_path_buf())
+}
+
+/// Binary and arguments an ACP driver kind runs when its config names no binary (T3 has native
+/// `opencode`, `gemini`, `cursor`... drivers; Fondation runs them over ACP).
+pub fn acp_defaults(driver_kind: &str) -> Option<(&'static str, &'static [&'static str])> {
+    Some(match driver_kind {
+        "opencode" => ("opencode", &["acp"]),
+        "gemini" => ("gemini", &["--acp"]),
+        "kiro" => ("kiro-cli", &["acp"]),
+        _ => return None,
+    })
+}
+
 /// Product of an ACP binary for its logo: `opencode`, `gemini`, `kiro`, `qwen`, `goose`, `pi`...
 pub fn acp_brand(command: &str) -> Option<String> {
     let bin = std::path::Path::new(command)
@@ -2713,16 +2797,9 @@ impl AcpStdioAdapter {
         probing.store(false, std::sync::atomic::Ordering::SeqCst);
     }
 
-    /// `true` when the agent binary is on the daemon PATH (or is an existing path).
+    /// `true` when the agent binary resolves (daemon PATH, then the usual install folders).
     async fn installed(&self) -> bool {
-        Command::new("which")
-            .arg(&self.command)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .await
-            .map(|s| s.success())
-            .unwrap_or(false)
+        resolve_binary(&self.command).is_some()
     }
 
     /// `signin` when the last probe was refused for a missing sign-in.
@@ -2765,6 +2842,13 @@ impl ProviderAdapter for AcpStdioAdapter {
     }
     fn brand(&self) -> Option<String> {
         acp_brand(&self.command)
+    }
+    fn binary(&self) -> Option<String> {
+        Some(
+            resolve_binary(&self.command)
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| self.command.clone()),
+        )
     }
     fn model_source(&self) -> Option<(String, Option<u64>)> {
         if self.missing_auth().is_some() {
@@ -2845,7 +2929,7 @@ impl ProviderAdapter for AcpStdioAdapter {
         req: TurnRequest,
         tx: mpsc::UnboundedSender<ProviderEvent>,
     ) -> Result<(), ProviderError> {
-        let mut child = Command::new(&self.command)
+        let mut child = Command::new(exe(Path::new(&self.command)))
             .args(&self.args)
             .envs(req.env.iter().cloned())
             .current_dir(&req.cwd)
@@ -2891,6 +2975,8 @@ impl ProviderAdapter for AcpStdioAdapter {
         let msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
         let mut acc = String::new();
         let mut acp_session: Option<String> = None;
+        // An `opencode/retry` notice is shown until the first answer text arrives.
+        let mut retrying = false;
         // Requests sent between `session/new` and the prompt, one at a time: the model
         // (`session/set_config_option` or `session/set_model`, id 5) then the OpenCode agent
         // (`session/set_mode`, id 4). The prompt (id 3) goes on the last reply.
@@ -2985,6 +3071,14 @@ impl ProviderAdapter for AcpStdioAdapter {
                         .pointer("/params/update/content/text")
                         .and_then(Value::as_str)
                 {
+                    if retrying {
+                        retrying = false;
+                        let _ = tx.send(ProviderEvent::ExtensionStatus {
+                            thread_id: req.thread_id.clone(),
+                            key: acp_models::RETRY_STATUS_KEY.into(),
+                            text: String::new(),
+                        });
+                    }
                     acc.push_str(chunk);
                     let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
                         id: msg_id.clone(),
@@ -2998,6 +3092,21 @@ impl ProviderAdapter for AcpStdioAdapter {
                             streaming: true,
                         },
                     }));
+                } else if v.get("method").and_then(Value::as_str) == Some("session/update") {
+                    // Title, usage, config, commands, tool calls: the agent is alive even when it is
+                    // slow to answer (OpenCode reconnecting an MCP server, retrying its model).
+                    if let Some(text) = acp_models::retry_status(&v, &self.label) {
+                        retrying = true;
+                        let _ = tx.send(ProviderEvent::ExtensionStatus {
+                            thread_id: req.thread_id.clone(),
+                            key: acp_models::RETRY_STATUS_KEY.into(),
+                            text,
+                        });
+                    }
+                    let _ = tx.send(ProviderEvent::AgentActivity {
+                        thread_id: req.thread_id.clone(),
+                        run_id: req.run_id.clone(),
+                    });
                 }
             }
         }
@@ -3100,6 +3209,9 @@ struct InstanceDisplay {
     label: Option<String>,
     appearance: ProviderAppearance,
     config_dir: Option<String>,
+    /// Driver kind of the saved config (`opencode` for a T3 native OpenCode instance, which
+    /// Fondation runs over ACP like `opencode-acp`).
+    config_driver: Option<String>,
 }
 
 impl ProviderRegistry {
@@ -3126,6 +3238,7 @@ impl ProviderRegistry {
                 } else {
                     None
                 },
+                config_driver: Some(cfg.driver_kind.clone()),
             },
         );
         let adapter: Arc<dyn ProviderAdapter> = match cfg.driver_kind.as_str() {
@@ -3149,12 +3262,26 @@ impl ProviderRegistry {
             )),
             "replay" => Arc::new(ReplayAdapter::new(cfg.instance_id.clone())),
             "replay-alt" => Arc::new(ReplayAdapter::new_alt(cfg.instance_id.clone())),
-            _ => Arc::new(AcpStdioAdapter::new(
-                cfg.instance_id.clone(),
-                cfg.label.clone(),
-                cfg.binary_path.clone().unwrap_or_else(|| "acp".into()),
-                cfg.args.clone(),
-            )),
+            kind => {
+                // A config without a binary runs its driver's CLI (`opencode acp`), never a
+                // binary called `acp`.
+                let defaults = acp_defaults(kind);
+                let binary = cfg
+                    .binary_path
+                    .clone()
+                    .map(|b| b.trim().to_string())
+                    .filter(|b| !b.is_empty())
+                    .or_else(|| defaults.map(|(b, _)| b.to_string()))
+                    .unwrap_or_else(|| kind.to_string());
+                let mut args = cfg.args.clone();
+                if cfg.binary_path.as_deref().is_none_or(|b| b.trim().is_empty())
+                    && let Some((_, default_args)) = defaults
+                    && !args.iter().any(|a| default_args.contains(&a.as_str()))
+                {
+                    args.extend(default_args.iter().map(|a| a.to_string()));
+                }
+                Arc::new(AcpStdioAdapter::new(cfg.instance_id.clone(), cfg.label.clone(), binary, args))
+            }
         };
         self.register(adapter);
     }
@@ -3168,29 +3295,53 @@ impl ProviderRegistry {
         self.instances.read().get(instance_id).cloned()
     }
 
-    /// Ids of the providers the apps may show; hidden adapters are left out.
+    /// Ids of the providers the apps may show; hidden adapters and merged duplicates are left out.
     pub fn list_ids(&self) -> Vec<String> {
-        let mut keys: Vec<_> = self
-            .instances
-            .read()
+        let map = self.instances.read();
+        let mut keys: Vec<_> = map
             .iter()
             .filter(|(_, a)| !a.hidden())
             .map(|(k, _)| k.clone())
             .collect();
         keys.sort();
+        let merged = self.merged_duplicates(&map);
+        keys.retain(|k| !merged.contains(k));
         keys
+    }
+
+    /// Instances listed as one with another: a config with a T3 native driver kind (`opencode`,
+    /// `gemini`, `kiro`) runs the same CLI over ACP as the registry instance of that product
+    /// (`opencode-acp`), so the list shows the ACP one only. The merged id still routes its turns.
+    fn merged_duplicates(&self, map: &HashMap<String, Arc<dyn ProviderAdapter>>) -> HashSet<String> {
+        let display = self.display.read();
+        let native = |id: &str| {
+            display
+                .get(id)
+                .and_then(|d| d.config_driver.as_deref())
+                .is_some_and(|k| acp_defaults(k).is_some())
+        };
+        let acp_brands: HashSet<String> = map
+            .iter()
+            .filter(|(id, a)| !a.hidden() && a.driver_kind() == "acp" && !native(id))
+            .filter_map(|(_, a)| a.brand())
+            .collect();
+        map.iter()
+            .filter(|(id, a)| native(id) && a.brand().is_some_and(|b| acp_brands.contains(&b)))
+            .map(|(id, _)| id.clone())
+            .collect()
     }
 
     /// Lists every visible provider's models again, past caches, all at once (Settings "Refresh
     /// models", app start), then returns the statuses.
     pub async fn refresh_models(&self) -> Vec<ProviderInstanceStatus> {
-        let adapters: Vec<Arc<dyn ProviderAdapter>> = self
-            .instances
-            .read()
-            .values()
-            .filter(|a| !a.hidden())
-            .cloned()
-            .collect();
+        let adapters: Vec<Arc<dyn ProviderAdapter>> = {
+            let map = self.instances.read();
+            let merged = self.merged_duplicates(&map);
+            map.iter()
+                .filter(|(id, a)| !a.hidden() && !merged.contains(*id))
+                .map(|(_, a)| a.clone())
+                .collect()
+        };
         let mut set = tokio::task::JoinSet::new();
         for a in adapters {
             set.spawn(async move { a.refresh_models().await });
@@ -3202,7 +3353,8 @@ impl ProviderRegistry {
     pub async fn list_statuses(&self) -> Vec<ProviderInstanceStatus> {
         let adapters: Vec<Arc<dyn ProviderAdapter>> = {
             let map = self.instances.read();
-            let mut keys: Vec<_> = map.keys().cloned().collect();
+            let merged = self.merged_duplicates(&map);
+            let mut keys: Vec<_> = map.keys().filter(|k| !merged.contains(*k)).cloned().collect();
             keys.sort();
             keys.into_iter()
                 .filter_map(|k| map.get(&k).cloned())
@@ -3248,6 +3400,7 @@ impl ProviderRegistry {
                 badge_text: Some(badge_text),
                 config_dir: display.config_dir,
                 brand: a.brand(),
+                binary: a.binary(),
                 model_source: source.as_ref().map(|(s, _)| s.clone()),
                 models_refreshed_at: source.and_then(|(_, at)| at),
             });
@@ -3370,6 +3523,55 @@ mod replay_alt_tests {
 #[cfg(test)]
 mod acp_auth_tests {
     use super::*;
+
+    #[test]
+    fn native_driver_without_binary_runs_its_cli_over_acp_and_merges() {
+        let reg = ProviderRegistry::default();
+        let cfg = |id: &str, kind: &str, bin: Option<&str>, args: &[&str]| ProviderInstanceConfig {
+            instance_id: id.into(),
+            label: "OpenCode".into(),
+            driver_kind: kind.into(),
+            binary_path: bin.map(String::from),
+            args: args.iter().map(|a| a.to_string()).collect(),
+            default_model: None,
+            enabled: true,
+            appearance: Default::default(),
+        };
+        // T3 native OpenCode instance: no binary, driver `opencode`. It used to run `acp`.
+        reg.register_from_config(&cfg("opencode", "opencode", None, &[]));
+        let a = reg.get("opencode").unwrap();
+        assert_eq!(a.brand().as_deref(), Some("opencode"));
+        assert!(a.binary().unwrap().ends_with("opencode"), "{:?}", a.binary());
+        assert!(reg.list_ids().contains(&"opencode".to_string()), "alone it is listed");
+        // With the registry ACP instance of the same product, the list shows one OpenCode.
+        reg.register_from_config(&cfg("opencode-acp", "acp", Some("opencode"), &["acp"]));
+        let ids = reg.list_ids();
+        assert!(ids.contains(&"opencode-acp".to_string()), "{ids:?}");
+        assert!(!ids.contains(&"opencode".to_string()), "merged: {ids:?}");
+        assert!(reg.get("opencode").is_some(), "its old threads still route");
+    }
+
+    #[test]
+    fn resolve_binary_finds_executables_only() {
+        let dir = std::env::temp_dir().join(format!("fondation-resolve-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe_path = dir.join("agent-bin");
+        let plain = dir.join("not-exec");
+        std::fs::write(&exe_path, "#!/bin/sh\n").unwrap();
+        std::fs::write(&plain, "x").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&exe_path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        assert_eq!(resolve_binary(&exe_path.display().to_string()), Some(exe_path.clone()));
+        assert_eq!(resolve_binary(&plain.display().to_string()), None);
+        assert_eq!(resolve_binary("fondation-no-such-binary-7f3a"), None);
+        assert_eq!(resolve_binary("  "), None);
+        // `sh` is on every PATH: found by name.
+        assert!(resolve_binary("sh").is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn acp_credential_and_setup_args_gate_models() {

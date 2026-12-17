@@ -119,6 +119,18 @@ public extension FondationStoreViewModel {
 
     // ── Providers ──
 
+    /// Ordre de la liste des fournisseurs (KV `provider-order`, partagé avec les autres appareils) :
+    /// appliqué tout de suite ici, le démon renvoie ensuite chaque liste dans cet ordre.
+    @discardableResult
+    public func saveProviderOrder(_ ids: [String]) async -> Bool {
+        let rank = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        providers = providers.enumerated()
+            .sorted { (rank[$0.element.instanceId] ?? Int.max, $0.offset) < (rank[$1.element.instanceId] ?? Int.max, $1.offset) }
+            .map(\.element)
+        guard let data = try? JSONEncoder().encode(ids) else { return false }
+        return await putKV("provider-order", json: data)
+    }
+
     func fetchProviderConfigs() async -> [ProviderInstanceConfig] {
         let (_, data) = await settingsRequest("api/providers/configs", method: "GET")
         return (try? JSONDecoder().decode([ProviderInstanceConfig].self, from: data)) ?? []

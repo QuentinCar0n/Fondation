@@ -849,6 +849,8 @@ public struct ProviderInstanceStatus: Codable, Identifiable, Sendable, Equatable
     /// Produit derrière l'instance pour son logo (`opencode`, `gemini`, `kiro`, `pi`...), lu du binaire
     /// ACP (toutes les instances ACP ont le driver `acp`). nil : le driver suffit.
     public var brand: String? = nil
+    /// Binaire lancé par l'instance : chemin trouvé, sinon le nom cherché (ligne « Not found »).
+    public var binary: String? = nil
     /// Origine de `models` : `agent` (liste en direct), `default` (modèle par défaut de l'agent seul),
     /// `signin` (l'agent demande une connexion), `unresponsive` (pas de réponse). nil : catalogue intégré.
     public var modelSource: String? = nil
@@ -859,7 +861,7 @@ public struct ProviderInstanceStatus: Codable, Identifiable, Sendable, Equatable
     public var logoKey: String { brand ?? (driverKind == "acp" ? instanceId : driverKind) }
 
     enum CodingKeys: String, CodingKey {
-        case brand
+        case brand, binary
         case modelSource = "model_source"
         case modelsRefreshedAt = "models_refreshed_at"
         case instanceId = "instance_id"

@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use fondation_protocol::{InteractionMode, ProviderInstanceConfig, RuntimeMode, TurnModelOptions};
 use fondation_providers::{
-    AcpStdioAdapter, ClaudeCliAdapter, CodexAppServerAdapter, ProviderAdapter, ProviderRegistry,
-    TurnRequest,
+    AcpStdioAdapter, ClaudeCliAdapter, CodexAppServerAdapter, ProviderAdapter, ProviderEvent,
+    ProviderRegistry, TurnRequest,
 };
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -371,6 +371,12 @@ for line in sys.stdin:
         send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "ses_1", "update": {
             "sessionUpdate": "config_option_update", "configOptions": [model_opt(ALL[:2], "azure/gpt-6-sol")]}}})
     elif meth == "session/prompt":
+        # Slow start, as opencode reconnecting an MCP server: a title, then a retry notice, then text.
+        send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "ses_1", "update": {
+            "sessionUpdate": "session_info_update", "title": "hello"}}})
+        send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "ses_1", "update": {
+            "sessionUpdate": "session_info_update",
+            "_meta": {"opencode/retry": {"attempt": 1, "nextRetryAt": 0, "error": "Request timed out"}}}}})
         send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "ses_1", "update": {
             "sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "ok"}}}})
         send({"jsonrpc": "2.0", "id": i, "result": {"stopReason": "end_turn"}})
@@ -486,4 +492,52 @@ async fn opencode_publishes_its_models_over_acp_and_the_pick_reaches_the_session
             "{model:?}"
         );
     }
+}
+
+/// A slow ACP agent that streams session updates before its answer is alive: each update is an
+/// `AgentActivity` (the first-output watchdog counts it), and an `opencode/retry` notice is a
+/// status line that the first answer text clears.
+#[tokio::test]
+async fn acp_session_updates_are_liveness_and_retry_notices_a_status() {
+    let dir = TempDir::new();
+    let bin = dir.0.join("opencode");
+    std::fs::write(&bin, FAKE_OPENCODE).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let oc = AcpStdioAdapter::new(
+        "opencode-acp",
+        "OpenCode",
+        bin.to_string_lossy().to_string(),
+        vec!["acp".into()],
+    );
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    tokio::time::timeout(
+        Duration::from_secs(20),
+        oc.run_turn(request(&dir.0, None, TurnModelOptions::default()), tx),
+    )
+    .await
+    .expect("turn ends")
+    .expect("turn ok");
+    let mut kinds = Vec::new();
+    while let Ok(ev) = rx.try_recv() {
+        kinds.push(match ev {
+            ProviderEvent::AgentActivity { .. } => "activity".to_string(),
+            ProviderEvent::ExtensionStatus { key, text, .. } => format!("status {key}={text}"),
+            ProviderEvent::ItemUpserted(_) => "item".into(),
+            ProviderEvent::TurnCompleted { .. } => "completed".into(),
+            _ => "other".into(),
+        });
+    }
+    let first_item = kinds.iter().position(|k| k == "item").expect("an answer item");
+    let before = &kinds[..first_item];
+    assert!(before.iter().filter(|k| k.as_str() == "activity").count() >= 2, "{kinds:?}");
+    assert!(
+        before.iter().any(|k| k == "status acp-retry=OpenCode is retrying: Request timed out, attempt 1"),
+        "{kinds:?}"
+    );
+    assert!(kinds.contains(&"status acp-retry=".to_string()), "the answer clears the notice: {kinds:?}");
+    assert_eq!(kinds.last().map(String::as_str), Some("completed"));
 }

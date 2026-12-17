@@ -141,10 +141,30 @@ struct ProvidersSettingsPage: View {
                 .padding(.bottom, 32)
         } else {
         HStack(spacing: 0) {
+            ScrollViewReader { proxy in
+            ScrollView(.vertical) {
             VStack(spacing: 0) {
-                ForEach(store.providers) { p in providerRow(p) }
+                // Ordre choisi par glisser-déposer (KV `provider-order`, partagé avec l'iPhone et repris
+                // par le sélecteur de modèle) ; un fournisseur ajouté arrive en tête.
+                ForEach(store.providers) { p in
+                    providerRow(p)
+                        .id(p.instanceId)
+                        .draggable(p.instanceId) {
+                            HStack(spacing: 8) {
+                                AgentLogo(id: p.logoKey, label: p.label, size: 16)
+                                Text(p.label).font(SFont.ui(13, .medium))
+                            }
+                            .padding(8)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                        }
+                        .dropDestination(for: String.self) { items, _ in
+                            guard let moved = items.first, moved != p.instanceId else { return false }
+                            moveProvider(moved, before: p.instanceId)
+                            return true
+                        }
+                }
                 // T3 : une config dont le driver manque à ce build reste listée, intacte.
-                ForEach(configs.filter { c in !store.providers.contains { $0.instanceId == c.instanceId } && !["claude", "codex", "acp", "replay"].contains(c.driverKind) }, id: \.instanceId) { c in
+                ForEach(configs.filter { c in !store.providers.contains { $0.instanceId == c.instanceId } && !["claude", "codex", "acp", "replay", "opencode", "gemini", "kiro"].contains(c.driverKind) }, id: \.instanceId) { c in
                     ProviderUnavailableDriverRow(config: c)
                 }
                 Button { addingProvider = true } label: {
@@ -160,6 +180,12 @@ struct ProvidersSettingsPage: View {
                 }
                 .buttonStyle(.plain)
                 Spacer(minLength: 0)
+            }
+            }
+            .scrollIndicators(.automatic)
+            // La ligne choisie reste visible (OpenCode sous la ligne de flottaison, fournisseur ajouté).
+            .onAppear { if let id = selected?.instanceId { proxy.scrollTo(id, anchor: .center) } }
+            .onChange(of: selectedId) { _, id in withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) } }
             }
             .frame(width: 271)
             .background(scheme == .dark ? Color.white.opacity(0.012) : Color.black.opacity(0.012))
@@ -246,7 +272,7 @@ struct ProvidersSettingsPage: View {
                     .frame(height: 20)
                     HStack(alignment: .top, spacing: 6) {
                         Circle().fill(p.available ? T3.hex(0x00C950) : T3.hex(0xFB2C36)).frame(width: 6, height: 6).padding(.top, 5)
-                        Text(p.available ? "Installed · \(p.modelStatusText)" : "Not found · Could not start \(p.label) CLI (`\(cfg.binaryPath ?? p.driverKind)`). Check the binary path below.")
+                        Text(p.available ? "Installed · \(p.modelStatusText)" : "Not found · `\(cfg.binaryPath ?? p.binary ?? p.driverKind)` is not on this Mac's PATH or in the usual install folders. Set its binary path below.")
                             .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme).opacity(0.8)).lineLimit(2).lineSpacing(3)
                     }
                 }
@@ -330,7 +356,7 @@ struct ProvidersSettingsPage: View {
                 }
                 .frame(height: 16)
                 if !p.available {
-                    SText(text: "· Could not start \(p.label) CLI (`\(binary.isEmpty ? p.driverKind : binary)`). Check Settings → Providers → \(p.label) → Binary path on the server. Installing a desktop app may not add it to PATH.", size: 12, lineHeight: 16)
+                    SText(text: "· `\(binary.isEmpty ? (p.binary ?? p.driverKind) : binary)` was not found on the server's PATH or in the usual install folders (Homebrew, ~/.local/bin, ~/.bun/bin, ~/.opencode/bin). Set its full path in Binary path below.", size: 12, lineHeight: 16)
                         .foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
                     SSmallButton("Retry", icon: "refresh-cw") { Task { await refresh() } }
                         .padding(.top, 4)
@@ -399,33 +425,11 @@ struct ProvidersSettingsPage: View {
                     SMuted("No installer known for this driver.")
                 }
             }
-            SRow("Account", "Sign in on \(envName).") {
-                HStack(spacing: 8) {
-                    AccountEmailToggle(driverKind: p.driverKind)
-                    SPicker(value: Binding(
-                        get: { UserDefaults.standard.string(forKey: Pref.providerSignIn(p.instanceId)) ?? ProviderRecipes.signInMethods(p.driverKind, binary: binary)[0].0 },
-                        set: { UserDefaults.standard.set($0, forKey: Pref.providerSignIn(p.instanceId)) }
-                    ), options: ProviderRecipes.signInMethods(p.driverKind, binary: binary), width: 200, label: "Sign-in method")
-                    if let cmd = ProviderRecipes.signIn(p.driverKind, binary: binary, method: UserDefaults.standard.string(forKey: Pref.providerSignIn(p.instanceId)) ?? "default") {
-                        SConfirmButton(
-                            title: "Sign in", confirmTitle: "Sign in to \(p.label)?",
-                            message: "Opens Terminal and runs:\n\n\(cmd)", confirmLabel: "Open Terminal"
-                        ) { SettingsShell.runInTerminal(cmd) }
-                        // T3 : Sign out / Change account / Copy sign-in link (ici la commande du CLI).
-                        if let out = ProviderRecipes.signOut(p.driverKind, binary: binary) {
-                            SConfirmButton(title: "Sign out", confirmTitle: "Sign out of \(p.label)?",
-                                           message: "Opens Terminal and runs:\n\n\(out)", confirmLabel: "Sign out") { SettingsShell.runInTerminal(out) }
-                            SConfirmButton(title: "Change account", confirmTitle: "Change the \(p.label) account?",
-                                           message: "Opens Terminal and runs:\n\n\(out) && \(cmd)", confirmLabel: "Open Terminal") { SettingsShell.runInTerminal("\(out) && \(cmd)") }
-                        }
-                        SSmallButton("Copy sign-in command", icon: "copy") { SettingsShell.copy(cmd) }
-                    }
-                }
-            }
+            ProviderAccountRow(provider: p, binary: binary, environmentName: envName)
         }
         SSection("Runtime", gap: 24) {
             SRow("Binary path", "Path to the \(p.label) binary used by this instance.") {
-                SCommitField(placeholder: p.driverKind, value: binary, width: 260, mono: true) { v in
+                SCommitField(placeholder: p.binary ?? p.driverKind, value: binary, width: 260, mono: true) { v in
                     var c = cfg
                     c.binaryPath = v.isEmpty ? nil : v
                     Task { await ProviderSettingsWriter.upsert(store, c, environment: envName); await refresh() }
@@ -603,6 +607,16 @@ struct ProvidersSettingsPage: View {
         if registry.isEmpty { registry = await store.fetchAcpRegistry() }
         registryFetched = true
         lastChecked = Date()
+    }
+
+    /// Glisser-déposer d'une ligne : `moved` passe juste avant `target`, ordre enregistré chez le démon.
+    private func moveProvider(_ moved: String, before target: String) {
+        var ids = store.providers.map(\.instanceId)
+        guard let from = ids.firstIndex(of: moved) else { return }
+        ids.remove(at: from)
+        let to = ids.firstIndex(of: target) ?? ids.count
+        ids.insert(moved, at: to)
+        Task { await store.saveProviderOrder(ids) }
     }
 
     /// Relit les modèles chez chaque fournisseur (démon : sonde ACP, `codex debug models`), sans cache.

@@ -955,7 +955,8 @@ struct TimelineExtras: ViewModifier {
                         .transition(.opacity)
                 }
             }
-            .overlay(alignment: .top) {
+            // Coin haut droit : hors de la colonne de texte du fil et loin du composer.
+            .overlay(alignment: .topTrailing) {
                 ProviderStatusBanner(store: store).padding(.top, 12)
             }
             // "Jump to current" (ReadAloudBar) : défile jusqu'au message lu.
@@ -996,21 +997,42 @@ struct ScrollToEndButton: View {
     }
 }
 
-/// Bannière T3 de l'état du fournisseur du thread : "<Provider> is not set up on this computer"
-/// (Set up <provider>) ou "<Provider> provider status" (Open provider setup, Refresh).
+/// Carte flottante de l'état du fournisseur du thread : "<Provider> is not set up on this computer"
+/// (Set up, Not now) ou "<Provider> is unavailable" (Open provider setup, Refresh), puis
+/// "<Provider> is ready" quand il revient. Elle flotte en haut à droite du fil, hors de la colonne de
+/// texte, avec le logo du fournisseur. Ne s'affiche que si le démon ne trouve vraiment pas le
+/// fournisseur (binaire introuvable après la résolution du PATH). Fermée, elle ne revient pour ce
+/// fournisseur qu'après un changement de son état (version, disponibilité, connexion).
 struct ProviderStatusBanner: View {
     @Environment(\.colorScheme) private var scheme
     let store: FondationStoreViewModel
-    @State private var dismissed: Set<String> = []
     @State private var refreshing = false
     /// Fournisseurs vus indisponibles ; celui du thread qui redevient prêt montre "<Provider> is ready".
     @State private var wasUnavailable: Set<String> = []
     @State private var ready: ProviderInstanceStatus?
+    /// Bascule pour relire les fermetures mémorisées (UserDefaults) après un clic.
+    @State private var dismissTick = 0
+
+    static func dismissKey(_ id: String) -> String { "providerBannerDismissed.\(id)" }
+
+    /// Signature de l'état montré : une fermeture vaut pour cet état seulement.
+    static func signature(_ p: ProviderInstanceStatus) -> String {
+        "\(p.available)|\(p.version ?? "")|\(p.authRequired ?? "")|\(p.binary ?? "")"
+    }
+
+    private func isDismissed(_ p: ProviderInstanceStatus) -> Bool {
+        _ = dismissTick
+        return UserDefaults.standard.string(forKey: Self.dismissKey(p.instanceId)) == Self.signature(p)
+    }
+
+    private func dismiss(_ p: ProviderInstanceStatus) {
+        UserDefaults.standard.set(Self.signature(p), forKey: Self.dismissKey(p.instanceId))
+        withAnimation(.easeOut(duration: 0.18)) { dismissTick += 1 }
+    }
 
     private var provider: ProviderInstanceStatus? {
         let id = store.selectedThread?.providerInstanceId
-        if let forced = debugEnv["FONDATION_PROVIDER_BANNER"], let p = store.providers.first(where: { $0.instanceId == id }) ?? store.providers.first {
-            _ = forced
+        if debugEnv["FONDATION_PROVIDER_BANNER"] != nil, let p = store.providers.first(where: { $0.instanceId == id }) ?? store.providers.first {
             return p
         }
         guard let id, let p = store.providers.first(where: { $0.instanceId == id }), !p.available else { return nil }
@@ -1019,12 +1041,19 @@ struct ProviderStatusBanner: View {
 
     var body: some View {
         Group {
-            if let p = provider, !dismissed.contains(p.instanceId) {
-                errorBanner(p)
+            if let p = provider, debugEnv["FONDATION_PROVIDER_BANNER"] != nil || !isDismissed(p) {
+                errorCard(p).transition(.move(edge: .top).combined(with: .opacity))
             } else if let r = ready, r.instanceId == store.selectedThread?.providerInstanceId {
-                readyBanner(r)
+                readyCard(r)
+                    .transition(.opacity)
+                    // Annonce courte : se ferme seule.
+                    .task(id: r.instanceId) {
+                        try? await Task.sleep(for: .seconds(6))
+                        withAnimation(.easeOut(duration: 0.2)) { ready = nil }
+                    }
             }
         }
+        .animation(.snappy(duration: 0.25), value: provider?.instanceId)
         .onChange(of: store.providers) { _, list in
             for p in list {
                 if !p.available { wasUnavailable.insert(p.instanceId) }
@@ -1033,91 +1062,104 @@ struct ProviderStatusBanner: View {
         }
     }
 
-    /// T3 : bannière "provider ready" après une installation ou une connexion réussie.
-    private func readyBanner(_ p: ProviderInstanceStatus) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: "checkmark.circle").font(.system(size: 14)).foregroundStyle(T3.done)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("\(p.label) is ready").font(.system(size: 14, weight: .medium)).foregroundStyle(T3.fg(scheme))
-                Text(p.version.map { "Version \($0). New messages use it." } ?? "New messages use it.")
-                    .font(.system(size: 13)).foregroundStyle(T3.fgMuted(scheme))
-            }
-            Spacer(minLength: 0)
-            Button { ready = nil } label: {
-                T3Icon(name: .x, size: 12, color: T3.fgMuted(scheme)).frame(width: 22, height: 22).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Dismiss \(p.label) provider ready")
+    private func logo(_ p: ProviderInstanceStatus) -> some View {
+        ProviderAccountMark(name: p.label, appearance: p.appearance, badgeSize: 10) {
+            AgentLogo(id: p.logoKey, label: p.label, size: 22)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(T3.fg(scheme).opacity(0.08)))
-        .frame(maxWidth: 560)
-        .padding(.horizontal, 16)
+        .frame(width: 22, height: 22)
     }
 
-    private func errorBanner(_ p: ProviderInstanceStatus) -> some View {
-        Group {
-            let installed = debugEnv["FONDATION_PROVIDER_BANNER"].map { $0 == "error" } ?? (p.version != nil)
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: installed ? "exclamationmark.circle" : "arrow.down.circle")
-                    .font(.system(size: 14))
-                    .foregroundStyle(installed ? T3.removed : T3.fgMuted(scheme))
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(installed ? "\(p.label) provider status" : "\(p.label) is not set up on this computer")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(T3.fg(scheme))
-                    if installed {
-                        Text("\(p.label) provider is unavailable.")
-                            .font(.system(size: 13)).foregroundStyle(T3.fgMuted(scheme)).lineLimit(3)
-                        HStack(spacing: 12) {
-                            Spacer(minLength: 0)
-                            Button("Open provider setup") { ComposerCommands.post("settings") }
-                                .buttonStyle(.plain).font(.system(size: 12, weight: .medium))
+    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .padding(14)
+            .frame(width: 340, alignment: .leading)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(T3.fg(scheme).opacity(0.1), lineWidth: 0.5))
+            .shadow(color: .black.opacity(scheme == .dark ? 0.45 : 0.16), radius: 18, y: 8)
+            .shadow(color: .black.opacity(0.08), radius: 2, y: 1)
+            .padding(.trailing, 16)
+    }
+
+    private func closeButton(_ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            T3Icon(name: .x, size: 11, color: T3.fgMuted(scheme)).frame(width: 20, height: 20).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Dismiss")
+        .accessibilityLabel(label)
+    }
+
+    /// T3 : carte "provider ready" après une installation ou une connexion réussie.
+    private func readyCard(_ p: ProviderInstanceStatus) -> some View {
+        card {
+            HStack(alignment: .top, spacing: 12) {
+                logo(p)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(T3.done)
+                        Text("\(p.label) is ready").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(T3.fg(scheme))
+                    }
+                    Text(p.version.map { "Version \($0). New messages use it." } ?? "New messages use it.")
+                        .font(.system(size: 12.5)).foregroundStyle(T3.fgMuted(scheme))
+                }
+                Spacer(minLength: 0)
+                closeButton("Dismiss \(p.label) provider ready") { ready = nil }
+            }
+        }
+    }
+
+    private func errorCard(_ p: ProviderInstanceStatus) -> some View {
+        let installed = debugEnv["FONDATION_PROVIDER_BANNER"].map { $0 == "error" } ?? (p.version != nil)
+        return card {
+            HStack(alignment: .top, spacing: 12) {
+                logo(p)
+                VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(installed ? "\(p.label) is unavailable" : "\(p.label) is not set up on this computer")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(T3.fg(scheme))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(installed ? "It stopped answering its status check. Open its settings to see why."
+                                       : "Install it and sign in. It takes about a minute.")
+                            .font(.system(size: 12.5)).foregroundStyle(T3.fgMuted(scheme))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    HStack(spacing: 8) {
+                        Button(installed ? "Open provider setup" : "Set up \(p.label)") { ComposerCommands.post("settings") }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(OnbColor.onAccent(scheme))
+                            .padding(.horizontal, 10).frame(height: 26)
+                            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(OnbColor.accent(scheme)))
+                        if installed {
                             Button {
                                 refreshing = true
                                 Task { await store.refreshProviders(); refreshing = false }
                             } label: {
                                 HStack(spacing: 4) {
-                                    T3Icon(name: .refresh, size: 12, color: T3.fgMuted(scheme))
-                                    Text(refreshing ? "Refreshing..." : "Refresh")
+                                    T3Icon(name: .refresh, size: 11, color: T3.fgMuted(scheme))
+                                    Text(refreshing ? "Refreshing…" : "Refresh")
                                 }
                                 .font(.system(size: 12, weight: .medium))
-                                .padding(.horizontal, 8).frame(height: 24)
-                                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(T3.newComposerBorder(scheme)))
+                                .foregroundStyle(T3.fg(scheme))
+                                .padding(.horizontal, 10).frame(height: 26)
+                                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(T3.fg(scheme).opacity(0.07)))
                             }
                             .buttonStyle(.plain)
                             .disabled(refreshing)
                             .accessibilityLabel("Refresh \(p.label) provider status")
                         }
-                    } else {
-                        HStack(spacing: 12) {
-                            Text("Install it and sign in. It takes about a minute.")
-                                .font(.system(size: 13)).foregroundStyle(T3.fgMuted(scheme))
-                            Button("Set up \(p.label)") { ComposerCommands.post("settings") }
-                                .buttonStyle(.plain)
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(T3.canvas(scheme))
-                                .padding(.horizontal, 8).frame(height: 24)
-                                .background(RoundedRectangle(cornerRadius: 6).fill(T3.fg(scheme)))
-                        }
+                        Button("Not now") { dismiss(p) }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(T3.fgMuted(scheme))
+                            .padding(.horizontal, 6).frame(height: 26)
+                            .accessibilityLabel(installed ? "Dismiss \(p.label) provider error" : "Dismiss \(p.label) setup")
                     }
                 }
-                Button { dismissed.insert(p.instanceId) } label: {
-                    T3Icon(name: .x, size: 12, color: T3.fgMuted(scheme)).frame(width: 22, height: 22).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(installed ? "Dismiss \(p.label) provider error" : "Dismiss \(p.label) setup")
+                Spacer(minLength: 0)
+                closeButton("Close \(p.label) notice") { dismiss(p) }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(T3.fg(scheme).opacity(0.08)))
-            .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: 560)
-            .padding(.horizontal, 16)
         }
     }
 }

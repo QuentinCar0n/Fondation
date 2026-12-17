@@ -264,8 +264,8 @@ struct ModelOption: Identifiable, Hashable, Sendable {
     /// Plusieurs comptes Claude (T3 « Claude accounts ») : chaque compte a son groupe, ses modèles gardent
     /// l'id nu sur le compte principal et une clé `"<instance>|<modèle>"` ailleurs (ComposerSendTarget).
     static func merged(with providers: [ProviderInstanceStatus]) -> [ModelOption] {
-        let live = providers.filter(\.available)
-        let ordered = live.filter { $0.instanceId.hasSuffix("-default") } + live.filter { !$0.instanceId.hasSuffix("-default") }
+        // Ordre choisi dans Settings > Providers : le démon renvoie la liste déjà triée.
+        let ordered = providers.filter(\.available)
         let isClaude = { (p: ProviderInstanceStatus) in p.driverKind == "claude" }
         let claudes = ordered.filter(isClaude)
         func group(_ p: ProviderInstanceStatus) -> String { isClaude(p) && p.label == "Claude Code" ? "Claude" : p.label }

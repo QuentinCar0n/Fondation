@@ -38,6 +38,7 @@ pub mod memory_backup;
 pub mod merge_conflicts;
 pub mod mobile_pr;
 pub mod models_refresh;
+pub mod provider_order;
 pub mod native_child_work;
 pub mod no_project;
 pub mod notice_presence;
@@ -1001,6 +1002,8 @@ impl FondationRuntime {
                             } => {
                                 extension_status::apply(&thread_id, &key, &text);
                             }
+                            // Liveness only (the first-output watchdog counts it), nothing to show.
+                            ProviderEvent::AgentActivity { .. } => {}
                             ProviderEvent::TurnFailed {
                                 thread_id,
                                 run_id,
@@ -3045,8 +3048,16 @@ async fn api_terminal_close(
 async fn api_list_providers(
     State(rt): State<Arc<FondationRuntime>>,
 ) -> Json<Vec<ProviderInstanceStatus>> {
-    let mut list = rt.providers.list_statuses().await;
-    // Custom models saved in Settings > Providers (KV `provider-models.<id>`) join every picker.
+    let list = rt.providers.list_statuses().await;
+    Json(decorate_providers(&rt, list))
+}
+
+/// What every provider list carries beyond the registry statuses: custom models saved in
+/// Settings > Providers (KV `provider-models.<id>`) and the user's order (KV `provider-order`).
+pub(crate) fn decorate_providers(
+    rt: &FondationRuntime,
+    mut list: Vec<ProviderInstanceStatus>,
+) -> Vec<ProviderInstanceStatus> {
     for p in &mut list {
         let key = fondation_providers::custom_models::custom_models_key(&p.instance_id);
         let custom: Vec<String> = rt
@@ -3063,7 +3074,8 @@ async fn api_list_providers(
             );
         }
     }
-    Json(list)
+    provider_order::apply(&rt.store, &mut list);
+    list
 }
 
 async fn api_upsert_provider(
@@ -3071,6 +3083,18 @@ async fn api_upsert_provider(
     Json(cfg): Json<ProviderInstanceConfig>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let cfg = provider_accounts::sanitize_config(cfg).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let is_new = rt
+        .store
+        .list_provider_configs()
+        .map(|l| !l.iter().any(|c| c.instance_id == cfg.instance_id))
+        .unwrap_or(false);
+    if is_new {
+        // A provider just added goes to the top of the list (and of the model picker).
+        let mut shown = rt.providers.list_statuses().await;
+        provider_order::apply(&rt.store, &mut shown);
+        let current: Vec<String> = shown.into_iter().map(|p| p.instance_id).collect();
+        provider_order::put_first(&rt.store, &cfg.instance_id, &current, now_ms());
+    }
     rt.store
         .upsert_provider_config(&cfg, now_ms())
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;

@@ -17,6 +17,7 @@ fn common_dirs(home: &str) -> Vec<String> {
         "/opt/homebrew/sbin".into(),
         "/usr/local/bin".into(),
         format!("{home}/.bun/bin"),
+        format!("{home}/.opencode/bin"),
         format!("{home}/.npm-global/bin"),
         format!("{home}/.cargo/bin"),
         format!("{home}/.volta/bin"),

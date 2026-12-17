@@ -334,6 +334,10 @@ pub struct ProviderInstanceStatus {
     /// the ACP binary, since every ACP instance has driver kind `acp`. None: use the driver kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brand: Option<String>,
+    /// Binary the instance runs (`opencode`, `/opt/homebrew/bin/opencode`): its resolved path when
+    /// found, else the name looked up. For the "Not found" line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binary: Option<String>,
     /// Where `models` comes from: `agent` (listed live by the provider), `default` (the agent
     /// listed none, only its default model), `signin` (the agent asks for a sign-in first) or
     /// `unresponsive` (the agent did not answer the model probe). None: built-in catalog.

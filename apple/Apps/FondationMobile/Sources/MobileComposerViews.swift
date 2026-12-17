@@ -233,8 +233,8 @@ struct MobileModelOption: Identifiable, Hashable {
         let isClaude = { (p: ProviderInstanceStatus) in p.driverKind == "claude" || p.label.lowercased().contains("claude") }
         var out: [MobileModelOption] = []
         var seen = Set<String>()
-        let primaryFirst = { (l: [ProviderInstanceStatus]) in l.filter { $0.instanceId.hasSuffix("-default") } + l.filter { !$0.instanceId.hasSuffix("-default") } }
-        for p in primaryFirst(usable.filter(isClaude)) + primaryFirst(usable.filter({ !isClaude($0) })) {
+        // Ordre de la liste des fournisseurs choisi dans les réglages (le démon renvoie la liste triée).
+        for p in usable {
             let claude = isClaude(p)
             let provider = claude ? "Claude" : p.label
             // Plusieurs comptes Claude : chacun garde ses modèles, clé qualifiée hors compte principal.

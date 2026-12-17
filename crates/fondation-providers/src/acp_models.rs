@@ -384,6 +384,33 @@ pub fn display_name(id: &str, name: &str) -> (String, Option<String>) {
     (label, upstream)
 }
 
+/// Extension status key of the retry notice an ACP agent sends while it retries its model.
+pub const RETRY_STATUS_KEY: &str = "acp-retry";
+
+/// Status line of an OpenCode retry notice: `_meta["opencode/retry"] = { attempt, nextRetryAt,
+/// error }` on a `session/update` (on the update or on its params). "OpenCode (ACP) is retrying:
+/// Request timed out, attempt 2". None when the update carries no retry notice.
+pub fn retry_status(msg: &Value, label: &str) -> Option<String> {
+    let meta = ["/params/update/_meta/opencode~1retry", "/params/_meta/opencode~1retry"]
+        .iter()
+        .find_map(|p| msg.pointer(p))
+        .filter(|m| m.is_object())?;
+    let error = meta
+        .get("error")
+        .and_then(|e| e.as_str().map(str::to_string).or_else(|| e.get("message").and_then(Value::as_str).map(str::to_string)))
+        .map(|e| e.trim().to_string())
+        .filter(|e| !e.is_empty());
+    let attempt = meta.get("attempt").and_then(Value::as_u64);
+    let mut text = format!("{label} is retrying");
+    if let Some(e) = error {
+        text.push_str(&format!(": {e}"));
+    }
+    if let Some(a) = attempt {
+        text.push_str(&format!(", attempt {a}"));
+    }
+    Some(text)
+}
+
 async fn send(stdin: &mut tokio::process::ChildStdin, v: &Value) -> std::io::Result<()> {
     stdin.write_all(format!("{v}\n").as_bytes()).await?;
     stdin.flush().await
@@ -422,7 +449,7 @@ pub async fn probe(command: &str, args: &[String], cwd: &Path) -> Option<AcpMode
 
 /// [`probe`] that also tells a sign-in request and a silent agent apart.
 pub async fn probe_outcome(command: &str, args: &[String], cwd: &Path) -> ProbeOutcome {
-    let Ok(mut child) = Command::new(command)
+    let Ok(mut child) = Command::new(crate::exe(Path::new(command)))
         .args(args)
         .current_dir(cwd)
         .stdin(Stdio::piped())
@@ -607,5 +634,19 @@ mod tests {
     async fn missing_binary_is_no_reply() {
         let out = probe_outcome("fondation-no-such-acp-agent-7f3a", &[], &std::env::temp_dir()).await;
         assert_eq!(out, ProbeOutcome::NoReply);
+    }
+
+    #[test]
+    fn opencode_retry_notice_reads_as_a_status() {
+        let msg = json!({ "method": "session/update", "params": { "sessionId": "s", "update": {
+            "sessionUpdate": "session_info_update",
+            "_meta": { "opencode/retry": { "attempt": 2, "nextRetryAt": 1765000000000u64, "error": "Request timed out" } }
+        } } });
+        assert_eq!(
+            retry_status(&msg, "OpenCode").as_deref(),
+            Some("OpenCode is retrying: Request timed out, attempt 2")
+        );
+        let plain = json!({ "method": "session/update", "params": { "update": { "sessionUpdate": "session_info_update", "title": "x" } } });
+        assert!(retry_status(&plain, "OpenCode").is_none());
     }
 }

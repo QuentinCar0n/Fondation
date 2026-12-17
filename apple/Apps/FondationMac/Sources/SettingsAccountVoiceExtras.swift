@@ -43,30 +43,3 @@ enum ProviderAccountEmail {
     }
 }
 
-/// Email masqué avec un bouton œil, comme le composant de révélation de T3.
-struct AccountEmailToggle: View {
-    let driverKind: String
-    var codexHome: String? = nil
-    @State private var email: String?
-    @State private var revealed = false
-
-    var body: some View {
-        // HStack plutôt que Group : un `.task` posé sur une vue vide ne se lance jamais.
-        HStack(spacing: 0) {
-            Color.clear.frame(width: 0, height: 1)
-            if let email {
-                HStack(spacing: 4) {
-                    Text(verbatim: revealed ? email : ProviderAccountEmail.masked(email))
-                        .font(SFont.ui(12.5)).foregroundStyle(.secondary).lineLimit(1)
-                    Button { revealed.toggle() } label: {
-                        Image(systemName: revealed ? "eye.slash" : "eye").font(.system(size: 11))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Toggle account email visibility")
-                    .help(revealed ? "Click to hide email" : "Click to reveal email")
-                }
-            }
-        }
-        .task(id: driverKind) { email = await ProviderAccountEmail.read(driverKind: driverKind, codexHome: codexHome) }
-    }
-}

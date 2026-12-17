@@ -229,12 +229,25 @@ impl BotStore {
             .ok_or_else(|| BotsError::NotFound(id.to_string()))
     }
 
-    /// Deletes the bot with its inbox and journal rows, atomically.
+    /// Deletes the bot with its inbox and journal rows, atomically. The chain links of its
+    /// inbox entries go too, then every chain left with no entry and no root entry.
     pub fn delete_bot(&self, id: &str) -> BotsResult<()> {
         let n = self.store.with_bot_tables(|tx| {
+            tx.execute(
+                "DELETE FROM bot_chain_entries WHERE inbox_id IN \
+                 (SELECT id FROM bot_inbox WHERE bot_id = ?1)",
+                params![id],
+            )?;
             tx.execute("DELETE FROM bot_inbox WHERE bot_id = ?1", params![id])?;
             tx.execute("DELETE FROM bot_journal WHERE bot_id = ?1", params![id])?;
-            tx.execute("DELETE FROM bots WHERE id = ?1", params![id])
+            let n = tx.execute("DELETE FROM bots WHERE id = ?1", params![id])?;
+            tx.execute(
+                "DELETE FROM bot_chains WHERE \
+                 NOT EXISTS (SELECT 1 FROM bot_chain_entries e WHERE e.chain_id = bot_chains.id) \
+                 AND NOT EXISTS (SELECT 1 FROM bot_inbox i WHERE i.id = bot_chains.root_inbox_id)",
+                [],
+            )?;
+            Ok(n)
         })?;
         if n == 0 {
             return Err(BotsError::NotFound(id.to_string()));
@@ -418,6 +431,47 @@ mod tests {
             s.update_bot(&bot("zz", "t", 1)),
             Err(BotsError::NotFound(_))
         ));
+    }
+
+    #[test]
+    fn delete_removes_chain_links_and_orphan_chains() {
+        let (_d, s) = open();
+        s.create_bot(&bot("bot_a", "t1", 10)).unwrap();
+        s.create_bot(&bot("bot_b", "t2", 20)).unwrap();
+        s.fondation()
+            .with_bot_tables(|tx| {
+                for (id, bot, source) in [
+                    ("ia", "bot_a", "app"),
+                    ("ib", "bot_b", "bot"),
+                    ("ia2", "bot_a", "bot"),
+                    ("ib2", "bot_b", "app"),
+                ] {
+                    tx.execute(
+                        "INSERT INTO bot_inbox(id,bot_id,source,body,state,created_at) VALUES(?1,?2,?3,'b','done',1)",
+                        params![id, bot, source],
+                    )?;
+                }
+                // c1: rooted at A's entry, one entry in B's inbox (kept: B's entry links it).
+                // c2: rooted at B's entry, one entry in A's inbox (kept: its root stays).
+                // c3: rooted at another A entry, with no entry (an orphan once A goes).
+                tx.execute_batch(
+                    "INSERT INTO bot_chains(id,root_inbox_id,created_at,updated_at) VALUES('c1','ia',1,1),('c2','ib2',1,1),('c3','ia2',1,1);
+                     INSERT INTO bot_chain_entries(inbox_id,chain_id,hop) VALUES('ib','c1',1),('ia2','c2',1);",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        s.delete_bot("bot_a").unwrap();
+        let ids = |sql: &str| -> Vec<String> {
+            s.fondation()
+                .with_bot_tables(|tx| {
+                    let mut st = tx.prepare(sql)?;
+                    st.query_map([], |r| r.get(0))?.collect()
+                })
+                .unwrap()
+        };
+        assert_eq!(ids("SELECT inbox_id FROM bot_chain_entries"), ["ib"]);
+        assert_eq!(ids("SELECT id FROM bot_chains ORDER BY id"), ["c1", "c2"]);
     }
 
     #[test]

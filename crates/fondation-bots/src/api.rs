@@ -423,6 +423,8 @@ async fn delete_bot(
     }
     rt.ledger.forget_bot(&id);
     rt.screens.remove(&id);
+    // Out of every other bot's reachable list and of the room members.
+    rt.team.forget_bot(&id).await;
     // Captures and card previews go with the bot (I8). `work/` stays: it is the root of the
     // archived project, and MEMORY.md is the user's.
     match std::fs::remove_dir_all(rt.paths.journal_dir(&id)) {

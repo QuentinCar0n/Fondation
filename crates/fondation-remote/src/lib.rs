@@ -6,6 +6,7 @@ pub mod boot_recovery;
 pub mod bot_channels;
 pub mod bots_glue;
 pub mod bots_native;
+pub mod bots_team_host;
 pub mod child_approvals;
 pub mod clone_to_machine;
 pub mod cloud_certs;
@@ -685,6 +686,10 @@ impl FondationRuntime {
         } else {
             decide
         };
+        // The team room is read-only for the human: bots post their reports there.
+        if let Some(reason) = bots_team_host::room_write_refusal(self, &envelope.command) {
+            return Err(reason);
+        }
         // A message typed in a bot home thread goes to the bot inbox (bots_glue.rs).
         if let Some(r) = bots_glue::intercept(self, &envelope, bot_runtime) {
             return r;

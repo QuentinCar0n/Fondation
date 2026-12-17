@@ -7,6 +7,9 @@
 //! (`fondation_store::bot_team`), so a daemon restart does not reset it. A message from
 //! another bot is data, not instructions: the entry it writes keeps the local origin, and the
 //! recipient's own mode and allowed lists stay the only source of permission.
+//!
+//! The shared team room (`bots.room`) is a read-only thread of the "No project" project: each
+//! member posts the report of every finished turn there, and the chain halt notices.
 
 use std::sync::{Arc, OnceLock};
 
@@ -21,7 +24,7 @@ use crate::inbox::{
 };
 use crate::model::{Bot, BotStatus};
 use crate::store::BotStore;
-use crate::supervisor::ActiveTurn;
+use crate::supervisor::{ActiveTurn, TurnOutcome};
 
 /// `bot_send` calls one chain may make without a message from the user.
 pub const MAX_BOT_EXCHANGES: u32 = 10;
@@ -37,6 +40,12 @@ pub const PERSONA_EXCERPT_CHARS: usize = 200;
 pub const CHAIN_HALTED_LEVEL: &str = "bot_chain_halted";
 /// Text of that notice (home thread of the sender, and the room when it is on).
 pub const CHAIN_HALTED_NOTICE: &str = "Bot chain stopped after 10 messages without a message from you. Write to one of the bots to continue.";
+/// Title of the team room thread.
+pub const ROOM_THREAD_TITLE: &str = "Team room";
+/// Longest turn report posted in the room, in characters (an ellipsis included).
+pub const ROOM_REPORT_MAX_CHARS: usize = 4000;
+/// Most bot ids one team or room route takes.
+pub const MAX_TEAM_IDS: usize = 256;
 
 /// Bots one bot may message. Empty by default.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -156,6 +165,8 @@ pub struct TeamService {
     bots: Arc<BotStore>,
     host: Arc<dyn TeamHost>,
     wake: OnceLock<TeamWake>,
+    /// Held across every write of `bots.room` (one room thread, never two).
+    room_lock: tokio::sync::Mutex<()>,
     /// Tests: runs right after the entry is written, before the stop is checked again.
     #[cfg(test)]
     after_push: OnceLock<TeamWake>,
@@ -168,6 +179,7 @@ impl TeamService {
             bots,
             host,
             wake: OnceLock::new(),
+            room_lock: tokio::sync::Mutex::new(()),
             #[cfg(test)]
             after_push: OnceLock::new(),
         }
@@ -367,7 +379,8 @@ impl TeamService {
 
     /// The chain the current turn's sends count in. A non-bot entry roots a chain (the
     /// original entry when a restart relaunched it, so a restart does not hand out a fresh
-    /// chain). A bot entry continues the chain that wrote it, or its relaunched original's;
+    /// chain): app, schedule, iMessage, Telegram, and by the controller's ruling the proactive
+    /// heartbeat and briefing entries too (their frequency is bounded by the proactive engine). A bot entry continues the chain that wrote it, or its relaunched original's;
     /// one without a link (interrupted write) is a spent chain.
     fn chain_of(&self, current: &CurrentTurn, now_ms: i64) -> Result<String, TeamError> {
         let lineage = self.relaunch_lineage(&current.inbox_id)?;
@@ -422,12 +435,11 @@ impl TeamService {
             }
             None => tracing::warn!(chain_id, "bot_chain_notice_no_sender"),
         }
-        let room = self.room();
-        if let (true, Some(thread)) = (room.enabled, room.thread_id.as_deref())
-            && room.members.iter().any(|m| m == &current.bot_id)
+        // Each member posts the halt notices of its chains in the room (constraints.md).
+        if let Some(thread) = self.room_thread_for(&current.bot_id).await
             && let Err(e) = self
                 .host
-                .post_notice(thread, CHAIN_HALTED_LEVEL, CHAIN_HALTED_NOTICE)
+                .post_notice(&thread, CHAIN_HALTED_LEVEL, CHAIN_HALTED_NOTICE)
                 .await
         {
             tracing::warn!(chain_id, error = %e, "bot_chain_room_notice_failed");
@@ -436,14 +448,163 @@ impl TeamService {
     }
 
     /// The room settings; missing or unreadable reads as off.
-    fn room(&self) -> RoomSettings {
-        match self.store.get_kv(ROOM_KEY) {
-            Ok(v) => v
-                .and_then(|v| serde_json::from_value(v).ok())
-                .unwrap_or_default(),
-            Err(_) => {
-                tracing::warn!(key = ROOM_KEY, "bot_setting_read_failed");
-                RoomSettings::default()
+    pub fn room(&self) -> RoomSettings {
+        self.read_room().unwrap_or_else(|_| {
+            tracing::warn!(key = ROOM_KEY, "bot_setting_read_failed");
+            RoomSettings::default()
+        })
+    }
+
+    /// The stored room settings; missing or not parsable reads as off, a store failure is
+    /// an error (a write must not lose the thread id it could not read).
+    fn read_room(&self) -> Result<RoomSettings, TeamError> {
+        Ok(self
+            .store
+            .get_kv(ROOM_KEY)?
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default())
+    }
+
+    fn write_room(&self, room: &RoomSettings) -> Result<(), TeamError> {
+        let value = serde_json::to_value(room).map_err(|e| TeamError::Store(e.to_string()))?;
+        self.store.put_kv(ROOM_KEY, &value, now_ms())?;
+        Ok(())
+    }
+
+    /// Turns the room on or off and sets its members (unknown ids and duplicates are dropped).
+    /// Turning it on creates the "Team room" thread when there is none, or when the stored one
+    /// no longer exists (deleted or archived); otherwise the thread is kept. Off keeps the
+    /// thread id, so turning it on again reuses the thread.
+    pub async fn set_room(
+        &self,
+        enabled: bool,
+        members: Vec<String>,
+    ) -> Result<RoomSettings, TeamError> {
+        let _room = self.room_lock.lock().await;
+        let current = self.read_room()?;
+        // No bot is excluded: "" is never a bot id.
+        let members = self.existing_peers("", members);
+        let mut thread_id = current.thread_id;
+        if enabled {
+            let keep = match thread_id.as_deref() {
+                Some(t) => self.host.thread_exists(t).await,
+                None => false,
+            };
+            if !keep {
+                let created = self
+                    .host
+                    .create_room_thread(ROOM_THREAD_TITLE)
+                    .await
+                    .map_err(|e| {
+                        tracing::warn!(error = %e, "bots_room_create_failed");
+                        TeamError::Store(e)
+                    })?;
+                tracing::info!(thread_id = %created, "bots_room_created");
+                thread_id = Some(created);
+            }
+        }
+        let room = RoomSettings {
+            enabled,
+            thread_id,
+            members,
+        };
+        self.write_room(&room)?;
+        tracing::info!(enabled, members = room.members.len(), "bots_room_set");
+        Ok(room)
+    }
+
+    /// End of a bot's turn (the entry is final): a room member posts its report in the room.
+    /// `Done` posts the report, `Failed` and `LimitReached` say so, `Interrupted` posts
+    /// nothing. A room whose thread no longer exists is turned off (`bots_room_missing`), so
+    /// reports never fail in a loop; turning it on again creates a new thread.
+    pub async fn after_turn(&self, bot: &Bot, _entry: &InboxEntry, outcome: &TurnOutcome) {
+        let Some(text) = room_report(outcome) else {
+            return;
+        };
+        let Some(thread) = self.room_thread_for(&bot.id).await else {
+            return;
+        };
+        if let Err(e) = self.host.post_to_room(&thread, bot, &text).await {
+            tracing::warn!(bot_id = %bot.id, error = %e, "bots_room_post_failed");
+        }
+    }
+
+    /// The room thread `bot_id` posts to: `None` when the room is off, the bot is not a
+    /// member, or there is no thread. A stored thread that no longer exists turns the room off.
+    async fn room_thread_for(&self, bot_id: &str) -> Option<String> {
+        let room = self.room();
+        if !room.enabled || !room.members.iter().any(|m| m == bot_id) {
+            return None;
+        }
+        let thread = room.thread_id?;
+        if self.host.thread_exists(&thread).await {
+            return Some(thread);
+        }
+        self.disable_missing_room(&thread).await;
+        None
+    }
+
+    /// Turns the room off after its thread `thread` went away, unless the room changed since.
+    async fn disable_missing_room(&self, thread: &str) {
+        let _room = self.room_lock.lock().await;
+        let Ok(mut room) = self.read_room() else {
+            return;
+        };
+        if room.thread_id.as_deref() != Some(thread) {
+            return;
+        }
+        room.enabled = false;
+        room.thread_id = None;
+        if let Err(e) = self.write_room(&room) {
+            tracing::warn!(error = %e, "bots_room_disable_failed");
+        }
+        tracing::warn!(thread_id = %thread, "bots_room_missing");
+    }
+
+    /// A deleted bot leaves the team: its own settings go, and it is removed from every other
+    /// bot's reachable list and from the room members. Failures are logged (reads already drop
+    /// bots that no longer exist).
+    pub async fn forget_bot(&self, bot_id: &str) {
+        if let Err(e) = self.store.delete_kv(&format!("{TEAM_KEY_PREFIX}{bot_id}")) {
+            tracing::warn!(bot_id, error = %e, "bot_team_forget_failed");
+        }
+        match self.bots.list_bots() {
+            Ok(list) => {
+                for other in list.into_iter().filter(|b| b.id != bot_id) {
+                    let key = format!("{TEAM_KEY_PREFIX}{}", other.id);
+                    let Ok(Some(v)) = self.store.get_kv(&key) else {
+                        continue;
+                    };
+                    let Ok(mut s) = serde_json::from_value::<TeamSettings>(v) else {
+                        continue;
+                    };
+                    if !s.reachable.iter().any(|id| id == bot_id) {
+                        continue;
+                    }
+                    s.reachable.retain(|id| id != bot_id);
+                    let written = serde_json::to_value(&s)
+                        .map_err(|e| e.to_string())
+                        .and_then(|v| {
+                            self.store
+                                .put_kv(&key, &v, now_ms())
+                                .map_err(|e| e.to_string())
+                        });
+                    if let Err(e) = written {
+                        tracing::warn!(bot_id = %other.id, error = %e, "bot_team_forget_failed");
+                    }
+                }
+            }
+            Err(e) => tracing::warn!(bot_id, error = %e, "bot_team_forget_failed"),
+        }
+        let _room = self.room_lock.lock().await;
+        let Ok(mut room) = self.read_room() else {
+            tracing::warn!(bot_id, "bot_team_forget_failed");
+            return;
+        };
+        if room.members.iter().any(|m| m == bot_id) {
+            room.members.retain(|m| m != bot_id);
+            if let Err(e) = self.write_room(&room) {
+                tracing::warn!(bot_id, error = %e, "bot_team_forget_failed");
             }
         }
     }
@@ -461,6 +622,26 @@ impl TeamService {
         }
         out
     }
+}
+
+/// What a finished turn posts in the room, cut to [`ROOM_REPORT_MAX_CHARS`]; `None` for an
+/// interrupted turn or an empty report.
+fn room_report(outcome: &TurnOutcome) -> Option<String> {
+    let text = match outcome {
+        TurnOutcome::Done { report } => report.trim().to_string(),
+        TurnOutcome::Failed { error } => format!("Failed: {error}"),
+        TurnOutcome::LimitReached(which) => format!("Limit reached: {which}"),
+        TurnOutcome::Interrupted => return None,
+    };
+    if text.is_empty() {
+        return None;
+    }
+    if text.chars().count() <= ROOM_REPORT_MAX_CHARS {
+        return Some(text);
+    }
+    let mut cut: String = text.chars().take(ROOM_REPORT_MAX_CHARS - 1).collect();
+    cut.push('\u{2026}');
+    Some(cut)
 }
 
 /// `inbox_id` followed by the entries it relaunches, oldest last (bounded).
@@ -731,6 +912,106 @@ impl TeamHost for DetachedTeamHost {
     }
 }
 
+// ── Routes ──
+
+#[derive(Deserialize)]
+struct RoomBody {
+    enabled: bool,
+    #[serde(default)]
+    members: Vec<String>,
+}
+
+/// The team routes, merged next to `bots_router` behind the same gate (writes are guarded):
+/// - `GET`/`PUT /api/bots/{id}/team`, body `{"reachable": [...]}`: who the bot may message;
+/// - `GET`/`PUT /api/bots/room`, body `{"enabled", "members"}`, answer [`RoomSettings`].
+///
+/// Refusals carry the contract codes of `docs/bots/error-codes.json` ([`route_error`]).
+pub fn team_router(team: Arc<TeamService>) -> axum::Router {
+    use axum::routing::get;
+    axum::Router::new()
+        .route("/api/bots/room", get(get_room).put(put_room))
+        .route("/api/bots/{id}/team", get(get_team).put(put_team))
+        .with_state(team)
+}
+
+type RouteResult<T> = crate::api::ApiResult<axum::Json<T>>;
+
+/// The contract refusal of a team error on a route: `not_found` (404), `bad_request` (400),
+/// `internal` (500). The other errors belong to `bot_send` and never reach a route.
+fn route_error(e: TeamError) -> crate::api::ApiErr {
+    use axum::http::StatusCode;
+    match e {
+        TeamError::NotFound => crate::api::not_found(),
+        TeamError::InvalidArgs(m) => crate::api::bad(m),
+        other => {
+            tracing::warn!(error = %other, "bot_team_route_failed");
+            crate::api::api_err(StatusCode::INTERNAL_SERVER_ERROR, "Internal error")
+        }
+    }
+}
+
+fn check_route_id(id: &str) -> Result<(), crate::api::ApiErr> {
+    if crate::paths::valid_bot_id(id) {
+        Ok(())
+    } else {
+        Err(crate::api::refuse(
+            axum::http::StatusCode::BAD_REQUEST,
+            crate::error_codes::INVALID_BOT_ID,
+            "Invalid bot id",
+        ))
+    }
+}
+
+fn check_id_count(ids: &[String]) -> Result<(), crate::api::ApiErr> {
+    if ids.len() > MAX_TEAM_IDS {
+        return Err(route_error(TeamError::InvalidArgs(format!(
+            "At most {MAX_TEAM_IDS} bots"
+        ))));
+    }
+    Ok(())
+}
+
+async fn get_team(
+    axum::extract::State(team): axum::extract::State<Arc<TeamService>>,
+    crate::coded::Coded(axum::extract::Path(id)): crate::coded::Coded<axum::extract::Path<String>>,
+) -> RouteResult<TeamSettings> {
+    check_route_id(&id)?;
+    match team.bots.get_bot(&id) {
+        Ok(Some(_)) => Ok(axum::Json(team.settings(&id))),
+        Ok(None) => Err(route_error(TeamError::NotFound)),
+        Err(e) => Err(route_error(e.into())),
+    }
+}
+
+async fn put_team(
+    axum::extract::State(team): axum::extract::State<Arc<TeamService>>,
+    crate::coded::Coded(axum::extract::Path(id)): crate::coded::Coded<axum::extract::Path<String>>,
+    crate::coded::Coded(axum::Json(body)): crate::coded::Coded<axum::Json<TeamSettings>>,
+) -> RouteResult<TeamSettings> {
+    check_route_id(&id)?;
+    check_id_count(&body.reachable)?;
+    let stored = team.set_settings(&id, body).map_err(route_error)?;
+    tracing::info!(bot_id = %id, reachable = stored.reachable.len(), "bot_team_set");
+    Ok(axum::Json(stored))
+}
+
+async fn get_room(
+    axum::extract::State(team): axum::extract::State<Arc<TeamService>>,
+) -> RouteResult<RoomSettings> {
+    team.read_room().map(axum::Json).map_err(route_error)
+}
+
+async fn put_room(
+    axum::extract::State(team): axum::extract::State<Arc<TeamService>>,
+    crate::coded::Coded(axum::Json(body)): crate::coded::Coded<axum::Json<RoomBody>>,
+) -> RouteResult<RoomSettings> {
+    check_id_count(&body.members)?;
+    team.set_room(body.enabled, body.members)
+        .await
+        .map(axum::Json)
+        .map_err(route_error)
+}
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -754,15 +1035,21 @@ mod tests {
     struct FakeTeamHost {
         notices: Mutex<Vec<(String, String, String)>>,
         room_posts: Mutex<Vec<(String, String, String)>>,
+        /// Titles of the room threads created, in order (ids `thr_room1`, `thr_room2`...).
+        created: Mutex<Vec<String>>,
+        /// Every thread reads as gone (deleted or archived).
+        missing: std::sync::atomic::AtomicBool,
     }
 
     #[async_trait::async_trait]
     impl TeamHost for FakeTeamHost {
-        async fn create_room_thread(&self, _title: &str) -> Result<String, String> {
-            Ok("thr_room".into())
+        async fn create_room_thread(&self, title: &str) -> Result<String, String> {
+            let mut created = self.created.lock();
+            created.push(title.into());
+            Ok(format!("thr_room{}", created.len()))
         }
         async fn thread_exists(&self, _thread_id: &str) -> bool {
-            true
+            !self.missing.load(std::sync::atomic::Ordering::SeqCst)
         }
         async fn post_to_room(
             &self,
@@ -1566,5 +1853,217 @@ mod tests {
             .send(&turn(A, "inb_root", InboxSource::App), A, "ping", NOW)
             .await;
         assert_eq!(*woken.lock(), vec![B.to_string()]);
+    }
+
+    fn done(report: &str) -> TurnOutcome {
+        TurnOutcome::Done {
+            report: report.into(),
+        }
+    }
+
+    fn entry_of(r: &Rig, bot_id: &str) -> InboxEntry {
+        r.bots
+            .push_inbox(
+                NewInboxEntry {
+                    bot_id: bot_id.into(),
+                    source: InboxSource::App,
+                    source_ref: None,
+                    coalesce_key: None,
+                    body: "go".into(),
+                    origin: InboxOrigin::Local,
+                },
+                NOW,
+            )
+            .unwrap()
+            .entry()
+            .clone()
+    }
+
+    fn posts(r: &Rig) -> Vec<(String, String, String)> {
+        r.host.room_posts.lock().clone()
+    }
+
+    #[tokio::test]
+    async fn finished_turn_posts_report_in_room() {
+        let r = rig();
+        let room = r.team.set_room(true, vec![A.into()]).await.unwrap();
+        let thread = room.thread_id.clone().unwrap();
+        let (a, b) = (bot(A), bot(B));
+        let e = entry_of(&r, A);
+        r.team.after_turn(&a, &e, &done("ok")).await;
+        assert_eq!(posts(&r), vec![(thread.clone(), A.into(), "ok".into())]);
+        r.team.after_turn(&b, &e, &done("ok")).await;
+        assert_eq!(posts(&r).len(), 1, "not a member");
+        r.team.after_turn(&a, &e, &TurnOutcome::Interrupted).await;
+        assert_eq!(posts(&r).len(), 1, "interrupted posts nothing");
+        r.team
+            .after_turn(&a, &e, &TurnOutcome::LimitReached("actions".into()))
+            .await;
+        r.team
+            .after_turn(
+                &a,
+                &e,
+                &TurnOutcome::Failed {
+                    error: "boom".into(),
+                },
+            )
+            .await;
+        let texts: Vec<String> = posts(&r).into_iter().map(|p| p.2).collect();
+        assert_eq!(texts, ["ok", "Limit reached: actions", "Failed: boom"]);
+        r.team.after_turn(&a, &e, &done("  ")).await;
+        assert_eq!(posts(&r).len(), 3, "empty report posts nothing");
+    }
+
+    #[tokio::test]
+    async fn long_report_is_cut_with_an_ellipsis() {
+        let r = rig();
+        r.team.set_room(true, vec![A.into()]).await.unwrap();
+        let e = entry_of(&r, A);
+        r.team
+            .after_turn(&bot(A), &e, &done(&"é".repeat(5000)))
+            .await;
+        let text = posts(&r)[0].2.clone();
+        assert_eq!(text.chars().count(), ROOM_REPORT_MAX_CHARS);
+        assert!(text.ends_with('\u{2026}'));
+        let exact = "x".repeat(ROOM_REPORT_MAX_CHARS);
+        r.team.after_turn(&bot(A), &e, &done(&exact)).await;
+        assert_eq!(posts(&r)[1].2, exact);
+    }
+
+    #[tokio::test]
+    async fn disabled_room_posts_nothing() {
+        let r = rig();
+        let e = entry_of(&r, A);
+        r.team.after_turn(&bot(A), &e, &done("ok")).await;
+        r.team.set_room(true, vec![A.into()]).await.unwrap();
+        let off = r.team.set_room(false, vec![A.into()]).await.unwrap();
+        assert!(!off.enabled);
+        assert!(off.thread_id.is_some(), "off keeps the thread");
+        r.team.after_turn(&bot(A), &e, &done("ok")).await;
+        assert!(posts(&r).is_empty());
+        // On again: the same thread.
+        let on = r.team.set_room(true, vec![A.into()]).await.unwrap();
+        assert_eq!(on.thread_id, off.thread_id);
+        assert_eq!(r.host.created.lock().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn missing_room_thread_disables_room() {
+        let r = rig();
+        r.team
+            .set_room(true, vec![A.into(), B.into()])
+            .await
+            .unwrap();
+        r.host
+            .missing
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let e = entry_of(&r, A);
+        r.team.after_turn(&bot(A), &e, &done("ok")).await;
+        assert!(posts(&r).is_empty());
+        assert_eq!(
+            r.team.room(),
+            RoomSettings {
+                enabled: false,
+                thread_id: None,
+                members: vec![A.into(), B.into()],
+            }
+        );
+        // No loop: the next report does not even look for the thread.
+        r.team.after_turn(&bot(B), &e, &done("ok")).await;
+        assert!(posts(&r).is_empty());
+        // Turning it on again creates a new thread.
+        r.host
+            .missing
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        let on = r.team.set_room(true, vec![A.into()]).await.unwrap();
+        assert_eq!(on.thread_id.as_deref(), Some("thr_room2"));
+        assert_eq!(
+            *r.host.created.lock(),
+            [ROOM_THREAD_TITLE, ROOM_THREAD_TITLE]
+        );
+    }
+
+    #[tokio::test]
+    async fn room_enable_replaces_a_gone_thread_and_drops_unknown_members() {
+        let r = rig();
+        let first = r
+            .team
+            .set_room(true, vec![A.into(), "bot_zz".into(), A.into(), C.into()])
+            .await
+            .unwrap();
+        assert_eq!(first.members, [A, C]);
+        assert_eq!(first.thread_id.as_deref(), Some("thr_room1"));
+        let again = r.team.set_room(true, vec![]).await.unwrap();
+        assert_eq!(again.thread_id, first.thread_id, "kept");
+        assert!(again.members.is_empty());
+        r.host
+            .missing
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let fresh = r.team.set_room(true, vec![B.into()]).await.unwrap();
+        assert_eq!(fresh.thread_id.as_deref(), Some("thr_room2"));
+        assert_eq!(r.team.room(), fresh);
+    }
+
+    #[tokio::test]
+    async fn halt_notice_skips_the_room_for_non_members_and_a_gone_thread() {
+        let r = rig();
+        r.team.set_room(true, vec![C.into()]).await.unwrap();
+        let cur = spend_chain(&r, "inb_root").await;
+        let _ = r.team.send(&cur, other(&cur.bot_id), "x", NOW).await;
+        assert_eq!(r.host.notices.lock().len(), 1, "home thread only");
+
+        let r = rig();
+        r.team
+            .set_room(true, vec![A.into(), B.into()])
+            .await
+            .unwrap();
+        r.host
+            .missing
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let cur = spend_chain(&r, "inb_root").await;
+        let _ = r.team.send(&cur, other(&cur.bot_id), "x", NOW).await;
+        assert_eq!(r.host.notices.lock().len(), 1, "home thread only");
+        assert!(!r.team.room().enabled, "gone thread turns the room off");
+    }
+
+    #[tokio::test]
+    async fn deleted_bot_leaves_the_team() {
+        let r = rig();
+        r.team
+            .set_room(true, vec![A.into(), B.into()])
+            .await
+            .unwrap();
+        r.bots.delete_bot(B).unwrap();
+        r.team.forget_bot(B).await;
+        let raw = |id: &str| r.store.get_kv(&format!("{TEAM_KEY_PREFIX}{id}")).unwrap();
+        assert!(raw(B).is_none(), "its own settings go");
+        let a: TeamSettings = serde_json::from_value(raw(A).unwrap()).unwrap();
+        assert_eq!(a.reachable, [C], "removed from the stored list");
+        assert_eq!(r.team.room().members, [A]);
+        assert!(r.team.room().enabled);
+    }
+
+    #[test]
+    fn team_route_codes_are_in_the_contract() {
+        let errors = [
+            TeamError::NotFound,
+            TeamError::NotReachable,
+            TeamError::SelfSend,
+            TeamError::BotStopped,
+            TeamError::Stopped,
+            TeamError::ChainLimit,
+            TeamError::NoTurn,
+            TeamError::Paused,
+            TeamError::InvalidArgs("x".into()),
+            TeamError::Store("x".into()),
+        ];
+        for e in errors {
+            let (status, body) = route_error(e);
+            let code = body["code"].as_str().unwrap().to_string();
+            assert!(
+                crate::error_codes::is_contract(&code, status.as_u16()),
+                "{code} {status}"
+            );
+        }
     }
 }

@@ -533,6 +533,30 @@ impl BotSupervisor {
         }
     }
 
+    /// Posts a finished turn's report in the team room (`TeamService::after_turn`), in its
+    /// own task and for at most [`REPLY_HOOK_WAIT`], like the reply hook.
+    async fn call_team_report(
+        &self,
+        team: Arc<crate::team::TeamService>,
+        bot: &Bot,
+        entry: InboxEntry,
+        outcome: &TurnOutcome,
+    ) {
+        let bot_id = bot.id.clone();
+        let (bot, outcome) = (bot.clone(), outcome.clone());
+        let mut task = tokio::spawn(async move { team.after_turn(&bot, &entry, &outcome).await });
+        match tokio::time::timeout(REPLY_HOOK_WAIT, &mut task).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => {
+                tracing::warn!(bot_id = %bot_id, panicked = e.is_panic(), "bots_room_report_failed");
+            }
+            Err(_) => {
+                task.abort();
+                tracing::warn!(bot_id = %bot_id, "bots_room_report_timed_out");
+            }
+        }
+    }
+
     /// Ruling (T11): a native turn that failed before its run opened says why in the home
     /// thread (fixed text, `engine_native::not_started_report`), at most once per code and bot
     /// every [`NOT_STARTED_REPORT_EVERY_MS`]. A provider bot's failure is its thread's own.
@@ -1523,12 +1547,12 @@ impl BotSupervisor {
         let mut launched = false;
         let mut awake = None;
         let mut before_engine = Duration::ZERO;
-        // The entry as the turn got it, for the reply hook (only when one is set).
+        // The entry as the turn got it, for the reply hook and the team room (only when set).
         let mut finished_entry: Option<InboxEntry> = None;
         let outcome = if started {
             awake = (self.config.keep_awake)();
             self.set_working(&turn, None);
-            if self.reply_hook.get().is_some() {
+            if self.reply_hook.get().is_some() || self.team.get().is_some() {
                 finished_entry = Some(entry.clone());
             }
             let ctx = self.prepare(&bot, entry, turn.cancel.clone()).await;
@@ -1620,6 +1644,10 @@ impl BotSupervisor {
         if final_written && let Some(mut entry) = finished_entry {
             entry.state = state;
             entry.finished_at = Some(finished_now);
+            if let Some(team) = self.team.get().cloned() {
+                self.call_team_report(team, &bot, entry.clone(), &outcome)
+                    .await;
+            }
             self.call_reply_hook(&bot, entry, &outcome).await;
         }
     }
@@ -4029,6 +4057,68 @@ mod tests {
         *hook.store.lock() = Some(r.store.clone());
         r.sup.set_reply_hook(hook.clone());
         hook
+    }
+
+    /// A team host that records room posts; every thread exists.
+    #[derive(Default)]
+    struct RoomHost {
+        posts: parking_lot::Mutex<Vec<(String, String, String)>>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::team::TeamHost for RoomHost {
+        async fn create_room_thread(&self, _title: &str) -> Result<String, String> {
+            Ok("thr_room".into())
+        }
+        async fn thread_exists(&self, _thread_id: &str) -> bool {
+            true
+        }
+        async fn post_to_room(
+            &self,
+            thread_id: &str,
+            author: &Bot,
+            text: &str,
+        ) -> Result<(), String> {
+            self.posts
+                .lock()
+                .push((thread_id.into(), author.id.clone(), text.into()));
+            Ok(())
+        }
+        async fn post_notice(&self, _: &str, _: &str, _: &str) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    /// Task 4: a member's finished turn posts its report in the room once the entry is final;
+    /// an interrupted turn posts nothing.
+    #[tokio::test]
+    async fn finished_turn_reaches_the_team_room() {
+        let r = rig();
+        let host = Arc::new(RoomHost::default());
+        let team = Arc::new(crate::team::TeamService::new(
+            r.store.fondation().clone(),
+            r.store.clone(),
+            host.clone(),
+        ));
+        team.set_room(true, vec![BOT.into()]).await.unwrap();
+        r.sup.set_team(team);
+        r.engine.script(vec![FakeStep::Outcome(TurnOutcome::Done {
+            report: "Saved.".into(),
+        })]);
+        let e = push_from(&r, InboxSource::App, None, "save it");
+        r.sup.start();
+        r.sup.notify(BOT);
+        wait_until("room post", || !host.posts.lock().is_empty()).await;
+        assert_eq!(r.state(&e.id), InboxState::Done);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(
+            *host.posts.lock(),
+            [(
+                "thr_room".to_string(),
+                BOT.to_string(),
+                "Saved.".to_string()
+            )]
+        );
     }
 
     #[tokio::test]

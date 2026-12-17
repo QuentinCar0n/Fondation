@@ -147,14 +147,16 @@ pub async fn api_native_child_work(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(thread_id): AxumPath<String>,
 ) -> Result<Json<NativeChildWorkResult>, (StatusCode, String)> {
-    let page = rt
-        .store
-        .get_thread_page(&thread_id, None, 2000)
+    rt.store
+        .get_thread_page(&thread_id, None, 1)
         .map_err(|e| (StatusCode::NOT_FOUND, e.to_string()))?;
+    // Every item (C13: a page is capped at 200).
+    let items = rt
+        .store
+        .load_items(&thread_id, None)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let store = rt.store.clone();
-    Ok(Json(build(&page.items, |id| {
-        store.get_thread_page(id, None, 2000).ok().map(|p| p.items)
-    })))
+    Ok(Json(build(&items, |id| store.load_items(id, None).ok())))
 }
 
 #[cfg(test)]

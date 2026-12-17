@@ -732,6 +732,86 @@ impl CodexTimeline {
     }
 }
 
+/// Next step of a Codex compaction exchange (see [`CodexCompactScan`]).
+pub enum CompactStep {
+    Continue,
+    /// A request to write to the app-server.
+    Send(Value),
+    Done(Result<crate::CompactionOutcome, crate::ProviderError>),
+}
+
+/// Codex native compaction on a resumed thread: `thread/resume` (id 2), then
+/// `thread/compact/start` (id 3); the compaction runs as a turn of that thread and ends with
+/// its `turn/completed`.
+pub struct CodexCompactScan {
+    thread: String,
+    compacted: bool,
+}
+
+impl CodexCompactScan {
+    pub fn new(thread: &str) -> Self {
+        Self {
+            thread: thread.to_string(),
+            compacted: false,
+        }
+    }
+
+    pub fn observe(&mut self, v: &Value) -> CompactStep {
+        let method = v.get("method").and_then(Value::as_str);
+        let reply = |id: i64| method.is_none() && v.get("id") == Some(&serde_json::json!(id));
+        let failed = |what: &str| {
+            let msg = v
+                .pointer("/error/message")
+                .and_then(Value::as_str)
+                .unwrap_or("no message");
+            CompactStep::Done(Err(crate::ProviderError::Protocol(format!(
+                "{what}: {msg}"
+            ))))
+        };
+        if reply(1) && v.get("error").is_some() {
+            return failed("Codex refused to start");
+        }
+        if reply(2) {
+            if v.get("error").is_some() {
+                return failed("Codex could not resume the thread");
+            }
+            return CompactStep::Send(serde_json::json!({
+                "jsonrpc": "2.0", "id": 3, "method": "thread/compact/start",
+                "params": { "threadId": self.thread }
+            }));
+        }
+        if reply(3) && v.get("error").is_some() {
+            return failed("Codex could not compact the thread");
+        }
+        let of_thread = v.pointer("/params/threadId").and_then(Value::as_str);
+        if of_thread.is_some_and(|t| t != self.thread) {
+            return CompactStep::Continue;
+        }
+        match method {
+            Some("thread/compacted") => self.compacted = true,
+            Some("turn/completed") => {
+                return CompactStep::Done(match crate::codex_turn_failure(v) {
+                    Some(f) => Err(crate::ProviderError::Protocol(f.message)),
+                    None => Ok(crate::CompactionOutcome::default()),
+                });
+            }
+            _ => {}
+        }
+        CompactStep::Continue
+    }
+
+    /// Output ended: a compaction already reported counts as done.
+    pub fn at_eof(&self) -> Result<crate::CompactionOutcome, crate::ProviderError> {
+        if self.compacted {
+            Ok(crate::CompactionOutcome::default())
+        } else {
+            Err(crate::ProviderError::Unavailable(
+                "Codex stopped before finishing the compaction".into(),
+            ))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -747,5 +827,35 @@ mod tests {
             ),
             (2, 1)
         );
+    }
+
+    #[test]
+    fn compact_scan_resumes_compacts_and_ends_at_the_turn_end() {
+        use serde_json::json;
+        let mut scan = CodexCompactScan::new("cx-1");
+        let CompactStep::Send(msg) =
+            scan.observe(&json!({"jsonrpc": "2.0", "id": 2, "result": {"thread": {"id": "cx-1"}}}))
+        else {
+            panic!("compact request expected");
+        };
+        assert_eq!(msg["method"], "thread/compact/start");
+        assert_eq!(msg["params"]["threadId"], "cx-1");
+        // Another thread's turn end does not end the compaction.
+        assert!(matches!(
+            scan.observe(&json!({"method": "turn/completed",
+                "params": {"threadId": "other", "turn": {"id": "t", "status": "completed"}}})),
+            CompactStep::Continue
+        ));
+        assert!(matches!(
+            scan.observe(&json!({"method": "turn/completed",
+                "params": {"threadId": "cx-1", "turn": {"id": "t", "status": "completed"}}})),
+            CompactStep::Done(Ok(_))
+        ));
+        let mut gone = CodexCompactScan::new("cx-1");
+        assert!(matches!(
+            gone.observe(&json!({"id": 2, "error": {"message": "no rollout found"}})),
+            CompactStep::Done(Err(_))
+        ));
+        assert!(gone.at_eof().is_err());
     }
 }

@@ -66,8 +66,12 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), StoreError> {
                 |r| r.get(0),
             )
             .optional()?;
+        // An unreadable thread row keeps its legacy mark: it must never stop the store from
+        // opening (C1: the daemon crash-looped on `expect("open sqlite store")`).
         if let Some(payload) = payload {
-            let mut t: ThreadSummary = rmp_serde::from_slice(&payload)?;
+            let Some(mut t) = decode_row::<ThreadSummary>("proj_threads", &payload) else {
+                continue;
+            };
             if t.archived_at_ms.is_none() {
                 t.archived_at_ms = Some(at);
             }
@@ -110,7 +114,7 @@ impl FondationStore {
         for r in stmt.query_map(params![limit as i64, offset as i64], |r| {
             r.get::<_, Vec<u8>>(0)
         })? {
-            out.push(rmp_serde::from_slice(&r?)?);
+            out.extend(decode_row::<ThreadSummary>("proj_threads", &r?));
         }
         Ok(out)
     }
@@ -131,7 +135,9 @@ impl FondationStore {
             .filter(|q| !q.is_empty());
         let mut out = Vec::new();
         for r in stmt.query_map([], |r| r.get::<_, Vec<u8>>(0))? {
-            let t: ThreadSummary = rmp_serde::from_slice(&r?)?;
+            let Some(t) = decode_row::<ThreadSummary>("proj_threads", &r?) else {
+                continue;
+            };
             if t.is_side_chat || project_id.is_some_and(|p| p != t.project_id) {
                 continue;
             }

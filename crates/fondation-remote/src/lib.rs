@@ -81,6 +81,7 @@ pub mod settings_extras;
 pub mod shell;
 pub mod sim_stream;
 pub mod speech_models;
+pub mod store_unavailable;
 pub mod stream_deltas;
 pub mod t3_import;
 pub mod thread_branch;
@@ -94,6 +95,7 @@ pub mod thread_task_folder;
 pub mod thread_titles;
 pub mod timeline;
 pub mod triage;
+pub mod turn_effects;
 mod turn_options;
 pub mod turn_queue;
 pub mod turn_retry;
@@ -317,6 +319,8 @@ pub struct FondationRuntime {
     pub lifecycle: restart_resume::Lifecycle,
     /// Launcher and relaunch state of the host routes (host_app.rs).
     pub host_control: host_app::HostControl,
+    /// Worktree creations a thread's first turn waits for (turn_effects.rs, B6).
+    pub(crate) worktree_gates: turn_effects::WorktreeGates,
 }
 
 impl FondationRuntime {
@@ -367,6 +371,7 @@ impl FondationRuntime {
             locations: Mutex::new(None),
             lifecycle: restart_resume::Lifecycle::default(),
             host_control: host_app::HostControl::from_env(),
+            worktree_gates: turn_effects::WorktreeGates::default(),
         })
     }
 
@@ -776,14 +781,24 @@ impl FondationRuntime {
             item_ordinal::normalize(&self.store, &state, &mut command);
             thread_branch::fill_initial_branch(&state, &mut command);
             let decision = decide(&state, command, now).map_err(|e| e.to_string())?;
+            // C6: the fork's history is copied in the fork's own transaction.
+            let fork_copy = fork_info.map(|(src, dst, ord)| fondation_store::ForkCopy {
+                source_thread_id: src,
+                target_thread_id: dst,
+                up_to_ordinal: ord,
+            });
             let (receipt, committed) = self
                 .store
-                .commit_decision(&envelope.idempotency_key, &decision, now)
+                .commit_decision_with_fork(
+                    &envelope.idempotency_key,
+                    &decision,
+                    now,
+                    fork_copy.as_ref(),
+                )
                 .map_err(|e| e.to_string())?;
-            if let Some((src, dst, ord)) = fork_info {
-                let _ = self.store.copy_items_for_fork(&src, &dst, ord);
+            if let Some(f) = &fork_copy {
                 // Session neuve sur le fork : son premier tour reçoit la conversation copiée.
-                timeline::mark_context_replay(&self.store, &dst);
+                timeline::mark_context_replay(&self.store, &f.target_thread_id);
             }
             // Provider switch: the fresh session on the new provider gets the conversation so
             // far (the old provider's native session cannot carry over).
@@ -810,10 +825,40 @@ impl FondationRuntime {
             (receipt, decision.effects)
         };
 
+        // B6: a worktree asked for by this decision is marked before any effect starts, so the
+        // turn of the same decision waits for it.
+        for eff in &effects {
+            if let OutboxEffect::EnsureWorktree { thread_id, .. } = eff {
+                self.worktree_gates.open(thread_id);
+            }
+        }
         for eff in effects {
             let rt = Arc::clone(self);
+            // B5: a turn effect that panics must not leave its run "working". A native bot turn
+            // is closed by its run host (bots_native.rs), which cancels a lost job itself.
+            let turn = match &eff {
+                OutboxEffect::StartProviderTurn {
+                    thread_id,
+                    run_id,
+                    provider_instance_id,
+                    ..
+                } if provider_instance_id != bots_native::NATIVE_INSTANCE_ID => {
+                    Some((thread_id.clone(), run_id.clone()))
+                }
+                _ => None,
+            };
             tokio::spawn(async move {
-                rt.execute_effect(eff).await;
+                let inner = tokio::spawn({
+                    let rt = Arc::clone(&rt);
+                    async move { rt.execute_effect(eff).await }
+                });
+                if let Err(e) = inner.await
+                    && let Some((thread_id, run_id)) = turn
+                {
+                    error!(thread_id = %thread_id, run_id = %run_id, error = %e, "provider_turn_effect_panicked");
+                    rt.end_orphaned_run(&thread_id, &run_id, "the turn effect panicked")
+                        .await;
+                }
             });
         }
 
@@ -846,18 +891,53 @@ impl FondationRuntime {
                 ..
             } => {
                 let Some(adapter) = self.providers.get(&provider_instance_id) else {
-                    let _ = self.dispatch(CommandEnvelope {
-                        idempotency_key: format!("fail_{run_id}"),
-                        command: OrchestrationCommand::ProviderTurnFailed {
-                            thread_id,
-                            run_id,
-                            code: "provider_not_found".into(),
-                            message: format!("Unknown provider instance: {provider_instance_id}"),
-                            detail: None,
-                        },
-                    });
+                    let _ = self
+                        .report(
+                            CommandEnvelope {
+                                idempotency_key: format!("fail_{run_id}"),
+                                command: OrchestrationCommand::ProviderTurnFailed {
+                                    thread_id,
+                                    run_id,
+                                    code: "provider_not_found".into(),
+                                    message: format!(
+                                        "Unknown provider instance: {provider_instance_id}"
+                                    ),
+                                    detail: None,
+                                },
+                            },
+                            true,
+                        )
+                        .await;
                     return;
                 };
+
+                // B6: the first turn of a worktree thread runs in that worktree, never in the
+                // main checkout: it waits for the worktree and fails when it cannot be made.
+                if let Err(reason) = self
+                    .worktree_gates
+                    .wait(&thread_id, turn_effects::WORKTREE_WAIT)
+                    .await
+                {
+                    warn!(thread_id = %thread_id, run_id = %run_id, error = %reason, "provider_turn_worktree_unavailable");
+                    let _ = self
+                        .report(
+                            CommandEnvelope {
+                                idempotency_key: format!("fail_{run_id}"),
+                                command: OrchestrationCommand::ProviderTurnFailed {
+                                    thread_id,
+                                    run_id,
+                                    code: turn_effects::WORKTREE_FAILED_CODE.into(),
+                                    message: format!(
+                                        "The thread's worktree could not be created: {reason}"
+                                    ),
+                                    detail: None,
+                                },
+                            },
+                            true,
+                        )
+                        .await;
+                    return;
+                }
 
                 let cwd = self
                     .resolve_thread_cwd(&thread_id)
@@ -872,11 +952,8 @@ impl FondationRuntime {
                 // published once the turn ends, instead of streaming while the model thinks.
                 let stream_reasoning = settings.stream_reasoning;
                 // `keep_awake_while_working`: hold a `caffeinate -i` assertion for the turn.
-                let mut awake_guard = if settings.keep_awake_while_working {
-                    spawn_keep_awake()
-                } else {
-                    None
-                };
+                // A guard: it ends with this effect, a panic included (B5).
+                let awake_guard = turn_effects::KeepAwake::start(settings.keep_awake_while_working);
                 let feeder = tokio::spawn(async move {
                     let mut ordinals = item_ordinal::FeedOrdinals::default();
                     let mut deferred_reasoning: Vec<TurnItem> = Vec::new();
@@ -894,7 +971,7 @@ impl FondationRuntime {
                                     ev = rx.recv() => ev,
                                     _ = tokio::time::sleep_until(deadline) => {
                                         if let Some(it) = pending.take() {
-                                            rt_feed.dispatch_provider_item(it);
+                                            rt_feed.report_provider_item(it).await;
                                             last_flush = Instant::now();
                                         }
                                         continue;
@@ -910,7 +987,7 @@ impl FondationRuntime {
                         if !matches!(ev, ProviderEvent::ItemUpserted(_))
                             && let Some(it) = pending.take()
                         {
-                            rt_feed.dispatch_provider_item(it);
+                            rt_feed.report_provider_item(it).await;
                             last_flush = Instant::now();
                         }
                         if matches!(
@@ -918,7 +995,7 @@ impl FondationRuntime {
                             ProviderEvent::TurnCompleted { .. } | ProviderEvent::TurnFailed { .. }
                         ) {
                             for item in deferred_reasoning.drain(..) {
-                                rt_feed.dispatch_provider_item(item);
+                                rt_feed.report_provider_item(item).await;
                             }
                         }
                         match ev {
@@ -926,22 +1003,34 @@ impl FondationRuntime {
                                 thread_id,
                                 session_id,
                             } => {
-                                let _ = rt_feed.dispatch(CommandEnvelope {
-                                    idempotency_key: format!("sess_{thread_id}_{session_id}"),
-                                    command: OrchestrationCommand::ProviderSessionBound {
-                                        thread_id,
-                                        session_id,
-                                    },
-                                });
+                                let _ = rt_feed
+                                    .report(
+                                        CommandEnvelope {
+                                            idempotency_key: format!(
+                                                "sess_{thread_id}_{session_id}"
+                                            ),
+                                            command: OrchestrationCommand::ProviderSessionBound {
+                                                thread_id,
+                                                session_id,
+                                            },
+                                        },
+                                        false,
+                                    )
+                                    .await;
                             }
                             ProviderEvent::TurnStarted { thread_id, run_id } => {
-                                let _ = rt_feed.dispatch(CommandEnvelope {
-                                    idempotency_key: format!("started_{run_id}"),
-                                    command: OrchestrationCommand::ProviderTurnStarted {
-                                        thread_id,
-                                        run_id,
-                                    },
-                                });
+                                let _ = rt_feed
+                                    .report(
+                                        CommandEnvelope {
+                                            idempotency_key: format!("started_{run_id}"),
+                                            command: OrchestrationCommand::ProviderTurnStarted {
+                                                thread_id,
+                                                run_id,
+                                            },
+                                        },
+                                        true,
+                                    )
+                                    .await;
                             }
                             ProviderEvent::ItemUpserted(mut item) => {
                                 if let TurnItemKind::CommandExecution {
@@ -970,7 +1059,7 @@ impl FondationRuntime {
                                 );
                                 let same = pending.as_ref().is_some_and(|p| p.id == item.id);
                                 if !same && let Some(it) = pending.take() {
-                                    rt_feed.dispatch_provider_item(it);
+                                    rt_feed.report_provider_item(it).await;
                                     last_flush = Instant::now();
                                 }
                                 if streaming {
@@ -979,13 +1068,13 @@ impl FondationRuntime {
                                     if last_flush.elapsed() >= window
                                         && let Some(it) = pending.take()
                                     {
-                                        rt_feed.dispatch_provider_item(it);
+                                        rt_feed.report_provider_item(it).await;
                                         last_flush = Instant::now();
                                     }
                                 } else {
                                     // A final item supersedes its own pending snapshot.
                                     pending = None;
-                                    rt_feed.dispatch_provider_item(item);
+                                    rt_feed.report_provider_item(item).await;
                                     last_flush = Instant::now();
                                 }
                             }
@@ -996,41 +1085,56 @@ impl FondationRuntime {
                             } => {
                                 let stored = rt_feed.next_ordinal(&item.thread_id);
                                 ordinals.assign_request(&mut item, stored);
-                                let _ = rt_feed.dispatch(CommandEnvelope {
-                                    idempotency_key: format!("req_{}", item.id),
-                                    command: OrchestrationCommand::ProviderRequestOpened {
-                                        thread_id,
-                                        run_id,
-                                        item,
-                                    },
-                                });
+                                let _ = rt_feed
+                                    .report(
+                                        CommandEnvelope {
+                                            idempotency_key: format!("req_{}", item.id),
+                                            command: OrchestrationCommand::ProviderRequestOpened {
+                                                thread_id,
+                                                run_id,
+                                                item,
+                                            },
+                                        },
+                                        true,
+                                    )
+                                    .await;
                             }
                             ProviderEvent::CommandOutput { command_id, data } => {
                                 rt_feed.output_hub.push(&command_id, &data);
                             }
                             ProviderEvent::TurnCompleted { thread_id, run_id } => {
-                                let _ = rt_feed.dispatch(CommandEnvelope {
-                                    idempotency_key: format!("done_{run_id}"),
-                                    command: OrchestrationCommand::ProviderTurnCompleted {
-                                        thread_id,
-                                        run_id,
-                                    },
-                                });
+                                let _ = rt_feed
+                                    .report(
+                                        CommandEnvelope {
+                                            idempotency_key: format!("done_{run_id}"),
+                                            command: OrchestrationCommand::ProviderTurnCompleted {
+                                                thread_id,
+                                                run_id,
+                                            },
+                                        },
+                                        true,
+                                    )
+                                    .await;
                             }
                             ProviderEvent::UsageLimited {
                                 thread_id,
                                 run_id,
                                 reset_at_ms,
                             } => {
-                                let _ = rt_feed.dispatch(CommandEnvelope {
-                                    idempotency_key: format!("limit_{run_id}"),
-                                    command: OrchestrationCommand::ProviderUsageLimited {
-                                        thread_id,
-                                        run_id,
-                                        reset_at_ms,
-                                        auto_resume: true,
-                                    },
-                                });
+                                let _ = rt_feed
+                                    .report(
+                                        CommandEnvelope {
+                                            idempotency_key: format!("limit_{run_id}"),
+                                            command: OrchestrationCommand::ProviderUsageLimited {
+                                                thread_id,
+                                                run_id,
+                                                reset_at_ms,
+                                                auto_resume: true,
+                                            },
+                                        },
+                                        true,
+                                    )
+                                    .await;
                             }
                             ProviderEvent::TurnUsage {
                                 thread_id,
@@ -1072,41 +1176,35 @@ impl FondationRuntime {
                                 message,
                                 detail,
                             } => {
-                                let _ = rt_feed.dispatch(CommandEnvelope {
-                                    idempotency_key: format!("err_{run_id}"),
-                                    command: OrchestrationCommand::ProviderTurnFailed {
-                                        thread_id,
-                                        run_id,
-                                        code,
-                                        message,
-                                        detail,
-                                    },
-                                });
+                                let _ = rt_feed
+                                    .report(
+                                        CommandEnvelope {
+                                            idempotency_key: format!("err_{run_id}"),
+                                            command: OrchestrationCommand::ProviderTurnFailed {
+                                                thread_id,
+                                                run_id,
+                                                code,
+                                                message,
+                                                detail,
+                                            },
+                                        },
+                                        true,
+                                    )
+                                    .await;
                             }
                         }
                     }
                     if let Some(it) = pending.take() {
-                        rt_feed.dispatch_provider_item(it);
+                        rt_feed.report_provider_item(it).await;
                     }
                     for item in deferred_reasoning.drain(..) {
-                        rt_feed.dispatch_provider_item(item);
+                        rt_feed.report_provider_item(item).await;
                     }
                 });
 
                 // Settings > Providers > Environment variables, secrets read from their
                 // secret provider now (secret_providers.rs). Unresolved ones are left out.
-                let env = {
-                    let (env, errors) = secret_providers::provider_env(
-                        |k| self.store.get_kv(k).ok().flatten(),
-                        &provider_instance_id,
-                        device_connectors::password_sources::find_op().as_deref(),
-                    )
-                    .await;
-                    for e in errors {
-                        tracing::warn!(provider = %provider_instance_id, "provider env secret unresolved: {e}");
-                    }
-                    env
-                };
+                let env = self.resolve_provider_env(&provider_instance_id).await;
                 // T3: a native session the provider no longer has (transcript cleaned up, or made
                 // under another account) is not resumed. The new session gets the conversation.
                 let mut lost_session = false;
@@ -1239,27 +1337,61 @@ impl FondationRuntime {
                     &run_id,
                     &provider_instance_id,
                 );
+                // B13: a force stop (or any end) that landed while the environment resolved:
+                // the CLI must not start and write into the chat.
+                let still_waiting = self
+                    .store
+                    .load_orchestrator_state()
+                    .ok()
+                    .and_then(|st| st.threads.get(&thread_id).map(|t| t.run_state.clone()))
+                    .is_some_and(|s| turn_watchdog::run_is_waiting(&s, &run_id));
+                if !still_waiting {
+                    info!(thread_id = %thread_id, run_id = %run_id, "provider_turn_skipped_run_ended");
+                    if let Some(w) = watchdog {
+                        w.abort();
+                    }
+                    drop(req);
+                    drop(tx);
+                    let _ = feeder.await;
+                    drop(awake_guard);
+                    return;
+                }
                 let result = adapter.run_turn(req, tx).await;
                 if let Some(w) = watchdog {
                     w.abort();
                 }
                 if let Err(e) = result {
-                    let _ = self.dispatch(CommandEnvelope {
-                        idempotency_key: format!("runerr_{run_id}"),
-                        command: OrchestrationCommand::ProviderTurnFailed {
-                            thread_id,
-                            run_id,
-                            code: "adapter_error".into(),
-                            message: e.to_string(),
-                            detail: None,
-                        },
-                    });
+                    let _ = self
+                        .report(
+                            CommandEnvelope {
+                                idempotency_key: format!("runerr_{run_id}"),
+                                command: OrchestrationCommand::ProviderTurnFailed {
+                                    thread_id: thread_id.clone(),
+                                    run_id: run_id.clone(),
+                                    code: "adapter_error".into(),
+                                    message: e.to_string(),
+                                    detail: None,
+                                },
+                            },
+                            true,
+                        )
+                        .await;
                 }
-                let _ = feeder.await;
-                if let Some(child) = awake_guard.as_mut() {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                if let Err(e) = feeder.await {
+                    error!(thread_id = %thread_id, run_id = %run_id, error = %e, "provider_event_feeder_panicked");
                 }
+                // B5: the adapter returned and every event was handled; a run still open now
+                // would stay "working" forever. A native bot turn is closed by its run host
+                // (bots_native.rs), which cancels a lost job itself.
+                if !native {
+                    self.end_orphaned_run(
+                        &thread_id,
+                        &run_id,
+                        "the agent returned without reporting the end of the turn",
+                    )
+                    .await;
+                }
+                drop(awake_guard);
             }
             OutboxEffect::DeliverSteer {
                 thread_id,
@@ -1270,16 +1402,35 @@ impl FondationRuntime {
                 let adapter = self
                     .thread_provider(&thread_id)
                     .and_then(|pid| self.providers.get(&pid));
-                if let Some(a) = adapter {
-                    let _ = a.steer_turn(&thread_id, &steer_id, &text).await;
-                    let _ = self.dispatch(CommandEnvelope {
+                let delivered = match adapter {
+                    Some(a) => a.steer_turn(&thread_id, &steer_id, &text).await,
+                    None => Err(fondation_providers::ProviderError::Unavailable(
+                        "no provider for this thread".into(),
+                    )),
+                };
+                // A1: delivered only when the agent got it; otherwise the steer becomes the next
+                // queued turn instead of vanishing.
+                let envelope = match delivered {
+                    Ok(()) => CommandEnvelope {
                         idempotency_key: format!("sdel_{steer_id}"),
                         command: OrchestrationCommand::ProviderSteerDelivered {
                             thread_id,
                             steer_id,
                         },
-                    });
-                }
+                    },
+                    Err(e) => {
+                        info!(thread_id = %thread_id, steer_id = %steer_id, error = %e, "steer_not_delivered_queued");
+                        CommandEnvelope {
+                            idempotency_key: format!("sund_{steer_id}"),
+                            command: OrchestrationCommand::SteerUndelivered {
+                                thread_id,
+                                steer_id,
+                                text,
+                            },
+                        }
+                    }
+                };
+                let _ = self.report(envelope, true).await;
             }
             OutboxEffect::ResolveProviderRequest {
                 thread_id,
@@ -1337,33 +1488,50 @@ impl FondationRuntime {
                     .get_settings()
                     .map(|s| s.auto_capture_checkpoints)
                     .unwrap_or(true);
-                let res = tokio::task::spawn_blocking(move || {
+                let capture_task = tokio::task::spawn_blocking(move || {
                     // `is_repo` only: `repo_status` would also walk the whole worktree.
                     if capture && git.is_repo(&cwd) {
                         git.capture_checkpoint(&cwd, &tid, now_ms() as u64).ok()
                     } else {
                         None
                     }
-                })
+                });
+                // B8: a git capture that hangs (huge tree, lock, network filesystem) must not
+                // hold the run in `AwaitingCheckpoint`: past the limit the run ends with a
+                // `none` checkpoint and the capture is left to finish on its own.
+                let res = match tokio::time::timeout(
+                    turn_effects::CHECKPOINT_CAPTURE_TIMEOUT,
+                    capture_task,
+                )
                 .await
-                .ok()
-                .flatten();
+                {
+                    Ok(joined) => joined.ok().flatten(),
+                    Err(_) => {
+                        warn!(thread_id = %thread_id, run_id = %run_id, timeout_s = turn_effects::CHECKPOINT_CAPTURE_TIMEOUT.as_secs(), "checkpoint_capture_timed_out");
+                        None
+                    }
+                };
 
                 let (cp_id, git_ref, added, removed) = match res {
                     Some(c) => (c.checkpoint_id, c.git_ref, c.added, c.removed),
                     None => (format!("cp_{run_id}"), "none".into(), 0, 0),
                 };
-                let _ = self.dispatch(CommandEnvelope {
-                    idempotency_key: format!("cp_{run_id}"),
-                    command: OrchestrationCommand::CheckpointCaptured {
-                        thread_id,
-                        run_id,
-                        checkpoint_id: cp_id,
-                        git_ref,
-                        added,
-                        removed,
-                    },
-                });
+                let _ = self
+                    .report(
+                        CommandEnvelope {
+                            idempotency_key: format!("cp_{run_id}"),
+                            command: OrchestrationCommand::CheckpointCaptured {
+                                thread_id,
+                                run_id,
+                                checkpoint_id: cp_id,
+                                git_ref,
+                                added,
+                                removed,
+                            },
+                        },
+                        true,
+                    )
+                    .await;
             }
             OutboxEffect::RestoreCheckpoint {
                 thread_id,
@@ -1375,49 +1543,11 @@ impl FondationRuntime {
                 }
             }
             OutboxEffect::RunCompaction { thread_id, .. } => {
-                let _ = self.dispatch(CommandEnvelope {
-                    idempotency_key: format!("cmp_done_{thread_id}_{}", now_ms()),
-                    command: OrchestrationCommand::CompactionCompleted {
-                        thread_id,
-                        tokens_before: 120_000,
-                        tokens_after: 18_500,
-                        background_fork: true,
-                    },
-                });
+                self.run_compaction(thread_id).await;
             }
             OutboxEffect::DrainTurnQueue { thread_id } => {
-                let q = match self.store.pop_queued_turn(&thread_id) {
-                    Ok(Some(q)) => q,
-                    Ok(None) => return,
-                    Err(e) => {
-                        warn!(thread_id = %thread_id, error = %e, "turn_queue_pop_failed");
-                        return;
-                    }
-                };
-                let sent = self.dispatch(CommandEnvelope {
-                    idempotency_key: format!("drain_{}", q.run_id),
-                    command: OrchestrationCommand::SendTurn {
-                        sender: q.sender.clone(),
-                        model_options: None,
-                        thread_id: thread_id.clone(),
-                        run_id: q.run_id.clone(),
-                        text: q.text.clone(),
-                        attachments: q.attachments.clone(),
-                        // A provider switch sent while the last turn ran starts here.
-                        model_id: q.model_id.clone(),
-                        provider_instance_id: q.provider_instance_id.clone(),
-                        runtime_mode: None,
-                        interaction_mode: None,
-                    },
-                });
-                // The popped message must never vanish: when its turn cannot start, it goes
-                // back to the head of the queue, where the user still sees it.
-                if let Err(e) = sent {
-                    warn!(thread_id = %thread_id, run_id = %q.run_id, error = %e, "turn_queue_send_failed_requeued");
-                    if let Err(e) = self.store.requeue_turn_front(&thread_id, &q) {
-                        error!(thread_id = %thread_id, run_id = %q.run_id, error = %e, "turn_queue_requeue_failed");
-                    }
-                }
+                // C8: the message leaves the queue only once its turn committed.
+                self.drain_turn_queue(&thread_id);
             }
             OutboxEffect::CancelProviderTurn { thread_id, .. } => {
                 let adapter = self
@@ -1432,6 +1562,9 @@ impl FondationRuntime {
                 project_root,
                 base_branch,
             } => {
+                // B6: the thread's turn waits on this gate; dropped without an outcome (panic,
+                // early return) it fails the turn instead of leaving it waiting.
+                let gate = turn_effects::GateGuard::new(&self.worktree_gates, &thread_id);
                 // Projet multi-dépôts : un worktree par dépôt choisi (worktree_repositories.rs).
                 let chosen = self.worktree_repositories_for_thread(&thread_id);
                 // Hors du dépôt (T3 `~/.t3/worktrees`) : la copie principale reste propre.
@@ -1441,7 +1574,7 @@ impl FondationRuntime {
                     std::path::Path::new(&project_root),
                     &thread_id,
                 );
-                let branch = format!("fondation/{}", &thread_id[..8.min(thread_id.len())]);
+                let branch = format!("fondation/{}", turn_effects::branch_suffix(&thread_id));
                 let git = Arc::clone(&self.git);
                 let root = PathBuf::from(project_root);
                 let wt_clone = wt_path.clone();
@@ -1539,14 +1672,21 @@ impl FondationRuntime {
                 .unwrap_or_else(|e| Err(e.to_string()));
                 match res {
                     Ok(()) => {
-                        let _ = self.dispatch(CommandEnvelope {
-                            idempotency_key: format!("wt_{thread_id}"),
-                            command: OrchestrationCommand::WorktreeBound {
-                                thread_id,
-                                branch,
-                                worktree_path: wt_path.display().to_string(),
-                            },
-                        });
+                        let bound = self
+                            .report(
+                                CommandEnvelope {
+                                    idempotency_key: format!("wt_{thread_id}"),
+                                    command: OrchestrationCommand::WorktreeBound {
+                                        thread_id: thread_id.clone(),
+                                        branch,
+                                        worktree_path: wt_path.display().to_string(),
+                                    },
+                                },
+                                true,
+                            )
+                            .await;
+                        // The turn may start once the thread points at its worktree.
+                        gate.finish(bound.map(|_| ()));
                         let tr = tracker.clone();
                         let cwd = wt_path.clone();
                         // Détaché : un script de setup long ne bloque pas les autres effets.
@@ -1576,7 +1716,11 @@ impl FondationRuntime {
                             tr.finish("done", None);
                         }));
                     }
-                    Err(e) => tracker.finish("failed", Some(e)),
+                    Err(e) => {
+                        warn!(thread_id = %thread_id, error = %e, "worktree_create_failed");
+                        gate.finish(Err(e.clone()));
+                        tracker.finish("failed", Some(e));
+                    }
                 }
             }
         }
@@ -1584,15 +1728,25 @@ impl FondationRuntime {
 
     fn dispatch_provider_item(self: &Arc<Self>, item: TurnItem) {
         linked_threads::ensure_link_targets(self, &item);
-        let _ = self.dispatch(CommandEnvelope {
-            idempotency_key: format!(
-                "item_{}_{}_{}",
-                item.id,
-                item.updated_at_ms,
-                uuid::Uuid::new_v4().simple()
-            ),
-            command: OrchestrationCommand::ProviderItemUpserted { item },
-        });
+        let item_id = item.id.clone();
+        if let Err(e) = self.dispatch(provider_item_envelope(item)) {
+            warn!(item_id = %item_id, error = %e, "provider_item_dispatch_failed");
+        }
+    }
+
+    /// A provider item from the turn feeder (C3): logged on failure, and a final item (not a
+    /// streaming snapshot, which the next one replaces) is retried while the store is busy, so
+    /// the final answer is never lost to a locked database.
+    async fn report_provider_item(self: &Arc<Self>, item: TurnItem) {
+        linked_threads::ensure_link_targets(self, &item);
+        let retry = !matches!(
+            item.kind,
+            TurnItemKind::AssistantMessage {
+                streaming: true,
+                ..
+            }
+        );
+        let _ = self.report(provider_item_envelope(item), retry).await;
     }
 
     /// Runs `f` on the location index, building it from the store if needed. On a miss the
@@ -1712,6 +1866,10 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .route(
             "/api/shell/archived",
             get(api_archived_threads).layer(page_compression()),
+        )
+        .route(
+            "/api/shell/active",
+            get(api_active_threads).layer(page_compression()),
         )
         .route("/api/dispatch", post(api_dispatch))
         .route("/api/search", get(api_search))
@@ -1995,17 +2153,17 @@ fn page_compression() -> tower_http::compression::CompressionLayer {
 
 /// Prevents idle sleep while a provider turn runs (macOS `caffeinate -i`).
 /// Returns `None` when the tool is missing or on other platforms.
-fn spawn_keep_awake() -> Option<std::process::Child> {
-    if !cfg!(target_os = "macos") {
-        return None;
+/// One provider item upsert, under a key unique to this version of the item.
+fn provider_item_envelope(item: TurnItem) -> CommandEnvelope {
+    CommandEnvelope {
+        idempotency_key: format!(
+            "item_{}_{}_{}",
+            item.id,
+            item.updated_at_ms,
+            uuid::Uuid::new_v4().simple()
+        ),
+        command: OrchestrationCommand::ProviderItemUpserted { item },
     }
-    std::process::Command::new("/usr/bin/caffeinate")
-        .arg("-i")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .ok()
 }
 
 // ── HTTP Handlers ──
@@ -2021,8 +2179,11 @@ async fn api_diagnostics(State(rt): State<Arc<FondationRuntime>>) -> Json<Diagno
 async fn api_reclaim_db(
     State(rt): State<Arc<FondationRuntime>>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
-    rt.store
-        .reclaim_space()
+    // On the blocking pool: the incremental steps release the store between them (C4).
+    let store = Arc::clone(&rt.store);
+    tokio::task::spawn_blocking(move || store.reclaim_space())
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(
         json!({ "reclaimed": true, "diagnostics": rt.diagnostics() }),
@@ -2057,6 +2218,33 @@ async fn api_shell(
         .get_shell_snapshot(rt.descriptor())
         .map(Json)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct ActivePageQuery {
+    offset: Option<usize>,
+    limit: Option<usize>,
+}
+
+/// `GET /api/shell/active?offset=&limit=`: active threads past the ones the shell carries
+/// (audit C10: the shell held 200 and older active threads vanished from the list).
+async fn api_active_threads(
+    State(rt): State<Arc<FondationRuntime>>,
+    Query(q): Query<ActivePageQuery>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let limit = q.limit.unwrap_or(200).clamp(1, 1000);
+    let offset = q.offset.unwrap_or(0);
+    let threads = rt
+        .store
+        .get_active_threads_page(limit, offset)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let total = rt
+        .store
+        .active_thread_count()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(
+        json!({ "threads": threads, "total": total, "offset": offset }),
+    ))
 }
 
 /// [threads-A] `?offset=&limit=` pages older settled threads (Arrange threads "Show more").
@@ -3797,7 +3985,13 @@ async fn handle_ws(
                     }
                     match rt_ev.store.get_shell_snapshot(rt_ev.descriptor()) {
                         Ok(snapshot) => FramePayload::Shell { snapshot },
-                        Err(_) => continue,
+                        // C2: never drop the missed events silently. Closing makes the client
+                        // reconnect and load a fresh shell.
+                        Err(e) => {
+                            warn!(missed, error = %e, "ws_lag_resync_failed_closing");
+                            out_ev.queue().close(Some(ws_outbound::CUT_RESYNC));
+                            break;
+                        }
                     }
                 }
             };
@@ -3975,10 +4169,40 @@ async fn handle_ws(
     }
 }
 
+/// First prune this long after the start, then every [`HISTORY_PRUNE_EVERY`].
+const HISTORY_PRUNE_DELAY: Duration = Duration::from_secs(120);
+const HISTORY_PRUNE_EVERY: Duration = Duration::from_secs(6 * 3600);
+
+/// Event log, receipt and outbox retention (audit C4), on the blocking pool: each batch holds
+/// the store for a moment only, so chats keep committing.
+fn spawn_history_pruner(rt: Arc<FondationRuntime>) {
+    tokio::spawn(async move {
+        tokio::time::sleep(HISTORY_PRUNE_DELAY).await;
+        let mut every = tokio::time::interval(HISTORY_PRUNE_EVERY);
+        loop {
+            every.tick().await;
+            let store = Arc::clone(&rt.store);
+            let started = Instant::now();
+            match tokio::task::spawn_blocking(move || store.prune_history(now_ms())).await {
+                Ok(Ok(r)) => info!(
+                    events = r.events,
+                    receipts = r.receipts,
+                    outbox = r.outbox,
+                    duration_ms = started.elapsed().as_millis() as u64,
+                    "store_history_pruned"
+                ),
+                Ok(Err(e)) => warn!(error = %e, "store_history_prune_failed"),
+                Err(e) => warn!(error = %e, "store_history_prune_panicked"),
+            }
+        }
+    });
+}
+
 pub async fn serve_http(rt: Arc<FondationRuntime>, addr: SocketAddr) -> std::io::Result<()> {
     // The router installs the bots runtime: tasks aimed at a bot can run from the first tick.
     let app = build_router(Arc::clone(&rt));
     rt.spawn_background_scheduler();
+    spawn_history_pruner(Arc::clone(&rt));
     schedule_options::spawn_time_scheduler(Arc::clone(&rt));
     cloud_relay::spawn(Arc::clone(&rt));
     mobile_push::spawn(Arc::clone(&rt));

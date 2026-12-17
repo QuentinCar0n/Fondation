@@ -92,8 +92,10 @@ impl AuthScope {
 
 // ── Permissions & Interaction Modes ──
 
+/// A mode this build does not know (a row written by a newer daemon) reads as `Supervised`, the
+/// most careful one: never more access than asked, and the thread row still loads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", from = "RuntimeModeWire")]
 pub enum RuntimeMode {
     Supervised,
     AutoAcceptEdits,
@@ -102,12 +104,55 @@ pub enum RuntimeMode {
     FullAccess,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+/// Decoding side of [`RuntimeMode`] with a fallback for unknown values (the variant order of
+/// `RuntimeMode` is its access order, so the fallback cannot be its last variant).
+#[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
+enum RuntimeModeWire {
+    Supervised,
+    AutoAcceptEdits,
+    Auto,
+    FullAccess,
+    #[serde(other)]
+    Unknown,
+}
+
+impl From<RuntimeModeWire> for RuntimeMode {
+    fn from(w: RuntimeModeWire) -> Self {
+        match w {
+            RuntimeModeWire::Supervised | RuntimeModeWire::Unknown => Self::Supervised,
+            RuntimeModeWire::AutoAcceptEdits => Self::AutoAcceptEdits,
+            RuntimeModeWire::Auto => Self::Auto,
+            RuntimeModeWire::FullAccess => Self::FullAccess,
+        }
+    }
+}
+
+/// A mode this build does not know reads as `Default`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case", from = "InteractionModeWire")]
 pub enum InteractionMode {
     #[default]
     Default,
     Plan,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum InteractionModeWire {
+    Default,
+    Plan,
+    #[serde(other)]
+    Unknown,
+}
+
+impl From<InteractionModeWire> for InteractionMode {
+    fn from(w: InteractionModeWire) -> Self {
+        match w {
+            InteractionModeWire::Plan => Self::Plan,
+            InteractionModeWire::Default | InteractionModeWire::Unknown => Self::Default,
+        }
+    }
 }
 
 // ── 12 Provider Capability Families ──
@@ -912,8 +957,6 @@ pub struct QueuedSender {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RunState {
-    #[default]
-    Idle,
     Starting {
         run_id: String,
         phase: String,
@@ -936,6 +979,11 @@ pub enum RunState {
         run_id: String,
         fork_session_id: String,
         started_at_ms: i64,
+        /// State before the compaction (always settled: `Idle`, `Completed`, `Cancelled`,
+        /// `Failed` or `PausedUsageLimit`), restored when it ends or fails. Absent in rows
+        /// written before it existed: the thread then returns to `Idle`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resume_state: Option<Box<RunState>>,
     },
     PausedUsageLimit {
         run_id: String,
@@ -963,6 +1011,12 @@ pub enum RunState {
         message: String,
         pre_turn_checkpoint_id: Option<String>,
     },
+    /// Last so it can also be what a run state this build does not know reads as (a row
+    /// written by a newer daemon): one unknown thread row never fails the whole state load.
+    /// Variant order is not on the wire (the `kind` tag names the state).
+    #[default]
+    #[serde(other)]
+    Idle,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1554,11 +1608,20 @@ pub enum OrchestrationCommand {
         thread_id: String,
         fork_session_id: String,
     },
+    /// Ignored unless the thread is still `Compacting`: the thread returns to the state it had
+    /// before the compaction (`Compacting::resume_state`, `Idle` when unknown).
     CompactionCompleted {
         thread_id: String,
         tokens_before: u64,
         tokens_after: u64,
         background_fork: bool,
+    },
+    /// The compaction of `thread_id` could not run: the thread returns to the state it had before
+    /// it (`Compacting::resume_state`, `Idle` when unknown) and the timeline gets a warning notice
+    /// with `message`. Ignored unless the thread is still `Compacting`.
+    CompactionFailed {
+        thread_id: String,
+        message: String,
     },
     /// A bot's home thread is refused when `settled` is true (delete the bot instead).
     SettleThread {
@@ -1656,6 +1719,17 @@ pub enum OrchestrationCommand {
         thread_id: String,
         steer_id: String,
     },
+    /// The daemon could not hand steer `steer_id` to the provider (process gone, adapter without
+    /// mid-turn input). The steer leaves the run's pending steers and becomes the next queued
+    /// turn (front of the queue), so the message is never lost. Its text comes from the run
+    /// state, or from `text` when the run already ended and forgot it. Ignored when the steer was
+    /// delivered or is unknown and `text` is empty.
+    SteerUndelivered {
+        thread_id: String,
+        steer_id: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        text: String,
+    },
     ProviderItemUpserted {
         item: TurnItem,
     },
@@ -1724,6 +1798,10 @@ pub enum DomainEvent {
     TurnQueued {
         thread_id: String,
         queued: QueuedTurn,
+        /// The turn goes first in the queue instead of last (an undelivered steer: it was sent
+        /// before anything queued after it ran).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        front: bool,
     },
     TurnQueuePopped {
         thread_id: String,
@@ -2624,6 +2702,107 @@ mod bots_protocol_tests {
         assert_eq!(
             deleted,
             serde_json::json!({"type": "bot.deleted", "bot_id": "bot_a"})
+        );
+    }
+
+    /// A `Compacting` row written before `resume_state`, and a queued turn event before `front`,
+    /// still decode, and write back the same JSON (older apps read what newer daemons write).
+    #[test]
+    fn compaction_resume_state_and_queue_front_are_optional_on_the_wire() {
+        let old = serde_json::json!({
+            "kind": "compacting", "run_id": "c", "fork_session_id": "f", "started_at_ms": 1
+        });
+        let st: RunState = serde_json::from_value(old.clone()).unwrap();
+        assert!(matches!(
+            st,
+            RunState::Compacting {
+                resume_state: None,
+                ..
+            }
+        ));
+        assert_eq!(serde_json::to_value(&st).unwrap(), old);
+        let with_resume = RunState::Compacting {
+            run_id: "c".into(),
+            fork_session_id: "f".into(),
+            started_at_ms: 1,
+            resume_state: Some(Box::new(RunState::Completed {
+                run_id: "r".into(),
+                duration_ms: 5,
+            })),
+        };
+        let bytes = rmp_serde::to_vec_named(&with_resume).unwrap();
+        assert_eq!(
+            rmp_serde::from_slice::<RunState>(&bytes).unwrap(),
+            with_resume
+        );
+
+        let ev = serde_json::json!({
+            "type": "turn_queued", "thread_id": "t",
+            "queued": {"run_id": "r", "text": "x", "attachments": [], "queued_at_ms": 1}
+        });
+        let decoded: DomainEvent = serde_json::from_value(ev).unwrap();
+        assert!(matches!(
+            decoded,
+            DomainEvent::TurnQueued { front: false, .. }
+        ));
+        assert!(
+            serde_json::to_value(&decoded)
+                .unwrap()
+                .get("front")
+                .is_none()
+        );
+        let cmd =
+            serde_json::json!({"type": "steer_undelivered", "thread_id": "t", "steer_id": "s"});
+        assert!(matches!(
+            serde_json::from_value::<OrchestrationCommand>(cmd).unwrap(),
+            OrchestrationCommand::SteerUndelivered { text, .. } if text.is_empty()
+        ));
+    }
+
+    /// Enums read back from stored rows fall back instead of failing the whole row.
+    #[test]
+    fn unknown_stored_enum_values_fall_back() {
+        let st: RunState =
+            serde_json::from_value(serde_json::json!({"kind": "teleporting", "run_id": "r"}))
+                .unwrap();
+        assert_eq!(st, RunState::Idle);
+        let st: RunState = rmp_serde::from_slice(
+            &rmp_serde::to_vec_named(&serde_json::json!({"kind": "x"})).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(st, RunState::Idle);
+        assert_eq!(
+            serde_json::from_value::<RuntimeMode>(serde_json::json!("yolo")).unwrap(),
+            RuntimeMode::Supervised
+        );
+        assert_eq!(
+            serde_json::from_value::<InteractionMode>(serde_json::json!("teach")).unwrap(),
+            InteractionMode::Default
+        );
+        // The wire form of known values does not change (msgpack rows included).
+        for m in [InteractionMode::Default, InteractionMode::Plan] {
+            let b = rmp_serde::to_vec_named(&m).unwrap();
+            assert_eq!(rmp_serde::from_slice::<InteractionMode>(&b).unwrap(), m);
+        }
+        for m in [
+            RuntimeMode::Supervised,
+            RuntimeMode::AutoAcceptEdits,
+            RuntimeMode::Auto,
+            RuntimeMode::FullAccess,
+        ] {
+            let b = rmp_serde::to_vec(&m).unwrap();
+            assert_eq!(rmp_serde::from_slice::<RuntimeMode>(&b).unwrap(), m);
+            let j = serde_json::to_value(m).unwrap();
+            assert_eq!(serde_json::from_value::<RuntimeMode>(j).unwrap(), m);
+        }
+        assert!(RuntimeMode::Supervised < RuntimeMode::FullAccess);
+        assert_eq!(
+            serde_json::to_value(RuntimeMode::FullAccess).unwrap(),
+            serde_json::json!("full_access")
+        );
+        assert_eq!(
+            serde_json::to_value(RunState::Idle).unwrap(),
+            serde_json::json!({"kind": "idle"})
         );
     }
 }

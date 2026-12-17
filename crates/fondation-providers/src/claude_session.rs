@@ -130,6 +130,120 @@ pub fn result_error_text(result: &Value) -> Option<String> {
     })
 }
 
+/// Unix time (ms) a usage limit lifts, read from the CLI's text: `...limit reached|<epoch>`
+/// (seconds or ms). `None` when the text names no time: the caller must not schedule a resume.
+pub fn usage_limit_reset_ms(text: &str, now_ms: i64) -> Option<i64> {
+    let (_, tail) = text.rsplit_once('|')?;
+    let digits: String = tail
+        .trim()
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    reset_epoch_ms(digits.parse::<i64>().ok()?, now_ms)
+}
+
+/// Unix time (ms) of a `rate_limit_event` line's `resetsAt` (seconds or ms), when its status
+/// says the account is blocked.
+pub fn rate_limit_event_reset_ms(line: &Value, now_ms: i64) -> Option<i64> {
+    if line.get("type").and_then(Value::as_str) != Some("rate_limit_event") {
+        return None;
+    }
+    let info = line.get("rate_limit_info")?;
+    if info.get("status").and_then(Value::as_str) != Some("rejected") {
+        return None;
+    }
+    reset_epoch_ms(info.get("resetsAt").and_then(Value::as_i64)?, now_ms)
+}
+
+/// An epoch in seconds or ms as ms, kept only when it is not in the past.
+fn reset_epoch_ms(raw: i64, now_ms: i64) -> Option<i64> {
+    let ms = if raw > 100_000_000_000 {
+        raw
+    } else {
+        raw.checked_mul(1000)?
+    };
+    (ms > now_ms - 60_000).then_some(ms)
+}
+
+/// What a `claude -p --resume <id> /compact` run printed: the compaction boundary (tokens before
+/// and, when the CLI says it, after), the session id and the result.
+#[derive(Debug, Default)]
+pub struct CompactScan {
+    pub tokens_before: Option<u64>,
+    pub tokens_after: Option<u64>,
+    pub session_id: Option<String>,
+    /// A `compact_boundary` line came: the session was compacted.
+    pub compacted: bool,
+    /// The `result` line: `Err` with the CLI's text when it is an error.
+    pub result: Option<Result<(), String>>,
+}
+
+impl CompactScan {
+    /// Reads one stdout line. `true` at the `result` line (the run is over).
+    pub fn observe(&mut self, v: &Value) -> bool {
+        if let Some(sid) = v.get("session_id").and_then(Value::as_str) {
+            self.session_id = Some(sid.to_string());
+        }
+        let kind = v.get("type").and_then(Value::as_str);
+        if kind == Some("system")
+            && v.get("subtype").and_then(Value::as_str) == Some("compact_boundary")
+        {
+            self.compacted = true;
+            let meta = v.get("compact_metadata");
+            let tokens = |k: &str| meta.and_then(|m| m.get(k)).and_then(Value::as_u64);
+            self.tokens_before = tokens("pre_tokens");
+            self.tokens_after = tokens("post_tokens");
+        }
+        if kind == Some("result") {
+            self.result = Some(
+                if v.get("is_error").and_then(Value::as_bool) == Some(true) {
+                    Err(result_error_text(v)
+                        .unwrap_or_else(|| "Claude Code could not compact.".into()))
+                } else {
+                    Ok(())
+                },
+            );
+            return true;
+        }
+        false
+    }
+
+    /// The compaction's outcome. `requested` is the resumed session id: a different id in the
+    /// output is the session to bind next.
+    pub fn outcome(
+        self,
+        requested: &str,
+        exit_code: Option<i32>,
+        stderr_tail: &str,
+    ) -> Result<crate::CompactionOutcome, crate::ProviderError> {
+        match self.result {
+            Some(Ok(())) if self.compacted => Ok(crate::CompactionOutcome {
+                tokens_before: self.tokens_before,
+                tokens_after: self.tokens_after,
+                new_session_id: self.session_id.filter(|s| s != requested),
+            }),
+            Some(Ok(())) => Err(crate::ProviderError::Protocol(
+                "Claude Code finished without compacting the session.".into(),
+            )),
+            Some(Err(e)) => Err(crate::ProviderError::Protocol(e)),
+            None => {
+                let last = stderr_tail
+                    .lines()
+                    .rev()
+                    .find(|l| !l.trim().is_empty())
+                    .map(|l| format!(" {}", l.trim()))
+                    .unwrap_or_default();
+                let code = exit_code
+                    .map(|c| format!(" (exit code {c})"))
+                    .unwrap_or_default();
+                Err(crate::ProviderError::Unavailable(format!(
+                    "Claude Code stopped before compacting{code}.{last}"
+                )))
+            }
+        }
+    }
+}
+
 /// Reads a child's stderr to the end and keeps its last [`STDERR_TAIL_BYTES`] bytes. Reading it
 /// also keeps a chatty CLI from blocking on a full pipe.
 pub async fn read_stderr_tail<R: tokio::io::AsyncRead + Unpin>(mut stderr: R) -> String {
@@ -190,7 +304,9 @@ pub fn classify_failure(input: &FailureInput<'_>) -> ClaudeFailure {
     let has = |needles: &[&str]| needles.iter().any(|n| haystack.contains(n));
     let account = display_dir(input.config_dir);
 
-    let (code, message): (String, String) = if input.exit_code.is_none() {
+    // No exit code and no error result: the process was killed. An error result whose process
+    // was left to exit in the background has no code either, and is classified by its text.
+    let (code, message): (String, String) = if input.exit_code.is_none() && result_error.is_none() {
         (
             "killed".into(),
             "Claude Code was stopped before it finished.".into(),
@@ -326,7 +442,8 @@ fn failure_detail(
 fn rejected_option(stderr_lines: &[&str]) -> Option<String> {
     for line in stderr_lines.iter().rev() {
         let l = line.trim();
-        let lower = l.to_lowercase();
+        // ASCII lowering keeps byte offsets equal to `l`'s (`to_lowercase` can change lengths).
+        let lower = l.to_ascii_lowercase();
         let quoted = |s: &str| -> Option<String> {
             let rest = s.split_once('\'')?.1;
             let name = rest.split_once('\'')?.0;
@@ -403,6 +520,72 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn usage_limit_reset_is_read_only_when_the_text_names_it() {
+        let now = 1_800_000_000_000;
+        assert_eq!(
+            usage_limit_reset_ms("Claude AI usage limit reached|1800003600", now),
+            Some(1_800_003_600_000)
+        );
+        assert_eq!(
+            usage_limit_reset_ms("Usage limit reached. Try later.", now),
+            None
+        );
+        // A time already past is no reset time.
+        assert_eq!(usage_limit_reset_ms("limit|1700000000", now), None);
+        let ev = json!({"type": "rate_limit_event",
+            "rate_limit_info": {"status": "rejected", "resetsAt": 1_800_007_200}});
+        assert_eq!(rate_limit_event_reset_ms(&ev, now), Some(1_800_007_200_000));
+        let ok = json!({"type": "rate_limit_event",
+            "rate_limit_info": {"status": "allowed", "resetsAt": 1_800_007_200}});
+        assert_eq!(rate_limit_event_reset_ms(&ok, now), None);
+    }
+
+    #[test]
+    fn compact_scan_reads_the_boundary_and_the_new_session() {
+        let mut scan = CompactScan::default();
+        assert!(!scan.observe(&json!({"type": "system", "subtype": "init", "session_id": "s1"})));
+        assert!(
+            !scan.observe(&json!({"type": "system", "subtype": "compact_boundary",
+            "session_id": "s2", "compact_metadata": {"trigger": "manual", "pre_tokens": 120000}}))
+        );
+        assert!(scan.observe(&json!({"type": "result", "is_error": false, "session_id": "s2"})));
+        let out = scan.outcome("s1", Some(0), "").unwrap();
+        assert_eq!(out.tokens_before, Some(120_000));
+        assert_eq!(out.tokens_after, None);
+        assert_eq!(out.new_session_id.as_deref(), Some("s2"));
+
+        let mut failed = CompactScan::default();
+        failed.observe(
+            &json!({"type": "result", "is_error": true, "result": "No conversation found"}),
+        );
+        assert!(failed.outcome("s1", Some(1), "").is_err());
+        assert!(
+            CompactScan::default()
+                .outcome("s1", Some(1), "boom\n")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn rejected_option_survives_non_ascii_stderr() {
+        // `İ` lowercases to 3 bytes: byte offsets of `to_lowercase` would not match the line.
+        let lines = ["İİİİ error: unknown option '--fast'"];
+        assert_eq!(rejected_option(&lines).as_deref(), Some("--fast"));
+    }
+
+    #[test]
+    fn error_result_without_exit_code_is_classified_by_its_text() {
+        let f = classify_failure(&FailureInput {
+            exit_code: None,
+            result_error: Some("API Error: 529 overloaded"),
+            stderr_tail: "",
+            config_dir: None,
+            model: None,
+        });
+        assert_eq!(f.code, "overloaded");
     }
 
     #[test]

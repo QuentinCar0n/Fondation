@@ -1,4 +1,5 @@
 pub mod acp_models;
+pub mod acp_permissions;
 pub mod claude_hooks;
 pub mod claude_permissions;
 pub mod claude_questions;
@@ -45,6 +46,25 @@ pub enum ProviderError {
     Io(#[from] std::io::Error),
     #[error("protocol error: {0}")]
     Protocol(String),
+}
+
+/// Input of [`ProviderAdapter::compact_session`].
+#[derive(Debug, Clone)]
+pub struct CompactionRequest {
+    pub thread_id: String,
+    pub cwd: PathBuf,
+    pub provider_session_id: String,
+    pub model_id: Option<String>,
+    pub env: Vec<(String, String)>,
+}
+
+/// Result of a native compaction. Token counts are `None` when the provider does not report them.
+#[derive(Debug, Clone, Default)]
+pub struct CompactionOutcome {
+    pub tokens_before: Option<u64>,
+    pub tokens_after: Option<u64>,
+    /// Session id to bind after compaction when the provider forks a new one.
+    pub new_session_id: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -229,13 +249,29 @@ pub trait ProviderAdapter: Send + Sync {
     fn session_resumable(&self, _session_id: &str, _env: &[(String, String)]) -> Option<bool> {
         None
     }
+    /// Delivers `text` into the turn running for `thread_id`. `Ok` only when the live agent
+    /// received it. Adapters that cannot steer return `Unavailable`; the daemon then queues the
+    /// message as the next turn instead of marking it delivered.
     async fn steer_turn(
         &self,
         _thread_id: &str,
         _steer_id: &str,
         _text: &str,
     ) -> Result<(), ProviderError> {
-        Ok(())
+        Err(ProviderError::Unavailable(
+            "steer not supported by this provider".into(),
+        ))
+    }
+    /// Compacts the native session of `thread_id` (the provider's own compaction: Claude
+    /// `/compact`, Codex `thread/compact`). Only called while no turn runs on the thread.
+    /// Adapters without native compaction return `Unavailable`.
+    async fn compact_session(
+        &self,
+        _req: &CompactionRequest,
+    ) -> Result<CompactionOutcome, ProviderError> {
+        Err(ProviderError::Unavailable(
+            "compaction not supported by this provider".into(),
+        ))
     }
     async fn resolve_request(
         &self,
@@ -256,7 +292,8 @@ pub trait ProviderAdapter: Send + Sync {
         _answers: &std::collections::BTreeMap<String, fondation_protocol::UserInputAnswer>,
         text: Option<String>,
     ) -> Result<(), ProviderError> {
-        self.resolve_request(thread_id, request_id, true, text).await
+        self.resolve_request(thread_id, request_id, true, text)
+            .await
     }
 }
 
@@ -1743,6 +1780,21 @@ impl ProviderAdapter for ReplayAdapter {
 const CLAUDE_RESULT_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 /// How long a CLI that outlived its `result` may keep running before it is killed.
 const CLAUDE_EXIT_GRACE: std::time::Duration = std::time::Duration::from_secs(120);
+/// How long a turn waits for the CLI to exit after an error `result` (its exit code and stderr
+/// help classify the failure). Past it the process exits in the background.
+const CLAUDE_ERROR_EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+/// How long a turn waits for a CLI whose stdout closed without any `result`.
+const CLAUDE_NO_RESULT_EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+/// After a `result` with steered messages written during the turn: how long the CLI has to start
+/// a next turn for them. Nothing in that time means the turn already took them in.
+const CLAUDE_STEER_FOLLOW_UP: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Stdin of a running Claude turn and the number of steered messages written to it since its
+/// last `result`.
+struct ClaudeLive {
+    stdin: claude_permissions::SharedStdin,
+    steers: Arc<std::sync::atomic::AtomicUsize>,
+}
 
 /// Drains the output of a CLI that gave its `result` but did not exit, and kills it after
 /// [`CLAUDE_EXIT_GRACE`]: never a process left behind, never a full pipe that blocks it.
@@ -1787,6 +1839,8 @@ pub struct ClaudeCliAdapter {
     cli_version: Mutex<Option<String>>,
     /// Tool approvals waiting for the user (`--permission-prompt-tool stdio`).
     permissions: claude_permissions::PermissionRegistry,
+    /// Stdin of each running turn, for steered messages.
+    live: Mutex<HashMap<String, ClaudeLive>>,
 }
 
 impl ClaudeCliAdapter {
@@ -1801,6 +1855,7 @@ impl ClaudeCliAdapter {
             config_dir: None,
             cli_version: Mutex::new(None),
             permissions: Default::default(),
+            live: Mutex::new(HashMap::new()),
         }
     }
 
@@ -1812,7 +1867,23 @@ impl ClaudeCliAdapter {
 
     /// One `claude -p` process for `req`, resuming `resume` when given. Streams items to `tx`
     /// and reports how the process ended; `run_turn` turns that into TurnCompleted/TurnFailed.
+    /// Every ending (error paths included) clears the thread's pid, stdin and open cards.
     async fn run_claude_once(
+        &self,
+        req: &TurnRequest,
+        resume: Option<&str>,
+        tx: &mpsc::UnboundedSender<ProviderEvent>,
+        turn_started: &mut bool,
+    ) -> Result<ClaudeRunOutcome, ProviderError> {
+        let out = self.run_claude_process(req, resume, tx, turn_started).await;
+        self.running_pids.lock().remove(&req.thread_id);
+        self.live.lock().remove(&req.thread_id);
+        let gone = self.permissions.clear_thread(&req.thread_id);
+        close_question_cards(gone, tx);
+        out
+    }
+
+    async fn run_claude_process(
         &self,
         req: &TurnRequest,
         resume: Option<&str>,
@@ -1874,6 +1945,14 @@ impl ClaudeCliAdapter {
             Arc::new(tokio::sync::Mutex::new(child.stdin.take()));
         claude_permissions::write_line(&stdin, &claude_permissions::user_message_line(&prompt))
             .await;
+        let steers = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        self.live.lock().insert(
+            req.thread_id.clone(),
+            ClaudeLive {
+                stdin: Arc::clone(&stdin),
+                steers: Arc::clone(&steers),
+            },
+        );
         // Tool items by `tool_use_id`, so a refused call can be marked on its own row.
         let mut tool_items: HashMap<String, TurnItem> = HashMap::new();
 
@@ -1912,25 +1991,52 @@ impl ClaudeCliAdapter {
         let mut hooks = claude_hooks::HookTracker::default();
         // A `result` line without `is_error`: the turn is over, whatever the CLI still does.
         let mut finished_ok = false;
+        // Any `result` line, error or not.
+        let mut got_result = false;
+        // Reset time of the last `rate_limit_event` that blocked the account.
+        let mut limit_reset: Option<i64> = None;
+        let mut skipped = 0usize;
+        let mut skipped_shown = 0usize;
+        // A `result` came while steered messages were outstanding: the CLI may run them next.
+        let mut follow_up = false;
 
-        while let Some(line) = match line_reader::next_line_lossy(
-            &mut stdout,
-            &mut line_buf,
-            line_reader::MAX_LINE_BYTES,
-        )
-        .await
-        {
-            Ok(line) => line,
-            Err(e) => {
-                read_error = Some(e);
-                None
+        loop {
+            let next = line_reader::next_line_counted(
+                &mut stdout,
+                &mut line_buf,
+                line_reader::MAX_LINE_BYTES,
+                &mut skipped,
+            );
+            let read = if follow_up {
+                match tokio::time::timeout(CLAUDE_STEER_FOLLOW_UP, next).await {
+                    Ok(r) => r,
+                    // No next turn: the steered text went into the finished one.
+                    Err(_) => break,
+                }
+            } else {
+                next.await
+            };
+            let line = match read {
+                Ok(Some(line)) => line,
+                Ok(None) => break,
+                Err(e) => {
+                    read_error = Some(e);
+                    break;
+                }
+            };
+            follow_up = false;
+            if skipped > skipped_shown {
+                skipped_shown = skipped;
+                let _ = tx.send(oversized_line_notice(req, "Claude Code"));
             }
-        } {
             if line.trim().is_empty() {
                 continue;
             }
             if let Ok(val) = serde_json::from_str::<Value>(&line) {
                 usage.observe(&val);
+                if let Some(at) = claude_session::rate_limit_event_reset_ms(&val, now_ms()) {
+                    limit_reset = Some(at);
+                }
                 // A failed `--resume` echoes the missing session id: never bind it again.
                 let resume_failed = val.get("type").and_then(Value::as_str) == Some("result")
                     && claude_session::is_resume_not_found(&val);
@@ -1986,7 +2092,10 @@ impl ClaudeCliAdapter {
                 // assistant message before the error result: the failure row says it, not a reply.
                 let api_error_message =
                     val.get("is_api_error_message").and_then(Value::as_bool) == Some(true);
+                // A sub-agent's own lines (Task tool): its text and tools are not the reply.
+                let sub_agent = val.get("parent_tool_use_id").is_some_and(|p| !p.is_null());
                 match kind {
+                    "assistant" | "user" if sub_agent => {}
                     "assistant" if api_error_message => {}
                     "assistant" => {
                         if let Some(blocks) =
@@ -2191,8 +2300,12 @@ impl ClaudeCliAdapter {
                         }
                     }
                     "result" => {
-                        // The turn is over: closing stdin lets the CLI exit.
+                        // The turn is over: closing stdin lets the CLI exit (after running any
+                        // steered message it already read). Steers written before the close
+                        // are counted: `steer_turn` counts under the stdin lock.
                         claude_permissions::close(&stdin).await;
+                        let steered = steers.swap(0, std::sync::atomic::Ordering::SeqCst);
+                        got_result = true;
                         self.mark_denials(req, &val, &mut tool_items, tx);
                         // Calls that never got a result (the turn ended first) stop spinning.
                         for item in tool_items.values_mut() {
@@ -2203,14 +2316,19 @@ impl ClaudeCliAdapter {
                         if val.get("is_error").and_then(Value::as_bool) == Some(true) {
                             result_error = claude_session::result_error_text(&val);
                             let err_msg = result_error.as_deref().unwrap_or("Claude error");
-                            if err_msg.to_lowercase().contains("rate limit")
-                                || err_msg.to_lowercase().contains("usage limit")
+                            let lower = err_msg.to_ascii_lowercase();
+                            // A pause with auto-resume only when the CLI says when the limit
+                            // lifts; otherwise the turn fails as `rate_limit`.
+                            let reset = claude_session::usage_limit_reset_ms(err_msg, now_ms())
+                                .or(limit_reset);
+                            if (lower.contains("rate limit") || lower.contains("usage limit"))
+                                && let Some(reset_at_ms) = reset
                             {
                                 rate_limited = true;
                                 let _ = tx.send(ProviderEvent::UsageLimited {
                                     thread_id: req.thread_id.clone(),
                                     run_id: req.run_id.clone(),
-                                    reset_at_ms: now_ms() + 300_000,
+                                    reset_at_ms,
                                 });
                             }
                         } else if let Some(res) = val.get("result").and_then(Value::as_str) {
@@ -2234,11 +2352,19 @@ impl ClaudeCliAdapter {
                             }
                         }
                         finished_ok = val.get("is_error").and_then(Value::as_bool) != Some(true);
+                        if finished_ok && steered > 0 {
+                            // The CLI may answer the steered text as a next turn: its text gets
+                            // a new row, and the turn ends at that turn's `result`.
+                            follow_up = true;
+                            accumulated.clear();
+                            any_text = false;
+                            msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
+                            continue;
+                        }
+                        // Error or not, the turn is over: no unbounded wait for the exit.
+                        break;
                     }
                     _ => {}
-                }
-                if finished_ok {
-                    break;
                 }
             }
         }
@@ -2258,46 +2384,46 @@ impl ClaudeCliAdapter {
             tracing::warn!(thread_id = %req.thread_id, error = %e, "claude_stdout_read_failed");
             let _ = child.start_kill();
         }
-        // After a good `result` the CLI may still run SessionEnd hooks or stop MCP servers: the
-        // turn ends now and the process gets [`CLAUDE_EXIT_GRACE`] in the background to exit.
-        let status = if finished_ok {
-            match tokio::time::timeout(CLAUDE_RESULT_WAIT, child.wait()).await {
-                Ok(status) => status?,
-                Err(_) => {
-                    tracing::info!(thread_id = %req.thread_id, "claude_exit_after_result_detached");
-                    reap_after_result(child, stdout);
-                    self.running_pids.lock().remove(&req.thread_id);
-                    let gone = self.permissions.clear_thread(&req.thread_id);
-                    close_question_cards(gone, tx);
-                    if let Some(t) = stderr_task {
-                        t.abort();
-                    }
-                    if let Some(usage) = usage.finish() {
-                        let _ = tx.send(ProviderEvent::TurnUsage {
-                            thread_id: req.thread_id.clone(),
-                            run_id: req.run_id.clone(),
-                            usage,
-                        });
-                    }
-                    return Ok(ClaudeRunOutcome {
-                        success: true,
-                        exit_code: None,
-                        rate_limited,
-                        resume_missing: false,
-                        result_error: None,
-                        stderr_tail: String::new(),
-                    });
-                }
-            }
+        // After a `result` the CLI may still run SessionEnd hooks or stop MCP servers: the turn
+        // ends after a bounded wait and the process gets [`CLAUDE_EXIT_GRACE`] in the background
+        // to exit. Without a `result` stdout is closed, so the process is ending: still bounded.
+        let wait = if finished_ok {
+            CLAUDE_RESULT_WAIT
+        } else if got_result {
+            CLAUDE_ERROR_EXIT_WAIT
         } else {
-            child.wait().await?
+            CLAUDE_NO_RESULT_EXIT_WAIT
         };
-        self.running_pids.lock().remove(&req.thread_id);
-        let gone = self.permissions.clear_thread(&req.thread_id);
-        close_question_cards(gone, tx);
+        let mut detached = false;
+        let status = match tokio::time::timeout(wait, child.wait()).await {
+            Ok(status) => status.ok(),
+            Err(_) if got_result => {
+                tracing::info!(thread_id = %req.thread_id, "claude_exit_after_result_detached");
+                reap_after_result(child, stdout);
+                detached = true;
+                None
+            }
+            Err(_) => {
+                tracing::warn!(thread_id = %req.thread_id, "claude_exit_without_result_killed");
+                let _ = child.kill().await;
+                None
+            }
+        };
+        if let Some(code) = status
+            .and_then(|s| s.code())
+            .filter(|c| *c != 0 && finished_ok)
+        {
+            // The answer was delivered: a late non-zero exit (hook, MCP shutdown) is only logged.
+            tracing::warn!(thread_id = %req.thread_id, exit_code = code, "claude_exit_nonzero_after_result");
+        }
         // A grandchild (MCP server, background shell) that inherited stderr keeps it open after
         // the CLI exits: bound the wait so the turn still ends.
         let stderr_tail = match stderr_task {
+            // Still running: its stderr stays open, the result line says enough.
+            Some(t) if detached => {
+                t.abort();
+                String::new()
+            }
             Some(mut t) => {
                 match tokio::time::timeout(std::time::Duration::from_secs(5), &mut t).await {
                     Ok(tail) => tail.unwrap_or_default(),
@@ -2319,11 +2445,13 @@ impl ClaudeCliAdapter {
                 usage,
             });
         }
+        let exited_ok = status.is_some_and(|s| s.success());
+        let success = finished_ok || (!got_result && exited_ok);
         Ok(ClaudeRunOutcome {
-            success: status.success(),
-            exit_code: status.code(),
+            success,
+            exit_code: status.and_then(|s| s.code()),
             rate_limited,
-            resume_missing: resume.is_some() && resume_missing && !status.success(),
+            resume_missing: resume.is_some() && resume_missing && !success,
             result_error,
             stderr_tail,
         })
@@ -2396,6 +2524,7 @@ impl ClaudeCliAdapter {
                     suggestions: None,
                     stdin: Arc::clone(stdin),
                     question_item: Some(item.clone()),
+                    approval_item: None,
                 },
             );
             let _ = tx.send(ProviderEvent::RequestOpened {
@@ -2406,6 +2535,16 @@ impl ClaudeCliAdapter {
             return;
         }
         let card_id = format!("apr_{}", uuid::Uuid::now_v7().simple());
+        let now = now_ms();
+        let item = TurnItem {
+            id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+            thread_id: req.thread_id.clone(),
+            run_id: req.run_id.clone(),
+            ordinal: 0,
+            created_at_ms: now,
+            updated_at_ms: now,
+            kind: claude_permissions::approval_kind(&card_id, &request),
+        };
         self.permissions.insert(
             card_id.clone(),
             claude_permissions::PendingPermission {
@@ -2417,21 +2556,13 @@ impl ClaudeCliAdapter {
                 suggestions: request.get("permission_suggestions").cloned(),
                 stdin: Arc::clone(stdin),
                 question_item: None,
+                approval_item: Some(item.clone()),
             },
         );
-        let now = now_ms();
         let _ = tx.send(ProviderEvent::RequestOpened {
             thread_id: req.thread_id.clone(),
             run_id: req.run_id.clone(),
-            item: TurnItem {
-                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-                thread_id: req.thread_id.clone(),
-                run_id: req.run_id.clone(),
-                ordinal: 0,
-                created_at_ms: now,
-                updated_at_ms: now,
-                kind: claude_permissions::approval_kind(&card_id, &request),
-            },
+            item,
         });
     }
 
@@ -2489,13 +2620,13 @@ impl ClaudeCliAdapter {
     }
 }
 
-/// Question form cards whose call ended unanswered (process gone, CLI withdrew it) show as
-/// closed instead of waiting forever.
+/// Cards (question forms and approvals) whose call ended unanswered (process gone, CLI withdrew
+/// it) show as closed instead of waiting forever with buttons that do nothing.
 fn close_question_cards(
     gone: Vec<claude_permissions::PendingPermission>,
     tx: &mpsc::UnboundedSender<ProviderEvent>,
 ) {
-    close_question_items(gone.into_iter().filter_map(|p| p.question_item), tx);
+    close_question_items(gone.into_iter().filter_map(|p| p.card()), tx);
 }
 
 fn close_question_items(
@@ -2503,11 +2634,31 @@ fn close_question_items(
     tx: &mpsc::UnboundedSender<ProviderEvent>,
 ) {
     for mut item in items {
-        if claude_questions::closed(&mut item.kind) {
+        if claude_permissions::expire_card(&mut item.kind) {
             item.updated_at_ms = now_ms();
             let _ = tx.send(ProviderEvent::ItemUpserted(item));
         }
     }
+}
+
+/// Warning row for an agent message dropped for its size ([`line_reader::MAX_LINE_BYTES`]).
+fn oversized_line_notice(req: &TurnRequest, agent: &str) -> ProviderEvent {
+    let now = now_ms();
+    ProviderEvent::ItemUpserted(TurnItem {
+        id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+        thread_id: req.thread_id.clone(),
+        run_id: req.run_id.clone(),
+        ordinal: 0,
+        created_at_ms: now,
+        updated_at_ms: now,
+        kind: TurnItemKind::SystemNotice {
+            level: "warning".into(),
+            message: format!(
+                "{agent} sent a message larger than {} MB. It was dropped, so this reply may be incomplete.",
+                line_reader::MAX_LINE_BYTES / (1024 * 1024)
+            ),
+        },
+    })
 }
 
 /// A turn that cannot resume its native session starts a fresh one: unless the caller already
@@ -2687,6 +2838,117 @@ impl ProviderAdapter for ClaudeCliAdapter {
         Ok(())
     }
 
+    async fn steer_turn(
+        &self,
+        thread_id: &str,
+        _steer_id: &str,
+        text: &str,
+    ) -> Result<(), ProviderError> {
+        let live = self
+            .live
+            .lock()
+            .get(thread_id)
+            .map(|l| (Arc::clone(&l.stdin), Arc::clone(&l.steers)));
+        let Some((stdin, steers)) = live else {
+            return Err(ProviderError::Unavailable("no running Claude turn".into()));
+        };
+        // Counted under the stdin lock: the turn's `result` closes stdin under the same lock, so
+        // it sees every steer written before it.
+        let mut guard = stdin.lock().await;
+        let Some(w) = guard.as_mut() else {
+            return Err(ProviderError::Unavailable(
+                "the Claude turn already ended".into(),
+            ));
+        };
+        let line = claude_permissions::user_message_line(text);
+        let written = async {
+            w.write_all(line.as_bytes()).await?;
+            w.flush().await
+        }
+        .await;
+        if let Err(e) = written {
+            *guard = None;
+            return Err(ProviderError::Io(e));
+        }
+        steers.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+
+    async fn compact_session(
+        &self,
+        req: &CompactionRequest,
+    ) -> Result<CompactionOutcome, ProviderError> {
+        let mut cmd = Command::new(exe(&self.binary));
+        for var in claude_session::INHERITED_ENV_REMOVED {
+            cmd.env_remove(var);
+        }
+        if let Some(dir) = &self.config_dir {
+            cmd.env("CLAUDE_CONFIG_DIR", dir);
+        }
+        cmd.envs(req.env.iter().cloned());
+        cmd.current_dir(&req.cwd)
+            .args(["-p", "--verbose", "--output-format", "stream-json"])
+            .args(["--resume", req.provider_session_id.as_str()]);
+        let model = claude_turn_model(req.model_id.as_deref(), self.default_model.as_deref());
+        if let Some(m) = model.as_deref() {
+            cmd.args(["--model", m]);
+        }
+        cmd.arg("/compact")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| ProviderError::Unavailable(e.to_string()))?;
+        let stderr_task = child
+            .stderr
+            .take()
+            .map(|e| tokio::spawn(claude_session::read_stderr_tail(e)));
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| ProviderError::Protocol("missing stdout".into()))?;
+        let read = async {
+            let mut reader = BufReader::new(stdout);
+            let mut buf = Vec::new();
+            let mut scan = claude_session::CompactScan::default();
+            while let Ok(Some(line)) =
+                line_reader::next_line_lossy(&mut reader, &mut buf, line_reader::MAX_LINE_BYTES)
+                    .await
+            {
+                if let Ok(v) = serde_json::from_str::<Value>(&line)
+                    && scan.observe(&v)
+                {
+                    break;
+                }
+            }
+            scan
+        };
+        let scan = match tokio::time::timeout(COMPACT_TIMEOUT, read).await {
+            Ok(scan) => scan,
+            Err(_) => {
+                let _ = child.kill().await;
+                return Err(ProviderError::Unavailable(
+                    "Claude Code did not finish compacting within 5 minutes".into(),
+                ));
+            }
+        };
+        let status = match tokio::time::timeout(CLAUDE_ERROR_EXIT_WAIT, child.wait()).await {
+            Ok(s) => s.ok(),
+            Err(_) => {
+                let _ = child.kill().await;
+                None
+            }
+        };
+        let stderr_tail = bounded_stderr_tail(stderr_task).await;
+        scan.outcome(
+            &req.provider_session_id,
+            status.and_then(|s| s.code()),
+            &stderr_tail,
+        )
+    }
+
     fn session_resumable(&self, session_id: &str, env: &[(String, String)]) -> Option<bool> {
         let root = claude_session::claude_config_root(env, self.config_dir.as_deref())?;
         claude_session::session_transcript_exists(&root, session_id)
@@ -2733,7 +2995,9 @@ impl ProviderAdapter for ClaudeCliAdapter {
             .peek(request_id, |p| p.question_item.is_some())
             .unwrap_or(false);
         if !is_form {
-            return self.resolve_request(thread_id, request_id, true, text).await;
+            return self
+                .resolve_request(thread_id, request_id, true, text)
+                .await;
         }
         let Some(p) = self.permissions.take(request_id) else {
             return Ok(());
@@ -2869,9 +3133,7 @@ impl CodexAppServerAdapter {
             .take()
             .map(|e| tokio::spawn(claude_session::read_stderr_tail(e)));
 
-        if let Some(pid) = child.id() {
-            self.running_pids.lock().insert(req.thread_id.clone(), pid);
-        }
+        // Pipes first: an early return must not leave a pid registered.
         let stdin: codex_approvals::SharedStdin = Arc::new(tokio::sync::Mutex::new(Some(
             child
                 .stdin
@@ -2882,8 +3144,12 @@ impl CodexAppServerAdapter {
             .stdout
             .take()
             .ok_or_else(|| ProviderError::Protocol("missing codex stdout".into()))?;
+        if let Some(pid) = child.id() {
+            self.running_pids.lock().insert(req.thread_id.clone(), pid);
+        }
         // Approval answers (`resolve_request`) and Stop (`cancel_turn`) write to the same stdin.
         let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let waiters: CodexWaiters = Default::default();
         self.live.lock().insert(
             req.thread_id.clone(),
             CodexLive {
@@ -2891,6 +3157,7 @@ impl CodexAppServerAdapter {
                 codex_thread: None,
                 turn_id: None,
                 cancelled: Arc::clone(&cancelled),
+                waiters: Arc::clone(&waiters),
             },
         );
 
@@ -2926,15 +3193,45 @@ impl CodexAppServerAdapter {
         let mut usage = turn_usage::CodexUsageTracker::default();
         // Something reached the timeline: a retry would show it twice.
         let mut output = false;
+        let mut skipped = 0usize;
+        let mut skipped_shown = 0usize;
 
         // Lossy and bounded: one bad line must not stop the read and strand the process.
-        while let Ok(Some(line)) =
-            line_reader::next_line_lossy(&mut reader, &mut line_buf, line_reader::MAX_LINE_BYTES)
-                .await
+        while let Ok(Some(line)) = line_reader::next_line_counted(
+            &mut reader,
+            &mut line_buf,
+            line_reader::MAX_LINE_BYTES,
+            &mut skipped,
+        )
+        .await
         {
+            if skipped > skipped_shown {
+                skipped_shown = skipped;
+                let _ = tx.send(oversized_line_notice(req, "Codex"));
+            }
             let Ok(v) = serde_json::from_str::<Value>(&line) else {
                 continue;
             };
+            // The answer to a request of `steer_turn` (string id): handed to its waiter.
+            if v.get("method").is_none()
+                && let Some(id) = v.get("id").and_then(Value::as_str)
+                && let Some(waiter) = waiters.lock().remove(id)
+            {
+                let _ = waiter.send(v);
+                continue;
+            }
+            // Turn ends and errors of another Codex thread (a sub-agent) or of another turn
+            // never end this one.
+            let (bound_thread, bound_turn) = self
+                .live
+                .lock()
+                .get(&req.thread_id)
+                .map(|l| (l.codex_thread.clone(), l.turn_id.clone()))
+                .unwrap_or_default();
+            if codex_foreign_event(&v, bound_thread.as_deref(), bound_turn.as_deref()) {
+                tracing::debug!(thread_id = %req.thread_id, "codex_foreign_event_skipped");
+                continue;
+            }
             usage.observe(&v);
             if resuming && v.get("id") == Some(&json!(2)) && v.get("error").is_some() {
                 tracing::warn!(thread_id = %req.thread_id, "codex thread not resumable, starting a fresh one with the conversation replayed");
@@ -3023,7 +3320,7 @@ impl CodexAppServerAdapter {
                 Some("serverRequest/resolved") => {
                     if let Some(id) = v.pointer("/params/requestId") {
                         let gone = self.approvals.forget_rpc(&req.thread_id, id);
-                        close_question_items(gone.into_iter().filter_map(|p| p.question_item), tx);
+                        close_question_items(gone.into_iter().filter_map(|p| p.card()), tx);
                     }
                 }
                 Some("turn/completed") => {
@@ -3053,33 +3350,15 @@ impl CodexAppServerAdapter {
         for ev in timeline.finish(now_ms()) {
             let _ = tx.send(ev);
         }
-        claude_permissions::close(&stdin).await;
+        // Stdin closed first: Codex saves the thread and exits; killed only past the grace.
         // Exited on its own (crash, refused start): its code and last stderr lines say why.
-        let exited = if finished {
-            None
-        } else {
-            tokio::time::timeout(std::time::Duration::from_secs(1), child.wait())
-                .await
-                .ok()
-                .and_then(Result::ok)
-        };
-        let _ = child.kill().await;
-        let stderr_tail = match stderr_task {
-            Some(mut t) => tokio::time::timeout(std::time::Duration::from_secs(2), &mut t)
-                .await
-                .ok()
-                .and_then(Result::ok)
-                .unwrap_or_else(|| {
-                    t.abort();
-                    String::new()
-                }),
-            None => String::new(),
-        };
+        let exited = stop_child_gracefully(&mut child, &stdin).await;
+        let stderr_tail = bounded_stderr_tail(stderr_task).await;
         self.running_pids.lock().remove(&req.thread_id);
         self.live.lock().remove(&req.thread_id);
         // Cards still open belong to a process that is gone: answers to them go nowhere.
         let gone = self.approvals.drain_thread(&req.thread_id);
-        close_question_items(gone.into_iter().filter_map(|p| p.question_item), tx);
+        close_question_items(gone.into_iter().filter_map(|p| p.card()), tx);
         close_question_items(self.approvals.take_closed(&req.thread_id), tx);
         if let Some(usage) = usage.finish() {
             let _ = tx.send(ProviderEvent::TurnUsage {
@@ -3252,6 +3531,139 @@ impl ProviderAdapter for CodexAppServerAdapter {
         Ok(())
     }
 
+    async fn steer_turn(
+        &self,
+        thread_id: &str,
+        steer_id: &str,
+        text: &str,
+    ) -> Result<(), ProviderError> {
+        let Some(live) = self.live.lock().get(thread_id).cloned() else {
+            return Err(ProviderError::Unavailable("no running Codex turn".into()));
+        };
+        if live.cancelled.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(ProviderError::Unavailable(
+                "the Codex turn is stopping".into(),
+            ));
+        }
+        let (Some(codex_thread), Some(turn_id)) = (live.codex_thread, live.turn_id) else {
+            return Err(ProviderError::Unavailable(
+                "the Codex turn has not started yet".into(),
+            ));
+        };
+        let rpc_id = format!("steer-{steer_id}");
+        let (answer_tx, answer_rx) = oneshot::channel();
+        live.waiters.lock().insert(rpc_id.clone(), answer_tx);
+        let line = codex_steer_request(&rpc_id, &codex_thread, &turn_id, steer_id, text);
+        if let Err(e) = write_line_checked(&live.stdin, &format!("{line}\n")).await {
+            live.waiters.lock().remove(&rpc_id);
+            return Err(e);
+        }
+        let answer = match tokio::time::timeout(CODEX_STEER_WAIT, answer_rx).await {
+            Ok(Ok(v)) => v,
+            Ok(Err(_)) => {
+                return Err(ProviderError::Unavailable(
+                    "Codex ended the turn before taking the message".into(),
+                ));
+            }
+            Err(_) => {
+                live.waiters.lock().remove(&rpc_id);
+                return Err(ProviderError::Unavailable(
+                    "Codex did not answer the steered message".into(),
+                ));
+            }
+        };
+        if answer.get("error").is_some() {
+            return Err(ProviderError::Protocol(rpc_error_text(&answer)));
+        }
+        // A steer that opened a new turn: Stop and the turn end follow that one.
+        if let Some(new_turn) = answer.pointer("/result/turnId").and_then(Value::as_str)
+            && let Some(l) = self.live.lock().get_mut(thread_id)
+        {
+            l.turn_id = Some(new_turn.to_string());
+        }
+        Ok(())
+    }
+
+    async fn compact_session(
+        &self,
+        req: &CompactionRequest,
+    ) -> Result<CompactionOutcome, ProviderError> {
+        let mut child = Command::new(exe(&self.binary))
+            .arg("app-server")
+            .envs(req.env.iter().cloned())
+            .current_dir(&req.cwd)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| ProviderError::Unavailable(format!("codex app-server: {e}")))?;
+        let stderr_task = child
+            .stderr
+            .take()
+            .map(|e| tokio::spawn(claude_session::read_stderr_tail(e)));
+        let stdin: claude_permissions::SharedStdin =
+            Arc::new(tokio::sync::Mutex::new(child.stdin.take()));
+        let Some(stdout) = child.stdout.take() else {
+            return Err(ProviderError::Protocol("missing codex stdout".into()));
+        };
+        let thread = req.provider_session_id.clone();
+        let exchange = async {
+            for msg in [
+                json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                        "params": { "clientInfo": { "name": "fondation-ultra", "version": "0.1.0" } } }),
+                json!({ "jsonrpc": "2.0", "id": 2, "method": "thread/resume",
+                        "params": { "threadId": thread, "cwd": req.cwd.display().to_string(), "excludeTurns": true } }),
+            ] {
+                write_line_checked(&stdin, &format!("{msg}\n")).await?;
+            }
+            let mut reader = BufReader::new(stdout);
+            let mut buf = Vec::new();
+            let mut scan = codex_items::CodexCompactScan::new(&thread);
+            while let Ok(Some(line)) =
+                line_reader::next_line_lossy(&mut reader, &mut buf, line_reader::MAX_LINE_BYTES)
+                    .await
+            {
+                let Ok(v) = serde_json::from_str::<Value>(&line) else {
+                    continue;
+                };
+                // Requests of the app-server: nothing to approve while compacting.
+                if let (Some(method), Some(rpc_id)) =
+                    (v.get("method").and_then(Value::as_str), v.get("id"))
+                {
+                    claude_permissions::write_line(
+                        &stdin,
+                        &codex_approvals::unsupported_answer_line(rpc_id, method),
+                    )
+                    .await;
+                    continue;
+                }
+                match scan.observe(&v) {
+                    codex_items::CompactStep::Continue => {}
+                    codex_items::CompactStep::Send(msg) => {
+                        write_line_checked(&stdin, &format!("{msg}\n")).await?;
+                    }
+                    codex_items::CompactStep::Done(r) => return r,
+                }
+            }
+            scan.at_eof()
+        };
+        let out = match tokio::time::timeout(COMPACT_TIMEOUT, exchange).await {
+            Ok(out) => out,
+            Err(_) => Err(ProviderError::Unavailable(
+                "Codex did not finish compacting within 5 minutes".into(),
+            )),
+        };
+        let _ = stop_child_gracefully(&mut child, &stdin).await;
+        let tail = bounded_stderr_tail(stderr_task).await;
+        out.map_err(|e| match e {
+            ProviderError::Unavailable(m) if !tail.trim().is_empty() => ProviderError::Unavailable(
+                format!("{m}: {}", tail.trim().lines().last().unwrap_or("")),
+            ),
+            other => other,
+        })
+    }
+
     async fn resolve_request(
         &self,
         _thread_id: &str,
@@ -3281,20 +3693,21 @@ impl ProviderAdapter for CodexAppServerAdapter {
     ) -> Result<(), ProviderError> {
         let is_form = self
             .approvals
-            .peek(request_id, |p| p.method == codex_approvals::USER_INPUT_METHOD)
+            .peek(request_id, |p| {
+                p.method == codex_approvals::USER_INPUT_METHOD
+            })
             .unwrap_or(false);
         if !is_form {
-            return self.resolve_request(thread_id, request_id, true, text).await;
+            return self
+                .resolve_request(thread_id, request_id, true, text)
+                .await;
         }
         let Some(p) = self.approvals.take(request_id) else {
             return Ok(());
         };
         claude_permissions::write_line(
             &p.stdin,
-            &codex_approvals::response_line(
-                &p.rpc_id,
-                codex_approvals::user_input_result(answers),
-            ),
+            &codex_approvals::response_line(&p.rpc_id, codex_approvals::user_input_result(answers)),
         )
         .await;
         Ok(())
@@ -3383,13 +3796,91 @@ impl ProviderAdapter for CodexAppServerAdapter {
 /// How long Stop waits for Codex to end an interrupted turn before SIGTERM.
 const CODEX_INTERRUPT_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// Live state of a running Codex turn, shared with approval answers and Stop.
+/// Answers awaited by requests sent on a live Codex connection (`turn/steer`), by string id.
+type CodexWaiters = Arc<Mutex<HashMap<String, oneshot::Sender<Value>>>>;
+
+/// Most time a native compaction (`compact_session`) may take.
+const COMPACT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// Writes `line` to a provider's stdin, failing when the process is gone.
+async fn write_line_checked(
+    stdin: &claude_permissions::SharedStdin,
+    line: &str,
+) -> Result<(), ProviderError> {
+    let mut guard = stdin.lock().await;
+    let Some(w) = guard.as_mut() else {
+        return Err(ProviderError::Unavailable(
+            "the provider process is gone".into(),
+        ));
+    };
+    let written = async {
+        w.write_all(line.as_bytes()).await?;
+        w.flush().await
+    }
+    .await;
+    if let Err(e) = written {
+        *guard = None;
+        return Err(ProviderError::Io(e));
+    }
+    Ok(())
+}
+
+/// Codex `turn/steer`: `text` joins the running turn `turn_id` of `codex_thread`.
+pub fn codex_steer_request(
+    rpc_id: &str,
+    codex_thread: &str,
+    turn_id: &str,
+    steer_id: &str,
+    text: &str,
+) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": rpc_id,
+        "method": "turn/steer",
+        "params": {
+            "threadId": codex_thread,
+            "expectedTurnId": turn_id,
+            "input": [{ "type": "text", "text": text }],
+            "clientUserMessageId": steer_id,
+        }
+    })
+}
+
+/// How long `steer_turn` waits for Codex to accept a steered message.
+const CODEX_STEER_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Live state of a running Codex turn, shared with approval answers, steer and Stop.
 #[derive(Clone)]
 struct CodexLive {
     stdin: codex_approvals::SharedStdin,
     codex_thread: Option<String>,
     turn_id: Option<String>,
     cancelled: Arc<std::sync::atomic::AtomicBool>,
+    waiters: CodexWaiters,
+}
+
+/// `true` for a `turn/started`, `turn/completed` or `error` notification of another Codex
+/// thread (a sub-agent's) or of another turn than the bound ones. Unknown ids never filter.
+pub fn codex_foreign_event(v: &Value, thread: Option<&str>, turn: Option<&str>) -> bool {
+    let method = v.get("method").and_then(Value::as_str);
+    if !matches!(method, Some("turn/started" | "turn/completed" | "error")) {
+        return false;
+    }
+    let p = v.get("params");
+    let of_thread = p.and_then(|p| p.get("threadId")).and_then(Value::as_str);
+    if let (Some(bound), Some(t)) = (thread, of_thread)
+        && bound != t
+    {
+        return true;
+    }
+    // A new turn of the bound thread (after a steer) is ours: `turn/started` rebinds it.
+    if method == Some("turn/started") {
+        return false;
+    }
+    let of_turn = p
+        .and_then(|p| p.pointer("/turn/id").or_else(|| p.get("turnId")))
+        .and_then(Value::as_str);
+    matches!((turn, of_turn), (Some(bound), Some(t)) if bound != t)
 }
 
 impl CodexAppServerAdapter {
@@ -3441,6 +3932,7 @@ impl CodexAppServerAdapter {
                     params,
                     stdin: Arc::clone(stdin),
                     question_item: Some(item.clone()),
+                    approval_item: None,
                 },
             );
             let _ = tx.send(ProviderEvent::RequestOpened {
@@ -3476,6 +3968,16 @@ impl CodexAppServerAdapter {
             .unwrap_or_default();
         let card_id = format!("apr_{}", uuid::Uuid::now_v7().simple());
         let kind = codex_approvals::approval_kind(&card_id, method, &params, &files);
+        let now = now_ms();
+        let item = TurnItem {
+            id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+            thread_id: req.thread_id.clone(),
+            run_id: req.run_id.clone(),
+            ordinal: 0,
+            created_at_ms: now,
+            updated_at_ms: now,
+            kind,
+        };
         self.approvals.insert(
             card_id,
             codex_approvals::PendingCodexApproval {
@@ -3485,21 +3987,13 @@ impl CodexAppServerAdapter {
                 params,
                 stdin: Arc::clone(stdin),
                 question_item: None,
+                approval_item: Some(item.clone()),
             },
         );
-        let now = now_ms();
         let _ = tx.send(ProviderEvent::RequestOpened {
             thread_id: req.thread_id.clone(),
             run_id: req.run_id.clone(),
-            item: TurnItem {
-                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-                thread_id: req.thread_id.clone(),
-                run_id: req.run_id.clone(),
-                ordinal: 0,
-                created_at_ms: now,
-                updated_at_ms: now,
-                kind,
-            },
+            item,
         });
     }
 
@@ -3533,6 +4027,8 @@ pub struct AcpStdioAdapter {
     probe_state: Arc<Mutex<ProbeState>>,
     /// Serializes forced refreshes so two "Refresh models" taps run one probe.
     refresh_lock: Arc<tokio::sync::Mutex<()>>,
+    /// Permission requests of running turns waiting for the user.
+    permissions: acp_permissions::AcpPermissionRegistry,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -3551,7 +4047,9 @@ fn unix_now() -> u64 {
 /// Folders where provider CLIs are commonly installed, searched after `PATH`: a daemon started by
 /// launchd has a minimal PATH, and a login-shell PATH can miss tool-specific folders.
 pub fn common_bin_dirs() -> Vec<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default();
     let mut dirs = vec![
         home.join(".local/bin"),
         PathBuf::from("/opt/homebrew/bin"),
@@ -3646,7 +4144,13 @@ pub fn acp_brand(command: &str) -> Option<String> {
     ];
     known
         .iter()
-        .find(|(k, _)| if *k == "pi" { bin == "pi" || bin.starts_with("pi-") } else { bin.starts_with(k) })
+        .find(|(k, _)| {
+            if *k == "pi" {
+                bin == "pi" || bin.starts_with("pi-")
+            } else {
+                bin.starts_with(k)
+            }
+        })
         .map(|(_, v)| v.to_string())
 }
 
@@ -3688,7 +4192,13 @@ impl AcpStdioAdapter {
                 !a.starts_with("FONDATION_CREDENTIAL_ENV=")
                     && !a.starts_with("FONDATION_SETUP_FILE=")
             })
-            .map(|a| if gemini && a == "--experimental-acp" { "--acp".to_string() } else { a })
+            .map(|a| {
+                if gemini && a == "--experimental-acp" {
+                    "--acp".to_string()
+                } else {
+                    a
+                }
+            })
             .collect();
         Self {
             id: id.into(),
@@ -3702,6 +4212,7 @@ impl AcpStdioAdapter {
             probing: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             probe_state: Arc::new(Mutex::new(ProbeState::default())),
             refresh_lock: Arc::new(tokio::sync::Mutex::new(())),
+            permissions: Default::default(),
         }
     }
 
@@ -3920,216 +4431,37 @@ impl ProviderAdapter for AcpStdioAdapter {
             .current_dir(&req.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .kill_on_drop(true)
             .spawn()
             .map_err(|e| ProviderError::Unavailable(e.to_string()))?;
-
+        // Drained in the background: a crash shows its tail, a chatty agent never blocks.
+        let stderr_task = child
+            .stderr
+            .take()
+            .map(|e| tokio::spawn(claude_session::read_stderr_tail(e)));
         if let Some(pid) = child.id() {
             self.running_pids.lock().insert(req.thread_id.clone(), pid);
         }
-        let mut stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| ProviderError::Protocol("missing acp stdin".into()))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| ProviderError::Protocol("missing acp stdout".into()))?;
-
-        let init = json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "initialize",
-            "params": {
-                "protocolVersion": 1,
-                "clientCapabilities": {},
-                "clientInfo": { "name": "fondation-ultra", "version": "0.1.0" }
-            }
-        });
-        stdin.write_all(format!("{init}\n").as_bytes()).await?;
-        stdin.flush().await?;
+        let stdin: claude_permissions::SharedStdin =
+            Arc::new(tokio::sync::Mutex::new(child.stdin.take()));
 
         let _ = tx.send(ProviderEvent::TurnStarted {
             thread_id: req.thread_id.clone(),
             run_id: req.run_id.clone(),
         });
 
-        let mut reader = BufReader::new(stdout);
-        let mut line_buf = Vec::new();
         let msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
         let mut acc = String::new();
-        // A tool call or plan came after the last message chunk (see `acp_models::append_answer_chunk`).
-        let mut text_break = false;
-        let mut acp_session: Option<String> = None;
-        // An `opencode/retry` notice is shown until the first answer text arrives.
-        let mut retrying = false;
-        // Requests sent between `session/new` and the prompt, one at a time: the model
-        // (`session/set_config_option` or `session/set_model`, id 5) then the OpenCode agent
-        // (`session/set_mode`, id 4). The prompt (id 3) goes on the last reply.
-        let mut pre_prompt: std::collections::VecDeque<Value> = Default::default();
-        let mut waiting: Option<Value> = None;
-        // Continuity: the thread's ACP session is loaded (`session/load`, the agent replays it and
-        // keeps the context) when the agent supports it; a fresh session gets the conversation.
-        let mut loading: Option<String> = None;
-        let mut mcp_http = false;
-        let turn_model = req
-            .model_id
-            .as_deref()
-            .map(|m| m.rsplit('|').next().unwrap_or(m).trim().to_string())
-            .unwrap_or_default();
-
-        // Lossy and bounded: one bad line must not stop the read and strand the process.
-        while let Ok(Some(line)) =
-            line_reader::next_line_lossy(&mut reader, &mut line_buf, line_reader::MAX_LINE_BYTES)
-                .await
-        {
-            if let Ok(v) = serde_json::from_str::<Value>(&line) {
-                let reply_to_waiting = v.get("method").is_none()
-                    && waiting.is_some()
-                    && v.get("id") == waiting.as_ref();
-                if v.get("id") == Some(&json!(1)) && v.get("method").is_none() {
-                    mcp_http = v.pointer("/result/agentCapabilities/mcpCapabilities/http") == Some(&json!(true));
-                    let can_load = v.pointer("/result/agentCapabilities/loadSession") == Some(&json!(true));
-                    let mcp = if mcp_http { session_mcp::acp_servers(&req.session_mcp.servers) } else { json!([]) };
-                    let msg = match req.provider_session_id.clone().filter(|s| !s.is_empty() && can_load) {
-                        Some(sid) => {
-                            loading = Some(sid.clone());
-                            json!({ "jsonrpc": "2.0", "id": 2, "method": "session/load",
-                                    "params": { "sessionId": sid, "cwd": req.cwd.display().to_string(), "mcpServers": mcp } })
-                        }
-                        None => {
-                            with_lost_session_replay(&mut req);
-                            json!({ "jsonrpc": "2.0", "id": 2, "method": "session/new",
-                                    "params": { "cwd": req.cwd.display().to_string(), "mcpServers": mcp } })
-                        }
-                    };
-                    // A dead agent must fail the turn, not leave it waiting for an answer.
-                    stdin.write_all(format!("{msg}\n").as_bytes()).await?;
-                    stdin.flush().await?;
-                } else if loading.is_some() && v.get("id") == Some(&json!(2)) && v.get("error").is_some() {
-                    // Session gone on the agent side: a fresh one, with the conversation.
-                    loading = None;
-                    with_lost_session_replay(&mut req);
-                    let mcp = if mcp_http { session_mcp::acp_servers(&req.session_mcp.servers) } else { json!([]) };
-                    let msg = json!({ "jsonrpc": "2.0", "id": 2, "method": "session/new",
-                                      "params": { "cwd": req.cwd.display().to_string(), "mcpServers": mcp } });
-                    stdin.write_all(format!("{msg}\n").as_bytes()).await?;
-                    stdin.flush().await?;
-                } else if loading.is_some() && v.get("method").and_then(Value::as_str) == Some("session/update") {
-                    // History replayed by `session/load`: already in the thread, not shown again.
-                    continue;
-                } else if (v.get("id") == Some(&json!(2))
-                    && acp_session.is_none()
-                    && v.get("method").is_none())
-                    || reply_to_waiting
-                {
-                    if acp_session.is_none() {
-                        let result = v.get("result").cloned().unwrap_or(Value::Null);
-                        let sid = result
-                            .get("sessionId")
-                            .and_then(Value::as_str)
-                            .map(str::to_string)
-                            .or_else(|| loading.take())
-                            .unwrap_or_else(|| "s1".into());
-                        loading = None;
-                        let _ = tx.send(ProviderEvent::SessionBound {
-                            thread_id: req.thread_id.clone(),
-                            session_id: sid.clone(),
-                        });
-                        // The session's own list decides how the model is set (T3 applyModelSelection).
-                        let catalog = acp_models::parse_session_result(&result)
-                            .or_else(|| self.model_catalog());
-                        pre_prompt.extend(acp_models::set_model_request(
-                            catalog.as_ref(),
-                            &sid,
-                            &turn_model,
-                            5,
-                        ));
-                        pre_prompt.extend(acp_set_mode_request(
-                            &sid,
-                            req.model_options.as_ref(),
-                            4,
-                        ));
-                        acp_session = Some(sid);
-                    }
-                    if let Some(next) = pre_prompt.pop_front() {
-                        waiting = next.get("id").cloned();
-                        // A dead agent must fail the turn, not leave it waiting for an answer.
-                        stdin.write_all(format!("{next}\n").as_bytes()).await?;
-                        stdin.flush().await?;
-                        continue;
-                    }
-                    waiting = None;
-                    let sid = acp_session.clone().unwrap_or_else(|| "s1".into());
-                    let prompt = json!({
-                        "jsonrpc": "2.0",
-                        "id": 3,
-                        "method": "session/prompt",
-                        "params": {
-                            "sessionId": sid,
-                            "prompt": [{ "type": "text", "text": req.prompt_text() }]
-                        }
-                    });
-                    // A dead agent must fail the turn, not leave it waiting for an answer.
-                    stdin.write_all(format!("{prompt}\n").as_bytes()).await?;
-                    stdin.flush().await?;
-                } else if v.get("id") == Some(&json!(3)) && v.get("method").is_none() {
-                    if let Some(usage) = turn_usage::acp_usage(&v) {
-                        let _ = tx.send(ProviderEvent::TurnUsage {
-                            thread_id: req.thread_id.clone(),
-                            run_id: req.run_id.clone(),
-                            usage,
-                        });
-                    }
-                    break;
-                } else if v.get("method").and_then(Value::as_str) == Some("session/update")
-                    && let Some(chunk) = v
-                        .pointer("/params/update/content/text")
-                        .and_then(Value::as_str)
-                {
-                    if retrying {
-                        retrying = false;
-                        let _ = tx.send(ProviderEvent::ExtensionStatus {
-                            thread_id: req.thread_id.clone(),
-                            key: acp_models::RETRY_STATUS_KEY.into(),
-                            text: String::new(),
-                        });
-                    }
-                    acp_models::append_answer_chunk(&mut acc, chunk, std::mem::take(&mut text_break));
-                    let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                        id: msg_id.clone(),
-                        thread_id: req.thread_id.clone(),
-                        run_id: req.run_id.clone(),
-                        ordinal: 0,
-                        created_at_ms: now_ms(),
-                        updated_at_ms: now_ms(),
-                        kind: TurnItemKind::AssistantMessage {
-                            text: acc.clone(),
-                            streaming: true,
-                        },
-                    }));
-                } else if v.get("method").and_then(Value::as_str) == Some("session/update") {
-                    // Title, usage, config, commands, tool calls: the agent is alive even when it is
-                    // slow to answer (OpenCode reconnecting an MCP server, retrying its model).
-                    // A tool call or plan between two message chunks: the next text is a new paragraph.
-                    text_break |= !acc.is_empty() && acp_models::ends_text_segment(&v);
-                    if let Some(text) = acp_models::retry_status(&v, &self.label) {
-                        retrying = true;
-                        let _ = tx.send(ProviderEvent::ExtensionStatus {
-                            thread_id: req.thread_id.clone(),
-                            key: acp_models::RETRY_STATUS_KEY.into(),
-                            text,
-                        });
-                    }
-                    let _ = tx.send(ProviderEvent::AgentActivity {
-                        thread_id: req.thread_id.clone(),
-                        run_id: req.run_id.clone(),
-                    });
-                }
+        let ending = match child.stdout.take() {
+            Some(stdout) => {
+                self.acp_session(&mut req, &stdin, stdout, &msg_id, &mut acc, &tx)
+                    .await
             }
-        }
+            None => AcpEnding::Exited,
+        };
 
+        // One exit path for every ending: text closed, process stopped, pid and cards cleared.
         if !acc.is_empty() {
             let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
                 id: msg_id,
@@ -4144,17 +4476,89 @@ impl ProviderAdapter for AcpStdioAdapter {
                 },
             }));
         }
-
-        let _ = child.kill().await;
+        let status = stop_child_gracefully(&mut child, &stdin).await;
+        let stderr_tail = bounded_stderr_tail(stderr_task).await;
         self.running_pids.lock().remove(&req.thread_id);
-        let _ = tx.send(ProviderEvent::TurnCompleted {
-            thread_id: req.thread_id,
-            run_id: req.run_id,
-        });
+        let gone = self.permissions.drain_thread(&req.thread_id);
+        close_question_items(
+            gone.into_iter()
+                .map(|p| p.item)
+                .chain(self.permissions.take_closed(&req.thread_id)),
+            &tx,
+        );
+        let failure = match ending {
+            AcpEnding::Completed => None,
+            AcpEnding::Failed {
+                code,
+                message,
+                detail,
+            } => Some((code, message, detail)),
+            AcpEnding::Exited => {
+                let f = acp_exit_failure(&self.label, status.and_then(|s| s.code()), &stderr_tail);
+                Some((f.code, f.message, f.detail))
+            }
+        };
+        match failure {
+            None => {
+                let _ = tx.send(ProviderEvent::TurnCompleted {
+                    thread_id: req.thread_id,
+                    run_id: req.run_id,
+                });
+            }
+            Some((code, message, detail)) => {
+                tracing::warn!(thread_id = %req.thread_id, code = %code, "acp turn failed: {message}");
+                let tail = stderr_tail.trim();
+                let detail = match (detail, tail.is_empty()) {
+                    (Some(d), false) => Some(format!("{d}\nstderr (last lines):\n{tail}")),
+                    (Some(d), true) => Some(d),
+                    (None, false) => Some(tail.to_string()),
+                    (None, true) => None,
+                };
+                let _ = tx.send(ProviderEvent::TurnFailed {
+                    thread_id: req.thread_id,
+                    run_id: req.run_id,
+                    code,
+                    message,
+                    detail,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    async fn resolve_request(
+        &self,
+        _thread_id: &str,
+        request_id: &str,
+        approved: bool,
+        text: Option<String>,
+    ) -> Result<(), ProviderError> {
+        let Some(p) = self.permissions.take(request_id) else {
+            return Ok(());
+        };
+        let session = text.as_deref() == Some(acp_permissions::APPROVE_SESSION_TEXT);
+        let result = acp_permissions::decision_result(&p.params, approved, session);
+        claude_permissions::write_line(
+            &p.stdin,
+            &acp_permissions::response_line(&p.rpc_id, result),
+        )
+        .await;
         Ok(())
     }
 
     async fn cancel_turn(&self, thread_id: &str) -> Result<(), ProviderError> {
+        // Open permission requests are answered `cancelled` so the agent never waits on them;
+        // their cards close when the turn ends.
+        let open = self.permissions.drain_thread(thread_id);
+        for p in &open {
+            claude_permissions::write_line(
+                &p.stdin,
+                &acp_permissions::response_line(&p.rpc_id, acp_permissions::cancelled_result()),
+            )
+            .await;
+        }
+        self.permissions
+            .park_closed(open.into_iter().map(|p| p.item));
         // The pid stays registered until the process exits (end of `run_turn`), so a process that
         // ignores SIGTERM can still be force-stopped.
         let pid = { self.running_pids.lock().get(thread_id).copied() };
@@ -4176,6 +4580,448 @@ impl ProviderAdapter for AcpStdioAdapter {
                 .await;
         }
         Ok(())
+    }
+}
+
+/// How a provider process ended its turn, for the single exit path of ACP turns.
+enum AcpEnding {
+    /// The agent answered `session/prompt`.
+    Completed,
+    /// The agent refused a request or the turn: shown as is.
+    Failed {
+        code: String,
+        message: String,
+        detail: Option<String>,
+    },
+    /// Output stopped before the prompt's answer (crash, closed pipe).
+    Exited,
+}
+
+impl AcpEnding {
+    fn failed(code: &str, message: String, detail: Option<String>) -> Self {
+        Self::Failed {
+            code: code.into(),
+            message,
+            detail,
+        }
+    }
+}
+
+/// An ACP agent that stopped before answering the prompt: its exit code and last stderr line.
+pub fn acp_exit_failure(label: &str, exit_code: Option<i32>, stderr_tail: &str) -> CodexFailure {
+    let f = codex_exit_failure(exit_code, stderr_tail);
+    CodexFailure {
+        message: f.message.replacen("Codex", label, 1),
+        ..f
+    }
+}
+
+/// Message of a JSON-RPC error answer.
+fn rpc_error_text(v: &Value) -> String {
+    let e = v.get("error");
+    let msg = e
+        .and_then(|e| e.get("message"))
+        .and_then(Value::as_str)
+        .unwrap_or("no message");
+    match e.and_then(|e| e.get("data")).filter(|d| !d.is_null()) {
+        Some(d) => format!("{msg} ({d})"),
+        None => msg.to_string(),
+    }
+}
+
+/// How long a provider whose stdin was closed gets to exit (and persist its session) before
+/// it is killed.
+const CHILD_EXIT_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Ends a provider process: stdin closed first so it can save its session and exit, then a
+/// bounded wait, then SIGKILL. Returns the exit status when it exited on its own.
+async fn stop_child_gracefully(
+    child: &mut tokio::process::Child,
+    stdin: &claude_permissions::SharedStdin,
+) -> Option<std::process::ExitStatus> {
+    claude_permissions::close(stdin).await;
+    match tokio::time::timeout(CHILD_EXIT_GRACE, child.wait()).await {
+        Ok(status) => status.ok(),
+        Err(_) => {
+            let _ = child.kill().await;
+            None
+        }
+    }
+}
+
+/// The stderr tail of a reader task, waiting at most 2 seconds (a grandchild may keep the pipe).
+async fn bounded_stderr_tail(task: Option<tokio::task::JoinHandle<String>>) -> String {
+    match task {
+        Some(mut t) => tokio::time::timeout(std::time::Duration::from_secs(2), &mut t)
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_else(|| {
+                t.abort();
+                String::new()
+            }),
+        None => String::new(),
+    }
+}
+
+/// Writes one JSON-RPC message; `false` when the agent's stdin is gone.
+async fn acp_write(stdin: &claude_permissions::SharedStdin, msg: &Value) -> bool {
+    claude_permissions::write_line(stdin, &format!("{msg}\n")).await;
+    stdin.lock().await.is_some()
+}
+
+impl AcpStdioAdapter {
+    /// The JSON-RPC exchange of one ACP turn: initialize, session load or new, model and mode,
+    /// prompt. Streams the answer into `acc` (row `msg_id`) and says how it ended; the caller
+    /// stops the process and sends the turn's end.
+    async fn acp_session(
+        &self,
+        req: &mut TurnRequest,
+        stdin: &claude_permissions::SharedStdin,
+        stdout: tokio::process::ChildStdout,
+        msg_id: &str,
+        acc: &mut String,
+        tx: &mpsc::UnboundedSender<ProviderEvent>,
+    ) -> AcpEnding {
+        let init = json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": 1,
+                "clientCapabilities": {},
+                "clientInfo": { "name": "fondation-ultra", "version": "0.1.0" }
+            }
+        });
+        // A dead agent must fail the turn, not leave it waiting for an answer.
+        if !acp_write(stdin, &init).await {
+            return AcpEnding::Exited;
+        }
+
+        let mut reader = BufReader::new(stdout);
+        let mut line_buf = Vec::new();
+        let mut skipped = 0usize;
+        let mut skipped_shown = 0usize;
+        // A tool call or plan came after the last message chunk (see `acp_models::append_answer_chunk`).
+        let mut text_break = false;
+        let mut acp_session: Option<String> = None;
+        // An `opencode/retry` notice is shown until the first answer text arrives.
+        let mut retrying = false;
+        // Requests sent between `session/new` and the prompt, one at a time: the model
+        // (`session/set_config_option` or `session/set_model`, id 5) then the OpenCode agent
+        // (`session/set_mode`, id 4). The prompt (id 3) goes on the last reply.
+        let mut pre_prompt: std::collections::VecDeque<Value> = Default::default();
+        let mut waiting: Option<Value> = None;
+        // Continuity: the thread's ACP session is loaded (`session/load`, the agent replays it and
+        // keeps the context) when the agent supports it; a fresh session gets the conversation.
+        let mut loading: Option<String> = None;
+        let mut mcp_http = false;
+        let turn_model = req
+            .model_id
+            .as_deref()
+            .map(|m| m.rsplit('|').next().unwrap_or(m).trim().to_string())
+            .unwrap_or_default();
+        let label = self.label.clone();
+        let (thread_id, run_id) = (req.thread_id.clone(), req.run_id.clone());
+        let notice = |message: String| {
+            let now = now_ms();
+            ProviderEvent::ItemUpserted(TurnItem {
+                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                thread_id: thread_id.clone(),
+                run_id: run_id.clone(),
+                ordinal: 0,
+                created_at_ms: now,
+                updated_at_ms: now,
+                kind: TurnItemKind::SystemNotice {
+                    level: "warning".into(),
+                    message,
+                },
+            })
+        };
+
+        // Lossy and bounded: one bad line must not stop the read and strand the process.
+        while let Ok(Some(line)) = line_reader::next_line_counted(
+            &mut reader,
+            &mut line_buf,
+            line_reader::MAX_LINE_BYTES,
+            &mut skipped,
+        )
+        .await
+        {
+            if skipped > skipped_shown {
+                skipped_shown = skipped;
+                let _ = tx.send(oversized_line_notice(req, &label));
+            }
+            let Ok(v) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
+            let method = v.get("method").and_then(Value::as_str);
+            // A request of the agent (it waits for the answer): permissions become cards,
+            // anything else is refused at once so the agent never waits on it.
+            if let (Some(method), Some(rpc_id)) = (method, v.get("id")) {
+                self.on_agent_request(req, method, rpc_id, &v, stdin, tx)
+                    .await;
+                continue;
+            }
+            let reply_to_waiting =
+                method.is_none() && waiting.is_some() && v.get("id") == waiting.as_ref();
+            let is_reply = |id: i64| method.is_none() && v.get("id") == Some(&json!(id));
+            if is_reply(1) {
+                if v.get("error").is_some() {
+                    return AcpEnding::failed(
+                        "provider_error",
+                        format!("{label} refused to start: {}", rpc_error_text(&v)),
+                        None,
+                    );
+                }
+                mcp_http = v.pointer("/result/agentCapabilities/mcpCapabilities/http")
+                    == Some(&json!(true));
+                let can_load =
+                    v.pointer("/result/agentCapabilities/loadSession") == Some(&json!(true));
+                let mcp = if mcp_http {
+                    session_mcp::acp_servers(&req.session_mcp.servers)
+                } else {
+                    json!([])
+                };
+                let msg = match req
+                    .provider_session_id
+                    .clone()
+                    .filter(|s| !s.is_empty() && can_load)
+                {
+                    Some(sid) => {
+                        loading = Some(sid.clone());
+                        json!({ "jsonrpc": "2.0", "id": 2, "method": "session/load",
+                                "params": { "sessionId": sid, "cwd": req.cwd.display().to_string(), "mcpServers": mcp } })
+                    }
+                    None => {
+                        with_lost_session_replay(req);
+                        json!({ "jsonrpc": "2.0", "id": 2, "method": "session/new",
+                                "params": { "cwd": req.cwd.display().to_string(), "mcpServers": mcp } })
+                    }
+                };
+                if !acp_write(stdin, &msg).await {
+                    return AcpEnding::Exited;
+                }
+            } else if loading.is_some() && is_reply(2) && v.get("error").is_some() {
+                // Session gone on the agent side: a fresh one, with the conversation.
+                loading = None;
+                with_lost_session_replay(req);
+                let mcp = if mcp_http {
+                    session_mcp::acp_servers(&req.session_mcp.servers)
+                } else {
+                    json!([])
+                };
+                let msg = json!({ "jsonrpc": "2.0", "id": 2, "method": "session/new",
+                                  "params": { "cwd": req.cwd.display().to_string(), "mcpServers": mcp } });
+                if !acp_write(stdin, &msg).await {
+                    return AcpEnding::Exited;
+                }
+            } else if acp_session.is_none() && is_reply(2) && v.get("error").is_some() {
+                return AcpEnding::failed(
+                    "session_failed",
+                    format!("{label} could not open a session: {}", rpc_error_text(&v)),
+                    None,
+                );
+            } else if loading.is_some() && method == Some("session/update") {
+                // History replayed by `session/load`: already in the thread, not shown again.
+                continue;
+            } else if (is_reply(2) && acp_session.is_none()) || reply_to_waiting {
+                if reply_to_waiting && v.get("error").is_some() {
+                    // The turn still runs, on the agent's current model or mode: say so.
+                    let what = if waiting == Some(json!(5)) {
+                        "model"
+                    } else {
+                        "mode"
+                    };
+                    let _ = tx.send(notice(format!(
+                        "{label} did not switch to the selected {what}: {}. This turn uses the agent's current {what}.",
+                        rpc_error_text(&v)
+                    )));
+                }
+                if acp_session.is_none() {
+                    let result = v.get("result").cloned().unwrap_or(Value::Null);
+                    let Some(sid) = result
+                        .get("sessionId")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                        .or_else(|| loading.take())
+                    else {
+                        return AcpEnding::failed(
+                            "session_failed",
+                            format!("{label} opened no session (no session id in its answer)."),
+                            Some(v.to_string()),
+                        );
+                    };
+                    loading = None;
+                    let _ = tx.send(ProviderEvent::SessionBound {
+                        thread_id: req.thread_id.clone(),
+                        session_id: sid.clone(),
+                    });
+                    // The session's own list decides how the model is set (T3 applyModelSelection).
+                    let catalog =
+                        acp_models::parse_session_result(&result).or_else(|| self.model_catalog());
+                    pre_prompt.extend(acp_models::set_model_request(
+                        catalog.as_ref(),
+                        &sid,
+                        &turn_model,
+                        5,
+                    ));
+                    pre_prompt.extend(acp_set_mode_request(&sid, req.model_options.as_ref(), 4));
+                    acp_session = Some(sid);
+                }
+                if let Some(next) = pre_prompt.pop_front() {
+                    waiting = next.get("id").cloned();
+                    if !acp_write(stdin, &next).await {
+                        return AcpEnding::Exited;
+                    }
+                    continue;
+                }
+                waiting = None;
+                let Some(sid) = acp_session.clone() else {
+                    return AcpEnding::Exited;
+                };
+                let prompt = json!({
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "session/prompt",
+                    "params": {
+                        "sessionId": sid,
+                        "prompt": [{ "type": "text", "text": req.prompt_text() }]
+                    }
+                });
+                if !acp_write(stdin, &prompt).await {
+                    return AcpEnding::Exited;
+                }
+            } else if is_reply(3) {
+                if v.get("error").is_some() {
+                    return AcpEnding::failed(
+                        "provider_error",
+                        format!("{label}: {}", rpc_error_text(&v)),
+                        None,
+                    );
+                }
+                if let Some(usage) = turn_usage::acp_usage(&v) {
+                    let _ = tx.send(ProviderEvent::TurnUsage {
+                        thread_id: req.thread_id.clone(),
+                        run_id: req.run_id.clone(),
+                        usage,
+                    });
+                }
+                if v.pointer("/result/stopReason").and_then(Value::as_str) == Some("cancelled") {
+                    return AcpEnding::failed(
+                        "interrupted",
+                        format!("{label} stopped the turn."),
+                        None,
+                    );
+                }
+                return AcpEnding::Completed;
+            } else if method == Some("session/update")
+                && let Some(chunk) = v
+                    .pointer("/params/update/content/text")
+                    .and_then(Value::as_str)
+            {
+                if retrying {
+                    retrying = false;
+                    let _ = tx.send(ProviderEvent::ExtensionStatus {
+                        thread_id: req.thread_id.clone(),
+                        key: acp_models::RETRY_STATUS_KEY.into(),
+                        text: String::new(),
+                    });
+                }
+                acp_models::append_answer_chunk(acc, chunk, std::mem::take(&mut text_break));
+                let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
+                    id: msg_id.to_string(),
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                    ordinal: 0,
+                    created_at_ms: now_ms(),
+                    updated_at_ms: now_ms(),
+                    kind: TurnItemKind::AssistantMessage {
+                        text: acc.clone(),
+                        streaming: true,
+                    },
+                }));
+            } else if method == Some("session/update") {
+                // Title, usage, config, commands, tool calls: the agent is alive even when it is
+                // slow to answer (OpenCode reconnecting an MCP server, retrying its model).
+                // A tool call or plan between two message chunks: the next text is a new paragraph.
+                text_break |= !acc.is_empty() && acp_models::ends_text_segment(&v);
+                if let Some(text) = acp_models::retry_status(&v, &label) {
+                    retrying = true;
+                    let _ = tx.send(ProviderEvent::ExtensionStatus {
+                        thread_id: req.thread_id.clone(),
+                        key: acp_models::RETRY_STATUS_KEY.into(),
+                        text,
+                    });
+                }
+                let _ = tx.send(ProviderEvent::AgentActivity {
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                });
+            }
+        }
+        AcpEnding::Exited
+    }
+
+    /// A JSON-RPC request of the agent. `session/request_permission` opens an approval card
+    /// (answered by `resolve_request`), or is allowed at once in Full access; any other method
+    /// gets a `-32601` error so the agent never waits.
+    async fn on_agent_request(
+        &self,
+        req: &TurnRequest,
+        method: &str,
+        rpc_id: &Value,
+        v: &Value,
+        stdin: &claude_permissions::SharedStdin,
+        tx: &mpsc::UnboundedSender<ProviderEvent>,
+    ) {
+        if method != acp_permissions::PERMISSION_METHOD {
+            tracing::info!(thread_id = %req.thread_id, method, "acp_agent_request_unsupported");
+            claude_permissions::write_line(
+                stdin,
+                &acp_permissions::method_not_found_line(rpc_id, method),
+            )
+            .await;
+            return;
+        }
+        let params = v.get("params").cloned().unwrap_or(json!({}));
+        if req.runtime_mode == RuntimeMode::FullAccess {
+            let result = acp_permissions::decision_result(&params, true, false);
+            claude_permissions::write_line(stdin, &acp_permissions::response_line(rpc_id, result))
+                .await;
+            return;
+        }
+        let card_id = format!("apr_{}", uuid::Uuid::now_v7().simple());
+        let now = now_ms();
+        let item = TurnItem {
+            id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+            thread_id: req.thread_id.clone(),
+            run_id: req.run_id.clone(),
+            ordinal: 0,
+            created_at_ms: now,
+            updated_at_ms: now,
+            kind: acp_permissions::card_kind(&card_id, &params),
+        };
+        self.permissions.insert(
+            card_id,
+            acp_permissions::PendingAcpPermission {
+                thread_id: req.thread_id.clone(),
+                rpc_id: rpc_id.clone(),
+                params,
+                stdin: Arc::clone(stdin),
+                item: item.clone(),
+            },
+        );
+        let _ = tx.send(ProviderEvent::RequestOpened {
+            thread_id: req.thread_id.clone(),
+            run_id: req.run_id.clone(),
+            item,
+        });
+    }
+
+    /// Open permission cards of a thread (tests and diagnostics).
+    pub fn open_approvals(&self, thread_id: &str) -> usize {
+        self.permissions.open_count(thread_id)
     }
 }
 
@@ -4297,13 +5143,21 @@ impl ProviderRegistry {
                     .or_else(|| defaults.map(|(b, _)| b.to_string()))
                     .unwrap_or_else(|| kind.to_string());
                 let mut args = cfg.args.clone();
-                if cfg.binary_path.as_deref().is_none_or(|b| b.trim().is_empty())
+                if cfg
+                    .binary_path
+                    .as_deref()
+                    .is_none_or(|b| b.trim().is_empty())
                     && let Some((_, default_args)) = defaults
                     && !args.iter().any(|a| default_args.contains(&a.as_str()))
                 {
                     args.extend(default_args.iter().map(|a| a.to_string()));
                 }
-                Arc::new(AcpStdioAdapter::new(cfg.instance_id.clone(), cfg.label.clone(), binary, args))
+                Arc::new(AcpStdioAdapter::new(
+                    cfg.instance_id.clone(),
+                    cfg.label.clone(),
+                    binary,
+                    args,
+                ))
             }
         };
         self.register(adapter);
@@ -4335,7 +5189,10 @@ impl ProviderRegistry {
     /// Instances listed as one with another: a config with a T3 native driver kind (`opencode`,
     /// `gemini`, `kiro`) runs the same CLI over ACP as the registry instance of that product
     /// (`opencode-acp`), so the list shows the ACP one only. The merged id still routes its turns.
-    fn merged_duplicates(&self, map: &HashMap<String, Arc<dyn ProviderAdapter>>) -> HashSet<String> {
+    fn merged_duplicates(
+        &self,
+        map: &HashMap<String, Arc<dyn ProviderAdapter>>,
+    ) -> HashSet<String> {
         let display = self.display.read();
         let native = |id: &str| {
             display
@@ -4377,7 +5234,11 @@ impl ProviderRegistry {
         let adapters: Vec<Arc<dyn ProviderAdapter>> = {
             let map = self.instances.read();
             let merged = self.merged_duplicates(&map);
-            let mut keys: Vec<_> = map.keys().filter(|k| !merged.contains(*k)).cloned().collect();
+            let mut keys: Vec<_> = map
+                .keys()
+                .filter(|k| !merged.contains(*k))
+                .cloned()
+                .collect();
             keys.sort();
             keys.into_iter()
                 .filter_map(|k| map.get(&k).cloned())
@@ -4564,8 +5425,15 @@ mod acp_auth_tests {
         reg.register_from_config(&cfg("opencode", "opencode", None, &[]));
         let a = reg.get("opencode").unwrap();
         assert_eq!(a.brand().as_deref(), Some("opencode"));
-        assert!(a.binary().unwrap().ends_with("opencode"), "{:?}", a.binary());
-        assert!(reg.list_ids().contains(&"opencode".to_string()), "alone it is listed");
+        assert!(
+            a.binary().unwrap().ends_with("opencode"),
+            "{:?}",
+            a.binary()
+        );
+        assert!(
+            reg.list_ids().contains(&"opencode".to_string()),
+            "alone it is listed"
+        );
         // With the registry ACP instance of the same product, the list shows one OpenCode.
         reg.register_from_config(&cfg("opencode-acp", "acp", Some("opencode"), &["acp"]));
         let ids = reg.list_ids();
@@ -4587,7 +5455,10 @@ mod acp_auth_tests {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&exe_path, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
-        assert_eq!(resolve_binary(&exe_path.display().to_string()), Some(exe_path.clone()));
+        assert_eq!(
+            resolve_binary(&exe_path.display().to_string()),
+            Some(exe_path.clone())
+        );
         assert_eq!(resolve_binary(&plain.display().to_string()), None);
         assert_eq!(resolve_binary("fondation-no-such-binary-7f3a"), None);
         assert_eq!(resolve_binary("  "), None);

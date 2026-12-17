@@ -228,7 +228,9 @@ mod tests {
         assert!(parse(&json!({})).is_none());
         assert!(parse(&json!({ "questions": [] })).is_none());
         // A question without text would shift the ids of the others.
-        assert!(parse(&json!({ "questions": [{ "header": "x" }, { "question": "ok" }] })).is_none());
+        assert!(
+            parse(&json!({ "questions": [{ "header": "x" }, { "question": "ok" }] })).is_none()
+        );
     }
 
     #[test]
@@ -242,8 +244,14 @@ mod tests {
         let r = answer_response(&input(), Some("toolu_9"), &a);
         assert_eq!(r["behavior"], "allow");
         assert_eq!(r["toolUseID"], "toolu_9");
-        assert_eq!(r["updatedInput"]["answers"]["Which auth method?"], "API key");
-        assert_eq!(r["updatedInput"]["answers"]["Which platforms?"], "iOS, macOS");
+        assert_eq!(
+            r["updatedInput"]["answers"]["Which auth method?"],
+            "API key"
+        );
+        assert_eq!(
+            r["updatedInput"]["answers"]["Which platforms?"],
+            "iOS, macOS"
+        );
         // The original input is kept around the answers.
         assert_eq!(r["updatedInput"]["questions"], input()["questions"]);
         assert_eq!(r["updatedInput"]["metadata"]["source"], "x");

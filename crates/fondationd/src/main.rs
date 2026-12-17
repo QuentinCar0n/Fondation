@@ -15,6 +15,7 @@ use fondation_providers::{
 use fondation_remote::{FondationRuntime, current_rss_kb, detect_tailscale_ip_passive, serve_http};
 use fondation_store::FondationStore;
 
+mod cli_daemon;
 mod connect_cmd;
 mod data_dir_lock;
 mod import_t3;
@@ -264,6 +265,13 @@ fn replay_enabled() -> bool {
     cfg!(debug_assertions) || flag("FONDATION_ENABLE_REPLAY") || !flag("FONDATION_EMBEDDED")
 }
 
+/// Test configuration only: scripted agents and nothing else. The E2E user bench sets it so a
+/// thread created in the app with its default provider never starts a real, paid agent, and the
+/// throwaway daemon does not pick up the user's Claude accounts.
+fn replay_only() -> bool {
+    replay_enabled() && std::env::var("FONDATION_REPLAY_ONLY").is_ok_and(|v| v == "1")
+}
+
 /// Server mode only: one daemon per data directory. A second `fondationd up` on the same directory
 /// ends here with one line and `EXIT_DATA_DIR_LOCKED`, before it touches the store or the index.
 fn lock_data_dir_or_exit(data_dir: &Path) -> Arc<data_dir_lock::DataDirLock> {
@@ -341,6 +349,134 @@ fn spawn_sidecar_writer(
     });
 }
 
+/// A CLI read that failed: the error on stderr, exit 1 (never a panic).
+fn or_exit<T, E: std::fmt::Display>(r: Result<T, E>) -> T {
+    r.unwrap_or_else(|e| {
+        eprintln!("fondationd: {e}");
+        std::process::exit(1);
+    })
+}
+
+/// Exit code of a CLI command run through the daemon: the refusal on stderr, 1.
+fn report_via_daemon(r: Result<(), String>) -> i32 {
+    match r {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("{e}");
+            1
+        }
+    }
+}
+
+async fn thread_via_daemon(d: &cli_daemon::Daemon, action: ThreadAction) -> i32 {
+    report_via_daemon(
+        async {
+            match action {
+                ThreadAction::List => {
+                    let shell = d.get("/api/shell").await?;
+                    for t in shell["active_threads"].as_array().into_iter().flatten() {
+                        println!(
+                            "{} | {:14} | +{} -{} | {}",
+                            t["id"].as_str().unwrap_or_default(),
+                            t["provider_instance_id"].as_str().unwrap_or_default(),
+                            t["diff_added"],
+                            t["diff_removed"],
+                            t["title"].as_str().unwrap_or_default()
+                        );
+                    }
+                }
+                ThreadAction::Read { thread_id } => {
+                    let page = d.get(&format!("/api/threads/{thread_id}")).await?;
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&page).map_err(|e| e.to_string())?
+                    );
+                }
+                ThreadAction::Search { query } => {
+                    let hits = d.get(&cli_daemon::search_path(&query)).await?;
+                    for h in hits.as_array().into_iter().flatten() {
+                        println!(
+                            "{}#{} ({}): {}",
+                            h["thread_id"].as_str().unwrap_or_default(),
+                            h["ordinal"],
+                            h["thread_title"].as_str().unwrap_or_default(),
+                            h["snippet"].as_str().unwrap_or_default()
+                        );
+                    }
+                }
+                ThreadAction::Settle { thread_id } => {
+                    d.dispatch(&CommandEnvelope {
+                        idempotency_key: format!("cli_settle_{thread_id}"),
+                        command: OrchestrationCommand::SettleThread {
+                            thread_id: thread_id.clone(),
+                            settled: true,
+                        },
+                    })
+                    .await?;
+                    println!("Settled {thread_id}");
+                }
+            }
+            Ok(())
+        }
+        .await,
+    )
+}
+
+async fn project_via_daemon(d: &cli_daemon::Daemon, action: ProjectAction) -> i32 {
+    report_via_daemon(
+        async {
+            match action {
+                ProjectAction::List => {
+                    let shell = d.get("/api/shell").await?;
+                    for p in shell["projects"].as_array().into_iter().flatten() {
+                        println!(
+                            "{} [{}] {} -> {}",
+                            p["id"].as_str().unwrap_or_default(),
+                            p["monogram"].as_str().unwrap_or_default(),
+                            p["name"].as_str().unwrap_or_default(),
+                            p["root_path"].as_str().unwrap_or_default()
+                        );
+                    }
+                }
+                ProjectAction::Add { name, root_path } => {
+                    let pid = format!("prj_{}", uuid::Uuid::now_v7().simple());
+                    d.dispatch(&CommandEnvelope {
+                        idempotency_key: format!("cli_add_{pid}"),
+                        command: OrchestrationCommand::CreateProject {
+                            project_id: pid.clone(),
+                            name,
+                            root_path: root_path.display().to_string(),
+                        },
+                    })
+                    .await?;
+                    println!("Added project {pid}");
+                }
+            }
+            Ok(())
+        }
+        .await,
+    )
+}
+
+async fn diagnostics_via_daemon(d: &cli_daemon::Daemon, vacuum: bool) -> i32 {
+    report_via_daemon(
+        async {
+            if vacuum {
+                d.post("/api/diagnostics/reclaim", &serde_json::json!({}))
+                    .await?;
+                println!("SQLite space reclaimed by the running daemon.");
+            }
+            let report = d.get("/api/diagnostics").await?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?
+            );
+            Ok(())
+        }
+        .await,
+    )
+}
+
 /// A CLI command: the daemon's refusal goes to stderr and the process exits 1 (no panic).
 fn dispatch_or_exit(
     rt: &Arc<FondationRuntime>,
@@ -352,13 +488,31 @@ fn dispatch_or_exit(
     })
 }
 
+/// A CLI command: a store that cannot open is reported on stderr and the process exits 1.
 fn init_runtime(data_dir: &Path, port: u16) -> Arc<FondationRuntime> {
-    let identity =
-        HostIdentity::load_or_create(&data_dir.join("identity.json")).expect("load host identity");
-    let store = Arc::new(FondationStore::open(data_dir).expect("open sqlite store"));
-    let assets = Arc::new(AssetStore::new(data_dir.join("assets")).expect("open asset store"));
+    try_init_runtime(data_dir, port).unwrap_or_else(|e| {
+        eprintln!("fondationd: {e}");
+        std::process::exit(1);
+    })
+}
+
+/// Opens identity, store and assets. Never panics: the daemon reports a store it cannot open
+/// instead of crash-looping under launchd `KeepAlive` (audit C1).
+fn try_init_runtime(data_dir: &Path, port: u16) -> Result<Arc<FondationRuntime>, String> {
+    let identity = HostIdentity::load_or_create(&data_dir.join("identity.json"))
+        .map_err(|e| format!("cannot load the host identity: {e}"))?;
+    let store = Arc::new(
+        FondationStore::open(data_dir).map_err(|e| format!("cannot open the database: {e}"))?,
+    );
+    let assets = Arc::new(
+        AssetStore::new(data_dir.join("assets"))
+            .map_err(|e| format!("cannot open the asset store: {e}"))?,
+    );
     // Claude accounts T3 already knows ("Claude", "Claude Augura"), created once.
-    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+    if let Some(home) = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|_| !replay_only())
+    {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as i64)
@@ -379,14 +533,16 @@ fn init_runtime(data_dir: &Path, port: u16) -> Arc<FondationRuntime> {
             reg.register(Arc::new(ReplayAdapter::new_alt("replay-alt")));
         }
     }
-    reg.register(Arc::new(ClaudeCliAdapter::new("claude-default", None)));
-    reg.register(Arc::new(CodexAppServerAdapter::new("codex-default", None)));
-    for acp in default_acp_registry() {
-        if acp.enabled {
-            reg.register_from_config(&acp);
+    if !replay_only() {
+        reg.register(Arc::new(ClaudeCliAdapter::new("claude-default", None)));
+        reg.register(Arc::new(CodexAppServerAdapter::new("codex-default", None)));
+        for acp in default_acp_registry() {
+            if acp.enabled {
+                reg.register_from_config(&acp);
+            }
         }
     }
-    FondationRuntime::new(identity, store, assets, reg, port)
+    Ok(FondationRuntime::new(identity, store, assets, reg, port))
 }
 
 fn main() {
@@ -491,7 +647,26 @@ async fn async_main() {
         }
         Commands::Up { host, port, share } => {
             let bind_host = if share { "0.0.0.0".to_string() } else { host };
-            let rt = init_runtime(&data_dir, port);
+            let rt = match try_init_runtime(&data_dir, port) {
+                Ok(rt) => rt,
+                Err(reason) => {
+                    // Stay up and say why on every request: exiting makes launchd restart the
+                    // daemon in a loop and the apps only see "cannot connect".
+                    tracing::error!(error = %reason, "store_open_failed");
+                    eprintln!("fondationd: {reason}");
+                    let addr: SocketAddr =
+                        format!("{bind_host}:{port}").parse().expect("valid addr");
+                    tokio::select! {
+                        served = fondation_remote::store_unavailable::serve(addr, reason) => {
+                            if let Err(e) = served {
+                                eprintln!("fondationd: cannot serve on {addr}: {e}");
+                            }
+                            std::process::exit(1);
+                        }
+                        _ = stop_signal() => std::process::exit(0),
+                    }
+                }
+            };
             // Turns a previous daemon left running (crash, update, quit) end before clients
             // connect, so no thread stays "working" forever. Only the daemon does this: CLI
             // subcommands share `init_runtime` with a daemon that may still be running.
@@ -576,10 +751,41 @@ async fn async_main() {
             }
         }
         Commands::Pair { host, port } => {
-            let rt = init_runtime(&data_dir, port);
             let h = host
                 .or_else(detect_tailscale_ip_passive)
                 .unwrap_or_else(|| "127.0.0.1".into());
+            // A live daemon owns the data directory (and the search index lock): opening the
+            // runtime here panicked with `LockBusy`, and a ticket minted in this process would
+            // be unknown to that daemon anyway. Ask the daemon for the pairing link instead.
+            if let Some(d) = cli_daemon::live_daemon(&data_dir).await {
+                let host_q: String = h
+                    .bytes()
+                    .map(|b| match b {
+                        b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'.' | b'-' | b'_' | b':' => {
+                            (b as char).to_string()
+                        }
+                        _ => format!("%{b:02X}"),
+                    })
+                    .collect();
+                match d.get(&format!("/api/pair?host={host_q}")).await {
+                    Ok(v) => {
+                        let field = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("");
+                        let env_id = v
+                            .pointer("/payload/environment_id")
+                            .and_then(|x| x.as_str())
+                            .unwrap_or("");
+                        println!("Environment: {env_id}");
+                        println!("Fingerprint: {}", field("fingerprint"));
+                        println!("Pairing URI: {}", field("uri"));
+                    }
+                    Err(e) => {
+                        eprintln!("fondationd pair: the running daemon refused: {e}");
+                        std::process::exit(1);
+                    }
+                }
+                return;
+            }
+            let rt = init_runtime(&data_dir, port);
             let payload = rt.pairing_payload(&h);
             println!("Environment: {}", payload.environment_id);
             println!("Fingerprint: {}", rt.identity.fingerprint());
@@ -665,10 +871,14 @@ async fn async_main() {
             }
         }
         Commands::Thread { action } => {
+            // C9: a live daemon owns the directory: go through it, never a second store.
+            if let Some(d) = cli_daemon::live_daemon(&data_dir).await {
+                std::process::exit(thread_via_daemon(&d, action).await);
+            }
             let rt = init_runtime(&data_dir, 7433);
             match action {
                 ThreadAction::List => {
-                    let shell = rt.store.get_shell_snapshot(rt.descriptor()).unwrap();
+                    let shell = or_exit(rt.store.get_shell_snapshot(rt.descriptor()));
                     for t in shell.active_threads {
                         println!(
                             "{} | {:14} | +{} -{} | {}",
@@ -677,11 +887,11 @@ async fn async_main() {
                     }
                 }
                 ThreadAction::Read { thread_id } => {
-                    let page = rt.store.get_thread_page(&thread_id, None, 50).unwrap();
+                    let page = or_exit(rt.store.get_thread_page(&thread_id, None, 50));
                     println!("{}", serde_json::to_string_pretty(&page).unwrap());
                 }
                 ThreadAction::Search { query } => {
-                    let hits = rt.store.search(&query, 20).unwrap();
+                    let hits = or_exit(rt.store.search(&query, 20));
                     for h in hits {
                         println!(
                             "{}#{} ({}): {}",
@@ -705,10 +915,13 @@ async fn async_main() {
             }
         }
         Commands::Project { action } => {
+            if let Some(d) = cli_daemon::live_daemon(&data_dir).await {
+                std::process::exit(project_via_daemon(&d, action).await);
+            }
             let rt = init_runtime(&data_dir, 7433);
             match action {
                 ProjectAction::List => {
-                    let shell = rt.store.get_shell_snapshot(rt.descriptor()).unwrap();
+                    let shell = or_exit(rt.store.get_shell_snapshot(rt.descriptor()));
                     for p in shell.projects {
                         println!("{} [{}] {} -> {}", p.id, p.monogram, p.name, p.root_path);
                     }
@@ -741,9 +954,12 @@ async fn async_main() {
             }
         },
         Commands::Diagnostics { vacuum } => {
+            if let Some(d) = cli_daemon::live_daemon(&data_dir).await {
+                std::process::exit(diagnostics_via_daemon(&d, vacuum).await);
+            }
             let rt = init_runtime(&data_dir, 7433);
             if vacuum {
-                rt.store.reclaim_space().unwrap();
+                or_exit(rt.store.reclaim_space());
                 println!("SQLite WAL truncated and VACUUM completed.");
             }
             println!(

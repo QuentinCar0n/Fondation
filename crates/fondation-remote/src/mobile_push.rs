@@ -592,7 +592,24 @@ pub fn spawn(rt: Arc<FondationRuntime>) {
                     }
                 }
                 Ok((_, DomainEvent::ThreadDeleted { thread_id })) => w.forget(&thread_id),
-                Ok(_) | Err(RecvError::Lagged(_)) => {}
+                // C14: skipped updates may hold an approval or a finished turn. Compare every
+                // active thread with what the watcher last saw, so their pushes still go out
+                // (the dedupe set keeps an already sent one from going twice).
+                Err(RecvError::Lagged(missed)) => {
+                    warn!(missed, "mobile_push_events_lagged_resync");
+                    let Ok(shell) = rt.store.get_shell_snapshot(rt.descriptor()) else {
+                        continue;
+                    };
+                    let linked = cloud_relay::state(&rt).config().status == "linked";
+                    for t in shell.active_threads {
+                        if let Some(change) = w.update(&t)
+                            && linked
+                        {
+                            tokio::spawn(deliver(Arc::clone(&rt), t, change));
+                        }
+                    }
+                }
+                Ok(_) => {}
                 Err(RecvError::Closed) => break,
             }
         }

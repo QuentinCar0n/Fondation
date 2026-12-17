@@ -62,6 +62,9 @@ pub enum OrchestratorError {
     /// A `prj_bot_` project, a thread in one, or a `bot:` thread, made by anyone but the bot.
     #[error("Bot projects are reserved for their bot.")]
     BotProjectReserved,
+    /// `SendTurn` with the run id of the thread's current or last run.
+    #[error("run {0} already ran on this thread")]
+    RunIdReused(String),
 }
 
 /// Whether a thread's run is in progress (archive refuses it, T3 "Interrupt it first").
@@ -200,14 +203,19 @@ pub fn current_run_id(state: &RunState) -> Option<&str> {
 /// the user stopped (the CLI exits by signal after Stop: the thread stays Cancelled instead of
 /// showing an error). A completion after Stop still goes through, so the stopped turn's files
 /// are checkpointed. A second failure report for a run that already failed (the turn watchdog
-/// failed it, then the stopped CLI reports its exit) is stale too: one failure row per run.
+/// failed it, then the stopped CLI reports its exit) is stale too: one failure row per run. So is
+/// a failure after the provider completed the run (`AwaitingCheckpoint` or `Completed`): the CLI
+/// exiting badly after its last answer adds no error row to a finished turn.
 pub fn is_stale_terminal_report(state: &RunState, run_id: &str, failure: bool) -> bool {
     match current_run_id(state) {
         Some(current) if current != run_id => true,
         _ => {
             failure
                 && matches!(state,
-                    RunState::Cancelled { run_id: r } | RunState::Failed { run_id: r, .. }
+                    RunState::Cancelled { run_id: r }
+                        | RunState::Failed { run_id: r, .. }
+                        | RunState::AwaitingCheckpoint { run_id: r, .. }
+                        | RunState::Completed { run_id: r, .. }
                         if r == run_id)
         }
     }
@@ -750,8 +758,13 @@ fn decide_inner(
         }
 
         OrchestrationCommand::DeleteThread { thread_id } => {
-            if !state.threads.contains_key(&thread_id) {
+            let Some(thread) = state.threads.get(&thread_id) else {
                 return Err(OrchestratorError::ThreadNotFound(thread_id));
+            };
+            // Like archive: a working thread is refused, or its agent would keep editing files
+            // with no thread left to stop it from.
+            if thread_is_working(&thread.run_state) {
+                return Err(OrchestratorError::ThreadWorking);
             }
             let mut d = Decision::new(Some(thread_id.clone()));
             d.events.push(DomainEvent::ThreadDeleted { thread_id });
@@ -961,6 +974,11 @@ fn decide_inner(
                 .get(&thread_id)
                 .cloned()
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+            // A run id already used on this thread (a send-now racing the queue drain): a second
+            // run under it would have its events swallowed by the first run's receipts.
+            if current_run_id(&thread.run_state) == Some(run_id.as_str()) {
+                return Err(OrchestratorError::RunIdReused(run_id));
+            }
 
             // A message sent to another provider while a turn works cannot be steered into the
             // running session: it waits in the queue with its provider and starts on it, with the
@@ -983,6 +1001,7 @@ fn decide_inner(
                         provider_instance_id,
                         model_id: model_id.filter(|m| m != "Default" && !m.is_empty()),
                     },
+                    front: false,
                 });
                 d.events.push(DomainEvent::ThreadUpserted(thread));
                 return Ok(d);
@@ -1220,6 +1239,7 @@ fn decide_inner(
                     provider_instance_id: None,
                     model_id: None,
                 },
+                front: false,
             });
             d.events.push(DomainEvent::ThreadUpserted(thread));
             Ok(d)
@@ -1278,19 +1298,15 @@ fn decide_inner(
                 RunState::AwaitingInput {
                     run_id,
                     request_id,
-                    started_at_ms,
                     queued_steers,
+                    ..
                 } => {
                     let rid = run_id.clone();
                     let req = request_id.clone();
-                    let started = *started_at_ms;
                     if decline_pending_request {
-                        thread.pending_approvals = thread.pending_approvals.saturating_sub(1);
-                        thread.run_state = RunState::Running {
-                            run_id: rid.clone(),
-                            started_at_ms: started,
-                            pending_steers: vec![],
-                        };
+                        // Steers queued earlier go out now; another open request of the run
+                        // keeps it waiting.
+                        after_request_answered(state, &mut thread, &req, &rid, &mut d);
                         // T3 approval feedback: the message declines the request, so the card shows
                         // it as denied with this text, as a Decline from the card would.
                         if let Some(mut req_item) = state.open_requests.get(&req).cloned() {
@@ -1358,20 +1374,29 @@ fn decide_inner(
             let mut d = Decision::new(Some(thread_id.clone()));
 
             let run_id = match &mut thread.run_state {
-                RunState::Starting {
-                    run_id,
-                    turn_started,
-                    cancel_requested,
-                    ..
-                } => {
+                // The provider has not confirmed the turn yet: it may never do so (a CLI stuck
+                // at launch). The run ends now; a `ProviderTurnStarted` that still comes for it
+                // cancels the late process (see that arm).
+                RunState::Starting { run_id, .. } => {
                     let rid = run_id.clone();
-                    *cancel_requested = true;
-                    if *turn_started {
-                        d.effects.push(OutboxEffect::CancelProviderTurn {
-                            thread_id: thread_id.clone(),
-                            run_id: rid.clone(),
-                        });
-                    }
+                    thread.pending_approvals = 0;
+                    thread.run_state = RunState::Cancelled {
+                        run_id: rid.clone(),
+                    };
+                    d.effects.push(OutboxEffect::CancelProviderTurn {
+                        thread_id: thread_id.clone(),
+                        run_id: rid.clone(),
+                    });
+                    rid
+                }
+                // The provider finished; only the checkpoint capture is left, and it may hang.
+                // A `CheckpointCaptured` that still comes records the checkpoint (see that arm).
+                RunState::AwaitingCheckpoint { run_id, .. } => {
+                    let rid = run_id.clone();
+                    thread.pending_approvals = 0;
+                    thread.run_state = RunState::Cancelled {
+                        run_id: rid.clone(),
+                    };
                     rid
                 }
                 RunState::Running { run_id, .. }
@@ -1403,6 +1428,7 @@ fn decide_inner(
 
             thread.updated_at_ms = now_ms;
             d.events.push(DomainEvent::ThreadUpserted(thread));
+            close_run_requests(state, &thread_id, &run_id, now_ms, &mut d);
             d.events.push(DomainEvent::TurnItemUpserted(TurnItem {
                 id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
                 thread_id,
@@ -1423,12 +1449,22 @@ fn decide_inner(
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
             let mut d = Decision::new(Some(thread_id.clone()));
 
+            // The process of a run stopped before it confirmed its start: stop it now.
+            if matches!(&thread.run_state, RunState::Cancelled { run_id: r } if *r == run_id) {
+                d.effects
+                    .push(OutboxEffect::CancelProviderTurn { thread_id, run_id });
+                return Ok(d);
+            }
             if let RunState::Starting {
+                run_id: ref current,
                 cancel_requested,
                 started_at_ms,
                 ..
             } = thread.run_state
+                && *current == run_id
             {
+                // `cancel_requested`: a Stop recorded by an older daemon, before Stop ended a
+                // starting run at once.
                 if cancel_requested {
                     thread.run_state = RunState::Cancelled {
                         run_id: run_id.clone(),
@@ -1470,9 +1506,86 @@ fn decide_inner(
             Ok(d)
         }
 
+        OrchestrationCommand::SteerUndelivered {
+            thread_id,
+            steer_id,
+            text,
+        } => {
+            let mut thread = state
+                .threads
+                .get(&thread_id)
+                .cloned()
+                .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+            let mut d = Decision::new(Some(thread_id.clone()));
+            let steers = match &mut thread.run_state {
+                RunState::Running { pending_steers, .. } => Some(pending_steers),
+                RunState::AwaitingInput { queued_steers, .. } => Some(queued_steers),
+                _ => None,
+            };
+            let mut steer_text = text;
+            if let Some(steers) = steers
+                && let Some(pos) = steers.iter().position(|s| s.steer_id == steer_id)
+            {
+                if steers[pos].delivered_at_ms.is_some() {
+                    return Ok(d);
+                }
+                steer_text = steers.remove(pos).text;
+            }
+            if steer_text.trim().is_empty() {
+                return Ok(d);
+            }
+            let run_id = format!("run_{}", uuid::Uuid::now_v7().simple());
+            thread.queued_turns += 1;
+            thread.updated_at_ms = now_ms;
+            let idle = matches!(
+                thread.run_state,
+                RunState::Idle
+                    | RunState::Completed { .. }
+                    | RunState::Cancelled { .. }
+                    | RunState::Failed { .. }
+            );
+            d.events.push(DomainEvent::TurnQueued {
+                thread_id: thread_id.clone(),
+                queued: QueuedTurn {
+                    run_id,
+                    text: steer_text,
+                    attachments: vec![],
+                    queued_at_ms: now_ms,
+                    // The steer already shows in the timeline: the turn adds no second copy.
+                    sender: Some(fondation_protocol::QueuedSender {
+                        attribution: RETRY_ATTRIBUTION.into(),
+                        label: None,
+                        thread_id: None,
+                        task_id: None,
+                    }),
+                    provider_instance_id: None,
+                    model_id: None,
+                },
+                front: true,
+            });
+            d.events.push(DomainEvent::ThreadUpserted(thread));
+            // Nothing runs: the queue drains now instead of waiting for a turn end.
+            if idle {
+                d.effects.push(OutboxEffect::DrainTurnQueue { thread_id });
+            }
+            Ok(d)
+        }
+
         OrchestrationCommand::ProviderItemUpserted { item } => {
             let mut d = Decision::new(Some(item.thread_id.clone()));
-            d.events.push(DomainEvent::TurnItemUpserted(item));
+            // A process that outlived its Stop (or its failure) keeps streaming for a moment:
+            // rows that would show the run still working are dropped, rows that close what was
+            // cut (final text, exit code, stopped tool) stay.
+            let stale = state.threads.get(&item.thread_id).is_some_and(|t| {
+                !item.run_id.is_empty()
+                    && matches!(&t.run_state,
+                        RunState::Cancelled { run_id } | RunState::Failed { run_id, .. }
+                            if *run_id == item.run_id)
+                    && shows_live_work(&item.kind)
+            });
+            if !stale {
+                d.events.push(DomainEvent::TurnItemUpserted(item));
+            }
             Ok(d)
         }
 
@@ -1486,42 +1599,54 @@ fn decide_inner(
                 .get(&thread_id)
                 .cloned()
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
-            let req_id = match &item.kind {
-                TurnItemKind::ApprovalRequest { request_id, .. }
-                | TurnItemKind::UserInputRequest { request_id, .. }
-                | TurnItemKind::SecretRequest { request_id, .. }
-                | TurnItemKind::FeedbackRequest { request_id, .. }
-                | TurnItemKind::LinkRequest { request_id, .. }
-                | TurnItemKind::HandoffRequest { request_id, .. } => request_id.clone(),
-                _ => item.id.clone(),
-            };
-            let started = match thread.run_state {
-                RunState::Running { started_at_ms, .. }
-                | RunState::Starting { started_at_ms, .. } => started_at_ms,
-                _ => now_ms,
-            };
-            thread.pending_approvals += 1;
-            thread.pending_request_kind = Some(
-                match &item.kind {
-                    TurnItemKind::ApprovalRequest { .. } => "approval",
-                    TurnItemKind::UserInputRequest { .. } => "user_input",
-                    TurnItemKind::SecretRequest { .. } => "secret",
-                    TurnItemKind::FeedbackRequest { .. } => "feedback",
-                    TurnItemKind::LinkRequest { .. } => "link",
-                    TurnItemKind::HandoffRequest { .. } => "handoff",
-                    _ => "approval",
+            let req_id = request_id_of(&item.kind)
+                .map(str::to_string)
+                .unwrap_or_else(|| item.id.clone());
+            let mut d = Decision::new(Some(thread_id.clone()));
+            if !is_live_run(&thread.run_state, &run_id) {
+                if run_id != STANDALONE_REQUEST_RUN_ID {
+                    // A request of a stopped, failed or replaced run: it would reopen
+                    // `AwaitingInput` over the new run. The asking side is told no.
+                    d.effects.push(OutboxEffect::ResolveProviderRequest {
+                        thread_id,
+                        request_id: req_id,
+                        approved: false,
+                        text: None,
+                        answers: Default::default(),
+                    });
+                    return Ok(d);
                 }
-                .into(),
-            );
-            thread.run_state = RunState::AwaitingInput {
-                run_id,
-                request_id: req_id,
-                started_at_ms: started,
-                queued_steers: vec![],
+                // A card asked outside any turn: shown and counted, the run state stays.
+                thread.pending_approvals += 1;
+                thread.pending_request_kind = Some(request_kind_name(&item.kind).into());
+                thread.updated_at_ms = now_ms;
+                d.events.push(DomainEvent::ThreadUpserted(thread));
+                d.events.push(DomainEvent::TurnItemUpserted(item));
+                return Ok(d);
+            }
+            thread.pending_approvals += 1;
+            thread.run_state = match std::mem::take(&mut thread.run_state) {
+                // A second request while the run already waits: the run keeps waiting on the
+                // first one and keeps the steers queued meanwhile.
+                waiting @ RunState::AwaitingInput { .. } => waiting,
+                other => {
+                    let started = match other {
+                        RunState::Running { started_at_ms, .. }
+                        | RunState::Starting { started_at_ms, .. } => started_at_ms,
+                        _ => now_ms,
+                    };
+                    thread.pending_request_kind = Some(request_kind_name(&item.kind).into());
+                    // Steers sent while running already have their `DeliverSteer` in flight.
+                    RunState::AwaitingInput {
+                        run_id,
+                        request_id: req_id,
+                        started_at_ms: started,
+                        queued_steers: vec![],
+                    }
+                }
             };
             thread.updated_at_ms = now_ms;
 
-            let mut d = Decision::new(Some(thread_id));
             d.events.push(DomainEvent::ThreadUpserted(thread));
             d.events.push(DomainEvent::TurnItemUpserted(item));
             Ok(d)
@@ -1549,42 +1674,18 @@ fn decide_inner(
                 ApprovalDecision::Deny { feedback } => (false, feedback.clone()),
             };
 
-            if let RunState::AwaitingInput {
-                run_id,
-                started_at_ms,
-                queued_steers,
+            let mut req_item = open_request(state, &thread_id, &request_id)?.clone();
+            let TurnItemKind::ApprovalRequest {
+                decision: ref mut dec,
                 ..
-            } = thread.run_state
-            {
-                let rid = run_id.clone();
-                thread.pending_approvals = thread.pending_approvals.saturating_sub(1);
-                for q in &queued_steers {
-                    d.effects.push(OutboxEffect::DeliverSteer {
-                        thread_id: thread_id.clone(),
-                        run_id: rid.clone(),
-                        steer_id: q.steer_id.clone(),
-                        text: q.text.clone(),
-                    });
-                }
-                thread.run_state = RunState::Running {
-                    run_id: rid,
-                    started_at_ms,
-                    pending_steers: queued_steers,
-                };
-            } else {
-                thread.pending_approvals = thread.pending_approvals.saturating_sub(1);
-            }
-
-            if let Some(mut req_item) = state.open_requests.get(&request_id).cloned()
-                && let TurnItemKind::ApprovalRequest {
-                    decision: ref mut dec,
-                    ..
-                } = req_item.kind
-            {
-                *dec = Some(decision);
-                req_item.updated_at_ms = now_ms;
-                d.events.push(DomainEvent::TurnItemUpserted(req_item));
-            }
+            } = req_item.kind
+            else {
+                return Err(OrchestratorError::PendingRequestNotFound(request_id));
+            };
+            *dec = Some(decision);
+            req_item.updated_at_ms = now_ms;
+            after_request_answered(state, &mut thread, &request_id, &req_item.run_id, &mut d);
+            d.events.push(DomainEvent::TurnItemUpserted(req_item));
 
             thread.updated_at_ms = now_ms;
             d.events.push(DomainEvent::ThreadUpserted(thread));
@@ -1643,9 +1744,9 @@ fn decide_inner(
                 return Err(OrchestratorError::TooManyAttachments);
             }
             // A question already answered, dismissed or closed with its turn takes no answer.
-            if matches!(
-                state.open_requests.get(&request_id).map(|i| &i.kind),
-                Some(TurnItemKind::UserInputRequest { answer: Some(_), .. })
+            if !matches!(
+                open_request(state, &thread_id, &request_id)?.kind,
+                TurnItemKind::UserInputRequest { answer: None, .. }
             ) {
                 return Err(OrchestratorError::PendingRequestNotFound(request_id));
             }
@@ -1669,38 +1770,21 @@ fn decide_inner(
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
             let mut d = Decision::new(Some(thread_id.clone()));
 
-            if let RunState::AwaitingInput {
-                run_id,
-                started_at_ms,
-                queued_steers,
+            let mut req_item = open_request(state, &thread_id, &request_id)?.clone();
+            if let TurnItemKind::UserInputRequest {
+                answer: ref mut ans,
+                ref mut answer_attachments,
+                answers: ref mut kept_answers,
                 ..
-            } = thread.run_state
+            } = req_item.kind
             {
-                thread.pending_approvals = thread.pending_approvals.saturating_sub(1);
-                thread.run_state = RunState::Running {
-                    run_id,
-                    started_at_ms,
-                    pending_steers: queued_steers,
-                };
+                *ans = Some(answer.clone());
+                *answer_attachments = attachments.clone();
+                *kept_answers = answers.clone();
             }
-
-            if let Some(mut req_item) = state.open_requests.get(&request_id).cloned() {
-                if let TurnItemKind::UserInputRequest {
-                    answer: ref mut ans,
-                    ref mut answer_attachments,
-                    answers: ref mut kept_answers,
-                    ..
-                } = req_item.kind
-                {
-                    *ans = Some(answer.clone());
-                    *answer_attachments = attachments.clone();
-                    *kept_answers = answers.clone();
-                    req_item.updated_at_ms = now_ms;
-                    d.events.push(DomainEvent::TurnItemUpserted(req_item));
-                }
-            } else {
-                return Err(OrchestratorError::PendingRequestNotFound(request_id));
-            }
+            req_item.updated_at_ms = now_ms;
+            after_request_answered(state, &mut thread, &request_id, &req_item.run_id, &mut d);
+            d.events.push(DomainEvent::TurnItemUpserted(req_item));
 
             thread.updated_at_ms = now_ms;
             d.events.push(DomainEvent::ThreadUpserted(thread));
@@ -1743,35 +1827,18 @@ fn decide_inner(
                 .cloned()
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
             let mut d = Decision::new(Some(thread_id.clone()));
-            if let RunState::AwaitingInput {
-                run_id,
-                started_at_ms,
-                queued_steers,
+            let mut req_item = open_request(state, &thread_id, &request_id)?.clone();
+            let TurnItemKind::SecretRequest {
+                answered: ref mut ans,
                 ..
-            } = thread.run_state
-            {
-                thread.pending_approvals = thread.pending_approvals.saturating_sub(1);
-                // A secret asked outside any turn (MCP call with no running run) goes back to idle.
-                thread.run_state = if run_id == "secret" && queued_steers.is_empty() {
-                    RunState::Idle
-                } else {
-                    RunState::Running {
-                        run_id,
-                        started_at_ms,
-                        pending_steers: queued_steers,
-                    }
-                };
-            }
-            if let Some(mut req_item) = state.open_requests.get(&request_id).cloned()
-                && let TurnItemKind::SecretRequest {
-                    answered: ref mut ans,
-                    ..
-                } = req_item.kind
-            {
-                *ans = true;
-                req_item.updated_at_ms = now_ms;
-                d.events.push(DomainEvent::TurnItemUpserted(req_item));
-            }
+            } = req_item.kind
+            else {
+                return Err(OrchestratorError::PendingRequestNotFound(request_id));
+            };
+            *ans = true;
+            req_item.updated_at_ms = now_ms;
+            after_request_answered(state, &mut thread, &request_id, &req_item.run_id, &mut d);
+            d.events.push(DomainEvent::TurnItemUpserted(req_item));
             thread.updated_at_ms = now_ms;
             d.events.push(DomainEvent::ThreadUpserted(thread));
             // "declined" (T3 Decline) : la demande est refusée, sans valeur.
@@ -1797,30 +1864,18 @@ fn decide_inner(
                 .cloned()
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
             let mut d = Decision::new(Some(thread_id.clone()));
-            if let RunState::AwaitingInput {
-                run_id,
-                started_at_ms,
-                queued_steers,
+            let mut req_item = open_request(state, &thread_id, &request_id)?.clone();
+            let TurnItemKind::FeedbackRequest {
+                response: ref mut resp,
                 ..
-            } = thread.run_state
-            {
-                thread.pending_approvals = thread.pending_approvals.saturating_sub(1);
-                thread.run_state = RunState::Running {
-                    run_id,
-                    started_at_ms,
-                    pending_steers: queued_steers,
-                };
-            }
-            if let Some(mut req_item) = state.open_requests.get(&request_id).cloned()
-                && let TurnItemKind::FeedbackRequest {
-                    response: ref mut resp,
-                    ..
-                } = req_item.kind
-            {
-                *resp = Some(response.clone());
-                req_item.updated_at_ms = now_ms;
-                d.events.push(DomainEvent::TurnItemUpserted(req_item));
-            }
+            } = req_item.kind
+            else {
+                return Err(OrchestratorError::PendingRequestNotFound(request_id));
+            };
+            *resp = Some(response.clone());
+            req_item.updated_at_ms = now_ms;
+            after_request_answered(state, &mut thread, &request_id, &req_item.run_id, &mut d);
+            d.events.push(DomainEvent::TurnItemUpserted(req_item));
             thread.updated_at_ms = now_ms;
             d.events.push(DomainEvent::ThreadUpserted(thread));
             d.effects.push(OutboxEffect::ResolveProviderRequest {
@@ -1897,11 +1952,17 @@ fn decide_inner(
                 .get(&thread_id)
                 .cloned()
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+            // A compaction over a live turn would let a second CLI start on the same session.
+            if let Some(busy) = revert_busy_reason(&thread.run_state) {
+                return Err(OrchestratorError::ThreadBusy(busy));
+            }
             let run_id = format!("cmp_{}", uuid::Uuid::now_v7().simple());
+            let resume_state = std::mem::take(&mut thread.run_state);
             thread.run_state = RunState::Compacting {
                 run_id,
                 fork_session_id: fork_session_id.clone(),
                 started_at_ms: now_ms,
+                resume_state: Some(Box::new(resume_state)),
             };
             thread.updated_at_ms = now_ms;
             let mut d = Decision::new(Some(thread_id.clone()));
@@ -1924,8 +1985,12 @@ fn decide_inner(
                 .get(&thread_id)
                 .cloned()
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+            let Some(resume) = end_compaction(&thread.run_state) else {
+                // Late report: the compaction was stopped, failed or never started.
+                return Ok(Decision::new(Some(thread_id)));
+            };
             let ordinal = *state.next_ordinal.get(&thread_id).unwrap_or(&2);
-            thread.run_state = RunState::Idle;
+            thread.run_state = resume;
             thread.updated_at_ms = now_ms;
             let mut d = Decision::new(Some(thread_id.clone()));
             d.events.push(DomainEvent::ThreadUpserted(thread));
@@ -1940,6 +2005,39 @@ fn decide_inner(
                     tokens_before,
                     tokens_after,
                     background_fork,
+                },
+            }));
+            Ok(d)
+        }
+
+        OrchestrationCommand::CompactionFailed { thread_id, message } => {
+            let mut thread = state
+                .threads
+                .get(&thread_id)
+                .cloned()
+                .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+            let Some(resume) = end_compaction(&thread.run_state) else {
+                return Ok(Decision::new(Some(thread_id)));
+            };
+            let ordinal = *state.next_ordinal.get(&thread_id).unwrap_or(&2);
+            thread.run_state = resume;
+            thread.updated_at_ms = now_ms;
+            let mut d = Decision::new(Some(thread_id.clone()));
+            d.events.push(DomainEvent::ThreadUpserted(thread));
+            d.events.push(DomainEvent::TurnItemUpserted(TurnItem {
+                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                thread_id,
+                run_id: "compaction".into(),
+                ordinal,
+                created_at_ms: now_ms,
+                updated_at_ms: now_ms,
+                kind: TurnItemKind::SystemNotice {
+                    level: "warning".into(),
+                    message: if message.trim().is_empty() {
+                        "Context compaction failed.".into()
+                    } else {
+                        format!("Context compaction failed: {message}")
+                    },
                 },
             }));
             Ok(d)
@@ -2104,6 +2202,8 @@ fn decide_inner(
 
             let mut d = Decision::new(Some(thread_id.clone()));
             d.events.push(DomainEvent::ThreadUpserted(thread));
+            // A request the provider never got an answer to cannot be answered any more.
+            close_run_requests(state, &thread_id, &run_id, now_ms, &mut d);
             d.effects
                 .push(OutboxEffect::CaptureCheckpoint { thread_id, run_id });
             Ok(d)
@@ -2123,20 +2223,28 @@ fn decide_inner(
                 .cloned()
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
             let ordinal = *state.next_ordinal.get(&thread_id).unwrap_or(&2);
-            let duration_ms = match thread.run_state {
+            let duration_ms = match &thread.run_state {
                 RunState::AwaitingCheckpoint {
+                    run_id: r,
                     started_at_ms,
                     provider_completed_at_ms,
                     ..
-                } => (provider_completed_at_ms - started_at_ms).max(0) as u64,
-                _ => 0,
+                } if *r == run_id => (provider_completed_at_ms - started_at_ms).max(0) as u64,
+                // Stopped while the capture ran: the checkpoint is still recorded (the turn's
+                // files changed) and the run stays stopped.
+                RunState::Cancelled { run_id: r } if *r == run_id => 0,
+                // A capture of a run that is not waiting for it (a replaced run, a duplicate).
+                _ => return Ok(Decision::new(Some(thread_id))),
             };
+            let stopped = matches!(thread.run_state, RunState::Cancelled { .. });
             thread.diff_added = added;
             thread.diff_removed = removed;
-            thread.run_state = RunState::Completed {
-                run_id: run_id.clone(),
-                duration_ms,
-            };
+            if !stopped {
+                thread.run_state = RunState::Completed {
+                    run_id: run_id.clone(),
+                    duration_ms,
+                };
+            }
             thread.updated_at_ms = now_ms;
             let has_queued = thread.queued_turns > 0
                 || state
@@ -2161,7 +2269,7 @@ fn decide_inner(
                     removed,
                 },
             }));
-            if has_queued {
+            if has_queued && !stopped {
                 d.effects.push(OutboxEffect::DrainTurnQueue { thread_id });
             }
             Ok(d)
@@ -2178,6 +2286,12 @@ fn decide_inner(
                 .get(&thread_id)
                 .cloned()
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+            // Only the live run, or the same run already paused (auto-resume changed), pauses.
+            let same_pause = matches!(&thread.run_state,
+                RunState::PausedUsageLimit { run_id: r, .. } if *r == run_id);
+            if !same_pause && !is_live_run(&thread.run_state, &run_id) {
+                return Ok(Decision::new(Some(thread_id)));
+            }
             let delivered = match &thread.run_state {
                 RunState::Running { pending_steers, .. } => pending_steers
                     .iter()
@@ -2255,6 +2369,7 @@ fn decide_inner(
 
             let mut d = Decision::new(Some(thread_id.clone()));
             d.events.push(DomainEvent::ThreadUpserted(thread));
+            close_run_requests(state, &thread_id, &run_id, now_ms, &mut d);
             d.events.push(DomainEvent::TurnItemUpserted(TurnItem {
                 id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
                 thread_id,
@@ -2471,6 +2586,228 @@ fn decide_inner(
     }
 }
 
+/// `run_id` of a request opened outside any turn (an MCP `secret_request` while no run goes):
+/// the card stands alone and never changes the thread's run state.
+pub const STANDALONE_REQUEST_RUN_ID: &str = "secret";
+
+/// Whether provider feedback about `run_id` may still change the thread: the run is the thread's
+/// current one and its provider process is live (`Starting`, `Running`, `AwaitingInput`). A
+/// report about a stopped, failed, finished or replaced run is stale.
+pub fn is_live_run(state: &RunState, run_id: &str) -> bool {
+    match state {
+        RunState::Starting { run_id: r, .. }
+        | RunState::Running { run_id: r, .. }
+        | RunState::AwaitingInput { run_id: r, .. } => r == run_id,
+        _ => false,
+    }
+}
+
+/// `request_id` of a request card (approval, question, secret, feedback, link, handoff).
+fn request_id_of(kind: &TurnItemKind) -> Option<&str> {
+    match kind {
+        TurnItemKind::ApprovalRequest { request_id, .. }
+        | TurnItemKind::UserInputRequest { request_id, .. }
+        | TurnItemKind::SecretRequest { request_id, .. }
+        | TurnItemKind::FeedbackRequest { request_id, .. }
+        | TurnItemKind::LinkRequest { request_id, .. }
+        | TurnItemKind::HandoffRequest { request_id, .. } => Some(request_id),
+        _ => None,
+    }
+}
+
+/// `ThreadSummary::pending_request_kind` of a request card.
+fn request_kind_name(kind: &TurnItemKind) -> &'static str {
+    match kind {
+        TurnItemKind::UserInputRequest { .. } => "user_input",
+        TurnItemKind::SecretRequest { .. } => "secret",
+        TurnItemKind::FeedbackRequest { .. } => "feedback",
+        TurnItemKind::LinkRequest { .. } => "link",
+        TurnItemKind::HandoffRequest { .. } => "handoff",
+        _ => "approval",
+    }
+}
+
+/// Open request cards of run `run_id` on `thread_id`, oldest first.
+fn open_run_requests<'a>(
+    state: &'a OrchestratorState,
+    thread_id: &str,
+    run_id: &str,
+) -> Vec<&'a TurnItem> {
+    let mut out: Vec<&TurnItem> = state
+        .open_requests
+        .values()
+        .filter(|i| i.thread_id == thread_id && i.run_id == run_id)
+        .collect();
+    out.sort_by(|a, b| (a.ordinal, &a.id).cmp(&(b.ordinal, &b.id)));
+    out
+}
+
+/// The open request `request_id` of `thread_id`, or `PendingRequestNotFound` when it is unknown,
+/// already answered, closed with its run, or belongs to another thread. An answer to it would
+/// show success and reach nothing (and lower the pending count twice).
+fn open_request<'a>(
+    state: &'a OrchestratorState,
+    thread_id: &str,
+    request_id: &str,
+) -> Result<&'a TurnItem, OrchestratorError> {
+    state
+        .open_requests
+        .get(request_id)
+        .filter(|i| i.thread_id == thread_id)
+        .ok_or_else(|| OrchestratorError::PendingRequestNotFound(request_id.to_string()))
+}
+
+/// `item` closed because its run ended before an answer, in the state each card shows as ended:
+/// an approval is denied with `stopped` (as bot cards closed by a stop), a question gets
+/// [`fondation_protocol::USER_INPUT_CLOSED`], a secret `cancelled` ("Request ended"), a feedback
+/// `decline` ("Not sent"). `None` for anything that is not an open request card.
+fn closed_request(item: &TurnItem, now_ms: i64) -> Option<TurnItem> {
+    let mut item = item.clone();
+    match &mut item.kind {
+        TurnItemKind::ApprovalRequest { decision, .. } if decision.is_none() => {
+            *decision = Some(ApprovalDecision::Deny {
+                feedback: Some("stopped".into()),
+            });
+        }
+        TurnItemKind::UserInputRequest { answer, .. } if answer.is_none() => {
+            *answer = Some(fondation_protocol::USER_INPUT_CLOSED.into());
+        }
+        TurnItemKind::SecretRequest {
+            answered, status, ..
+        } if !*answered => {
+            *answered = true;
+            *status = "cancelled".into();
+        }
+        TurnItemKind::FeedbackRequest { response, .. } if response.is_none() => {
+            *response = Some("decline".into());
+        }
+        _ => return None,
+    }
+    item.updated_at_ms = now_ms;
+    Some(item)
+}
+
+/// Closes every open request card of run `run_id` on `thread_id` (the run was stopped, failed or
+/// finished): each card shows it ended and the asking side (adapter, bot card) is told no.
+fn close_run_requests(
+    state: &OrchestratorState,
+    thread_id: &str,
+    run_id: &str,
+    now_ms: i64,
+    d: &mut Decision,
+) {
+    for item in open_run_requests(state, thread_id, run_id) {
+        let Some(closed) = closed_request(item, now_ms) else {
+            continue;
+        };
+        if let Some(request_id) = request_id_of(&closed.kind) {
+            d.effects.push(OutboxEffect::ResolveProviderRequest {
+                thread_id: thread_id.to_string(),
+                request_id: request_id.to_string(),
+                approved: false,
+                text: None,
+                answers: Default::default(),
+            });
+        }
+        d.events.push(DomainEvent::TurnItemUpserted(closed));
+    }
+}
+
+/// Thread state once request `answered` (of run `answered_run`) got its answer. The pending count
+/// drops by one. While another request of the same run is still open the run keeps waiting on it
+/// (two parallel approvals: answering one leaves the other in charge). Otherwise the run goes on
+/// and every steer queued while it waited is delivered now.
+fn after_request_answered(
+    state: &OrchestratorState,
+    thread: &mut ThreadSummary,
+    answered: &str,
+    answered_run: &str,
+    d: &mut Decision,
+) {
+    thread.pending_approvals = thread.pending_approvals.saturating_sub(1);
+    let RunState::AwaitingInput {
+        run_id,
+        request_id,
+        started_at_ms,
+        queued_steers,
+    } = &thread.run_state
+    else {
+        return;
+    };
+    // A standalone card answered while a run waits on its own request: the run keeps waiting.
+    if answered_run != run_id {
+        return;
+    }
+    let others: Vec<&TurnItem> = open_run_requests(state, &thread.id, run_id)
+        .into_iter()
+        .filter(|i| request_id_of(&i.kind) != Some(answered))
+        .collect();
+    if thread.pending_approvals > 0 && !others.is_empty() {
+        let next = others
+            .iter()
+            .find(|i| request_id_of(&i.kind) == Some(request_id.as_str()))
+            .unwrap_or(&others[0]);
+        let next_id = request_id_of(&next.kind).unwrap_or_default().to_string();
+        thread.pending_request_kind = Some(request_kind_name(&next.kind).into());
+        thread.run_state = RunState::AwaitingInput {
+            run_id: run_id.clone(),
+            request_id: next_id,
+            started_at_ms: *started_at_ms,
+            queued_steers: queued_steers.clone(),
+        };
+        return;
+    }
+    // A secret asked outside any turn by an older daemon (rows written before standalone
+    // cards): the thread goes back to idle.
+    if run_id == STANDALONE_REQUEST_RUN_ID && queued_steers.is_empty() {
+        thread.run_state = RunState::Idle;
+        return;
+    }
+    for q in queued_steers {
+        d.effects.push(OutboxEffect::DeliverSteer {
+            thread_id: thread.id.clone(),
+            run_id: run_id.clone(),
+            steer_id: q.steer_id.clone(),
+            text: q.text.clone(),
+        });
+    }
+    thread.run_state = RunState::Running {
+        run_id: run_id.clone(),
+        started_at_ms: *started_at_ms,
+        pending_steers: queued_steers.clone(),
+    };
+}
+
+/// Whether a provider item of a stopped or failed run would show that run still working (a reply
+/// still streaming, a command without exit code, a tool or subagent still running). Such rows
+/// from a process that outlived its Stop are dropped; rows that close what was cut stay.
+fn shows_live_work(kind: &TurnItemKind) -> bool {
+    match kind {
+        TurnItemKind::AssistantMessage { streaming, .. } => *streaming,
+        TurnItemKind::Reasoning { duration_ms, .. } => duration_ms.is_none(),
+        TurnItemKind::CommandExecution { exit_code, .. } => exit_code.is_none(),
+        TurnItemKind::DynamicTool { status, .. } | TurnItemKind::Subagent { status, .. } => {
+            matches!(status.as_str(), "running" | "pending" | "in_progress")
+        }
+        TurnItemKind::ApprovalRequest { decision, .. } => decision.is_none(),
+        TurnItemKind::UserInputRequest { answer, .. } => answer.is_none(),
+        TurnItemKind::SecretRequest { answered, .. } => !*answered,
+        TurnItemKind::FeedbackRequest { response, .. } => response.is_none(),
+        _ => false,
+    }
+}
+
+/// State a thread returns to when its compaction ends, or `None` when it is not compacting (a
+/// late or duplicate report, ignored). Rows written before `resume_state` existed go to `Idle`.
+fn end_compaction(state: &RunState) -> Option<RunState> {
+    match state {
+        RunState::Compacting { resume_state, .. } => {
+            Some(resume_state.as_deref().cloned().unwrap_or(RunState::Idle))
+        }
+        _ => None,
+    }
+}
+
 /// Why a checkpoint revert must wait, or `None` when the thread is at rest.
 fn revert_busy_reason(state: &RunState) -> Option<&'static str> {
     match state {
@@ -2513,6 +2850,7 @@ mod tests {
                         *e = i.ordinal + 1;
                     }
                     match &i.kind {
+                        // Like `FondationStore::load_orchestrator_state`: open cards only.
                         TurnItemKind::ApprovalRequest {
                             request_id,
                             decision: None,
@@ -2527,17 +2865,19 @@ mod tests {
                             request_id,
                             answered: false,
                             ..
+                        }
+                        | TurnItemKind::FeedbackRequest {
+                            request_id,
+                            response: None,
+                            ..
                         } => {
                             state.open_requests.insert(request_id.clone(), i.clone());
                         }
-                        // An answered (or closed) question keeps its entry, now with the answer,
-                        // so a second answer to it is refused.
-                        TurnItemKind::UserInputRequest {
-                            request_id,
-                            answer: Some(_),
-                            ..
-                        } if state.open_requests.contains_key(request_id) => {
-                            state.open_requests.insert(request_id.clone(), i.clone());
+                        TurnItemKind::ApprovalRequest { request_id, .. }
+                        | TurnItemKind::UserInputRequest { request_id, .. }
+                        | TurnItemKind::SecretRequest { request_id, .. }
+                        | TurnItemKind::FeedbackRequest { request_id, .. } => {
+                            state.open_requests.remove(request_id);
                         }
                         TurnItemKind::ProposedPlan { .. } => {
                             state.plan_items.insert(i.id.clone(), i.clone());
@@ -2550,12 +2890,17 @@ mod tests {
                         _ => {}
                     }
                 }
-                DomainEvent::TurnQueued { thread_id, queued } => {
-                    state
-                        .queued_turns
-                        .entry(thread_id.clone())
-                        .or_default()
-                        .push(queued.clone());
+                DomainEvent::TurnQueued {
+                    thread_id,
+                    queued,
+                    front,
+                } => {
+                    let q = state.queued_turns.entry(thread_id.clone()).or_default();
+                    if *front {
+                        q.insert(0, queued.clone());
+                    } else {
+                        q.push(queued.clone());
+                    }
                 }
                 _ => {}
             }
@@ -3732,7 +4077,7 @@ mod tests {
     }
 
     #[test]
-    fn early_stop_defers_until_provider_turn_started() {
+    fn early_stop_cancels_a_starting_run_and_its_late_process() {
         let mut s = base_state();
         let d1 = decide(
             &s,
@@ -3762,9 +4107,19 @@ mod tests {
             2005,
         )
         .unwrap();
-        assert!(d2.effects.is_empty());
+        // B8: Stop ends a starting run at once and asks the provider to cancel it.
+        assert!(matches!(
+            d2.effects.as_slice(),
+            [OutboxEffect::CancelProviderTurn { run_id, .. }] if run_id == "r1"
+        ));
         apply(&mut s, &d2);
+        assert!(matches!(
+            &s.threads["t1"].run_state,
+            RunState::Cancelled { run_id } if run_id == "r1"
+        ));
 
+        // The process still confirms its start later: it is cancelled again, the run stays
+        // stopped.
         let d3 = decide(
             &s,
             OrchestrationCommand::ProviderTurnStarted {
@@ -3778,6 +4133,7 @@ mod tests {
             d3.effects.as_slice(),
             [OutboxEffect::CancelProviderTurn { .. }]
         ));
+        assert!(d3.events.is_empty());
     }
 
     fn send_and_start(s: &mut OrchestratorState, run_id: &str, at: i64) {
@@ -4634,5 +4990,657 @@ mod tests {
         )
         .unwrap();
         assert!(none.events.is_empty());
+    }
+
+    // ── Chat reliability audit 2026-12-17, part B ──
+
+    fn run(s: &mut OrchestratorState, cmd: OrchestrationCommand, at: i64) -> Decision {
+        let d = decide(s, cmd, at).unwrap();
+        apply(s, &d);
+        d
+    }
+
+    fn approval_kind(req: &str) -> TurnItemKind {
+        TurnItemKind::ApprovalRequest {
+            request_id: req.into(),
+            title: "Run".into(),
+            command: None,
+            hook_digest: None,
+            subagent_name: None,
+            decision: None,
+            preview_path: None,
+            preview_target: None,
+        }
+    }
+
+    fn question_kind(req: &str) -> TurnItemKind {
+        TurnItemKind::UserInputRequest {
+            request_id: req.into(),
+            prompt: "Which?".into(),
+            options: vec![],
+            answer: None,
+            answer_attachments: vec![],
+            multi_select: false,
+            questions: vec![],
+            answers: Default::default(),
+            dismissible: false,
+        }
+    }
+
+    fn secret_kind(req: &str) -> TurnItemKind {
+        TurnItemKind::SecretRequest {
+            request_id: req.into(),
+            label: "Token".into(),
+            delivery: "env".into(),
+            answered: false,
+            reason: String::new(),
+            url: None,
+            placeholder: None,
+            fields: vec![],
+            status: "pending".into(),
+        }
+    }
+
+    fn feedback_kind(req: &str) -> TurnItemKind {
+        TurnItemKind::FeedbackRequest {
+            request_id: req.into(),
+            prompt: "Send?".into(),
+            response: None,
+            preview: None,
+            trace: None,
+        }
+    }
+
+    fn open_req(run_id: &str, ordinal: u64, kind: TurnItemKind) -> OrchestrationCommand {
+        OrchestrationCommand::ProviderRequestOpened {
+            thread_id: "t1".into(),
+            run_id: run_id.into(),
+            item: TurnItem {
+                id: format!("itm_{ordinal}"),
+                thread_id: "t1".into(),
+                run_id: run_id.into(),
+                ordinal,
+                created_at_ms: 0,
+                updated_at_ms: 0,
+                kind,
+            },
+        }
+    }
+
+    fn steer(id: &str) -> OrchestrationCommand {
+        OrchestrationCommand::SteerRun {
+            thread_id: "t1".into(),
+            steer_id: id.into(),
+            text: format!("steer {id}"),
+            decline_pending_request: false,
+        }
+    }
+
+    fn cancel() -> OrchestrationCommand {
+        OrchestrationCommand::CancelRun {
+            thread_id: "t1".into(),
+            reason: "user_stop".into(),
+        }
+    }
+
+    fn completed(run_id: &str) -> OrchestrationCommand {
+        OrchestrationCommand::ProviderTurnCompleted {
+            thread_id: "t1".into(),
+            run_id: run_id.into(),
+        }
+    }
+
+    fn captured(run_id: &str) -> OrchestrationCommand {
+        OrchestrationCommand::CheckpointCaptured {
+            thread_id: "t1".into(),
+            run_id: run_id.into(),
+            checkpoint_id: format!("cp_{run_id}"),
+            git_ref: "none".into(),
+            added: 3,
+            removed: 1,
+        }
+    }
+
+    fn state_of(s: &OrchestratorState) -> &RunState {
+        &s.threads["t1"].run_state
+    }
+
+    fn delivered_steers(d: &Decision) -> Vec<String> {
+        d.effects
+            .iter()
+            .filter_map(|e| match e {
+                OutboxEffect::DeliverSteer { steer_id, .. } => Some(steer_id.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn upserted(d: &Decision) -> Vec<&TurnItemKind> {
+        d.events
+            .iter()
+            .filter_map(|e| match e {
+                DomainEvent::TurnItemUpserted(i) => Some(&i.kind),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn compact(s: &mut OrchestratorState) {
+        run(
+            s,
+            OrchestrationCommand::TriggerCompaction {
+                thread_id: "t1".into(),
+                fork_session_id: "f1".into(),
+            },
+            5000,
+        );
+    }
+
+    #[test]
+    fn compaction_refuses_a_busy_thread_and_returns_to_the_state_before_it() {
+        let mut s = base_state();
+        send_and_start(&mut s, "r1", 1000);
+        let busy = decide(
+            &s,
+            OrchestrationCommand::TriggerCompaction {
+                thread_id: "t1".into(),
+                fork_session_id: "f1".into(),
+            },
+            1100,
+        );
+        assert_eq!(busy, Err(OrchestratorError::ThreadBusy("running")));
+        run(&mut s, completed("r1"), 1200);
+        run(&mut s, captured("r1"), 1300);
+        let before = state_of(&s).clone();
+        assert!(matches!(before, RunState::Completed { .. }));
+
+        // Failure: back to the finished turn, with a visible notice.
+        compact(&mut s);
+        assert!(
+            matches!(state_of(&s), RunState::Compacting { resume_state: Some(r), .. } if **r == before)
+        );
+        let d = run(
+            &mut s,
+            OrchestrationCommand::CompactionFailed {
+                thread_id: "t1".into(),
+                message: "provider refused".into(),
+            },
+            5100,
+        );
+        assert_eq!(state_of(&s), &before);
+        assert!(upserted(&d).iter().any(|k| matches!(k,
+            TurnItemKind::SystemNotice { level, message }
+                if level == "warning" && message.contains("provider refused"))));
+
+        // A completion (or a second failure) that comes once the thread left `Compacting`
+        // changes nothing.
+        for late in [
+            OrchestrationCommand::CompactionCompleted {
+                thread_id: "t1".into(),
+                tokens_before: 10,
+                tokens_after: 5,
+                background_fork: false,
+            },
+            OrchestrationCommand::CompactionFailed {
+                thread_id: "t1".into(),
+                message: "x".into(),
+            },
+        ] {
+            let d = decide(&s, late, 5200).unwrap();
+            assert!(d.events.is_empty() && d.effects.is_empty());
+        }
+
+        // Success: same state back, with the compaction row.
+        compact(&mut s);
+        let d = run(
+            &mut s,
+            OrchestrationCommand::CompactionCompleted {
+                thread_id: "t1".into(),
+                tokens_before: 10,
+                tokens_after: 5,
+                background_fork: false,
+            },
+            5300,
+        );
+        assert_eq!(state_of(&s), &before);
+        assert!(
+            upserted(&d)
+                .iter()
+                .any(|k| matches!(k, TurnItemKind::Compaction { .. }))
+        );
+
+        // A row written before `resume_state` existed goes back to idle.
+        s.threads.get_mut("t1").unwrap().run_state = RunState::Compacting {
+            run_id: "cmp_old".into(),
+            fork_session_id: "f".into(),
+            started_at_ms: 0,
+            resume_state: None,
+        };
+        run(
+            &mut s,
+            OrchestrationCommand::CompactionFailed {
+                thread_id: "t1".into(),
+                message: String::new(),
+            },
+            5400,
+        );
+        assert_eq!(state_of(&s), &RunState::Idle);
+    }
+
+    /// B1: steers sent while a question, a secret or a feedback card waits go out once it is
+    /// answered, as they already did for approvals.
+    #[test]
+    fn steers_queued_behind_any_request_are_delivered_on_answer() {
+        let answers: Vec<(TurnItemKind, OrchestrationCommand)> = vec![
+            (
+                question_kind("q1"),
+                OrchestrationCommand::RespondUserInput {
+                    thread_id: "t1".into(),
+                    request_id: "q1".into(),
+                    answer: "A".into(),
+                    attachments: vec![],
+                    answers: Default::default(),
+                },
+            ),
+            (
+                secret_kind("q1"),
+                OrchestrationCommand::RespondSecret {
+                    thread_id: "t1".into(),
+                    request_id: "q1".into(),
+                    delivered_via: "memory:q1".into(),
+                },
+            ),
+            (
+                feedback_kind("q1"),
+                OrchestrationCommand::RespondFeedback {
+                    thread_id: "t1".into(),
+                    request_id: "q1".into(),
+                    response: "send".into(),
+                },
+            ),
+            (
+                approval_kind("q1"),
+                OrchestrationCommand::RespondApproval {
+                    thread_id: "t1".into(),
+                    request_id: "q1".into(),
+                    decision: ApprovalDecision::ApproveOnce,
+                },
+            ),
+        ];
+        for (kind, answer) in answers {
+            let mut s = base_state();
+            send_and_start(&mut s, "r1", 1000);
+            run(&mut s, open_req("r1", 5, kind), 1010);
+            run(&mut s, steer("s1"), 1020);
+            let d = run(&mut s, answer, 1030);
+            assert_eq!(delivered_steers(&d), vec!["s1".to_string()]);
+            assert!(matches!(state_of(&s),
+                RunState::Running { pending_steers, .. } if pending_steers.len() == 1));
+            assert_eq!(s.threads["t1"].pending_approvals, 0);
+        }
+    }
+
+    /// B2: deleting a working thread is refused like archiving it.
+    #[test]
+    fn delete_thread_refuses_a_working_thread() {
+        let mut s = base_state();
+        send_and_start(&mut s, "r1", 1000);
+        let del = OrchestrationCommand::DeleteThread {
+            thread_id: "t1".into(),
+        };
+        assert_eq!(
+            decide(&s, del.clone(), 1100),
+            Err(OrchestratorError::ThreadWorking)
+        );
+        run(&mut s, cancel(), 1200);
+        assert!(decide(&s, del, 1300).is_ok());
+    }
+
+    /// B7: reports about a stopped or replaced run never touch the thread's current run.
+    #[test]
+    fn provider_reports_of_an_old_run_are_stale() {
+        let mut s = base_state();
+        send_and_start(&mut s, "r1", 1000);
+        run(&mut s, cancel(), 1100);
+        // Late rows of the stopped run: live ones are dropped, closing ones stay, rows with no
+        // run id stay.
+        let item = |run_id: &str, kind: TurnItemKind| OrchestrationCommand::ProviderItemUpserted {
+            item: TurnItem {
+                id: "x".into(),
+                thread_id: "t1".into(),
+                run_id: run_id.into(),
+                ordinal: 9,
+                created_at_ms: 0,
+                updated_at_ms: 0,
+                kind,
+            },
+        };
+        let streaming = TurnItemKind::AssistantMessage {
+            text: "par".into(),
+            streaming: true,
+        };
+        let finished = TurnItemKind::AssistantMessage {
+            text: "partial".into(),
+            streaming: false,
+        };
+        assert!(
+            decide(&s, item("r1", streaming.clone()), 1110)
+                .unwrap()
+                .events
+                .is_empty()
+        );
+        assert_eq!(
+            decide(&s, item("r1", finished), 1110).unwrap().events.len(),
+            1
+        );
+        assert_eq!(
+            decide(&s, item("", streaming.clone()), 1110)
+                .unwrap()
+                .events
+                .len(),
+            1
+        );
+
+        send_and_start(&mut s, "r2", 2000);
+        let live = state_of(&s).clone();
+        // The old run's start, request, usage limit and checkpoint change nothing.
+        for (cmd, effects) in [
+            (
+                OrchestrationCommand::ProviderTurnStarted {
+                    thread_id: "t1".into(),
+                    run_id: "r1".into(),
+                },
+                0,
+            ),
+            (open_req("r1", 9, approval_kind("old")), 1),
+            (
+                OrchestrationCommand::ProviderUsageLimited {
+                    thread_id: "t1".into(),
+                    run_id: "r1".into(),
+                    reset_at_ms: 9,
+                    auto_resume: true,
+                },
+                0,
+            ),
+            (captured("r1"), 0),
+        ] {
+            let d = decide(&s, cmd, 2100).unwrap();
+            assert!(d.events.is_empty(), "{d:?}");
+            assert_eq!(d.effects.len(), effects);
+        }
+        // The old run's request is answered no, so its process does not hang on it.
+        let d = decide(&s, open_req("r1", 9, approval_kind("old")), 2100).unwrap();
+        assert!(matches!(d.effects.as_slice(),
+            [OutboxEffect::ResolveProviderRequest { request_id, approved: false, .. }] if request_id == "old"));
+        assert_eq!(state_of(&s), &live);
+        // Rows of the current run still go through.
+        assert_eq!(
+            decide(&s, item("r2", streaming), 2110)
+                .unwrap()
+                .events
+                .len(),
+            1
+        );
+    }
+
+    /// B11 side of B7: a secret asked outside any turn is a standalone card.
+    #[test]
+    fn standalone_secret_card_leaves_the_run_state_alone() {
+        let mut s = base_state();
+        run(
+            &mut s,
+            open_req(STANDALONE_REQUEST_RUN_ID, 3, secret_kind("sec")),
+            1000,
+        );
+        assert_eq!(state_of(&s), &RunState::Idle);
+        assert_eq!(s.threads["t1"].pending_approvals, 1);
+        // A turn can still be sent while it waits.
+        send_and_start(&mut s, "r1", 1100);
+        run(
+            &mut s,
+            OrchestrationCommand::RespondSecret {
+                thread_id: "t1".into(),
+                request_id: "sec".into(),
+                delivered_via: "memory:sec".into(),
+            },
+            1200,
+        );
+        assert!(matches!(state_of(&s), RunState::Running { .. }));
+        assert_eq!(s.threads["t1"].pending_approvals, 0);
+    }
+
+    /// B8: Stop works while the checkpoint is captured; the capture still records its row.
+    #[test]
+    fn stop_while_awaiting_checkpoint_ends_the_run_and_keeps_the_checkpoint() {
+        let mut s = base_state();
+        send_and_start(&mut s, "r1", 1000);
+        run(&mut s, completed("r1"), 1100);
+        assert!(matches!(state_of(&s), RunState::AwaitingCheckpoint { .. }));
+        let d = run(&mut s, cancel(), 1200);
+        assert!(matches!(state_of(&s), RunState::Cancelled { run_id } if run_id == "r1"));
+        assert!(d.effects.is_empty(), "the provider already finished");
+        let d = run(&mut s, captured("r1"), 1300);
+        assert!(matches!(state_of(&s), RunState::Cancelled { .. }));
+        assert_eq!(s.threads["t1"].diff_added, 3);
+        assert!(
+            upserted(&d)
+                .iter()
+                .any(|k| matches!(k, TurnItemKind::Checkpoint { .. }))
+        );
+        assert!(
+            !d.effects
+                .iter()
+                .any(|e| matches!(e, OutboxEffect::DrainTurnQueue { .. }))
+        );
+    }
+
+    /// B9: Stop and failure close every open card of the run; a closed or unknown card takes no
+    /// answer, and a card takes one answer only.
+    #[test]
+    fn stop_and_failure_close_open_cards_and_closed_cards_take_no_answer() {
+        for end in [cancel(), failed("r1"), completed("r1")] {
+            let mut s = base_state();
+            send_and_start(&mut s, "r1", 1000);
+            run(&mut s, open_req("r1", 5, approval_kind("a1")), 1010);
+            run(&mut s, open_req("r1", 6, question_kind("q1")), 1020);
+            run(&mut s, open_req("r1", 7, secret_kind("s1")), 1030);
+            run(&mut s, open_req("r1", 8, feedback_kind("f1")), 1040);
+            assert_eq!(s.threads["t1"].pending_approvals, 4);
+            let d = run(&mut s, end, 1100);
+            let kinds = upserted(&d);
+            assert!(kinds.iter().any(|k| matches!(k, TurnItemKind::ApprovalRequest {
+                decision: Some(ApprovalDecision::Deny { feedback: Some(f) }), .. } if f == "stopped")));
+            assert!(
+                kinds
+                    .iter()
+                    .any(|k| matches!(k, TurnItemKind::UserInputRequest {
+                answer: Some(a), .. } if a == fondation_protocol::USER_INPUT_CLOSED))
+            );
+            assert!(
+                kinds
+                    .iter()
+                    .any(|k| matches!(k, TurnItemKind::SecretRequest {
+                answered: true, status, .. } if status == "cancelled"))
+            );
+            assert!(
+                kinds
+                    .iter()
+                    .any(|k| matches!(k, TurnItemKind::FeedbackRequest {
+                response: Some(r), .. } if r == "decline"))
+            );
+            let denied = d
+                .effects
+                .iter()
+                .filter(|e| {
+                    matches!(
+                        e,
+                        OutboxEffect::ResolveProviderRequest {
+                            approved: false,
+                            ..
+                        }
+                    )
+                })
+                .count();
+            assert_eq!(denied, 4);
+            assert!(s.open_requests.is_empty());
+            assert_eq!(
+                decide(
+                    &s,
+                    OrchestrationCommand::RespondApproval {
+                        thread_id: "t1".into(),
+                        request_id: "a1".into(),
+                        decision: ApprovalDecision::ApproveOnce,
+                    },
+                    1200,
+                ),
+                Err(OrchestratorError::PendingRequestNotFound("a1".into()))
+            );
+        }
+
+        // One answer per card, and only on its own thread.
+        let mut s = base_state();
+        send_and_start(&mut s, "r1", 1000);
+        run(&mut s, open_req("r1", 5, feedback_kind("f1")), 1010);
+        let answer = |thread: &str| OrchestrationCommand::RespondFeedback {
+            thread_id: thread.into(),
+            request_id: "f1".into(),
+            response: "send".into(),
+        };
+        let mut t2 = s.threads["t1"].clone();
+        t2.id = "t2".into();
+        s.threads.insert("t2".into(), t2);
+        assert!(decide(&s, answer("t2"), 1015).is_err());
+        run(&mut s, answer("t1"), 1020);
+        assert_eq!(
+            decide(&s, answer("t1"), 1030),
+            Err(OrchestratorError::PendingRequestNotFound("f1".into()))
+        );
+        assert_eq!(s.threads["t1"].pending_approvals, 0);
+    }
+
+    /// B10: with two approvals open, answering one keeps the run waiting on the other.
+    #[test]
+    fn parallel_approvals_keep_the_run_waiting_until_the_last_answer() {
+        let mut s = base_state();
+        send_and_start(&mut s, "r1", 1000);
+        run(&mut s, open_req("r1", 5, approval_kind("a1")), 1010);
+        run(&mut s, steer("s1"), 1015);
+        run(&mut s, open_req("r1", 6, approval_kind("a2")), 1020);
+        // The second request keeps the steer queued behind the first.
+        assert!(
+            matches!(state_of(&s), RunState::AwaitingInput { request_id, queued_steers, .. }
+            if request_id == "a1" && queued_steers.len() == 1)
+        );
+        let approve = |req: &str| OrchestrationCommand::RespondApproval {
+            thread_id: "t1".into(),
+            request_id: req.into(),
+            decision: ApprovalDecision::ApproveOnce,
+        };
+        let d = run(&mut s, approve("a1"), 1030);
+        assert!(
+            matches!(state_of(&s), RunState::AwaitingInput { request_id, .. } if request_id == "a2")
+        );
+        assert!(delivered_steers(&d).is_empty());
+        let d = run(&mut s, approve("a2"), 1040);
+        assert!(matches!(state_of(&s), RunState::Running { .. }));
+        assert_eq!(delivered_steers(&d), vec!["s1".to_string()]);
+        assert_eq!(s.threads["t1"].pending_approvals, 0);
+    }
+
+    /// B12: a run id the thread already ran under is refused.
+    #[test]
+    fn send_turn_refuses_a_run_id_already_used() {
+        let mut s = base_state();
+        send_and_start(&mut s, "r1", 1000);
+        run(&mut s, completed("r1"), 1100);
+        run(&mut s, captured("r1"), 1200);
+        let again = OrchestrationCommand::SendTurn {
+            sender: None,
+            model_options: None,
+            thread_id: "t1".into(),
+            run_id: "r1".into(),
+            text: "again".into(),
+            attachments: vec![],
+            model_id: None,
+            provider_instance_id: None,
+            runtime_mode: None,
+            interaction_mode: None,
+        };
+        assert_eq!(
+            decide(&s, again, 1300),
+            Err(OrchestratorError::RunIdReused("r1".into()))
+        );
+    }
+
+    /// B15: a failure after the provider completed the run adds no error row to a finished turn.
+    #[test]
+    fn failure_after_completion_is_stale() {
+        let mut s = base_state();
+        send_and_start(&mut s, "r1", 1000);
+        run(&mut s, completed("r1"), 1100);
+        assert!(decide(&s, failed("r1"), 1150).unwrap().events.is_empty());
+        run(&mut s, captured("r1"), 1200);
+        assert!(decide(&s, failed("r1"), 1250).unwrap().events.is_empty());
+        assert!(matches!(state_of(&s), RunState::Completed { .. }));
+    }
+
+    #[test]
+    fn undelivered_steer_becomes_the_next_queued_turn() {
+        let mut s = base_state();
+        send_and_start(&mut s, "r1", 1000);
+        run(&mut s, steer("s1"), 1010);
+        run(&mut s, steer("s2"), 1011);
+        run(
+            &mut s,
+            OrchestrationCommand::ProviderSteerDelivered {
+                thread_id: "t1".into(),
+                steer_id: "s2".into(),
+            },
+            1012,
+        );
+        let undelivered = |id: &str, text: &str| OrchestrationCommand::SteerUndelivered {
+            thread_id: "t1".into(),
+            steer_id: id.into(),
+            text: text.into(),
+        };
+        // A delivered steer stays as it is.
+        assert!(
+            decide(&s, undelivered("s2", ""), 1020)
+                .unwrap()
+                .events
+                .is_empty()
+        );
+        let d = run(&mut s, undelivered("s1", ""), 1020);
+        assert!(
+            matches!(&d.events[0], DomainEvent::TurnQueued { queued, front: true, .. }
+            if queued.text == "steer s1"
+                && queued.sender.as_ref().is_some_and(|x| x.attribution == RETRY_ATTRIBUTION))
+        );
+        assert!(
+            matches!(state_of(&s), RunState::Running { pending_steers, .. }
+            if pending_steers.len() == 1 && pending_steers[0].steer_id == "s2")
+        );
+        assert_eq!(s.threads["t1"].queued_turns, 1);
+        assert!(d.effects.is_empty(), "the queue drains when the run ends");
+
+        // The run already ended and forgot the steer: the daemon's text is queued and drained.
+        run(&mut s, cancel(), 1030);
+        let d = run(&mut s, undelivered("s3", "late steer"), 1040);
+        assert!(
+            matches!(&d.events[0], DomainEvent::TurnQueued { queued, front: true, .. }
+            if queued.text == "late steer")
+        );
+        assert_eq!(s.queued_turns["t1"][0].text, "late steer");
+        assert!(matches!(
+            d.effects.as_slice(),
+            [OutboxEffect::DrainTurnQueue { .. }]
+        ));
+        // Unknown and no text: nothing.
+        assert!(
+            decide(&s, undelivered("s9", ""), 1050)
+                .unwrap()
+                .events
+                .is_empty()
+        );
     }
 }

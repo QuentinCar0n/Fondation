@@ -34,9 +34,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tracing::{info, warn};
 
 use crate::cloud_certs as certs;
-use crate::cloud_mux::{
-    FRAME_CLOSE, FRAME_DATA, FRAME_OPEN, Link, MUX_VERSION, MuxSession,
-};
+use crate::cloud_mux::{FRAME_CLOSE, FRAME_DATA, FRAME_OPEN, Link, MUX_VERSION, MuxSession};
 use crate::{FondationRuntime, device_approval, now_ms};
 
 pub const NOISE_PARAMS: &str = "Noise_IK_25519_ChaChaPoly_SHA256";
@@ -1582,7 +1580,6 @@ impl FrameRouter {
             s.send_now(FRAME_CLOSE, sid, &[]);
         });
     }
-
 }
 
 #[cfg(test)]

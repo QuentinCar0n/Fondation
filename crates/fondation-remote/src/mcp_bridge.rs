@@ -358,7 +358,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                         title: args.get("title").and_then(Value::as_str).map(String::from),
                     },
                 })?;
-                let _ = rt.store.copy_items_for_fork(&src, &new_id, None);
+                // The history was copied with the fork, in its transaction (C6).
                 note_run(&new_id, None);
                 Ok(json!({ "new_thread_id": new_id, "receipt": r }))
             }

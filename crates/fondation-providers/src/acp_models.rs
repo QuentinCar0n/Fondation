@@ -296,7 +296,9 @@ fn pretty_word(w: &str) -> String {
         return l;
     }
     // Sizes and versions: `30b`, `a3b`, `v4`, `k2.7`.
-    if l.chars().any(|c| c.is_ascii_digit()) && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '.') {
+    if l.chars().any(|c| c.is_ascii_digit())
+        && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '.')
+    {
         return l.to_uppercase();
     }
     let mut c = w.chars();
@@ -316,7 +318,10 @@ fn is_date_tag(s: &str) -> bool {
         return s.starts_with("20");
     }
     if s.len() == 4 && is_digits(s) {
-        let (m, d) = (s[..2].parse::<u32>().unwrap_or(0), s[2..].parse::<u32>().unwrap_or(0));
+        let (m, d) = (
+            s[..2].parse::<u32>().unwrap_or(0),
+            s[2..].parse::<u32>().unwrap_or(0),
+        );
         return (1..=12).contains(&m) && (1..=31).contains(&d);
     }
     false
@@ -332,12 +337,19 @@ pub fn pretty_slug(slug: &str) -> String {
         None => (last, None),
     };
     // ISO dates (`-2025-09-29`) first, then one-token date tags.
-    let mut toks: Vec<&str> = base.split(['-', '_', ' ']).filter(|t| !t.is_empty()).collect();
+    let mut toks: Vec<&str> = base
+        .split(['-', '_', ' '])
+        .filter(|t| !t.is_empty())
+        .collect();
     if toks.len() > 3 {
         let n = toks.len();
-        if toks[n - 3].len() == 4 && is_digits(toks[n - 3]) && toks[n - 3].starts_with("20")
-            && toks[n - 2].len() == 2 && is_digits(toks[n - 2])
-            && toks[n - 1].len() == 2 && is_digits(toks[n - 1])
+        if toks[n - 3].len() == 4
+            && is_digits(toks[n - 3])
+            && toks[n - 3].starts_with("20")
+            && toks[n - 2].len() == 2
+            && is_digits(toks[n - 2])
+            && toks[n - 1].len() == 2
+            && is_digits(toks[n - 1])
         {
             toks.truncate(n - 3);
         }
@@ -378,7 +390,11 @@ pub fn pretty_slug(slug: &str) -> String {
     if let Some(tag) = free.map(str::trim).filter(|t| !t.is_empty()) {
         out.push_str(&format!(" ({tag})"));
     }
-    if out.is_empty() { slug.to_string() } else { out }
+    if out.is_empty() {
+        slug.to_string()
+    } else {
+        out
+    }
 }
 
 /// Short name and upstream provider of an agent model. The agent's own name wins when it is a real
@@ -401,7 +417,8 @@ pub fn display_name(id: &str, name: &str) -> (String, Option<String>) {
     };
     let slug_like = rest.is_empty()
         || rest == id
-        || (!rest.contains(' ') && (rest.contains('-') || rest.contains('/') || rest.contains('_')));
+        || (!rest.contains(' ')
+            && (rest.contains('-') || rest.contains('/') || rest.contains('_')));
     let mut label = if slug_like {
         pretty_slug(if rest.is_empty() { id } else { rest })
     } else {
@@ -423,13 +440,20 @@ pub const RETRY_STATUS_KEY: &str = "acp-retry";
 /// error }` on a `session/update` (on the update or on its params). "OpenCode (ACP) is retrying:
 /// Request timed out, attempt 2". None when the update carries no retry notice.
 pub fn retry_status(msg: &Value, label: &str) -> Option<String> {
-    let meta = ["/params/update/_meta/opencode~1retry", "/params/_meta/opencode~1retry"]
-        .iter()
-        .find_map(|p| msg.pointer(p))
-        .filter(|m| m.is_object())?;
+    let meta = [
+        "/params/update/_meta/opencode~1retry",
+        "/params/_meta/opencode~1retry",
+    ]
+    .iter()
+    .find_map(|p| msg.pointer(p))
+    .filter(|m| m.is_object())?;
     let error = meta
         .get("error")
-        .and_then(|e| e.as_str().map(str::to_string).or_else(|| e.get("message").and_then(Value::as_str).map(str::to_string)))
+        .and_then(|e| {
+            e.as_str()
+                .map(str::to_string)
+                .or_else(|| e.get("message").and_then(Value::as_str).map(str::to_string))
+        })
         .map(|e| e.trim().to_string())
         .filter(|e| !e.is_empty());
     let attempt = meta.get("attempt").and_then(Value::as_u64);
@@ -651,19 +675,64 @@ mod tests {
     #[test]
     fn short_names_drop_provider_prefix_and_dates() {
         let cases = [
-            ("anthropic/claude-sonnet-4-5-20250929", "anthropic/claude-sonnet-4-5-20250929", "Claude Sonnet 4.5", Some("Anthropic")),
+            (
+                "anthropic/claude-sonnet-4-5-20250929",
+                "anthropic/claude-sonnet-4-5-20250929",
+                "Claude Sonnet 4.5",
+                Some("Anthropic"),
+            ),
             ("openai/gpt-5", "gpt-5", "GPT-5", Some("OpenAI")),
-            ("azure/gpt-5.1-fast", "Azure / GPT-5.1 Fast", "GPT-5.1 Fast", Some("Azure")),
-            ("azure/gpt-6.3-astra", "Azure / GPT-6.3 Astra (Azure)", "GPT-6.3 Astra", Some("Azure")),
-            ("openrouter/z-ai/glm-5.3:free", "OpenRouter / GLM 5.3 (free)", "GLM 5.3 (free)", Some("OpenRouter")),
-            ("openrouter/z-ai/glm-5.3:free", "openrouter/z-ai/glm-5.3:free", "GLM 5.3 (free)", Some("OpenRouter")),
-            ("azure/deepseek-v4-flash-0731", "Azure / DeepSeek-V4-Flash-0731", "DeepSeek V4 Flash", Some("Azure")),
+            (
+                "azure/gpt-5.1-fast",
+                "Azure / GPT-5.1 Fast",
+                "GPT-5.1 Fast",
+                Some("Azure"),
+            ),
+            (
+                "azure/gpt-6.3-astra",
+                "Azure / GPT-6.3 Astra (Azure)",
+                "GPT-6.3 Astra",
+                Some("Azure"),
+            ),
+            (
+                "openrouter/z-ai/glm-5.3:free",
+                "OpenRouter / GLM 5.3 (free)",
+                "GLM 5.3 (free)",
+                Some("OpenRouter"),
+            ),
+            (
+                "openrouter/z-ai/glm-5.3:free",
+                "openrouter/z-ai/glm-5.3:free",
+                "GLM 5.3 (free)",
+                Some("OpenRouter"),
+            ),
+            (
+                "azure/deepseek-v4-flash-0731",
+                "Azure / DeepSeek-V4-Flash-0731",
+                "DeepSeek V4 Flash",
+                Some("Azure"),
+            ),
             ("gemini-2.5-pro", "gemini-2.5-pro", "Gemini 2.5 Pro", None),
-            ("gemini-3.1-pro-preview-customtools", "gemini-3.1-pro-preview", "Gemini 3.1 Pro Preview", None),
+            (
+                "gemini-3.1-pro-preview-customtools",
+                "gemini-3.1-pro-preview",
+                "Gemini 3.1 Pro Preview",
+                None,
+            ),
             ("auto", "Auto", "Auto", None),
             ("o3-mini", "o3-mini", "o3 Mini", None),
-            ("google/gemini-2.5-flash-2025-06-17", "", "Gemini 2.5 Flash", Some("Google")),
-            ("azure/fw-nemotron-lightning-3.5-30b-a3b", "Azure / FW-Nemotron-Lightning-3.5-30B-A3B", "FW Nemotron Lightning 3.5 30B A3B", Some("Azure")),
+            (
+                "google/gemini-2.5-flash-2025-06-17",
+                "",
+                "Gemini 2.5 Flash",
+                Some("Google"),
+            ),
+            (
+                "azure/fw-nemotron-lightning-3.5-30b-a3b",
+                "Azure / FW-Nemotron-Lightning-3.5-30B-A3B",
+                "FW Nemotron Lightning 3.5 30B A3B",
+                Some("Azure"),
+            ),
         ];
         for (id, name, label, upstream) in cases {
             let (l, u) = display_name(id, name);
@@ -671,27 +740,45 @@ mod tests {
             assert_eq!(u.as_deref(), upstream, "{id}");
         }
         let c = AcpModelCatalog {
-            models: vec![AcpModel { id: "azure/gpt-6-sol".into(), name: "Azure / GPT-6 Sol".into() }],
+            models: vec![AcpModel {
+                id: "azure/gpt-6-sol".into(),
+                name: "Azure / GPT-6 Sol".into(),
+            }],
             current: None,
             control: AcpModelControl::SetModel,
         };
         let d = descriptors(&c, &[]);
-        assert_eq!(d[0].id, "azure/gpt-6-sol", "the full id stays for selection");
+        assert_eq!(
+            d[0].id, "azure/gpt-6-sol",
+            "the full id stays for selection"
+        );
         assert_eq!(d[0].label, "GPT-6 Sol");
         assert_eq!(d[0].upstream.as_deref(), Some("Azure"));
     }
 
     #[test]
     fn names_that_collide_get_back_their_tag() {
-        let m = |id: &str, name: &str| AcpModel { id: id.into(), name: name.into() };
+        let m = |id: &str, name: &str| AcpModel {
+            id: id.into(),
+            name: name.into(),
+        };
         let c = AcpModelCatalog {
             models: vec![
                 m("azure/deepseek-v4.1-flash", "Azure / DeepSeek V4.1 Flash"),
-                m("azure/deepseek-v4.1-flash-1017", "Azure / DeepSeek V4.1 Flash (Azure)"),
+                m(
+                    "azure/deepseek-v4.1-flash-1017",
+                    "Azure / DeepSeek V4.1 Flash (Azure)",
+                ),
                 m("azure/kimi-k3.1-pro", "Azure / Kimi K3.1 Pro"),
                 m("azure/Kimi-K3.1-Pro", "Azure / Kimi K3.1 Pro"),
-                m("openrouter/deepseek/deepseek-v4.1-flash", "OpenRouter / DeepSeek V4.1 Flash"),
-                m("azure/DeepSeek-V4.1-Flash-1017", "Azure / DeepSeek V4.1 Flash"),
+                m(
+                    "openrouter/deepseek/deepseek-v4.1-flash",
+                    "OpenRouter / DeepSeek V4.1 Flash",
+                ),
+                m(
+                    "azure/DeepSeek-V4.1-Flash-1017",
+                    "Azure / DeepSeek V4.1 Flash",
+                ),
             ],
             current: None,
             control: AcpModelControl::SetModel,
@@ -713,13 +800,22 @@ mod tests {
 
     #[test]
     fn auth_error_is_a_sign_in() {
-        assert!(is_auth_error(&json!({ "code": -32000, "message": "Authentication required" })));
-        assert!(!is_auth_error(&json!({ "code": -32603, "message": "Internal error" })));
+        assert!(is_auth_error(
+            &json!({ "code": -32000, "message": "Authentication required" })
+        ));
+        assert!(!is_auth_error(
+            &json!({ "code": -32603, "message": "Internal error" })
+        ));
     }
 
     #[tokio::test]
     async fn missing_binary_is_no_reply() {
-        let out = probe_outcome("fondation-no-such-acp-agent-7f3a", &[], &std::env::temp_dir()).await;
+        let out = probe_outcome(
+            "fondation-no-such-acp-agent-7f3a",
+            &[],
+            &std::env::temp_dir(),
+        )
+        .await;
         assert_eq!(out, ProbeOutcome::NoReply);
     }
 

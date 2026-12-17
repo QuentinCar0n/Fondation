@@ -177,6 +177,22 @@ mod tests {
         }
     }
 
+    /// A turn on `thread`: a request card opens only in a live run.
+    fn start(thread: &str) -> OrchestrationCommand {
+        OrchestrationCommand::SendTurn {
+            thread_id: thread.into(),
+            run_id: format!("run_{thread}"),
+            text: "go".into(),
+            attachments: vec![],
+            model_id: None,
+            provider_instance_id: None,
+            runtime_mode: None,
+            interaction_mode: None,
+            model_options: None,
+            sender: None,
+        }
+    }
+
     #[test]
     fn lists_open_approvals_of_descendants_only() {
         let dir = tempfile::tempdir().unwrap();
@@ -191,6 +207,10 @@ mod tests {
             create("kid", Some("par")),
             create("grand", Some("kid")),
             create("other", None),
+            start("kid"),
+            start("grand"),
+            start("other"),
+            start("par"),
             approval("kid", "apr_kid"),
             approval("grand", "apr_grand"),
             approval("other", "apr_other"),

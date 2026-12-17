@@ -546,13 +546,24 @@ async fn acp_session_updates_are_liveness_and_retry_notices_a_status() {
             _ => "other".into(),
         });
     }
-    let first_item = kinds.iter().position(|k| k == "item").expect("an answer item");
+    let first_item = kinds
+        .iter()
+        .position(|k| k == "item")
+        .expect("an answer item");
     let before = &kinds[..first_item];
-    assert!(before.iter().filter(|k| k.as_str() == "activity").count() >= 2, "{kinds:?}");
     assert!(
-        before.iter().any(|k| k == "status acp-retry=OpenCode is retrying: Request timed out, attempt 1"),
+        before.iter().filter(|k| k.as_str() == "activity").count() >= 2,
         "{kinds:?}"
     );
-    assert!(kinds.contains(&"status acp-retry=".to_string()), "the answer clears the notice: {kinds:?}");
+    assert!(
+        before
+            .iter()
+            .any(|k| k == "status acp-retry=OpenCode is retrying: Request timed out, attempt 1"),
+        "{kinds:?}"
+    );
+    assert!(
+        kinds.contains(&"status acp-retry=".to_string()),
+        "the answer clears the notice: {kinds:?}"
+    );
     assert_eq!(kinds.last().map(String::as_str), Some("completed"));
 }

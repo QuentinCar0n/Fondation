@@ -49,6 +49,12 @@ pub(crate) const CUT_OVERFLOW: Cut = Cut {
     code: 1013,
     reason: "outbound queue overflow: client too slow, reconnect to resync",
 };
+/// 1011: events were skipped and the resync shell could not be built. The client reconnects
+/// and reloads, instead of silently missing them (audit C2).
+pub(crate) const CUT_RESYNC: Cut = Cut {
+    code: 1011,
+    reason: "missed events and could not resync: reconnect to reload",
+};
 /// 1001 Going Away.
 pub(crate) const CUT_IDLE: Cut = Cut {
     code: 1001,

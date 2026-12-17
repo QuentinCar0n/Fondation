@@ -730,11 +730,9 @@ fn guest_file(rt: &FondationRuntime, share: &GuestShare, id: &str) -> Option<Ass
         .find(|a| a.hash_blake3 == id)
         .cloned();
     own.or_else(|| {
-        let page = rt
-            .store
-            .get_thread_page(&share.thread_id, None, 5_000)
-            .ok()?;
-        page.items.iter().find_map(|i| match &i.kind {
+        // Every item (C13: a page is capped at 200, older attachments were not found).
+        let items = rt.store.load_items(&share.thread_id, None).ok()?;
+        items.iter().find_map(|i| match &i.kind {
             TurnItemKind::UserMessage { attachments, .. } => {
                 attachments.iter().find(|a| a.hash_blake3 == id).cloned()
             }

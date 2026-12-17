@@ -12,9 +12,18 @@ async fn show(command: &str, args: &[&str]) {
     let secs = started.elapsed().as_secs_f32();
     match out {
         ProbeOutcome::Session(Some(c)) => {
-            println!("{command}: {} models in {secs:.1}s, current {:?}", c.models.len(), c.current);
+            println!(
+                "{command}: {} models in {secs:.1}s, current {:?}",
+                c.models.len(),
+                c.current
+            );
             for d in descriptors(&c, &[]) {
-                println!("  {:<48} {:<34} {}", d.id, d.label, d.upstream.unwrap_or_default());
+                println!(
+                    "  {:<48} {:<34} {}",
+                    d.id,
+                    d.label,
+                    d.upstream.unwrap_or_default()
+                );
             }
         }
         other => println!("{command}: {other:?} in {secs:.1}s"),

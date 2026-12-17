@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fondation_protocol::{InteractionMode, RuntimeMode, TurnItem, TurnItemKind};
+use fondation_protocol::{ApprovalDecision, InteractionMode, RuntimeMode, TurnItem, TurnItemKind};
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::process::ChildStdin;
@@ -85,6 +85,15 @@ pub struct PendingPermission {
     pub stdin: SharedStdin,
     /// The question form's card (`AskUserQuestion`), closed when the call ends unanswered.
     pub question_item: Option<TurnItem>,
+    /// The approval card, shown as closed when the call ends unanswered.
+    pub approval_item: Option<TurnItem>,
+}
+
+impl PendingPermission {
+    /// The card of this request (question form or approval).
+    pub fn card(self) -> Option<TurnItem> {
+        self.question_item.or(self.approval_item)
+    }
 }
 
 /// Open approvals of one adapter, by card `request_id`, and the tool calls they asked about.
@@ -104,7 +113,11 @@ impl PermissionRegistry {
     }
 
     /// Reads an open request without taking it.
-    pub fn peek<T>(&self, card_request_id: &str, f: impl FnOnce(&PendingPermission) -> T) -> Option<T> {
+    pub fn peek<T>(
+        &self,
+        card_request_id: &str,
+        f: impl FnOnce(&PendingPermission) -> T,
+    ) -> Option<T> {
         self.pending.lock().get(card_request_id).map(f)
     }
 
@@ -311,5 +324,22 @@ fn cut_short(s: &str) -> String {
         s.to_string()
     } else {
         format!("{}…", s.chars().take(160).collect::<String>())
+    }
+}
+
+/// Feedback of an approval card the agent withdrew, or whose process ended, before an answer.
+pub const CARD_EXPIRED_NOTE: &str = "Expired: the agent no longer waits for this answer.";
+
+/// Marks an unanswered card closed: a question form gets the closed answer, an approval the
+/// expired denial. `false` when the card was already answered.
+pub fn expire_card(kind: &mut TurnItemKind) -> bool {
+    match kind {
+        TurnItemKind::ApprovalRequest { decision, .. } if decision.is_none() => {
+            *decision = Some(ApprovalDecision::Deny {
+                feedback: Some(CARD_EXPIRED_NOTE.to_string()),
+            });
+            true
+        }
+        other => crate::claude_questions::closed(other),
     }
 }

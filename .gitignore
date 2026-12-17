@@ -10,7 +10,6 @@
 xcuserdata/
 *.xcuserstate
 DerivedData/
-/apple/Packages/FondationClientCoreFFI/
 *.xcarchive
 *.ipa
 *.dSYM.zip
@@ -79,3 +78,8 @@ design/**/*.webp
 design/**/*.pdf
 design/**/*.jsonl
 design/**/*.log
+
+# Merge leftovers
+*.orig
+*.rej
+.superpowers/

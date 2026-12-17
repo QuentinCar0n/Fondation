@@ -26,7 +26,6 @@ crates/fondation-git/src/forge.rs 2397
 crates/fondation-git/src/lib.rs 2263
 crates/fondation-orchestrator/src/lib.rs 5646
 crates/fondation-protocol/src/lib.rs 2808
-crates/fondation-providers/src/lib.rs 5606
 crates/fondation-remote/src/activity.rs 1986
 crates/fondation-remote/src/agent_devices.rs 1734
 crates/fondation-remote/src/bots_glue.rs 3988

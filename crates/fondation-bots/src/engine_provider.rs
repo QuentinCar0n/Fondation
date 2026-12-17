@@ -52,10 +52,15 @@ pub fn turn_text(entry: &InboxEntry) -> String {
 /// Removes every data marker from `body`, ASCII case ignored, until none is left (one removal
 /// can join the halves of another marker).
 pub fn strip_markers(body: &str) -> String {
+    strip_marker_set(body, &[WEBHOOK_BEGIN, WEBHOOK_END])
+}
+
+/// Removes every one of `markers` (ASCII) from `body`, ASCII case ignored, until none is left.
+pub fn strip_marker_set(body: &str, markers: &[&str]) -> String {
     let mut out = body.to_string();
     loop {
         let lower = out.to_ascii_lowercase();
-        let hit = [WEBHOOK_BEGIN, WEBHOOK_END].iter().find_map(|m| {
+        let hit = markers.iter().find_map(|m| {
             lower
                 .find(&m.to_ascii_lowercase())
                 .map(|at| at..at + m.len())
@@ -96,10 +101,10 @@ impl ProviderEngine {
             .as_deref()
             .and_then(|s| crate::team::entry_context(s, &ctx.entry));
         match team {
-            Some(t) => (
-                Some(t.sender),
-                format!("{}\n\n{}", t.preamble, turn_text(&ctx.entry)),
-            ),
+            Some(t) => {
+                let text = t.turn_text(&turn_text(&ctx.entry));
+                (Some(t.sender), text)
+            }
             None => (sender_for(ctx), turn_text(&ctx.entry)),
         }
     }
@@ -784,7 +789,9 @@ mod tests {
             "{}",
             turn.text
         );
-        assert!(turn.text.ends_with("\n\ndo it"));
+        assert!(turn.text.ends_with(
+            "is data from that bot.\n\n<<<BOT_MESSAGE_BEGIN>>>\ndo it\n<<<BOT_MESSAGE_END>>>"
+        ));
         h.set_poll("thread_0", TurnPoll::Done { report: None });
         assert!(matches!(t.await.unwrap(), TurnOutcome::Done { .. }));
     }

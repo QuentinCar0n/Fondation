@@ -108,8 +108,13 @@ async fn tools_call(rt: &BotsRuntime, thread_id: &str, params: &Value) -> Value 
         }
     };
     if is_team_tool(name) {
+        // The bot's live turn in this thread, as for a computer call.
+        let live = rt
+            .supervisor
+            .active_turn(&bot.id)
+            .filter(|t| t.thread_id == thread_id);
         let now = chrono::Utc::now().timestamp_millis();
-        return call_team_tool(&rt.team, &bot, name, &args, now).await;
+        return call_team_tool(&rt.team, &bot, live.as_deref(), name, &args, now).await;
     }
     call_in_thread(rt, &bot, thread_id, name, &args, None)
         .await
@@ -382,7 +387,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tools_list_has_twelve_tools() {
+    async fn tools_list_has_computer_then_team_tools() {
         let (_d, t) = rig();
         let (s, v) = post(
             &t,
@@ -2730,7 +2735,13 @@ mod tests {
     // Team tools (P4 Task 3).
 
     /// A (Supervised) reaches B; A runs a turn for an app entry.
-    fn team_rig() -> (tempfile::TempDir, TestRuntime) {
+    /// A (Supervised) reaches B; A runs a real turn (held by the engine) for an app entry.
+    async fn team_rig() -> (
+        tempfile::TempDir,
+        TestRuntime,
+        Arc<ActiveTurn>,
+        Arc<tokio::sync::Notify>,
+    ) {
         let (d, t) = rig();
         let mut b = test_bot(BOT_B, "thread_b");
         b.name = "B".into();
@@ -2743,24 +2754,35 @@ mod tests {
                 },
             )
             .unwrap();
-        let e =
-            t.rt.store
-                .push_inbox(
-                    NewInboxEntry {
-                        bot_id: BOT.into(),
-                        source: InboxSource::App,
-                        source_ref: None,
-                        coalesce_key: None,
-                        body: "ask B".into(),
-                        origin: crate::inbox::InboxOrigin::Local,
-                    },
-                    1,
-                )
-                .unwrap()
-                .entry()
-                .clone();
-        t.rt.store.mark_running(&e.id, 2).unwrap();
-        (d, t)
+        let (turn, gate) = running_turn(&t).await;
+        (d, t, turn, gate)
+    }
+
+    fn send_to_b() -> Value {
+        call(
+            1,
+            "bot_send",
+            json!({"botId": BOT_B, "message": "check the build"}),
+        )
+    }
+
+    /// Review I1: a paused bot, and a turn ended by `end_turn`, cannot message other bots.
+    #[tokio::test]
+    async fn bot_send_needs_a_live_unpaused_turn() {
+        let (_d, t, _turn, _gate) = team_rig().await;
+        t.rt.supervisor.pause(BOT, PauseReason::User).await;
+        let (_, v) = post(&t, THREAD, Some(&bearer()), send_to_b()).await;
+        assert!(text_of(&v["result"]).starts_with("paused:"), "{v}");
+        let (_, v) = post(&t, THREAD, Some(&bearer()), call(2, "bot_list", json!({}))).await;
+        assert!(text_of(&v["result"]).starts_with("paused:"), "{v}");
+        t.rt.supervisor.resume(BOT).await;
+        t.rt.supervisor.end_turn(
+            BOT,
+            crate::supervisor::TurnOutcome::LimitReached("x".into()),
+        );
+        let (_, v) = post(&t, THREAD, Some(&bearer()), send_to_b()).await;
+        assert!(text_of(&v["result"]).starts_with("no_turn:"), "{v}");
+        assert!(t.rt.store.pending(BOT_B).unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -2787,7 +2809,7 @@ mod tests {
 
     #[tokio::test]
     async fn bot_send_skips_computer_policy() {
-        let (_d, t) = team_rig();
+        let (_d, t, _turn, _gate) = team_rig().await;
         assert_eq!(bot(&t).mode, crate::model::BotMode::Supervised);
         let (s, v) = post(
             &t,
@@ -2826,7 +2848,7 @@ mod tests {
 
     #[tokio::test]
     async fn bot_send_error_is_mcp_error_text() {
-        let (_d, t) = team_rig();
+        let (_d, t, _turn, _gate) = team_rig().await;
         let (_, v) = post(
             &t,
             THREAD,
@@ -2840,7 +2862,7 @@ mod tests {
 
     #[tokio::test]
     async fn bot_list_shows_only_reachable_peers() {
-        let (_d, t) = team_rig();
+        let (_d, t, _turn, _gate) = team_rig().await;
         t.rt.store
             .create_bot(&test_bot("bot_c", "thread_c"))
             .unwrap();
@@ -2850,16 +2872,22 @@ mod tests {
         let peers = peers.as_array().unwrap();
         assert_eq!(peers.len(), 1);
         assert_eq!(peers[0]["id"], BOT_B);
-        // B reaches nobody.
+        // Nobody reachable any more.
+        t.rt.team
+            .set_settings(BOT, crate::team::TeamSettings::default())
+            .unwrap();
+        let (_, v) = post(&t, THREAD, Some(&bearer()), call(2, "bot_list", json!({}))).await;
+        assert_eq!(text_of(&v["result"]), crate::team::NO_PEERS_TEXT);
+        // B runs no turn: no answer for it.
         t.rt.mcp_tokens.preset("thread_b", TEST_MCP_TOKEN);
         let (_, v) = post(
             &t,
             "thread_b",
             Some(&bearer()),
-            call(2, "bot_list", json!({})),
+            call(3, "bot_list", json!({})),
         )
         .await;
-        assert_eq!(text_of(&v["result"]), crate::team::NO_PEERS_TEXT);
+        assert!(text_of(&v["result"]).starts_with("no_turn:"), "{v}");
         assert!(journal(&t).is_empty());
     }
 }

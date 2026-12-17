@@ -468,7 +468,7 @@ impl TurnEngine for NativeEngine {
             &crate::store::BotStore::new(self.deps.store.clone()),
             &ctx.entry,
         ) {
-            Some(t) => format!("{}\n\n{}", t.preamble, first_user_message(&ctx.entry)),
+            Some(t) => t.turn_text(&first_user_message(&ctx.entry)),
             None => first_user_message(&ctx.entry),
         };
         tracing::info!(

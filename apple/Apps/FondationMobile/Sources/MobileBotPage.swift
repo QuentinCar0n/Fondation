@@ -2,10 +2,10 @@ import FondationKit
 import SwiftUI
 
 // [bots] Page of a bot on iPad (docs/bots/SPEC.md 8.2 and 13.7): a large title with the bot's face
-// and its proactive line, then a segmented control Today · Chat · Screen · Journal; Settings opens
+// and its status word, then a segmented control Today · Chat · Screen · Journal; Settings opens
 // as a sheet from the menu. It opens in the main column from the sidebar's Bots section.
-// On iPhone (compact width) the page is the chat itself, Messages style, with the bot's profile
-// pushed from its header: MobileBotPhonePage (MobileBotPhone.swift) and MobileBotProfile.
+// On iPhone (compact width) the page is the chat itself, Messages style, with the bot's settings
+// sheet opened from its header: MobileBotPhonePage (MobileBotPhone.swift) and MobileBotSheet.
 
 /// The tabs of a bot's page: the first four in the segmented control, Settings in a sheet.
 enum MobileBotTab: String, CaseIterable, Hashable, Identifiable {
@@ -174,33 +174,22 @@ struct MobileBotPage: View {
         return t == .today && n > 0 ? "Today · \(n)" : t.segmentTitle
     }
 
-    /// Avatar, name and the proactive line (or the status) under it; tap for the bot's controls.
+    /// Avatar, name and the status word under it; tap for the bot's controls.
     private func identity(_ bot: Bot, feed: BotTodayFeed?, large: Bool) -> some View {
-        Button { showInfo = true } label: {
+        let word = BotStatusWord.of(bot, waiting: MobileBotsData.waiting(bot, store: store) > 0, allStopped: store.botsStopped)
+        return Button { showInfo = true } label: {
             HStack(spacing: large ? 14 : 10) {
-                MobileBotAvatar(avatar: bot.avatar, name: bot.name, size: large ? 52 : 30)
-                    .overlay(alignment: .bottomTrailing) {
-                        Circle().fill(bot.status.color).frame(width: large ? 13 : 9, height: large ? 13 : 9)
-                            .overlay(Circle().stroke(T3M.screen, lineWidth: 2))
-                            .offset(x: 2, y: 2)
-                    }
+                BotAvatar(bot: bot, size: large ? 52 : 30)
                 VStack(alignment: .leading, spacing: large ? 3 : 1) {
                     Text(bot.name).font(.system(size: large ? 30 : 17, weight: .bold)).foregroundStyle(T3M.fg).lineLimit(1)
-                    if let feed, feed.proactive.enabled {
-                        MobileProactiveLine(feed: feed).scaleEffect(large ? 1 : 0.9, anchor: .leading)
-                    } else {
-                        HStack(spacing: 5) {
-                            Text(bot.status.label).foregroundStyle(bot.status.color)
-                            Text("· \(bot.mode.title)").foregroundStyle(T3M.muted)
-                        }
-                        .font(.system(size: large ? 14 : 12.5, weight: .medium))
-                    }
+                    MobileBotStatusText(word: word, action: BotCurrentAction.text(page: store.currentPage, bot: bot),
+                                        size: large ? 14 : 12.5)
                 }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(bot.name), \(bot.status.label)")
+        .accessibilityLabel("\(bot.name), \(word.label)")
         .accessibilityHint("Shows the bot's status and controls")
     }
 
@@ -246,15 +235,11 @@ struct MobileBotPage: View {
     private func infoSheet(_ bot: Bot) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 14) {
-                MobileBotAvatar(avatar: bot.avatar, name: bot.name, size: 48)
+                BotAvatar(bot: bot, size: 48)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(bot.name).font(.system(size: 22, weight: .bold)).foregroundStyle(T3M.fg).lineLimit(1)
-                    HStack(spacing: 6) {
-                        MobileBotStatusDot(status: bot.status)
-                        Text(bot.status.label).font(.system(size: 14, weight: .medium)).foregroundStyle(bot.status.color)
-                        Text("· \(bot.mode.title)").font(.system(size: 14)).foregroundStyle(T3M.muted)
-                    }
-                    .accessibilityElement(children: .combine)
+                    MobileBotStatusText(word: BotStatusWord.of(bot, waiting: MobileBotsData.waiting(bot, store: store) > 0,
+                                                               allStopped: store.botsStopped), size: 14)
                 }
                 Spacer(minLength: 0)
             }
@@ -342,7 +327,7 @@ struct MobileBotPage: View {
         } else if let voice = VoiceController.active ?? spareVoice {
             // The usual thread view: messages, composer and approval cards (MobileApprovalCard).
             MobileShellView(store: store, voice: voice, embeddedThreadId: bot.homeThreadId, embedded: true)
-                .environment(\.mobileBotChrome, MobileBotChrome(name: bot.name, avatar: bot.avatar))
+                .environment(\.mobileBotChrome, MobileBotChrome(name: bot.name, avatar: bot.avatar, id: bot.id))
                 .id(bot.homeThreadId)
         } else {
             ProgressView().frame(maxWidth: .infinity, minHeight: 200)

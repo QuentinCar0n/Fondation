@@ -8,6 +8,8 @@ import SwiftUI
 struct MobileBotChrome: Equatable {
     let name: String
     let avatar: String
+    /// The bot's id, for its mascot tint (design v4).
+    var id: String = ""
 }
 
 private struct MobileBotChromeKey: EnvironmentKey {
@@ -28,7 +30,7 @@ struct MobileBotEmptyThread: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            MobileBotAvatar(avatar: bot.avatar, name: bot.name, size: 64)
+            BotAvatar(botId: bot.id, size: 64)
             Text(bot.name)
                 .font(.system(size: 30, weight: .semibold, design: .serif))
                 .foregroundStyle(T3M.fg)

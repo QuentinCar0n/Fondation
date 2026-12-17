@@ -32,17 +32,16 @@ struct MobileBotsList: View {
                     VStack(spacing: 0) {
                         ForEach(Array(store.bots.enumerated()), id: \.element.id) { i, bot in
                             Button { MobileScreens.push(.bot(id: bot.id)) } label: {
-                                MobileBotRow(bot: bot, waiting: MobileBotsData.waiting(bot, store: store))
+                                MobileBotRow(store: store, bot: bot, waiting: MobileBotsData.waiting(bot, store: store))
                             }
                             .buttonStyle(MobileRowPressStyle())
                             .overlay(alignment: .top) {
-                                if i > 0 { Rectangle().fill(T3M.borderSubtle).frame(height: 1).padding(.leading, 62) }
+                                if i > 0 { Rectangle().fill(T3M.borderSubtle).frame(height: 1).padding(.leading, 66) }
                             }
                         }
                     }
                     .background(T3M.groupedCard)
                     .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    MobileBotsRoomCard(store: store)
                 }
             }
             .padding(.horizontal, 16)
@@ -214,48 +213,43 @@ struct MobileBotsList: View {
     }
 }
 
-/// One bot in the list: avatar, name, status (with its reason) and mode, cards waiting, chevron.
+/// One bot in the list: the mascot, name, status word (with the reason of a block), chevron.
 struct MobileBotRow: View {
+    @Bindable var store: FondationStoreViewModel
     let bot: Bot
     let waiting: Int
 
     var body: some View {
+        let word = BotStatusWord.of(bot, waiting: waiting > 0, allStopped: store.botsStopped)
         HStack(spacing: 14) {
-            MobileBotAvatar(avatar: bot.avatar, name: bot.name, size: 32)
+            BotAvatar(bot: bot, size: 36, needsYou: word.isNeedsYou, ringGap: T3M.groupedCard)
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 5) {
-                    Text(bot.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg).lineLimit(1)
-                    if MobileBotsData.isProactive(bot) { MobileProactiveMark() }
-                }
+                Text(bot.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg).lineLimit(1)
                 HStack(spacing: 6) {
-                    MobileBotStatusDot(status: bot.status)
-                    Text(bot.status.label).font(.system(size: 13, weight: .medium)).foregroundStyle(bot.status.color)
-                    if let reason = bot.statusReason, !reason.isEmpty {
+                    MobileBotStatusText(word: word, size: 13)
+                    if bot.status == .blocked, let reason = bot.statusReason, !reason.isEmpty {
                         // A missing permission reads "Screen Recording is off", not the daemon's words.
-                        let permission = bot.status == .blocked ? BotPermission(reason: reason) : nil
-                        Text(permission.map { "· \($0.title) is off" } ?? reason)
+                        let permission = BotPermission(reason: reason)
+                        Text(permission.map { "· \($0.title) is off" } ?? "· \(reason)")
                             .font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(1)
-                    } else {
-                        Text("· \(bot.mode.title)").font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(1)
                     }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if waiting > 0 { MobileBotBadge(count: waiting, proactive: MobileBotsData.isProactive(bot)) }
             Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(T3M.chevron)
         }
         .padding(.horizontal, 16).padding(.vertical, 13)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(MobileBotsData.accessibility(name: bot.name, status: bot.status, reason: bot.statusReason, waiting: waiting))
+        .accessibilityLabel("\(bot.name), \(word.label)")
         .accessibilityAddTraits(.isButton)
     }
 }
 
 // MARK: - Entry in the Chats list and iPad sidebar section
 
-/// Bots in the Chats list. iPhone: one row that opens the list. iPad sidebar: a "Bots" section above
-/// the projects, one row per bot, each page opening in the main column.
+/// Bots in the Chats list. iPhone: the "Your bots" strip of faces (design v4), the only way in. iPad
+/// sidebar: a "Bots" section above the projects, one row per bot, each page opening in the main column.
 struct MobileBotsEntry: View {
     @Bindable var store: FondationStoreViewModel
     let sidebar: Bool
@@ -263,63 +257,11 @@ struct MobileBotsEntry: View {
 
     var body: some View {
         Group {
-            if sidebar { sidebarSection } else { phoneRow }
+            if sidebar { sidebarSection } else { MobileBotsStrip(store: store) }
         }
         .listRowInsets(EdgeInsets()).listRowBackground(T3M.screen).listRowSeparator(.hidden)
-        // Today feeds of every bot: the ✦ marks and the "Needs you" counts.
+        // Today feeds of every bot: their "Needs you".
         .task { BotProactiveStore.shared.startPolling(store: store) }
-    }
-
-    private var phoneRow: some View {
-        Button { MobileScreens.push(.bots()) } label: {
-            HStack(spacing: 12) {
-                avatars.frame(width: 44, alignment: .leading)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Bots").font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg)
-                    Text(summary).font(.system(size: 13))
-                        .foregroundStyle(store.botsStopped ? FondationPalette.diffRed : T3M.muted).lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                let waiting = MobileBotsData.totalWaiting(store)
-                if waiting > 0 { MobileBotBadge(count: waiting) }
-                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(T3M.chevron)
-            }
-            .padding(.horizontal, 16).padding(.vertical, 11)
-            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(MobileRowPressStyle())
-        .padding(.horizontal, 16).padding(.vertical, 6)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel({
-            let waiting = MobileBotsData.totalWaiting(store)
-            return "Bots, \(summary)" + (waiting > 0 ? ", \(waiting) waiting for your OK" : "")
-        }())
-        .accessibilityAddTraits(.isButton)
-    }
-
-    @ViewBuilder
-    private var avatars: some View {
-        if store.bots.isEmpty {
-            Image(systemName: "person.2.badge.gearshape").font(.system(size: 19)).foregroundStyle(T3M.muted)
-                .frame(width: 30, height: 30)
-        } else {
-            HStack(spacing: -9) {
-                ForEach(store.bots.prefix(3)) { bot in
-                    MobileBotAvatar(avatar: bot.avatar, name: bot.name, size: 26)
-                        .background(Circle().fill(T3M.groupedCard).frame(width: 30, height: 30))
-                }
-            }
-        }
-    }
-
-    private var summary: String {
-        if store.botsStopped { return "All stopped" }
-        let n = store.bots.count
-        if n == 0 { return "Create a bot that works on your Mac" }
-        let working = store.bots.filter { $0.status == .working || $0.status == .waitingApproval }.count
-        let count = n == 1 ? "1 bot" : "\(n) bots"
-        return working > 0 ? "\(count) · \(working) working" : count
     }
 
     private var sidebarSection: some View {
@@ -357,15 +299,14 @@ struct MobileBotsEntry: View {
             ForEach(store.bots) { bot in
                 let waiting = MobileBotsData.waiting(bot, store: store)
                 let active = selection.activeBotId == bot.id
+                let word = BotStatusWord.of(bot, waiting: waiting > 0, allStopped: store.botsStopped)
                 Button { MobileScreens.replaceRoot(.bot(id: bot.id)) } label: {
                     HStack(spacing: 10) {
-                        MobileBotAvatar(avatar: bot.avatar, name: bot.name, size: 22)
+                        BotAvatar(bot: bot, size: 24, needsYou: word.isNeedsYou, ringGap: T3M.screen)
                         Text(bot.name).font(.system(size: 15, weight: active ? .semibold : .regular))
                             .foregroundStyle(T3M.fg).lineLimit(1)
-                        if MobileBotsData.isProactive(bot) { MobileProactiveMark() }
                         Spacer(minLength: 4)
-                        if waiting > 0 { MobileBotBadge(count: waiting, proactive: MobileBotsData.isProactive(bot)) }
-                        MobileBotStatusDot(status: bot.status)
+                        MobileBotStatusText(word: word, size: 12)
                     }
                     .padding(.horizontal, 12).frame(height: 40)
                     .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(active ? T3M.fg.opacity(0.08) : .clear))
@@ -374,7 +315,7 @@ struct MobileBotsEntry: View {
                 }
                 .buttonStyle(MobileRowPressStyle())
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(MobileBotsData.accessibility(name: bot.name, status: bot.status, reason: nil, waiting: waiting))
+                .accessibilityLabel("\(bot.name), \(word.label)")
                 .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
             }
         }
@@ -516,47 +457,6 @@ struct MobileBotWideButton: View {
     }
 }
 
-/// Count of cards waiting for the user's OK.
-struct MobileBotBadge: View {
-    let count: Int
-    /// Pink "Needs you" count of a proactive bot instead of the amber cards count.
-    var proactive = false
-    var body: some View {
-        Text("\(count)")
-            .font(.system(size: 12, weight: .semibold).monospacedDigit())
-            .foregroundStyle(proactive ? Color.white : Color.black.opacity(0.85))
-            .padding(.horizontal, 6)
-            .frame(minWidth: 20, minHeight: 20)
-            .background(Capsule().fill(proactive ? BotProactiveStyle.pink : FondationPalette.amber))
-            .contentTransition(.numericText())
-            .accessibilityHidden(true)
-    }
-}
-
-/// The bot's emoji, or its initial on a tinted disc when it has none.
-struct MobileBotAvatar: View {
-    let avatar: String
-    let name: String
-    var size: CGFloat = 24
-
-    var body: some View {
-        let emoji = avatar.trimmingCharacters(in: .whitespacesAndNewlines)
-        Group {
-            if !emoji.isEmpty && emoji.count <= 2 {
-                Text(emoji).font(.system(size: size * 0.8))
-            } else {
-                Text(T3.monogram(name))
-                    .font(.system(size: size * 0.46, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: size, height: size)
-                    .background(Circle().fill(T3.badgeTint(for: name)))
-            }
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
-    }
-}
-
 /// Status mark: a dot while the bot runs or waits, a glyph when it cannot act (paused, blocked,
 /// stopped), so those read apart without relying on color.
 struct MobileBotStatusDot: View {
@@ -674,14 +574,4 @@ extension FondationStoreViewModel {
     /// [bots] The user's projects, without the bots' projects (`prj_bot_<id>`): the lists that start a
     /// thread or pick a project never offer a bot's project.
     var userProjects: [Project] { (shell?.projects ?? []).filter { !$0.isBotProject } }
-}
-
-/// ✦ after the name of a proactive bot.
-struct MobileProactiveMark: View {
-    var body: some View {
-        Image(systemName: BotProactiveStyle.sparkle)
-            .font(.system(size: 10, weight: .bold))
-            .foregroundStyle(BotProactiveStyle.pink)
-            .accessibilityLabel("Proactive")
-    }
 }

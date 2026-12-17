@@ -96,17 +96,17 @@ extension View {
 
 // MARK: - PendingApprovalCard.tsx
 
-private struct TimelineBotApprovalPanelKey: EnvironmentKey {
-    static let defaultValue: Set<String>? = nil
+private struct TimelineBotThreadKey: EnvironmentKey {
+    static let defaultValue: String? = nil
 }
 
 public extension EnvironmentValues {
-    /// [bots] iPhone bot page: request ids of the open cards its bottom panel shows. Set (even
-    /// empty), the thread draws each approval card as one gray line ("Approved · Open TextEdit"),
-    /// and leaves out the open ones in the set, which only the panel draws. Nil everywhere else.
-    var timelineBotApprovalPanel: Set<String>? {
-        get { self[TimelineBotApprovalPanelKey.self] }
-        set { self[TimelineBotApprovalPanelKey.self] = newValue }
+    /// [bots] iPhone bot page: the id of the bot whose home thread is shown. Set, the thread draws
+    /// each approval card the design v4 way (MobileBotApprovalItem): the open card in the thread
+    /// with Go and Not now, then one gray line once answered. Nil everywhere else.
+    var timelineBotThread: String? {
+        get { self[TimelineBotThreadKey.self] }
+        set { self[TimelineBotThreadKey.self] = newValue }
     }
 }
 
@@ -114,34 +114,13 @@ struct MobileApprovalCard: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.timelineStore) private var store
     @Environment(\.timelineCanOperateThread) private var canOperate
-    @Environment(\.timelineBotApprovalPanel) private var botPanel
+    @Environment(\.timelineBotThread) private var botThread
     let item: TurnItem
     let callbacks: TurnItemCallbacks
     @State private var responding = false
 
     var body: some View {
-        if let botPanel { botLine(open: botPanel) } else { card }
-    }
-
-    /// [bots] A bot's card on the iPhone bot page: nothing while its panel asks, then one line.
-    @ViewBuilder
-    private func botLine(open: Set<String>) -> some View {
-        if item.kind.decision == nil, let reqId = item.kind.requestId, open.contains(reqId) {
-            Color.clear.frame(height: 0).accessibilityHidden(true)
-        } else {
-            HStack(spacing: 4) {
-                Text(BotApprovalText.decisionLabel(item.kind.decision))
-                    .foregroundStyle(MT3.secondaryFg(scheme))
-                Text("· \(BotApprovalText.humanize(item.kind.command ?? item.kind.title ?? item.kind.name ?? "Approval"))")
-                    .foregroundStyle(MT3.secondaryFg(scheme).opacity(0.75))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: 0)
-            }
-            .font(.system(size: 13))
-            .padding(.vertical, 4)
-            .accessibilityElement(children: .combine)
-        }
+        if let botThread { MobileBotApprovalItem(item: item, callbacks: callbacks, botId: botThread) } else { card }
     }
 
     private var card: some View {

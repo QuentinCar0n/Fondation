@@ -35,7 +35,7 @@ use tracing::{info, warn};
 
 use crate::cloud_certs as certs;
 use crate::cloud_mux::{
-    FRAME_CLOSE, FRAME_CONTROL, FRAME_DATA, FRAME_OPEN, Link, MUX_VERSION, MuxSession,
+    FRAME_CLOSE, FRAME_DATA, FRAME_OPEN, Link, MUX_VERSION, MuxSession,
 };
 use crate::{FondationRuntime, device_approval, now_ms};
 
@@ -1583,18 +1583,6 @@ impl FrameRouter {
         });
     }
 
-    /// Sends a control message to every open channel (e.g. revocation notice).
-    pub async fn broadcast_control(&self, v: &Value) {
-        let sessions: Vec<Arc<MuxSession>> = self
-            .channels
-            .lock()
-            .values()
-            .filter_map(|c| c.session.lock().as_ref().map(|(s, _)| Arc::clone(s)))
-            .collect();
-        for s in sessions {
-            s.send_now(FRAME_CONTROL, 0, v.to_string().as_bytes());
-        }
-    }
 }
 
 #[cfg(test)]

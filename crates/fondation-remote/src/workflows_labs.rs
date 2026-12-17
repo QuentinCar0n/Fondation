@@ -1376,15 +1376,6 @@ fn apply_action(r: &mut WfRun, action: &str, b: ActionBody) -> Result<bool, Stri
     }
 }
 
-/// Index des runs par fichier (pour l'en-tête "Has not run yet.").
-pub fn runs_by_file(runs: &[WfRun]) -> HashMap<String, usize> {
-    let mut m = HashMap::new();
-    for r in runs {
-        *m.entry(r.file.clone()).or_insert(0) += 1;
-    }
-    m
-}
-
 // ── Hôte d'agent sur le runtime ──
 
 /// Étape `agent` : un fil dans le premier projet, un tour avec le fournisseur demandé.

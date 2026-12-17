@@ -36,6 +36,9 @@ enum MobileScreensRoute: Hashable {
     case bots(newBot: Bool = false)
     /// [bots] Page of a bot, on one of its four tabs (MobileBotPage.swift).
     case bot(id: String, tab: MobileBotTab = .conversation)
+    /// [automations] List of the automations and an automation's page (MobileAutomations.swift).
+    case automations
+    case automation(id: String)
 
     /// Écrans présentés en feuille (les feuilles Git sont dans MobileThreadGit.swift).
     var isSheet: Bool {
@@ -83,6 +86,7 @@ enum MobileScreens {
         case "repositories": return .repositories(projectId: UserDefaults.standard.string(forKey: "FONDATION_PROJECT") ?? "")
         case "bots": return .bots()
         case "bots-new": return .bots(newBot: true)
+        case "automations": return .automations
         case "workspace-folder": return .workspaceFolder(threadId: tid, changeProject: false)
         case "project-folder": return .workspaceFolder(threadId: tid, changeProject: true)
         default:
@@ -93,6 +97,7 @@ enum MobileScreens {
                 let p = String(raw.dropFirst(4)).split(separator: "/", maxSplits: 1).map(String.init)
                 return .bot(id: p.first ?? "", tab: p.count > 1 ? MobileBotTab(rawValue: p[1]) ?? .conversation : .conversation)
             }
+            if raw.hasPrefix("automation:") { return .automation(id: String(raw.dropFirst(11))) }
             // [threads-A] mcp-app:<env>/<thread>/<item> ; a missing part stays empty.
             if raw.hasPrefix("mcp-app:") {
                 let p = String(raw.dropFirst(8)).split(separator: "/", omittingEmptySubsequences: false).map(String.init)
@@ -152,6 +157,10 @@ struct MobileScreensDestination: View {
             MobileBotsList(store: store, opensNewBot: newBot)
         case .bot(let id, let tab):
             MobileBotPage(store: store, botId: id, initialTab: tab)
+        case .automations:
+            MobileAutomationsList(store: store)
+        case .automation(let id):
+            MobileAutomationPage(store: store, automationId: id)
         case .threadAgents(let tid):
             MobileThreadBAgentsSheet(store: store, threadId: tid) { cid in // [threads-B] ThreadAgentsSheet
                 onReturnHome(); MobileSubagents.open(cid, store: store, embedded: true)

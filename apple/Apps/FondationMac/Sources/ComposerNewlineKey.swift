@@ -12,3 +12,31 @@ extension View {
         }
     }
 }
+
+/// Auto-complétion du système dans le champ de message : prédictions en ligne (texte gris, Tab pour
+/// accepter), complétion et correction automatiques, vérification d'orthographe. Le TextField SwiftUI
+/// n'expose pas ces réglages : on les pose sur l'éditeur de champ (NSTextView) au début de l'édition,
+/// seulement pour le composer (libellé d'accessibilité « Message … »), pas pour les champs de recherche.
+@MainActor
+enum ComposerAutocomplete {
+    private static var installed = false
+
+    static func install() {
+        guard !installed else { return }
+        installed = true
+        NotificationCenter.default.addObserver(forName: NSControl.textDidBeginEditingNotification, object: nil, queue: .main) { n in
+            guard let field = n.object as? NSTextField,
+                  let editor = n.userInfo?["NSFieldEditor"] as? NSTextView else { return }
+            MainActor.assumeIsolated {
+                // Composer : libellé « Message … », ou champ multi-ligne (TextField vertical) qui n'est pas une recherche.
+                let multiline = field.cell.map { $0.wraps && !$0.usesSingleLineMode } ?? false
+                let isComposer = field.accessibilityLabel()?.hasPrefix("Message") == true || (multiline && !(field is NSSearchField))
+                editor.inlinePredictionType = isComposer ? .yes : .default
+                guard isComposer else { return }
+                editor.isAutomaticTextCompletionEnabled = true
+                editor.isContinuousSpellCheckingEnabled = true
+                editor.isAutomaticSpellingCorrectionEnabled = true
+            }
+        }
+    }
+}

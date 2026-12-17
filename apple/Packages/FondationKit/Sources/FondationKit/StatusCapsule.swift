@@ -77,11 +77,22 @@ public struct StatusCapsule: View {
         .padding(.leading, 12)
         .padding(.trailing, actionTitle != nil && action != nil ? 4 : 12)
         .frame(height: Self.height)
-        .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(T3.textStrong(scheme).opacity(scheme == .dark ? 0.10 : 0.08), lineWidth: 0.5))
-        .shadow(color: .black.opacity(scheme == .dark ? 0.28 : 0.08), radius: 12, y: 4)
+        // Liquid Glass on macOS / iOS 26 (FondationUI); material and hairline before.
+        .fondationGlass(Capsule())
+        .shadow(color: .black.opacity(scheme == .dark ? 0.22 : 0.06), radius: 10, y: 3)
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .contain)
+    }
+}
+
+public extension StatusCapsule.Tone {
+    /// Matching FondationUI tone, for pills and messages that echo a connection state.
+    var fTone: FTone {
+        switch self {
+        case .progress: return .warning
+        case .failure: return .danger
+        case .success: return .success
+        }
     }
 }
 

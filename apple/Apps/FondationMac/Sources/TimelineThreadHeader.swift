@@ -91,6 +91,7 @@ struct ComposerAttachMenu<Glyph: View>: View {
 
     @Environment(\.colorScheme) private var scheme
     @State private var open = false
+    @UIModeSetting private var uiMode
 
     private var isLocal: Bool {
         let h = store.baseURL.host ?? ""
@@ -125,7 +126,8 @@ struct ComposerAttachMenu<Glyph: View>: View {
                 if let c = onConnectors {
                     AttachPanelRow(icon: "link", title: "Connectors", detail: "Apps and MCP servers") { run(c) }
                 }
-                if let sk = onSkills {
+                // Skills are advanced (PLAN 2.3); Connectors stay.
+                if let sk = onSkills, uiMode == .advanced {
                     AttachPanelRow(icon: "wand.and.stars", title: "Skills", detail: "Reusable instructions") { run(sk) }
                 }
             }

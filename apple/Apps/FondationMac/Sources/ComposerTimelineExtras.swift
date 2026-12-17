@@ -376,6 +376,7 @@ struct ComposerShell<Content: View>: View {
     @Binding var prompt: String
     var newThread = false
     @ViewBuilder let content: () -> Content
+    @UIModeSetting private var uiMode
 
     /// T3 `max-sm` : 640 pt.
     private var collapsed: Bool {
@@ -384,7 +385,8 @@ struct ComposerShell<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if let sel = cx.selection, store.selectedThreadId != nil {
+            // Citations and side chat are advanced (PLAN 2.3): no selection bar in simple mode.
+            if uiMode == .advanced, let sel = cx.selection, store.selectedThreadId != nil {
                 TimelineSelectionBar(
                     selection: sel,
                     onCite: {
@@ -714,7 +716,10 @@ struct CompactionToggle: View {
     @Bindable var cx: ComposerExtras
     let tokens: Int
 
-    var body: some View {
+    // Simple mode (PLAN 2.3): advanced; the next send compacts as set.
+    var body: some View { advancedBody.advancedOnly() }
+
+    @ViewBuilder private var advancedBody: some View {
         let t = ComposerExtras.formatTokens(tokens)
         let keep = cx.keepFullHistory
         Button { cx.keepFullHistory.toggle() } label: {
@@ -749,7 +754,10 @@ struct MoreComposerControlsButton: View {
     @Binding var permission: PermissionMode
     @State private var open = false
 
-    var body: some View {
+    // Simple mode (PLAN 2.3): its only content, the permission mode, is advanced.
+    var body: some View { advancedBody.advancedOnly() }
+
+    @ViewBuilder private var advancedBody: some View {
         if compact {
             Button { open.toggle() } label: {
                 T3Icon(name: .more, size: 16, color: T3.fgMuted(scheme))
@@ -1797,7 +1805,10 @@ struct WorktreeRepositoriesButton: View {
         return q.isEmpty ? choices : choices.filter { $0.name.lowercased().contains(q) || $0.relativePath.lowercased().contains(q) }
     }
 
-    var body: some View {
+    // Simple mode (PLAN 2.3): advanced, like the workspace choice.
+    var body: some View { advancedBody.advancedOnly() }
+
+    @ViewBuilder private var advancedBody: some View {
         let st = state
         Button { open.toggle() } label: {
             HStack(spacing: 4) {

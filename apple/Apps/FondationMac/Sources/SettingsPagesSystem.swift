@@ -34,6 +34,7 @@ struct SourceControlSettingsPage: View {
     @State private var githubApp = GitHubAppModel()
     @State private var probes: [String: String] = [:]
     @State private var expanded: Set<String> = Set((ProcessInfo.processInfo.environment["FONDATION_SETTINGS_EXPAND"] ?? "").split(separator: ",").map(String.init))
+    @UIModeSetting private var uiMode
 
     static let hosts: [SourceHost] = [
         .init(id: "github", name: "GitHub", probe: "gh --version | head -1 && { gh auth status 2>&1 | grep -m1 -i 'logged in' || true; }", hint: "Install the GitHub CLI (`brew install gh`), then run `gh auth login`.", issues: false),
@@ -49,10 +50,12 @@ struct SourceControlSettingsPage: View {
 
     var body: some View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
-        SSection("GitHub App", subtitle: "Fondation's own GitHub App: device sign-in, higher rate limit where it is installed.") {
+        // [ui-mode] Simple: the GitHub account only (shown under Projects). The rest is advanced, under Git.
+        SSection(uiMode == .advanced ? "GitHub App" : "GitHub account", subtitle: "Fondation's own GitHub App: device sign-in, higher rate limit where it is installed.") {
             GitHubAppSignInCard(model: githubApp, baseURL: store.baseURL)
                 .padding(12)
         }
+        Group {
         SSection("Repositories") {
             SRow("Automatically pull", "Keeps the default branch current when the checkout has no local changes or commits. Projects can override it.") {
                 SSwitch(isOn: $autoPull, label: "Default automatic pull")
@@ -124,6 +127,8 @@ struct SourceControlSettingsPage: View {
                 }
             }
         }
+        }
+        .advancedOnly()
         Color.clear.frame(height: 1).task { await scan() }
             // Review guide settings drive the daemon's engine (T3 server settings).
             .task(id: "\(reviewGuides)|\(reviewModelOn)|\(reviewModel)|\(writerModelOn)|\(writerModel)|\(reviewInstructions)") {
@@ -363,10 +368,14 @@ struct EnvironmentsSettingsPage: View {
     @AppStorage("pref.env.loadBalancing") private var loadBalancing = false
     @AppStorage("pref.env.loadWeights") private var loadWeightsJSON = "{}"
     @AppStorage("pref.env.prRouting") private var prRoutingJSON = "{}"
+    @UIModeSetting private var uiMode
 
     var body: some View {
+        // [ui-mode] Simple: "Computers", the list with status, and Add computer. Map, saved
+        // environments, load balancing and pull request sharing are advanced.
+        let advanced = uiMode == .advanced
         HStack(spacing: 4) {
-            SText(text: "Environments", size: 15, weight: .semibold, lineHeight: 24).foregroundStyle(SettingsColors.strong(scheme))
+            SText(text: advanced ? "Environments" : "Computers", size: 15, weight: .semibold, lineHeight: 24).foregroundStyle(SettingsColors.strong(scheme))
             HStack(spacing: 1) {
                 segment("Map", "map")
                 segment("List", "list")
@@ -375,15 +384,16 @@ struct EnvironmentsSettingsPage: View {
             .accessibilityLabel("Show environments as")
             .padding(2)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(scheme == .dark ? Color.white.opacity(0.044) : Color.black.opacity(0.04)))
+            .advancedOnly()
             Spacer()
-            SGhostButton("Add environment", icon: "plus") { pairURI = ""; adding = true }
+            SGhostButton(advanced ? "Add environment" : "Add computer", icon: "plus") { pairURI = ""; adding = true }
         }
         .frame(height: 28)
         .padding(.leading, 16)
         .padding(.trailing, 16)
         .padding(.bottom, 10)
         VStack(spacing: 0) {
-            if view == "map" { mapView } else { listView }
+            if view == "map" && advanced { mapView } else { listView }
         }
         .padding(1)
         .background(SettingsColors.card(scheme))
@@ -398,11 +408,14 @@ struct EnvironmentsSettingsPage: View {
             }
         } message: { Text("This machine will no longer reach that environment until it is paired again.") }
         .task { await store.refreshAdminData() }
-        SavedEnvironmentsSection(store: store)
-        if machines.count >= 2 {
-            loadBalancingSection
-            prSharingSection
+        Group {
+            SavedEnvironmentsSection(store: store)
+            if machines.count >= 2 {
+                loadBalancingSection
+                prSharingSection
+            }
         }
+        .advancedOnly()
     }
 
     private var machines: [(id: String, name: String, status: String, detail: String, peer: PeerLink?)] {
@@ -701,7 +714,7 @@ struct SharingSettingsPage: View {
             }
             SDetailsRow(title: "Permissions") {
                 SRow("Require approval for new devices", "Ask on this Mac before a newly paired device can connect.") {
-                    SSwitch(isOn: store.serverBinding(\.requireDeviceApproval, fallback: false), label: "Require approval for new devices")
+                    SSwitch(isOn: store.serverBinding(\.requireDeviceApproval, fallback: false).ignoringHelperInput(), label: "Require approval for new devices")
                 }
             }
         }
@@ -1023,6 +1036,7 @@ struct AboutSettingsPage: View {
     @State private var showLicenses = false
     @State private var sheetText: (String, String)?
     @State private var showPrivacy = false
+    @UIModeSetting private var uiMode
 
     private var version: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] != nil ? AppVersion.display : (store.shell?.environment.daemonVersion ?? "?")
@@ -1033,13 +1047,19 @@ struct AboutSettingsPage: View {
             ManagedOrganizationRow()
             SRow("Version", "Current version of the application.")
                 .titleExtra {
-                    Button { SettingsShell.copy(version); copied = true } label: {
-                        Text(copied ? "Copied" : version).font(.system(size: 11, design: .monospaced))
+                    // [ui-mode] Simple: the version as plain text; copy and daemon details are advanced.
+                    if uiMode == .advanced {
+                        Button { SettingsShell.copy(version); copied = true } label: {
+                            Text(copied ? "Copied" : version).font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(SettingsColors.muted(scheme)).frame(height: 16)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Daemon \(store.shell?.environment.daemonVersion ?? "?") · protocol \(store.shell?.environment.protocolVersion ?? 0). Click to copy.")
+                        .accessibilityLabel("Copy version")
+                    } else {
+                        Text(version).font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(SettingsColors.muted(scheme)).frame(height: 16)
                     }
-                    .buttonStyle(.plain)
-                    .help("Daemon \(store.shell?.environment.daemonVersion ?? "?") · protocol \(store.shell?.environment.protocolVersion ?? 0). Click to copy.")
-                    .accessibilityLabel("Copy version")
                 }
             SRow("Mobile app", "Connect to your server from your phone or tablet.") {
                 HStack(spacing: 8) {
@@ -1053,7 +1073,12 @@ struct AboutSettingsPage: View {
             SRow("Welcome page", "See your agents, import projects, and set up your phone.") {
                 SButton("Open") { onOpenWelcome() }
             }
-            CliCommandRow()
+            .advancedOnly()
+            // [ui-mode] Simple by default; on: the full T3-parity interface (FondationKit UIMode).
+            SRow(UIMode.toggleTitle, UIMode.toggleDetail) {
+                SSwitch(isOn: $uiMode, label: UIMode.toggleTitle)
+            }
+            CliCommandRow().advancedOnly()
             AppUpdateSettingsRows()
         }
         SSection("Legal") {

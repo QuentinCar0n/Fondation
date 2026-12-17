@@ -17,15 +17,27 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 
     /// Libellé de la barre latérale (carte des réglages façon ChatGPT), le titre de page reste `rawValue`.
+    /// Simple mode uses the unified words (Computers, AI providers, Archived chats); advanced keeps T3's.
     var navTitle: String {
+        if !UIMode.isAdvanced {
+            switch self {
+            case .environments: return "Computers"
+            case .connect: return "Account"
+            case .providers: return "AI providers"
+            case .threads: return "Defaults"
+            case .sourceControl: return "GitHub"
+            case .archive: return "Archived chats"
+            default: break
+            }
+        }
         switch self {
-        case .environments: "Remote control"
-        case .sharing: "Security and login"
-        case .maintenance: "Storage and diagnostics"
-        case .archive: "Data controls"
-        case .connect: "Account"
-        case .tools: "MCP servers"
-        default: rawValue
+        case .environments: return "Remote control"
+        case .sharing: return "Security and login"
+        case .maintenance: return "Storage and diagnostics"
+        case .archive: return "Data controls"
+        case .connect: return "Account"
+        case .tools: return "MCP servers"
+        default: return rawValue
         }
     }
 
@@ -175,30 +187,30 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     /// Libellés des réglages de chaque page, pour la recherche de la barre latérale.
     var keywords: [String] {
         switch self {
-        case .general: ["Navigation entries", "Project grouping", "Boring sidebar", "Project order", "Working section", "Unpin confirmation", "Archive confirmation", "Delete confirmation", "Terminal close confirmation", "Quit shortcut", "Language", "Time format"]
-        case .appearance: ["Color scheme", "Themes", "Contrast", "Glass opacity", "Chat width", "HTML preview width", "Thread details", "Sidebar thread rows", "Effort display", "Render math", "Interface font", "Monospace font", "Word wrap", "Translucent sidebar"]
-        case .chat: ["Rich text composer", "Send shortcut", "Follow-up behavior", "Subagents", "Side chats", "Tool calls in chat", "Screen reader"]
+        case .general: ["Navigation entries", "Project grouping", "Boring sidebar", "Project order", "Working section", "Unpin confirmation", "Archive confirmation", "Delete confirmation", "Terminal close confirmation", "Quit shortcut", "Language", "Time format", "Ask before deleting or archiving"]
+        case .appearance: ["Color scheme", "Theme", "Text size", "Themes", "Working indicator", "Contrast", "Glass opacity", "Chat width", "HTML preview width", "Thread details", "Sidebar thread rows", "Effort display", "Render math", "Interface font", "Monospace font", "Word wrap", "Translucent sidebar"]
+        case .chat: ["Rich text composer", "Send with", "Send shortcut", "Follow-up behavior", "Subagents", "Side chats", "Tool calls in chat", "Screen reader"]
         case .diffs: ["Diff layout", "Hide whitespace changes", "Default diff file state", "Diff colors", "Pull requests"]
         case .keybindings: ["Shortcuts", "Keyboard", "keybindings.json"]
         case .voice: ["Microphone", "Test microphone", "Dictation shortcut", "Transcribe with", "Silence filtering", "Remove filler words", "Dictionary", "Clean up transcripts", "Read aloud", "Speech provider"]
         case .snapshots: ["Capture a window"]
         case .bots: ["New bot", "Computer helper", "Permissions", "Stop shortcut", "Stop all bots", "Never captured", "Journal retention"]
         case .tools: ["MCP servers", "Add server", "Found in your agents", "Show servers from"]
-        case .providers: ["Update all", "Add provider", "Binary path", "Launch arguments", "CODEX_HOME", "Models", "Sign in", "Install", "Usage providers", "Text generators", "Provider health check interval", "Compact idle threads"]
-        case .threads: ["Add project starts in", "Clone into host folders", "Model", "Fallback model", "Permissions", "Workspace", "Snooze options", "Resume after usage limits", "Auto-settle", "Stream reasoning", "Automatic checkpoints"]
+        case .providers: ["AI providers", "Update all", "Add provider", "Binary path", "Launch arguments", "CODEX_HOME", "Models", "Sign in", "Install", "Usage providers", "Text generators", "Provider health check interval", "Compact idle threads"]
+        case .threads: ["Add project starts in", "Clone into host folders", "Default model", "Model", "Fallback model", "Permissions", "Workspace", "Snooze options", "Resume after usage limits", "Auto-settle", "Stream reasoning", "Automatic checkpoints"]
         case .browser: ["Agent browser access", "Browser profiles", "Open links in", "Floating preview", "Search engine", "Recording frame rate", "Key presses", "Mouse presses"]
         case .devices: ["Use devices", "Agents can use devices", "Device sources", "Local simulators", "Remote desktop", "Allow remote control", "Ask on connect"]
         case .scheduled: ["New task", "Run now"]
-        case .projects: ["Import projects", "Actions", "Add action", "Default branch", "Setup script"]
-        case .sourceControl: ["Automatically pull", "Remove agent credits", "Default merge method", "Git", "Jujutsu", "GitHub", "GitLab", "Bitbucket", "Azure DevOps", "Linear", "Jira", "Review guides"]
+        case .projects: ["Add project", "Pin", "Remove project", "Import projects", "Actions", "Add action", "Default branch", "Setup script"]
+        case .sourceControl: ["GitHub account", "GitHub App", "Automatically pull", "Remove agent credits", "Default merge method", "Git", "Jujutsu", "GitHub", "GitLab", "Bitbucket", "Azure DevOps", "Linear", "Jira", "Review guides"]
         case .worktrees: ["Worktree location", "Start from remote", "Branch naming", "Branch prefix", "Delete merged worktrees", "Delete inactive worktrees"]
-        case .environments: ["Map", "List", "Add environment", "Machines"]
+        case .environments: ["Computers", "Add computer", "Map", "List", "Add environment", "Machines"]
         case .connect: ["Fondation Connect", "Enable Fondation Connect", "Sign in", "Relay online", "Require approval for new Fondation Connect devices", "Fondation Connect devices", "Approve", "Revoke", "Machines waiting to join", "Add machine", "Registered servers", "Deregister", "Passkey", "GitHub", "Apple"]
         case .sharing: ["Network access", "MCP URL", "Preview tunnel", "Authorized clients", "Create link", "Pairing", "QR"]
         case .maintenance: ["Provider update checks", "Continue threads after restarts", "Background activity", "Keep awake", "Delete old browser artifacts", "Delete old rotated logs", "Diagnostics"]
         case .labs: ["Boring sidebar", "Guest links", "Linked environments", "Workflows", "Suggest next prompt", "MCP gateway", "Simlock", "Fast worktree checkout", "Agent feedback"]
-        case .about: ["Version", "Mobile app", "Welcome page", "Privacy policy", "Open source licenses"]
-        case .archive: ["Archived threads", "Restore", "Data controls"]
+        case .about: ["Version", "Mobile app", "Welcome page", "Privacy policy", "Open source licenses", UIMode.toggleTitle]
+        case .archive: ["Archived chats", "Archived threads", "Restore", "Data controls"]
         case .customize: ["Customize Fondation", "Providers", "MCP servers", "Skills", "Connectors", "Personality", "Memory"]
         case .connectors: ["Email", "Calendar", "Contacts", "Reminders", "Passwords", "Health", "Finances", "Location"]
         case .memory: ["Conversation backup", "Back up now", "GitHub", "Repository", "Private repository", "fondation-memory", "MEMORY.md", "Use memory in new threads", "Exclude from backup"]
@@ -207,15 +219,44 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Réglages visibles en mode simple (section 3.3 du plan) : les autres résultats de recherche
+    /// portent « Advanced setting ». Tous les mots-clés d'un groupe entièrement simple.
+    var simpleKeywords: Set<String> {
+        switch self {
+        case .general: ["Language", "Ask before deleting or archiving"]
+        case .appearance: ["Color scheme", "Theme", "Themes", "Text size"]
+        case .chat: ["Send with"]
+        case .voice: ["Dictation shortcut", "Read aloud", "Speech provider"]
+        case .providers: ["AI providers", "Sign in", "Install"]
+        case .threads: ["Default model", "Model", "Permissions"]
+        case .memory: ["Back up now", "Use memory in new threads", "Conversation backup"]
+        case .projects: ["Add project", "Pin", "Remove project"]
+        case .sourceControl: ["GitHub account", "GitHub App", "GitHub"]
+        case .connect: ["Sign in", "Passkey", "GitHub", "Apple"]
+        case .environments: ["Computers", "Add computer", "List", "Machines"]
+        case .about: ["Version", "Mobile app", "Privacy policy", "Open source licenses", UIMode.toggleTitle]
+        case .connectors, .archive, .notifications: Set(keywords)
+        default: []
+        }
+    }
+
+    /// Réglage caché en mode simple (groupe absent du mode simple, ou ligne `.advancedOnly()`).
+    func isAdvancedKeyword(_ k: String) -> Bool {
+        !SettingsDestination.allCases.contains { $0.members(advanced: false).contains(self) } || !simpleKeywords.contains(k)
+    }
+
     /// Pages qui posent la barre « Applying settings for » (portée projet ou machine).
     var hasScopeBar: Bool {
         [.keybindings, .voice, .providers, .tools, .threads, .browser, .devices, .scheduled, .projects,
          .sourceControl, .worktrees, .maintenance, .labs, .archive].contains(self)
     }
 
-    /// Page de la barre latérale qui contient ce groupe de réglages.
+    /// Page de la barre latérale qui contient ce groupe de réglages, dans le mode en cours ; un groupe
+    /// caché en mode simple mène à la page qui le contient en mode avancé.
     var destination: SettingsDestination {
-        SettingsDestination.allCases.first { $0.members.contains(self) } ?? .general
+        let advanced = UIMode.isAdvanced
+        return SettingsDestination.allCases.first { $0.members(advanced: advanced).contains(self) }
+            ?? SettingsDestination.allCases.first { $0.members(advanced: true).contains(self) } ?? .general
     }
 
     /// Ancre de défilement du groupe dans sa page.
@@ -231,9 +272,13 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 /// Page de la barre latérale. Chaque page regroupe un ou plusieurs groupes de réglages (`SettingsPage`),
 /// posés l'un sous l'autre avec leur propre titre : les anciens identifiants (`FONDATION_SETTINGS_PAGE`,
 /// palette, liens) mènent à la page qui contient le groupe, puis au groupe lui-même.
+///
+/// Mode simple : 6 sections (Account, General, Notifications, Agents, Projects, About). Mode avancé :
+/// les mêmes 6, avec leurs groupes T3 complets, puis 4 sections sous « Advanced ».
+/// Plan : docs/ui-simplification/PLAN.md, section 3.
 enum SettingsDestination: String, CaseIterable, Identifiable {
-    case account, general, notifications, appearance, chatVoice, providersTools, threadsProjects
-    case sourceControl, browserDevices, data, about
+    case account, general, notifications, agents, projects, about
+    case sourceControl, browserDevices, automations, data
     var id: String { rawValue }
 
     var title: String {
@@ -241,62 +286,81 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
         case .account: "Account"
         case .general: "General"
         case .notifications: "Notifications"
-        case .appearance: "Appearance"
-        case .chatVoice: "Chat & voice"
-        case .providersTools: "Providers & tools"
-        case .threadsProjects: "Threads & projects"
+        case .agents: "Agents"
+        case .projects: "Projects"
+        case .about: "About"
         case .sourceControl: "Git & pull requests"
         case .browserDevices: "Browser & devices"
+        case .automations: "Automations & bots"
         case .data: "Data & storage"
-        case .about: "About"
         }
     }
 
-    /// Symbole SF au trait.
+    /// Symbole SF au trait (même jeu que l'iPhone).
     var symbol: String {
         switch self {
         case .account: "person.crop.circle"
         case .general: "gearshape"
         case .notifications: "bell"
-        case .appearance: "paintbrush"
-        case .chatVoice: "bubble.left.and.text.bubble.right"
-        case .providersTools: "sparkles"
-        case .threadsProjects: "folder"
+        case .agents: "sparkles"
+        case .projects: "folder"
+        case .about: "info.circle"
         case .sourceControl: "arrow.triangle.branch"
         case .browserDevices: "globe"
+        case .automations: "clock"
         case .data: "internaldrive"
-        case .about: "info.circle"
         }
     }
 
-    /// Groupes de réglages, dans l'ordre de la page.
-    var members: [SettingsPage] {
+    /// Section présente seulement en mode avancé (sous le séparateur « Advanced »).
+    var isAdvanced: Bool { Self.advancedGroup.contains(self) }
+
+    /// Groupes de réglages, dans l'ordre de la page, en mode simple ou avancé. Le mode simple cache des
+    /// groupes entiers ; les lignes avancées des groupes restants portent `.advancedOnly()`.
+    func members(advanced: Bool) -> [SettingsPage] {
         switch self {
-        case .account: [.connect, .environments, .sharing, .secrets]
-        case .general: [.general, .labs, .keybindings]
+        case .account: advanced ? [.connect, .environments, .sharing, .secrets] : [.connect, .environments]
+        case .general: advanced ? [.general, .appearance, .chat, .voice, .keybindings] : [.general, .appearance, .chat, .voice]
         case .notifications: [.notifications]
-        case .appearance: [.appearance]
-        case .chatVoice: [.chat, .voice]
-        case .providersTools: [.customize, .providers, .tools, .connectors, .memory]
-        case .threadsProjects: [.threads, .projects, .worktrees, .scheduled, .bots]
-        case .sourceControl: [.sourceControl, .diffs]
-        case .browserDevices: [.browser, .devices, .snapshots]
-        case .data: [.maintenance, .archive]
-        case .about: [.about]
+        case .agents: advanced ? [.customize, .providers, .threads, .tools, .connectors, .memory] : [.providers, .threads, .connectors, .memory]
+        // Le compte GitHub (Source control) vit dans Projects en mode simple, dans Git en mode avancé.
+        case .projects: advanced ? [.projects, .archive] : [.projects, .sourceControl, .archive]
+        case .about: advanced ? [.about, .labs] : [.about]
+        case .sourceControl: advanced ? [.sourceControl, .diffs, .worktrees] : []
+        case .browserDevices: advanced ? [.browser, .devices, .snapshots] : []
+        case .automations: advanced ? [.scheduled, .bots] : []
+        case .data: advanced ? [.maintenance] : []
         }
     }
 
-    /// Barre latérale : compte et app, présentation, travail des agents, données et app.
-    static let groups: [[SettingsDestination]] = [
-        [.account, .general, .notifications],
-        [.appearance, .chatVoice],
-        [.providersTools, .threadsProjects, .sourceControl, .browserDevices],
-        [.data, .about],
+    /// Groupes de la page dans le mode en cours.
+    var members: [SettingsPage] { members(advanced: UIMode.isAdvanced) }
+
+    /// Groupes de la page en mode avancé : ce qu'un lien profond ou la recherche peut viser.
+    var allMembers: [SettingsPage] { members(advanced: true) }
+
+    static let simpleGroup: [SettingsDestination] = [.account, .general, .notifications, .agents, .projects, .about]
+    static let advancedGroup: [SettingsDestination] = [.sourceControl, .browserDevices, .automations, .data]
+
+    /// Barre latérale : 6 sections, puis 4 sous « Advanced » en mode avancé.
+    static var groups: [[SettingsDestination]] {
+        UIMode.isAdvanced ? [simpleGroup, advancedGroup] : [simpleGroup]
+    }
+
+    /// Anciens identifiants de page (avant la simplification) : page et groupe visés.
+    private static let legacy: [String: SettingsPage] = [
+        "appearance": .appearance,
+        "chatvoice": .chat, "chat-voice": .chat,
+        "providerstools": .providers, "providers-tools": .providers,
+        "threadsprojects": .threads, "threads-projects": .threads,
+        "git": .sourceControl,
+        "browser-devices": .browser,
     ]
 
-    /// Identifiant de page : nouveau (`chat-voice`...) ou ancien (`voice`, `snap-shot`...).
+    /// Identifiant de page : nouveau (`agents`, `git`...) ou ancien (`chat-voice`, `voice`, `snap-shot`...).
     static func from(slug: String) -> (SettingsDestination, SettingsPage?)? {
         let k = slug.lowercased()
+        if let p = legacy[k] { return (p.destination, p) }
         if let d = allCases.first(where: { $0.slug == k || $0.rawValue.lowercased() == k }) { return (d, nil) }
         if let p = SettingsPage.from(slug: k) { return (p.destination, p) }
         return nil
@@ -304,21 +368,17 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
 
     var slug: String {
         switch self {
-        case .chatVoice: "chat-voice"
-        case .providersTools: "providers-tools"
-        case .threadsProjects: "threads-projects"
-        case .sourceControl: "git"
-        case .browserDevices: "browser-devices"
-        case .data: "data"
+        case .sourceControl: "git-pull-requests"
+        case .browserDevices: "browser-and-devices"
         default: rawValue
         }
     }
 
     var hasDeviceOverrides: Bool { members.contains { $0.hasDeviceOverrides } }
 
-    /// Recherche : titre de la page, d'un groupe ou d'un réglage.
+    /// Recherche : titre de la page, d'un groupe ou d'un réglage (groupes avancés compris).
     func matches(_ q: String) -> Bool {
-        title.localizedCaseInsensitiveContains(q) || members.contains { p in
+        title.localizedCaseInsensitiveContains(q) || allMembers.contains { p in
             p.navTitle.localizedCaseInsensitiveContains(q) || p.rawValue.localizedCaseInsensitiveContains(q)
                 || p.keywords.contains { $0.localizedCaseInsensitiveContains(q) }
         }
@@ -352,10 +412,14 @@ struct T3SettingsView: View {
     @State private var scrollTarget: ScrollTarget?
     /// Compte Fondation chargé (Trousseau lu hors du fil principal, voir AccountStore.loadShared).
     @State private var accountReady = AccountStore.isSharedLoaded
+    /// Simple or advanced: the sidebar, the groups and their rows follow it live.
+    @UIModeSetting private var uiMode
 
     static var accent: Color { T3.accent(.dark) }
     /// Notification postée par About > Welcome page ; l'app ouvre son écran d'accueil.
     static let openWelcomeNotification = Notification.Name("fondation.settings.openWelcome")
+    /// Posted by Account > Usage (simple mode); the app opens its Usage page (observer: lot 4, FondationMacApp).
+    static let openUsageNotification = Notification.Name("fondation.settings.openUsage")
     /// Largeur de la barre latérale et de la colonne de contenu (lignes comprises, marges internes de 16).
     static let sidebarWidth: CGFloat = 232
     static let columnWidth: CGFloat = 880
@@ -394,6 +458,8 @@ struct T3SettingsView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) { content }
                             .id(resetToken)
+                            // Simple mode: the scope is always this computer, all projects.
+                            .environment(\.sScopeBarHidden, uiMode == .simple ? true : false)
                             .environment(\.sSearchQuery, query)
                             .frame(maxWidth: Self.columnWidth, alignment: .leading)
                             .padding(.top, 18)
@@ -442,12 +508,18 @@ struct T3SettingsView: View {
             Text("Resets every preference saved on this device: notifications, sidebar and navigation entries, confirmations, appearance, chat, diffs, keybindings, voice, browser and Labs. Server defaults also reset theme, permissions, checkpoints, reasoning, keep awake and network access for every device." + (mixed.isEmpty ? "" : " Changed: " + mixed.joined(separator: ", ") + "."))
         }
         .task {
+            #if DEBUG
+            if SettingsSnapshots.active { return } // renders never read the Keychain
+            #endif
             if !accountReady {
                 _ = await AccountStore.loadShared()
                 accountReady = true
             }
         }
         .task {
+            #if DEBUG
+            if SettingsSnapshots.active { return }
+            #endif
             await MacServerSettings.load(store)
             await store.refreshProviders()
             await store.refreshAdminData()
@@ -462,7 +534,7 @@ struct T3SettingsView: View {
             Text("Settings").font(SFont.ui(15, .medium)).foregroundStyle(SettingsColors.strong(scheme))
                 .accessibilityAddTraits(.isHeader)
             Spacer()
-            if showRestore {
+            if showRestore && uiMode == .advanced {
                 SGhostButton("Restore device defaults", icon: "rotate-ccw") { confirmReset = true }
             }
             Button(action: onClose) {
@@ -500,7 +572,10 @@ struct T3SettingsView: View {
                         ForEach(Array(SettingsDestination.groups.enumerated()), id: \.offset) { i, group in
                             if i > 0 {
                                 Rectangle().fill(SettingsColors.hairline(scheme)).frame(height: 1)
-                                    .padding(.horizontal, 12).padding(.vertical, 8)
+                                    .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 6)
+                                Text("Advanced").font(SFont.ui(11.5, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                                    .padding(.horizontal, 10).padding(.bottom, 4)
+                                    .accessibilityAddTraits(.isHeader)
                             }
                             ForEach(group) { navItem($0) }
                         }
@@ -521,7 +596,7 @@ struct T3SettingsView: View {
                 .accessibilityLabel(query.isEmpty ? "Settings" : "Settings search results")
             }
             .scrollIndicators(.never)
-            navFooter
+            if uiMode == .advanced { navFooter }
         }
     }
 
@@ -538,6 +613,9 @@ struct T3SettingsView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Spacer(minLength: 0)
+                    if uiMode == .simple && d.isAdvanced {
+                        Text("Advanced").font(SFont.ui(11.5)).foregroundStyle(SettingsColors.muted(scheme))
+                    }
                     if d == .account, accountReady, AccountStore.shared.unavailable != nil {
                         Text("Unavailable").font(SFont.ui(11.5)).foregroundStyle(SettingsColors.muted(scheme))
                     }
@@ -558,45 +636,62 @@ struct T3SettingsView: View {
         let label: String
         let section: SettingsPage
         let isSection: Bool
+        /// Hidden in simple mode: the result says "Advanced setting" and opens About > Show advanced settings.
+        var isAdvanced = false
     }
 
     private func matches(in d: SettingsDestination) -> [NavMatch] {
         let q = query
+        let simple = uiMode == .simple
+        let shown = d.members
         var out: [NavMatch] = []
-        for (i, p) in d.members.enumerated() {
+        // Simple mode also searches the advanced groups and rows, so a hidden setting stays findable.
+        for (i, p) in d.allMembers.enumerated() {
+            let groupHidden = simple && !shown.contains(p)
             if i > 0, p.navTitle.localizedCaseInsensitiveContains(q) || p.rawValue.localizedCaseInsensitiveContains(q) {
-                out.append(NavMatch(label: p.navTitle, section: p, isSection: true))
+                out.append(NavMatch(label: p.navTitle, section: p, isSection: true, isAdvanced: groupHidden))
             }
             for k in p.matchedKeywords(q) where !out.contains(where: { $0.label == k }) {
-                out.append(NavMatch(label: k, section: p, isSection: false))
+                out.append(NavMatch(label: k, section: p, isSection: false, isAdvanced: simple && (groupHidden || p.isAdvancedKeyword(k))))
             }
         }
         return out
     }
 
-    /// Ouvre la page et fait défiler jusqu'au groupe, puis jusqu'à la ligne du réglage.
+    /// Ouvre la page et fait défiler jusqu'au groupe, puis jusqu'à la ligne du réglage. Un réglage
+    /// avancé en mode simple ouvre About, sur l'interrupteur « Show advanced settings ».
     private func navMatch(_ m: NavMatch, in d: SettingsDestination) -> some View {
         Button {
-            go(d, section: m.section, row: m.isSection ? nil : m.label)
+            if m.isAdvanced {
+                go(.about, section: .about, row: UIMode.toggleTitle)
+            } else {
+                go(d, section: m.section, row: m.isSection ? nil : m.label)
+            }
         } label: {
             SHover { hover in
                 HStack(spacing: 6) {
-                    SHighlightedText(text: m.label, query: query).font(SFont.ui(12.5, m.isSection ? .medium : .regular))
-                        .foregroundStyle(m.isSection ? SettingsColors.strong(scheme).opacity(0.85) : SettingsColors.muted(scheme))
-                        .lineLimit(1)
-                    if !m.isSection && d.members.count > 1 {
+                    // Advanced result: "Advanced setting" on its own line, under the full name.
+                    VStack(alignment: .leading, spacing: 0) {
+                        SHighlightedText(text: m.label, query: query).font(SFont.ui(12.5, m.isSection ? .medium : .regular))
+                            .foregroundStyle(m.isSection ? SettingsColors.strong(scheme).opacity(0.85) : SettingsColors.muted(scheme))
+                            .lineLimit(1)
+                        if m.isAdvanced {
+                            Text("Advanced setting").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme).opacity(0.7)).lineLimit(1)
+                        }
+                    }
+                    if !m.isAdvanced && !m.isSection && d.members.count > 1 {
                         Text(m.section.navTitle).font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme).opacity(0.7)).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                 }
                 .padding(.leading, 38)
                 .padding(.trailing, 8)
-                .frame(height: 24)
+                .frame(height: m.isAdvanced ? 36 : 24)
                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hover ? SettingsColors.navHover(scheme) : .clear))
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(m.label), in \(d.title)")
+        .accessibilityLabel(m.isAdvanced ? "\(m.label), advanced setting. Opens About to show advanced settings" : "\(m.label), in \(d.title)")
     }
 
     /// Lien en pied de barre : ouvre keybindings.json dans l'éditeur du Mac (section Keybindings s'il n'existe pas encore).
@@ -624,7 +719,8 @@ struct T3SettingsView: View {
     private var visibleDestinations: [SettingsDestination] {
         let ordered = SettingsDestination.groups.flatMap { $0 }
         guard !query.isEmpty else { return ordered }
-        return ordered.filter { $0.matches(query) }
+        // La recherche couvre aussi les sections avancées en mode simple.
+        return (SettingsDestination.simpleGroup + SettingsDestination.advancedGroup).filter { $0.matches(query) }
     }
 
     // ── Pages ──
@@ -632,10 +728,32 @@ struct T3SettingsView: View {
     /// Groupes de la page, l'un sous l'autre ; chaque groupe après le premier a son titre et son ancre.
     @ViewBuilder
     private var content: some View {
-        ForEach(Array(dest.members.enumerated()), id: \.element) { i, p in
-            if i > 0 { sectionHeader(p) } else { Color.clear.frame(height: 0).id(p.anchor) }
-            pageView(p).environment(\.sScopeBarHidden, dest.hidesScopeBar(p))
+        let members = dest.members
+        if members.isEmpty {
+            // Lien profond vers une section avancée en mode simple : la page s'ouvre avec son titre.
+            Text(dest.title).font(SFont.ui(19, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+                .padding(.horizontal, 16).padding(.bottom, 14)
+                .accessibilityAddTraits(.isHeader)
         }
+        ForEach(Array(members.enumerated()), id: \.element) { i, p in
+            if i > 0 { sectionHeader(p) } else { Color.clear.frame(height: 0).id(p.anchor) }
+            pageView(p).environment(\.sScopeBarHidden, uiMode == .simple || dest.hidesScopeBar(p))
+        }
+        if uiMode == .simple && dest != .about { advancedHint }
+    }
+
+    /// Bas de page en mode simple : les réglages avancés existent, l'interrupteur est dans About.
+    private var advancedHint: some View {
+        HStack(spacing: 8) {
+            Text(dest.isAdvanced ? "These settings are part of advanced mode." : "More settings are available in advanced mode.")
+                .font(SFont.ui(12.5)).foregroundStyle(SettingsColors.muted(scheme))
+            Button("Show advanced settings") { go(.about, section: .about, row: UIMode.toggleTitle) }
+                .buttonStyle(.link)
+                .font(SFont.ui(12.5))
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
     }
 
     /// Titre d'un groupe regroupé dans une page : filet, puis nom du groupe un cran au-dessus des sections.
@@ -672,13 +790,21 @@ struct T3SettingsView: View {
         case .projects: ProjectsSettingsPage(store: store, scopeProject: $scopeProject)
         case .sourceControl: SourceControlSettingsPage(store: store, scopeProject: $scopeProject)
         case .worktrees: WorktreesSettingsPage(store: store, scopeProject: $scopeProject)
-        case .environments: EnvironmentsSettingsPage(store: store)
+        case .environments:
+            EnvironmentsSettingsPage(store: store)
+            if uiMode == .simple {
+                SettingsUsageSection(store: store) {
+                    NotificationCenter.default.post(name: Self.openUsageNotification, object: nil)
+                    onClose()
+                }
+            }
         case .connect:
             if accountReady {
                 AccountConnectSettingsPage(store: store)
             } else {
                 SettingsAccountLoadingPage()
             }
+
         case .sharing: SharingSettingsPage(store: store)
         case .maintenance: MaintenanceSettingsPage(store: store, scopeProject: $scopeProject)
         case .labs: LabsSettingsPage(store: store, scopeProject: $scopeProject)
@@ -726,32 +852,17 @@ struct T3SettingsView: View {
     """
 }
 
-/// Interrupteur des réglages : 36×20, marge 2, pastille blanche 16 (piste bleue si actif, grise sinon).
-/// Arrêt ≠ désactivé : la pastille d'un interrupteur arrêté reste nette (ombre légère) ;
-/// désactivé = 40 % d'opacité et aucun clic.
-struct T3SwitchStyle: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        T3SwitchBody(isOn: configuration.$isOn)
-    }
-}
+/// Account > Usage in simple mode: the most used limit from the cache, and a link to the Usage page.
+struct SettingsUsageSection: View {
+    @Bindable var store: FondationStoreViewModel
+    var open: () -> Void
 
-private struct T3SwitchBody: View {
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.isEnabled) private var enabled
-    @Binding var isOn: Bool
     var body: some View {
-        ZStack(alignment: isOn ? .trailing : .leading) {
-            Capsule().fill(isOn ? SettingsColors.switchOn : SettingsColors.switchOff(scheme))
-            Circle().fill(isOn ? SettingsColors.switchThumbOn : SettingsColors.switchThumbOff(scheme))
-                .shadow(color: .black.opacity(0.22), radius: 1, y: 0.5)
-                .frame(width: 16, height: 16).padding(2)
-        }
-        .frame(width: 36, height: 20)
-        .opacity(enabled ? 1 : 0.4)
-        .contentShape(Capsule())
-        .onTapGesture {
-            guard enabled else { return }
-            withAnimation(.easeOut(duration: 0.12)) { isOn.toggle() }
+        let glance = SidebarUsageGlance.cached(base: store.baseURL)
+        SSection("Usage") {
+            SRow("Usage", glance.map { "\($0.label): \($0.remaining)% left." } ?? "Limits and resets for your AI providers.") {
+                SButton("Open") { open() }
+            }
         }
     }
 }
@@ -796,3 +907,73 @@ struct SettingsScrollThumb: View {
         }
     }
 }
+
+#if DEBUG
+/// Debug proof renders of the Settings window (docs/ui-simplification/captures/lot2/).
+///
+/// `FONDATION_RENDER_SETTINGS=<dir>` renders every section in simple mode, then every section in
+/// advanced mode, in light and dark, writes PNGs to `<dir>` and exits. The store points at a closed
+/// port, so no daemon is reached, and the Keychain is never read (Account shows its loading row).
+/// The user's simple/advanced choice is put back afterwards. Compiled out of Release builds.
+@MainActor
+enum SettingsSnapshots {
+    static var active = false
+
+    static func runIfRequested() {
+        guard let dir = ProcessInfo.processInfo.environment["FONDATION_RENDER_SETTINGS"], !dir.isEmpty else { return }
+        active = true
+        let out = URL(fileURLWithPath: dir, isDirectory: true)
+        try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        let store = FondationStoreViewModel(baseURL: URL(string: "http://127.0.0.1:9")!)
+        let saved = UserDefaults.standard.string(forKey: UIMode.defaultsKey)
+        let savedPage = ProcessInfo.processInfo.environment["FONDATION_SETTINGS_PAGE"]
+        var written = 0
+        for mode in UIMode.allCases {
+            UIMode.current = mode
+            let pages = mode == .simple ? SettingsDestination.simpleGroup : SettingsDestination.simpleGroup + SettingsDestination.advancedGroup
+            for d in pages {
+                setenv("FONDATION_SETTINGS_PAGE", d.slug, 1)
+                for scheme in [ColorScheme.light, .dark] {
+                    let name = "mac-settings-\(mode.rawValue)-\(d.slug)-\(scheme == .dark ? "dark" : "light").png"
+                    if render(T3SettingsView(store: store), scheme: scheme, size: CGSize(width: 1180, height: 1600), to: out.appendingPathComponent(name)) { written += 1 }
+                }
+            }
+        }
+        // Search in simple mode: hidden settings stay findable, marked "Advanced setting".
+        UIMode.current = .simple
+        setenv("FONDATION_SETTINGS_PAGE", "general", 1)
+        setenv("FONDATION_SETTINGS_SEARCH", "branch", 1)
+        for scheme in [ColorScheme.light, .dark] {
+            let name = "mac-settings-simple-search-\(scheme == .dark ? "dark" : "light").png"
+            if render(T3SettingsView(store: store), scheme: scheme, size: CGSize(width: 1180, height: 900), to: out.appendingPathComponent(name)) { written += 1 }
+        }
+        unsetenv("FONDATION_SETTINGS_SEARCH")
+        if let savedPage { setenv("FONDATION_SETTINGS_PAGE", savedPage, 1) } else { unsetenv("FONDATION_SETTINGS_PAGE") }
+        UserDefaults.standard.set(saved, forKey: UIMode.defaultsKey) // nil removes: the user's choice is untouched
+        print("settings snapshots: wrote \(written) files to \(out.path)")
+        exit(written == 0 ? 1 : 0)
+    }
+
+    /// Lays the view out in an offscreen window (AppKit controls render for real), then caches it.
+    private static func render<V: View>(_ view: V, scheme: ColorScheme, size: CGSize, to url: URL) -> Bool {
+        let root = view.environment(\.colorScheme, scheme).frame(width: size.width, height: size.height)
+            .background(scheme == .dark ? Color.black : Color(white: 0.93))
+        let host = NSHostingView(rootView: root)
+        host.frame = CGRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        window.contentView = host
+        window.setFrameOrigin(CGPoint(x: -10_000, y: -10_000))
+        window.orderFrontRegardless()
+        RunLoop.main.run(until: Date().addingTimeInterval(1.0))
+        host.layoutSubtreeIfNeeded()
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return false }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        window.orderOut(nil)
+        guard let png = rep.representation(using: .png, properties: [:]) else { return false }
+        return (try? png.write(to: url)) != nil
+    }
+}
+#endif

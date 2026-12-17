@@ -89,6 +89,7 @@ struct ProvidersSettingsPage: View {
     /// « Refresh models » : sonde forcée en cours, et l'erreur du dernier essai.
     @State private var refreshingModels = false
     @State private var modelsRefreshError: String?
+    @UIModeSetting private var uiMode
 
     struct EnvVar: Codable, Hashable, Identifiable {
         var id = UUID().uuidString
@@ -103,8 +104,12 @@ struct ProvidersSettingsPage: View {
     var body: some View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: envName, on: true)
         HStack(spacing: 4) {
-            Text("Providers").font(SFont.ui(15, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+            // [ui-mode] Simple: "AI providers", each one's status, install or update, and sign-in.
+            // Add provider, Update all, runtime, environment, models and the Advanced section are advanced.
+            Text(uiMode == .advanced ? "Providers" : "AI providers").font(SFont.ui(15, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
             SIconButton(icon: "plus", label: "Add provider") { addingProvider = true }
+                .opacity(uiMode == .advanced ? 1 : 0)
+                .disabled(uiMode != .advanced)
                 .sheet(isPresented: $addingProvider) {
                     AddProviderSheet(
                         builtIns: configs.filter { $0.instanceId.hasSuffix("-default") },
@@ -132,6 +137,7 @@ struct ProvidersSettingsPage: View {
                 message: "Opens Terminal and runs the update command of every installed provider CLI on this Mac:\n\n" + updateAllCommand,
                 confirmLabel: "Run updates"
             ) { SettingsShell.runInTerminal(updateAllCommand) }
+                .advancedOnly()
             SGhostButton(refreshingModels ? "Refreshing models…" : "Checked \(relative(lastChecked))", icon: "refresh-cw") { Task { await refreshModels() } }
                 .disabled(refreshingModels)
                 .help("Refresh provider status and list each provider's models again")
@@ -188,6 +194,7 @@ struct ProvidersSettingsPage: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .advancedOnly()
                 Spacer(minLength: 0)
             }
             }
@@ -210,6 +217,7 @@ struct ProvidersSettingsPage: View {
         .sBorder(SettingsColors.cardBorder(scheme), radius: 12)
         .padding(.bottom, 32)
         }
+        Group {
         if selected != nil {
             // Environnement entier (T3) : sources de quotas et générateurs de texte, lus par le démon.
             UsageLimitSourcesSection(store: store)
@@ -232,6 +240,8 @@ struct ProvidersSettingsPage: View {
             }
             .titleExtra { SResetIcon(compactIdle != "onReturn", label: "Reset compact idle threads to default") { compactIdle = "onReturn" } }
         }
+        }
+        .advancedOnly()
         // Ouverture des réglages : statut tout de suite, puis modèles relus chez chaque fournisseur.
         Color.clear.frame(height: 1).task { await refresh(); await refreshModels() }
             .onReceive(NotificationCenter.default.publisher(for: ProviderUpdateTracker.finished)) { _ in Task { await refresh() } }
@@ -324,6 +334,7 @@ struct ProvidersSettingsPage: View {
         let binary = cfg.binaryPath ?? ""
         SSection(cfg.label.isEmpty ? p.label : cfg.label, gap: 24, icon: AnyView(AgentLogo(id: p.logoKey, label: p.label, size: 16)), accessory: {
             HStack(spacing: 4) {
+            if uiMode == .advanced {
             if !p.instanceId.hasSuffix("-default") {
                 SConfirmGhost(
                     title: "", icon: "trash-2",
@@ -356,6 +367,7 @@ struct ProvidersSettingsPage: View {
                 }
             }
             }
+            }
         }) {
             VStack(alignment: .leading, spacing: 4) {
                 SText(text: "Status", size: 14, weight: .medium, lineHeight: 20).foregroundStyle(SettingsColors.strong(scheme))
@@ -373,6 +385,7 @@ struct ProvidersSettingsPage: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16).padding(.vertical, 12)
+            Group {
             SRow("Display name") {
                 HStack(spacing: 8) {
                     SProviderAppearanceButton(
@@ -397,9 +410,12 @@ struct ProvidersSettingsPage: View {
                     set: { UserDefaults.standard.set($0, forKey: Pref.providerUsageAccess(p.instanceId)) }
                 ), label: "Usage access for \(p.label)")
             }
+            }
+            .advancedOnly()
         }
         SSection("Setup", gap: 24) {
             SRow("Environment", "Device that runs this provider.") { Text(envName).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)) }
+                .advancedOnly()
             SRow("Runtime", p.driverKind == "codex" && p.available
                  ? (p.version.map { "Using your installed Codex · v\($0.split(separator: " ").last.map(String.init) ?? $0)." } ?? "Using your installed Codex.")
                  : p.available ? "Install and manage \(p.label). Installed." : "Install and manage \(p.label). Not installed.") {
@@ -436,6 +452,7 @@ struct ProvidersSettingsPage: View {
             }
             ProviderAccountRow(provider: p, binary: binary, environmentName: envName)
         }
+        Group {
         SSection("Runtime", gap: 24) {
             SRow("Binary path", "Path to the \(p.label) binary used by this instance.") {
                 SCommitField(placeholder: p.binary ?? p.driverKind, value: binary, width: 260, mono: true) { v in
@@ -545,6 +562,8 @@ struct ProvidersSettingsPage: View {
                 editingModel = nil
             }, onClose: { editingModel = nil })
         }
+        }
+        .advancedOnly()
     }
 
     private func listField(_ list: Binding<[String]>, _ i: Int, placeholder: String, save: @escaping () -> Void) -> some View {

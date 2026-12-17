@@ -73,6 +73,7 @@ struct ModelMenuMinimalPanel: View {
     @AppStorage("fu.modelThinking") private var thinkingOn = true
     @AppStorage("fu.opencodeAgent") private var opencodeAgent = "build"
     @FocusState private var searchFocused: Bool
+    @UIModeSetting private var uiMode
     private let recents = ModelRecents.shared
 
     static let width: CGFloat = 264
@@ -190,9 +191,12 @@ struct ModelMenuMinimalPanel: View {
                     if let id { withAnimation(.easeOut(duration: 0.1)) { proxy.scrollTo(id) } }
                 }
             }
-            Rectangle().fill(line).frame(height: 1)
-            reasoning
-            toggles
+            // Simple mode (PLAN 2.3): the model list only. Reasoning effort, Fast, Thinking and agents are advanced.
+            if uiMode == .advanced {
+                Rectangle().fill(line).frame(height: 1)
+                reasoning
+                toggles
+            }
         }
         .frame(width: Self.width)
         .padding(1)

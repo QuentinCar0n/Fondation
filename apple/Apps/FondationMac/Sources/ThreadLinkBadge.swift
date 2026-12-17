@@ -17,7 +17,10 @@ struct ThreadLinkBadge: View {
     }
     @Environment(\.colorScheme) private var scheme
 
-    var body: some View {
+    // Linked-environment badges are advanced (PLAN 2.3).
+    var body: some View { badge.advancedOnly() }
+
+    private var badge: some View {
         Text("From \(origin)")
             .font(.system(size: 11, weight: .medium))
             .foregroundStyle(FondationPalette.workingBlue)

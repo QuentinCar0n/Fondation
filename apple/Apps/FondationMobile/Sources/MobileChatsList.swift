@@ -283,6 +283,7 @@ struct MobileChatsListScreen: View {
     @State private var projectScope = "all"
     @State private var selecting = false
     @State private var selection: Set<String> = []
+    @UIModeSetting private var uiMode // [ui-mode]
     @State private var undo: MobileUndoNotice?
     @State private var renaming: ThreadSummary?
     @State private var renameText = ""
@@ -356,7 +357,7 @@ struct MobileChatsListScreen: View {
             filterChips
             pendingRows
             // [bots] Bots above the projects: one row on iPhone, a section on the iPad sidebar.
-            if query.isEmpty && projectScope == "all" { MobileAutomationsEntry(store: store, sidebar: sidebar) }
+            if query.isEmpty && projectScope == "all" && uiMode == .advanced { MobileAutomationsEntry(store: store, sidebar: sidebar) } // [ui-mode]
             if query.isEmpty && projectScope == "all" { MobileBotsEntry(store: store, sidebar: sidebar) }
             if boringSidebar {
                 organizedEntries(MobileChatsSections(model, shell: store.shell, settled: store.settledThreads,
@@ -680,10 +681,13 @@ struct MobileChatsListScreen: View {
             }
                 .modifier(MobileScreensSidebarHeaderLabel(on: sidebar))
         }.withoutGlass()
-        ToolbarItem(placement: .topBarTrailing) {
-            MobileRecentSearchesMenu(history: searchHistory,
-                                     onRecall: { q in searching = true; query = q },
-                                     onClear: { query = "" })
+        if uiMode == .advanced {
+            // [ui-mode] Recent searches: advanced only (the search field keeps its own history).
+            ToolbarItem(placement: .topBarTrailing) {
+                MobileRecentSearchesMenu(history: searchHistory,
+                                         onRecall: { q in searching = true; query = q },
+                                         onClear: { query = "" })
+            }
         }
         ToolbarItem(placement: .topBarTrailing) {
             MobileHealthButton { MobileScreens.push(.health) }
@@ -696,6 +700,10 @@ struct MobileChatsListScreen: View {
                     Image(systemName: "magnifyingglass").foregroundStyle(T3M.fg).symbolEffect(.bounce, value: searchTaps) // [motion]
                 }
                     .accessibilityLabel(sidebar ? "Search threads" : "Search")
+                // [notices] The bell: what waits for an answer, in the same item (no overflow).
+                NoticeInboxButton(size: 16)
+                // Bureau à distance du Mac (MobileRemoteDesktop.swift) : seulement quand il est activé.
+                MobileRemoteDesktopButton(store: store)
                 MobileUsageRingButton(store: store)
             }
         }
@@ -713,10 +721,8 @@ struct MobileChatsListScreen: View {
     private func bottomOverlay<V: View>(_ content: V, model: MobileChatsListModel) -> some View {
         content
             .overlay(alignment: .bottom) { bottomBar(model) }
-            // [notices] Compact glass notice pill at the top (host pressure, errors), tap opens details.
-            .overlay(alignment: .top) {
-                if !selecting { MobileNoticePill(store: store, onOpenThread: onOpen).padding(.top, 6) }
-            }
+            // [notices] Host pressure feeds NoticeCenter; its banner (NoticeSurfaceHost) is the only one.
+            .background { MobileHostPressureWatch(store: store) }
             .task(id: settledExpanded) {
                 if settledExpanded && store.settledThreads.isEmpty { await store.refreshSettledThreads() }
                 await store.refreshArchivedThreads()
@@ -889,6 +895,8 @@ struct MobileChatsListScreen: View {
         let projectName = store.shell?.projects.first { $0.id == projectScope }?.name
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                // [ui-mode] Environment and project filters, and multi-select: advanced only.
+                if uiMode == .advanced {
                 Menu {
                     Button { } label: { Label("All environments", systemImage: "checkmark") }
                     if let env = store.shell?.environment { Button(env.name) { } }
@@ -902,6 +910,7 @@ struct MobileChatsListScreen: View {
                     .pickerStyle(.inline)
                 } label: { chip(projectName ?? "All projects", chevron: true) }
                 .accessibilityLabel("Filter threads by project")
+                }
                 if projectScope != "all" {
                     Button { projectScope = "all" } label: {
                         Image(systemName: "xmark.circle.fill").font(.system(size: 18)).foregroundStyle(T3M.muted)
@@ -909,21 +918,23 @@ struct MobileChatsListScreen: View {
                     }
                     .accessibilityLabel("Reset thread filters")
                 }
+                if uiMode == .advanced || selecting {
                 Button {
                     withAnimation(.snappy(duration: 0.25)) { selecting.toggle(); selection = [] }
                 } label: { chip("Select", icon: "checkmark.circle", selected: selecting) }
                 .buttonStyle(.plain)
                 .accessibilityLabel(selecting ? "Cancel selection" : "Select threads")
+                }
                 // T3 ArchivedThreadsScreen, ouvert depuis la liste des fils.
                 Button { showArchived = true } label: {
                     chip(store.archivedThreadIds.isEmpty ? "Archived" : "Archived \(store.archivedThreadIds.count)", icon: "archivebox")
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Archived threads")
+                .accessibilityLabel("Archived chats")
                 .sheet(isPresented: $showArchived) {
                     NavigationStack {
                         MobileArchivedThreadsScreen(store: store)
-                            .navigationTitle("Archived threads")
+                            .navigationTitle("Archived chats")
                             .navigationBarTitleDisplayMode(.inline)
                             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showArchived = false } } }
                     }
@@ -981,8 +992,9 @@ struct MobileChatsListScreen: View {
     private var listEmptyState: some View {
         VStack(spacing: 6) {
             if query.isEmpty && projectScope == "all" {
-                Text("No threads yet").font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg)
-                Text("Start a thread with New chat.").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                // [ui-mode] Shared empty state (FondationUI).
+                FEmptyState("No chats yet", systemImage: "bubble.left.and.bubble.right",
+                            message: "Start one with New chat.", action: ("New chat", onCompose))
             } else if !query.isEmpty {
                 // T3 v2ListEmpty : recherche des messages en cours, échec, ou aucun résultat.
                 MobileThreadSearchEmptyState(phase: messageSearch.phase, query: query.trimmingCharacters(in: .whitespaces))
@@ -1073,9 +1085,14 @@ struct MobileChatsListScreen: View {
             // [swipe-ios26] Mail-style split: the primary action (Settle / Un-settle / Wake) leads,
             // Archive + the secondary action trail, at most two buttons per edge so the row never clips.
             // Icon-only: the system draws compact Mail-style glyph buttons; each keeps its accessibility label.
-            .swipeActions(edge: .leading, allowsFullSwipe: true) { if !selecting { leadingSwipe(row).labelStyle(.iconOnly) } }
-            .swipeActions(edge: .trailing, allowsFullSwipe: true) { if !selecting { swipe(row).labelStyle(.iconOnly) } }
-            .contextMenu { if !selecting { contextMenu(row) } }
+            // [ui-mode] Simple: Pin leads, Archive and Delete trail; the menu keeps Pin, Rename, Archive, Delete.
+            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                if !selecting { (uiMode == .advanced ? AnyView(leadingSwipe(row)) : AnyView(pinSwipe(row.thread))).labelStyle(.iconOnly) }
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                if !selecting { (uiMode == .advanced ? AnyView(swipe(row)) : AnyView(simpleSwipe(row.thread))).labelStyle(.iconOnly) }
+            }
+            .contextMenu { if !selecting { if uiMode == .advanced { contextMenu(row) } else { simpleContextMenu(row) } } }
         }
     }
 
@@ -1115,6 +1132,43 @@ struct MobileChatsListScreen: View {
             // [w4] Second button.
             configuredSwipe(W4ThreadSwipe.secondary, t)
         }
+    }
+
+    /// [ui-mode] Simple mode, leading edge: Pin or Unpin.
+    @ViewBuilder
+    private func pinSwipe(_ t: ThreadSummary) -> some View {
+        if t.pinned == true {
+            Button { act(.unpin, ids: [t.id]) } label: { Label("Unpin", systemImage: "pin.slash") }
+                .tint(MobileSwipeTint.pin)
+                .accessibilityLabel("Unpin \(t.title)")
+        } else {
+            Button { act(.pin, ids: [t.id]) } label: { Label("Pin", systemImage: "pin") }
+                .tint(MobileSwipeTint.pin)
+                .accessibilityLabel("Pin \(t.title)")
+        }
+    }
+
+    /// [ui-mode] Simple mode, trailing edge: Archive (full swipe), then Delete.
+    @ViewBuilder
+    private func simpleSwipe(_ t: ThreadSummary) -> some View {
+        if !t.runState.isWorking && !t.runState.isAwaitingInput { archiveSwipe(t) }
+        deleteSwipe(t)
+    }
+
+    /// [ui-mode] Simple long-press menu: Pin, Rename, Archive, Delete.
+    @ViewBuilder
+    private func simpleContextMenu(_ row: MobileListRowData) -> some View {
+        let t = row.thread
+        if t.pinned == true {
+            Button { act(.unpin, ids: [t.id]) } label: { Label("Unpin", systemImage: "pin.slash") }
+        } else {
+            Button { act(.pin, ids: [t.id]) } label: { Label("Pin", systemImage: "pin") }
+        }
+        Button { renameText = t.title; renaming = t } label: { Label("Rename", systemImage: "square.and.pencil") }
+        if !t.runState.isWorking && !t.runState.isAwaitingInput {
+            Button { archive([t.id]) } label: { Label("Archive", systemImage: "archivebox") }
+        }
+        Button(role: .destructive) { deleting = t } label: { Label("Delete", systemImage: "trash") }
     }
 
     private func archiveSwipe(_ t: ThreadSummary) -> some View {

@@ -30,11 +30,11 @@ b:fil-question-multi	fil	Demande à plusieurs questions (questions[], Previous q
 b:fil-plan	fil	Carte de plan (Expand/Collapse, Copy, Download as markdown)	ThreadRouteView	prouvé	code:apple/Packages/FondationKit/Sources/FondationKit/SharedViews.swift:1038		
 b:composer-floating	composer	Composer flottant au-dessus du fil (fil pleine hauteur, fondu)	(Claude, Codex; iOS Fondation)	diff-voulue	code:apple/Apps/FondationMac/Sources/FondationMacApp.swift:1583	T3 empile fil puis composer; ici le fil défile dessous	absent
 b:composer-glass	composer	Composer Liquid Glass (macOS 26)	ComposerSurface	diff-voulue	code:apple/Apps/FondationMac/Sources/FondationMacApp.swift:2058		
-b:composer-triggers	composer	Déclencheurs @ fichiers, / commandes, $ skills, # PR	ComposerSurface	prouvé	code:apple/Apps/FondationMac/Sources/ComposerTriggers.swift:52		
+b:composer-triggers	composer	Déclencheurs @ fichiers, / commandes, $ skills, # PR	ComposerSurface	prouvé	code:apple/Apps/FondationMac/Sources/ComposerTriggers.swift:52	simple : skills absents du menu /, lot 6	
 b:composer-model	composer	Sélecteur de modèle	ProviderModelPicker	prouvé	code:apple/Apps/FondationMac/Sources/ComposerControls.swift:341		
-b:composer-effort	composer	Effort de raisonnement	ProviderModelPicker	prouvé	code:apple/Apps/FondationMac/Sources/ComposerControls.swift:62		
-b:composer-permissions	composer	Mode d'accès (Supervised, Auto, Full access)	ThreadRouteView	prouvé	code:apple/Apps/FondationMac/Sources/ComposerControls.swift:1166		
-b:composer-worktree	composer	Espace de travail : local ou nouveau worktree	ThreadRouteView	prouvé	code:apple/Apps/FondationMac/Sources/ComposerControls.swift:1186		
+b:composer-effort	composer	Effort de raisonnement	ProviderModelPicker	prouvé	code:apple/Apps/FondationMac/Sources/ComposerControls.swift:62	advanced-only (simple : sélecteur minimal sans effort, lot 6)	
+b:composer-permissions	composer	Mode d'accès (Supervised, Auto, Full access)	ThreadRouteView	prouvé	code:apple/Apps/FondationMac/Sources/ComposerControls.swift:1166	advanced-only (simple : bouton masqué, mode gardé, lot 6)	
+b:composer-worktree	composer	Espace de travail : local ou nouveau worktree	ThreadRouteView	prouvé	code:apple/Apps/FondationMac/Sources/ComposerControls.swift:1186	advanced-only (simple : choix masqué, valeur gardée, lot 6)	
 b:composer-drop	composer	Pièces jointes : glisser-déposer, coller	ThreadRouteView	prouvé	code:apple/Apps/FondationMac/Sources/ComposerTimelineExtras.swift:743		
 b:composer-steer	composer	Follow-up pendant un tour : Steer ou Queue (⌘↵ inverse)	SettingsPanels	prouvé	code:apple/Apps/FondationMac/Sources/ComposerTriggers.swift:885		
 b:composer-queue-daemon	composer	File d'attente tenue par le serveur (partagée, survit au redémarrage)	ThreadRouteView (queue)	prouvé	code:apple/Apps/FondationMac/Sources/ComposerTriggers.swift:904	routes /api/threads/{id}/queue (agent iOS) branchées; avant : file locale UserDefaults	ouvert
@@ -44,11 +44,11 @@ b:composer-large-paste	composer	Grand collage (≥ 32 768 car.) joint en pasted-
 b:composer-stash	composer	Brouillons mis de côté (stash)	ThreadRouteView	prouvé	code:apple/Apps/FondationMac/Sources/ComposerTriggers.swift:14		
 b:panel-terminal	panneau/terminal	Terminal intégré (onglets, split, Find, Add to chat)	ThreadTerminalDrawer	prouvé	code:apple/Packages/FondationKit/Sources/FondationKit/SurfaceViews.swift:1609		
 b:panel-terminal-fit	panneau/terminal	Taille du PTY adaptée au panneau (colonnes, lignes)	ThreadTerminalDrawer (fit addon)	prouvé	code:apple/Packages/FondationKit/Sources/FondationKit/SurfaceViews.swift:1862	avant : 92x26 fixe	ouvert
-b:panel-browser	panneau/browser	Navigateur d'aperçu local (barre d'adresse, zoom, find, annotate)	PreviewPanel	prouvé	code:apple/Packages/FondationKit/Sources/FondationKit/SurfaceViews.swift:2853		
+b:panel-browser	panneau/browser	Navigateur d'aperçu local (barre d'adresse, zoom, find, annotate)	PreviewPanel	prouvé	code:apple/Packages/FondationKit/Sources/FondationKit/SurfaceViews.swift:2853	renommé « Preview » (simple et avancé, lot 6)	
 b:panel-browser-remote-url	panneau/browser	Onglet du navigateur serveur : barre d'adresse, précédent, suivant, recharger	ServerBrowserSurface	prouvé	code:apple/Apps/FondationMac/Sources/ServerBrowserPanel.swift:59	navigation via le canal operate du flux (prise de contrôle requise)	ouvert
-b:panel-devices	panneau/devices	Panneau Devices (simulateurs, flux)	DevicePanel	prouvé	code:apple/Packages/FondationKit/Sources/FondationKit/SurfaceViews.swift:3718		
-b:panel-pr	panneau/pr	Panneau Pull requests	ThreadPullRequestsPanel	prouvé	code:apple/Packages/FondationKit/Sources/FondationKit/SurfaceViews.swift:2095		
-b:panel-sidechat	panneau/pr	Side chat dans le panneau droit	ThreadRouteView	prouvé	code:apple/Packages/FondationKit/Sources/FondationKit/SurfaceViews.swift:4631		
+b:panel-devices	panneau/devices	Panneau Devices (simulateurs, flux)	DevicePanel	prouvé	code:apple/Packages/FondationKit/Sources/FondationKit/SurfaceViews.swift:3718	advanced-only (lot 6)	
+b:panel-pr	panneau/pr	Panneau Pull requests	ThreadPullRequestsPanel	prouvé	code:apple/Packages/FondationKit/Sources/FondationKit/SurfaceViews.swift:2095	advanced-only (lot 6)	
+b:panel-sidechat	panneau/pr	Side chat dans le panneau droit	ThreadRouteView	prouvé	code:apple/Packages/FondationKit/Sources/FondationKit/SurfaceViews.swift:4631	advanced-only (lot 6)	
 b:settings-pages	settings/general	Pages Settings (General … Archive)	settingsLayout	prouvé	code:apple/Apps/FondationMac/Sources/T3SettingsView.swift:6		
 b:settings-keybindings	settings/keybindings	Éditeur de raccourcis	_chat.settings.keybindings	prouvé	code:apple/Apps/FondationMac/Sources/SettingsKeybindings.swift:14		
 b:settings-themes	settings/appearance	Thèmes T3, Claude, Codex	_chat.settings.appearance	diff-voulue	code:apple/Packages/FondationKit/Sources/FondationKit/FondationTheme.swift:10	thèmes Claude et Codex en plus	

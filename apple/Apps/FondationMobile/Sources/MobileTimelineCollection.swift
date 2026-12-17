@@ -288,9 +288,9 @@ struct MobileTimelineCollection: UIViewRepresentable {
         func setBottomInset(_ raw: CGFloat) {
             floatingInset = raw
             guard let sv = scroll else { return }
-            // La pile flottante descend jusqu'au bord de l'écran ; UIKit ajoute déjà la zone sûre du bas
-            // (adjustedContentInset) : on ne la compte pas deux fois.
-            let v = max(0, raw - sv.safeAreaInsets.bottom)
+            // The feed now runs under the home indicator (ignoresSafeArea) while the stack sits above it: the
+            // safe area UIKit adds is the gap below the stack, so the measured stack height is the whole inset.
+            let v = max(0, raw)
             guard abs(sv.contentInset.bottom - v) > 0.5 else { return }
             let atEnd = pendingEnd || distanceToEnd(sv) < 2
             let was = adjusting
@@ -787,7 +787,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
 
         private func scrollWillLayout() {
             guard let sv = scroll, sv.bounds.width > 0, !adjusting else { return }
-            if abs(sv.contentInset.bottom - max(0, floatingInset - sv.safeAreaInsets.bottom)) > 0.5 { setBottomInset(floatingInset) }
+            if abs(sv.contentInset.bottom - max(0, floatingInset)) > 0.5 { setBottomInset(floatingInset) }
             // [chat-ui] Cadre plus court ou plus haut (clavier, composer) : on reste collé à la fin si on y était.
             if abs(sv.bounds.height - lastHeight) > 0.5 {
                 let wasStuck = stuckToEnd
@@ -1031,6 +1031,28 @@ struct MobileTimelineCollection: UIViewRepresentable {
 /// Défilement du fil : prévient le coordinateur avant chaque mise en page (largeur connue, ouverture).
 final class MobileTimelineScrollView: UIScrollView {
     var onLayout: (() -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        if #available(iOS 26.0, *) { topEdgeEffect.style = .soft } // Liquid Glass header: blur and fade, no band
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// iOS 26: the navigation bar draws its soft scroll edge over the content scroll view of its view
+    /// controller. SwiftUI only registers its own ScrollViews, so this UIKit feed names itself to the hosting
+    /// controllers above it; without it the text ran crisp under the clear header.
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil else { return }
+        var responder: UIResponder? = next
+        while let r = responder, !(r is UIViewController) { responder = r.next }
+        var vc = responder as? UIViewController
+        while let c = vc, !(c is UINavigationController), !(c is UITabBarController) {
+            c.setContentScrollView(self, for: .top)
+            vc = c.parent
+        }
+    }
 
     override func layoutSubviews() {
         onLayout?()

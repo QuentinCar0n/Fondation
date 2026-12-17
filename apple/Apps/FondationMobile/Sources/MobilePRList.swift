@@ -21,7 +21,7 @@ struct MobilePRFilters: Equatable, Codable {
     }
 
     static let states: [(String, String)] = [("open", "Open"), ("closed", "Closed"), ("merged", "Merged"), ("all", "All states")]
-    static let involvements: [(String, String)] = [("all", "All PRs"), ("reviewing", "Your review"), ("authored", "By you")]
+    static let involvements: [(String, String)] = [("all", "All pull requests"), ("reviewing", "Your review"), ("authored", "By you")]
     static let drafts: [(String, String)] = [("all", "All drafts"), ("only", "Drafts only"), ("hide", "Hide drafts")]
     static let reviews: [(String, String)] = [("all", "All reviews"), ("approved", "Approved"), ("changes-requested", "Changes requested"), ("review-required", "Review required"), ("none", "No reviews")]
     static let checksOptions: [(String, String)] = [("all", "All checks"), ("passing", "Passing"), ("failing", "Failing")]
@@ -71,7 +71,7 @@ struct MobilePRSavedView: Codable, Identifiable, Equatable {
     }
 }
 
-/// Contenu de l'onglet PRs quand la section « Pull requests » est choisie.
+/// Contenu de l'onglet Pull requests quand la section « Pull requests » est choisie.
 struct MobilePRListContent: View {
     @Bindable var store: FondationStoreViewModel
     let query: String
@@ -172,7 +172,7 @@ struct MobilePRListContent: View {
                     }
                     Divider()
                     Button("Save current view…") {
-                        viewNamePrompt = (nil, filters.involvement == "reviewing" ? "PRs Requesting My Review" : "")
+                        viewNamePrompt = (nil, filters.involvement == "reviewing" ? "Pull requests requesting my review" : "")
                     }
                     if let v = selectedView {
                         if v.filters != filters { Button("Update saved view") { persist { $0.map { $0.id == v.id ? MobilePRSavedView(id: v.id, name: v.name, filters: filters) : $0 } } } }
@@ -329,15 +329,18 @@ struct MobilePRListContent: View {
                 if !store.isConnected { return ("Environment offline", "Reconnect to load pull requests that aren't saved on this device.") }
                 return (query.isEmpty ? "No matching pull requests" : "No results", "Pull requests from the selected environments' projects appear here.")
             }()
-            VStack(spacing: 8) {
-                Text(title).font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg)
-                Text(detail).font(.system(size: 14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
-                if error != nil {
-                    Button("Try again") { Task { await load() } }.buttonStyle(.bordered).padding(.top, 6)
-                }
-            }
-            .padding(.horizontal, 32).padding(.vertical, 48).frame(maxWidth: .infinity)
+            // [ui-mode] Shared empty state (FondationUI).
+            FEmptyState(title, systemImage: error != nil ? "exclamationmark.triangle" : "arrow.triangle.pull", message: detail,
+                        action: retryAction)
+                .padding(.vertical, 24).frame(maxWidth: .infinity)
         }
+    }
+
+    /// Try again, only after a failed load.
+    private var retryAction: (String, () -> Void)? {
+        guard error != nil else { return nil }
+        let reload: () -> Void = { Task { await load() } }
+        return ("Try again", reload)
     }
 
     // MARK: Actions (usePullRequestListActions)

@@ -496,21 +496,31 @@ struct SidebarAccountMenu: View {
     /// Ligne surlignée (survol ou clavier). Réglable pour les captures.
     @State var highlighted: Item?
     @FocusState private var focused: Bool
+    /// Simple interface: Account, Usage, Settings, Sign out. Machines lives in Account (Computers),
+    /// Appearance in Settings > General (docs/ui-simplification/PLAN.md 2.1).
+    @UIModeSetting private var uiMode
+
+    /// Rows in display order, for the keyboard.
+    private var items: [Item] { uiMode == .advanced ? Item.allCases : [.account, .usage, .settings, .signOut] }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             identity
             hairline
             VStack(spacing: 0) {
-                row(.account, symbol: "person.crop.circle", title: "Account settings")
-                row(.machines, symbol: "server.rack", title: "Machines") { machinesTrailing }
+                row(.account, symbol: "person.crop.circle", title: uiMode == .advanced ? "Account settings" : "Account")
+                if uiMode == .advanced {
+                    row(.machines, symbol: "server.rack", title: "Machines") { machinesTrailing }
+                }
                 row(.usage, symbol: "gauge.with.dots.needle.33percent", title: "Usage") { usageTrailing }
                 row(.settings, symbol: "gearshape", title: "Settings") { shortcut("⌘,") }
             }
             .padding(6)
             hairline
-            appearanceRow.padding(6)
-            hairline
+            if uiMode == .advanced {
+                appearanceRow.padding(6)
+                hairline
+            }
             row(.signOut, symbol: "rectangle.portrait.and.arrow.right", title: "Sign out…", destructive: true)
                 .padding(6)
         }
@@ -542,8 +552,8 @@ struct SidebarAccountMenu: View {
     private var muted: Color { T3.fg(scheme).opacity(0.55) }
 
     private func move(_ d: Int) {
-        let all = Item.allCases
-        let i = highlighted.map { $0.rawValue + d } ?? (d > 0 ? 0 : all.count - 1)
+        let all = items
+        let i = highlighted.flatMap { all.firstIndex(of: $0) }.map { $0 + d } ?? (d > 0 ? 0 : all.count - 1)
         highlighted = all[(i + all.count) % all.count]
     }
 
@@ -768,6 +778,7 @@ struct SidebarStatusClose: View {
 enum SidebarAccountBarSnapshots {
     @MainActor static func runIfRequested() {
         SidebarLimitRingSnapshots.runIfRequested() // inert without FONDATION_RENDER_ACCOUNT_RING
+        runUIModeIfRequested() // inert without FONDATION_RENDER_UI_MODE
         guard let dir = ProcessInfo.processInfo.environment["FONDATION_RENDER_ACCOUNT_BAR"] else { return }
         let out = URL(fileURLWithPath: dir, isDirectory: true)
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
@@ -799,6 +810,14 @@ enum SidebarAccountBarSnapshots {
                 write(Footer(summary: initials, issue: false, hover: true).frame(width: CGFloat(w)), scheme, out.appendingPathComponent("footer-hover-\(w)-\(tag).png"))
                 write(MenuShot(summary: signedIn, width: CGFloat(w)), scheme, out.appendingPathComponent("menu-photo-\(w)-\(tag).png"))
             }
+            // Simple and advanced interface, side by side (docs/ui-simplification, lot 4).
+            let saved = UserDefaults.standard.string(forKey: UIMode.defaultsKey)
+            for mode in UIMode.allCases {
+                UIMode.current = mode
+                write(MenuShot(summary: signedIn, width: 256), scheme, out.appendingPathComponent("menu-\(mode.rawValue)-256-\(tag).png"))
+                write(Footer(summary: initials, issue: false, hover: false).frame(width: 256), scheme, out.appendingPathComponent("footer-\(mode.rawValue)-256-\(tag).png"))
+            }
+            UserDefaults.standard.set(saved, forKey: UIMode.defaultsKey)
             write(MenuShot(summary: pending, width: 256), scheme, out.appendingPathComponent("menu-pending-256-\(tag).png"))
             write(MenuShot(summary: initials, width: 256, usage: nil, highlighted: .signOut), scheme, out.appendingPathComponent("menu-initials-signout-256-\(tag).png"))
         }
@@ -854,10 +873,12 @@ enum SidebarAccountBarSnapshots {
                 HStack(spacing: 4) {
                     T3IconButton(icon: .settings, size: 32, restColor: T3.hex(0x8B8B8B)) {}
                     T3IconButton(icon: .pullRequests, size: 32, restColor: T3.hex(0x8B8B8B)) {}
-                    T3IconButton(icon: .issues, size: 32, restColor: T3.hex(0x8B8B8B)) {}
-                    T3IconButton(icon: .usage, size: 32, restColor: T3.hex(0x8B8B8B)) {}
+                    if UIMode.isAdvanced {
+                        T3IconButton(icon: .issues, size: 32, restColor: T3.hex(0x8B8B8B)) {}
+                        T3IconButton(icon: .usage, size: 32, restColor: T3.hex(0x8B8B8B)) {}
+                    }
                     Spacer(minLength: 0)
-                    if !issue { Circle().fill(T3.done).frame(width: 6, height: 6).frame(width: 32, height: 32) }
+                    if !issue && UIMode.isAdvanced { Circle().fill(T3.done).frame(width: 6, height: 6).frame(width: 32, height: 32) }
                 }
                 .padding(.horizontal, 10).frame(height: 40)
                 SidebarAccountBarLabel(summary: summary, hover: hover)
@@ -891,6 +912,67 @@ enum SidebarAccountBarSnapshots {
                 }
             }
         }
+    }
+}
+/// FONDATION_RENDER_UI_MODE=<folder>: simple and advanced renders of the Mac shell screens of
+/// docs/ui-simplification lot 4 (sidebar footer, account menu, welcome, Usage), dark and light,
+/// then quits. Offscreen, synthetic data: no daemon (the store points at a closed port), no account.
+extension SidebarAccountBarSnapshots {
+    @MainActor static func runUIModeIfRequested() {
+        guard let dir = ProcessInfo.processInfo.environment["FONDATION_RENDER_UI_MODE"] else { return }
+        let out = URL(fileURLWithPath: dir, isDirectory: true)
+        try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let base = URL(string: "http://127.0.0.1:9")!
+        let store = FondationStoreViewModel(baseURL: base)
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let json = """
+        {"pools":[{"driver":"claude","label":"Claude","accounts":[{"key":"a","label":"Claude","plan":"Max","windows":[
+          {"id":"session","label":"Session","used_percent":38,"window_minutes":300,"resets_at_ms":\(now + 7_200_000)},
+          {"id":"weekly","label":"Weekly","used_percent":61,"window_minutes":10080,"resets_at_ms":\(now + 259_200_000)}]}]},
+          {"driver":"codex","label":"Codex","accounts":[{"key":"b","label":"Codex","plan":"Pro","windows":[
+          {"id":"session","label":"Session","used_percent":12,"window_minutes":300,"resets_at_ms":\(now + 3_600_000)}]}]}],
+         "can_manage_providers":true}
+        """
+        if let r = try? JSONDecoder().decode(MacLimitsLoader.Report.self, from: Data(json.utf8)) { MacLimitsLoader.memory[base] = r }
+        var who = SidebarAccountSummary(state: .signedIn, name: "Alex Martin", detail: "a•••@example.com", email: "a•••@example.com",
+                                        initials: "AM", seed: "acct-alex", presence: .online, deviceName: "Alex's MacBook Pro",
+                                        machinesOnline: 2, machinesTotal: 3)
+        who.image = nil
+        let saved = UserDefaults.standard.string(forKey: UIMode.defaultsKey)
+        for mode in UIMode.allCases {
+            UIMode.current = mode
+            for scheme in [ColorScheme.dark, .light] {
+                let tag = "\(mode.rawValue)-\(scheme == .dark ? "dark" : "light")"
+                write(MenuShot(summary: who, width: 256), scheme, out.appendingPathComponent("account-menu-\(tag).png"))
+                write(VStack(spacing: 0) {
+                    SidebarHealthNavRow(active: false) {}
+                    Spacer().frame(height: 12)
+                    Footer(summary: who, issue: false, hover: false)
+                }.frame(width: 280).background(T3.sidebarOpaque(scheme)), scheme, out.appendingPathComponent("sidebar-footer-\(tag).png"))
+                hosted(WelcomeView(store: store), size: CGSize(width: 1120, height: 1180), scheme, out.appendingPathComponent("welcome-\(tag).png"))
+                hosted(UsagePage(store: store).background(Color.black.opacity(0.5)), size: CGSize(width: 1120, height: 760), scheme,
+                       out.appendingPathComponent("usage-\(tag).png"))
+                write(AddProjectSheet(store: store).frame(width: 640, height: 360), scheme, out.appendingPathComponent("add-project-\(tag).png"))
+            }
+        }
+        UserDefaults.standard.set(saved, forKey: UIMode.defaultsKey) // nil removes: the user's choice is untouched
+        print("ui mode snapshots written to \(out.path)")
+        exit(0)
+    }
+
+    /// Draws through an offscreen window: unlike ImageRenderer, it renders ScrollView content.
+    @MainActor private static func hosted<V: View>(_ view: V, size: CGSize, _ scheme: ColorScheme, _ url: URL) {
+        let host = NSHostingView(rootView: view.environment(\.colorScheme, scheme).frame(width: size.width, height: size.height))
+        host.frame = CGRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        host.layoutSubtreeIfNeeded()
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: url)
     }
 }
 #endif

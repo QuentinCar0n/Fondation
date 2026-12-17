@@ -2,7 +2,7 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-// Onglets PRs, Usage et Settings, et écran "Choose project" de la coque native,
+// Onglets Pull requests, Usage et Settings, et écran "Choose project" de la coque native,
 // calqués sur l'app iOS de T3 compilée (captures w3-t3-native-*.png) et sur sa source
 // (NewTaskRouteScreen.tsx, settings/*, pull-requests/*, usage/*).
 
@@ -161,13 +161,16 @@ struct MobileChooseProjectScreen: View {
     }
 }
 
-// MARK: - Onglet PRs (pull-requests, emplacement partagé avec Issues)
+// MARK: - Onglet Pull requests (pull-requests, emplacement partagé avec Issues)
 
 struct MobilePullRequestsTab: View {
     @Bindable var store: FondationStoreViewModel
     /// Section ouverte : Issues par défaut, puis le dernier choix fait dans le menu du titre
     /// (`reviewSectionKey`). Réglage de test FONDATION_PR_SECTION=issues|prs : force la section.
-    @State private var showIssues = MobilePullRequestsTab.initialShowsIssues()
+    @State private var showIssuesStored = MobilePullRequestsTab.initialShowsIssues()
+    /// [ui-mode] Issues is an advanced entry: simple mode always shows pull requests (the choice is kept).
+    @UIModeSetting private var uiMode
+    private var showIssues: Bool { uiMode == .advanced && showIssuesStored }
     static let reviewSectionKey = "FondationMobile.reviewSection"
     static func initialShowsIssues() -> Bool {
         let d = UserDefaults.standard
@@ -177,7 +180,7 @@ struct MobilePullRequestsTab: View {
     /// Choix de l'utilisateur dans le menu : retenu pour la prochaine ouverture.
     private var sectionChoice: Binding<Bool> {
         Binding(get: { showIssues }, set: { v in
-            showIssues = v
+            showIssuesStored = v
             UserDefaults.standard.set(v ? "issues" : "prs", forKey: Self.reviewSectionKey)
         })
     }
@@ -197,7 +200,7 @@ struct MobilePullRequestsTab: View {
     private func consumePendingPR() {
         guard let pr = router.pending else { return }
         router.pending = nil
-        showIssues = false
+        showIssuesStored = false
         if split { detailPath.mobileScreensReplace(with: pr); return }
         prPath = NavigationPath()
         prPath.append(pr)
@@ -242,6 +245,10 @@ struct MobilePullRequestsTab: View {
             .mobileTransparentHeader()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
+                    if uiMode == .simple {
+                        Text("Pull requests").font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg).fixedSize()
+                            .accessibilityAddTraits(.isHeader)
+                    } else {
                     Menu {
                         Picker("Section", selection: sectionChoice) {
                             Text("Pull requests").tag(false)
@@ -256,6 +263,7 @@ struct MobilePullRequestsTab: View {
                     .fixedSize()
                     // [ios-screens] SharedSlotTitle.tsx:57 : « <liste>, switch list ».
                     .accessibilityLabel(showIssues ? "Issues, switch list" : "Pull requests, switch list")
+                    }
                 }
                 .withoutGlass()
                 ToolbarItem(placement: .topBarTrailing) {
@@ -286,7 +294,7 @@ struct MobilePullRequestsTab: View {
                         Text("Open").tag("Open"); Text("Closed").tag("Closed"); Text("Merged").tag("Merged"); Text("All").tag("All")
                     }
                 }
-                chip(showIssues ? "All issues" : "All PRs", menu: true) { Button(showIssues ? "All issues" : "All PRs") { } }
+                chip(showIssues ? "All issues" : "All pull requests", menu: true) { Button(showIssues ? "All issues" : "All pull requests") { } }
                 chip("Labels", menu: true) { Button("No labels") { } }
             }
             .padding(.horizontal, 16)

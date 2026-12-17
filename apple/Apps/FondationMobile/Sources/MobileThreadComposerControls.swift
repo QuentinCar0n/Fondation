@@ -24,36 +24,47 @@ struct MobileDictationButton: View {
     }
 
     var body: some View {
-        HStack(spacing: 2) {
-            if dictation.recording {
+        let state = dictation.voiceState
+        let active = state != .idle
+        // Même langage que le Mac : pastille en verre, ✕ et langue à gauche, onde au vrai niveau du micro.
+        HStack(spacing: 0) {
+            if active {
                 Button { dictation.cancel() } label: {
                     Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.muted)
-                        .frame(width: 26, height: 40).contentShape(Rectangle())
+                        .frame(width: 28, height: 40).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Cancel dictation")
-                languageChip
+                .transition(.scale(scale: 0.5, anchor: .trailing).combined(with: .opacity))
+                if dictation.recording { languageChip.transition(.opacity) }
             }
             mic
         }
-        .animation(.snappy(duration: 0.2), value: dictation.recording)
+        .padding(.leading, active ? 4 : 0)
+        .background {
+            if active {
+                DictationPillBackground(state: state, levels: { dictation.levels }, tint: T3.accent(scheme))
+                    .padding(.vertical, 4)
+                    .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .trailing)))
+            }
+        }
+        .animation(.dictationMorph, value: state)
     }
 
     private var mic: some View {
-        ZStack {
-            if busy {
-                ProgressView().controlSize(.small)
-            } else if dictation.recording {
-                MobileDictationWaveform(levels: dictation.levels, color: T3M.danger)
-                    .frame(width: 26, height: 18)
-            } else {
+        let state = dictation.voiceState
+        return ZStack {
+            if state == .idle {
                 Image(systemName: "mic").font(.system(size: 18)).foregroundStyle(T3M.muted)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            } else {
+                // Isolé : seule cette vue suit les niveaux, à la cadence de l'écran (ProMotion compris).
+                DictationVoiceGlyph(state: state, levels: { dictation.levels }, tint: T3.accent(scheme),
+                                    bars: 7, barWidth: 3, spacing: 2.5, maxHeight: 18)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
             }
         }
         .frame(width: 44, height: 44) // zone de toucher 44 pt, alignée sur le bouton d'envoi
-        .background {
-            if dictation.recording { Capsule().fill(T3M.danger.opacity(0.12)).frame(height: 36) }
-        }
         .contentShape(Rectangle())
         .opacity(!busy && !dictation.recording && disabled ? 0.4 : 1)
         .gesture(DragGesture(minimumDistance: 0)
@@ -79,6 +90,7 @@ struct MobileDictationButton: View {
             })
         .accessibilityElement()
         .accessibilityLabel(label)
+        .accessibilityValue(dictation.voiceState.accessibilityValue)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction {
             if dictation.recording { dictation.stop() }
@@ -145,6 +157,8 @@ struct MobileComposerActionButton: View {
     let onStop: () -> Void
     /// [ios-threads] T3 ThreadComposer: `accessibilityLabel={sendBlockedReason ?? sendLabel}`.
     var blockedReason: String? = nil
+    /// Simple mode (PLAN 2.3): no Queue / Steer menu; a send during a turn follows the Follow-up setting.
+    @UIModeSetting private var uiMode
 
     var body: some View {
         if working, let blockedReason, blockedReason == "Saving…" {
@@ -157,6 +171,12 @@ struct MobileComposerActionButton: View {
             }
             .buttonStyle(MobileOpacityPress())
             .accessibilityLabel("Stop agent")
+        } else if working && uiMode == .simple {
+            Button { onSend(nil) } label: {
+                circle(icon: followUp.icon, fill: T3M.primary, tint: .white)
+            }
+            .buttonStyle(MobileOpacityPress())
+            .accessibilityLabel(blockedReason ?? followUp.sendLabel)
         } else if working {
             Menu {
                 Section("Choose how to send this message") {

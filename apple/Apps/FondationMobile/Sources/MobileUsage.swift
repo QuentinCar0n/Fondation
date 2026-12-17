@@ -25,6 +25,9 @@ struct MobileUsageScreen: View {
     @State private var envSelected = true
     /// [w4] Fournisseurs masqués par le menu « Filters » (T3 hiddenProviders).
     @State private var hiddenProviders: Set<String> = []
+    /// [ui-mode] Simple: limits only (gauge, reset, plan). Cost and token charts and filters: advanced.
+    @UIModeSetting private var uiMode
+    private var shownView: String { uiMode == .advanced ? view : "limits" }
 
     private static let periods: [MobileUsageSegments<Int>.Option] = [
         .init(value: 1, label: "24h", accessibility: "Past 24 hours"), .init(value: 7, label: "7d", accessibility: "Past 7 days"),
@@ -39,8 +42,10 @@ struct MobileUsageScreen: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    MobileUsageSegments(options: Self.views, selection: $view, height: 36)
-                        .accessibilityLabel("Usage")
+                    if uiMode == .advanced {
+                        MobileUsageSegments(options: Self.views, selection: $view, height: 36)
+                            .accessibilityLabel("Usage")
+                    }
                     content
                 }
                 .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 36)
@@ -57,7 +62,7 @@ struct MobileUsageScreen: View {
                 .withoutGlass()
                 // UsageRouteScreen environmentMenu: shown once an environment exists. One daemon here,
                 // so "All environments" and that environment are both selected.
-                if let env = store.shell?.environment {
+                if let env = store.shell?.environment, uiMode == .advanced {
                     ToolbarItem(placement: .topBarTrailing) {
                         // [w4] T3 filterMenu : « Filters » en coût / tokens (environnements puis fournisseurs),
                         // « Filter usage environments » en Limits.
@@ -156,7 +161,7 @@ struct MobileUsageScreen: View {
     private var content: some View {
         if !hasEnvironment {
             note("Connect an environment to see usage.")
-        } else if view == "limits" {
+        } else if shownView == "limits" {
             MobileScreensUsageLimits(store: store) // [ios-screens] UsageLimitsPooled
         } else {
             if agentConsent.isEmpty { usageAccessCard }

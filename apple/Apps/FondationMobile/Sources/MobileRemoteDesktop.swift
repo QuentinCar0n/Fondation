@@ -26,7 +26,15 @@ final class MobileRemoteDesktop {
         guard url == store.baseURL else { return }
         status = s
         statusURL = url
+        // Test de bout en bout : FONDATION_OPEN_DESKTOP=1 ouvre le plein écran dès que le Mac répond.
+        if s?.enabled == true, !autoOpened,
+           ProcessInfo.processInfo.environment["FONDATION_OPEN_DESKTOP"] == "1" {
+            autoOpened = true
+            open = true
+        }
     }
+
+    private var autoOpened = false
 
     /// Nom affiché : le nom du Mac quand le démon le donne.
     static func name(_ s: DesktopStatus) -> String {

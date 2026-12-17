@@ -293,6 +293,9 @@ struct MobileModelPicker: View {
     @State private var showPermissions = false
     @State private var policyDenial: String?
     @FocusState private var searchFocused: Bool
+    /// Simple mode (PLAN 2.3): one list, no reasoning, no permission menu.
+    @UIModeSetting private var uiMode
+    private var minimal: Bool { uiMode == .simple || pickerStyle == "minimal" }
 
     private var line: Color { T3.fg(scheme).opacity(0.07) }
     private var favorites: Set<String> { Set(favoritesRaw.split(separator: ",").map(String.init)) }
@@ -315,7 +318,7 @@ struct MobileModelPicker: View {
         // Favoris lus une fois (et non une fois par modèle : `favorites` relit la préférence).
         let favorites = favorites
         if favoritesOnly { return models.filter { favorites.contains($0.id) } }
-        if pickerStyle == "minimal" {
+        if minimal {
             let currentId = current?.id
             let first = models.filter { $0.id == currentId || favorites.contains($0.id) }
             let firstIds = Set(first.map(\.id))
@@ -327,13 +330,15 @@ struct MobileModelPicker: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                if pickerStyle != "minimal" { rail }
+                if !minimal { rail }
                 list
             }
             .frame(height: 224)
-            Rectangle().fill(line).frame(height: 1)
-            reasoning
-            footer
+            if uiMode == .advanced {
+                Rectangle().fill(line).frame(height: 1)
+                reasoning
+                footer
+            }
         }
         .frame(width: 252)
         .background(scheme == .dark ? T3.hex(0x161616) : T3.hex(0xFFFFFF))
@@ -398,7 +403,7 @@ struct MobileModelPicker: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     let all = filtered
-                    let head = pickerStyle == "minimal" ? 4 : 1
+                    let head = minimal ? 4 : 1
                     let visible = (query.isEmpty && !showMore) ? Array(all.prefix(head)) : all
                     let favs = favorites
                     let currentId = current?.id
@@ -410,7 +415,7 @@ struct MobileModelPicker: View {
                     ForEach(visible) { m in modelRow(m, currentId: currentId, favorites: favs) }
                     if query.isEmpty && all.count > head {
                         Button { showMore.toggle() } label: {
-                            Text(showMore ? "Show less" : pickerStyle == "minimal" ? "More models" : "Show more")
+                            Text(showMore ? "Show less" : minimal ? "More models" : "Show more")
                                 .font(.system(size: 14))
                                 .foregroundStyle(T3.fgMuted(scheme))
                                 .padding(.horizontal, 8)
@@ -588,6 +593,10 @@ struct MobileComposerModelChip: View {
     var showsDetail = false
     /// Settings › Chat › Model label : "icon" = logo seul avec un point d'effort.
     var iconOnly = false
+    /// Simple mode (PLAN 2.3): the model name alone, no effort. The label setting applies in advanced mode.
+    @UIModeSetting private var uiMode
+    private var detailShown: Bool { showsDetail && !iconShown && uiMode == .advanced }
+    private var iconShown: Bool { iconOnly && uiMode == .advanced }
 
     private var name: String { option?.shortLabel ?? MobileModelOption.short(ComposerSendTarget.split(fallback).model) }
 
@@ -601,7 +610,7 @@ struct MobileComposerModelChip: View {
     var body: some View {
         HStack(spacing: 5) {
             // Calm composer: the name alone; the logo stays only in the "icon" label mode.
-            if iconOnly {
+            if iconShown {
                 MobileOptionLogo(option: option, fallback: fallback, size: 20)
                     .overlay(alignment: .topTrailing) {
                         MobileEffortDot(effort: option.map { $0.effortKeeping(effort) } ?? effort).offset(x: 2, y: -2)
@@ -611,7 +620,7 @@ struct MobileComposerModelChip: View {
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(T3M.fg)
             }
-            if showsDetail && !iconOnly {
+            if detailShown {
                 Text(detail)
                     .font(.system(size: 12))
                     .foregroundStyle(T3M.muted)
@@ -698,6 +707,16 @@ final class MobileDictation {
     /// Texte de la dictée en cours (partiel), affiché dans le champ par MSGlobalVoiceOwner.
     var partial: String { session.text }
     var levels: [Float] { session.levels }
+    /// État visuel de la pastille du micro (DictationVoiceVisuals) : écoute, préparation ou transcription.
+    var voiceState: DictationVoiceState {
+        if recording { return .listening }
+        if debugPreparing { return .preparing }
+        switch session.phase {
+        case .preparing: return .preparing
+        case .finishing: return .transcribing
+        default: return .idle
+        }
+    }
     private var debugPreparing = false
     private var injectedError: MobileVoiceError?
     var error: MobileVoiceError? {
@@ -785,8 +804,37 @@ struct MobileVoiceErrorPill: View {
     let error: MobileVoiceError
     let onAction: () -> Void
     let onDismiss: () -> Void
+    @UIModeSetting private var uiMode
 
     var body: some View {
+        // Simple mode (PLAN 6): the shared FInlineError. Advanced keeps the T3 pill.
+        if uiMode == .simple { simpleBody } else { t3Body }
+    }
+
+    /// One line: warning mark and label, Retry (or the error's own action), close.
+    private var simpleBody: some View {
+        HStack(spacing: 4) {
+            FInlineError(error.shortLabel, retry: error.action.text == "Retry" ? onAction : nil)
+                .fixedSize(horizontal: false, vertical: true)
+            if error.action.text != "Retry" {
+                Button(error.action.text, action: onAction)
+                    .buttonStyle(.borderless)
+                    .font(.callout)
+                    .accessibilityLabel(error.action.label)
+            }
+            Button(action: onDismiss) {
+                Image(systemName: "xmark").imageScale(.small).foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss voice input error")
+        }
+        .padding(.leading, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Voice input failed")
+    }
+
+    @ViewBuilder private var t3Body: some View {
         let red = T3.hex(0xF87171)
         HStack(spacing: 6) {
             Text(error.shortLabel)
@@ -958,7 +1006,9 @@ struct MobileThreadSettingsSheet: View {
 
     private var hasLegacyModels: Bool { !legacyIds.isEmpty }
 
-    private var minimal: Bool { pickerStyle == "minimal" }
+    /// Simple mode (PLAN 2.3): the minimal list and no Options section (reasoning, runtime, Fast are advanced).
+    @UIModeSetting private var uiMode
+    private var minimal: Bool { uiMode == .simple || pickerStyle == "minimal" }
 
     /// Mode minimal : comptes visibles seulement après "More models" ou pendant une recherche.
     private var showsProviderSections: Bool { !minimal || showAllModels || !isUnfiltered }
@@ -1144,6 +1194,7 @@ struct MobileThreadSettingsSheet: View {
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
                 }
+                if uiMode == .advanced {
                 Section {
                     // [ios-threads] T3 ThreadSettingsSheet : "ultrathink" dans le texte du prompt (Claude) fixe le
                     // raisonnement ; l'option affiche "Reasoning controlled by prompt" au lieu de s'ouvrir.
@@ -1193,6 +1244,7 @@ struct MobileThreadSettingsSheet: View {
                     }
                 } header: {
                     Text("Options").textCase(nil)
+                }
                 }
                 if !minimal {
                 Section {

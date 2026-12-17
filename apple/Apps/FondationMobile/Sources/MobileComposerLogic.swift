@@ -1,3 +1,4 @@
+import UIKit
 import FondationKit
 import Observation
 import SwiftUI
@@ -482,7 +483,9 @@ final class ComposerTriggerController {
             pullRequestsLoaded = false
         }
         lastText = text
-        sources.showSkillsInSlashMenu = UserDefaults.standard.object(forKey: ComposerTriggerPrefs.showSkillsInSlashMenu) as? Bool ?? true
+        // Simple mode (PLAN 2.3): no skills in the / menu; the setting applies again in advanced mode.
+        sources.showSkillsInSlashMenu = UIMode.isAdvanced
+            && (UserDefaults.standard.object(forKey: ComposerTriggerPrefs.showSkillsInSlashMenu) as? Bool ?? true)
 
         guard let t = ComposerTrigger.detect(in: text), t.key(in: text) != dismissedKey else {
             close()
@@ -643,4 +646,42 @@ enum FileIconToken {
         "react": (0x1CA1C7, 0x68CDF2), "rust": (0xD47628, 0xFFA359), "swift": (0xD47628, 0xFFA359),
         "text": (0x84848A, 0xADADB1), "typescript": (0x1A85D4, 0x69B1FF), "yml": (0x84848A, 0xADADB1),
     ]
+}
+
+/// Auto-complétion du clavier dans le champ de message : suggestions QuickType, prédictions en ligne
+/// (texte gris), correction et orthographe. Le TextField vertical SwiftUI est un UITextView : réglage posé
+/// au début de l'édition, seulement pour le composer (libellé d'accessibilité « Message … »).
+@MainActor
+enum MobileComposerAutocomplete {
+    private static var installed = false
+
+    static func install() {
+        guard !installed else { return }
+        installed = true
+        NotificationCenter.default.addObserver(forName: UITextView.textDidBeginEditingNotification, object: nil, queue: .main) { n in
+            guard let tv = n.object as? UITextView else { return }
+            MainActor.assumeIsolated {
+                guard tv.accessibilityLabel?.hasPrefix("Message") == true || tv.isComposerField else { return }
+                var changed = false
+                if tv.autocorrectionType != .yes { tv.autocorrectionType = .yes; changed = true }
+                if tv.spellCheckingType != .yes { tv.spellCheckingType = .yes; changed = true }
+                if tv.autocapitalizationType != .sentences { tv.autocapitalizationType = .sentences; changed = true }
+                if #available(iOS 17.0, *), tv.inlinePredictionType != .yes { tv.inlinePredictionType = .yes; changed = true }
+                if changed { tv.reloadInputViews() }
+            }
+        }
+    }
+}
+
+private extension UITextView {
+    /// Champ de message du composer : le TextField SwiftUI ne transmet pas toujours son libellé au UITextView,
+    /// on remonte donc les vues parentes à la recherche du libellé « Message … ».
+    var isComposerField: Bool {
+        var v: UIView? = superview
+        for _ in 0..<6 {
+            if v?.accessibilityLabel?.hasPrefix("Message") == true { return true }
+            v = v?.superview
+        }
+        return false
+    }
 }

@@ -2103,6 +2103,11 @@ struct UsagePage: View {
     @AppStorage("activity.usage.provider") private var provider = "all"
     /// "model" ou "day".
     @AppStorage("activity.usage.breakdown") private var breakdown = "model"
+    /// Simple interface: limits only (gauge, reset, plan). Cost and token charts, periods, the
+    /// environment and provider menus are advanced (docs/ui-simplification/PLAN.md 2.5).
+    /// The stored tab is kept, so advanced mode reopens where it was.
+    @UIModeSetting private var uiMode
+    private var advancedUI: Bool { uiMode == .advanced }
 
     static let periods: [(Int, String)] = [(1, "Past 24h"), (7, "7 days"), (30, "30 days"), (90, "90 days")]
 
@@ -2157,8 +2162,10 @@ struct UsagePage: View {
             if let c = ProcessInfo.processInfo.environment["FONDATION_USAGE_CONSENT"] {
                 consent = c; includeAgents = c == "allowed"
             }
-            await load()
+            // Simple mode shows limits only: the cost report (agent log scan) loads in advanced mode.
+            if advancedUI { await load() }
         }
+        .onChange(of: advancedUI) { _, on in if on && report == nil { Task { await load() } } }
         .onChange(of: days) { _, _ in Task { await load() } }
         .onChange(of: includeAgents) { _, _ in Task { await load() } }
     }
@@ -2181,15 +2188,18 @@ struct UsagePage: View {
     private var header: some View {
         HStack(spacing: 0) {
             HStack(spacing: 12) {
-                Text("Usage").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.muted(scheme))
+                Text("Usage").font(.system(size: 14, weight: .medium)).foregroundStyle(advancedUI ? AU.muted(scheme) : AU.fg(scheme))
                     .auLabel("Usage", size: 14, weight: .medium)
-                slash
-                crumb("All environments", id: "env")
-                slash
-                crumb(provider == "all" ? "All providers" : providerLabel(provider), id: "provider")
+                if advancedUI {
+                    slash
+                    crumb("All environments", id: "env")
+                    slash
+                    crumb(provider == "all" ? "All providers" : providerLabel(provider), id: "provider")
+                }
             }
             .offset(y: -1)
             Spacer(minLength: 12)
+            if advancedUI {
             if tab != "limits" {
                 AUSegmented(options: Self.periods.map { ("\($0.0)", $0.1) },
                             value: Binding(get: { "\(days)" }, set: { days = Int($0) ?? 30 }))
@@ -2199,10 +2209,11 @@ struct UsagePage: View {
                 .help("Cost (c) · Tokens (t) · Limits (l)")
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Usage metric")
-            AUGhostIconButton(glyph: .refresh, size: 14, axLabel: tab == "limits" ? "Refresh limits" : "Refresh usage") {
-                if tab == "limits" { limitsRevision += 1 } else { Task { await load() } }
             }
-                .help(tab == "limits" ? "Refresh limits" : "Refresh usage")
+            AUGhostIconButton(glyph: .refresh, size: 14, axLabel: shownTab == "limits" ? "Refresh limits" : "Refresh usage") {
+                if shownTab == "limits" { limitsRevision += 1 } else { Task { await load() } }
+            }
+                .help(shownTab == "limits" ? "Refresh limits" : "Refresh usage")
                 .opacity(loading ? 0.6 : 1)
                 .padding(.leading, 8)
             AUGhostIconButton(glyph: .x, size: 16) {
@@ -2252,8 +2263,15 @@ struct UsagePage: View {
         ]
     }
 
+    /// Tab on screen: the stored one in advanced mode, Limits in simple mode.
+    private var shownTab: String { advancedUI ? tab : "limits" }
+
     /// Raccourcis T3 : c / t / l (onglet), ⌘⇧1..4 (période).
-    private var shortcuts: some View {
+    @ViewBuilder private var shortcuts: some View {
+        if advancedUI { shortcutKeys }
+    }
+
+    private var shortcutKeys: some View {
         ZStack {
             Button("") { tab = "cost" }.keyboardShortcut("c", modifiers: [])
             Button("") { tab = "tokens" }.keyboardShortcut("t", modifiers: [])
@@ -2329,7 +2347,13 @@ struct UsagePage: View {
     }
 
     @ViewBuilder private var bodyContent: some View {
-        if consent.isEmpty {
+        if !advancedUI {
+            // Simple: each account's limits, read live by the daemon. No consent needed (no logs read).
+            ScrollView {
+                column { UsageLimitsList(store: store, revision: limitsRevision) }
+            }
+            .scrollIndicators(.never)
+        } else if consent.isEmpty {
             VStack(spacing: 0) {
                 column { consentCard.frame(maxWidth: .infinity).frame(height: 544) }
                 Spacer(minLength: 0)

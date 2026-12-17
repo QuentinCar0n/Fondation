@@ -53,6 +53,10 @@ struct WelcomeView: View {
     @State private var cliAdded = false
     @State private var cliError: String?
     @State private var phoneOpen = false
+    /// Simple interface: three numbered steps, the same on Mac and iOS (docs/ui-simplification/PLAN.md 2.5).
+    /// Advanced keeps the full T3 /welcome page below.
+    @UIModeSetting private var uiMode
+    @State private var addingFolder = false
 
     private var core: [AgentEntry] { catalog.filter { $0.tier == "core" } }
     private var more: [AgentEntry] { catalog.filter { $0.tier != "core" } }
@@ -81,18 +85,29 @@ struct WelcomeView: View {
         ZStack(alignment: .bottom) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    header
-                    OnbSeparator()
-                    agentsSection
-                    OnbSeparator()
-                    projectsSection
-                    OnbSeparator()
-                    phoneSection
-                    OnbSeparator()
-                    WelcomeConnectSection() // W4ShellConnectOnboarding.swift
-                    OnbSeparator()
-                    terminalSection
-                    OnbSeparator()
+                    if uiMode == .advanced {
+                        header
+                        OnbSeparator()
+                        agentsSection
+                        OnbSeparator()
+                        projectsSection
+                        OnbSeparator()
+                        phoneSection
+                        OnbSeparator()
+                        WelcomeConnectSection() // W4ShellConnectOnboarding.swift
+                        OnbSeparator()
+                        terminalSection
+                        OnbSeparator()
+                    } else {
+                        simpleHeader
+                        OnbSeparator()
+                        WelcomeConnectSection(label: "1  Sign in") // W4ShellConnectOnboarding.swift
+                        OnbSeparator()
+                        agentsSection
+                        OnbSeparator()
+                        projectsSection
+                        OnbSeparator()
+                    }
                     startRow.padding(.top, 26)
                 }
                 .frame(width: 720, alignment: .leading)
@@ -165,6 +180,51 @@ struct WelcomeView: View {
         .padding(.bottom, 40)
     }
 
+    /// Simple interface: one title, three steps below.
+    private var simpleHeader: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Welcome to Fondation").foregroundStyle(OnbColor.strong(scheme))
+                .font(.system(size: 24, weight: OnbColor.semibold)).tracking(-0.6)
+            Text("Three steps and you're ready to chat with your agents.")
+                .font(.system(size: 14)).foregroundStyle(OnbColor.muted(scheme))
+        }
+        .padding(.bottom, 32)
+    }
+
+    /// Step 3 of the simple welcome: pick a folder (Clone and import stay in Add project).
+    private var chooseFolderRow: some View {
+        HStack(alignment: .center, spacing: 0) {
+            Image(systemName: "folder.badge.plus").font(.system(size: 12.5))
+                .foregroundStyle(OnbColor.muted(scheme))
+                .frame(width: 16, height: 16).padding(.leading, 2)
+                .frame(width: 32, alignment: .leading)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Add a project").font(.system(size: 14, weight: OnbColor.medium)).foregroundStyle(OnbColor.strong(scheme))
+                    .frame(height: 20).offset(y: -1)
+                Text("Choose a folder on this Mac. Your agents work inside it.")
+                    .font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
+            }
+            Spacer(minLength: 11)
+            OnbButton("Choose folder…", kind: .outline, size: .md, busy: addingFolder) { chooseFolder() }
+                .disabled(addingFolder)
+        }
+        .padding(.bottom, 14)
+    }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Add project"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        addingFolder = true
+        Task {
+            await store.createProject(name: url.lastPathComponent, rootPath: url.path)
+            addingFolder = false
+        }
+    }
+
     private func sectionLabel(_ s: String) -> some View {
         Text(s).font(.system(size: 14)).foregroundStyle(OnbColor.muted(scheme))
             .frame(height: 40, alignment: .center).offset(y: -1)
@@ -176,7 +236,7 @@ struct WelcomeView: View {
 
     private var agentsSection: some View {
         HStack(alignment: .top, spacing: 0) {
-            sectionLabel("Agents")
+            sectionLabel(uiMode == .advanced ? "Agents" : "2  AI provider")
             VStack(alignment: .leading, spacing: 0) {
                 if let catalogError {
                     Text(catalogError).font(.system(size: 12)).foregroundStyle(T3.stop).padding(.bottom, 8)
@@ -187,8 +247,10 @@ struct WelcomeView: View {
                 ForEach(Array(core.enumerated()), id: \.element.id) { idx, a in
                     agentRow(a).padding(.top, idx == 0 ? 0 : (idx == 1 ? 10 : 8))
                 }
-                moreAgentsRow.padding(.top, core.isEmpty ? 0 : 3)
-                if showMore { moreAgentsGrid }
+                if uiMode == .advanced {
+                    moreAgentsRow.padding(.top, core.isEmpty ? 0 : 3)
+                    if showMore { moreAgentsGrid }
+                }
             }
             .padding(.top, 20)
             .padding(.bottom, showMore ? 23 : 16)
@@ -489,8 +551,9 @@ struct WelcomeView: View {
 
     private var projectsSection: some View {
         HStack(alignment: .top, spacing: 0) {
-            sectionLabel("Projects")
+            sectionLabel(uiMode == .advanced ? "Projects" : "3  Add a project")
             VStack(alignment: .leading, spacing: 0) {
+                if uiMode != .advanced { chooseFolderRow }
                 if let discoverError {
                     HStack(spacing: 8) {
                         Text("Could not check projects. \(discoverError)").font(.system(size: 12)).foregroundStyle(T3.stop)
@@ -505,6 +568,7 @@ struct WelcomeView: View {
                     discoveredBlock(d)
                 } else {
                     bringInRow
+                    if uiMode == .advanced {
                     HStack(alignment: .center, spacing: 14) {
                         OnbCheckbox(isOn: $usageStats)
                         Text("Also show my usage stats from these agents, read locally from their logs on this Mac")
@@ -515,6 +579,7 @@ struct WelcomeView: View {
                     .frame(height: 16)
                     .padding(.leading, 34)
                     .padding(.top, 10)
+                    }
                 }
             }
             .padding(.top, 20)

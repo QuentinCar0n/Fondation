@@ -6,12 +6,15 @@ import FondationKit
 /// pour une surface indisponible.
 struct PanelSurfaceLauncher: View {
     @Environment(\.colorScheme) private var scheme
+    @UIModeSetting private var uiMode
     let availability: PanelSurfaceAvailability
     let onOpen: (RightSurface) -> Void
     @State private var highlight: RightSurface?
     @FocusState private var focused: Bool
 
-    private var available: [RightSurface] { RightSurface.allCases.filter { availability.reason($0) == nil } }
+    /// Surfaces listed: the four simple ones, then the advanced ones in advanced mode (PLAN 2.4).
+    private var listed: [RightSurface] { RightSurface.ordered(advanced: uiMode == .advanced) }
+    private var available: [RightSurface] { listed.filter { availability.reason($0) == nil } }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -19,7 +22,7 @@ struct PanelSurfaceLauncher: View {
             VStack(spacing: 12) {
                 Text("Open a surface").font(.system(size: 13, weight: .medium)).foregroundStyle(T3.fg(scheme))
                 VStack(spacing: 2) {
-                    ForEach(RightSurface.allCases) { s in row(s) }
+                    ForEach(listed) { s in row(s) }
                 }
             }
             .frame(maxWidth: 320)
@@ -69,7 +72,7 @@ struct PanelSurfaceLauncher: View {
         return Button { onOpen(s) } label: {
             HStack(spacing: 10) {
                 T3Icon(name: s.t3Icon, size: 16, color: T3.fgMuted(scheme)).frame(width: 16, height: 16)
-                Text(s.title).font(.system(size: 13)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                Text(s.displayTitle).font(.system(size: 13)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
                 Spacer(minLength: 8)
                 // Raccourci aligné à droite, chiffres et glyphes à chasse fixe pour une colonne nette.
                 Text(shortcut(s)).font(.system(size: 12)).monospacedDigit().tracking(1)
@@ -85,7 +88,38 @@ struct PanelSurfaceLauncher: View {
         .buttonStyle(.plain)
         .disabled(!on)
         .onHover { if $0 && on { highlight = s } }
-        .help(reason ?? "\(s.title) (\(shortcut(s)))")
+        .help(reason ?? "\(s.displayTitle) (\(shortcut(s)))")
         .accessibilityHint(reason ?? "Shortcut \(shortcut(s)). Press \(letter(s)) to open.")
+    }
+}
+
+// MARK: - Simple mode (docs/ui-simplification/PLAN.md, 2.4)
+
+extension RightSurface {
+    /// Hidden in simple mode: Pull request, Linked items, Device, Side chat, Subagents.
+    var isAdvanced: Bool {
+        switch self {
+        case .diff, .files, .terminal, .browser: return false
+        case .pullRequest, .linkedItems, .device, .sideChat, .subagents: return true
+        }
+    }
+
+    /// Name shown to the user, the same on the Mac and on iOS: Diff is "Changes", Browser is "Preview".
+    /// `rawValue` stays the stored identifier (pop-out windows, saved tabs).
+    var displayTitle: String {
+        switch self {
+        case .diff: return "Changes"
+        case .browser: return "Preview"
+        default: return title
+        }
+    }
+
+    /// Order of the Mac panel and of the iOS sheets: Changes, Files, Terminal, Preview, then the advanced surfaces.
+    static let displayOrder: [RightSurface] = [.diff, .files, .terminal, .browser,
+                                               .pullRequest, .linkedItems, .device, .sideChat, .subagents]
+
+    /// Surfaces offered in the given mode, in display order.
+    static func ordered(advanced: Bool) -> [RightSurface] {
+        advanced ? displayOrder : displayOrder.filter { !$0.isAdvanced }
     }
 }

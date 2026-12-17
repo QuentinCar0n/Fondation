@@ -107,7 +107,7 @@ ios-1dc67d69	prouvé	code:apple/Apps/FondationMobile/Sources/MobileBanners.swift
 ios-1dcebc27	diff-voulue	code:apple/Packages/FondationKit/Sources/FondationKit/MobileThreadARequestCards.swift:118	branding : « Fondation team »
 ios-1e1e62aa	diff-voulue	code:apple/Apps/FondationMobile/Sources/MobileSettingsVoice.swift:556	branding : « This is Fondation. »
 ios-1e618a33	diff-voulue	code:apple/Apps/FondationMobile/Sources/MobileSettingsVoice.swift:442	pas de téléchargement de modèle de parole sur le démon
-ios-1ec92c47	prouvé	code:apple/Apps/FondationMobile/Sources/MobileThreadGit.swift:159	« Clean »
+ios-1ec92c47	prouvé	code:apple/Apps/FondationMobile/Sources/MobileThreadGit.swift:159	« Clean »; advanced-only (lot 6, menu Git du fil)
 ios-1eccb747	prouvé	code:apple/Apps/FondationMobile/Sources/MobileSettingsSearchTerms.swift:14	mot-clé T3 lu par MSHomeIndex.search
 ios-1fae022c	prouvé	code:apple/Apps/FondationMobile/Sources/MobileSettingsSearchTerms.swift:14	mot-clé T3 lu par MSHomeIndex.search
 ios-1fd320a3	prouvé		surface texte de repli si la grille est illisible
@@ -136,7 +136,7 @@ ios-25fdb2f4	prouvé	code:apple/Packages/FondationKit/Sources/FondationKit/Guest
 ios-26e53ba7	prouvé		fil réglé : Un-settle + Snooze si canSnooze
 ios-271db29a	prouvé	code:apple/Packages/FondationKit/Sources/FondationKit/IncomingShareIntake.swift:30	partage entrant : image hors PNG/JPEG/GIF/WebP (HEIC converti) ; test
 ios-274b8089	prouvé	code:apple/Apps/FondationMobile/Sources/MobileScreensBrowser.swift:710	Sous-menu Viewport ; affiche les dimensions (390×844) au lieu du nom d'appareil du preset
-ios-274e42a2	prouvé	code:apple/Apps/FondationMobile/Sources/MobileThreadGit.swift:159	« N changed »
+ios-274e42a2	prouvé	code:apple/Apps/FondationMobile/Sources/MobileThreadGit.swift:159	« N changed »; advanced-only (lot 6, menu Git du fil)
 ios-27508453	prouvé	code:apple/Apps/FondationMobile/Sources/MobileEnvironments.swift:288	Pin/Unpin présent, libellé sans nom d'environnement
 ios-28362355	prouvé		outdated fourni par fondationd (commit de la relecture ≠ headRefOid ; test cargo review_on_an_older_commit_is_outdated)
 ios-291a0415	prouvé	code:apple/Apps/FondationMobile/Sources/MobileThreadGit.swift:602	bouton Close de feuille
@@ -145,7 +145,7 @@ ios-29aa8ce3	prouvé		puce de branche en worktree
 ios-2a31ee35	prouvé	code:apple/Apps/FondationMobile/Sources/MobileScreensEnvironmentPicker.swift:90	
 ios-2a504185	prouvé	code:apple/Apps/FondationMobile/Sources/MobileSettingsPages.swift:986	unité composée « <n> week(s) »
 ios-2acfa0b3	prouvé	code:apple/Apps/FondationMobile/Sources/MobileSettingsSearchTerms.swift:38	mot-clé T3 lu par MSHomeIndex.search
-ios-2b74bdb1	prouvé	code:apple/Apps/FondationMobile/Sources/MobileThreadComposerControls.swift:131	
+ios-2b74bdb1	prouvé	code:apple/Apps/FondationMobile/Sources/MobileThreadComposerControls.swift:131	advanced-only pour le menu (lot 6)
 ios-2b7c9893	prouvé	code:apple/Apps/FondationMobile/Sources/MobileMiscIssues.swift:418	Libellé d'accessibilité de la ligne : Issue #n
 ios-2b7cf4ab	diff-voulue	code:apple/Apps/FondationMobile/Sources/MobileSettingsVoice.swift:353	idem ios-64ab0c8e
 ios-2b9556ca	prouvé		erreur du dernier lancement gardée par fondationd (kv schedule.<id>.last_error ; test cargo run_outcome_is_kept_for_the_task_list)
@@ -614,7 +614,7 @@ ios-bad32ba1	diff-voulue	code:apple/Apps/FondationMobile/Sources/MobileSettingsK
 ios-bb342645	prouvé		previous_path fourni par fondationd (git rename from, GitHub previous_filename ; test cargo pr_files_page_and_git_diff_keep_the_renamed_path)
 ios-bbcf8b91	prouvé	code:apple/Packages/FondationKit/Sources/FondationKit/IncomingShareIntake.swift:27	partage entrant : taille illisible ; test:FondationKit IncomingShareIntakeTests
 ios-bc149df1	diff-voulue	code:apple/Apps/FondationMobile/Sources/MobileSettingsPages.swift:1472	commentaire : aucun paquet tiers, liste vide ; état de notice manquante inatteignable
-ios-bc2fc255	prouvé	code:apple/Apps/FondationMobile/Sources/MobileComposerViews.swift:1056	alerte ultrathink
+ios-bc2fc255	prouvé	code:apple/Apps/FondationMobile/Sources/MobileComposerViews.swift:1056	alerte ultrathink; advanced-only (lot 6)
 ios-bc868d23	prouvé	code:apple/Apps/FondationMobile/Sources/MobileThreadGit.swift:186	confirmCopy fournit le libellé de suite
 ios-bc9e3afa	prouvé	code:apple/Apps/FondationMobile/Sources/MobileNativeRoot.swift:120	
 ios-bc9eff55	prouvé	code:apple/Apps/FondationMobile/Sources/MobileSettingsSearchTerms.swift:24	mot-clé T3 lu par MSHomeIndex.search
@@ -625,7 +625,7 @@ ios-be80c822	prouvé	code:apple/Apps/FondationMobile/Sources/MobileSettingsEnvUp
 ios-be858a90	prouvé	code:apple/Apps/FondationMobile/Sources/MobileSettingsSearchTerms.swift:30	mot-clé T3 lu par MSHomeIndex.search
 ios-be91ef43	prouvé	code:apple/Apps/FondationMobile/Sources/MobileScreensAddProject.swift:347	portée filesystem:read
 ios-beafde9d	prouvé	code:apple/Apps/FondationMobile/Sources/MobileThreadB2Quote.swift:100	bouton Cancel de feuille
-ios-bee5757f	prouvé	code:apple/Apps/FondationMobile/Sources/MobileThreadComposerControls.swift:131	libellé du bouton d'envoi pendant un tour
+ios-bee5757f	prouvé	code:apple/Apps/FondationMobile/Sources/MobileThreadComposerControls.swift:131	libellé du bouton d'envoi pendant un tour; advanced-only pour le menu (lot 6)
 ios-bf02d7c4	diff-voulue		Android seulement (.android.tsx)
 ios-bf4ddab3	prouvé	code:apple/Apps/FondationMobile/Sources/MobileSettingsEnvironmentDetail.swift:201	accessibilityLabel « <portée>: Allowed » ; valeur dérivée de isConnected, pas des portées réelles
 ios-bf504172	prouvé		fil en snooze : Wake + Snooze si canSnooze
@@ -968,3 +968,17 @@ ios-a919e72d	prouvé	code:apple/Apps/FondationMobile/Sources/MobileUsage.swift:2
 ios-42ec953b	prouvé	code:apple/Apps/FondationMobile/Sources/W4MobileSettingsParity.swift:311	micro Raw audio : valeur « Recording » ; pilule de dictée « Recording m:ss »
 ios-c7a16276	prouvé	code:apple/Apps/FondationMobile/Sources/W4MobileSettingsParity.swift:310	micro du composer en mode Raw audio (réglage actif, modèle audio) : libellé « Raw audio »
 ios-83e11625	prouvé	libellé:apple/Apps/FondationMobile/Sources/MobileNoticeCenter.swift:437	pastille en verre en haut de la liste, détails dans une sheet, options de fermeture dans un confirmationDialog (T3 : dépliage en place au-dessus du dock)
+ios-c691a7b2	prouvé	libellé:apple/Apps/FondationMobile/Sources/MobileThreadComposerControls.swift:162	advanced-only (simple : envoi direct selon Follow-up, lot 6)
+ios-61f6a2b2	prouvé	libellé:apple/Apps/FondationMobile/Sources/MobileThreadB1Composer.swift:137	advanced-only (lot 6)
+ios-4312e204	prouvé	libellé:apple/Apps/FondationMobile/Sources/MobileThreadB1Composer.swift:137	advanced-only (lot 6)
+ios-c91d3889	prouvé	libellé:apple/Apps/FondationMobile/Sources/MobileThreadB1Composer.swift:138	advanced-only (lot 6)
+ios-4c984669	prouvé	libellé:apple/Apps/FondationMobile/Sources/MobileThreadB1Composer.swift:138	advanced-only (lot 6)
+ios-53085ef1	prouvé	libellé:apple/Apps/FondationMobile/Sources/MobileThreadGit.swift:415	advanced-only (lot 6, menu Git du fil)
+ios-bee5d082	prouvé	libellé:apple/Apps/FondationMobile/Sources/MobileThreadGit.swift:439	advanced-only (lot 6, menu Git du fil)
+ios-76fd02e4	prouvé	libellé:apple/Apps/FondationMobile/Sources/MobileThreadGit.swift:431	advanced-only (lot 6, menu Git du fil)
+ios-76d48ebd	prouvé	libellé:apple/Apps/FondationMobile/Sources/MobileThreadGit.swift:431	advanced-only (lot 6, menu Git du fil)
+ios-58b4917a	prouvé	libellé:apple/Apps/FondationMobile/Sources/MobileThreadGit.swift:454	advanced-only (lot 6, menu Git du fil)
+ios-fc723a02	prouvé	libellé:apple/Apps/FondationMobile/Sources/MobileThreadGit.swift:454	advanced-only (lot 6, menu Git du fil)
+ios-dedbad07	prouvé	libellé:apple/Apps/FondationMobile/Sources/MobileComposerViews.swift:1103	advanced-only (lot 6)
+ios-3c04a2d3	prouvé	libellé:apple/Apps/FondationMobile/Sources/MobileComposerViews.swift:1065	advanced-only (lot 6)
+ios-838ecea2	prouvé	libellé:apple/Apps/FondationMobile/Sources/MobileComposerViews.swift:1095	advanced-only (lot 6)

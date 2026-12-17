@@ -27,6 +27,10 @@ struct PaletteEntry: Identifiable {
     var keepOpen = false
     let kind: Kind
 
+    /// Actions shown only in the advanced interface (docs/ui-simplification/PLAN.md 2.5): the root
+    /// palette drops them in simple mode. Threads, projects and settings stay searchable.
+    static let advancedActionIds: Set<String> = ["triage", "issues", "workflows", "mcp", "pinproject"]
+
     func matches(_ q: String) -> Bool {
         let q = q.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return true }

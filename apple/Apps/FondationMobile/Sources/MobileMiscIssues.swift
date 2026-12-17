@@ -94,12 +94,12 @@ struct MobileIssueLabelPill: View {
     var color: String = ""
     var body: some View {
         let c = UInt32(color, radix: 16).map { T3.hex($0) }
+        // [ui-mode] FPill chrome (FondationUI), the label color stays as a dot.
         HStack(spacing: 6) {
             if let c { Circle().fill(c).frame(width: 6, height: 6) }
-            Text(name).font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
+            Text(name).font(.system(size: 12)).lineLimit(1)
         }
-        .padding(.horizontal, 12).padding(.vertical, 4)
-        .background((c ?? T3M.groupedCard).opacity(c == nil ? 1 : 0.13), in: Capsule())
+        .fPillChrome(tone: .neutral)
     }
 }
 
@@ -272,12 +272,10 @@ struct MobileIssuesListContent: View {
         if title.isEmpty {
             MobileListSkeletonRows(a11y: "Loading issues").padding(.horizontal, 16) // [perf] pas de spinner plein écran
         } else {
-            VStack(spacing: 8) {
-                Text(title).font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg)
-                Text(detail).font(.system(size: 14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
-            }
-            .padding(.horizontal, 32).padding(.vertical, 48)
-            .accessibilityElement(children: .contain)
+            // [ui-mode] Shared empty state (FondationUI).
+            FEmptyState(title, systemImage: loadError != nil ? "exclamationmark.triangle" : "smallcircle.filled.circle", message: detail)
+                .padding(.vertical, 24)
+                .accessibilityElement(children: .contain)
         }
     }
 

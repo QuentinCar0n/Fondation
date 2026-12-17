@@ -27,6 +27,20 @@ enum AddProjectSource: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Sources offered in the current interface mode. Simple: Choose folder, Clone from GitHub
+    /// (docs/ui-simplification/PLAN.md 2.5). Advanced: all four, as in T3.
+    static var shown: [AddProjectSource] { UIMode.isAdvanced ? allCases : [.localFolder, .github] }
+
+    /// Title in the current mode (simple mode uses plain verbs).
+    var shownTitle: String {
+        guard !UIMode.isAdvanced else { return title }
+        switch self {
+        case .localFolder: return "Choose folder"
+        case .github: return "Clone from GitHub"
+        default: return title
+        }
+    }
+
     var icon: String {
         switch self {
         case .newProject: "folder.badge.gearshape"
@@ -42,8 +56,8 @@ struct AddProjectMenuItems: View {
     let onPick: (AddProjectSource) -> Void
     var body: some View {
         Section("Sources") {
-            ForEach(AddProjectSource.allCases) { s in
-                Button { onPick(s) } label: { Label(s.title, systemImage: s.icon) }
+            ForEach(AddProjectSource.shown) { s in
+                Button { onPick(s) } label: { Label(s.shownTitle, systemImage: s.icon) }
             }
         }
     }
@@ -235,15 +249,16 @@ struct AddProjectSheet: View {
 
     private var filteredSources: [AddProjectSource] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return q.isEmpty ? AddProjectSource.allCases
-            : AddProjectSource.allCases.filter { $0.title.lowercased().contains(q) || $0.subtitle.lowercased().contains(q) }
+        let all = AddProjectSource.shown
+        return q.isEmpty ? all
+            : all.filter { $0.shownTitle.lowercased().contains(q) || $0.subtitle.lowercased().contains(q) }
     }
 
     private var sourceList: some View {
         VStack(alignment: .leading, spacing: 0) {
             groupLabel("Sources").padding(.top, 14)
             ForEach(Array(filteredSources.enumerated()), id: \.element.id) { i, s in
-                PaletteRow(icon: s.icon, title: s.title, subtitle: s.subtitle, highlighted: highlighted == i) { open(s) }
+                PaletteRow(icon: s.icon, title: s.shownTitle, subtitle: s.subtitle, highlighted: highlighted == i) { open(s) }
             }
             if filteredSources.isEmpty {
                 Text("No results").font(.system(size: 14)).foregroundStyle(PaletteColor.muted(scheme))

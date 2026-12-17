@@ -2,13 +2,24 @@
 # Source files stay under LIMIT lines. Files already over it are listed in
 # scripts/file-size-baseline.txt with their size: they may shrink, never grow.
 # After splitting a big file, run with --update to lower the baseline.
+# --tree DIR measures a copy of the tracked files (the pre-commit hook passes its mirror of the
+# index, so unstaged edits of other sessions do not count).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 LIMIT=1500
-BASELINE=scripts/file-size-baseline.txt
+BASELINE=$PWD/scripts/file-size-baseline.txt
+TREE=
+if [ "${1:-}" = "--tree" ]; then
+  TREE=$2
+  shift 2
+fi
 
 current() {
-  git ls-files -z -- '*.rs' '*.swift' | xargs -0 wc -l | awk -v l="$LIMIT" '$2 != "total" && $1 > l { print $2, $1 }' | sort
+  if [ -n "$TREE" ]; then
+    (cd "$TREE" && find . \( -name '*.rs' -o -name '*.swift' \) -type f -print0 | xargs -0 wc -l)
+  else
+    git ls-files -z -- '*.rs' '*.swift' | xargs -0 wc -l
+  fi | awk -v l="$LIMIT" '$2 != "total" && $1 > l { sub(/^\.\//, "", $2); print $2, $1 }' | sort
 }
 
 if [ "${1:-}" = "--update" ]; then

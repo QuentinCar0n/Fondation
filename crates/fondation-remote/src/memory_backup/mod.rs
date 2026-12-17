@@ -171,6 +171,7 @@ pub struct MemoryBackup {
 }
 
 impl MemoryBackup {
+    #[cfg(test)]
     pub fn new(store: Arc<FondationStore>, root: PathBuf) -> Arc<Self> {
         Arc::new(Self {
             store,

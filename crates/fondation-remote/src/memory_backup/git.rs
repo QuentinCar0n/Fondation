@@ -358,24 +358,6 @@ impl Repo {
         );
         Ok(PushOutcome::Pushed)
     }
-
-    /// Paths changed between two commits (`from` None: every tracked file).
-    pub fn changed_paths(&self, from: Option<&str>) -> Vec<String> {
-        let a = Auth::default();
-        let out = match from {
-            Some(f) => run(&self.dir, &a, &["diff", "--name-only", f, "HEAD"]),
-            None => run(&self.dir, &a, &["ls-files"]),
-        };
-        out.map(|s| s.lines().map(String::from).collect())
-            .unwrap_or_default()
-    }
-
-    pub fn last_commit_time_ms(&self) -> Option<i64> {
-        run(&self.dir, &Auth::default(), &["log", "-1", "--format=%ct"])
-            .ok()
-            .and_then(|s| s.parse::<i64>().ok())
-            .map(|s| s * 1000)
-    }
 }
 
 #[cfg(test)]

@@ -51,7 +51,6 @@ impl TestDevice {
             platform: "ios".into(),
             approval_code: certs::approval_code(&sign, &self.noise_pub),
             noise: self.noise_pub.clone(),
-            sign,
             status: "approved".into(),
             verified,
         }

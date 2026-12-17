@@ -39,10 +39,11 @@ public enum AutomationsSample {
 
     @MainActor public static func store() -> AutomationsStore {
         let id = "aut_sample"
-        let run = AutomationRun(id: "arun_1", automationId: id, startedAt: 0, endedAt: 1, status: "done",
+        let lastNight = tonightAt1() - 24 * 3600 * 1000
+        let run = AutomationRun(id: "arun_1", automationId: id, startedAt: lastNight, endedAt: lastNight + 74 * 60 * 1000, status: "done",
                                 stopReason: "queue_empty", manual: false, spentUsd: 3.40, digestSeen: true)
         let nightly = AutomationSummary(id: id, name: "Nightly issue fixer", scope: .projects(["fondation"]),
-                                        queued: 3, needsReview: 2, nextRunAt: tonightAt1(), lastRun: run)
+                                        queued: 3, needsReview: 3, nextRunAt: tonightAt1(), lastRun: run)
         let weekend = AutomationSummary(id: "aut_weekend", name: "Weekend fixer · augura", enabled: false,
                                         trigger: .init(timeOfDay: "02:00", endTime: "07:00", weekdays: [0, 6]),
                                         settings: .init(label: "night-shift"))

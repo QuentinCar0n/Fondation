@@ -24,9 +24,15 @@ enum BotVMTransport {
     @TaskLocal static var session: URLSession?
 }
 
-/// The helper's VM state (`VmState`, snake_case on the wire).
+/// The helper's VM state (`VmState`, snake_case on the wire). A state this app does not know
+/// (a newer daemon) decodes as `unknown`: the VM still shows, with no action offered.
 public enum BotVMState: String, Codable, Sendable {
-    case created, downloading, installing, stopped, starting, running, stopping, failed
+    case created, downloading, installing, stopped, starting, running, stopping, failed, unknown
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = BotVMState(rawValue: raw) ?? .unknown
+    }
 }
 
 /// One virtual machine (`VmInfo`, serde camelCase): the helper's status plus the bot it is the
@@ -97,8 +103,13 @@ public struct BotVM: Codable, Identifiable, Equatable, Sendable {
         case .failed:
             if let error, !error.isEmpty { return "Failed: \(error)" }
             return "Failed"
+        case .unknown: return "Unknown state"
         }
     }
+
+    /// False for a state this app does not know: offer no action (start, stop, install, delete,
+    /// setup) on such a VM, only its row.
+    public var allowsActions: Bool { state != .unknown }
 
     /// Installed, but the guest helper is not set up yet (the guided setup in the VM).
     public var needsSetup: Bool { installed && !guestReady }
@@ -244,14 +255,6 @@ public enum BotWorkspaceValue: Codable, Equatable, Sendable {
         default: return nil
         }
     }
-
-    /// The `PATCH /api/bots/{id}` value.
-    var patchValue: [String: Any] {
-        switch self {
-        case .session: return ["kind": "session"]
-        case .vm(let id): return ["kind": "vm", "vmId": id]
-        }
-    }
 }
 
 /// A refused VM request. `code` is the daemon's stable code (docs/bots/error-codes.json), or one
@@ -295,7 +298,9 @@ public struct BotVMAPIError: Error, Equatable, Sendable {
             return BotVMAPIError(code: unreachable, message: "Could not reach the Mac.", status: 0)
         }
         guard let code else {
-            if status == 404 {
+            // A daemon from before the VM routes: a bare 404, or a bare 405 where
+            // `/api/bots/vms` falls on `/api/bots/{id}`.
+            if status == 404 || status == 405 {
                 return BotVMAPIError(code: routesMissing,
                                      message: "This Mac runs an older Fondation without virtual machines. Update Fondation.",
                                      status: status)
@@ -314,7 +319,7 @@ public struct BotVMAPIError: Error, Equatable, Sendable {
         case "invalid_bot_id": return "This bot id is not valid."
         case "helper_unavailable": return "The Fondation Computer Helper is not responding."
         case "vm_not_found": return "This virtual machine no longer exists."
-        case "vm_in_use": return "This virtual machine is already another bot's workspace."
+        case "vm_in_use": return "This virtual machine is a bot's workspace."
         case "vm_not_ready": return "The virtual machine is not installed."
         case "vm_not_running": return "The virtual machine is not running."
         case "vm_busy": return "The virtual machine is busy. Try again when it is done."
@@ -336,9 +341,10 @@ public extension FondationStoreViewModel {
         try? await vmCall("api/bots/vms/host", as: BotVMHost.self).get()
     }
 
-    /// `GET /api/bots/vms`; empty on any failure.
+    /// `GET /api/bots/vms`; empty on any failure. Decoded VM by VM: one entry this app cannot
+    /// read drops out alone.
     func botVMs() async -> [BotVM] {
-        (try? await vmCall("api/bots/vms", as: [BotVM].self).get()) ?? []
+        (try? await vmCall("api/bots/vms", as: LossyVMList.self).get())?.items ?? []
     }
 
     /// `GET /api/bots/vms/{id}`; nil on any failure.
@@ -394,14 +400,21 @@ public extension FondationStoreViewModel {
     func setBotWorkspace(_ botId: String, _ ws: BotWorkspaceValue) async -> Result<Void, BotVMAPIError> {
         guard Self.isTeamBotId(botId) else { return .failure(Self.invalidVMId) }
         if case .vm(let id) = ws, !Self.isVMId(id) { return .failure(Self.invalidVMId) }
-        let base = baseURL
-        let refusal = await updateBotError(botId, patch: ["workspace": ws.patchValue], via: BotVMTransport.session)
-        guard baseURL == base else { return .failure(Self.daemonChangedError) }
-        guard let refusal else { return .success(()) }
-        // `BotsAPIError.message` is the daemon's `error` when its JSON has one, so a coded
-        // refusal never carries a raw body here.
-        return .failure(BotVMAPIError.from(status: refusal.status, code: refusal.code,
-                                           daemonText: refusal.code == nil ? nil : refusal.message))
+        // Same request path as the VM routes: a refusal's text comes from the JSON `error` only.
+        let sent = await vmSend("api/bots/\(botId)", method: "PATCH", body: WorkspacePatchBody(workspace: ws))
+        switch sent {
+        case .failure(let e): return .failure(e)
+        case .success(let data):
+            // `vmSend` checked that the store still talks to the daemon that answered, so the
+            // bot below is that daemon's.
+            if var bot = try? JSONDecoder().decode(Bot.self, from: data),
+               let i = bots.firstIndex(where: { $0.id == botId }) {
+                bot.pending = bot.pending ?? bots[i].pending
+                bot.screenHolder = bots[i].screenHolder
+                bots[i] = bot
+            }
+            return .success(())
+        }
     }
 
     /// The daemon's VM id rule (`vm::valid_vm_id`): 1 to 64 ASCII letters, digits, `_` or `-`.
@@ -422,11 +435,25 @@ public extension FondationStoreViewModel {
         BotVMAPIError(code: BotVMAPIError.daemonChanged, message: "The Mac changed during the request. Try again.", status: 0)
     }
 
-    /// One VM request with the local token. A 2xx is decoded as `T` (`VMNoContent` takes any
-    /// body); a refusal becomes a `BotVMAPIError`. An answer from a daemon the store left during
-    /// the request is dropped (`daemon_changed`).
+    /// One VM request, decoded: a 2xx as `T` (`VMNoContent` takes any body).
     internal func vmCall<T: Decodable>(_ path: String, method: String = "GET", body: (any Encodable)? = nil,
                                        as type: T.Type) async -> Result<T, BotVMAPIError> {
+        let data: Data
+        switch await vmSend(path, method: method, body: body) {
+        case .failure(let e): return .failure(e)
+        case .success(let d): data = d
+        }
+        if T.self == VMNoContent.self, let none = VMNoContent() as? T { return .success(none) }
+        guard let value = try? JSONDecoder().decode(T.self, from: data) else {
+            return .failure(BotVMAPIError(code: BotVMAPIError.unexpected, message: "Unexpected answer from the Mac.",
+                                          status: 200))
+        }
+        return .success(value)
+    }
+
+    /// One request with the local token: the body of a 2xx, else a `BotVMAPIError`. An answer
+    /// from a daemon the store left during the request is dropped (`daemon_changed`).
+    internal func vmSend(_ path: String, method: String = "GET", body: (any Encodable)? = nil) async -> Result<Data, BotVMAPIError> {
         var payload: Data?
         if let body {
             guard let data = try? JSONEncoder().encode(body) else {
@@ -451,13 +478,28 @@ public extension FondationStoreViewModel {
         guard (200..<300).contains(http.statusCode) else {
             return .failure(BotVMAPIError.from(status: http.statusCode, data: data))
         }
-        if T.self == VMNoContent.self, let none = VMNoContent() as? T { return .success(none) }
-        guard let value = try? JSONDecoder().decode(T.self, from: data) else {
-            return .failure(BotVMAPIError(code: BotVMAPIError.unexpected, message: "Unexpected answer from the Mac.",
-                                          status: http.statusCode))
-        }
-        return .success(value)
+        return .success(data)
     }
+}
+
+/// `GET /api/bots/vms`, decoded entry by entry: an entry that fails to decode is skipped.
+struct LossyVMList: Decodable {
+    let items: [BotVM]
+
+    /// Always decodes, so the array moves past an entry it cannot read.
+    private struct Slot: Decodable {
+        let value: BotVM?
+        init(from decoder: Decoder) throws { value = try? BotVM(from: decoder) }
+    }
+
+    init(from decoder: Decoder) throws {
+        items = try [Slot](from: decoder).compactMap(\.value)
+    }
+}
+
+/// Body of `PATCH /api/bots/{id}` that changes only the workspace.
+private struct WorkspacePatchBody: Encodable {
+    let workspace: BotWorkspaceValue
 }
 
 /// A 204 answer (`DELETE`, `show`).

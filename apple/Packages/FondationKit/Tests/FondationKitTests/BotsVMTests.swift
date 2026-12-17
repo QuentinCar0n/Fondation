@@ -58,9 +58,24 @@ struct BotsVMTests {
             #expect(v.state == state, "\(wire)")
             #expect(state.rawValue == wire)
         }
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(BotVM.self, from: Data(Self.vmJSON(state: "Running").utf8))
+        for wire in ["paused", "Running", "unknown"] {
+            let v = try JSONDecoder().decode(BotVM.self, from: Data(Self.vmJSON(state: wire).utf8))
+            #expect(v.state == .unknown, "\(wire)")
+            #expect(v.statusText == "Unknown state")
+            #expect(!v.allowsActions)
         }
+        #expect(Self.vm(.running).allowsActions && Self.vm(.failed).allowsActions)
+    }
+
+    /// One VM this app cannot read never empties the list: an unknown state is kept as
+    /// `unknown`, an entry that does not decode at all drops out alone.
+    @Test func listKeepsTheVMsItCanRead() async throws {
+        let (s, session) = try store()
+        let list = "[\(Self.vmJSON(state: "running")),\(Self.vmJSON(state: "paused")),{\"id\":\"vm_bad\"},42,\(Self.vmJSON(state: "stopped"))]"
+        VMStub.reset { _ in (200, Data(list.utf8)) }
+        let vms = await run(session) { await s.botVMs() }
+        #expect(vms.map(\.state) == [.running, .unknown, .stopped])
+        #expect(vms.map(\.allowsActions) == [true, false, true])
     }
 
     /// Encoding leaves `inputMonitoring` out when nil, like the daemon.
@@ -174,6 +189,11 @@ struct BotsVMTests {
     // MARK: Requests
 
     func store() throws -> (FondationStoreViewModel, URLSession) {
+        let (s, session, _) = try storeWithDir()
+        return (s, session)
+    }
+
+    func storeWithDir() throws -> (FondationStoreViewModel, URLSession, URL) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bvm-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try Data("t0k3n\n".utf8).write(to: dir.appendingPathComponent("api-token"))
@@ -182,7 +202,7 @@ struct BotsVMTests {
         auth.setProvider { LocalDaemonRegistration(baseURL: base, dataDirectory: dir) }
         let cfg = URLSessionConfiguration.ephemeral
         cfg.protocolClasses = [VMStub.self]
-        return (FondationStoreViewModel(baseURL: base, localAuth: auth), URLSession(configuration: cfg))
+        return (FondationStoreViewModel(baseURL: base, localAuth: auth), URLSession(configuration: cfg), dir)
     }
 
     func run<T>(_ session: URLSession, _ body: () async -> T) async -> T {
@@ -326,7 +346,7 @@ struct BotsVMTests {
             (500, "internal", "The Mac failed to do it. See the daemon log."),
             (503, "helper_unavailable", "The Fondation Computer Helper is not responding."),
             (404, "vm_not_found", "This virtual machine no longer exists."),
-            (409, "vm_in_use", "This virtual machine is already another bot's workspace."),
+            (409, "vm_in_use", "This virtual machine is a bot's workspace."),
             (409, "vm_not_ready", "The virtual machine is not installed."),
             (409, "vm_not_running", "The virtual machine is not running."),
             (409, "vm_busy", "The virtual machine is busy. Try again when it is done."),
@@ -376,6 +396,8 @@ struct BotsVMTests {
         let cases: [(Int, String, String, String)] = [
             (404, "", BotVMAPIError.routesMissing,
              "This Mac runs an older Fondation without virtual machines. Update Fondation."),
+            (405, "", BotVMAPIError.routesMissing,
+             "This Mac runs an older Fondation without virtual machines. Update Fondation."),
             (502, "<html>proxy echo of the request</html>", BotVMAPIError.unexpected, "The Mac refused the request (502)."),
             (409, #"{"error":"no code here"}"#, BotVMAPIError.unexpected, "The Mac refused the request (409)."),
         ]
@@ -390,10 +412,21 @@ struct BotsVMTests {
                 #expect(e == BotVMAPIError(code: code, message: text, status: status), "\(body)")
             }
         }
-        // A coded refusal without its text gets the fixed fallback, not the raw JSON.
-        VMStub.reset { _ in (409, Data(#"{"code":"vm_failed"}"#.utf8)) }
-        let r = await run(session) { await s.startBotVM(Self.vmId) }
-        if case .failure(let e) = r { #expect(e.message == "The Mac refused the request.") } else { Issue.record("succeeded") }
+        // A coded refusal without its text (or with an empty one) gets the fixed fallback, never
+        // the raw JSON, on the VM routes and on the workspace PATCH alike.
+        for body in [#"{"code":"vm_failed"}"#, #"{"code":"guest_unavailable","error":""}"#] {
+            VMStub.reset { _ in (409, Data(body.utf8)) }
+            for r in [await run(session) { await s.startBotVM(Self.vmId) }.map { _ in () },
+                      await run(session) { await s.setBotWorkspace("bot_a", .vm(Self.vmId)) }] {
+                guard case .failure(let e) = r else {
+                    Issue.record("succeeded")
+                    continue
+                }
+                #expect(!e.message.contains("{"), "\(body)")
+                #expect(e.message == "The Mac refused the request."
+                        || e.message == "The guest helper in the virtual machine does not answer.", "\(body)")
+            }
+        }
         #expect(BotVMAPIError.from(status: 0, data: Data()) ==
                 BotVMAPIError(code: BotVMAPIError.unreachable, message: "Could not reach the Mac.", status: 0))
     }
@@ -411,9 +444,10 @@ struct BotsVMTests {
 
     @Test func answerFromALeftDaemonIsDropped() async throws {
         let (s, session) = try store()
+        // The stub switches the store to another daemon before it answers: `main.sync` returns
+        // only once the main actor (suspended in the request) has run the switch. No timing.
         VMStub.reset { _ in
-            Task { @MainActor in s.baseURL = URL(string: "http://127.0.0.1:9999")! }
-            Thread.sleep(forTimeInterval: 0.05)
+            DispatchQueue.main.sync { MainActor.assumeIsolated { s.baseURL = URL(string: "http://127.0.0.1:9999")! } }
             return (200, Data(Self.vmJSON(state: "running").utf8))
         }
         let r = await run(session) { await s.startBotVM(Self.vmId) }
@@ -422,6 +456,59 @@ struct BotsVMTests {
             return
         }
         #expect(e.code == BotVMAPIError.daemonChanged)
+    }
+
+    /// The workspace PATCH updates the bot in `bots`, but never with the answer of a daemon the
+    /// store left during the request.
+    @Test func workspaceAnswerUpdatesTheBotOfTheSameDaemonOnly() async throws {
+        let (s, session) = try store()
+        let bot = try JSONDecoder().decode(Bot.self, from: Data(#"{"id":"bot_a","pending":2}"#.utf8))
+        let answer = #"{"id":"bot_a","workspace":{"kind":"vm","vmId":"\#(Self.vmId)"}}"#
+        s.bots = [bot]
+        VMStub.reset { _ in (200, Data(answer.utf8)) }
+        let ok = await run(session) { await s.setBotWorkspace("bot_a", .vm(Self.vmId)) }
+        #expect((try? ok.get()) != nil)
+        #expect(BotWorkspaceValue(s.bots[0].workspace) == .vm(Self.vmId))
+        #expect(s.bots[0].pending == 2)
+
+        s.bots = [bot]
+        VMStub.reset { _ in
+            DispatchQueue.main.sync { MainActor.assumeIsolated { s.baseURL = URL(string: "http://127.0.0.1:9999")! } }
+            return (200, Data(answer.utf8))
+        }
+        let left = await run(session) { await s.setBotWorkspace("bot_a", .vm(Self.vmId)) }
+        guard case .failure(let e) = left else {
+            Issue.record("succeeded")
+            return
+        }
+        #expect(e.code == BotVMAPIError.daemonChanged)
+        #expect(BotWorkspaceValue(s.bots[0].workspace) == .session)
+    }
+
+    /// A VM write refused with 401 (the daemon's token changed) is sent again once with the
+    /// token read anew, as Task 11 makes the VM writes need it.
+    @Test func vmWriteRetriesOnceAfter401WithTheNewToken() async throws {
+        let (s, session, dir) = try storeWithDir()
+        let tokenFile = dir.appendingPathComponent("api-token")
+        VMStub.reset { sent in
+            if sent.authorization == "Bearer n3w" { return (200, Data(Self.vmJSON(state: "starting").utf8)) }
+            try? Data("n3w\n".utf8).write(to: tokenFile)
+            return (401, Data(#"{"error":"needs the token","code":"local_token_required"}"#.utf8))
+        }
+        let r = await run(session) { await s.startBotVM(Self.vmId) }
+        #expect((try? r.get())?.state == .starting)
+        #expect(VMStub.requests.map(\.authorization) == ["Bearer t0k3n", "Bearer n3w"])
+        #expect(VMStub.requests.allSatisfy { $0.method == "POST" && $0.path == "/api/bots/vms/\(Self.vmId)/start" })
+
+        // Still refused after the retry: the refusal comes back with its code, no third try.
+        VMStub.reset { _ in (401, Data(#"{"error":"x","code":"local_token_required"}"#.utf8)) }
+        let refused = await run(session) { await s.deleteBotVM(Self.vmId) }
+        guard case .failure(let e) = refused else {
+            Issue.record("succeeded")
+            return
+        }
+        #expect(e.code == "local_token_required" && e.message == NativeRefusal.localTokenRequired.message)
+        #expect(VMStub.requests.count == 2)
     }
 }
 

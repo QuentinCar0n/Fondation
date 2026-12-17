@@ -72,7 +72,8 @@ struct BotProactiveTests {
         let a = BotProactiveSettings.template(.assistant)
         #expect(a?.enabled == true && a?.sources == [.mailCalendar, .channels] && a?.briefings.morning.enabled == true)
         let o = BotProactiveSettings.template(.opsNight)
-        #expect(o?.heartbeatMinutes == 15 && o?.sources == [.fondationThreads])
+        #expect(o?.heartbeatMinutes == 15 && o?.sources == [.fondationThreads] && o?.quietHours.enabled == false)
+        #expect(a?.quietHours.enabled == true)
         #expect(BotProactiveSettings.template(.appOperator) == nil)
         #expect(BotProactiveSettings.template(.empty) == nil)
     }
@@ -174,6 +175,42 @@ struct BotProactiveTests {
         return (FondationStoreViewModel(baseURL: Self.local, localAuth: auth), URLSession(configuration: cfg))
     }
 
+    /// The notice of a finished home-thread turn, as the Mac and iOS notifiers shape it: the
+    /// bot's own message notifies as "✦ <bot>", a quiet check is dropped, anything else is kept.
+    @Test func shapesFinishedTurnNotices() async throws {
+        let (s, session) = try store()
+        s.bots = [try JSONDecoder().decode(Bot.self, from: Data(#"""
+        {"id":"bot_a","name":"Scout","avatar":"S","persona":"p","engine":{"kind":"provider","providerInstanceId":"c","model":"m"},
+         "mode":"auto","homeThreadId":"thr_a","status":"idle","createdAt":1,"updatedAt":1}
+        """#.utf8))]
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        func feed(done: String, quiet: Int) -> Data {
+            Data("""
+            {"botId":"bot_a","generatedAt":\(now),"proactive":{"enabled":true,"heartbeatMinutes":30,"quietNow":false},
+             "needsYou":[],"done":[\(done)],"quietChecks":{"count":\(quiet),"since":\(quiet > 0 ? "\(now)" : "null")},"upcoming":{}}
+            """.utf8)
+        }
+        let message = #"{"id":"pro_9","kind":"proactive","at":\#(now),"title":"Build failed","text":"✦ The nightly build failed on main.","inboxId":"i"}"#
+        var current = feed(done: "", quiet: 0)
+        ProactiveStub.reset { r in r.path == "/api/bots/bot_a/today" ? (200, current) : (404, Data()) }
+        let p = BotProactiveStore()
+        let finished = NoticeDraft(key: "finished:thr_a", category: .turnFinished, title: "thr", body: "Done", threadId: "thr_a")
+        try await BotProactiveTransport.$session.withValue(session) {
+            _ = await p.refresh("bot_a", store: s)
+            current = feed(done: message, quiet: 0)
+            let shaped = await p.shape(finished, bots: s.bots, store: s, delay: .zero)
+            #expect(shaped?.title == "✦ Scout")
+            #expect(shaped?.body == "The nightly build failed on main.")
+            current = feed(done: message, quiet: 1)
+            #expect(await p.shape(finished, bots: s.bots, store: s, delay: .zero) == nil)
+            var other = finished
+            other.threadId = "thr_other"
+            #expect(await p.shape(other, bots: s.bots, store: s, delay: .zero) == other)
+            let card = NoticeDraft(key: "attention:thr_a", category: .approval, title: "OK?", threadId: "thr_a")
+            #expect(await p.shape(card, bots: s.bots, store: s, delay: .zero) == card)
+        }
+    }
+
     @Test func routesAndMethods() async throws {
         let (s, session) = try store()
         let settingsJSON = Data(#"{"enabled":true,"heartbeatMinutes":20}"#.utf8)
@@ -244,4 +281,19 @@ final class ProactiveStub: URLProtocol, @unchecked Sendable {
     }
 
     override func stopLoading() {}
+}
+
+@Suite struct BotLocalDataStatusTests {
+    @Test func decodesAndExplains() throws {
+        let s = try JSONDecoder().decode(BotLocalDataStatus.self, from: Data(#"{"mail":"full_disk_access","calendar":"not_determined","reminders":"ok","helper":"ok"}"#.utf8))
+        #expect(!s.allGranted && s.canAsk && s.needsSystemSettings)
+        #expect(s.lines.map(\.label) == ["Mail", "Calendars", "Reminders"])
+        #expect(s.lines[0].detail.contains("Full Disk Access"))
+        #expect(s.lines[1].detail == "Not allowed yet")
+        #expect(s.lines[2].ok)
+        let away = try JSONDecoder().decode(BotLocalDataStatus.self, from: Data(#"{"helper":"unavailable"}"#.utf8))
+        #expect(away.lines.count == 1 && !away.lines[0].ok)
+        let all = BotLocalDataStatus(mail: "ok", calendar: "ok", reminders: "ok", helper: "ok")
+        #expect(all.allGranted && !all.canAsk && !all.needsSystemSettings)
+    }
 }

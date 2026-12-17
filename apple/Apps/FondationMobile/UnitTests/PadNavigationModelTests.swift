@@ -98,4 +98,32 @@ final class PadNavigationModelTests: XCTestCase {
         m.route(.openSettings)
         XCTAssertEqual(m.tab, .settings)
     }
+
+    func test_replaceTopInstant_fromHome_selectsThread() {
+        let m = PadNavigationModel()
+        m.route(.replaceTop(threadId: "t2", instant: true))
+        XCTAssertEqual(m.chatsSelection, .thread("t2"))
+    }
+
+    func test_replaceTopNonInstant_selectsThreadAndClearsPath() {
+        let m = PadNavigationModel()
+        m.route(.openThread("t1"))
+        m.route(.screen(.addProject))
+        m.setInspector(.init(isOpen: true, surface: .files), for: "t1")
+        m.route(.replaceTop(threadId: "t2", instant: false))
+        XCTAssertEqual(m.chatsSelection, .thread("t2"))
+        XCTAssertEqual(m.chatsPath, [])
+        XCTAssertEqual(m.inspector(for: "t2"), .init(isOpen: true, surface: .files))
+    }
+
+    func test_reopeningThread_clearsUnavailableFlag() {
+        let m = PadNavigationModel()
+        for open: PadEntry in [.openThread("t1"), .replaceTop(threadId: "t1", instant: false),
+                               .prStartThread(projectId: "p", threadId: "t1", text: "x")] {
+            m.route(.threadNotFound("t1"))
+            XCTAssertTrue(m.unavailableThreads.contains("t1"))
+            m.route(open)
+            XCTAssertFalse(m.unavailableThreads.contains("t1"))
+        }
+    }
 }

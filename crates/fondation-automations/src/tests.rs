@@ -889,3 +889,157 @@ async fn api_creates_from_template_lists_and_guards_writes() {
     let (s, _) = call(&app, "GET", &format!("/api/automations/{id}"), None).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
+
+// ── Sample report (docs/automations/proofs) ──
+
+/// Renders with the real Swift helper (`fondation-report-pdf`), like the daemon's LocalEvidence.
+struct HelperEvidence(PathBuf);
+
+impl Evidence for HelperEvidence {
+    fn capture_url(&self, _url: &str, _out: &Path) -> Result<(), String> {
+        Err("no preview in the sample".into())
+    }
+    fn render_pdf(&self, html: &Path, pdf: &Path) -> Result<String, String> {
+        let out = std::process::Command::new(&self.0)
+            .arg(html)
+            .arg(pdf)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).into_owned());
+        }
+        Ok("swift helper".into())
+    }
+}
+
+/// The scripted agent, plus the screenshots a real agent would save in the evidence folder.
+struct ShootingAgent {
+    inner: Arc<FakeAgent>,
+    shots: PathBuf,
+}
+
+impl AgentRunner for ShootingAgent {
+    fn start(&self, req: &FixRequest) -> Result<AgentHandle, String> {
+        // The prompt names the evidence folder: "... `<dir>` (outside the repository)".
+        let dir = req
+            .prompt
+            .split("` (outside the repository)")
+            .next()
+            .and_then(|s| s.rsplit('`').next())
+            .ok_or("no evidence folder in the prompt")?;
+        for e in std::fs::read_dir(&self.shots).map_err(|e| e.to_string())? {
+            let p = e.map_err(|e| e.to_string())?.path();
+            if p.extension().is_some_and(|x| x == "png") {
+                std::fs::copy(&p, Path::new(dir).join(p.file_name().unwrap()))
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        self.inner.start(req)
+    }
+    fn follow_up(&self, h: &AgentHandle, prompt: &str) -> Result<AgentHandle, String> {
+        self.inner.follow_up(h, prompt)
+    }
+    fn poll(&self, h: &AgentHandle) -> AgentPoll {
+        self.inner.poll(h)
+    }
+    fn cancel(&self, h: &AgentHandle) {
+        self.inner.cancel(h)
+    }
+    fn worktree(&self, h: &AgentHandle) -> Option<PathBuf> {
+        self.inner.worktree(h)
+    }
+    fn usage(&self, h: &AgentHandle) -> TurnUsage {
+        self.inner.usage(h)
+    }
+}
+
+/// Writes a real sample report from a fake night: real runner, report and PDF helper; fake
+/// issues, agent, git and GitHub. Run by hand:
+/// `FONDATION_REPORT_PDF_HELPER=<helper> AUTOMATIONS_SAMPLE_SHOTS=<dir of before-/after-*.png>
+///  AUTOMATIONS_SAMPLE_OUT=<dir> cargo test -p fondation-automations sample_report -- --ignored`
+#[tokio::test]
+#[ignore = "needs the Swift PDF helper; writes docs/automations/proofs"]
+async fn sample_report_for_the_docs() {
+    let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("set {k}"));
+    let (helper, shots, out) = (
+        PathBuf::from(env("FONDATION_REPORT_PDF_HELPER")),
+        PathBuf::from(env("AUTOMATIONS_SAMPLE_SHOTS")),
+        PathBuf::from(env("AUTOMATIONS_SAMPLE_OUT")),
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(FondationStore::open(&dir.path().join("db")).unwrap());
+    let clock = FakeClock::at(17, 1, 0);
+    let project = ProjectInfo {
+        id: "fondation".into(),
+        name: "fondation-ultra".into(),
+        root: PathBuf::from("/fake/fondation"),
+        repo: Some("owner/fondation".into()),
+        default_branch: Some("main".into()),
+        kind: ProjectKind::Apple,
+    };
+    let issues = Arc::new(FakeIssues {
+        projects: vec![project],
+        labeled: Mutex::new(HashMap::from([(
+            "fondation".to_string(),
+            vec![FoundIssue {
+                project_id: "fondation".into(),
+                project_name: "fondation-ultra".into(),
+                number: 212,
+                title: "Usage ring shows 0% after reconnect".into(),
+                url: "https://github.com/owner/fondation/issues/212".into(),
+            }],
+        )])),
+    });
+    let agent = Arc::new(FakeAgent {
+        scripts: Mutex::new(HashMap::from([(212, vec![Try::Says(FIXED)])])),
+        threads: Mutex::new(HashMap::new()),
+        polls: Mutex::new(HashMap::new()),
+        starts: Mutex::new(vec![]),
+        follow_ups: Mutex::new(vec![]),
+        cancels: Mutex::new(vec![]),
+        worktree: dir.path().join("wt"),
+        cost: Some(1.42),
+        clock: Some((Arc::clone(&clock), chrono::Duration::minutes(6))),
+    });
+    let github = Arc::new(FakeGithub::default());
+    let deps = Deps {
+        issues,
+        agent: Arc::new(ShootingAgent {
+            inner: agent,
+            shots,
+        }),
+        workspace: Arc::new(FakeWorkspace),
+        github: github.clone(),
+        evidence: Arc::new(HelperEvidence(helper)),
+        hooks: Arc::new(FakeHooks::default()),
+        clock,
+        data_root: dir.path().join("automations"),
+        poll_interval: Duration::from_millis(1),
+        watch_interval: Duration::from_secs(600),
+    };
+    let rt = AutomationsRuntime::new(AutomationStore::new(store), deps);
+    let a = rt
+        .create(
+            AutomationTemplate::NightlyIssueFixer,
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+    let run = rt.run_to_end(&a.id, RunOptions::default()).await.unwrap();
+    let items = rt.store.run_items(&run.id).unwrap();
+    assert_eq!(items[0].status, ItemStatus::Fixed, "{}", items[0].log);
+    let pdf = PathBuf::from(items[0].report_path.clone().unwrap());
+    assert_eq!(pdf.extension().unwrap(), "pdf", "rendered by the helper");
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::copy(&pdf, out.join("sample-report.pdf")).unwrap();
+    std::fs::copy(pdf.with_extension("html"), out.join("sample-report.html")).unwrap();
+    let pr = github.prs.lock()[0].clone();
+    std::fs::write(out.join("sample-pr-body.md"), &pr.body).unwrap();
+    std::fs::write(
+        out.join("sample-issue-comment.md"),
+        &github.comments.lock()[0].2,
+    )
+    .unwrap();
+}

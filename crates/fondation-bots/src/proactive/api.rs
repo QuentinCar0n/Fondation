@@ -252,8 +252,25 @@ async fn put_user_md(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// `GET /api/bots/local-data/status`: can the bots read Mail, the calendars and reminders on
+/// this Mac (SPEC 13.9).
+async fn local_data_status(State(rt): State<BotsRuntime>) -> Json<Value> {
+    Json(crate::local_data::status(&rt).await)
+}
+
+/// `POST /api/bots/local-data/request-access`: shows the Calendars and Reminders prompts on the
+/// Mac (once each), then the status.
+async fn local_data_request_access(State(rt): State<BotsRuntime>) -> Json<Value> {
+    Json(crate::local_data::request_access(&rt).await)
+}
+
 pub fn routes() -> Router<BotsRuntime> {
     Router::new()
+        .route("/api/bots/local-data/status", get(local_data_status))
+        .route(
+            "/api/bots/local-data/request-access",
+            post(local_data_request_access),
+        )
         .route(
             "/api/bots/{id}/proactive",
             get(get_settings).put(put_settings),

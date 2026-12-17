@@ -98,4 +98,15 @@ pub trait ToolGate: Send + Sync {
     ) -> Result<String, String> {
         Err(format!("{tool}: not available"))
     }
+    /// One Mail, calendar or reminders tool (`mail_list`, `mail_read`, `calendar_events`,
+    /// `reminders_list`, SPEC 13.9): the model-facing text, `Err` for an error. They only read
+    /// the user's data on this Mac: no card, journal row or action.
+    async fn local_data(
+        &self,
+        _turn: &NativeTurnRef,
+        tool: &str,
+        _args: &Value,
+    ) -> Result<String, String> {
+        Err(format!("{tool}: not available"))
+    }
 }

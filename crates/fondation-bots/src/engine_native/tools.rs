@@ -151,6 +151,7 @@ pub fn catalog_for(vendor: NativeVendor) -> ToolCatalog {
     let mut custom = custom;
     custom.extend(local_tool_specs());
     custom.extend(crate::proactive::tools::tool_specs());
+    custom.extend(crate::local_data::tool_specs());
     ToolCatalog {
         custom,
         anthropic_toolset,
@@ -216,6 +217,11 @@ pub enum Routed {
         tool: String,
         args: Value,
     },
+    /// A Mail, calendar or reminders tool (`mail_list`...), its arguments as sent.
+    LocalData {
+        tool: String,
+        args: Value,
+    },
     /// Refused before running; the text goes back to the model as an error result.
     Invalid(String),
 }
@@ -252,6 +258,11 @@ impl std::fmt::Debug for Routed {
                 .finish(),
             Routed::Proactive { tool, args } => f
                 .debug_struct("Proactive")
+                .field("tool", tool)
+                .field("arg_keys", &keys(args))
+                .finish(),
+            Routed::LocalData { tool, args } => f
+                .debug_struct("LocalData")
                 .field("tool", tool)
                 .field("arg_keys", &keys(args))
                 .finish(),
@@ -477,6 +488,13 @@ fn route_custom(name: &str, input: &Value) -> Result<Routed, String> {
                 args: input.clone(),
             })
         }
+        n if crate::local_data::is_local_tool(n) => {
+            object(name, input)?;
+            Ok(Routed::LocalData {
+                tool: n.to_string(),
+                args: input.clone(),
+            })
+        }
         n if computer_tool_specs().iter().any(|s| s.name == n) => {
             object(name, input)?;
             Ok(computer(n, input.clone()))
@@ -596,7 +614,11 @@ mod tests {
                 "loop_list",
                 "loop_done",
                 "loop_snooze",
-                "memory_suggest"
+                "memory_suggest",
+                "mail_list",
+                "mail_read",
+                "calendar_events",
+                "reminders_list"
             ]
         );
     }
@@ -609,6 +631,7 @@ mod tests {
             assert_eq!(
                 c.custom.len(),
                 15 + crate::proactive::tools::TOOL_NAMES.len()
+                    + crate::local_data::TOOL_NAMES.len()
             );
             let names: Vec<_> = c.custom.iter().map(|s| s.name).collect();
             for s in computer_tool_specs() {

@@ -77,8 +77,8 @@ async fn openai_request_shape() {
         ])
     );
     let tools = r.body["tools"].as_array().unwrap();
-    // Twelve computer tools, three local tools, five proactive tools.
-    assert_eq!(tools.len(), 20);
+    // Twelve computer tools, three local tools, five proactive tools, four Mail and calendar tools.
+    assert_eq!(tools.len(), 24);
     for t in tools {
         assert_eq!(t["type"], "function");
         assert!(t["function"]["name"].is_string());
@@ -120,7 +120,7 @@ async fn xai_uses_same_shape_on_its_base_url() {
     assert_eq!(r.body["model"], "grok-4.7");
     assert!(r.body.get("max_tokens").is_none());
     assert_eq!(r.body["max_completion_tokens"], 16000);
-    assert_eq!(r.body["tools"].as_array().unwrap().len(), 20);
+    assert_eq!(r.body["tools"].as_array().unwrap().len(), 24);
     assert!(!r.body.to_string().contains(XAI_KEY));
 }
 

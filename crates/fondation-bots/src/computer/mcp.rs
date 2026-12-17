@@ -60,6 +60,8 @@ fn tool_list() -> Value {
         .collect();
     // Open loops and memory suggestions (SPEC 13.4, 13.5), after the twelve computer tools.
     tools.extend(crate::proactive::tools::tool_list());
+    // The user's Mail, calendars and reminders, read on this Mac (SPEC 13.9).
+    tools.extend(crate::local_data::tool_list());
     Value::Array(tools)
 }
 
@@ -109,6 +111,9 @@ async fn tools_call(rt: &BotsRuntime, thread_id: &str, params: &Value) -> Value 
     };
     if crate::proactive::tools::is_proactive_tool(name) {
         return crate::proactive::tools::call(rt, &bot, name, &args);
+    }
+    if crate::local_data::is_local_tool(name) {
+        return crate::local_data::call(rt, &bot, name, &args).await;
     }
     call_in_thread(rt, &bot, thread_id, name, &args, None)
         .await
@@ -393,7 +398,10 @@ mod tests {
         assert_eq!(s, StatusCode::OK);
         let tools = v["result"]["tools"].as_array().unwrap();
         // The twelve computer tools, then the five proactive ones (SPEC 13.4, 13.5).
-        assert_eq!(tools.len(), 12 + crate::proactive::tools::TOOL_NAMES.len());
+        assert_eq!(
+            tools.len(),
+            12 + crate::proactive::tools::TOOL_NAMES.len() + crate::local_data::TOOL_NAMES.len()
+        );
         assert_eq!(tools[0]["name"], "screenshot");
         assert_eq!(tools[11]["name"], "window_focus");
         assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object"));

@@ -90,7 +90,6 @@ Fondation needs one agent that is installed and signed in. For example, install 
 | `crates/fondation-git`, `fondation-pty`, `fondation-mcp`, `fondation-browser` | Git, terminals, MCP toolkits, browser previews |
 | `crates/fondation-remote` | HTTP, WebSocket, QUIC server and runtime |
 | `crates/fondation-update` | Signed release manifests, GitHub Releases channels, atomic self-update |
-| `crates/fondation-client-core` | Shared client core (UniFFI) |
 | `apple/Packages/FondationKit` | Shared Swift client, models and views |
 | `apple/Apps/FondationMac`, `apple/Apps/FondationMobile` | macOS and iOS apps (XcodeGen) |
 | `services/account` | Optional account service (Go) |

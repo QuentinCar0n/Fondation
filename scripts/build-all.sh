@@ -4,16 +4,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-echo "==> 1/5 Rust workspace tests"
+echo "==> 1/4 Rust workspace tests"
 cargo test --workspace
 
-echo "==> 2/5 Release fondationd daemon"
+echo "==> 2/4 Release fondationd daemon"
 cargo build --release -p fondationd
 
-echo "==> 3/5 UniFFI FondationClientCore.xcframework (macOS + iOS + iOS Sim)"
-bash "$ROOT/scripts/build-xcframework.sh"
-
-echo "==> 4/5 FondationMac.app (macOS arm64) + embedded fondationd helper"
+echo "==> 3/4 FondationMac.app (macOS arm64) + embedded fondationd helper"
 (
   cd "$ROOT/apple/Apps/FondationMac"
   xcodegen generate
@@ -28,7 +25,7 @@ echo "==> 4/5 FondationMac.app (macOS arm64) + embedded fondationd helper"
   fi
 )
 
-echo "==> 5/5 FondationMobile.app (iOS / iPadOS Simulator)"
+echo "==> 4/4 FondationMobile.app (iOS / iPadOS Simulator)"
 (
   cd "$ROOT/apple/Apps/FondationMobile"
   xcodegen generate

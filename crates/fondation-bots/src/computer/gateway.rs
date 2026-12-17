@@ -309,6 +309,21 @@ impl ToolGate for SupervisorToolGate {
         }
     }
 
+    async fn local_data(
+        &self,
+        turn: &NativeTurnRef,
+        tool: &str,
+        args: &Value,
+    ) -> Result<String, String> {
+        let Some(rt) = self.rt() else {
+            return Err(HELPER_UNAVAILABLE_TEXT.into());
+        };
+        match crate::local_data::call_text(rt, &turn.bot, tool, args).await {
+            (text, false) => Ok(text),
+            (text, true) => Err(text),
+        }
+    }
+
     fn current_bot(&self, turn: &NativeTurnRef) -> Option<Bot> {
         stored_turn_bot(self.rt()?, turn).ok()
     }

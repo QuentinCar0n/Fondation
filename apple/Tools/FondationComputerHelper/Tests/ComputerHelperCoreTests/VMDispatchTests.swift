@@ -164,7 +164,8 @@ struct VMTakeoverRelayTests {
     @Test func vmStatusComesFromTheGuestWithTheHostStop() async throws {
         let guestStatus = HelperStatusDTO(
             accessibility: true, screenRecording: true, version: "guest-1", takeover: true,
-            lastUserEventMs: 5, stopped: false, inputMonitoring: true, bootId: "guest-boot")
+            lastUserEventMs: 5, stopped: false, resumeRequested: true, stopRequested: false,
+            inputMonitoring: true, bootId: "guest-boot")
         let body = String(decoding: try JSONEncoder().encode(guestStatus), as: UTF8.self)
         let relay = FakeVMRelay { _ in #"{"id":"r1","ok":true,"result":\#(body)}"# }
         let state = HelperState()
@@ -173,7 +174,16 @@ struct VMTakeoverRelayTests {
         let st = try JSONDecoder().decode(HelperStatusDTO.self, from: try JSONEncoder().encode(r.result))
         #expect(st.takeover && st.lastUserEventMs == 5 && st.bootId == "guest-boot")
         #expect(st.stopped)
+        // I4: a guest has no Resume button; its `resumeRequested` never reaches the daemon.
+        #expect(!st.resumeRequested)
         #expect(relay.count == 1)
+
+        // The host's pending Stop is laid over too.
+        await state.setStopped(false)
+        await state.requestStop()
+        let r2 = try decodeResponse(await vmRouter(relay, state: state).handle(line: vmRequestLine("status")))
+        let st2 = try JSONDecoder().decode(HelperStatusDTO.self, from: try JSONEncoder().encode(r2.result))
+        #expect(!st2.stopped && st2.stopRequested && !st2.resumeRequested)
 
         let bad = FakeVMRelay { _ in #"{"id":"r1","ok":true,"result":{"running":"yes"}}"# }
         let b = try decodeResponse(await vmRouter(bad).handle(line: vmRequestLine("status")))

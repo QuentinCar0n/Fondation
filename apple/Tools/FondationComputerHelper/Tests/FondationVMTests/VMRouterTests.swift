@@ -224,4 +224,46 @@ struct VMRouterTests {
         guest.send(reply("r1", "ax_press"))
         #expect(try JSONDecoder().decode(HelperResponse.self, from: await answer).ok)
     }
+
+    /// I5: connections arriving at once leave exactly one pending handshake; the others close
+    /// quickly (not at their hello timeout), and the survivor connects.
+    @Test func concurrentConnectionsLeaveOnePendingHandshake() async throws {
+        let (manager, vmId) = try await managerWithVM(running: true)
+        let router = VMRouter(manager: manager)
+        let count = 12
+        let pairs = (0..<count).map { _ in PipePair() }
+        let guests = pairs.map { $0.guest() }
+        let clock = ContinuousClock()
+        let start = clock.now
+        let (refused, survivor) = await withTaskGroup(of: Bool.self, returning: (Int, Bool?).self) { group in
+            for p in pairs {
+                group.addTask {
+                    do {
+                        try await router.accept(
+                            vmId: vmId, read: p.hostRead, write: p.hostWrite, helloTimeout: .seconds(30))
+                        return true
+                    } catch {
+                        return false
+                    }
+                }
+            }
+            var refused = 0
+            for await ok in group {
+                #expect(!ok)
+                refused += 1
+                if refused == count - 1 { break }
+            }
+            // Exactly one handshake is still tracked; every guest now says hello, only the
+            // tracked link still reads.
+            #expect(await router.pendingHandshake(vmId) != nil)
+            for g in guests { g.sendHello() }
+            let last = await group.next()
+            return (refused, last)
+        }
+        #expect(refused == count - 1)
+        #expect(survivor == true)
+        #expect(clock.now - start < .seconds(10))
+        #expect(await router.isAttached(vmId))
+        #expect(await router.pendingHandshake(vmId) == nil)
+    }
 }

@@ -274,6 +274,9 @@ public final class RequestRouter: Sendable {
             guest.running = true
             guest.stopped = snap.stopped
             guest.stopRequested = snap.stopRequested
+            // The guest has no banner, so no Resume button: a `true` would resume every
+            // takeover-paused bot in the daemon, host-session ones included.
+            guest.resumeRequested = false
             response.result = try? toJSON(guest)
         }
         return response

@@ -63,11 +63,12 @@ public actor VMRouter {
             helloUpdateInterval: helloUpdateInterval)
         generation &+= 1
         let mine = generation
-        if let previous = handshakes[vmId] {
+        // Recorded before any suspension: an `accept` interleaved at the `close` below sees
+        // this one as the pending handshake, so exactly one stays tracked per VM.
+        if let previous = handshakes.updateValue((mine, link), forKey: vmId) {
             GuestProtocol.log.notice("guest_handshake_replaced")
             await previous.link.close()
         }
-        handshakes[vmId] = (mine, link)
         let hello: GuestHello
         do {
             hello = try await link.handshake(
@@ -106,6 +107,9 @@ public actor VMRouter {
             Task { try? await self?.accept(vmId: vmId, read: connection, write: connection) }
         }
     }
+
+    /// The link of the pending handshake of `vmId`, if any (tests).
+    func pendingHandshake(_ vmId: String) -> GuestLink? { handshakes[vmId]?.link }
 
     public func isAttached(_ vmId: String) async -> Bool {
         guard let link = links[vmId] else { return false }

@@ -89,14 +89,57 @@ final class DesktopPacketsTests: XCTestCase {
     }
 
     func testStatusListsAllowedDevicesAndRequests() throws {
-        let json = #"{"enabled":true,"ask_each_time":true,"helper":"connected","displays":[],"sessions":[],"devices":[{"id":"d1","name":"iPad"}],"requests":[{"id":"d2","name":"iPhone","at_ms":5}]}"#
+        let json = #"{"enabled":true,"ask_each_time":true,"helper":"connected","displays":[],"sessions":[],"mac_name":"Studio","devices":[{"id":"d1","name":"iPad","platform":"ipados","ask":false,"added_ms":1000,"last_ms":2000}],"requests":[{"id":"s1","session":"s1","name":"iPhone","device_id":"d2","platform":"ios","via":"tunnel","known":false,"can_always":true,"at_ms":5,"deadline_ms":120005,"stale":{"id":"d0","name":"iPhone","added_ms":7}}]}"#
         let s = try JSONDecoder().decode(DesktopStatus.self, from: Data(json.utf8))
-        XCTAssertEqual(s.devices, [DesktopDevice(id: "d1", name: "iPad")])
-        XCTAssertEqual(s.requests, [DesktopDevice(id: "d2", name: "iPhone")])
-        // An older daemon without the lists still decodes.
+        XCTAssertEqual(s.macName, "Studio")
+        XCTAssertEqual(s.devices, [DesktopDevice(id: "d1", name: "iPad", platform: "ipados", ask: false, addedMs: 1000, lastMs: 2000)])
+        XCTAssertEqual(s.devices[0].symbol, "ipad")
+        let r = try XCTUnwrap(s.requests.first)
+        XCTAssertEqual(r.id, "s1")
+        XCTAssertEqual(r.deviceId, "d2")
+        XCTAssertTrue(r.canAlways)
+        XCTAssertFalse(r.known)
+        XCTAssertEqual(r.stale?.id, "d0")
+        XCTAssertEqual(r.symbol, "iphone")
+        XCTAssertEqual(r.title, "iPhone wants to control this Mac")
+        // An older daemon: no lists, or refused devices without a deadline (not requests any more).
         let old = try JSONDecoder().decode(DesktopStatus.self, from: Data(#"{"enabled":false}"#.utf8))
         XCTAssertEqual(old.devices, [])
         XCTAssertEqual(old.requests, [])
+        let older = try JSONDecoder().decode(DesktopStatus.self, from: Data(#"{"enabled":true,"devices":[{"id":"d1","name":"iPad"}],"requests":[{"id":"d2","name":"iPhone","at_ms":5}]}"#.utf8))
+        XCTAssertEqual(older.requests, [])
+        XCTAssertTrue(older.devices[0].ask, "devices allowed before Always allow keep asking")
+    }
+
+    func testDuplicateDeviceNamesAreTold() {
+        let a = DesktopDevice(id: "aaaaaaaa", name: "iPhone", addedMs: 1_734_000_000_000)
+        let b = DesktopDevice(id: "bbbbbbbb", name: "iPhone", addedMs: 0)
+        let c = DesktopDevice(id: "c", name: "iPad")
+        let names = DesktopDevice.displayNames([a, b, c])
+        XCTAssertTrue(names["aaaaaaaa"]!.hasPrefix("iPhone (added "), names["aaaaaaaa"]!)
+        XCTAssertEqual(names["bbbbbbbb"], "iPhone (bbbbbb)")
+        XCTAssertEqual(names["c"], "iPad")
+    }
+
+    func testWaitingStateCarriesTheMacAndTheDeadline() {
+        let text = #"{"type":"state","state":"waiting_consent","mac":"Studio","timeout_ms":120000,"remaining_ms":90000,"known":false}"#
+        XCTAssertEqual(DesktopPackets.parseText(text), .state(.waitingConsent, message: nil))
+        XCTAssertEqual(DesktopPackets.waitInfo(text), DesktopWaitInfo(mac: "Studio", timeoutMs: 120000, remainingMs: 90000, known: false))
+        XCTAssertNil(DesktopPackets.waitInfo(#"{"type":"state","state":"live"}"#))
+        // An older daemon: no details, still waiting.
+        XCTAssertEqual(DesktopPackets.waitInfo(#"{"type":"state","state":"waiting_consent"}"#), DesktopWaitInfo())
+        XCTAssertEqual(DesktopPackets.stateReason(#"{"type":"state","state":"denied","reason":"timeout"}"#), "timeout")
+        XCTAssertNil(DesktopPackets.stateReason(#"{"type":"state","state":"denied"}"#))
+        XCTAssertEqual(DesktopApprovalWaitCard.clock(102), "1:42")
+        XCTAssertEqual(DesktopApprovalWaitCard.clock(0.2), "0:01")
+    }
+
+    func testEndReasonsOfferToAskAgain() {
+        XCTAssertTrue(DesktopStream.EndReason.denied.asksAgain)
+        XCTAssertTrue(DesktopStream.EndReason.noAnswer.asksAgain)
+        XCTAssertTrue(DesktopStream.EndReason.noAnswer.canRetry)
+        XCTAssertFalse(DesktopStream.EndReason.stopped.asksAgain)
+        XCTAssertFalse(DesktopStream.EndReason.notAllowed.message.contains("Settings"))
     }
 
     func testTextMessages() {

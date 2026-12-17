@@ -35,7 +35,7 @@ public struct DesktopIndicatorModel: Sendable, Equatable {
         title = n == 1 ? "Remote control: 1 device" : "Remote control: \(n) devices"
     }
 
-    /// Text of the consent panel.
+    /// Title of the consent panel (the same words as the Mac app's notification and banner).
     public static func consentMessage(device: String) -> String {
         let trimmed = device.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = trimmed.isEmpty ? "A device" : String(trimmed.prefix(64))

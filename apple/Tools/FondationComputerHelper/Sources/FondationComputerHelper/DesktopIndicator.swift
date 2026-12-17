@@ -24,13 +24,14 @@ final class DesktopIndicator: NSObject, DesktopUI {
     // MARK: DesktopUI
 
     func askConsent(
-        session: String, device: String, timeout: Duration, answer: @escaping @MainActor (Bool) -> Void
+        session: String, device: String, timeout: Duration, canAlways: Bool,
+        answer: @escaping @MainActor (DesktopConsentAnswer) -> Void
     ) {
         let panel = DesktopConsentPanel(
-            session: session, device: device, timeout: timeout, slot: consents.count
-        ) { [weak self] granted in
+            session: session, device: device, timeout: timeout, canAlways: canAlways, slot: consents.count
+        ) { [weak self] result in
             self?.consents.removeAll { $0.session == session }
-            answer(granted)
+            answer(result)
         }
         consents.append(panel)
     }

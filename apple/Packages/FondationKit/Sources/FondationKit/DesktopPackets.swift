@@ -91,6 +91,24 @@ public enum DesktopServerState: String, Sendable, Equatable {
     case stopped
 }
 
+/// Ce que montre l'appareil pendant qu'il attend la réponse du Mac (`waiting_consent`).
+public struct DesktopWaitInfo: Sendable, Equatable {
+    /// Nom du Mac (vide : démon plus ancien).
+    public var mac: String
+    /// Durée totale et restante de la demande, en ms (0 : inconnues).
+    public var timeoutMs: Int
+    public var remainingMs: Int
+    /// L'appareil est déjà autorisé (il attend à cause de « Ask every time »).
+    public var known: Bool
+
+    public init(mac: String = "", timeoutMs: Int = 0, remainingMs: Int = 0, known: Bool = true) {
+        self.mac = mac
+        self.timeoutMs = timeoutMs
+        self.remainingMs = remainingMs
+        self.known = known
+    }
+}
+
 /// Message texte du démon.
 public enum DesktopServerMessage: Sendable, Equatable {
     case hello(displays: [DesktopDisplay], display: UInt32?)
@@ -168,6 +186,23 @@ public enum DesktopPackets {
             i += n
         }
         return out.isEmpty ? nil : out
+    }
+
+    /// Détails de `waiting_consent` (`nil` pour un autre message).
+    public static func waitInfo(_ s: String) -> DesktopWaitInfo? {
+        guard let o = (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String: Any],
+              o["type"] as? String == "state", o["state"] as? String == "waiting_consent" else { return nil }
+        let timeout = (o["timeout_ms"] as? NSNumber)?.intValue ?? 0
+        return DesktopWaitInfo(mac: o["mac"] as? String ?? "", timeoutMs: timeout,
+                               remainingMs: (o["remaining_ms"] as? NSNumber)?.intValue ?? timeout,
+                               known: (o["known"] as? Bool) ?? true)
+    }
+
+    /// `reason` d'un état (`timeout` : personne n'a répondu sur le Mac).
+    public static func stateReason(_ s: String) -> String? {
+        guard let o = (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String: Any],
+              o["type"] as? String == "state" else { return nil }
+        return o["reason"] as? String
     }
 
     /// Message texte du démon. Types inconnus ignorés (`nil`).

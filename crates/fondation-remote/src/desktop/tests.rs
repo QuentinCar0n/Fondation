@@ -40,6 +40,8 @@ impl HelperLauncher for CountingLauncher {
 #[derive(Clone, Copy)]
 enum Consent {
     Grant,
+    /// Granted with "Always allow".
+    Always,
     Deny,
     /// No answer: the test sends the event itself, or lets it time out.
     Manual,
@@ -114,13 +116,15 @@ fn spawn_helper(path: &std::path::Path, consent: Consent, screen: bool) -> FakeH
                             let v: Value = serde_json::from_str(&line).unwrap();
                             if v["type"] == "consent" {
                                 let answer = match consent {
-                                    Consent::Grant => Some(true),
-                                    Consent::Deny => Some(false),
+                                    Consent::Grant => Some((true, false)),
+                                    Consent::Always => Some((true, true)),
+                                    Consent::Deny => Some((false, false)),
                                     Consent::Manual => None,
                                 };
-                                if let Some(granted) = answer {
+                                if let Some((granted, always)) = answer {
                                     let e = json!({
                                         "type": "consent", "session": v["session"], "granted": granted,
+                                        "always": always,
                                     });
                                     let _ = w.write_all(&event(e)).await;
                                 }
@@ -180,11 +184,13 @@ struct Harness {
     desk: Arc<Desktop>,
 }
 
-/// How the harness's requests arrive: on the Mac itself, or through the Connect tunnel (with
-/// the paired device the tunnel listener found, or none).
+/// How the harness's requests arrive: from the Mac app (with the API token), from another
+/// local process without the token, or through the Connect tunnel (with the paired device the
+/// tunnel listener found, or none).
 #[derive(Clone, Copy, PartialEq)]
 enum Path {
     Local,
+    LocalNoToken,
     Tunnel(Option<(&'static str, &'static str)>),
 }
 
@@ -233,6 +239,20 @@ async fn harness(o: Opts) -> Harness {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let mut app = desktop_routes(Arc::clone(&desk));
+    match o.path {
+        Path::Local => {
+            app = app.layer(axum::middleware::from_fn(crate::local_guard::assume_token));
+        }
+        Path::LocalNoToken => {
+            // The real guard on loopback, and no `Authorization` header.
+            let guard = Arc::new(crate::local_guard::Guard::for_data_dir(dir.path()));
+            app = app.layer(axum::middleware::from_fn_with_state(
+                guard,
+                crate::local_guard::enforce,
+            ));
+        }
+        Path::Tunnel(_) => {}
+    }
     if let Path::Tunnel(device) = o.path {
         // As `cloud_relay`'s tunnel listener: the guard, the tunnel mark, the device.
         let guard = Arc::new(crate::local_guard::Guard::for_data_dir(dir.path()));
@@ -246,6 +266,7 @@ async fn harness(o: Opts) -> Harness {
             app = app.layer(axum::Extension(crate::local_guard::TunnelDevice {
                 id: id.into(),
                 name: name.into(),
+                platform: "ios".into(),
             }));
         }
     }
@@ -407,7 +428,7 @@ fn settings_default_off_and_persist() {
 }
 
 #[tokio::test]
-async fn settings_are_refused_through_the_tunnel() {
+async fn settings_are_refused_through_the_tunnel_and_without_the_token() {
     let dir = tempfile::tempdir().unwrap();
     let desk = Desktop::new(DesktopConfig::for_data_dir(dir.path()));
     let guard = Arc::new(crate::local_guard::Guard::for_data_dir(dir.path()));
@@ -422,21 +443,29 @@ async fn settings_are_refused_through_the_tunnel() {
             r
         }
     };
-    let put = || {
-        Request::builder()
+    let api_token = crate::local_guard::ensure_token(dir.path()).unwrap();
+    let put = |token: Option<&str>| {
+        let mut b = Request::builder()
             .method("PUT")
             .uri("/api/desktop/settings")
             .header("host", "127.0.0.1")
-            .header("content-type", "application/json")
-            .body(Body::from(r#"{"enabled":true}"#))
-            .unwrap()
+            .header("content-type", "application/json");
+        if let Some(t) = token {
+            b = b.header("authorization", format!("Bearer {t}"));
+        }
+        b.body(Body::from(r#"{"enabled":true}"#)).unwrap()
     };
-    let resp = guarded(true).oneshot(put()).await.unwrap();
+    let resp = guarded(true).oneshot(put(None)).await.unwrap();
     assert_eq!(resp.status(), StatusCode::FORBIDDEN);
     assert!(!desk.settings().enabled);
     assert!(!dir.path().join("desktop.json").exists());
-    // The same request on the Mac itself goes through.
-    let resp = guarded(false).oneshot(put()).await.unwrap();
+    // A local process without the API token cannot turn it on either.
+    let resp = guarded(false).oneshot(put(None)).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    assert!(!desk.settings().enabled);
+    assert!(!dir.path().join("desktop.json").exists());
+    // The Mac app, with the token, goes through.
+    let resp = guarded(false).oneshot(put(Some(&api_token))).await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let body = axum::body::to_bytes(resp.into_body(), 1 << 16)
         .await
@@ -489,7 +518,7 @@ async fn hello_carries_the_token_and_status_shows_the_helper() {
     let sessions = status["sessions"].as_array().unwrap();
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0]["device"], "Quentin's iPad");
-    assert_eq!(sessions[0]["via"], "local");
+    assert_eq!(sessions[0]["via"], "token");
     assert!(sessions[0]["since_ms"].as_u64().unwrap() > 0);
     assert_eq!(h.launches.load(Ordering::SeqCst), 0);
 }
@@ -616,10 +645,23 @@ async fn consent_without_an_answer_times_out_as_denied() {
     let mut helper = h.helper(Consent::Manual);
     let mut ws = h.viewer("").await;
     assert_eq!(next_text(&mut ws).await["type"], "hello");
-    expect_state(&mut ws, "waiting_consent").await;
-    assert_eq!(helper.expect("consent").await["timeout_ms"], 200);
-    expect_state(&mut ws, "denied").await;
+    let wait = expect_state(&mut ws, "waiting_consent").await;
+    assert_eq!(wait["timeout_ms"], 200, "{wait}");
+    assert_eq!(wait["remaining_ms"], 200, "{wait}");
+    assert!(
+        wait["mac"].as_str().is_some_and(|m| !m.is_empty()),
+        "{wait}"
+    );
+    let consent = helper.expect("consent").await;
+    assert_eq!(consent["timeout_ms"], 200);
+    let v = expect_state(&mut ws, "denied").await;
+    assert_eq!(v["reason"], "timeout", "{v}");
+    assert_eq!(v["message"], super::hub::NO_ANSWER, "{v}");
     expect_closed(&mut ws).await;
+    // The panel on the Mac closes, and the request is gone from the status.
+    let cancel = helper.expect("consent_cancel").await;
+    assert_eq!(cancel["session"], consent["session"]);
+    wait_until(|| h.desk.status()["requests"] == json!([])).await;
 }
 
 #[tokio::test]
@@ -982,41 +1024,327 @@ fn input_validation_and_clamping() {
     );
 }
 
-// ── Devices allowed through the tunnel ──
+// ── Approval on the Mac ──
+
+/// Waits for the hello, then the `waiting_consent` state (returned).
+async fn join_waiting(h: &Harness, query: &str) -> (Ws, Value) {
+    let mut ws = h.viewer(query).await;
+    assert_eq!(next_text(&mut ws).await["type"], "hello");
+    let wait = expect_state(&mut ws, "waiting_consent").await;
+    (ws, wait)
+}
+
+fn session_of(st: &Value) -> String {
+    st["requests"][0]["session"].as_str().unwrap().to_string()
+}
+
+/// A local process without the API token cannot skip the Mac's consent: its stream waits even
+/// with `ask_each_time` off, and it cannot answer its own request.
+#[tokio::test]
+async fn a_local_viewer_without_the_token_waits_and_cannot_approve_itself() {
+    let h = harness(Opts {
+        path: Path::LocalNoToken,
+        ..Opts::default()
+    })
+    .await;
+    let mut helper = h.helper(Consent::Manual);
+    let (mut ws, _) = join_waiting(&h, "device=Script").await;
+    helper.expect("consent").await;
+    let session = session_of(&h.desk.status());
+    let (code, _) = h
+        .http(
+            "POST",
+            "/api/desktop/requests/answer",
+            Some(json!({ "session": session, "decision": "allow_once" })),
+        )
+        .await;
+    assert_eq!(code, StatusCode::UNAUTHORIZED);
+    let (code, _) = h
+        .http(
+            "PUT",
+            "/api/desktop/settings",
+            Some(json!({ "ask_each_time": false, "enabled": true })),
+        )
+        .await;
+    assert_eq!(code, StatusCode::UNAUTHORIZED);
+    // Still waiting: the Mac answers.
+    assert!(h.desk.answer(&session, Decision::Deny, None, Source::Mac));
+    expect_state(&mut ws, "denied").await;
+}
 
 #[tokio::test]
-async fn a_tunnel_viewer_needs_its_device_allowed_on_the_mac() {
+async fn an_unknown_tunnel_device_waits_for_one_approval_instead_of_a_dead_end() {
     let h = harness(Opts {
         path: Path::Tunnel(Some(("dev-ipad", "Studio iPad"))),
         ..Opts::default()
     })
     .await;
-    let mut ws = h.viewer("device=Spoofed").await;
-    let v = expect_state(&mut ws, "not_allowed").await;
-    assert!(
-        v["message"].as_str().unwrap().contains("Remote desktop"),
-        "{v}"
-    );
-    expect_closed(&mut ws).await;
-    // The Mac settings offer the verified name, not the one the viewer asked for.
+    let mut helper = h.helper(Consent::Manual);
+    let (mut ws, wait) = join_waiting(&h, "device=Spoofed").await;
+    assert_eq!(wait["known"], false, "{wait}");
+    // One request, under the verified name, shown in the helper's panel and the status.
+    let consent = helper.expect("consent").await;
+    assert_eq!(consent["device"], "Studio iPad");
+    assert_eq!(consent["can_always"], true);
+    assert_eq!(consent["known"], false);
     let st = h.desk.status();
-    assert_eq!(st["requests"][0]["id"], "dev-ipad", "{st}");
-    assert_eq!(st["requests"][0]["name"], "Studio iPad", "{st}");
-    // Allowed on the Mac: the request goes away and the same device gets in.
+    let r = &st["requests"][0];
+    assert_eq!(r["name"], "Studio iPad", "{st}");
+    assert_eq!(r["device_id"], "dev-ipad", "{st}");
+    assert_eq!(r["platform"], "ios", "{st}");
+    assert_eq!(r["session"], consent["session"], "{st}");
+    assert_eq!(
+        r["deadline_ms"].as_u64().unwrap() - r["at_ms"].as_u64().unwrap(),
+        5000
+    );
+    // The device cannot answer its own request through the tunnel.
+    let session = session_of(&st);
+    let (code, _) = h
+        .http(
+            "POST",
+            "/api/desktop/requests/answer",
+            Some(json!({ "session": session, "decision": "always" })),
+        )
+        .await;
+    assert_eq!(code, StatusCode::FORBIDDEN);
+    assert!(h.desk.settings().devices.is_empty());
+    // Allow once on the Mac: live, the panel closes, nothing is remembered.
+    assert!(h.desk.answer(&session, Decision::Once, None, Source::Mac));
+    expect_state(&mut ws, "live").await;
+    assert_eq!(
+        helper.expect("consent_cancel").await["session"],
+        json!(session)
+    );
+    assert!(h.desk.settings().devices.is_empty());
+    assert_eq!(h.desk.status()["requests"], json!([]));
+    assert!(
+        !h.desk.answer(&session, Decision::Deny, None, Source::Mac),
+        "a request is answered once"
+    );
+    drop(ws);
+    wait_until(|| h.desk.status()["sessions"] == json!([])).await;
+    // Next time, it asks again.
+    let (_ws, wait) = join_waiting(&h, "").await;
+    assert_eq!(wait["known"], false);
+}
+
+#[tokio::test]
+async fn always_allow_remembers_the_device_and_skips_the_next_prompt() {
+    let h = harness(Opts {
+        path: Path::Tunnel(Some(("dev-iphone", "iPhone"))),
+        ..Opts::default()
+    })
+    .await;
+    let _helper = h.helper(Consent::Manual);
+    let (mut ws, _) = join_waiting(&h, "").await;
+    let session = session_of(&h.desk.status());
+    assert!(h.desk.answer(&session, Decision::Always, None, Source::Mac));
+    expect_state(&mut ws, "live").await;
+    let s = h.desk.settings();
+    assert_eq!(s.devices.len(), 1);
+    let d = &s.devices[0];
+    assert_eq!(
+        (d.id.as_str(), d.name.as_str(), d.platform.as_str()),
+        ("dev-iphone", "iPhone", "ios")
+    );
+    assert!(!d.ask, "always allowed devices do not ask");
+    assert!(d.added_ms > 0);
+    wait_until(|| h.desk.settings().devices[0].last_ms > 0).await;
+    // Saved to desktop.json.
+    assert_eq!(settings::load(h._dir.path()).devices[0].id, "dev-iphone");
+    drop(ws);
+    wait_until(|| h.desk.status()["sessions"] == json!([])).await;
+    // Straight in next time.
+    let _ws = join_live(&h, "").await;
+    // "Ask every time" for that device brings the approval back.
     h.desk
         .update_settings(SettingsPatch {
-            allow_device: Some(AllowedDevice {
-                id: "dev-ipad".into(),
-                name: "Studio iPad".into(),
+            device_ask: Some(super::settings::DeviceAsk {
+                id: "dev-iphone".into(),
+                ask: true,
             }),
             ..Default::default()
         })
         .unwrap();
-    assert_eq!(h.desk.status()["requests"], json!([]));
+    let (_ws2, wait) = join_waiting(&h, "").await;
+    assert_eq!(wait["known"], true);
+}
+
+#[tokio::test]
+async fn always_allow_from_the_helper_panel_counts_too() {
+    let h = harness(Opts {
+        path: Path::Tunnel(Some(("dev-ipad", "iPad"))),
+        ..Opts::default()
+    })
+    .await;
+    let mut helper = h.helper(Consent::Always);
+    let (mut ws, _) = join_waiting(&h, "").await;
+    expect_state(&mut ws, "live").await;
+    assert!(h.desk.settings().allows("dev-ipad"));
+    // The helper answered itself: it is not told to close its own panel.
+    let rest = helper.drain(Duration::from_millis(200)).await;
+    assert!(
+        rest.iter().all(|c| c["type"] != "consent_cancel"),
+        "{rest:?}"
+    );
+}
+
+#[tokio::test]
+async fn deny_from_the_mac_app_closes_with_declined_and_the_panel() {
+    let h = harness(Opts {
+        ask: true,
+        ..Opts::default()
+    })
+    .await;
+    let mut helper = h.helper(Consent::Manual);
+    let (mut ws, wait) = join_waiting(&h, "device=Laptop").await;
+    assert_eq!(wait["known"], true);
+    let consent = helper.expect("consent").await;
+    assert_eq!(
+        consent["can_always"], false,
+        "no Connect device to remember"
+    );
+    let session = session_of(&h.desk.status());
+    let (code, body) = h
+        .http(
+            "POST",
+            "/api/desktop/requests/answer",
+            Some(json!({ "session": session, "decision": "maybe" })),
+        )
+        .await;
+    assert_eq!(code, StatusCode::BAD_REQUEST, "{body}");
+    let (code, _) = h
+        .http(
+            "POST",
+            "/api/desktop/requests/answer",
+            Some(json!({ "session": session, "decision": "deny" })),
+        )
+        .await;
+    assert_eq!(code, StatusCode::OK);
+    let v = expect_state(&mut ws, "denied").await;
+    assert_eq!(v["message"], super::hub::DECLINED, "{v}");
+    assert!(v.get("reason").is_none(), "{v}");
+    expect_closed(&mut ws).await;
+    assert_eq!(
+        helper.expect("consent_cancel").await["session"],
+        json!(session)
+    );
+    let (code, _) = h
+        .http(
+            "POST",
+            "/api/desktop/requests/answer",
+            Some(json!({ "session": session, "decision": "allow_once" })),
+        )
+        .await;
+    assert_eq!(code, StatusCode::NOT_FOUND, "already answered");
+}
+
+#[tokio::test]
+async fn a_device_that_gives_up_closes_the_request_on_the_mac() {
+    let h = harness(Opts {
+        path: Path::Tunnel(Some(("dev-ipad", "iPad"))),
+        ..Opts::default()
+    })
+    .await;
+    let mut helper = h.helper(Consent::Manual);
+    let (ws, _) = join_waiting(&h, "").await;
+    let consent = helper.expect("consent").await;
+    drop(ws);
+    assert_eq!(
+        helper.expect("consent_cancel").await["session"],
+        consent["session"]
+    );
+    wait_until(|| h.desk.status()["requests"] == json!([])).await;
+}
+
+#[tokio::test]
+async fn a_new_request_of_the_same_device_replaces_the_open_one() {
+    let h = harness(Opts {
+        path: Path::Tunnel(Some(("dev-ipad", "iPad"))),
+        ..Opts::default()
+    })
+    .await;
+    let mut helper = h.helper(Consent::Manual);
+    let (mut first, _) = join_waiting(&h, "").await;
+    let one = helper.expect("consent").await;
+    let (_second, _) = join_waiting(&h, "").await;
+    expect_state(&mut first, "stopped").await;
+    assert_eq!(
+        helper.expect("consent_cancel").await["session"],
+        one["session"]
+    );
+    let two = helper.expect("consent").await;
+    assert_ne!(one["session"], two["session"]);
+    wait_until(|| h.desk.status()["requests"].as_array().map(Vec::len) == Some(1)).await;
+    assert_eq!(h.desk.status()["requests"][0]["session"], two["session"]);
+}
+
+#[tokio::test]
+async fn a_reinstalled_device_is_offered_to_replace_its_old_entry() {
+    let h = harness(Opts {
+        path: Path::Tunnel(Some(("new-iphone", "iPhone"))),
+        devices: vec![AllowedDevice::new("old-iphone", "iPhone")],
+        ..Opts::default()
+    })
+    .await;
+    let _helper = h.helper(Consent::Manual);
+    let (mut ws, wait) = join_waiting(&h, "").await;
+    assert_eq!(wait["known"], false);
+    let st = h.desk.status();
+    assert_eq!(st["requests"][0]["stale"]["id"], "old-iphone", "{st}");
+    let session = session_of(&st);
+    assert!(
+        h.desk
+            .answer(&session, Decision::Always, Some("old-iphone"), Source::Mac)
+    );
+    expect_state(&mut ws, "live").await;
+    let ids: Vec<String> = h
+        .desk
+        .settings()
+        .devices
+        .into_iter()
+        .map(|d| d.id)
+        .collect();
+    assert_eq!(ids, vec!["new-iphone".to_string()]);
+}
+
+#[tokio::test]
+async fn always_allow_from_the_panel_replaces_the_old_entry_of_the_same_name() {
+    let h = harness(Opts {
+        path: Path::Tunnel(Some(("new-iphone", "iPhone"))),
+        devices: vec![
+            AllowedDevice::new("old-iphone", "iPhone"),
+            AllowedDevice::new("ipad", "iPad"),
+        ],
+        ..Opts::default()
+    })
+    .await;
+    let _helper = h.helper(Consent::Always);
+    let (mut ws, _) = join_waiting(&h, "").await;
+    expect_state(&mut ws, "live").await;
+    let ids: Vec<String> = h
+        .desk
+        .settings()
+        .devices
+        .into_iter()
+        .map(|d| d.id)
+        .collect();
+    assert_eq!(ids, vec!["ipad".to_string(), "new-iphone".to_string()]);
+}
+
+#[tokio::test]
+async fn a_revoked_device_loses_its_session_at_once() {
+    let mut allowed = AllowedDevice::new("dev-ipad", "Studio iPad");
+    allowed.ask = false;
+    let h = harness(Opts {
+        path: Path::Tunnel(Some(("dev-ipad", "Studio iPad"))),
+        devices: vec![allowed],
+        ..Opts::default()
+    })
+    .await;
     let _helper = h.helper(Consent::Grant);
-    let mut a = join_live(&h, "").await;
+    let mut a = join_live(&h, "device=Spoofed").await;
     assert_eq!(h.desk.status()["sessions"][0]["device"], "Studio iPad");
-    // Revoked: its session ends at once.
     h.desk
         .update_settings(SettingsPatch {
             revoke_device: Some("dev-ipad".into()),
@@ -1031,10 +1359,7 @@ async fn a_tunnel_viewer_needs_its_device_allowed_on_the_mac() {
 async fn a_tunnel_stream_without_a_known_device_is_refused() {
     let h = harness(Opts {
         path: Path::Tunnel(None),
-        devices: vec![AllowedDevice {
-            id: "dev-ipad".into(),
-            name: "iPad".into(),
-        }],
+        devices: vec![AllowedDevice::new("dev-ipad", "iPad")],
         ..Opts::default()
     })
     .await;
@@ -1046,17 +1371,18 @@ async fn a_tunnel_stream_without_a_known_device_is_refused() {
 
 #[test]
 fn allowed_devices_are_deduplicated_renamed_and_capped() {
-    let d = |id: &str, name: &str| AllowedDevice {
-        id: id.into(),
-        name: name.into(),
-    };
+    let d = |id: &str, name: &str| AllowedDevice::new(id, name);
     let allow = |dev| SettingsPatch {
         allow_device: Some(dev),
         ..Default::default()
     };
     let s = Settings::default().apply(allow(d("a", "Old")));
+    let added = s.devices[0].added_ms;
+    assert!(added > 0, "the date it was allowed is kept");
     let s = s.apply(allow(d("a", "New\u{7}")));
-    assert_eq!(s.devices, vec![d("a", "New")]);
+    assert_eq!(s.devices.len(), 1);
+    assert_eq!(s.devices[0].name, "New");
+    assert_eq!(s.devices[0].added_ms, added);
     assert_eq!(s.apply(allow(d("  ", "Blank"))).devices.len(), 1);
     let mut s = s;
     for i in 0..40 {
@@ -1073,6 +1399,14 @@ fn allowed_devices_are_deduplicated_renamed_and_capped() {
 }
 
 #[test]
+fn devices_allowed_before_always_allow_keep_asking() {
+    let old = r#"{"enabled":true,"ask_each_time":true,"devices":[{"id":"a","name":"iPad"}]}"#;
+    let s: Settings = serde_json::from_str(old).unwrap();
+    assert!(s.devices[0].ask);
+    assert_eq!(s.devices[0].last_ms, 0);
+}
+
+#[test]
 fn every_router_of_a_data_dir_shares_one_desktop() {
     let dir = tempfile::tempdir().unwrap();
     let a = super::shared_desktop(dir.path());
@@ -1081,11 +1415,12 @@ fn every_router_of_a_data_dir_shares_one_desktop() {
         Arc::ptr_eq(&a, &b),
         "the tunnel and local routers must share one hub"
     );
-    a.note_request(super::settings::AllowedDevice {
-        id: "dev_1".into(),
-        name: "iPad".into(),
-    });
-    assert_eq!(b.status()["requests"][0]["id"], "dev_1");
+    a.update_settings(SettingsPatch {
+        allow_device: Some(AllowedDevice::new("dev_1", "iPad")),
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(b.settings().allows("dev_1"));
     let other = tempfile::tempdir().unwrap();
     assert!(!Arc::ptr_eq(&a, &super::shared_desktop(other.path())));
 }

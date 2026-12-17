@@ -1,18 +1,94 @@
 import FondationKit
 import SwiftUI
 
-// Bureau à distance : ligne « Mac » en tête de l'écran Devices, visible quand le démon répond
-// `enabled` à `/api/desktop/status`. Un toucher ouvre RemoteDesktopView en plein écran.
+// Bureau à distance du Mac, côté iPhone et iPad. Deux entrées, aucune dans un projet ni dans un fil :
+// - un bouton « écran » dans la barre du haut de la liste des fils, visible quand le démon répond
+//   `enabled` à `/api/desktop/status` : un toucher ouvre directement le plein écran ;
+// - une ligne « Connect to <Mac> » en tête de l'écran Computers, avec l'état (aide, permissions).
+// Les deux lisent le même état (`MobileRemoteDesktop.shared`), relu par la barre du haut.
 
-struct MobileRemoteDesktopEntry: View {
+@MainActor @Observable
+final class MobileRemoteDesktop {
+    static let shared = MobileRemoteDesktop()
+
+    private(set) var status: DesktopStatus?
+    /// Démon dont vient `status` : un autre environnement ne doit pas montrer le Mac du précédent.
+    private var statusURL: URL?
+    var open = false
+
+    func status(for store: FondationStoreViewModel) -> DesktopStatus? {
+        statusURL == store.baseURL ? status : nil
+    }
+
+    func reload(_ store: FondationStoreViewModel) async {
+        let url = store.baseURL
+        let s = await store.desktopStatus()
+        guard url == store.baseURL else { return }
+        status = s
+        statusURL = url
+    }
+
+    /// Nom affiché : le nom du Mac quand le démon le donne.
+    static func name(_ s: DesktopStatus) -> String {
+        s.macName.isEmpty ? "Mac" : s.macName
+    }
+
+    static func detail(_ s: DesktopStatus) -> String {
+        if s.helper != "connected" && s.helper != "not_running" { return "Helper unavailable on the Mac" }
+        if let p = s.permissions, !p.allGranted { return "Permissions needed on the Mac" }
+        let display = s.displays.first { $0.main } ?? s.displays.first
+        var parts = ["Remote desktop"]
+        if let display { parts.append(display.name) }
+        if !s.sessions.isEmpty { parts.append(s.sessions.count == 1 ? "1 session" : "\(s.sessions.count) sessions") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// Bouton de la barre du haut : présent seulement quand le bureau à distance est activé sur l'hôte.
+/// Il porte la relecture de l'état (toutes les 30 s, et au retour au premier plan).
+struct MobileRemoteDesktopButton: View {
     @Bindable var store: FondationStoreViewModel
-    @State private var status: DesktopStatus?
-    @State private var open = false
+    @State private var model = MobileRemoteDesktop.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         // Jamais vide : un `.task` sur une vue vide ne part pas, et l'état ne serait jamais lu.
+        Group {
+            if let s = model.status(for: store), s.enabled {
+                Button { model.open = true } label: {
+                    Image(systemName: "display").foregroundStyle(T3M.fg)
+                }
+                .accessibilityLabel("Connect to \(MobileRemoteDesktop.name(s))")
+                .accessibilityHint("Shows and controls the Mac's screen")
+            } else {
+                Color.clear.frame(width: 0, height: 0)
+            }
+        }
+        .task(id: store.baseURL) {
+            while !Task.isCancelled {
+                await model.reload(store)
+                try? await Task.sleep(for: .seconds(30))
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await model.reload(store) } }
+        }
+        .fullScreenCover(isPresented: $model.open, onDismiss: { Task { await model.reload(store) } }) {
+            RemoteDesktopView(store: store) { model.open = false }
+        }
+    }
+}
+
+/// Ligne « Connect to <Mac> » de l'écran Computers. Vide quand le bureau à distance est coupé.
+struct MobileRemoteDesktopEntry: View {
+    @Bindable var store: FondationStoreViewModel
+    @State private var model = MobileRemoteDesktop.shared
+    /// L'écran Computers est une feuille : le plein écran part d'ici, pas du bouton de la liste dessous.
+    @State private var open = false
+
+    var body: some View {
         VStack(spacing: 0) {
-            if let s = status, s.enabled {
+            if let s = model.status(for: store), s.enabled {
                 Button { open = true } label: { row(s) }
                     .buttonStyle(.plain)
                     .accessibilityHint("Shows and controls the Mac's screen")
@@ -20,30 +96,20 @@ struct MobileRemoteDesktopEntry: View {
                 Color.clear.frame(height: 0)
             }
         }
-        .task(id: store.baseURL) {
-            // Relu toutes les 10 s : l'interrupteur se change sur le Mac.
-            while !Task.isCancelled {
-                await reload()
-                try? await Task.sleep(for: .seconds(10))
-            }
-        }
-        .fullScreenCover(isPresented: $open, onDismiss: { Task { await reload() } }) {
+        .task(id: store.baseURL) { await model.reload(store) }
+        .fullScreenCover(isPresented: $open, onDismiss: { Task { await model.reload(store) } }) {
             RemoteDesktopView(store: store) { open = false }
         }
     }
 
-    private func reload() async {
-        status = await store.desktopStatus()
-    }
-
     private func row(_ s: DesktopStatus) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: "desktopcomputer")
+            Image(systemName: "display")
                 .font(.system(size: 16)).foregroundStyle(T3M.fg)
                 .frame(width: 32, height: 32)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Mac").font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.fg)
-                Text(detail(s)).font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
+                Text("Connect to \(MobileRemoteDesktop.name(s))").font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.fg)
+                Text(MobileRemoteDesktop.detail(s)).font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
             }
             Spacer(minLength: 8)
             Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.tertiary)
@@ -51,15 +117,5 @@ struct MobileRemoteDesktopEntry: View {
         .padding(.horizontal, 14).padding(.vertical, 12)
         .background(T3M.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .contentShape(Rectangle())
-    }
-
-    private func detail(_ s: DesktopStatus) -> String {
-        if s.helper != "connected" && s.helper != "not_running" { return "Remote desktop · helper unavailable" }
-        if let p = s.permissions, !p.allGranted { return "Remote desktop · permissions needed on the Mac" }
-        let display = s.displays.first { $0.main } ?? s.displays.first
-        var parts = ["Remote desktop"]
-        if let display { parts.append(display.name) }
-        if !s.sessions.isEmpty { parts.append(s.sessions.count == 1 ? "1 session" : "\(s.sessions.count) sessions") }
-        return parts.joined(separator: " · ")
     }
 }

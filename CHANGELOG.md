@@ -32,5 +32,5 @@ in the `VERSION` file; `scripts/release/bump-version.sh` propagates it to Cargo 
 
 - First internal version: `fondationd` daemon and CLI, macOS and iOS apps.
 
-[Unreleased]: https://github.com/QuentinCar0n/fondation/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/QuentinCar0n/fondation/releases/tag/v0.1.0
+[Unreleased]: https://github.com/QuentinCar0n/Fondation/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/QuentinCar0n/Fondation/releases/tag/v0.1.0

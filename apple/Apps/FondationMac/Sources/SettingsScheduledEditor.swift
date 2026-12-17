@@ -426,7 +426,7 @@ struct ScheduledTaskEditorSheet: View {
             HStack {
                 Text("Schedule").font(SFont.ui(13, .medium))
                 Spacer()
-                Picker("Schedule type", selection: Binding(get: { o.mode }, set: setMode)) {
+                Picker("Schedule type", selection: Binding(get: { o.mode }, set: { setMode($0) })) {
                     Text("At a time").tag("fixed_time")
                     Text("Once").tag("once")
                     Text("Every interval").tag("interval")

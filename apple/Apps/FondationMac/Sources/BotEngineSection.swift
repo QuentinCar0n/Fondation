@@ -123,7 +123,7 @@ struct BotEngineSection: View {
 
     private var kindRow: some View {
         row("Engine", style == .settings ? (showsNative ? "The daemon calls the vendor's API with your key and counts what it costs." : "The agent that runs the bot's turns, as for a thread.") : "") {
-            Picker("Engine", selection: Binding(get: { showsNative ? "native" : "provider" }, set: switchKind)) {
+            Picker("Engine", selection: Binding(get: { showsNative ? "native" : "provider" }, set: { switchKind($0) })) {
                 Text("Provider").tag("provider")
                 Text("Native API").tag("native")
             }
@@ -157,14 +157,14 @@ struct BotEngineSection: View {
 
     private var providerRow: some View {
         row("Provider") {
-            SPicker(value: Binding(get: { engine.providerInstanceId ?? "" }, set: setProvider),
+            SPicker(value: Binding(get: { engine.providerInstanceId ?? "" }, set: { setProvider($0) }),
                     options: providerOptions, width: 220, label: "Provider")
         }
     }
 
     private var providerModelRow: some View {
         row("Model") {
-            SPicker(value: Binding(get: { engine.model ?? "" }, set: setProviderModel),
+            SPicker(value: Binding(get: { engine.model ?? "" }, set: { setProviderModel($0) }),
                     options: providerModelOptions, width: 220, label: "Model")
         }
     }
@@ -208,7 +208,7 @@ struct BotEngineSection: View {
 
     private var vendorRow: some View {
         row("Vendor") {
-            SPicker(value: Binding(get: { draft?.vendor ?? "" }, set: setVendor), options: vendorOptions, width: 220, label: "Vendor")
+            SPicker(value: Binding(get: { draft?.vendor ?? "" }, set: { setVendor($0) }), options: vendorOptions, width: 220, label: "Vendor")
         } below: {
             fieldRefusal(.vendor)
         }
@@ -216,7 +216,7 @@ struct BotEngineSection: View {
 
     private var modelRow: some View {
         row("Model") {
-            SPicker(value: Binding(get: { draft?.model ?? "" }, set: setNativeModel), options: nativeModelOptions, width: 220, label: "Model")
+            SPicker(value: Binding(get: { draft?.model ?? "" }, set: { setNativeModel($0) }), options: nativeModelOptions, width: 220, label: "Model")
         } below: {
             fieldRefusal(.model)
         }

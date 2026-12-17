@@ -1,9 +1,0 @@
-[   0.01s] run_state {"kind": "running", "run_id": "run_0b178828", "started_at_ms": 1797358250458, "pending_steers": []}
-[   4.35s] NEW reasoning {"collapsed": true, "duration_ms": null, "text": "", "type": "reasoning"}
-[   4.66s] FIRST_ASSISTANT_TEXT
-[   4.66s] ASSIST new len 137 streaming True
-[  26.81s] ASSIST upd len 137 streaming False
-[  27.43s] run_state {"kind": "awaiting_checkpoint", "run_id": "run_0b178828", "started_at_ms": 1797358250458, "provider_completed_at_ms": 1797358277913, "queued_commands": []}
-[  27.58s] run_state {"kind": "completed", "run_id": "run_0b178828", "duration_ms": 27455}
-[  27.58s] NEW checkpoint {"added": 1, "checkpoint_id": "cp_thr_2588c5ee_1797358277915", "git_ref": "refs/fondation/checkpoints/thr_2588c5ee/1797358277915", "removed": 2, "type": "checkpoint"}
-[  29.59s] END state {"kind": "completed", "run_id": "run_0b178828", "duration_ms": 27455} diff 1 2 title Fix failing test

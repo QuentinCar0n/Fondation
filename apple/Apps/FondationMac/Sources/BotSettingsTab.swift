@@ -114,12 +114,12 @@ struct BotSettingsTab: View {
 
     private var engineSection: some View {
         SSection("Engine") {
-            BotEngineSection(store: store, engine: Binding(get: { bot.engine }, set: setEngine), botId: bot.id,
+            BotEngineSection(store: store, engine: Binding(get: { bot.engine }, set: { setEngine($0) }), botId: bot.id,
                              style: .settings, refusal: engineRefusal, costLimitUsd: bot.limits.maxCostUsdPerDay,
                              saveCostLimit: { d in await applyNow(.maxCostUsdPerDay(Double(d))) })
             if parts.contains(.mode) {
             SRow("Mode", bot.mode.settingsDetail) {
-                SPicker(value: Binding(get: { bot.mode.wire }, set: setMode), options: BotMode.allCases.map { ($0.wire, $0.title) }, width: 160, label: "Mode", details: BotMode.pickerDetails)
+                SPicker(value: Binding(get: { bot.mode.wire }, set: { setMode($0) }), options: BotMode.allCases.map { ($0.wire, $0.title) }, width: 160, label: "Mode", details: BotMode.pickerDetails)
             }
             }
         }

@@ -160,7 +160,7 @@ ios-2f89c118	prouvé	code:apple/Apps/FondationMobile/Sources/MobileSettingsSearc
 ios-2fa9c568	prouvé	code:apple/Apps/FondationMobile/Sources/MobileSettingsVoice.swift:134	pied Microphones identique, phrase Android omise
 ios-300902bd	prouvé		
 ios-3025d371	prouvé	code:apple/Apps/FondationMobile/Sources/MobileSettingsSearchTerms.swift:16	mot-clé T3 lu par MSHomeIndex.search
-ios-308afc59	prouvé	code:apple/Apps/FondationMobile/Sources/MobileWave19ModelSelects.swift:40	repli « Option »
+ios-308afc59	prouvé	code:apple/Apps/FondationMobile/Sources/MobileModelSelects.swift:40	repli « Option »
 ios-30e8bf6f	prouvé	code:apple/Apps/FondationMobile/Sources/MobileSettingsSearchTerms.swift:16	mot-clé T3 lu par MSHomeIndex.search
 ios-31130251	prouvé	code:apple/Apps/FondationMobile/Sources/MobileSettingsSearchTerms.swift:44	mot-clé T3 lu par MSHomeIndex.search
 ios-313bb51e	diff-voulue	code:apple/Apps/FondationMobile/Sources/MobileSettingsEnvUpdate.swift:276	un fondationd lancé par l'app Mac se met à jour depuis le mobile (serverSelfUpdate "app"), le renvoi « Update the desktop app » ne s'applique jamais
@@ -903,7 +903,7 @@ ios-daef94f7	diff-voulue	code:apple/Packages/FondationKit/Sources/FondationKit/S
 ios-de885b44	diff-voulue	code:apple/Apps/FondationMobile/Sources/MobilePRDetail.swift:751	les actions agent d'une PR ouvrent le brouillon du projet ; pas de brouillon worktree « From PR #N »
 ios-e434ccf1	prouvé	code:apple/Apps/FondationMobile/Sources/MobileComposerViews.swift:1262	modèle du fil absent du catalogue : « Unavailable » dans le sélecteur
 ios-ffe5362d	diff-voulue	code:apple/Packages/FondationKit/Sources/FondationKit/GuestShareViews.swift:103	ShellSnapshot sans demandes invitées par fil ; la carte d'attente s'affiche dans le fil
-ios-88df9f2b	prouvé	code:apple/Apps/FondationMobile/Sources/W4MobileSettingsParity.swift:213	enregistrement « Raw audio » nommé « Audio » dans la bande du composer (MobileAttachmentChip)
+ios-88df9f2b	prouvé	code:apple/Apps/FondationMobile/Sources/MobileSettingsSwipeActions.swift:213	enregistrement « Raw audio » nommé « Audio » dans la bande du composer (MobileAttachmentChip)
 ios-c44584c9	prouvé	code:apple/Apps/FondationMobile/Sources/MobileThreadQueue.swift:87	pièce jointe audio d'un message en file : « Audio »
 ios-98c9db9c	prouvé	code:apple/Apps/FondationMobile/Sources/W4MobileScreensParity.swift:282	composer : bouton lecture « Resume thread » quand la file attend sans tour actif
 ios-1db4d91c	ouvert	code:apple/Packages/FondationKit/Sources/FondationKit/TimelineMachineCards.swift:207	carte de passation rendue par FondationKit (hors périmètre de la vague iOS W4E) : avis « This device may not create a link » à ajouter là
@@ -965,8 +965,8 @@ ios-6b29c5ad	diff-voulue	code:apple/Apps/FondationMobile/Sources/MobileShell.swi
 ios-ada463fc	diff-voulue	code:apple/Apps/FondationMobile/Sources/MobileThreadQueue.swift:137	file tenue par fondationd ; pas de boîte d'envoi locale qui rende un message au brouillon après un échec
 ios-f5cf5aef	prouvé	code:apple/Apps/FondationMobile/Sources/MobileShell.swift:235	message en file rendu au brouillon au-delà de la limite
 ios-a919e72d	prouvé	code:apple/Apps/FondationMobile/Sources/MobileUsage.swift:216	résumé en coût : « N sessions · API estimate »
-ios-42ec953b	prouvé	code:apple/Apps/FondationMobile/Sources/W4MobileSettingsParity.swift:311	micro Raw audio : valeur « Recording » ; pilule de dictée « Recording m:ss »
-ios-c7a16276	prouvé	code:apple/Apps/FondationMobile/Sources/W4MobileSettingsParity.swift:310	micro du composer en mode Raw audio (réglage actif, modèle audio) : libellé « Raw audio »
+ios-42ec953b	prouvé	code:apple/Apps/FondationMobile/Sources/MobileSettingsSwipeActions.swift:311	micro Raw audio : valeur « Recording » ; pilule de dictée « Recording m:ss »
+ios-c7a16276	prouvé	code:apple/Apps/FondationMobile/Sources/MobileSettingsSwipeActions.swift:310	micro du composer en mode Raw audio (réglage actif, modèle audio) : libellé « Raw audio »
 ios-83e11625	prouvé	libellé:apple/Apps/FondationMobile/Sources/MobileNoticeCenter.swift:437	pastille en verre en haut de la liste, détails dans une sheet, options de fermeture dans un confirmationDialog (T3 : dépliage en place au-dessus du dock)
 ios-c691a7b2	prouvé	libellé:apple/Apps/FondationMobile/Sources/MobileThreadComposerControls.swift:162	advanced-only (simple : envoi direct selon Follow-up, lot 6)
 ios-61f6a2b2	prouvé	libellé:apple/Apps/FondationMobile/Sources/MobileThreadB1Composer.swift:137	advanced-only (lot 6)

@@ -82,7 +82,7 @@ struct ProvidersSettingsPage: View {
     @State private var configsLoaded = false
     @State private var registryFetched = false
     @State private var modelQuery = ""
-    /// Nom, options et visibilité par modèle (W4SettingsProviderModels.swift).
+    /// Nom, options et visibilité par modèle (SettingsProviderModels.swift).
     @State private var modelMeta: [String: ProviderModelMetaW4] = [:]
     @State private var editingModel: String?
     @State private var updates = ProviderUpdateTracker.shared

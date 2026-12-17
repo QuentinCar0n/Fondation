@@ -22,6 +22,31 @@ if ! git diff --quiet; then
   git checkout-index --all --prefix="$src/"
 fi
 
+# Merge leftovers and large binaries never enter the repository.
+if printf '%s\n' "$staged" | grep -qE '\.(orig|rej)$'; then
+  echo "pre-commit: merge leftovers staged (*.orig, *.rej):" >&2
+  printf '%s\n' "$staged" | grep -E '\.(orig|rej)$' >&2
+  exit 1
+fi
+big=$(printf '%s\n' "$staged" | while IFS= read -r f; do
+  size=$(git cat-file -s ":$f" 2>/dev/null || echo 0)
+  [ "$size" -gt 2097152 ] && echo "$f ($((size / 1048576)) MB)"
+done || true)
+if [ -n "$big" ]; then
+  echo "pre-commit: files over 2 MB staged (keep captures and videos out of git):" >&2
+  echo "$big" >&2
+  exit 1
+fi
+
+rs_staged=$(printf '%s\n' "$staged" | grep -E '\.rs$' || true)
+if [ -n "$rs_staged" ]; then
+  echo "pre-commit: rustfmt --check"
+  (cd "$src" && printf '%s\n' "$rs_staged" | xargs rustfmt --edition 2024 --check) || {
+    echo "pre-commit: run cargo fmt --all, then stage again" >&2
+    exit 1
+  }
+fi
+
 if printf '%s\n' "$staged" | grep -qE '(\.rs|Cargo\.toml|Cargo\.lock)$'; then
   echo "pre-commit: cargo check"
   (cd "$src" && CARGO_TARGET_DIR="$root/target" cargo check -q --workspace --all-targets)

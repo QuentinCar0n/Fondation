@@ -33,7 +33,7 @@ jobs:
       - name: Version is consistent (VERSION, Cargo, Xcode projects)
         run: scripts/release/check-version.sh
       - name: shellcheck
-        run: shellcheck -x scripts/*.sh scripts/release/*.sh
+        run: shellcheck -x scripts/*.sh scripts/*/*.sh scripts/githooks/*
       - name: Source files stay under 1500 lines (scripts/check-file-size.sh)
         run: scripts/check-file-size.sh
       - name: actionlint
@@ -63,6 +63,18 @@ jobs:
         run: cargo test --workspace --locked --no-fail-fast
       - name: fondationd --version
         run: cargo run --quiet --locked -p fondationd -- --version
+
+  deps:
+    name: Unused dependencies (cargo machete)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-machete
+      - name: cargo machete
+        run: cargo machete
 
   linux:
     name: fondationd on Linux (${{ matrix.arch }})

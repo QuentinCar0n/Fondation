@@ -17,7 +17,7 @@ cd "$ROOT/apple/Apps/FondationMac" && xcodegen generate -q
 cd "$ROOT/apple/Apps/FondationMobile" && xcodegen generate -q
 
 echo "== Mac build (Release, Apple Development, automatic)"
-cd "$ROOT/apple/Apps/FondationMac"
+cd "$ROOT/apple/Apps/FondationMac" || exit 1
 xcodebuild -project FondationMac.xcodeproj -scheme FondationMac -configuration Release \
   -destination 'platform=macOS,arch=arm64' -derivedDataPath "$DD/mac" -allowProvisioningUpdates \
   CODE_SIGNING_ALLOWED=YES CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM=$TEAM "${MAC_ENT[@]}" build 2>&1 \
@@ -25,7 +25,7 @@ xcodebuild -project FondationMac.xcodeproj -scheme FondationMac -configuration R
 MAC_STATUS=${PIPESTATUS[0]}
 
 echo "== iOS build for iPad (Release, automatic)"
-cd "$ROOT/apple/Apps/FondationMobile"
+cd "$ROOT/apple/Apps/FondationMobile" || exit 1
 xcodebuild -project FondationMobile.xcodeproj -scheme FondationMobile -configuration Release \
   -destination "id=$IPAD" -derivedDataPath "$DD/ios" -allowProvisioningUpdates \
   CODE_SIGNING_ALLOWED=YES CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM=$TEAM "${IOS_ENT[@]}" build 2>&1 \

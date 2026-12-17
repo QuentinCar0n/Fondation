@@ -78,6 +78,6 @@ screencapture -x -R "$((HX - 20)),$((HY - 30)),320,220" "$OUT/handle-hovered.png
 sleep 1
 ITEMS="$(menu_items)"
 "$AX" "$PID" esc
-grep -qx "Move up" <<<"$ITEMS" && grep -qx "Move down" <<<"$ITEMS" || fail "move handle menu did not open"
+{ grep -qx "Move up" <<<"$ITEMS" && grep -qx "Move down" <<<"$ITEMS"; } || fail "move handle menu did not open"
 echo "ok: move handle menu opens (Move up, Move down)"
 echo "Look at $OUT/handle-not-hovered.png (no grip) and $OUT/handle-hovered.png (grip left of the row)."

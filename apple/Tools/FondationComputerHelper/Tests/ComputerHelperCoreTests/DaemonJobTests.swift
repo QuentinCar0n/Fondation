@@ -135,22 +135,22 @@ struct DaemonJobTests {
         "}",
     ] as [String]).joined(separator: "\n") + "\n"
 
-    /// Output for a loaded job that is not running (`com.ultra.fondation.t3watch`, a weekly
+    /// Output for a loaded job that is not running (`com.example.other`, a weekly
     /// agent), same placeholders: no `pid` line, nested `state = active` in its coalitions.
     static let notRunningSample = ([
-        "gui/503/com.ultra.fondation.t3watch = {",
+        "gui/503/com.example.other = {",
         "\tactive count = 0",
-        "\tpath = /Users/user/Library/LaunchAgents/com.ultra.fondation.t3watch.plist",
+        "\tpath = /Users/user/Library/LaunchAgents/com.example.other.plist",
         "\ttype = LaunchAgent",
         "\tstate = not running",
         "",
-        "\tprogram = /Users/user/Applications/Fondation T3 Watch.app/Contents/MacOS/applet",
+        "\tprogram = /Users/user/Applications/Other.app/Contents/MacOS/applet",
         "\targuments = {",
-        "\t\t/Users/user/Applications/Fondation T3 Watch.app/Contents/MacOS/applet",
+        "\t\t/Users/user/Applications/Other.app/Contents/MacOS/applet",
         "\t}",
         "",
-        "\tstdout path = /Users/user/Library/Logs/fondation-t3watch.log",
-        "\tstderr path = /Users/user/Library/Logs/fondation-t3watch.log",
+        "\tstdout path = /Users/user/Library/Logs/other.log",
+        "\tstderr path = /Users/user/Library/Logs/other.log",
         "\tinherited environment = {",
         "\t\tSSH_AUTH_SOCK => /var/run/com.apple.launchd.AbCdEf1234/Listeners",
         "\t}",
@@ -162,7 +162,7 @@ struct DaemonJobTests {
         "\tenvironment = {",
         "\t\tOSLogRateLimit => 64",
         "\t\tPATH => /usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin",
-        "\t\tXPC_SERVICE_NAME => com.ultra.fondation.t3watch",
+        "\t\tXPC_SERVICE_NAME => com.example.other",
         "\t}",
         "",
         "\tdomain = gui/503 [100000]",
@@ -173,9 +173,9 @@ struct DaemonJobTests {
         "\tlast exit code = 0",
         "",
         "\tevent triggers = {",
-        "\t\tcom.ultra.fondation.t3watch.268435479 => {",
+        "\t\tcom.example.other.268435479 => {",
         "\t\t\tkeepalive = 0",
-        "\t\t\tservice = com.ultra.fondation.t3watch",
+        "\t\t\tservice = com.example.other",
         "\t\t\tstream = com.apple.launchd.calendarinterval",
         "\t\t\tmonitor = com.apple.UserEventAgent-Aqua",
         "\t\t\tdescriptor = {",
@@ -202,7 +202,7 @@ struct DaemonJobTests {
         "\t\ttype = resource",
         "\t\tstate = active",
         "\t\tactive count = 1",
-        "\t\tname = com.ultra.fondation.t3watch",
+        "\t\tname = com.example.other",
         "\t}",
         "",
         "\tjetsam coalition = {",
@@ -210,7 +210,7 @@ struct DaemonJobTests {
         "\t\ttype = jetsam",
         "\t\tstate = active",
         "\t\tactive count = 1",
-        "\t\tname = com.ultra.fondation.t3watch",
+        "\t\tname = com.example.other",
         "\t}",
         "",
         "\tspawn type = background (5)",
@@ -244,7 +244,7 @@ struct DaemonJobTests {
     }
 
     @Test func parsesARealJobThatIsNotRunning() throws {
-        let target = "gui/503/com.ultra.fondation.t3watch"
+        let target = "gui/503/com.example.other"
         let job = try #require(LaunchdJobInfo.parse(launchctlPrint: Self.notRunningSample, target: target))
         #expect(job.state == "not running")
         #expect(job.pid == nil)

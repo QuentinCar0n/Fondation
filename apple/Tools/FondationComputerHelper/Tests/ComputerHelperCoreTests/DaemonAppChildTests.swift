@@ -30,6 +30,10 @@ struct AppChildScenario: Sendable {
     var parentExecutable: String?
     var peerExecutable: String?
     var arguments: [String]?
+    /// What the app registered (`app_register_child`): app pid 900 version 77, child pid 4242
+    /// version 55. `nil`: nothing registered.
+    var registration: AppChildRegistry.Entry? = AppChildRegistry.Entry(
+        app: ProcessIdentity(pid: 900, version: 77), child: ProcessIdentity(pid: 4242, version: 55))
 
     init() {
         let base = NSTemporaryDirectory() + "fondation-child-\(UUID().uuidString)"
@@ -65,6 +69,14 @@ struct AppChildScenario: Sendable {
     }
 
     func check(policy: AppParentPolicy = AppChildScenario.policy, dataDir: String? = nil) -> DaemonAppChildCheck {
+        let registry = AppChildRegistry.inMemory()
+        if let entry = registration { registry.register(app: entry.app, child: entry.child) }
+        return DaemonAppChildCheck(
+            dataDir: dataDir ?? self.dataDir, policy: policy, lookups: lookups(), registry: registry)
+    }
+
+    /// Fresh lookups (their call counters start at 0).
+    func lookups() -> ProcessLookups {
         let s = self
         let parentCalls = Counter()
         let parentTokenCalls = Counter()
@@ -94,11 +106,18 @@ struct AppChildScenario: Sendable {
                 pid == s.peerPid ? s.peerExecutable : (pid == s.parentPid ? s.parentExecutable : nil)
             },
             arguments: { pid in pid == s.peerPid ? s.arguments : nil })
-        return DaemonAppChildCheck(dataDir: dataDir ?? self.dataDir, policy: policy, lookups: lookups)
+        return lookups
     }
 
     func accepts(signedExecutable: String? = nil, policy: AppParentPolicy = AppChildScenario.policy) -> Bool {
         check(policy: policy).accepts(peer: peer, signedExecutable: signedExecutable ?? daemon)
+    }
+}
+
+extension AppChildRegistry {
+    /// Every process is current, exits are never watched (tests drive them).
+    static func inMemory(capacity: Int = AppChildRegistry.defaultCapacity) -> AppChildRegistry {
+        AppChildRegistry(capacity: capacity, isCurrent: { _ in true }) { _, _ in {} }
     }
 }
 
@@ -337,7 +356,7 @@ struct DaemonAppChildTests {
         #expect(ProcessArguments.of(pid: 999_999) == nil)
         #expect(ProcessInfoReader.parentPid(of: 0) == nil)
         // This test runner is not a child of the Fondation app.
-        let check = DaemonAppChildCheck.system(dataDir: NSTemporaryDirectory())
+        let check = DaemonAppChildCheck.system(dataDir: NSTemporaryDirectory(), registry: .system())
         let peer = ConnectionPeer(pid: me, auditToken: token)
         #expect(!check.accepts(peer: peer, signedExecutable: ProcessPath.of(pid: me)))
     }

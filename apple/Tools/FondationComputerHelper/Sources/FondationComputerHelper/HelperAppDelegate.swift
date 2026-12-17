@@ -47,19 +47,23 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
             for: mode, tokenPath: HelperLaunch.tokenPath(applicationSupport: support))
         // `imessage_poll` and `imessage_send` (P3): not tools, outside the policy; accepted
         // only from the daemon process (socket peer check: signed fondationd holding the app
-        // daemon's daemon.lock and running as its launchd job or as the app's own child;
-        // never on stdio); they never log
-        // a text or a handle.
+        // daemon's daemon.lock and running as its launchd job or as the app's own child that
+        // the app registered with `app_register_child`; never on stdio); they never log a
+        // text or a handle. The registrations live in this process's memory only.
+        let registry = AppChildRegistry.system()
         let peerCheck =
             mode == .socket
             ? PeerCodeInspector.daemonCheck(
                 helperBundlePath: Bundle.main.bundleURL.path,
                 daemonLockPath: HelperLaunch.daemonLockPath(applicationSupport: support),
-                daemonDataDir: HelperLaunch.computerDir(applicationSupport: support).path)
+                daemonDataDir: HelperLaunch.computerDir(applicationSupport: support).path,
+                registry: registry)
             : DaemonPeerCheck.refuseAll
+        let registrar =
+            mode == .socket ? AppChildRegistrar.system(registry: registry) : AppChildRegistrar.refuseAll
         let router = RequestRouter(
             backend: backend, state: state, auth: auth, extra: MessagesRequests().routerHandler,
-            peerCheck: peerCheck)
+            peerCheck: peerCheck, registrar: registrar)
 
         let tapRunning = backend.startMonitoring(state: state)
         if !tapRunning { log.info("helper_takeover_tap_off") }

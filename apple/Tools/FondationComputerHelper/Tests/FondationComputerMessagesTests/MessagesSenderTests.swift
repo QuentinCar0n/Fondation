@@ -240,7 +240,8 @@ struct MessagesRequestsTests {
         parent: PeerCode? = PeerCode(
             signatureValid: true, signingId: "com.ultra.fondation.mac", verifiedTeamId: "ABCDE12345",
             executablePath: appRoot + "/Fondation.app"),
-        arguments: [String]? = [appDaemon, "up", "--port", "50000", "--data-dir", appDataDir]
+        arguments: [String]? = [appDaemon, "up", "--port", "50000", "--data-dir", appDataDir],
+        registered: Bool = true
     ) -> DaemonAppChildCheck {
         let root = appRoot
         let daemon = appDaemon
@@ -253,9 +254,14 @@ struct MessagesRequestsTests {
                 pid == 4242 ? daemon : (pid == 900 ? root + "/Fondation.app/Contents/MacOS/Fondation" : nil)
             },
             arguments: { $0 == 4242 ? arguments : nil })
+        // What the app registered with `app_register_child`: its child 4242 (pid version 9).
+        let registry = AppChildRegistry(isCurrent: { _ in true }) { _, _ in {} }
+        if registered {
+            registry.register(app: ProcessIdentity(pid: 900, version: 9), child: ProcessIdentity(pid: 4242, version: 9))
+        }
         return DaemonAppChildCheck(
             dataDir: appDataDir, policy: AppParentPolicy(teamId: "ABCDE12345", signingIds: ["com.ultra.fondation.mac"]),
-            lookups: lookups)
+            lookups: lookups, registry: registry)
     }
 
     static func peerCheck(
@@ -394,6 +400,9 @@ struct MessagesRequestsTests {
             Self.appChild(arguments: [Self.appDaemon, "up", "--port", "7433"]),
             Self.appChild(arguments: [Self.appDaemon, "up", "--data-dir", Self.appRoot + "/elsewhere"]),
             Self.appChild(arguments: nil),
+            // The right parent, but the app never registered it (a shell the app started
+            // whose startup file execs fondationd).
+            Self.appChild(registered: false),
         ]
         for appChild in refused {
             let check = Self.peerCheck(lockHolder: { 4242 }, job: { nil }, appChild: appChild)

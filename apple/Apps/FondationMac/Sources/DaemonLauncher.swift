@@ -225,6 +225,8 @@ final class DaemonSupervisor {
         }
         process = proc
         childStartedAt = ContinuousClock.now
+        // The helper serves iMessage to this child only once the app registered it.
+        DaemonHelperRegistration.start(childPid: proc.processIdentifier, dataDir: dataDir)
         return proc
     }
 

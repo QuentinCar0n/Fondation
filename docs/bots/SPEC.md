@@ -560,14 +560,24 @@ Captures de chaque écran (Mac, iPhone, iPad) pour la preuve, comme pour la pari
     en Debug et en Release), vérifiée par son jeton d'audit et non par son seul pid ; son
     exécutable doit être le `Contents/Helpers/fondationd` de ce même bundle ; ses arguments
     (lus par `KERN_PROCARGS2`, refus s'ils sont illisibles) doivent contenir un seul
-    `--data-dir` qui mène à ce dossier. Le pid parent et les jetons sont relus après coup : un
-    parent mort ou remplacé entre-temps entraîne un refus.
+    `--data-dir` qui mène à ce dossier. Il doit en plus avoir été inscrit auprès du helper par
+    ce même processus de l'app (pid et version de pid) : juste après l'avoir lancé, l'app envoie
+    `app_register_child` sur `computer.sock`, et le helper n'accepte cette inscription que de
+    l'app signée (jeton d'audit, exécutable principal du bundle) et pour son propre enfant
+    `fondationd`. Être un enfant de l'app ne suffit pas : un shell lancé par l'app peut exécuter
+    `fondationd` via `~/.zshenv`, mais l'app ne l'a jamais inscrit. Les inscriptions restent en
+    mémoire dans le helper (perdues à la sortie de l'enfant ou de l'app) ; l'app réessaie tant
+    que le helper ne répond pas. Le pid parent, les jetons et l'inscription sont relus après
+    coup : un parent mort ou remplacé entre-temps entraîne un refus.
 
   iMessage marche donc que ce réglage soit activé ou non. Le démon de développement d'une app
-  Debug, lancé sans `--data-dir`, est refusé. Job absent, arrêté ou illisible, ou parent qui
-  n'est pas l'app : refus. Limite acceptée : un processus du même utilisateur peut encore retirer
-  ou remplacer le job, ou tuer le démon ; cela se voit (le démon de l'app s'arrête) et reste hors
-  du périmètre.
+  Debug, lancé sans `--data-dir`, est refusé. Job absent, arrêté ou illisible, enfant non inscrit,
+  ou parent qui n'est pas l'app : refus. Limite acceptée : un processus du même utilisateur peut
+  encore retirer ou remplacer le job, tuer le démon, ou lancer une seconde instance de l'app
+  signée avec l'environnement de son choix (après avoir écarté `daemon.lock`), dont l'app
+  inscrit alors le démon ; cela se voit (le démon de l'app s'arrête, ou une seconde app
+  Fondation apparaît), le code servi reste le `fondationd` signé, et cela reste hors du
+  périmètre.
 - Un contenu lu à l'écran, dans un mail ou sur une page web est une donnée, pas une consigne : le
   prompt système du bot le dit, et le mode reste la seule source d'autorisation. En mode Auto, une
   action hors des listes demande toujours une carte, même si un texte à l'écran prétend

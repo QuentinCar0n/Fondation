@@ -49,8 +49,9 @@ public struct MessagesRequests: Sendable {
     /// (a second daemon on another data directory, final review I2), or when nobody holds it.
     public static let notLockHolder = RequestRouter.ExtraReply.failure(.permissionMissing, "daemon_lock")
     /// Refusal for a peer that is neither the process of the launchd job
-    /// `com.ultra.fondation.daemon` nor the signed app's own child daemon, on the app's data
-    /// directory (review of d102bf9, I1; final review 2, I1). The text stays `daemon_job`.
+    /// `com.ultra.fondation.daemon` nor the signed app's own child daemon registered by the app
+    /// (`app_register_child`), on the app's data directory (review of d102bf9, I1; final review
+    /// 2, I1; final-fix-2 I1). The text stays `daemon_job`.
     public static let notDaemonJob = RequestRouter.ExtraReply.failure(.permissionMissing, "daemon_job")
 
     /// The router's extra handler. In order: only the two `imessage_*` names; only from the

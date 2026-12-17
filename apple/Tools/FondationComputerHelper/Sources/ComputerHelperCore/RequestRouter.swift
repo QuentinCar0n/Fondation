@@ -2,9 +2,11 @@ import Foundation
 
 /// Turns one request line into one reply line.
 ///
-/// Order: decode, token (every request, control ones included), control requests, then the
-/// twelve tools with the stop, lock, takeover and never captured checks. Control requests
-/// are handled here without the backend, except `status` and `inspect`.
+/// Order: decode, `app_register_child` (the only request without the token: it is
+/// authenticated by the peer's code signature, `AppChildRegistrar`), token (every other
+/// request, control ones included), control requests, then the twelve tools with the stop,
+/// lock, takeover and never captured checks. Control requests are handled here without the
+/// backend, except `status` and `inspect`.
 ///
 /// A name that is none of those goes to `extra` (the `imessage_*` requests of P3) before
 /// the "unknown tool" refusal. Extra requests are not tools a model can call: they skip the
@@ -52,6 +54,7 @@ public final class RequestRouter: Sendable {
     private let auth: HelperAuth
     private let extra: ExtraHandler?
     private let peerCheck: DaemonPeerCheck
+    private let registrar: AppChildRegistrar
 
     /// Socket mode: `token` gives the expected token at each request (the file may be
     /// rewritten by a restarted daemon). `nil` or `""` refuses every request.
@@ -63,13 +66,14 @@ public final class RequestRouter: Sendable {
 
     public init(
         backend: any ToolBackend, state: HelperState, auth: HelperAuth, extra: ExtraHandler? = nil,
-        peerCheck: DaemonPeerCheck = .refuseAll
+        peerCheck: DaemonPeerCheck = .refuseAll, registrar: AppChildRegistrar = .refuseAll
     ) {
         self.backend = backend
         self.state = state
         self.auth = auth
         self.extra = extra
         self.peerCheck = peerCheck
+        self.registrar = registrar
     }
 
     /// `peer`: the socket connection's peer; `nil` on stdio (never the daemon for `extra`).
@@ -83,6 +87,9 @@ public final class RequestRouter: Sendable {
         guard let req = try? decoder.decode(HelperRequest.self, from: data) else {
             let id = (try? decoder.decode(IdOnly.self, from: data))?.id ?? ""
             return .failure(id: id, HelperFailure.badRequest.code, HelperFailure.badRequest.message)
+        }
+        if req.tool == AppChildRegistrar.tool {
+            return await registerAppChild(req, peer: peer)
         }
         guard auth.accepts(req.token) else {
             return fail(req.id, .badToken)
@@ -212,6 +219,28 @@ public final class RequestRouter: Sendable {
             return HelperResponse(id: req.id, ok: true, result: result, durationMs: UInt64(max(0, ms)))
         case .failure(let code, let message):
             return .failure(id: req.id, code, message)
+        }
+    }
+
+    /// `app_register_child {"pid": N}` from the signed Fondation app (`AppChildRegistrar`).
+    /// Refusals are fixed words: `app_only` (the caller is not the app), `app_child` (the pid
+    /// is not its own `fondationd` child). No peer (stdio): `app_only`.
+    private func registerAppChild(_ req: HelperRequest, peer: ConnectionPeer?) async -> HelperResponse {
+        let pid: pid_t
+        switch req.args["pid"] {
+        case .int(let value)? where value > 1 && value <= Int64(Int32.max):
+            pid = pid_t(value)
+        default:
+            return fail(req.id, HelperFailure(.invalidArgs, "bad pid"))
+        }
+        let registrar = self.registrar
+        switch await BlockingWork.run({ registrar.register(peer: peer, childPid: pid) }) {
+        case .registered:
+            return .success(id: req.id, result: .object(["registered": .bool(true)]))
+        case .notApp:
+            return .failure(id: req.id, .permissionMissing, "app_only")
+        case .notChild:
+            return .failure(id: req.id, .permissionMissing, "app_child")
         }
     }
 

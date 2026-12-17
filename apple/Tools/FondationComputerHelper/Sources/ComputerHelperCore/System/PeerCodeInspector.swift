@@ -47,9 +47,10 @@ public enum PeerCodeInspector {
         if SecCodeCopyPath(staticCode, [], &url) == errSecSuccess, let url {
             path = (url as URL).resolvingSymlinksInPath().path
         }
+        let main = (info[kSecCodeInfoMainExecutable as String] as? URL)?.resolvingSymlinksInPath().path
         return PeerCode(
             signatureValid: valid, signingId: signingId, verifiedTeamId: verifiedTeam,
-            executablePath: path)
+            executablePath: path, mainExecutablePath: main)
     }
 
     /// The helper's own team identifier, `nil` when it is unsigned or signed ad hoc.
@@ -72,15 +73,18 @@ public enum PeerCodeInspector {
     /// The check the app wires for the socket transport. `daemonLockPath`: the app daemon's
     /// `daemon.lock` (`HelperLaunch.daemonLockPath`). `daemonDataDir`: the app daemon's data
     /// directory (`HelperLaunch.computerDir`), which its launchd job, or the app's own child
-    /// daemon, must name.
+    /// daemon, must name. `registry`: the children the app registered (`AppChildRegistrar`,
+    /// the same instance the router registers into).
     public static func daemonCheck(
-        helperBundlePath: String?, daemonLockPath: String, daemonDataDir: String
+        helperBundlePath: String?, daemonLockPath: String, daemonDataDir: String,
+        registry: AppChildRegistry
     ) -> DaemonPeerCheck {
         let policy = DaemonPeerPolicy.expectation(
             ownTeamId: ownTeamId(), helperBundlePath: helperBundlePath)
         return DaemonPeerCheck(
             policy: policy, lockHolder: { DaemonLockFile.holder(path: daemonLockPath) },
-            daemonJob: .system(dataDir: daemonDataDir), appChild: .system(dataDir: daemonDataDir)
+            daemonJob: .system(dataDir: daemonDataDir),
+            appChild: .system(dataDir: daemonDataDir, registry: registry)
         ) { peer, policy in inspect(peer, policy: policy) }
     }
 

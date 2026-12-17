@@ -78,9 +78,15 @@ public struct ProcessLookups: Sendable {
 /// Final review 2, I1 (Ruling Quentin): the app's own child daemon, when "Keep reachable" is off
 /// and the app starts `fondationd` itself (`DaemonSupervisor.spawnDaemon`, Release builds).
 ///
-/// Accepted only when all hold, looked up at every call (nothing cached):
+/// Accepted only when all hold, looked up at every call (nothing cached but the registry):
 /// - the peer pid still runs the process that connected (pid and pid version of its current
 ///   audit token equal the connection's);
+/// - the peer (pid and pid version) is in `registry`, registered by the app process that is its
+///   parent now, same pid and same pid version (final-fix-2 I1, Ruling Quentin: the app
+///   registers the child it spawned with `app_register_child`, `AppChildRegistrar`). A process
+///   that merely has the app as its parent (a shell the app started, whose startup file execs
+///   `fondationd`; a process that exec'd the app binary after forking the daemon) was never
+///   registered, so it is refused;
 /// - its parent is valid code signed by `policy.teamId` (Apple chain) with one of
 ///   `policy.signingIds`, checked by the parent's audit token; the parent's executable is inside
 ///   that signed bundle (`Contents/MacOS/`);
@@ -89,29 +95,35 @@ public struct ProcessLookups: Sendable {
 /// - its arguments (`KERN_PROCARGS2`, refused when unreadable) start with that program and hold
 ///   one `--data-dir` resolving to `dataDir`; a child started without `--data-dir` (the Debug
 ///   development daemon) is refused;
-/// - afterwards, the peer's parent pid is still the same, and the parent and the peer still
-///   have the audit tokens (pid version) checked above. A parent that died meanwhile makes the
+/// - afterwards, the peer's parent pid is still the same, the parent and the peer still have
+///   the audit tokens (pid version) checked above, and the registration is still there. A parent that died meanwhile makes the
 ///   peer a child of launchd (parent pid 1), and a pid reused by another process has another
 ///   pid version: both are refused.
 public struct DaemonAppChildCheck: Sendable {
     public let dataDir: String
     public let policy: AppParentPolicy
     private let lookups: ProcessLookups
+    /// Children registered by the app (`AppChildRegistrar`), shared with the router.
+    public let registry: AppChildRegistry
 
-    public init(dataDir: String, policy: AppParentPolicy = .fondationApp, lookups: ProcessLookups) {
+    public init(
+        dataDir: String, policy: AppParentPolicy = .fondationApp, lookups: ProcessLookups,
+        registry: AppChildRegistry
+    ) {
         self.dataDir = dataDir
         self.policy = policy
         self.lookups = lookups
+        self.registry = registry
     }
 
-    /// Refuses every peer (no lookup).
-    public static let refuseAll = DaemonAppChildCheck(dataDir: "", lookups: .none)
+    /// Refuses every peer (no lookup, a registry that never keeps anything).
+    public static let refuseAll = DaemonAppChildCheck(dataDir: "", lookups: .none, registry: .none)
 
     /// The real lookups for the Fondation app.
-    public static func system(dataDir: String) -> DaemonAppChildCheck {
+    public static func system(dataDir: String, registry: AppChildRegistry) -> DaemonAppChildCheck {
         DaemonAppChildCheck(
             dataDir: dataDir, policy: .fondationApp,
-            lookups: .system(verifyingTeam: AppParentPolicy.fondationApp.teamId))
+            lookups: .system(verifyingTeam: AppParentPolicy.fondationApp.teamId), registry: registry)
     }
 
     /// `signedExecutable`: the executable path of the peer's validated signature.
@@ -123,6 +135,10 @@ public struct DaemonAppChildCheck: Sendable {
         // The parent: the signed app, by audit token.
         guard let ppid = lookups.parentPid(peer.pid), ppid > 1, ppid != peer.pid,
             let parentToken = lookups.auditToken(ppid), Self.isToken(parentToken, of: ppid)
+        else { return false }
+        // Registered by that very parent process (pid and pid version).
+        guard let me = ProcessIdentity(token: peer.auditToken),
+            let parentId = ProcessIdentity(token: parentToken), registry.parent(of: me) == parentId
         else { return false }
         let parent = lookups.code(parentToken)
         guard policy.accepts(parent), let bundlePath = parent?.executablePath,
@@ -145,9 +161,11 @@ public struct DaemonAppChildCheck: Sendable {
             let wanted = DaemonJobCheck.canonical(dataDir), peerDir == wanted
         else { return false }
 
-        // Nothing changed while we looked: same parent, both processes still the ones checked.
+        // Nothing changed while we looked: same parent, both processes still the ones checked,
+        // still registered.
         guard lookups.parentPid(peer.pid) == ppid, Self.same(lookups.auditToken(ppid), parentToken),
-            Self.same(lookups.auditToken(peer.pid), peer.auditToken)
+            Self.same(lookups.auditToken(peer.pid), peer.auditToken),
+            registry.parent(of: me) == parentId
         else { return false }
         return true
     }
@@ -222,6 +240,12 @@ public enum ProcessArguments {
     /// Layout: `argc` (Int32, host order), the exec path, NUL padding, then `argc` NUL
     /// terminated arguments. `nil` when the buffer is shorter than it claims, an argument is
     /// not UTF-8, or `argc` is out of range.
+    ///
+    /// Known limit (final-fix-2 review, minor 3): an empty argv[0] cannot be told apart from
+    /// the padding, so it is skipped with it and the vector comes out shifted by one (its last
+    /// element then being the first environment string). Callers never trust the vector alone:
+    /// `DaemonAppChildCheck` requires `args[0]` to resolve to the expected `fondationd`, which a
+    /// shifted vector (starting with `up` or another word) never does, so it is refused.
     static func parse(procargs2 bytes: [UInt8]) -> [String]? {
         guard bytes.count >= 4 else { return nil }
         let argc = bytes.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 0, as: Int32.self) }

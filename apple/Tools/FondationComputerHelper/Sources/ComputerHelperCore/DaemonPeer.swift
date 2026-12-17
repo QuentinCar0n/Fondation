@@ -44,16 +44,21 @@ public struct PeerCode: Sendable, Equatable {
     /// Team identifier, set only when the signature chains to Apple and the leaf certificate's
     /// OU is this team (a self-signed certificate can claim any team in its code directory).
     public var verifiedTeamId: String?
-    /// Main executable path, symlinks resolved.
+    /// Path of the signed code, symlinks resolved: the bundle for an app, the file otherwise.
     public var executablePath: String?
+    /// The main executable of the signed code (`kSecCodeInfoMainExecutable`), symlinks
+    /// resolved: `<bundle>/Contents/MacOS/<name>` for an app.
+    public var mainExecutablePath: String?
 
     public init(
-        signatureValid: Bool, signingId: String?, verifiedTeamId: String?, executablePath: String?
+        signatureValid: Bool, signingId: String?, verifiedTeamId: String?, executablePath: String?,
+        mainExecutablePath: String? = nil
     ) {
         self.signatureValid = signatureValid
         self.signingId = signingId
         self.verifiedTeamId = verifiedTeamId
         self.executablePath = executablePath
+        self.mainExecutablePath = mainExecutablePath
     }
 }
 
@@ -117,16 +122,28 @@ public enum DaemonPeerPolicy: Sendable, Equatable {
 /// - `isAppDaemon`: the peer is the app's daemon, in one of two ways, both on the app's data
 ///   directory: the process of the launchd job `com.ultra.fondation.daemon` in `gui/<uid>`
 ///   running an app's `fondationd` ("Keep reachable" on, `DaemonJobCheck`), or the child the
-///   signed Fondation app started from its own bundle ("Keep reachable" off,
-///   `DaemonAppChildCheck`). The signature check is required again for both.
+///   signed Fondation app started from its own bundle and registered with the helper
+///   ("Keep reachable" off, `DaemonAppChildCheck`, `AppChildRegistrar`). The signature check
+///   is required again for both.
 ///
 /// Any `fondationd` passes the first check, including one a bot shell started on another data
 /// directory with symlinks to `computer.sock` and `computer.token` (final review I2). The lock
 /// alone can be beaten by renaming that second daemon's locked `daemon.lock` over the real one
-/// (review of d102bf9, I1); neither the launchd job nor the parent of a process can be changed
-/// by a file, and a bot shell's process is never a child of the app. What remains: a process of
-/// the same user can still boot out or replace the launchd job, or kill the daemon. That is
-/// visible (the app's daemon stops) and out of scope.
+/// (review of d102bf9, I1). The third check closes that rename for the cases a file cannot
+/// change: the launchd job, and a child the app registered itself.
+///
+/// Being a child of the app is not enough on its own (final-fix-2 review, I1): a process of
+/// the user can become one, by exec'ing the app binary after forking a `fondationd`, or through
+/// a shell startup file (`~/.zshenv`) read by a shell the app starts. The app child branch
+/// therefore also requires that the app process registered this very child (pid and pid
+/// version) right after spawning it (`AppChildRegistrar`); a child it did not spawn as its
+/// daemon is never registered.
+///
+/// What remains, the same-user limit: a process of the user can still boot out or replace the
+/// launchd job, kill the daemon, or launch a second instance of the signed app with an
+/// environment of its choice, whose own spawned daemon (genuine signed `fondationd` code) the
+/// app then registers, after renaming `daemon.lock` aside. Each of these is visible (the
+/// app's daemon stops, or a second Fondation appears) and runs only signed Fondation code.
 public struct DaemonPeerCheck: Sendable {
     private let policy: DaemonPeerPolicy
     private let inspect: @Sendable (ConnectionPeer, DaemonPeerPolicy) -> PeerCode?

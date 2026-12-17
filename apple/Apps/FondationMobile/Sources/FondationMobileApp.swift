@@ -71,6 +71,9 @@ struct FondationMobileApp: App {
                     FondationMobileRootView(store: store, voice: voice)
                 } else if UserDefaults.standard.string(forKey: "FONDATION_WEB_SHELL") == "1" {
                     MobileShellView(store: store, voice: voice)
+                } else if PadShell.enabled {
+                    // iPad : onglets adaptables en barre latérale (Pad/PadRoot.swift).
+                    PadRoot(store: store, voice: voice)
                 } else {
                     // Référence : app iOS native de T3 (onglets + pile), voir MobileNativeRoot.swift.
                     MobileNativeRoot(store: store, voice: voice)

@@ -10,14 +10,23 @@ struct MobileRemoteDesktopEntry: View {
     @State private var open = false
 
     var body: some View {
-        Group {
+        // Jamais vide : un `.task` sur une vue vide ne part pas, et l'état ne serait jamais lu.
+        VStack(spacing: 0) {
             if let s = status, s.enabled {
                 Button { open = true } label: { row(s) }
                     .buttonStyle(.plain)
                     .accessibilityHint("Shows and controls the Mac's screen")
+            } else {
+                Color.clear.frame(height: 0)
             }
         }
-        .task(id: store.baseURL) { await reload() }
+        .task(id: store.baseURL) {
+            // Relu toutes les 10 s : l'interrupteur se change sur le Mac.
+            while !Task.isCancelled {
+                await reload()
+                try? await Task.sleep(for: .seconds(10))
+            }
+        }
         .fullScreenCover(isPresented: $open, onDismiss: { Task { await reload() } }) {
             RemoteDesktopView(store: store) { open = false }
         }

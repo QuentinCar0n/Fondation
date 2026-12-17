@@ -58,6 +58,20 @@ public extension FondationStoreViewModel {
         return .success((try? JSONDecoder().decode(BotProactiveSettings.self, from: data)) ?? settings)
     }
 
+    /// Can the bots read Mail, the calendars and reminders on this Mac (SPEC 13.9).
+    func botLocalDataStatus() async -> BotLocalDataStatus? {
+        let (code, data, _) = await proactiveRequest("api/bots/local-data/status")
+        guard (200..<300).contains(code) else { return nil }
+        return try? JSONDecoder().decode(BotLocalDataStatus.self, from: data)
+    }
+
+    /// Shows the Calendars and Reminders prompts on the Mac (once each), then the status.
+    func requestBotLocalDataAccess() async -> BotLocalDataStatus? {
+        let (code, data, _) = await proactiveRequest("api/bots/local-data/request-access", method: "POST")
+        guard (200..<300).contains(code) else { return nil }
+        return try? JSONDecoder().decode(BotLocalDataStatus.self, from: data)
+    }
+
     func botToday(_ id: String) async -> BotTodayFeed? {
         let (code, data, _) = await proactiveRequest("api/bots/\(id)/today")
         guard (200..<300).contains(code) else { return nil }
@@ -215,10 +229,11 @@ public final class BotProactiveStore {
     /// The notice of a finished turn in a proactive bot's home thread (SPEC 13.2): nil for a
     /// quiet check, "✦ <bot>" with the bot's own words for a proactive message or a briefing, the
     /// draft as it is otherwise.
-    public func shape(_ draft: NoticeDraft, bots: [Bot], store: FondationStoreViewModel) async -> NoticeDraft? {
+    public func shape(_ draft: NoticeDraft, bots: [Bot], store: FondationStoreViewModel,
+                      delay: Duration = .milliseconds(1500)) async -> NoticeDraft? {
         guard draft.category == .turnFinished, let threadId = draft.threadId,
               let bot = bots.first(where: { $0.homeThreadId == threadId }) else { return draft }
-        switch await noticeForFinishedTurn(botId: bot.id, store: store) {
+        switch await noticeForFinishedTurn(botId: bot.id, store: store, delay: delay) {
         case .quiet:
             return nil
         case .message(let title, let body):

@@ -29,6 +29,14 @@
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Fondation sends your bot's replies through Messages.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Your Fondation bots read your calendars to prepare your day and warn you about conflicts.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Your Fondation bots read your calendars to prepare your day and warn you about conflicts.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Your Fondation bots read your reminders to follow up on what is due.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>Your Fondation bots read your reminders to follow up on what is due.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Fondation</string>
 	<key>NSPrincipalClass</key>

@@ -202,12 +202,17 @@ pub fn template_settings(t: BotTemplate) -> Option<ProactiveSettings> {
             s.briefings.morning.enabled = true;
             Some(s)
         }
-        BotTemplate::OpsNight => Some(ProactiveSettings {
-            enabled: true,
-            heartbeat_minutes: 15,
-            sources: vec![ProactiveSource::FondationThreads],
-            ..ProactiveSettings::default()
-        }),
+        // A night bot works while the user sleeps: no quiet hours.
+        BotTemplate::OpsNight => {
+            let mut s = ProactiveSettings {
+                enabled: true,
+                heartbeat_minutes: 15,
+                sources: vec![ProactiveSource::FondationThreads],
+                ..ProactiveSettings::default()
+            };
+            s.quiet_hours.enabled = false;
+            Some(s)
+        }
         BotTemplate::AppOperator | BotTemplate::Empty => None,
     }
 }
@@ -483,10 +488,17 @@ pub fn heartbeat_body(rt: &BotsRuntime, bot: &Bot, s: &ProactiveSettings, now: i
     if s.sources.is_empty() {
         parts.push("Sources: your memory and your open loops only.".into());
     } else {
+        let since = state(&rt.store, &bot.id).last_heartbeat_at;
         let lines: Vec<String> = s
             .sources
             .iter()
-            .map(|x| format!("- {}", source_line(*x)))
+            .map(|x| match x {
+                // The tools that read Mail and the calendars here, from the last check (13.9).
+                ProactiveSource::MailCalendar => {
+                    format!("- {}", crate::local_data::heartbeat_line(since, now))
+                }
+                other => format!("- {}", source_line(*other)),
+            })
             .collect();
         parts.push(format!("Check these sources:\n{}", lines.join("\n")));
     }
@@ -538,7 +550,12 @@ pub fn briefing_body(
         let lines: Vec<String> = s
             .sources
             .iter()
-            .map(|x| format!("- {}", source_line(*x)))
+            .map(|x| match x {
+                ProactiveSource::MailCalendar => {
+                    format!("- {}", crate::local_data::briefing_line(slot))
+                }
+                other => format!("- {}", source_line(*other)),
+            })
             .collect();
         parts.push(format!("Sources:\n{}", lines.join("\n")));
     }

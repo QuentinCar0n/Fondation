@@ -149,8 +149,7 @@ use fondation_protocol::{
     OrchestrationCommand, OutboxEffect, PROTOCOL_VERSION, PeerLink, PreviewTabInfo,
     ProviderInstanceConfig, ProviderInstanceStatus, PullRequestDetail, PullRequestSummary,
     ReviewComment, ScheduledTask, SearchHit, ServerSettings, ShellSnapshot, TerminalSnapshot,
-    ThreadSummary, TimelinePage, TurnItem, TurnItemKind, WireFrame, WorkflowDefinition,
-    WorktreeInfo,
+    ThreadSummary, TimelinePage, TurnItem, TurnItemKind, WireFrame, WorktreeInfo,
 };
 use fondation_providers::{ProviderEvent, ProviderRegistry, TurnRequest, default_acp_registry};
 use fondation_pty::PtyManager;
@@ -2040,11 +2039,6 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         )
         .route("/api/schedules/{id}", delete(api_delete_schedule))
         .route("/api/schedules/{id}/run", post(api_run_schedule))
-        .route(
-            "/api/workflows",
-            get(api_list_workflows).post(api_upsert_workflow),
-        )
-        .route("/api/workflows/{id}", delete(api_delete_workflow))
         .route("/api/peers", get(api_list_peers).post(api_upsert_peer))
         .route("/api/peers/{env_id}", delete(api_delete_peer))
         .route("/api/assets", post(api_upload_asset))
@@ -3722,35 +3716,6 @@ async fn api_run_schedule(
         .trigger_scheduled_task(&id)
         .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     Ok(Json(json!({ "triggered": true, "thread_id": tid })))
-}
-
-async fn api_list_workflows(
-    State(rt): State<Arc<FondationRuntime>>,
-) -> Result<Json<Vec<WorkflowDefinition>>, (StatusCode, String)> {
-    rt.store
-        .list_workflows()
-        .map(Json)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
-}
-
-async fn api_upsert_workflow(
-    State(rt): State<Arc<FondationRuntime>>,
-    Json(wf): Json<WorkflowDefinition>,
-) -> Result<Json<WorkflowDefinition>, (StatusCode, String)> {
-    rt.store
-        .upsert_workflow(&wf)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(wf))
-}
-
-async fn api_delete_workflow(
-    State(rt): State<Arc<FondationRuntime>>,
-    AxumPath(id): AxumPath<String>,
-) -> Result<Json<Value>, (StatusCode, String)> {
-    rt.store
-        .delete_workflow(&id)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({ "deleted": id })))
 }
 
 async fn api_list_peers(

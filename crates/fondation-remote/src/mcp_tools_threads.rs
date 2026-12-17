@@ -4,6 +4,8 @@
 //! Each tool calls the code the apps already use for the same job:
 //! - `t3_thread_handoff`: `thread_handoff::api_start` (move to a linked machine), `load` (status).
 //! - `t3_background_wait`: polls the threads' run state (as `task_status` reads it), bounded.
+//! - `t3_workflow`: the Labs definitions and runs routes (`/api/labs/workflows/...`) on this
+//!   daemon's loopback port: list them, or start a run of one definition file.
 //! - `t3_workflow_stop`: the Labs run action route (`/api/labs/workflows/runs/{id}/stop`) on this
 //!   daemon's loopback port, or `CancelRun` on a thread and the members of its workflow block.
 //! - `t3_pending_request`: `open_requests` of the orchestrator state; answers with
@@ -37,6 +39,7 @@ pub fn handles(tool: &str) -> bool {
         tool,
         "t3_thread_handoff"
             | "t3_background_wait"
+            | "t3_workflow"
             | "t3_workflow_stop"
             | "t3_pending_request"
             | "t3_submit_output"
@@ -56,6 +59,7 @@ pub async fn call_tool(
     match tool {
         "t3_thread_handoff" => thread_handoff(rt, args).await,
         "t3_background_wait" => background_wait(rt, args).await,
+        "t3_workflow" => workflow(rt, args).await,
         "t3_workflow_stop" => workflow_stop(rt, args).await,
         "t3_pending_request" => pending_request(rt, args),
         "t3_submit_output" => submit_output(rt, args),
@@ -414,40 +418,100 @@ async fn workflow_stop(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value
 /// Labs runs live in the router state of `workflows_labs.rs`: the stop goes through its route on
 /// this daemon's loopback port (local requests need no token, see `local_guard.rs`).
 async fn stop_labs_run(port: u16, run_id: &str, action: &str) -> Result<Value, String> {
-    if port == 0 {
-        return Err("workflow_stop_unavailable: this daemon has no HTTP port".into());
-    }
     if run_id.contains('/') || run_id.contains("..") {
         return Err(format!("invalid run_id: {run_id}"));
     }
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(10))
-        .no_proxy()
-        .build()
-        .map_err(|e| e.to_string())?;
-    let resp = client
-        .post(format!(
-            "http://127.0.0.1:{port}/api/labs/workflows/runs/{run_id}/{action}"
-        ))
-        .json(&json!({}))
-        .send()
-        .await
-        .map_err(|e| format!("workflow_stop_failed: {e}"))?;
-    let status = resp.status();
-    let text = resp.text().await.unwrap_or_default();
-    if !status.is_success() {
-        return Err(format!(
-            "workflow_stop_failed ({status}): {}",
-            text.trim().trim_matches('"')
-        ));
-    }
-    let run: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    let run = labs_request(
+        port,
+        reqwest::Method::POST,
+        &format!("runs/{run_id}/{action}"),
+        Some(json!({})),
+    )
+    .await
+    .map_err(|e| format!("workflow_stop_failed: {e}"))?;
     Ok(json!({
         "run_id": run_id,
         "action": action,
         "status": run.get("status"),
         "run": run,
     }))
+}
+
+/// One request to the Labs workflow routes (`/api/labs/workflows/{path}`) on the loopback port.
+async fn labs_request(
+    port: u16,
+    method: reqwest::Method,
+    path: &str,
+    body: Option<Value>,
+) -> Result<Value, String> {
+    if port == 0 {
+        return Err("workflows_unavailable: this daemon has no HTTP port".into());
+    }
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .no_proxy()
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut req = client.request(
+        method,
+        format!("http://127.0.0.1:{port}/api/labs/workflows/{path}"),
+    );
+    if let Some(body) = body {
+        req = req.json(&body);
+    }
+    let resp = req.send().await.map_err(|e| e.to_string())?;
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    if !status.is_success() {
+        return Err(format!("({status}): {}", text.trim().trim_matches('"')));
+    }
+    Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
+}
+
+/// `t3_workflow`: `action` list (default) gives the definition files and the runs; run (or
+/// start, execute) starts the definition `file`.
+async fn workflow(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, String> {
+    let port = rt.http_port;
+    match str_arg(args, &["action", "op"]).unwrap_or("list") {
+        "list" => {
+            let defs = labs_request(port, reqwest::Method::GET, "definitions", None)
+                .await
+                .map_err(|e| format!("workflow_list_failed: {e}"))?;
+            let runs = labs_request(port, reqwest::Method::GET, "runs", None)
+                .await
+                .map_err(|e| format!("workflow_list_failed: {e}"))?;
+            Ok(json!({
+                "dir": defs.get("dir"),
+                "definitions": defs.get("files").cloned().unwrap_or_else(|| json!([])),
+                "runs": runs,
+            }))
+        }
+        "run" | "start" | "execute" => {
+            let file = workflow_file(args)?;
+            let mut body = json!({ "file": file });
+            if let Some(subject) = args.get("subject").filter(|v| v.is_object()) {
+                body["subject"] = subject.clone();
+            }
+            let run = labs_request(port, reqwest::Method::POST, "runs", Some(body))
+                .await
+                .map_err(|e| format!("workflow_start_failed: {e}"))?;
+            Ok(json!({
+                "started": true,
+                "run_id": run.get("id"),
+                "file": file,
+                "run": run,
+            }))
+        }
+        other => Err(format!("unknown action {other} (list, run)")),
+    }
+}
+
+/// The definition file a `t3_workflow` run names; `workflows_labs::safe_file` checks it and adds
+/// `.json` when missing.
+fn workflow_file(args: &Value) -> Result<String, String> {
+    let name = str_arg(args, &["file", "workflow", "name", "id"])
+        .ok_or_else(|| "missing file (a workflow definition from action list)".to_string())?;
+    crate::workflows_labs::safe_file(name).map_err(|_| format!("invalid workflow file: {name}"))
 }
 
 /// Child threads of the latest workflow block of a thread that still run.

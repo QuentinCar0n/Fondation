@@ -3,13 +3,17 @@ name: CI
 on:
   push:
     branches: [main, master, "feat/**"]
-    paths-ignore: &docs-only
+    paths-ignore:
       - "docs/**"
       - "docs-spec/**"
       - "design/**"
       - "**/*.md"
   pull_request:
-    paths-ignore: *docs-only
+    paths-ignore:
+      - "docs/**"
+      - "docs-spec/**"
+      - "design/**"
+      - "**/*.md"
   workflow_dispatch:
 
 permissions:

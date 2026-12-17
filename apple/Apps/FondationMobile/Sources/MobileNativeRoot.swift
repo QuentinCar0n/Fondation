@@ -45,6 +45,8 @@ struct MobileNativeRoot: View {
     @Bindable var store: FondationStoreViewModel
     let voice: VoiceController
     @State private var tab: MobileTab = .chats
+    /// iPhone: settings open full screen (the Settings tab is hidden there, see `showSettings`).
+    @State private var phoneSettingsOpen = false
     // Écran d'ouverture fixé avant la première image (MobileLaunchRoute.swift) : l'accueil par défaut.
     @State private var path: [MobileRoute] = MobileLaunchRoute.initialPath()
     /// Liste des chats plein écran par-dessus l'accueil (iPhone, MobileHome.swift).
@@ -100,6 +102,7 @@ struct MobileNativeRoot: View {
             if !MobileWelcomeGate.forced { try? await Task.sleep(for: .seconds(2)) }
             showWelcome = MobileWelcomeGate.shouldShow(store: store)
         }
+        .fullScreenCover(isPresented: $phoneSettingsOpen) { MobileSettingsTab(store: store, onClose: { phoneSettingsOpen = false }) }
         .fullScreenCover(isPresented: $showWelcome) { MobileWelcomeScreen(store: store) { showWelcome = false } }
         .sheet(item: Binding(get: { screenSheet.map(MobileScreensSheetItem.init) }, set: { screenSheet = $0?.route })) { item in
             MobileScreensDestination(store: store, route: item.route) { screenSheet = nil; path = [] }
@@ -158,7 +161,7 @@ struct MobileNativeRoot: View {
                 .toolbar(phone && showsTabBarInChats ? .visible : .hidden, for: .tabBar)
                 .animation(.easeOut(duration: 0.2), value: chatsOpen)
                 .modifier(MobileDockInset(visible: dockVisible && !phone))
-                .onReceive(NotificationCenter.default.publisher(for: MobileScreensIPadEvents.openSettingsName)) { _ in tab = .settings }
+                .onReceive(NotificationCenter.default.publisher(for: MobileScreensIPadEvents.openSettingsName)) { _ in showSettings() }
                 // Thread inconnu du démon (ex. FONDATION_THREAD resté dans les préférences) : retour à la liste.
                 .onReceive(NotificationCenter.default.publisher(for: .fondationThreadNotFound)) { n in
                     guard let id = n.object as? String, case .thread(let top)? = path.last, top == id else { return }
@@ -275,7 +278,7 @@ struct MobileNativeRoot: View {
                                 .navigationTitle("Navigation")
                                 .navigationBarTitleDisplayMode(.inline)
                         } else if MobileScreensIPad.split(sizeClass) && MobileEnvironmentStore.shared.saved.isEmpty && !store.isConnected {
-                            MobileScreensWorkspaceEmptyDetail(tab: .chats, onNewThread: compose, onAddConnection: { tab = .settings })
+                            MobileScreensWorkspaceEmptyDetail(tab: .chats, onNewThread: compose, onAddConnection: { showSettings() })
                                 .navigationTitle("")
                                 .toolbar {
                                     ToolbarItem(placement: .topBarTrailing) {
@@ -348,6 +351,12 @@ struct MobileNativeRoot: View {
         tab != .settings && !(tab == .chats && !path.isEmpty && !topLevelScreenOnTop) && MobileDockState.shared.pushed == 0
     }
 
+    /// iPhone hides the Settings tab (`.hidden(phone)`). Selecting a hidden tab trips a UIKit assertion
+    /// (`-[_UITabModel _setSelectedItem:]`, SIGABRT), so on iPhone settings open full screen, as from the avatar.
+    private func showSettings() {
+        if phone { phoneSettingsOpen = true } else { tab = .settings }
+    }
+
     /// Le faux onglet "New chat" ne se sélectionne jamais : il ouvre le brouillon New chat dans Chats.
     private var tabBinding: Binding<MobileTab> {
         Binding(get: { tab }, set: { new in
@@ -368,7 +377,7 @@ struct MobileNativeRoot: View {
         case .compose: compose()
         case .newThread(let pid): tab = .chats; path = [.draft(pid)]
         case .addProject: tab = .chats; path.append(.screen(.addProject)) // [ios-screens] route poussée comme T3
-        case .tab(let t): tab = t == "usage" ? .usage : .settings
+        case .tab(let t): if t == "usage" { tab = .usage } else { showSettings() }
         case .settings(let title): paletteSheet = .settings(title)
         case .openThread(let id):
             tab = .chats
@@ -434,7 +443,7 @@ struct MobileNativeRoot: View {
         switch d.string(forKey: "FONDATION_TAB") {
         case "prs": tab = .pullRequests
         case "usage": tab = .usage
-        case "settings": tab = .settings
+        case "settings": showSettings()
         case "new": path = [.chooseProject]
         default: break
         }

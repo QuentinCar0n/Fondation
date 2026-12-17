@@ -51,13 +51,9 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      # fmt and clippy block the build once the repository variable CI_STRICT_LINT is "true"
-      # (after the one-time `cargo fmt --all` and clippy cleanup, see docs/release/RELEASING.md).
       - name: cargo fmt --check
-        continue-on-error: ${{ vars.CI_STRICT_LINT != 'true' }}
         run: cargo fmt --all --check
       - name: cargo clippy
-        continue-on-error: ${{ vars.CI_STRICT_LINT != 'true' }}
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: cargo test --workspace
         run: cargo test --workspace --locked --no-fail-fast

@@ -72,7 +72,4 @@ To review before the repository becomes public:
 
 ## Lint state (for CI)
 
-- `cargo fmt --all --check` fails on about 75 files written before CI existed (only the new
-  release files were formatted, to avoid touching other work in progress).
-- `cargo clippy` reports warnings in several crates.
-- CI runs both as non-blocking until `CI_STRICT_LINT=true` (see RELEASING.md, "Lint debt").
+- Resolved on 2026-12-17: the workspace is formatted and clippy-clean, and CI blocks on both.

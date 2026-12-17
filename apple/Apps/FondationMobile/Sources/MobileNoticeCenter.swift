@@ -4,8 +4,8 @@ import UserNotifications
 import FondationKit
 
 // [notices] Mobile-native notices and notification management.
-// - One compact glass pill near the top of the Chats list (Dynamic Island-like), one notice at a time
-//   plus a count; a tap opens a sheet with the details and actions, a swipe up dismisses it.
+// - Banners and the bell inbox come from FondationKit's `NoticeSurfaceHost` (one surface for every
+//   notice); this file only feeds it (host pressure through MSNotifier) and adapts the history.
 // - Notification history: native list of recent notices and agent events (run finished, approval,
 //   question, failure, host health, pull requests) with swipe actions (mark read, mute thread, delete).
 // - Notification preferences shared with MSNotifier (MobileSettingsNotifications.swift): per-event
@@ -137,17 +137,8 @@ struct MobileInboxEntry: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
-/// A notice shown in the pill until it clears or the user dismisses it (errors, information).
-struct MobileTransientNotice: Identifiable, Equatable {
-    let id: String
-    let event: MobileNoticeEvent
-    let title: String
-    let detail: String
-    var threadId: String? = nil
-}
-
 /// iOS face of FondationKit's NoticeCenter: the history and badge live there; this adds the
-/// per-thread mute list and the pill's transient notices.
+/// per-thread mute list.
 @MainActor
 @Observable
 final class MobileNoticeCenter {
@@ -156,7 +147,6 @@ final class MobileNoticeCenter {
     private static let mutedThreadsKey = "fondation.mobile.notify.mutedThreads"
 
     private(set) var mutedThreads: Set<String>
-    private(set) var transient: [MobileTransientNotice] = []
     private var notices: NoticeCenter { NoticeCenter.shared }
 
     var inbox: [MobileInboxEntry] { notices.history.map(MobileInboxEntry.init) }
@@ -190,21 +180,6 @@ final class MobileNoticeCenter {
         UserDefaults.standard.set(Array(mutedThreads).sorted(), forKey: Self.mutedThreadsKey)
     }
 
-    /// Shows a notice in the pill and records it once: the same id again only refreshes it
-    /// (no new animation, no second history entry; NoticeCenter counts the repeat).
-    func post(_ n: MobileTransientNotice) {
-        if let i = transient.firstIndex(where: { $0.id == n.id }) {
-            transient[i] = n
-        } else {
-            transient.insert(n, at: 0)
-        }
-        // The pill shows it already: the history keeps it without a second banner.
-        notices.submit(NoticeDraft(key: "notice.\(n.id)", category: n.event.category, title: n.title, body: n.detail,
-                                   threadId: n.threadId), banner: false)
-    }
-
-    func dismiss(_ id: String) { transient.removeAll { $0.id == id } }
-
     #if DEBUG
     private func seed() {
         let rows: [(NoticeCategory, String, String)] = [
@@ -221,174 +196,33 @@ final class MobileNoticeCenter {
     #endif
 }
 
-// MARK: - Active notices (pill)
+// MARK: - Host pressure
 
-/// What the pill can show, by priority: errors, host pressure, information.
-private struct MobileActiveNotice: Identifiable, Equatable {
-    enum Source: Equatable { case pressure([String]), transient(MobileTransientNotice), banner(NoticeRecord) }
-    let id: String
-    let source: Source
-    let title: String
-    let short: String
-    let event: MobileNoticeEvent
-    let priority: Int
-}
-
-private extension View {
-    /// Liquid Glass on iOS 26, material before.
-    @ViewBuilder func noticeGlass<S: Shape>(_ shape: S, tint: Color) -> some View {
-        if #available(iOS 26.0, *) {
-            self.glassEffect(.regular.tint(tint.opacity(0.12)).interactive(), in: shape)
-        } else {
-            self.background(.regularMaterial, in: shape)
-                .overlay(shape.stroke(tint.opacity(0.25), lineWidth: 0.5))
-                .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
-        }
-    }
-}
-
-/// Top pill of the Chats list. Expanded for a few seconds when a notice arrives, then compact
-/// (icon and short label), like the Dynamic Island. Hidden when nothing needs attention.
-struct MobileNoticePill: View {
+/// Reads the machine's pressure every 20 s while the Chats list is on screen: feeds the thread
+/// row icons (`MobileThreadHostPressureIcon`) and posts a host health notice to NoticeCenter
+/// when a kind appears (history, and a notification when the app is not in front). No view of
+/// its own: banners and the inbox are NoticeCenter's.
+struct MobileHostPressureWatch: View {
     let store: FondationStoreViewModel
-    let onOpenThread: (String) -> Void
     @State private var pressure = MobileHostPressure.shared
-    @State private var center = MobileNoticeCenter.shared
-    @State private var notices_ = NoticeCenter.shared
-    @State private var expanded = true
-    @State private var drag: CGFloat = 0
-    @State private var showSheet = false
-    @State private var announced: String?
     @AppStorage("fondation.mobile.notify.hostHealth") private var hostHealth = true
 
-    private var notices: [MobileActiveNotice] {
-        var out: [MobileActiveNotice] = []
-        for n in center.transient {
-            out.append(.init(id: "t.\(n.id)", source: .transient(n), title: n.title, short: n.title, event: n.event,
-                             priority: n.event == .error ? 0 : 2))
-        }
-        // NoticeCenter banners (other threads) when no composer shows them; machine health stays
-        // with the pressure source below, the pill's own notices with the transient list above.
-        if notices_.composerHosts == 0 {
-            for b in notices_.banners where b.record.category != .hostHealth && !b.record.key.hasPrefix("notice.") {
-                let r = b.record
-                out.append(.init(id: "b.\(r.key)", source: .banner(r), title: r.body.isEmpty ? r.displayTitle : "\(r.displayTitle): \(r.body)",
-                                 short: r.displayTitle, event: MobileNoticeEvent(r.category), priority: r.priority >= .high ? 0 : 2))
-            }
-        }
-        let kinds = store.isConnected && hostHealth ? pressure.shownKinds() : []
-        if let first = kinds.first {
-            let name = store.shell?.environment.name
-            out.append(.init(id: "p.\(kinds.joined(separator: ","))", source: .pressure(kinds),
-                             title: MobileHostPressure.kindTitle(first, name: name),
-                             short: MobileHostPressure.kindTitle(first, name: nil), event: .hostHealth, priority: 1))
-        }
-        return out.sorted { $0.priority < $1.priority }
-    }
-
     var body: some View {
-        let list = notices
-        VStack(spacing: 0) {
-            if let top = list.first {
-                pill(top, count: list.count)
-                    .offset(y: min(0, drag))
-                    .opacity(1 - min(1, Double(-min(0, drag)) / 80))
-                    .gesture(DragGesture(minimumDistance: 8)
-                        .onChanged { drag = $0.translation.height }
-                        .onEnded { v in
-                            if v.translation.height < -30 { dismiss(top) }
-                            withAnimation(.snappy) { drag = 0 }
-                        })
-                    .transition(.move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.8, anchor: .top)))
-                    .id(top.id)
-            }
-        }
-        .animation(.spring(duration: 0.4, bounce: 0.25), value: list.map(\.id))
-        .animation(.spring(duration: 0.35, bounce: 0.2), value: expanded)
-        .sensoryFeedback(trigger: list.first?.id) { _, new in
-            // NoticeCenter banners already played their haptic when they arrived.
-            guard new != nil, let top = list.first, !top.id.hasPrefix("b.") else { return nil }
-            return top.event == .error ? .error : .warning
-        }
-        .task(id: list.first?.id) {
-            guard let top = list.first else { return }
-            expanded = true
-            if announced != top.id {
-                announced = top.id
-                AccessibilityNotification.Announcement(top.title).post()
-            }
-            try? await Task.sleep(for: .seconds(5))
-            if !Task.isCancelled { expanded = false }
-        }
-        .task(id: store.baseURL) {
-            while !Task.isCancelled {
-                let before = Set(pressure.sample?.kinds ?? [])
-                await pressure.refresh(baseURL: store.baseURL)
-                recordPressure(before: before)
-                try? await Task.sleep(for: .seconds(20))
-            }
-        }
-        .sheet(isPresented: $showSheet) {
-            MobileNoticeSheet(store: store, onOpenThread: { id in showSheet = false; onOpenThread(id) })
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
-    }
-
-    private func pill(_ n: MobileActiveNotice, count: Int) -> some View {
-        Button {
-            if case .banner(let r) = n.source, r.threadId != nil { notices_.open(r) } else { showSheet = true }
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: n.event.icon)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(n.event.tint)
-                    .symbolEffect(.pulse, options: .repeat(2), value: n.id)
-                Text(expanded ? n.title : n.short)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(T3M.fg)
-                    .lineLimit(1)
-                    .contentTransition(.opacity)
-                if count > 1 {
-                    Text("+\(count - 1)")
-                        .font(.system(size: 12, weight: .bold).monospacedDigit())
-                        .foregroundStyle(T3M.fg)
-                        .padding(.horizontal, 6).frame(height: 20)
-                        .background(T3M.fg.opacity(0.14), in: Capsule())
-                }
-                if expanded {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(T3M.muted)
-                        .transition(.opacity)
+        Color.clear
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+            .task(id: store.baseURL) {
+                while !Task.isCancelled {
+                    let before = Set(pressure.sample?.kinds ?? [])
+                    await pressure.refresh(baseURL: store.baseURL)
+                    record(before: before)
+                    try? await Task.sleep(for: .seconds(20))
                 }
             }
-            .padding(.horizontal, 14)
-            .frame(height: 40)
-            .noticeGlass(Capsule(), tint: n.event.tint)
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(count > 1 ? "\(n.title), and \(count - 1) more" : n.title)
-        .accessibilityHint("Opens details. Swipe up to dismiss.")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction(named: "Dismiss notice") { dismiss(n) }
-    }
-
-    private func dismiss(_ n: MobileActiveNotice) {
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        withAnimation(.snappy) {
-            switch n.source {
-            case .pressure: pressure.hide(.untilClear)
-            case .transient(let t): center.dismiss(t.id)
-            case .banner(let r): notices_.dismissBanner(r.key)
-            }
-        }
     }
 
     /// A pressure kind that appears is kept in the history (and notifies when the app is not active).
-    private func recordPressure(before: Set<String>) {
+    private func record(before: Set<String>) {
         guard hostHealth, let s = pressure.sample else { return }
         let name = store.shell?.environment.name
         for kind in s.kinds where !before.contains(kind) {
@@ -397,97 +231,6 @@ struct MobileNoticePill: View {
             // NoticeCenter keeps it once per kind and hour, and alerts only when the app is not in front.
             MSNotifier.shared.notifyHostHealth(title: title, body: body, kind: kind)
         }
-    }
-}
-
-// MARK: - Details sheet
-
-struct MobileNoticeSheet: View {
-    let store: FondationStoreViewModel
-    let onOpenThread: (String) -> Void
-    @Environment(\.dismiss) private var close
-    @State private var pressure = MobileHostPressure.shared
-    @State private var center = MobileNoticeCenter.shared
-    @State private var askDismiss = false
-
-    var body: some View {
-        let kinds = store.isConnected ? pressure.shownKinds() : []
-        let name = store.shell?.environment.name
-        NavigationStack {
-            List {
-                ForEach(center.transient) { n in
-                    Section {
-                        Label { Text(n.title).font(.headline) } icon: { Image(systemName: n.event.icon).foregroundStyle(n.event.tint) }
-                        if !n.detail.isEmpty {
-                            Text(n.detail).font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled)
-                        }
-                        if let tid = n.threadId {
-                            Button("Open thread") { center.dismiss(n.id); onOpenThread(tid) }
-                        }
-                        Button("Copy details") { UIPasteboard.general.string = "\(n.title)\n\(n.detail)" }
-                        Button("Dismiss", role: .destructive) { withAnimation { center.dismiss(n.id) } }
-                    }
-                }
-                if let first = kinds.first {
-                    Section {
-                        Label { Text(MobileHostPressure.kindTitle(first, name: name)).font(.headline) } icon: {
-                            Image(systemName: MobileNoticeEvent.hostHealth.icon).foregroundStyle(T3M.warning)
-                        }
-                        ForEach(kinds, id: \.self) { kind in
-                            VStack(alignment: .leading, spacing: 4) {
-                                if kinds.count > 1 {
-                                    Text(MobileHostPressure.kindTitle(kind, name: name)).font(.subheadline.weight(.medium))
-                                }
-                                Text(MobileHostPressure.explanation(kind, diskFree: pressure.sample?.disk_free_bytes))
-                                    .font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        }
-                        Button("Dismiss notice") { askDismiss = true }
-                    }
-                    if let agents = pressure.sample?.heaviest_agents, !agents.isEmpty {
-                        Section("Heaviest agents") {
-                            ForEach(agents) { a in
-                                MobileHostPressureAgentRow(store: store, agent: a, onOpenThread: onOpenThread)
-                            }
-                        }
-                    }
-                }
-                if center.transient.isEmpty && kinds.isEmpty {
-                    ContentUnavailableView("All clear", systemImage: "checkmark.circle",
-                                           description: Text("Nothing needs your attention right now."))
-                        .listRowBackground(Color.clear)
-                }
-                Section {
-                    NavigationLink {
-                        MobileNotificationInbox(onOpenThread: onOpenThread)
-                    } label: {
-                        LabeledContent {
-                            if center.unreadCount > 0 { Text("\(center.unreadCount) unread") }
-                        } label: {
-                            Label("Notification history", systemImage: "bell")
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Notices")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { close() } }
-            }
-            // T3 HostPressurePill "Dismiss notice": Until it clears / 1 hour / Tomorrow.
-            .confirmationDialog("Dismiss notice", isPresented: $askDismiss, titleVisibility: .visible) {
-                Button("Until it clears") { hide(.untilClear) }
-                Button("1 hour") { hide(.hour) }
-                Button("Tomorrow") { hide(.tomorrow) }
-                Button("Cancel", role: .cancel) {}
-            }
-        }
-    }
-
-    private func hide(_ h: MobileHostPressure.Hide) {
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        withAnimation { pressure.hide(h) }
-        if center.transient.isEmpty { close() }
     }
 }
 

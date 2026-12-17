@@ -37,13 +37,25 @@ enum MSTest {
 struct MSDebugDeepLinks: ViewModifier {
     @Bindable var store: FondationStoreViewModel
     @State private var missingDraftPicker = false
+    @State private var about = false
 
     func body(content: Content) -> some View {
         #if DEBUG
         content
             .onOpenURL { url in
-                guard url.scheme == "fondation", url.host == "debug", url.path == "/scheduled-task-picker" else { return }
-                missingDraftPicker = true
+                guard url.scheme == "fondation", url.host == "debug" else { return }
+                switch url.path {
+                case "/scheduled-task-picker": missingDraftPicker = true
+                // [notices] fondation://debug/notices posts sample requests; /inbox opens the inbox.
+                case "/notices": AppNoticeSources.postSamples()
+                case "/inbox": NoticeCenter.shared.inboxPresented = true
+                // [ui-mode] fondation://debug/about opens About (simple / advanced toggle).
+                case "/about": about = true
+                default: break
+                }
+            }
+            .sheet(isPresented: $about) {
+                NavigationStack { MobileAboutSettings(store: store) }
             }
             .sheet(isPresented: $missingDraftPicker) {
                 NavigationStack {

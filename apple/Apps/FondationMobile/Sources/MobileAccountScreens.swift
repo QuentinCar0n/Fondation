@@ -196,7 +196,7 @@ struct MobileAccountSignIn: View {
                 if account.providers.github {
                     MSActionRow(icon: AccountProviderStyle.iconToken("github"), label: "Sign in with GitHub", separated: true, chevron: false) {
                         Task {
-                            guard let back = try? await auth.webSignIn(account.api.githubStartURL) else { return }
+                            guard let back = try? await auth.webSignIn(account.beginGitHubSignIn()) else { return }
                             await account.handle(url: back)
                         }
                     }
@@ -275,7 +275,9 @@ struct MobileAccountProfile: View {
                     }
                 }
             }
-            MobileAccountHostRequests()
+            // Plan, 3.3 : machines en attente et approbations passent par le centre de notifications ;
+            // la liste détaillée reste en mode avancé.
+            MobileAccountHostRequests().advancedOnly()
             if let notice = account.connectNotice {
                 Text(notice).font(MSType.footnote).foregroundStyle(T3M.muted).padding(.horizontal, MSMetrics.hig.textInset)
                     .onTapGesture { account.connectNotice = nil }
@@ -330,7 +332,10 @@ struct MobileAccountProfile: View {
                 MobileAccountMachineRow(machine: m, phase: m.host.flatMap { account.tunnelPhases[$0.id] },
                                         isRoot: m.device?.id == account.profile?.rootDeviceID,
                                         connect: { h in MobileAccountConnect.connect(h, store: store) },
-                                        approve: { d in Task { await account.approve(d) } },
+                                        approve: { d in
+                                            // [notices] Through the notice center: banner, bell and notification follow.
+                                            Task { await NoticeCenter.shared.answer(AppNoticeID.accountDevice(d.id), action: AppNoticeAction.approve.id) { await account.approve(d) } }
+                                        },
                                         deregister: { deregistering = $0 },
                                         revoke: { revoking = $0 })
                 MSSeparator(icon: true)
@@ -732,8 +737,6 @@ struct MobileAccountEnvironmentsSection: View {
 struct MobileAccountRootModifier: ViewModifier {
     @Bindable var store: FondationStoreViewModel
     @State private var account = AccountStore.shared
-    @State private var asking: AccountDeviceRecord?
-    @State private var answered: Set<String> = []
     /// T3 « New device signed in to <environnement> » : appareils approuvés depuis la dernière visite.
     @State private var newDevices: [AccountDeviceRecord] = []
     private static let seenKey = "fondation.mobile.connectDevicesSeen"
@@ -762,17 +765,12 @@ struct MobileAccountRootModifier: ViewModifier {
                     await account.reload()
                     guard account.isApproved else { continue }
                     await MobileAccountConnect.autoConnect(store: store)
-                    if asking == nil, let d = account.pendingDevices.first(where: { !answered.contains($0.id) }) { asking = d }
-                    if asking == nil && newDevices.isEmpty { announceNewDevices() }
+                    // [notices] A device waiting for approval is a notice (AppNoticeSources, FondationKit):
+                    // banner, bell and notification with Approve / Deny, instead of an alert here.
+                    if newDevices.isEmpty { announceNewDevices() }
                 }
             }
-            .alert("Approve this device?", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), presenting: asking) { d in
-                Button("Deny", role: .destructive) { answered.insert(d.id); Task { await account.deny(d) } }
-                Button("Approve") { answered.insert(d.id); Task { await account.approve(d) } }
-            } message: { d in
-                Text("\(d.name) wants to join your Fondation account. It shows code \(d.approvalCode). Approve it only if that code matches.")
-            }
-            .alert(AccountNewDeviceNotice.title(hosts: account.hosts.map(\.name)), isPresented: Binding(get: { !newDevices.isEmpty && asking == nil && !account.hosts.isEmpty }, set: { if !$0 { markSeen() } })) {
+            .alert(AccountNewDeviceNotice.title(hosts: account.hosts.map(\.name)), isPresented: Binding(get: { !newDevices.isEmpty && !account.hosts.isEmpty }, set: { if !$0 { markSeen() } })) {
                 Button("OK") { markSeen() }
             } message: {
                 Text(AccountNewDeviceNotice.message(devices: newDevices.map(\.name), hostCount: account.hosts.count))

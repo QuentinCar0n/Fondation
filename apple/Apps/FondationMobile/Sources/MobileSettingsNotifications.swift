@@ -2,6 +2,7 @@ import SwiftUI
 import UserNotifications
 import BackgroundTasks
 import FondationKit
+import FondationWidgetCore
 
 // « Notifications » de T3 iOS (SettingsNotificationsRouteScreen.tsx). T3 pousse ses alertes par le
 // relais T3 Connect (compte cloud). Fondation les produit sur l'appareil : MSNotifier suit l'état des
@@ -28,7 +29,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     private let deliverer = SystemNoticeDeliverer()
     /// [push] A notification tapped before the store was ready (cold launch from a push).
-    private var pendingTap: (action: String, key: String?, threadId: String?, text: String?)?
+    private var pendingTap: (action: String, key: String?, threadId: String?, requestId: String?, text: String?)?
     /// [push] Last registration body sent to the machine, to skip identical writes.
     private var lastRegistration: Data?
 
@@ -55,7 +56,8 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         self.store = store
         let center = UNUserNotificationCenter.current()
         center.delegate = self
-        center.setNotificationCategories(Self.categories)
+        // [notices] Also the buttons of actionable notices (device approvals, remote desktop).
+        center.setNotificationCategories(Self.categories.union(SystemAppNoticeDelivery.categories))
         configureNoticeCenter(store)
         NoticePresenceSync.shared.start(platform: "ios") { [weak store] in store?.isConnected == true ? store?.baseURL : nil }
         MSPush.shared.start()
@@ -64,7 +66,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
             Task { [weak self] in
                 // Let the navigation stack appear before opening the thread.
                 try? await Task.sleep(for: .milliseconds(600))
-                await self?.handle(action: tap.action, key: tap.key, threadId: tap.threadId, text: tap.text)
+                await self?.handle(action: tap.action, key: tap.key, threadId: tap.threadId, requestId: tap.requestId, text: tap.text)
             }
         }
         // [bots] Today feeds of every bot, so a proactive bot's finished turn is told apart.
@@ -90,7 +92,10 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
             case .pullRequest, .info: return Category.info
             }
         }
-        deliverer.extraInfo = { MobileBotActivity.userInfo($0) } // [bots] the card a notification answers
+        deliverer.extraInfo = { r in
+            // [bots] the card a notification answers; other threads: the approval request it shows.
+            MobileBotActivity.userInfo(r).merging(MSNotificationActions.approvalUserInfo(r)) { bot, _ in bot }
+        }
         nc.deliverer = deliverer
         nc.appActive = { UIApplication.shared.applicationState == .active }
         nc.viewingThreadId = { [weak store] in store?.selectedThreadId }
@@ -147,7 +152,12 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
             // (BotProactiveStore.shape, SPEC 13.7).
             for d in change.drafts {
                 guard let shaped = await BotProactiveStore.shared.shape(d, bots: store.bots, store: store) else { continue }
-                nc.submit(shaped != d ? shaped : await MobileBotActivity.notice(for: d, store: store))
+                var n = shaped != d ? shaped : await MobileBotActivity.notice(for: d, store: store)
+                // Approve / Deny on the notification answer the request it was posted for, never a later one.
+                if n.category == .approval, n.occurrence?.hasPrefix(FondationBotNotice.cardOccurrence("")) != true {
+                    n = await MSNotificationActions.bindApproval(n, base: store.baseURL)
+                }
+                nc.submit(n)
             }
         }
         await checkPullRequests(store)
@@ -164,7 +174,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// Santé de la machine (MobileNoticePill) : une notice par type et par heure ; NoticeCenter
+    /// Santé de la machine (MobileHostPressureWatch) : une notice par type et par heure ; NoticeCenter
     /// décide de l'alerte (seulement hors de l'app, jamais deux fois).
     func notifyHostHealth(title: String, body: String, kind: String) {
         NoticeCenter.shared.submit(NoticeDraft(key: NoticeKeys.host(kind), occurrence: "\(Int(Date().timeIntervalSince1970 / 3600))",
@@ -266,6 +276,8 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         // banner speaks. Other notifications (browser intervention) keep the full presentation.
         // [push] A push about the thread on screen is not shown at all.
         let info = notification.request.content.userInfo
+        // [notices] Actionable notices: the in-app banner speaks while the app is in front.
+        if let options = NoticeCenter.foregroundPresentation(info) { return options }
         guard info["noticeKey"] != nil else { return [.banner, .sound, .list] }
         let thread = info["threadId"] as? String
         let onScreen = await MainActor.run {
@@ -277,12 +289,14 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let action = response.actionIdentifier
         let info = response.notification.request.content.userInfo
+        // [notices] Approve / Deny / Allow on an actionable notice: answered once, everywhere.
+        if await NoticeCenter.shared.handleSystemResponse(actionIdentifier: action, noticeId: NoticeCenter.noticeId(info)) { return }
         let threadId = info["threadId"] as? String
         let key = info["noticeKey"] as? String
         let text = (response as? UNTextInputNotificationResponse)?.userText
         // [bots] A card in a bot's home thread: Approve / Deny answer the notified card only,
         // never the latest open one (MobileBotActivity.respond).
-        if action == Action.approve || action == Action.deny, info["botCard"] != nil || info["requestId"] != nil {
+        if action == Action.approve || action == Action.deny, info["botCard"] != nil {
             if let key { await MainActor.run { NoticeCenter.shared.setRead(key, true) } }
             if let rid = info["requestId"] as? String, let threadId {
                 await MobileBotActivity.respond(threadId: threadId, requestId: rid, approve: action == Action.approve)
@@ -291,64 +305,123 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
             }
             return
         }
-        await handle(action: action, key: key, threadId: threadId, text: text)
+        // The approval request the notification was posted for (local notice or push).
+        let requestId = (info[MSNotificationActions.requestIdKey] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        await handle(action: action, key: key, threadId: threadId, requestId: requestId, text: text)
     }
 
-    private func handle(action: String, key: String?, threadId: String?, text: String?) async {
-        if let key { NoticeCenter.shared.setRead(key, true) }
-        if let threadId { NoticeCenter.shared.markThreadReadLocally(threadId) }
+    private func handle(action: String, key: String?, threadId: String?, requestId: String?, text: String?) async {
+        // An answer that fails keeps its notice unread: the failure notification says to open the app.
+        let answers = action == Action.approve || action == Action.deny || action == Action.reply
+        if !answers { markRead(key: key, threadId: threadId) }
         guard let threadId else { return }
         guard let store else {
             // [push] Cold launch from a notification: replayed once the store starts.
-            pendingTap = (action, key, threadId, text)
+            pendingTap = (action, key, threadId, requestId, text)
             return
         }
         switch action {
         case UNNotificationDefaultActionIdentifier:
             NotificationCenter.default.post(name: .mobileB2PushThread, object: threadId)
         case Action.approve, Action.deny:
-            await MSNotificationActions.respondApproval(base: store.baseURL, threadId: threadId, approve: action == Action.approve)
+            if await MSNotificationActions.respondApproval(base: store.baseURL, threadId: threadId, requestId: requestId,
+                                                           approve: action == Action.approve) {
+                markRead(key: key, threadId: threadId)
+            }
         case Action.reply:
             guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
             let working = store.shell?.activeThreads.first { $0.id == threadId }?.runState.isWorking == true
-            if await MSNotificationActions.answerQuestion(base: store.baseURL, threadId: threadId, text: text) { break }
-            if working { await store.queueTurn(threadId: threadId, text: text) } else {
-                await MSNotificationActions.sendTurn(base: store.baseURL, threadId: threadId, text: text)
+            let sent: Bool
+            switch await MSNotificationActions.answerQuestion(base: store.baseURL, threadId: threadId, text: text) {
+            case .some(let ok): sent = ok
+            case .none:
+                if working { await store.queueTurn(threadId: threadId, text: text); sent = true } else {
+                    sent = await MSNotificationActions.sendTurn(base: store.baseURL, threadId: threadId, text: text)
+                }
             }
+            if sent { markRead(key: key, threadId: threadId) } else { MSNotificationActions.postFailure() }
         default: break
         }
         await store.refreshShell()
+    }
+
+    private func markRead(key: String?, threadId: String?) {
+        if let key { NoticeCenter.shared.setRead(key, true) }
+        if let threadId { NoticeCenter.shared.markThreadReadLocally(threadId) }
     }
 }
 
 /// Réponses envoyées depuis une notification, sans changer le fil ouvert dans l'app.
 enum MSNotificationActions {
+    /// Clé `userInfo` de la demande d'approbation qu'une notification montre (notice locale ou push).
+    static let requestIdKey = "requestId"
+    private static let approvalPrefix = "approval:"
+
+    /// Notice d'approbation d'un fil (hors bot) : liée à la demande ouverte qu'elle annonce, via son
+    /// occurrence. Sans page à temps, elle reste sans demande et Approve / Deny n'envoient rien.
+    static func bindApproval(_ d: NoticeDraft, base: URL) async -> NoticeDraft {
+        guard let tid = d.threadId,
+              let rid = await openRequest(base: base, threadId: tid, type: "approval_request")?.kind.requestId else { return d }
+        var out = d
+        out.occurrence = approvalPrefix + rid
+        return out
+    }
+
+    /// `userInfo` d'une notice d'approbation liée : la demande qu'Approve / Deny peuvent viser.
+    nonisolated static func approvalUserInfo(_ r: NoticeRecord) -> [String: String] {
+        guard r.category == .approval, let o = r.occurrence, o.hasPrefix(approvalPrefix) else { return [:] }
+        let rid = String(o.dropFirst(approvalPrefix.count))
+        return rid.isEmpty ? [:] : [requestIdKey: rid]
+    }
+
     /// Dernière demande ouverte d'un type (`approval_request`, `user_input_request`) dans la page du fil.
     static func openRequest(base: URL, threadId: String, type: String) async -> TurnItem? {
-        guard let (data, resp) = try? await URLSession.shared.data(from: base.appendingPathComponent("api/threads/\(threadId)")),
-              (resp as? HTTPURLResponse)?.statusCode == 200,
-              let page = try? JSONDecoder().decode(TimelinePage.self, from: data) else { return nil }
+        guard let page = await page(base: base, threadId: threadId) else { return nil }
         return page.items.last { item in
             guard item.kind.type == type, item.kind.requestId != nil else { return false }
             return type == "approval_request" ? item.kind.decision == nil : (item.kind.answer == nil && item.kind.answers == nil)
         }
     }
 
-    static func respondApproval(base: URL, threadId: String, approve: Bool) async {
-        guard let rid = await openRequest(base: base, threadId: threadId, type: "approval_request")?.kind.requestId else { return }
-        let decision: Any = approve ? "approve_once" : ["deny": ["feedback": NSNull()]]
-        await dispatch(base: base, ["type": "respond_approval", "thread_id": threadId, "request_id": rid, "decision": decision])
+    private static func page(base: URL, threadId: String) async -> TimelinePage? {
+        guard let (data, resp) = try? await URLSession.shared.data(from: base.appendingPathComponent("api/threads/\(threadId)")),
+              (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return try? JSONDecoder().decode(TimelinePage.self, from: data)
     }
 
-    /// Réponse à une question simple (une seule question, sans choix multiples). Faux sinon.
-    static func answerQuestion(base: URL, threadId: String, text: String) async -> Bool {
-        guard let item = await openRequest(base: base, threadId: threadId, type: "user_input_request"),
-              let rid = item.kind.requestId, (item.kind.questions ?? []).count <= 1, item.kind.multiSelect != true else { return false }
-        await dispatch(base: base, ["type": "respond_user_input", "thread_id": threadId, "request_id": rid, "answer": text])
+    /// Approve / Deny depuis une notification : seulement la demande `requestId` qu'elle montrait, tant
+    /// qu'elle est ouverte. Jamais « la dernière ouverte » du fil. Vrai si la réponse est partie.
+    static func respondApproval(base: URL, threadId: String, requestId: String?, approve: Bool) async -> Bool {
+        guard let requestId else {
+            postFeedback("Open Fondation to answer", "This notification is not tied to one request, so nothing was sent.")
+            return false
+        }
+        guard let items = await page(base: base, threadId: threadId)?.items else {
+            postFailure()
+            return false
+        }
+        let open = items.filter { $0.kind.type == "approval_request" && $0.kind.decision == nil }.compactMap(\.kind.requestId)
+        guard let rid = FondationBotNotice.cardToAnswer(notified: requestId, open: open) else {
+            postFeedback("Already handled", "This request was already answered. Nothing was sent.")
+            return true
+        }
+        let decision: Any = approve ? "approve_once" : ["deny": ["feedback": NSNull()]]
+        guard await dispatch(base: base, ["type": "respond_approval", "thread_id": threadId, "request_id": rid, "decision": decision]) else {
+            postFailure()
+            return false
+        }
         return true
     }
 
-    static func sendTurn(base: URL, threadId: String, text: String) async {
+    /// Réponse à une question simple (une seule question, sans choix multiples) : nil s'il n'y en a pas,
+    /// sinon si la réponse est partie.
+    static func answerQuestion(base: URL, threadId: String, text: String) async -> Bool? {
+        guard let item = await openRequest(base: base, threadId: threadId, type: "user_input_request"),
+              let rid = item.kind.requestId, (item.kind.questions ?? []).count <= 1, item.kind.multiSelect != true else { return nil }
+        return await dispatch(base: base, ["type": "respond_user_input", "thread_id": threadId, "request_id": rid, "answer": text])
+    }
+
+    static func sendTurn(base: URL, threadId: String, text: String) async -> Bool {
         await dispatch(base: base, [
             "type": "send_turn", "thread_id": threadId,
             "run_id": "run_\(UUID().uuidString.prefix(8).lowercased())",
@@ -358,13 +431,37 @@ enum MSNotificationActions {
         ])
     }
 
-    private static func dispatch(base: URL, _ command: [String: Any]) async {
+    /// Vrai seulement sur une réponse 2xx du démon.
+    private static func dispatch(base: URL, _ command: [String: Any]) async -> Bool {
         var req = URLRequest(url: base.appendingPathComponent("api/dispatch"))
         req.httpMethod = "POST"
         req.timeoutInterval = 20
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: ["idempotency_key": "k_\(UUID().uuidString)", "command": command])
-        _ = try? await URLSession.shared.data(for: req)
+        do {
+            req.httpBody = try JSONSerialization.data(withJSONObject: ["idempotency_key": "k_\(UUID().uuidString)", "command": command])
+            let (_, resp) = try await URLSession.shared.data(for: req)
+            guard let code = (resp as? HTTPURLResponse)?.statusCode, (200..<300).contains(code) else {
+                AccountRelayTunnel.appendDiagnostic("[notify-action] dispatch refused: HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0)")
+                return false
+            }
+            return true
+        } catch {
+            AccountRelayTunnel.appendDiagnostic("[notify-action] dispatch failed: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    /// L'action n'a pas abouti : une notification le dit, au lieu de faire comme si c'était fait.
+    static func postFailure() {
+        postFeedback("Action failed, open the app", "Your answer was not sent. Open Fondation to answer.")
+    }
+
+    private static func postFeedback(_ title: String, _ body: String) {
+        let c = UNMutableNotificationContent()
+        c.title = title
+        c.body = body
+        c.interruptionLevel = .passive
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "notify.action.\(UUID().uuidString)", content: c, trigger: nil))
     }
 }
 

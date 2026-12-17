@@ -35,6 +35,27 @@ public final class NoticeCenter {
     /// How many composer banner hosts are on screen (the fallback host shows only when none is).
     public private(set) var composerHosts = 0
 
+    // Actionable notices (AppNotice.swift, AppNoticeCenter.swift).
+    /// Pending and recent actionable notices, and their banners.
+    public internal(set) var appBook = AppNoticeBook()
+    /// Notices being answered: their buttons show progress.
+    public internal(set) var answering: Set<String> = []
+    /// Last answer that did not go through, by notice id.
+    public internal(set) var answerErrors: [String: String] = [:]
+    /// The inbox is open. The bell toggles it; a tap on a system notification opens it.
+    public var inboxPresented = false
+    /// System notifications with buttons for actionable notices (the app installs one).
+    @ObservationIgnored public var appDelivery: AppNoticeDelivery?
+    @ObservationIgnored var appHandlers: [String: AppNoticeHandler] = [:]
+    @ObservationIgnored var appExpiryTask: Task<Void, Never>?
+    /// Answers from a system notification that arrived before the source posted the notice
+    /// (cold launch): run as soon as it is posted.
+    @ObservationIgnored var earlyAnswers: [String: String] = [:]
+    /// Asks the person at the device to confirm a lasting grant (Always allow, a device
+    /// approval) before it is sent, with the reason shown. nil: no confirmation (the Mac app
+    /// installs Touch ID or the login password, `OwnerAuthentication`).
+    @ObservationIgnored public var confirmOwner: (@MainActor (String) async -> Bool)?
+
     /// App state read at decision time.
     @ObservationIgnored public var appActive: () -> Bool = { true }
     @ObservationIgnored public var viewingThreadId: () -> String? = { nil }

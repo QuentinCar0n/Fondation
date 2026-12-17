@@ -357,6 +357,7 @@ struct MobileChatsListScreen: View {
             filterChips
             pendingRows
             // [bots] Bots above the projects: one row on iPhone, a section on the iPad sidebar.
+            if query.isEmpty && projectScope == "all" { MobileAutomationsEntry(store: store, sidebar: sidebar) }
             if query.isEmpty && projectScope == "all" { MobileBotsEntry(store: store, sidebar: sidebar) }
             if boringSidebar {
                 organizedEntries(MobileChatsSections(model, shell: store.shell, settled: store.settledThreads,

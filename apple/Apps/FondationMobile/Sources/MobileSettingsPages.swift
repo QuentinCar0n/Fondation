@@ -602,7 +602,7 @@ struct MobileProvidersSettings: View {
                     VStack(spacing: 0) {
                         if i > 0 { MSSeparator(icon: true) }
                         HStack(spacing: MSMetrics.rowIconGap) {
-                            MobileProviderLogo(provider: p.driverKind, size: 21).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
+                            MobileProviderLogo(provider: p.logoKey, size: 21, hint: p.label).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
                             HStack(spacing: 8) {
                                 Text(p.label).font(MSType.body).lineLimit(1)
                                 Spacer(minLength: 8)
@@ -642,6 +642,7 @@ struct MobileProvidersSettings: View {
     private func status(_ p: ProviderInstanceStatus, enabled: Bool) -> String {
         if !enabled { return "Turned off" }
         if !p.available { return "Not installed" }
+        if p.driverKind == "acp", p.modelSource != nil { return p.modelStatusText }
         if p.models.isEmpty { return "Setup needed" }
         return "Signed in"
     }

@@ -1,7 +1,8 @@
 //! Model catalog refresh (T3 ThreadSettingsSheet pull to refresh, `serverEnvironment.refreshProviders`).
 //!
-//! - `POST /api/providers/refresh`: probes every provider instance again and returns the statuses,
-//!   as `GET /api/providers`. The sheet alerts "Could not refresh models" with the error on failure.
+//! - `POST /api/providers/refresh`: lists every provider's models again past the daemon cache (ACP
+//!   agents are probed with `session/new`, Codex reads `codex debug models`) and returns the
+//!   statuses, as `GET /api/providers`. The sheet alerts "Could not refresh models" with the error on failure.
 
 use std::sync::Arc;
 
@@ -13,7 +14,7 @@ use fondation_protocol::ProviderInstanceStatus;
 use crate::FondationRuntime;
 
 async fn api_refresh(State(rt): State<Arc<FondationRuntime>>) -> Json<Vec<ProviderInstanceStatus>> {
-    Json(rt.providers.list_statuses().await)
+    Json(rt.providers.refresh_models().await)
 }
 
 pub fn models_refresh_router() -> Router<Arc<FondationRuntime>> {

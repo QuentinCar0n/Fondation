@@ -1520,7 +1520,7 @@ struct FondationMacRootView: View {
             agent: AnyView({
                 let inst = store.providers.first { $0.instanceId == thread.providerInstanceId }
                 return ProviderAccountMark(name: inst?.label ?? thread.providerInstanceId, appearance: inst?.appearance ?? ProviderAppearance(), badgeSize: 9) {
-                    AgentLogo(id: inst?.driverKind ?? thread.providerInstanceId, label: thread.providerInstanceId, size: 12)
+                    AgentLogo(id: inst?.logoKey ?? thread.providerInstanceId, label: inst?.label ?? thread.providerInstanceId, size: 12)
                 }
             }()),
             subagents: (store.shell?.activeThreads ?? []).filter { $0.parentThreadId == thread.id && $0.runState.isWorking }.count,

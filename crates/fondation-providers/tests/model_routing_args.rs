@@ -421,7 +421,14 @@ async fn opencode_publishes_its_models_over_acp_and_the_pick_reaches_the_session
         ["azure/gpt-6-sol", "azure/kimi-k3"],
         "the config_option_update list wins"
     );
-    assert_eq!(models[1].label, "Azure / Kimi K3");
+    // Short name for the picker, upstream provider apart, full id kept for selection.
+    assert_eq!(models[1].label, "Kimi K3");
+    assert_eq!(models[1].upstream.as_deref(), Some("Azure"));
+    assert_eq!(
+        oc.model_source().map(|(s, _)| s).as_deref(),
+        Some("agent"),
+        "listed live by the agent"
+    );
     assert_eq!(models[0].agents, ["build", "plan"]);
     assert_eq!(oc.default_model().as_deref(), Some("azure/gpt-6-sol"));
     let log = std::fs::read_to_string(dir.0.join("log")).unwrap_or_default();

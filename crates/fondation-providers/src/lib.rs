@@ -157,6 +157,19 @@ pub trait ProviderAdapter: Send + Sync {
     fn hidden(&self) -> bool {
         false
     }
+    /// Product behind the instance for its logo (`opencode`, `gemini`...), when the driver kind
+    /// does not say it (every ACP agent is `acp`).
+    fn brand(&self) -> Option<String> {
+        None
+    }
+    /// Where `models()` comes from (`ProviderInstanceStatus::model_source`), and the Unix time of
+    /// the last live listing. None: a built-in catalog.
+    fn model_source(&self) -> Option<(String, Option<u64>)> {
+        None
+    }
+    /// Lists the provider's models again now, past any cache (Settings "Refresh models", app start).
+    /// Providers whose list is read at each status call keep this default.
+    async fn refresh_models(&self) {}
     async fn health_check(&self) -> (bool, Option<String>);
     async fn run_turn(
         &self,
@@ -2234,6 +2247,16 @@ impl CodexAppServerAdapter {
 
 #[async_trait]
 impl ProviderAdapter for CodexAppServerAdapter {
+    async fn refresh_models(&self) {
+        // Mark the cached catalog stale (kept as the fallback if the CLI fails), then read it again.
+        if let Some((at, _)) = self.catalog.lock().as_mut()
+            && let Some(old) =
+                std::time::Instant::now().checked_sub(std::time::Duration::from_secs(601))
+        {
+            *at = old;
+        }
+        self.refresh_catalog().await;
+    }
     fn subscription_sharing(&self) -> Option<Option<String>> {
         let home = std::env::var_os("CODEX_HOME")
             .map(PathBuf::from)
@@ -2509,6 +2532,53 @@ pub struct AcpStdioAdapter {
     #[allow(clippy::type_complexity)]
     catalog: Arc<Mutex<Option<(std::time::Instant, Option<acp_models::AcpModelCatalog>)>>>,
     probing: Arc<std::sync::atomic::AtomicBool>,
+    /// Last probe that did not open a session: `signin` (the agent asked for a sign-in) or
+    /// `unresponsive`, with the Unix time of the last listing that worked.
+    probe_state: Arc<Mutex<ProbeState>>,
+    /// Serializes forced refreshes so two "Refresh models" taps run one probe.
+    refresh_lock: Arc<tokio::sync::Mutex<()>>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct ProbeState {
+    failure: Option<&'static str>,
+    listed_at: Option<u64>,
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Product of an ACP binary for its logo: `opencode`, `gemini`, `kiro`, `qwen`, `goose`, `pi`...
+pub fn acp_brand(command: &str) -> Option<String> {
+    let bin = std::path::Path::new(command)
+        .file_name()?
+        .to_string_lossy()
+        .to_lowercase();
+    let known = [
+        ("opencode", "opencode"),
+        ("gemini", "gemini"),
+        ("kiro", "kiro"),
+        ("qwen", "qwen"),
+        ("goose", "goose"),
+        ("cursor", "cursor"),
+        ("kimi", "kimi"),
+        ("claude", "claude"),
+        ("codex", "codex"),
+        ("antigravity", "antigravity"),
+        ("agy", "antigravity"),
+        ("grok", "grok"),
+        ("muse", "muse"),
+        ("auggie", "augment"),
+        ("pi", "pi"),
+    ];
+    known
+        .iter()
+        .find(|(k, _)| if *k == "pi" { bin == "pi" || bin.starts_with("pi-") } else { bin.starts_with(k) })
+        .map(|(_, v)| v.to_string())
 }
 
 impl AcpStdioAdapter {
@@ -2540,23 +2610,29 @@ impl AcpStdioAdapter {
         };
         let credential_env = take("FONDATION_CREDENTIAL_ENV=");
         let setup_file = take("FONDATION_SETUP_FILE=");
+        let command: String = command.into();
+        // Gemini CLI renamed `--experimental-acp` to `--acp` (the old flag is deprecated).
+        let gemini = acp_brand(&command).as_deref() == Some("gemini");
         let args = args
             .into_iter()
             .filter(|a| {
                 !a.starts_with("FONDATION_CREDENTIAL_ENV=")
                     && !a.starts_with("FONDATION_SETUP_FILE=")
             })
+            .map(|a| if gemini && a == "--experimental-acp" { "--acp".to_string() } else { a })
             .collect();
         Self {
             id: id.into(),
             label: label.into(),
-            command: command.into(),
+            command,
             args,
             credential_env,
             setup_file,
             running_pids: Mutex::new(HashMap::new()),
             catalog: Arc::new(Mutex::new(None)),
             probing: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            probe_state: Arc::new(Mutex::new(ProbeState::default())),
+            refresh_lock: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 
@@ -2581,30 +2657,77 @@ impl AcpStdioAdapter {
         if state == Some(true) || self.probing.swap(true, Ordering::SeqCst) {
             return;
         }
-        let (command, args) = (self.command.clone(), self.args.clone());
-        let (catalog, probing) = (self.catalog.clone(), self.probing.clone());
-        let job = async move {
-            let dir = std::env::temp_dir().join("fondation-acp-probe");
-            let _ = std::fs::create_dir_all(&dir);
-            let found = acp_models::probe(&command, &args, &dir).await;
-            let mut slot = catalog.lock();
-            // A failed refresh keeps the last good list.
-            let keep = found.is_none() && slot.as_ref().is_some_and(|(_, c)| c.is_some());
-            if keep {
-                if let Some((at, _)) = slot.as_mut() {
-                    *at = std::time::Instant::now();
-                }
-            } else {
-                *slot = Some((std::time::Instant::now(), found));
-            }
-            drop(slot);
-            probing.store(false, Ordering::SeqCst);
-        };
+        let job = Self::probe_job(
+            self.command.clone(),
+            self.args.clone(),
+            self.catalog.clone(),
+            self.probe_state.clone(),
+            self.probing.clone(),
+        );
         if state.is_none() {
             job.await;
         } else {
             tokio::spawn(job);
         }
+    }
+
+    #[allow(clippy::type_complexity)]
+    /// One probe: stores the catalog, or keeps the last good list when this one failed, and records
+    /// why it failed (`signin`, `unresponsive`).
+    async fn probe_job(
+        command: String,
+        args: Vec<String>,
+        catalog: Arc<Mutex<Option<(std::time::Instant, Option<acp_models::AcpModelCatalog>)>>>,
+        probe_state: Arc<Mutex<ProbeState>>,
+        probing: Arc<std::sync::atomic::AtomicBool>,
+    ) {
+        let dir = std::env::temp_dir().join("fondation-acp-probe");
+        let _ = std::fs::create_dir_all(&dir);
+        let outcome = acp_models::probe_outcome(&command, &args, &dir).await;
+        let (found, failure) = match outcome {
+            acp_models::ProbeOutcome::Session(c) => (c, None),
+            acp_models::ProbeOutcome::SignIn => (None, Some("signin")),
+            acp_models::ProbeOutcome::NoReply => (None, Some("unresponsive")),
+        };
+        {
+            let mut st = probe_state.lock();
+            st.failure = failure;
+            if failure.is_none() {
+                st.listed_at = Some(unix_now());
+            }
+        }
+        let mut slot = catalog.lock();
+        // A failed refresh keeps the last good list, except after a sign-in request: the
+        // agent cannot run a turn until it is signed in.
+        let keep = found.is_none()
+            && failure != Some("signin")
+            && slot.as_ref().is_some_and(|(_, c)| c.is_some());
+        if keep {
+            if let Some((at, _)) = slot.as_mut() {
+                *at = std::time::Instant::now();
+            }
+        } else {
+            *slot = Some((std::time::Instant::now(), found));
+        }
+        drop(slot);
+        probing.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// `true` when the agent binary is on the daemon PATH (or is an existing path).
+    async fn installed(&self) -> bool {
+        Command::new("which")
+            .arg(&self.command)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .await
+            .map(|s| s.success())
+            .unwrap_or(false)
+    }
+
+    /// `signin` when the last probe was refused for a missing sign-in.
+    fn needs_sign_in(&self) -> bool {
+        self.probe_state.lock().failure == Some("signin") && self.model_catalog().is_none()
     }
 
     /// What is still missing before the agent can list models, if anything.
@@ -2640,13 +2763,46 @@ impl ProviderAdapter for AcpStdioAdapter {
     fn driver_kind(&self) -> &str {
         "acp"
     }
+    fn brand(&self) -> Option<String> {
+        acp_brand(&self.command)
+    }
+    fn model_source(&self) -> Option<(String, Option<u64>)> {
+        if self.missing_auth().is_some() {
+            return None;
+        }
+        let st = self.probe_state.lock().clone();
+        let source = if self.model_catalog().is_some() {
+            "agent"
+        } else {
+            st.failure.unwrap_or("default")
+        };
+        Some((source.to_string(), st.listed_at))
+    }
+    async fn refresh_models(&self) {
+        if self.missing_auth().is_some() || !self.installed().await {
+            return;
+        }
+        let _guard = self.refresh_lock.lock().await;
+        // Wait for a background probe already running, then probe again past the cache.
+        while self.probing.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        }
+        Self::probe_job(
+            self.command.clone(),
+            self.args.clone(),
+            self.catalog.clone(),
+            self.probe_state.clone(),
+            self.probing.clone(),
+        )
+        .await;
+    }
     fn default_model(&self) -> Option<String> {
         // T3: the session's current model is the default of a published list.
         self.model_catalog()
             .and_then(|c| c.current.filter(|m| c.models.iter().any(|x| &x.id == m)))
     }
     fn models(&self) -> Vec<ModelDescriptor> {
-        if self.missing_auth().is_some() {
+        if self.missing_auth().is_some() || self.needs_sign_in() {
             return vec![];
         }
         if let Some(c) = self.model_catalog() {
@@ -2673,21 +2829,16 @@ impl ProviderAdapter for AcpStdioAdapter {
         }
     }
     async fn health_check(&self) -> (bool, Option<String>) {
-        let ok = Command::new("which")
-            .arg(&self.command)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .await
-            .map(|s| s.success())
-            .unwrap_or(false);
+        let ok = self.installed().await;
         if ok && self.missing_auth().is_none() {
             self.refresh_catalog().await;
         }
         (ok, if ok { Some("acp-v1".into()) } else { None })
     }
     fn auth_required(&self) -> Option<String> {
-        self.missing_auth().map(str::to_string)
+        self.missing_auth()
+            .or_else(|| self.needs_sign_in().then_some("external"))
+            .map(str::to_string)
     }
     async fn run_turn(
         &self,
@@ -2918,7 +3069,7 @@ pub fn default_acp_registry() -> Vec<ProviderInstanceConfig> {
             label: "Gemini CLI (ACP)".into(),
             driver_kind: "acp".into(),
             binary_path: Some("gemini".into()),
-            args: vec!["--experimental-acp".into()],
+            args: vec!["--acp".into()],
             default_model: None,
             enabled: true,
             appearance: Default::default(),
@@ -3030,6 +3181,24 @@ impl ProviderRegistry {
         keys
     }
 
+    /// Lists every visible provider's models again, past caches, all at once (Settings "Refresh
+    /// models", app start), then returns the statuses.
+    pub async fn refresh_models(&self) -> Vec<ProviderInstanceStatus> {
+        let adapters: Vec<Arc<dyn ProviderAdapter>> = self
+            .instances
+            .read()
+            .values()
+            .filter(|a| !a.hidden())
+            .cloned()
+            .collect();
+        let mut set = tokio::task::JoinSet::new();
+        for a in adapters {
+            set.spawn(async move { a.refresh_models().await });
+        }
+        while set.join_next().await.is_some() {}
+        self.list_statuses().await
+    }
+
     pub async fn list_statuses(&self) -> Vec<ProviderInstanceStatus> {
         let adapters: Vec<Arc<dyn ProviderAdapter>> = {
             let map = self.instances.read();
@@ -3044,6 +3213,7 @@ impl ProviderRegistry {
         for a in adapters {
             let (available, version) = a.health_check().await;
             let sharing = a.subscription_sharing();
+            let source = a.model_source();
             let display = self
                 .display
                 .read()
@@ -3077,6 +3247,9 @@ impl ProviderRegistry {
                 appearance: display.appearance,
                 badge_text: Some(badge_text),
                 config_dir: display.config_dir,
+                brand: a.brand(),
+                model_source: source.as_ref().map(|(s, _)| s.clone()),
+                models_refreshed_at: source.and_then(|(_, at)| at),
             });
         }
         out

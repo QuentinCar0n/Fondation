@@ -125,7 +125,7 @@ struct AddProviderSheet: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: sel ? "largecircle.fill.circle" : "circle").foregroundStyle(sel ? SettingsColors.switchOn : SettingsColors.muted(scheme))
-                AgentLogo(id: r.driverKind, label: r.label, size: 16)
+                AgentLogo(id: r.driverKind == "acp" ? (r.binaryPath ?? r.instanceId) : r.driverKind, label: r.label, size: 16)
                 Text(r.label).font(SFont.ui(13)).foregroundStyle(SettingsColors.strong(scheme))
                 // Registre ACP : niveau de support d'après la réponse de l'agent à `initialize`.
                 if r.driverKind == "acp" { AcpSupportBadge(instanceId: r.instanceId) }

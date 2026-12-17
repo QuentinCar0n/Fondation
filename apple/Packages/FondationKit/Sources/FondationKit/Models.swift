@@ -744,9 +744,12 @@ public struct ModelDescriptor: Codable, Identifiable, Sendable, Equatable {
     public let efforts: [String]?
     /// Effort par défaut du modèle (`isDefault` du manifeste T3, `default_reasoning_level` Codex).
     public let defaultEffort: String?
+    /// Fournisseur amont d'un modèle qu'un agent route ailleurs (OpenCode `azure/...` : « Azure »).
+    /// Le sélecteur groupe et sous-titre le nom court avec ; l'id complet reste dans `id`.
+    public var upstream: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, label, agents, options, efforts
+        case id, label, agents, options, efforts, upstream
         case contextWindow = "context_window"
         case supportsReasoning = "supports_reasoning"
         case supportsFastMode = "supports_fast_mode"
@@ -755,7 +758,8 @@ public struct ModelDescriptor: Codable, Identifiable, Sendable, Equatable {
 
     public init(id: String, label: String, contextWindow: UInt32 = 200_000, supportsReasoning: Bool = true,
                 supportsFastMode: Bool? = nil, agents: [String]? = nil, options: [ModelSelectDescriptor]? = nil,
-                efforts: [String]? = nil, defaultEffort: String? = nil) {
+                efforts: [String]? = nil, defaultEffort: String? = nil, upstream: String? = nil) {
+        self.upstream = upstream
         self.id = id
         self.label = label
         self.contextWindow = contextWindow
@@ -842,8 +846,22 @@ public struct ProviderInstanceStatus: Codable, Identifiable, Sendable, Equatable
     public var fontWeight: String? = nil
     /// Dossier Claude (`CLAUDE_CONFIG_DIR`, T3 `homePath`), `~` conservé.
     public var configDir: String? = nil
+    /// Produit derrière l'instance pour son logo (`opencode`, `gemini`, `kiro`, `pi`...), lu du binaire
+    /// ACP (toutes les instances ACP ont le driver `acp`). nil : le driver suffit.
+    public var brand: String? = nil
+    /// Origine de `models` : `agent` (liste en direct), `default` (modèle par défaut de l'agent seul),
+    /// `signin` (l'agent demande une connexion), `unresponsive` (pas de réponse). nil : catalogue intégré.
+    public var modelSource: String? = nil
+    /// Heure Unix (secondes) de la dernière liste lue chez le fournisseur.
+    public var modelsRefreshedAt: Double? = nil
+
+    /// Clé de logo : la marque, sinon le driver (`claude`, `codex`), sinon l'id d'instance.
+    public var logoKey: String { brand ?? (driverKind == "acp" ? instanceId : driverKind) }
 
     enum CodingKeys: String, CodingKey {
+        case brand
+        case modelSource = "model_source"
+        case modelsRefreshedAt = "models_refreshed_at"
         case instanceId = "instance_id"
         case label
         case driverKind = "driver_kind"

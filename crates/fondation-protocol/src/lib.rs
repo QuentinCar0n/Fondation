@@ -172,6 +172,10 @@ pub struct ModelDescriptor {
     /// Effort the model starts with (`isDefault` of the T3 select, Codex `defaultReasoningEffort`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_effort: Option<String>,
+    /// Upstream provider of a model an agent routes elsewhere (OpenCode `azure/...` gives "Azure"):
+    /// the picker groups and subtitles the short `label` with it. The full id stays in `id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<String>,
 }
 
 /// [wave19] T3 `select` model option descriptor: an id, an optional label, and its choices (the first
@@ -326,6 +330,18 @@ pub struct ProviderInstanceStatus {
     /// Claude config folder (`CLAUDE_CONFIG_DIR`, T3 `homePath`), as typed (`~` kept).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config_dir: Option<String>,
+    /// Product behind the instance, for its logo (`opencode`, `gemini`, `kiro`, `pi`...): read from
+    /// the ACP binary, since every ACP instance has driver kind `acp`. None: use the driver kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brand: Option<String>,
+    /// Where `models` comes from: `agent` (listed live by the provider), `default` (the agent
+    /// listed none, only its default model), `signin` (the agent asks for a sign-in first) or
+    /// `unresponsive` (the agent did not answer the model probe). None: built-in catalog.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_source: Option<String>,
+    /// Unix time (seconds) of the last model listing from the provider, when it lists live.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub models_refreshed_at: Option<u64>,
 }
 
 // ── Settings & Policies ──

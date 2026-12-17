@@ -443,6 +443,12 @@ public final class FondationStoreViewModel {
         if settledLoaded { await refreshSettledThreads() }
         await refreshArchivedThreadIds()
         _ = await (p, s)
+        // App start and reconnect: list the models again at each provider, past the daemon cache,
+        // at most every 10 minutes (an ACP probe starts the agent for a few seconds).
+        if lastModelsRefresh.map({ Date().timeIntervalSince($0) > 600 }) ?? true {
+            lastModelsRefresh = Date()
+            Task { await refreshModels() }
+        }
     }
 
     /// Runs the refreshes the event stream asks for, one at a time and outside the receive loop.
@@ -1393,11 +1399,38 @@ public final class FondationStoreViewModel {
 
     // ── Providers, Settings, MCP, Schedules, Peers, Devices, Preview, Assets, Diagnostics ──
 
+    /// Last forced model listing (`refreshModels`) started after a connect.
+    @ObservationIgnored private var lastModelsRefresh: Date?
+
     public func refreshProviders() async {
         if let (d, _) = try? await session.data(from: baseURL.appendingPathComponent("api/providers")),
            let list = try? JSONDecoder().decode([ProviderInstanceStatus].self, from: d) {
-            providers = list; MarkdownModelReferences.providers = list; MarkdownModelLabels.shared.version += 1
+            applyProviders(list)
         }
+    }
+
+    /// Relit les modèles chez chaque fournisseur, sans le cache du démon (`POST /api/providers/refresh` :
+    /// sonde ACP `session/new`, `codex debug models`), puis met la liste à jour. Message d'erreur ou nil.
+    @discardableResult
+    public func refreshModels() async -> String? {
+        var req = URLRequest(url: baseURL.appendingPathComponent("api/providers/refresh"))
+        req.httpMethod = "POST"
+        req.timeoutInterval = 90
+        do {
+            let (d, resp) = try await session.data(for: req)
+            if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                return "HTTP \(http.statusCode)"
+            }
+            applyProviders(try JSONDecoder().decode([ProviderInstanceStatus].self, from: d))
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    private func applyProviders(_ list: [ProviderInstanceStatus]) {
+        ProviderBrand.register(list)
+        providers = list; MarkdownModelReferences.providers = list; MarkdownModelLabels.shared.version += 1
     }
 
     public func refreshSettings() async {

@@ -176,21 +176,212 @@ pub fn set_model_request(
     })
 }
 
-/// Picker descriptors for a catalog: id and name, the agent's agents row kept on each.
+/// Picker descriptors for a catalog: short display name and upstream provider (see
+/// [`display_name`]), the full id kept for selection, the agent's agents row kept on each.
 pub fn descriptors(catalog: &AcpModelCatalog, agents: &[String]) -> Vec<ModelDescriptor> {
     catalog
         .models
         .iter()
-        .map(|m| ModelDescriptor {
-            id: m.id.clone(),
-            label: m.name.clone(),
-            context_window: 200_000,
-            supports_reasoning: true,
-            supports_fast_mode: false,
-            agents: agents.to_vec(),
-            ..Default::default()
+        .map(|m| {
+            let (label, upstream) = display_name(&m.id, &m.name);
+            ModelDescriptor {
+                id: m.id.clone(),
+                label,
+                upstream,
+                context_window: 200_000,
+                supports_reasoning: true,
+                supports_fast_mode: false,
+                agents: agents.to_vec(),
+                ..Default::default()
+            }
         })
         .collect()
+}
+
+/// Display casing of an upstream provider segment (`openrouter` gives "OpenRouter").
+fn pretty_upstream(seg: &str) -> String {
+    let known = [
+        ("openrouter", "OpenRouter"),
+        ("openai", "OpenAI"),
+        ("anthropic", "Anthropic"),
+        ("azure", "Azure"),
+        ("google", "Google"),
+        ("google-vertex", "Vertex AI"),
+        ("vertex", "Vertex AI"),
+        ("amazon-bedrock", "Amazon Bedrock"),
+        ("bedrock", "Amazon Bedrock"),
+        ("github-copilot", "GitHub Copilot"),
+        ("opencode", "OpenCode Zen"),
+        ("xai", "xAI"),
+        ("x-ai", "xAI"),
+        ("z-ai", "Z.ai"),
+        ("zai", "Z.ai"),
+        ("deepseek", "DeepSeek"),
+        ("mistral", "Mistral"),
+        ("groq", "Groq"),
+        ("ollama", "Ollama"),
+        ("lmstudio", "LM Studio"),
+        ("moonshotai", "Moonshot AI"),
+        ("qwen", "Qwen"),
+        ("meta", "Meta"),
+        ("nvidia", "NVIDIA"),
+        ("fireworks", "Fireworks"),
+        ("together", "Together"),
+    ];
+    let l = seg.to_lowercase();
+    known
+        .iter()
+        .find(|(k, _)| *k == l)
+        .map(|(_, v)| v.to_string())
+        .unwrap_or_else(|| pretty_word(seg))
+}
+
+/// One word of a model slug with its usual casing: `gpt` gives "GPT", `deepseek` "DeepSeek",
+/// `30b` "30B", `v4` "V4", anything else is capitalized.
+fn pretty_word(w: &str) -> String {
+    let l = w.to_lowercase();
+    let known = [
+        ("gpt", "GPT"),
+        ("glm", "GLM"),
+        ("mai", "MAI"),
+        ("deepseek", "DeepSeek"),
+        ("openai", "OpenAI"),
+        ("xai", "xAI"),
+        ("vl", "VL"),
+        ("nvfp4", "NVFP4"),
+        ("fp8", "FP8"),
+        ("ai", "AI"),
+        ("oss", "OSS"),
+        ("llama", "Llama"),
+        ("qwq", "QwQ"),
+        ("minimax", "MiniMax"),
+    ];
+    if let Some((_, v)) = known.iter().find(|(k, _)| *k == l) {
+        return v.to_string();
+    }
+    // o-series (`o3`, `o4`) stays lower case, as OpenAI writes it.
+    if l.len() >= 2 && l.starts_with('o') && l[1..].chars().all(|c| c.is_ascii_digit()) {
+        return l;
+    }
+    // Sizes and versions: `30b`, `a3b`, `v4`, `k2.7`.
+    if l.chars().any(|c| c.is_ascii_digit()) && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '.') {
+        return l.to_uppercase();
+    }
+    let mut c = w.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().chain(c).collect(),
+        None => String::new(),
+    }
+}
+
+fn is_digits(s: &str) -> bool {
+    !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())
+}
+
+/// `true` for a release date tag: `20250929`, or `0731` / `1017` read as month and day.
+fn is_date_tag(s: &str) -> bool {
+    if s.len() == 8 && is_digits(s) {
+        return s.starts_with("20");
+    }
+    if s.len() == 4 && is_digits(s) {
+        let (m, d) = (s[..2].parse::<u32>().unwrap_or(0), s[2..].parse::<u32>().unwrap_or(0));
+        return (1..=12).contains(&m) && (1..=31).contains(&d);
+    }
+    false
+}
+
+/// Human name of a model slug (`claude-sonnet-4-5-20250929` gives "Claude Sonnet 4.5",
+/// `gpt-5.1-fast` "GPT-5.1 Fast", `glm-5.3:free` "GLM 5.3 (free)"): path prefix and date tags
+/// dropped, number runs joined into versions, words cased.
+pub fn pretty_slug(slug: &str) -> String {
+    let last = slug.rsplit('/').next().unwrap_or(slug);
+    let (base, free) = match last.split_once(':') {
+        Some((b, tag)) => (b, Some(tag)),
+        None => (last, None),
+    };
+    // ISO dates (`-2025-09-29`) first, then one-token date tags.
+    let mut toks: Vec<&str> = base.split(['-', '_', ' ']).filter(|t| !t.is_empty()).collect();
+    if toks.len() > 3 {
+        let n = toks.len();
+        if toks[n - 3].len() == 4 && is_digits(toks[n - 3]) && toks[n - 3].starts_with("20")
+            && toks[n - 2].len() == 2 && is_digits(toks[n - 2])
+            && toks[n - 1].len() == 2 && is_digits(toks[n - 1])
+        {
+            toks.truncate(n - 3);
+        }
+    }
+    while toks.len() > 1 && toks.last().is_some_and(|t| is_date_tag(t)) {
+        toks.pop();
+    }
+    let mut words: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < toks.len() {
+        let t = toks[i];
+        // `4` `5` gives `4.5` (Claude style versions), a lone digit run stays.
+        if is_digits(t) && t.len() <= 2 {
+            let mut v = t.to_string();
+            while i + 1 < toks.len() && is_digits(toks[i + 1]) && toks[i + 1].len() <= 2 {
+                i += 1;
+                v.push('.');
+                v.push_str(toks[i]);
+            }
+            // `gpt` `5` gives `GPT-5`, as OpenAI writes it.
+            if words.last().is_some_and(|w| w == "GPT") {
+                let w = words.pop().unwrap_or_default();
+                words.push(format!("{w}-{v}"));
+            } else {
+                words.push(v);
+            }
+        } else if words.last().is_some_and(|w| w == "GPT")
+            && t.chars().next().is_some_and(|c| c.is_ascii_digit())
+        {
+            let w = words.pop().unwrap_or_default();
+            words.push(format!("{w}-{t}"));
+        } else {
+            words.push(pretty_word(t));
+        }
+        i += 1;
+    }
+    let mut out = words.join(" ");
+    if let Some(tag) = free.map(str::trim).filter(|t| !t.is_empty()) {
+        out.push_str(&format!(" ({tag})"));
+    }
+    if out.is_empty() { slug.to_string() } else { out }
+}
+
+/// Short name and upstream provider of an agent model. The agent's own name wins when it is a real
+/// display name (OpenCode: "Azure / Claude Fable 5.2" gives "Claude Fable 5.2" from "Azure"); a
+/// name that is only the id or a slug (Gemini CLI: `gemini-2.5-pro`) is prettified. A trailing
+/// "(Azure)" that repeats the upstream is dropped.
+pub fn display_name(id: &str, name: &str) -> (String, Option<String>) {
+    let name = name.trim();
+    let (upstream, rest) = match name.split_once(" / ") {
+        Some((u, r)) if !u.trim().is_empty() && !r.trim().is_empty() => {
+            (Some(u.trim().to_string()), r.trim())
+        }
+        _ => (
+            id.split_once('/')
+                .map(|(u, _)| u)
+                .filter(|u| !u.is_empty())
+                .map(pretty_upstream),
+            name,
+        ),
+    };
+    let slug_like = rest.is_empty()
+        || rest == id
+        || (!rest.contains(' ') && (rest.contains('-') || rest.contains('/') || rest.contains('_')));
+    let mut label = if slug_like {
+        pretty_slug(if rest.is_empty() { id } else { rest })
+    } else {
+        rest.to_string()
+    };
+    if let Some(u) = &upstream {
+        let tail = format!(" ({u})");
+        if label.len() > tail.len() && label.to_lowercase().ends_with(&tail.to_lowercase()) {
+            label.truncate(label.len() - tail.len());
+        }
+    }
+    (label, upstream)
 }
 
 async fn send(stdin: &mut tokio::process::ChildStdin, v: &Value) -> std::io::Result<()> {
@@ -198,11 +389,40 @@ async fn send(stdin: &mut tokio::process::ChildStdin, v: &Value) -> std::io::Res
     stdin.flush().await
 }
 
+/// What a model probe found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProbeOutcome {
+    /// The agent opened a session; its catalog, None when it publishes no model list.
+    Session(Option<AcpModelCatalog>),
+    /// `session/new` failed with ACP `auth_required` (-32000): the agent needs a sign-in (Gemini
+    /// CLI without a Google login or key).
+    SignIn,
+    /// The agent did not answer `initialize` or `session/new` in time, or could not start.
+    NoReply,
+}
+
+/// `true` for the ACP `auth_required` error (code -32000, or a message about authentication).
+fn is_auth_error(err: &Value) -> bool {
+    err.get("code").and_then(Value::as_i64) == Some(-32000)
+        || err
+            .get("message")
+            .and_then(Value::as_str)
+            .is_some_and(|m| m.to_lowercase().contains("auth"))
+}
+
 /// Starts the agent, opens a session in `cwd` and returns the catalog it publishes, waiting up to
 /// 5 s after `session/new` for a `config_option_update` (OpenCode sends the filtered list there,
 /// as T3's probe reads it). The session is deleted when the agent supports it. No prompt is sent.
 pub async fn probe(command: &str, args: &[String], cwd: &Path) -> Option<AcpModelCatalog> {
-    let mut child = Command::new(command)
+    match probe_outcome(command, args, cwd).await {
+        ProbeOutcome::Session(c) => c,
+        _ => None,
+    }
+}
+
+/// [`probe`] that also tells a sign-in request and a silent agent apart.
+pub async fn probe_outcome(command: &str, args: &[String], cwd: &Path) -> ProbeOutcome {
+    let Ok(mut child) = Command::new(command)
         .args(args)
         .current_dir(cwd)
         .stdin(Stdio::piped())
@@ -210,9 +430,13 @@ pub async fn probe(command: &str, args: &[String], cwd: &Path) -> Option<AcpMode
         .stderr(Stdio::null())
         .kill_on_drop(true)
         .spawn()
-        .ok()?;
-    let mut stdin = child.stdin.take()?;
-    let mut lines = BufReader::new(child.stdout.take()?).lines();
+    else {
+        return ProbeOutcome::NoReply;
+    };
+    let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+        return ProbeOutcome::NoReply;
+    };
+    let mut lines = BufReader::new(stdout).lines();
     let out = tokio::time::timeout(Duration::from_secs(25), async {
         send(
             &mut stdin,
@@ -252,6 +476,9 @@ pub async fn probe(command: &str, args: &[String], cwd: &Path) -> Option<AcpMode
                 .await
                 .ok()?;
             } else if v.get("id") == Some(&json!(2)) && v.get("method").is_none() {
+                if let Some(err) = v.get("error") {
+                    return Some(if is_auth_error(err) { ProbeOutcome::SignIn } else { ProbeOutcome::Session(None) });
+                }
                 let result = v.get("result")?;
                 let sid = result.get("sessionId").and_then(Value::as_str).unwrap_or_default().to_string();
                 session = Some((sid, parse_session_result(result)));
@@ -286,11 +513,12 @@ pub async fn probe(command: &str, args: &[String], cwd: &Path) -> Option<AcpMode
             })
             .await;
         }
-        catalog
+        Some(ProbeOutcome::Session(catalog))
     })
     .await
     .ok()
-    .flatten();
+    .flatten()
+    .unwrap_or(ProbeOutcome::NoReply);
     drop(stdin);
     let _ = child.kill().await;
     out
@@ -334,5 +562,50 @@ mod tests {
         assert_eq!(r["params"]["modelId"], "m2");
         assert!(parse_session_result(&json!({ "sessionId": "s" })).is_none());
         assert!(set_model_request(Some(&c), "s", "acp-default", 5).is_none());
+    }
+
+    #[test]
+    fn short_names_drop_provider_prefix_and_dates() {
+        let cases = [
+            ("anthropic/claude-sonnet-4-5-20250929", "anthropic/claude-sonnet-4-5-20250929", "Claude Sonnet 4.5", Some("Anthropic")),
+            ("openai/gpt-5", "gpt-5", "GPT-5", Some("OpenAI")),
+            ("azure/gpt-5.1-fast", "Azure / GPT-5.1 Fast", "GPT-5.1 Fast", Some("Azure")),
+            ("azure/gpt-6.3-astra", "Azure / GPT-6.3 Astra (Azure)", "GPT-6.3 Astra", Some("Azure")),
+            ("openrouter/z-ai/glm-5.3:free", "OpenRouter / GLM 5.3 (free)", "GLM 5.3 (free)", Some("OpenRouter")),
+            ("openrouter/z-ai/glm-5.3:free", "openrouter/z-ai/glm-5.3:free", "GLM 5.3 (free)", Some("OpenRouter")),
+            ("azure/deepseek-v4-flash-0731", "Azure / DeepSeek-V4-Flash-0731", "DeepSeek V4 Flash", Some("Azure")),
+            ("gemini-2.5-pro", "gemini-2.5-pro", "Gemini 2.5 Pro", None),
+            ("gemini-3.1-pro-preview-customtools", "gemini-3.1-pro-preview", "Gemini 3.1 Pro Preview", None),
+            ("auto", "Auto", "Auto", None),
+            ("o3-mini", "o3-mini", "o3 Mini", None),
+            ("google/gemini-2.5-flash-2025-06-17", "", "Gemini 2.5 Flash", Some("Google")),
+            ("azure/fw-nemotron-lightning-3.5-30b-a3b", "Azure / FW-Nemotron-Lightning-3.5-30B-A3B", "FW Nemotron Lightning 3.5 30B A3B", Some("Azure")),
+        ];
+        for (id, name, label, upstream) in cases {
+            let (l, u) = display_name(id, name);
+            assert_eq!(l, label, "{id} / {name}");
+            assert_eq!(u.as_deref(), upstream, "{id}");
+        }
+        let c = AcpModelCatalog {
+            models: vec![AcpModel { id: "azure/gpt-6-sol".into(), name: "Azure / GPT-6 Sol".into() }],
+            current: None,
+            control: AcpModelControl::SetModel,
+        };
+        let d = descriptors(&c, &[]);
+        assert_eq!(d[0].id, "azure/gpt-6-sol", "the full id stays for selection");
+        assert_eq!(d[0].label, "GPT-6 Sol");
+        assert_eq!(d[0].upstream.as_deref(), Some("Azure"));
+    }
+
+    #[test]
+    fn auth_error_is_a_sign_in() {
+        assert!(is_auth_error(&json!({ "code": -32000, "message": "Authentication required" })));
+        assert!(!is_auth_error(&json!({ "code": -32603, "message": "Internal error" })));
+    }
+
+    #[tokio::test]
+    async fn missing_binary_is_no_reply() {
+        let out = probe_outcome("fondation-no-such-acp-agent-7f3a", &[], &std::env::temp_dir()).await;
+        assert_eq!(out, ProbeOutcome::NoReply);
     }
 }

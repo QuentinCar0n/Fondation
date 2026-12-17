@@ -260,7 +260,7 @@ struct ThreadsSettingsPage: View {
             SCompactLabel(text: label) {
                 if !textGenModel.isEmpty && textGenModel != "off" {
                     let inst = String(textGenModel.split(separator: "/", maxSplits: 1).first ?? "")
-                    AgentLogo(id: store.providers.first { $0.instanceId == inst }?.driverKind ?? inst, label: label, size: 16)
+                    AgentLogo(id: store.providers.first { $0.instanceId == inst }?.logoKey ?? inst, label: label, size: 16)
                 }
             }
         }
@@ -288,7 +288,7 @@ struct ThreadsSettingsPage: View {
             SCompactLabel(text: label) {
                 if !selection.isEmpty {
                     let inst = String(selection.split(separator: "/", maxSplits: 1).first ?? "")
-                    AgentLogo(id: store.providers.first { $0.instanceId == inst }?.driverKind ?? inst, label: label, size: 16)
+                    AgentLogo(id: store.providers.first { $0.instanceId == inst }?.logoKey ?? inst, label: label, size: 16)
                 }
             }
         }

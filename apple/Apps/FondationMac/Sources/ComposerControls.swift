@@ -197,6 +197,10 @@ struct ModelOption: Identifiable, Hashable, Sendable {
     var efforts: [String] = []
     /// Effort de départ du modèle (Opus 5.5 : Medium, Sonnet 5.5 : High).
     var defaultEffort: String? = nil
+    /// Fournisseur amont d'un modèle d'agent (OpenCode `azure/...` : « Azure ») et id complet chez
+    /// l'agent : le nom court reste lisible, l'id complet sert d'infobulle et de sélection.
+    var upstream: String? = nil
+    var modelId: String = ""
 
     /// Groupe du rail : un par compte (« Claude », « Claude Augura »...).
     var groupName: String { group.isEmpty ? provider : group }
@@ -282,7 +286,8 @@ struct ModelOption: Identifiable, Hashable, Sendable {
                                 provider: isClaude(p) ? "Claude" : p.label,
                                 supportsFast: m.supportsFastMode ?? false, agents: m.agents ?? [],
                                 group: group(p), appearance: p.appearance,
-                                efforts: m.efforts ?? [], defaultEffort: m.defaultEffort))
+                                efforts: m.efforts ?? [], defaultEffort: m.defaultEffort,
+                                upstream: m.upstream, modelId: m.id))
             }
         }
         return out
@@ -500,7 +505,12 @@ struct ModelMenuPanel: View {
     /// Comme T3 (`Br`) : favoris d'abord, puis les autres modèles du provider.
     private var filtered: [ModelOption] {
         let q = query.trimmingCharacters(in: .whitespaces)
-        if !q.isEmpty { return models.filter { $0.label.localizedCaseInsensitiveContains(q) } }
+        if !q.isEmpty {
+            // Nom court, id complet chez l'agent (`claude-sonnet-4-5`) et fournisseur amont.
+            return models.filter { m in
+                [m.label, m.modelId, m.upstream ?? ""].contains { $0.localizedCaseInsensitiveContains(q) }
+            }
+        }
         let fav = favorites
         if showFavorites { return favoriteModels + recentModels }
         let base = models.filter { $0.groupName == selectedProvider }
@@ -678,16 +688,23 @@ struct ModelMenuPanel: View {
                     if !(showFavorites && query.isEmpty) {
                         // Vue provider : « Favorites » couvre seulement les favoris, le reste sous le nom du provider.
                         let splitFavorites = !showFavorites && query.isEmpty && primary.first.map { favorites.contains($0.id) } == true
+                        // Agents qui routent vers plusieurs fournisseurs (OpenCode : Azure, OpenRouter) : un
+                        // en-tête par fournisseur amont, dans l'ordre de l'agent.
+                        let byUpstream = !showFavorites && query.isEmpty && Set(all.compactMap(\.upstream)).count > 1
                         ForEach(Array(primary.enumerated()), id: \.element.id) { i, m in
                             if splitFavorites && i > 0 && !favorites.contains(m.id) && favorites.contains(primary[i - 1].id) {
                                 sectionHeader(selectedProvider).padding(.top, 4)
                             }
-                            modelRow(m)
+                            if byUpstream, !favorites.contains(m.id), let u = m.upstream,
+                               i == 0 || primary[i - 1].upstream != u || favorites.contains(primary[i - 1].id) {
+                                sectionHeader(u).padding(.top, i == 0 ? 0 : 4)
+                            }
+                            modelRow(m, showsUpstream: !byUpstream)
                         }
                     }
                     if query.isEmpty && !showFavorites && all.count > visibleCount {
                         if showMore {
-                            ForEach(Array(all.dropFirst(visibleCount))) { m in modelRow(m) }
+                            ForEach(Array(all.dropFirst(visibleCount))) { m in modelRow(m, showsUpstream: true) }
                         }
                         Button { showMore.toggle() } label: {
                             Text(showMore ? "Show less" : "Show more")
@@ -719,7 +736,7 @@ struct ModelMenuPanel: View {
             .accessibilityAddTraits(.isHeader)
     }
 
-    private func modelRow(_ m: ModelOption) -> some View {
+    private func modelRow(_ m: ModelOption, showsUpstream: Bool = true) -> some View {
         let picks = multi?.wrappedValue ?? []
         let isFavorite = favorites.contains(m.id)
         let selected = picks.count > 1 ? picks.contains(m.id) : m.id == current?.id
@@ -748,6 +765,10 @@ struct ModelMenuPanel: View {
                     ProviderLogo(provider: m.provider, size: 16)
                 }
                 Text(m.label).font(.system(size: 14)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                    .layoutPriority(1)
+                if showsUpstream, let u = m.upstream {
+                    Text(u).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme)).lineLimit(1)
+                }
                 if m.isNew {
                     Text("NEW")
                         .font(.system(size: 9, weight: .bold))
@@ -774,6 +795,8 @@ struct ModelMenuPanel: View {
             }
             .padding(.leading, 8)
         }
+        // Id complet chez l'agent (`anthropic/claude-sonnet-4-5-20250929`) quand le nom court le cache.
+        .help(!m.modelId.isEmpty && m.modelId != m.label ? m.modelId : "")
         // Étoile hors du bouton de ligne (un bouton imbriqué ne recevrait pas le clic).
         .overlay(alignment: .trailing) {
             Button { toggleFavorite(m.id) } label: {
@@ -1065,24 +1088,26 @@ struct ModelPickerLabel: View {
     }
 }
 
-/// Logo du provider tel que T3 l'affiche (Claude : étoile orange #D97757, Codex : logo OpenAI).
+/// Logo du provider tel que T3 l'affiche (Claude : étoile orange #D97757, Codex : logo OpenAI), marques
+/// officielles des agents ACP (OpenCode, Gemini, Kiro, Pi), pastille d'initiales sinon. `provider` :
+/// nom du groupe, id d'instance ou driver ; une instance renommée retrouve sa marque par le démon.
 struct ProviderLogo: View {
     @Environment(\.colorScheme) private var scheme
     let provider: String
     var size: CGFloat = 16
     var body: some View {
         let p = provider.lowercased()
-        if p.contains("claude") || p.contains("anthropic") {
+        switch ProviderBrand.resolve(provider) ?? (p.contains("gpt") ? .codex : nil) {
+        case .claude?:
             T3Icon(name: .claude, size: size)
-        } else if p.contains("codex") || p.contains("openai") || p.contains("gpt") {
+        case .codex?:
             T3Icon(name: .openai, size: size, color: T3.fg(scheme))
-        } else if p.contains("antigravity") {
+        case .antigravity?:
             Image("AntigravityMark").resizable().interpolation(.high).scaledToFit().frame(width: size, height: size)
-        } else {
-            Image(systemName: "sparkle")
-                .font(.system(size: size * 0.8))
-                .foregroundStyle(T3.fgMuted(scheme))
-                .frame(width: size, height: size)
+        case let b? where b.hasVectorMark:
+            ProviderBrandMark(brand: b, size: size, tint: T3.fg(scheme))
+        default:
+            ProviderInitialsMark(label: provider, size: size)
         }
     }
 }

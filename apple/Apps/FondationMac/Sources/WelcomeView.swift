@@ -1016,7 +1016,10 @@ private struct CheckGlyph: Shape {
 
 // ── Logos d'agents dessinés (pas de fichiers téléchargés) ──
 
-/// Logo de marque des agents principaux : étoile Claude, fleur Codex, arche Antigravity ; monogramme sinon.
+/// Logo de marque d'un agent : étoile Claude, fleur Codex, arche Antigravity, marques officielles
+/// OpenCode, Gemini, Kiro et Pi (FondationKit `ProviderBrandMark`) ; pastille d'initiales sinon.
+/// `id` : marque du démon (`ProviderInstanceStatus.logoKey`), driver, id d'instance ou binaire ;
+/// le nom sert d'indice de secours (« OpenCode (ACP) »).
 struct AgentLogo: View {
     @Environment(\.colorScheme) private var scheme
     let id: String
@@ -1025,17 +1028,18 @@ struct AgentLogo: View {
 
     var body: some View {
         Group {
-            switch id.lowercased() {
-            case let k where k.hasPrefix("claude"):
+            switch ProviderBrand.resolve(id, label) {
+            case .claude?:
                 T3Icon(name: .claude, size: size)
-            case let k where k.hasPrefix("codex"):
+            case .codex?:
                 T3Icon(name: .openai, size: size, color: T3.fg(scheme))
-            case let k where k.hasPrefix("antigravity"):
+            case .antigravity?:
                 // Marque Antigravity de T3 (image du bundle T3).
                 Image("AntigravityMark").resizable().interpolation(.high).scaledToFit()
+            case let b? where b.hasVectorMark:
+                ProviderBrandMark(brand: b, size: size, tint: T3.fg(scheme))
             default:
-                Text(T3.monogram(label)).font(.system(size: size * 0.45, weight: .bold, design: .monospaced))
-                    .foregroundStyle(OnbColor.muted(scheme))
+                ProviderInitialsMark(label: label, size: size)
             }
         }
         .frame(width: size, height: size)
@@ -1126,15 +1130,11 @@ struct MiniAgentGlyph: View {
             case let k where k.hasPrefix("muse") || k.hasPrefix("meta"):
                 Image(systemName: "infinity").font(.system(size: size * 0.78, weight: .semibold)).foregroundStyle(T3.hex(0x1D74F5))
             case "opencode":
-                ZStack {
-                    Rectangle().fill(.white).frame(width: size * 0.72, height: size)
-                    Rectangle().fill(T3.hex(0x4A4A4A)).frame(width: size * 0.36, height: size * 0.56).offset(y: size * 0.08)
-                }
+                ProviderBrandMark(brand: .opencode, size: size, tint: .white)
             case "pi":
-                PiPixels().fill(.white).padding(size * 0.04)
+                ProviderBrandMark(brand: .pi, size: size)
             case let k where k.hasPrefix("gemini"):
-                Image(systemName: "sparkle").font(.system(size: size * 0.86)).foregroundStyle(
-                    LinearGradient(colors: [T3.hex(0x4796E3), T3.hex(0x9177C7), T3.hex(0xCA6673)], startPoint: .bottomLeading, endPoint: .topTrailing))
+                ProviderBrandMark(brand: .gemini, size: size)
             case "acp-registry":
                 AcpLoops().stroke(style: StrokeStyle(lineWidth: max(1, size * 0.09))).padding(.vertical, size * 0.3)
             default:
@@ -1142,17 +1142,6 @@ struct MiniAgentGlyph: View {
             }
         }
         .frame(width: size, height: size)
-    }
-}
-
-private struct PiPixels: Shape {
-    func path(in r: CGRect) -> Path {
-        let u = min(r.width, r.height) / 4
-        var p = Path()
-        for (x, y, w, h) in [(0, 0, 3, 1), (0, 0, 1, 4), (2, 0, 1, 2), (1, 1, 2, 1), (3, 2, 1, 2)] as [(CGFloat, CGFloat, CGFloat, CGFloat)] {
-            p.addRect(CGRect(x: r.minX + x * u, y: r.minY + y * u, width: w * u, height: h * u))
-        }
-        return p
     }
 }
 

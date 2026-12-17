@@ -77,6 +77,9 @@ struct ProvidersSettingsPage: View {
     @State private var modelMeta: [String: ProviderModelMetaW4] = [:]
     @State private var editingModel: String?
     @State private var updates = ProviderUpdateTracker.shared
+    /// « Refresh models » : sonde forcée en cours, et l'erreur du dernier essai.
+    @State private var refreshingModels = false
+    @State private var modelsRefreshError: String?
 
     struct EnvVar: Codable, Hashable, Identifiable {
         var id = UUID().uuidString
@@ -120,8 +123,10 @@ struct ProvidersSettingsPage: View {
                 message: "Opens Terminal and runs the update command of every installed provider CLI on this Mac:\n\n" + updateAllCommand,
                 confirmLabel: "Run updates"
             ) { SettingsShell.runInTerminal(updateAllCommand) }
-            SGhostButton("Checked \(relative(lastChecked))", icon: "refresh-cw") { Task { await refresh() } }
-                .accessibilityLabel("Refresh provider status Checked \(relative(lastChecked))")
+            SGhostButton(refreshingModels ? "Refreshing models…" : "Checked \(relative(lastChecked))", icon: "refresh-cw") { Task { await refreshModels() } }
+                .disabled(refreshingModels)
+                .help("Refresh provider status and list each provider's models again")
+                .accessibilityLabel("Refresh provider status and models. Checked \(relative(lastChecked))")
         }
         .frame(height: 28)
         .padding(.leading, 16)
@@ -192,7 +197,8 @@ struct ProvidersSettingsPage: View {
             }
             .titleExtra { SResetIcon(compactIdle != "onReturn", label: "Reset compact idle threads to default") { compactIdle = "onReturn" } }
         }
-        Color.clear.frame(height: 1).task { await refresh() }
+        // Ouverture des réglages : statut tout de suite, puis modèles relus chez chaque fournisseur.
+        Color.clear.frame(height: 1).task { await refresh(); await refreshModels() }
             .onReceive(NotificationCenter.default.publisher(for: ProviderUpdateTracker.finished)) { _ in Task { await refresh() } }
             .task(id: healthInterval) {
                 while !Task.isCancelled, healthInterval > 0 {
@@ -229,7 +235,7 @@ struct ProvidersSettingsPage: View {
                 Button { selectedId = p.instanceId } label: {
                 HStack(alignment: .top, spacing: 14) {
                 ProviderAccountMark(name: p.label, appearance: p.appearance, badgeSize: 10) {
-                    AgentLogo(id: p.driverKind, label: p.label, size: 16)
+                    AgentLogo(id: p.logoKey, label: p.label, size: 16)
                 }
                 .frame(width: 16, height: 16).padding(.top, 2)
                 VStack(alignment: .leading, spacing: 2) {
@@ -240,7 +246,7 @@ struct ProvidersSettingsPage: View {
                     .frame(height: 20)
                     HStack(alignment: .top, spacing: 6) {
                         Circle().fill(p.available ? T3.hex(0x00C950) : T3.hex(0xFB2C36)).frame(width: 6, height: 6).padding(.top, 5)
-                        Text(p.available ? "Installed · \(p.models.count) models" : "Not found · Could not start \(p.label) CLI (`\(cfg.binaryPath ?? p.driverKind)`). Check the binary path below.")
+                        Text(p.available ? "Installed · \(p.modelStatusText)" : "Not found · Could not start \(p.label) CLI (`\(cfg.binaryPath ?? p.driverKind)`). Check the binary path below.")
                             .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme).opacity(0.8)).lineLimit(2).lineSpacing(3)
                     }
                 }
@@ -281,7 +287,7 @@ struct ProvidersSettingsPage: View {
     private func providerDetail(_ p: ProviderInstanceStatus) -> some View {
         let cfg = config(for: p)
         let binary = cfg.binaryPath ?? ""
-        SSection(cfg.label.isEmpty ? p.label : cfg.label, gap: 24, icon: AnyView(AgentLogo(id: p.driverKind, label: p.label, size: 16)), accessory: {
+        SSection(cfg.label.isEmpty ? p.label : cfg.label, gap: 24, icon: AnyView(AgentLogo(id: p.logoKey, label: p.label, size: 16)), accessory: {
             HStack(spacing: 4) {
             if !p.instanceId.hasSuffix("-default") {
                 SConfirmGhost(
@@ -336,7 +342,7 @@ struct ProvidersSettingsPage: View {
                 HStack(spacing: 8) {
                     SProviderAppearanceButton(
                         name: cfg.label.isEmpty ? p.label : cfg.label,
-                        driverKind: p.driverKind,
+                        driverKind: p.logoKey,
                         appearance: cfg.appearance
                     ) { a in
                         var c = cfg
@@ -473,9 +479,13 @@ struct ProvidersSettingsPage: View {
             }
         }
         .task(id: p.instanceId) { await loadExtras(p) }
-        SSection("Models", subtitle: "Model preferences and custom models are saved on the selected environment and shared across connected devices.", accessory: {
-            EmptyView()
+        SSection("Models", subtitle: p.modelsListedText().map { "\($0). Model preferences and custom models are saved on the selected environment and shared across connected devices." } ?? "Model preferences and custom models are saved on the selected environment and shared across connected devices.", accessory: {
+            SSmallButton(refreshingModels ? "Refreshing…" : "Refresh models", icon: "refresh-cw") { Task { await refreshModels() } }
+                .disabled(refreshingModels)
+                .accessibilityLabel("Refresh models")
         }) {
+            if let err = modelsRefreshError { SRow("Could not refresh models", err) }
+            if let help = p.modelStatusHelp { SRow(p.modelStatusText, help) }
             // Les modèles personnalisés arrivent aussi dans p.models (daemon, provider-models.<id>) : comptés une fois.
             let builtIn = p.models.filter { !customModels.contains($0.id) }
             let shown = builtIn.filter { ProviderModelFilterField.matches($0, modelQuery) }
@@ -484,7 +494,7 @@ struct ProvidersSettingsPage: View {
             if builtIn.count > 6 { ProviderModelFilterField(query: $modelQuery) }
             if shown.isEmpty && !modelQuery.isEmpty { SRow("No models match.") }
             ForEach(shown) { m in
-                SRow(m.label, "\(m.id) · \(m.contextWindow / 1000)k context\(m.supportsReasoning ? " · reasoning" : "")") {
+                SRow(m.label, p.driverKind == "acp" ? (m.routeSubtitle ?? m.id) : "\(m.id) · \(m.contextWindow / 1000)k context\(m.supportsReasoning ? " · reasoning" : "")") {
                     ModelPickerVisibilityButton(model: m.label, hidden: modelMeta[m.id]?.hidden == true) { toggleHidden(m.id, p) }
                     if m.id == cfg.defaultModel { SMuted("Default") } else {
                         SButton("Make default") {
@@ -592,6 +602,15 @@ struct ProvidersSettingsPage: View {
         }
         if registry.isEmpty { registry = await store.fetchAcpRegistry() }
         registryFetched = true
+        lastChecked = Date()
+    }
+
+    /// Relit les modèles chez chaque fournisseur (démon : sonde ACP, `codex debug models`), sans cache.
+    private func refreshModels() async {
+        guard !refreshingModels else { return }
+        refreshingModels = true
+        modelsRefreshError = await store.refreshModels()
+        refreshingModels = false
         lastChecked = Date()
     }
 

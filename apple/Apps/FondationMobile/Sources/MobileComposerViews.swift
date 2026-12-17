@@ -178,6 +178,8 @@ struct MobileModelOption: Identifiable, Hashable {
     var defaultEffort: String? = nil
     /// [w4] Modèle du fil absent du catalogue du fournisseur (T3 isUnavailable) : affiché « Unavailable ».
     var unavailable = false
+    /// Fournisseur amont d'un modèle d'agent (OpenCode `azure/...` : « Azure »), affiché à côté du nom court.
+    var upstream: String? = nil
 
     /// Groupe du sélecteur : un groupe par compte (« Claude », « Claude Augura »...).
     var groupName: String { group.isEmpty ? provider : group }
@@ -247,7 +249,8 @@ struct MobileModelOption: Identifiable, Hashable {
                                  chatGptSharing: p.subscriptionSharing == true,
                                  authEmail: p.authEmail,
                                  instanceId: p.instanceId, group: group, appearance: p.appearance,
-                                 efforts: m.efforts ?? [], defaultEffort: m.defaultEffort))
+                                 efforts: m.efforts ?? [], defaultEffort: m.defaultEffort,
+                                 upstream: m.upstream))
             }
         }
         return out
@@ -429,6 +432,7 @@ struct MobileModelPicker: View {
                     MobileOptionLogo(option: m, size: 16)
                     Text(m.label).font(.system(size: 14)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
                         .minimumScaleFactor(0.8)
+                    if let u = m.upstream { Text(u).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme)).lineLimit(1) }
                     if m.unavailable { Text("Unavailable").font(.system(size: 11)).foregroundStyle(T3.fgMuted(scheme)) } // [w4]
                     if selected { T3Icon(name: .check, size: 14, color: T3.fgMuted(scheme)) }
                     Spacer(minLength: 0)
@@ -516,29 +520,32 @@ struct MobileModelPicker: View {
     }
 }
 
-/// Logo provider : Claude (étoile orange), OpenAI / Codex, Antigravity (arche T3), sinon monogramme.
+/// Logo provider : Claude (étoile orange), OpenAI / Codex, Antigravity (arche T3), marques officielles
+/// des agents ACP (OpenCode, Gemini, Kiro, Pi : FondationKit `ProviderBrandMark`), logo ACP pour un
+/// agent ACP sans marque connue, pastille d'initiales sinon. `hint` : nom de l'instance, indice de secours.
 struct MobileProviderLogo: View {
     @Environment(\.colorScheme) private var scheme
     let provider: String
     var size: CGFloat = 16
+    var hint: String? = nil
     var body: some View {
         let p = provider.lowercased()
-        if p.contains("claude") || p.contains("anthropic") {
+        switch ProviderBrand.resolve(provider, hint) ?? (p.contains("gpt") ? .codex : nil) {
+        case .claude?:
             T3Icon(name: .claude, size: size)
-        } else if p.contains("codex") || p.contains("openai") || p.contains("gpt") {
+        case .codex?:
             T3Icon(name: .openai, size: size, color: T3.fg(scheme))
-        } else if p.contains("antigravity") {
+        case .antigravity?:
             // Marque Antigravity de T3 (image du bundle T3, AntigravityMark).
             Image("AntigravityMark").resizable().interpolation(.high).scaledToFit().frame(width: size, height: size)
-        } else if MobileAcpLogo.matches(p) {
-            MobileAcpLogo(size: size)
-        } else {
-            Text(String(provider.prefix(1)).uppercased())
-                .font(.system(size: size * 0.6, weight: .bold))
-                .foregroundStyle(T3.fg(scheme))
-                .frame(width: size, height: size)
-                .background(T3.pill(scheme))
-                .clipShape(RoundedRectangle(cornerRadius: size * 0.25, style: .continuous))
+        case let b? where b.hasVectorMark:
+            ProviderBrandMark(brand: b, size: size, tint: T3.fg(scheme))
+        default:
+            if MobileAcpLogo.matches(p) {
+                MobileAcpLogo(size: size)
+            } else {
+                ProviderInitialsMark(label: hint ?? provider, size: size)
+            }
         }
     }
 }
@@ -612,7 +619,7 @@ struct MobileInstanceLogo: View {
         let m = marks[instanceId]
         ProviderAccountMark(name: m?.name ?? instanceId, appearance: m?.appearance ?? ProviderAppearance(),
                             badgeSize: max(9, size * 0.62)) {
-            MobileProviderLogo(provider: m.map { $0.driverKind == "claude" ? "claude" : $0.name } ?? instanceId, size: size)
+            MobileProviderLogo(provider: m.map { $0.driverKind == "claude" ? "claude" : $0.name } ?? instanceId, size: size, hint: instanceId)
         }
     }
 }
@@ -1278,6 +1285,7 @@ struct MobileThreadSettingsSheet: View {
                 HStack(spacing: 8) {
                     if showProvider { MobileOptionLogo(option: m, size: 16) }
                     Text(m.label).font(.system(size: 17)).foregroundStyle(T3M.fg)
+                    if let u = m.upstream { Text(u).font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(1) }
                     if hidden.contains(m.id) { Text("Hidden").font(.system(size: 12)).foregroundStyle(T3M.muted) }
                     if m.unavailable { Text("Unavailable").font(.system(size: 12)).foregroundStyle(T3M.fg) } // [w4]
                     if m.id == fallbackModel {

@@ -20,6 +20,20 @@ brew install xcodegen
 
 The Xcode projects are generated from `project.yml`; do not commit `*.xcodeproj`.
 
+## Branches and sessions
+
+- One person or agent session = one branch = one working folder (a git worktree). Never share
+  a checkout between sessions, and never commit files you did not write.
+- Feature branches start from `feat/bots` and merge back into it at least once a day.
+- `main` only receives merges of `feat/bots` (weekly, through a pull request). Never squash a
+  snapshot of uncommitted work into `main`.
+- Every commit builds on its own. Enable the check once per clone:
+  `git config core.hooksPath scripts/githooks`.
+- Source files stay under 1500 lines (`scripts/check-file-size.sh`, run by CI).
+- After a merge, `scripts/cleanup-sessions.sh --apply` removes merged worktrees and branches.
+- iOS screenshots: `scripts/capture.sh <out.png> -- <launch args>`. Design captures are not
+  committed (`design/**/*.png` is ignored).
+
 ## Pull requests
 
 - Keep each pull request focused, with tests for behavior changes (`cargo test --workspace`,

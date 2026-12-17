@@ -255,6 +255,13 @@ public struct ProviderInitialsMark: View {
 // MARK: - Statut de la liste de modèles
 
 public extension ProviderInstanceStatus {
+    /// The version as shown next to the name: "v2.1.3" for a number, the raw tag
+    /// otherwise ("acp-v1" stays "acp-v1", never "vacp-v1").
+    var versionTag: String? {
+        guard let first = version?.split(separator: " ").first else { return nil }
+        return first.first?.isNumber == true ? "v\(first)" : String(first)
+    }
+
     /// Fin de la ligne d'un fournisseur installé dans les réglages : nombre de modèles listés par le
     /// fournisseur, ou ce qui manque (connexion, réponse de l'agent).
     var modelStatusText: String {

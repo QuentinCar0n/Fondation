@@ -179,7 +179,7 @@ pub fn set_model_request(
 /// Picker descriptors for a catalog: short display name and upstream provider (see
 /// [`display_name`]), the full id kept for selection, the agent's agents row kept on each.
 pub fn descriptors(catalog: &AcpModelCatalog, agents: &[String]) -> Vec<ModelDescriptor> {
-    catalog
+    let mut out: Vec<ModelDescriptor> = catalog
         .models
         .iter()
         .map(|m| {
@@ -195,7 +195,39 @@ pub fn descriptors(catalog: &AcpModelCatalog, agents: &[String]) -> Vec<ModelDes
                 ..Default::default()
             }
         })
-        .collect()
+        .collect();
+    disambiguate(&mut out);
+    out
+}
+
+/// Two ids can shorten to the same name (`deepseek-v4.1-flash` and its dated
+/// `-1017` build, or two deployments that differ only by case). The first keeps
+/// the short name; each later one gets back the tag that was dropped, or its id.
+fn disambiguate(models: &mut [ModelDescriptor]) {
+    let mut seen = std::collections::HashSet::new();
+    for model in models.iter_mut() {
+        let key = (model.upstream.clone(), model.label.clone());
+        if seen.insert(key) {
+            continue;
+        }
+        let seg = model.id.rsplit('/').next().unwrap_or(&model.id).to_string();
+        let tail = seg.rsplit(['-', '_']).next().unwrap_or("").to_string();
+        let label = model.label.clone();
+        let mut options = Vec::new();
+        if !tail.is_empty() && tail != seg && !label.to_lowercase().contains(&tail.to_lowercase()) {
+            options.push(format!("{label} {tail}"));
+        }
+        options.push(format!("{label} ({seg})"));
+        options.push(format!("{label} ({})", model.id));
+        let upstream = model.upstream.clone();
+        let candidate = options
+            .iter()
+            .find(|c| !seen.contains(&(upstream.clone(), (*c).clone())))
+            .unwrap_or(&options[options.len() - 1])
+            .clone();
+        seen.insert((upstream, candidate.clone()));
+        model.label = candidate;
+    }
 }
 
 /// Display casing of an upstream provider segment (`openrouter` gives "OpenRouter").
@@ -622,6 +654,36 @@ mod tests {
         assert_eq!(d[0].id, "azure/gpt-6-sol", "the full id stays for selection");
         assert_eq!(d[0].label, "GPT-6 Sol");
         assert_eq!(d[0].upstream.as_deref(), Some("Azure"));
+    }
+
+    #[test]
+    fn names_that_collide_get_back_their_tag() {
+        let m = |id: &str, name: &str| AcpModel { id: id.into(), name: name.into() };
+        let c = AcpModelCatalog {
+            models: vec![
+                m("azure/deepseek-v4.1-flash", "Azure / DeepSeek V4.1 Flash"),
+                m("azure/deepseek-v4.1-flash-1017", "Azure / DeepSeek V4.1 Flash (Azure)"),
+                m("azure/kimi-k3.1-pro", "Azure / Kimi K3.1 Pro"),
+                m("azure/Kimi-K3.1-Pro", "Azure / Kimi K3.1 Pro"),
+                m("openrouter/deepseek/deepseek-v4.1-flash", "OpenRouter / DeepSeek V4.1 Flash"),
+                m("azure/DeepSeek-V4.1-Flash-1017", "Azure / DeepSeek V4.1 Flash"),
+            ],
+            current: None,
+            control: AcpModelControl::SetModel,
+        };
+        let labels: Vec<String> = descriptors(&c, &[]).into_iter().map(|d| d.label).collect();
+        assert_eq!(
+            labels,
+            [
+                "DeepSeek V4.1 Flash",
+                "DeepSeek V4.1 Flash 1017",
+                "Kimi K3.1 Pro",
+                "Kimi K3.1 Pro (Kimi-K3.1-Pro)",
+                "DeepSeek V4.1 Flash",
+                "DeepSeek V4.1 Flash (DeepSeek-V4.1-Flash-1017)",
+            ],
+            "the same name under another upstream stays short"
+        );
     }
 
     #[test]

@@ -32,6 +32,12 @@ struct ProviderBrandTests {
         #expect(p[2].models[0].upstream == nil)
     }
 
+    @Test func versionTagPrefixesOnlyNumbers() throws {
+        let p = try providers()
+        #expect(p[0].versionTag == "acp-v1", "never \"vacp-v1\"")
+        #expect(p[2].versionTag == "v2.1")
+    }
+
     @Test func modelStatusSaysWhatIsMissing() throws {
         let p = try providers()
         #expect(p[0].modelStatusText == "2 models")

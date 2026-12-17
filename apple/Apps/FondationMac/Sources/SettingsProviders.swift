@@ -267,7 +267,7 @@ struct ProvidersSettingsPage: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(cfg.label.isEmpty ? p.label : cfg.label).font(p.appearance.fontDesign == nil && !p.appearance.isBold ? SFont.ui(14, .medium) : p.appearance.nameFont(size: 14, base: .medium)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1).layoutPriority(1)
-                        if let v = p.version?.split(separator: " ").first { Text("v\(v)").font(.system(size: 11, design: .monospaced)).foregroundStyle(SettingsColors.muted(scheme)) }
+                        if let v = p.versionTag { Text(v).font(.system(size: 11, design: .monospaced)).foregroundStyle(SettingsColors.muted(scheme)) }
                     }
                     .frame(height: 20)
                     HStack(alignment: .top, spacing: 6) {
@@ -352,7 +352,7 @@ struct ProvidersSettingsPage: View {
                 SText(text: "Status", size: 14, weight: .medium, lineHeight: 20).foregroundStyle(SettingsColors.strong(scheme))
                 HStack(spacing: 6) {
                     Circle().fill(p.available ? T3.hex(0x00C950) : T3.hex(0xFB2C36)).frame(width: 6, height: 6)
-                    Text(p.available ? "Installed\(p.version.map { " · v\($0)" } ?? "")" : "Not found").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text(p.available ? "Installed\(p.versionTag.map { " · \($0)" } ?? "")" : "Not found").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
                 }
                 .frame(height: 16)
                 if !p.available {

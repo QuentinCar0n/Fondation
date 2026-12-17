@@ -87,7 +87,7 @@ struct AutomationsTests {
 
     @MainActor @Test func sampleStoreCountsReviews() {
         let s = AutomationsSample.store()
-        #expect(s.needsReviewTotal == 2)
+        #expect(s.needsReviewTotal == 3)
         #expect(s.available)
     }
 }

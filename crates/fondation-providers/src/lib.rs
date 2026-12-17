@@ -3959,6 +3959,8 @@ impl ProviderAdapter for AcpStdioAdapter {
         let mut line_buf = Vec::new();
         let msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
         let mut acc = String::new();
+        // A tool call or plan came after the last message chunk (see `acp_models::append_answer_chunk`).
+        let mut text_break = false;
         let mut acp_session: Option<String> = None;
         // An `opencode/retry` notice is shown until the first answer text arrives.
         let mut retrying = false;
@@ -4094,7 +4096,7 @@ impl ProviderAdapter for AcpStdioAdapter {
                             text: String::new(),
                         });
                     }
-                    acc.push_str(chunk);
+                    acp_models::append_answer_chunk(&mut acc, chunk, std::mem::take(&mut text_break));
                     let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
                         id: msg_id.clone(),
                         thread_id: req.thread_id.clone(),
@@ -4110,6 +4112,8 @@ impl ProviderAdapter for AcpStdioAdapter {
                 } else if v.get("method").and_then(Value::as_str) == Some("session/update") {
                     // Title, usage, config, commands, tool calls: the agent is alive even when it is
                     // slow to answer (OpenCode reconnecting an MCP server, retrying its model).
+                    // A tool call or plan between two message chunks: the next text is a new paragraph.
+                    text_break |= !acc.is_empty() && acp_models::ends_text_segment(&v);
                     if let Some(text) = acp_models::retry_status(&v, &self.label) {
                         retrying = true;
                         let _ = tx.send(ProviderEvent::ExtensionStatus {

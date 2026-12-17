@@ -14,6 +14,9 @@
 //!
 //! Privacy: no conversation content leaves the machine. The text is generic ("Turn finished in
 //! <project>") unless the phone chose to show thread titles; a failure message is never sent.
+//! A bot's approval card is the one exception: its push names the bot and reads the card's action
+//! ("Open TextEdit"), like the app's own notification, so "Go" and "Not now" can be answered from
+//! the Lock Screen.
 //! The notice key (`finished:<thread>`) becomes the APNs collapse id, so repeats replace each
 //! other and the push replaces the local notification with the same key.
 //!
@@ -26,7 +29,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, OnceLock};
 
-use fondation_protocol::{DomainEvent, RunState, ThreadSummary};
+use fondation_protocol::{DomainEvent, RunState, ThreadSummary, TurnItemKind};
 use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -119,6 +122,109 @@ fn clip(s: &str, max_chars: usize) -> String {
     let mut out: String = s.chars().take(max_chars.saturating_sub(1)).collect();
     out.push('…');
     out
+}
+
+// ── Bot cards ──
+
+/// Notification category of a bot's approval card, with "Go" and "Not now". The same string as
+/// `Category.botApproval` in the iOS app (`MobileSettingsNotifications.swift`).
+pub const BOT_APPROVAL_CATEGORY: &str = "fondation.approval.bot";
+
+/// The open card of a bot's home thread that an approval push is about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BotCard {
+    pub bot_name: String,
+    pub request_id: String,
+    /// The card's text: its command, else its title.
+    pub text: String,
+}
+
+impl BotCard {
+    /// Words an approval alert request as the bot: its name as the title, the card text as the
+    /// body's first line, the bot category ("Go", "Not now"), and the card id in `occurrence`
+    /// (`card:<request id>`, as `FondationBotNotice.cardOccurrence`), so the phone answers this
+    /// card and no other. Other requests (Live Activity updates) stay as they are.
+    pub fn shape(&self, req: &mut Value) {
+        if req["kind"] != PushKind::Approval.wire() {
+            return;
+        }
+        let name = self.bot_name.trim();
+        let line = humanize_card_text(self.text.lines().next().unwrap_or("").trim());
+        req["title"] = json!(if name.is_empty() {
+            "Your bot".to_string()
+        } else {
+            clip(name, 80)
+        });
+        req["body"] = json!(if line.is_empty() {
+            "Needs your approval".to_string()
+        } else {
+            clip(&line, 200)
+        });
+        req["category"] = json!(BOT_APPROVAL_CATEGORY);
+        req["occurrence"] = json!(format!("card:{}", self.request_id));
+    }
+}
+
+/// Plain words for a card, like `BotApprovalText.humanize` in the apps: each Apple bundle id
+/// (`com.apple.TextEdit`) becomes its last part (`TextEdit`). Any other bundle id stays whole, so
+/// "com.evil.TextEdit" never reads as "TextEdit".
+pub fn humanize_card_text(text: &str) -> String {
+    text.split(' ')
+        .map(|word| {
+            let parts: Vec<&str> = word.split('.').collect();
+            let plain = parts.len() >= 3
+                && parts
+                    .iter()
+                    .all(|p| !p.is_empty() && p.chars().all(|c| c.is_alphanumeric() || c == '-'))
+                && parts[0] == "com"
+                && parts[1] == "apple";
+            if plain { parts[parts.len() - 1] } else { word }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The newest open card of a bot's home thread, None for any other thread.
+fn bot_card(rt: &FondationRuntime, thread_id: &str) -> Option<BotCard> {
+    let bot = rt
+        .bots
+        .get()?
+        .store
+        .bot_by_home_thread(thread_id)
+        .ok()
+        .flatten()?;
+    let state = rt.store.load_orchestrator_state().ok()?;
+    let (request_id, text) = state
+        .open_requests
+        .values()
+        .filter(|i| i.thread_id == thread_id)
+        .filter_map(|i| match &i.kind {
+            TurnItemKind::ApprovalRequest {
+                request_id,
+                title,
+                command,
+                decision: None,
+                ..
+            } => {
+                let text = command
+                    .as_deref()
+                    .filter(|c| !c.trim().is_empty())
+                    .unwrap_or(title);
+                Some((
+                    (i.created_at_ms, i.ordinal),
+                    request_id.clone(),
+                    text.to_string(),
+                ))
+            }
+            _ => None,
+        })
+        .max_by_key(|(at, _, _)| *at)
+        .map(|(_, rid, text)| (rid, text))?;
+    Some(BotCard {
+        bot_name: bot.name,
+        request_id,
+        text,
+    })
 }
 
 /// `RunState` kind, as the apps name it (`RunStateDTO.kind`).
@@ -547,8 +653,16 @@ async fn deliver(rt: Arc<FondationRuntime>, t: ThreadSummary, change: Change) {
     if change.alert.is_some() && user_present(&presence) {
         debug!(thread_id = %t.id, "mobile_push_skipped_user_present");
     }
+    // A card in a bot's home thread: worded as the bot, with "Go" and "Not now".
+    let card = match change.alert {
+        Some(PushKind::Approval) => bot_card(&rt, &t.id),
+        _ => None,
+    };
     let st = cloud_relay::state(&rt);
-    for body in plan(&t, &change, &phones, &presence, &project, now_ms()) {
+    for mut body in plan(&t, &change, &phones, &presence, &project, now_ms()) {
+        if let Some(card) = &card {
+            card.shape(&mut body);
+        }
         let cfg = st.config();
         let Some(token) = cfg.host_token.as_deref() else {
             return;
@@ -556,7 +670,16 @@ async fn deliver(rt: Arc<FondationRuntime>, t: ThreadSummary, change: Change) {
         if cfg.status != "linked" || *off_until().lock() > now_ms() {
             return;
         }
-        match send_request(st.http(), &cfg.account_url, token, &body).await {
+        let mut sent = send_request(st.http(), &cfg.account_url, token, &body).await;
+        // An account service that does not know the bot category yet refuses it: send again
+        // with the shared approval category (Approve, Deny), which answers the same card.
+        if matches!(sent, Ok((400, _))) && body.get("category").is_some() {
+            if let Some(o) = body.as_object_mut() {
+                o.remove("category");
+            }
+            sent = send_request(st.http(), &cfg.account_url, token, &body).await;
+        }
+        match sent {
             Ok((503, _)) => {
                 *off_until().lock() = now_ms() + OFF_RETRY_MS;
                 info!("mobile_push_not_configured");
@@ -824,6 +947,68 @@ mod tests {
         let text = reqs[0].to_string();
         assert!(!text.contains("leaked") && !text.contains("Fix the login bug"));
         assert_eq!(reqs[0]["title"], "Turn failed in Fondation");
+    }
+
+    #[test]
+    fn bot_card_pushes_use_the_bot_category_and_the_card_text() {
+        let mut a = thread("thr_bot", awaiting());
+        a.pending_approvals = 1;
+        let card = BotCard {
+            bot_name: " Scout ".into(),
+            request_id: "botreq_7".into(),
+            text: "Open com.apple.TextEdit with com.evil.TextEdit\nsecond line".into(),
+        };
+        let mut reqs = alert_requests(PushKind::Approval, &a, "fondation", &[phone("d")], 0);
+        assert_eq!(reqs.len(), 1);
+        card.shape(&mut reqs[0]);
+        let r = &reqs[0];
+        assert_eq!(r["kind"], "approval");
+        assert_eq!(r["category"], "fondation.approval.bot");
+        assert_eq!(r["category"], BOT_APPROVAL_CATEGORY);
+        assert_eq!(r["title"], "Scout");
+        assert_eq!(r["body"], "Open TextEdit with com.evil.TextEdit");
+        assert_eq!(r["occurrence"], "card:botreq_7");
+        assert_eq!(r["notice_key"], "attention:thr_bot");
+        assert_eq!(r["devices"], json!(["d"]));
+
+        // No name, no text: generic words, same category.
+        let bare = BotCard {
+            bot_name: "".into(),
+            request_id: "botreq_8".into(),
+            text: " ".into(),
+        };
+        let mut reqs = alert_requests(PushKind::Approval, &a, "fondation", &[phone("d")], 0);
+        bare.shape(&mut reqs[0]);
+        assert_eq!(reqs[0]["title"], "Your bot");
+        assert_eq!(reqs[0]["body"], "Needs your approval");
+
+        // A Live Activity update is left alone.
+        let mut activity = activity_request("thr_bot", "update", "awaiting_input", None, 0);
+        let before = activity.clone();
+        card.shape(&mut activity);
+        assert_eq!(activity, before);
+    }
+
+    #[test]
+    fn card_text_shortens_only_apple_bundle_ids() {
+        assert_eq!(
+            humanize_card_text("Open com.apple.TextEdit"),
+            "Open TextEdit"
+        );
+        assert_eq!(
+            humanize_card_text("Click in com.apple.Safari-Tech"),
+            "Click in Safari-Tech"
+        );
+        assert_eq!(
+            humanize_card_text("Open com.evil.TextEdit"),
+            "Open com.evil.TextEdit"
+        );
+        assert_eq!(humanize_card_text("Open com.apple."), "Open com.apple.");
+        assert_eq!(
+            humanize_card_text("Open com.apple.x/y"),
+            "Open com.apple.x/y"
+        );
+        assert_eq!(humanize_card_text("Type  two  spaces"), "Type  two  spaces");
     }
 
     #[test]

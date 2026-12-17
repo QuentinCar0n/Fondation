@@ -22,7 +22,7 @@ enum MobileWhatsNew {
 
     static let items: [Item] = [
         Item(image: "WhatsNew/bots", title: "Bots",
-             detail: "A bot works on your Mac on its own. Create one from Chats, then Bots."),
+             detail: "A bot works on your Mac on its own. Find yours in \"Your bots\" at the top of Chats, or under Bots in the Mac sidebar."),
         Item(image: "WhatsNew/approvals", title: "Approvals from your iPhone",
              detail: "A bot asks before sensitive steps. Approve them right in its conversation."),
         Item(image: "WhatsNew/stop-all", title: "Stop all",

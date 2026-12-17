@@ -39,7 +39,7 @@ var (
 	pushTokenRe  = regexp.MustCompile(`^[0-9a-fA-F]{64,200}$`)
 	pushThreadRe = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
 	pushKeyRe    = regexp.MustCompile(`^[A-Za-z0-9._:#/-]{1,200}$`)
-	pushCatRe    = regexp.MustCompile(`^fondation\.[a-z]{1,30}$`)
+	pushCatRe    = regexp.MustCompile(`^fondation(\.[a-z]{1,30}){1,2}$`)
 )
 
 const (

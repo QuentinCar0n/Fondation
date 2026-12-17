@@ -305,10 +305,15 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         let key = info["noticeKey"] as? String
         let text = (response as? UNTextInputNotificationResponse)?.userText
         // [bots] A card in a bot's home thread: Go / Not now answer the notified card only,
-        // never the latest open one (MobileBotActivity.respond).
-        if action == Action.approve || action == Action.deny, info["botCard"] != nil {
+        // never the latest open one (MobileBotActivity.respond). A local notice carries `botCard`
+        // and `requestId`; a push from the machine carries the bot category and the card id in
+        // `occurrence` (`card:<request id>`).
+        let pushedCard = FondationBotNotice.cardRequestId(occurrence: info["occurrence"] as? String)
+        let isBotCard = info["botCard"] != nil || pushedCard != nil
+            || response.notification.request.content.categoryIdentifier == Category.botApproval
+        if action == Action.approve || action == Action.deny, isBotCard {
             if let key { await MainActor.run { NoticeCenter.shared.setRead(key, true) } }
-            if let rid = info["requestId"] as? String, let threadId {
+            if let rid = (info["requestId"] as? String) ?? pushedCard, let threadId {
                 await MobileBotActivity.respond(threadId: threadId, requestId: rid, approve: action == Action.approve)
             } else {
                 await MobileBotActivity.refuseUnboundCard()

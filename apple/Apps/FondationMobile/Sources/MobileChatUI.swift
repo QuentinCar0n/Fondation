@@ -82,6 +82,32 @@ struct MobileEdgeFrost: View {
     }
 }
 
+/// En-tête du fil : la barre de navigation n'a pas de bande, mais un voile couleur fond presque opaque
+/// en haut de l'écran qui s'efface vers le bas, sous les boutons. Avec l'effet de bord doux d'iOS 26
+/// (flou), les messages disparaissent sous le titre au lieu de rester lisibles derrière. Le voile est
+/// le fond de la barre, donc toujours sous le titre et les boutons.
+struct MobileHeaderScrimBar: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let canvas = T3.canvas(scheme)
+        let veil = LinearGradient(stops: [.init(color: canvas.opacity(0.94), location: 0),
+                                          .init(color: canvas.opacity(0.8), location: 0.55),
+                                          .init(color: canvas.opacity(0), location: 1)],
+                                  startPoint: .top, endPoint: .bottom)
+        if #available(iOS 26.0, *) {
+            content
+                .toolbarBackground(veil, for: .navigationBar)
+                .toolbarBackgroundVisibility(.visible, for: .navigationBar)
+                .scrollEdgeEffectStyle(.soft, for: .top)
+        } else {
+            content
+                .toolbarBackground(veil, for: .navigationBar)
+                .toolbarBackgroundVisibility(.visible, for: .navigationBar)
+        }
+    }
+}
+
 /// Pose son contenu au-dessus du composer flottant (bouton "Scroll to end").
 struct MobileAboveFloatingComposer<Content: View>: View {
     @Environment(\.mobileFloatingBottomInset) private var inset

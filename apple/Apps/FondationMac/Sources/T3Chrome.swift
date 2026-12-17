@@ -250,9 +250,9 @@ enum TimelineBlock: Identifiable {
         }
     }
 
-    static func build(_ items: [TurnItem], workingRunId: String?) -> [TimelineBlock] {
+    static func build(_ items: [TurnItem], workingRunId: String?, hideRunning: Bool = false) -> [TimelineBlock] {
         // Identical failures in a row show once, with a count (TimelineFailureStreaks, FondationKit).
-        let items = TimelineFailureStreaks.visible(items)
+        let items = TimelinePlanRows.latestPerRun(TimelineFailureStreaks.visible(items)) // one checklist per turn
         var out: [TimelineBlock] = []
         var i = 0
         // Run start = the user message that opened it: Claude may send its whole reply at once,
@@ -293,6 +293,7 @@ enum TimelineBlock: Identifiable {
                 final = run[f]
                 work.remove(at: f)
             }
+            let parts = TimelinePlanRows.split(work, running: isRunning, hideRunning: hideRunning); work = parts.work // plan kept visible
             if !work.isEmpty {
                 let itemsStart = run.map(\.createdAtMs).min() ?? 0
                 // Only the run's first fold counts from the user message; later folds keep their own span.
@@ -302,7 +303,7 @@ enum TimelineBlock: Identifiable {
                 let dur = max(end - start, Int64(cp?.kind.durationMs ?? 0))
                 out.append(.work(runId: rid, items: work, durationMs: dur, running: isRunning))
             }
-            if let f = final { out.append(.item(f)) }
+            out += [parts.plan, parts.live, final].compactMap { $0 }.map(TimelineBlock.item)
         }
         return out
     }
@@ -311,6 +312,7 @@ enum TimelineBlock: Identifiable {
 struct WorkedForRow: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.timelineContext) private var context
+    @UIModeSetting private var mode
     let items: [TurnItem]
     let durationMs: Int64
     let running: Bool
@@ -323,14 +325,12 @@ struct WorkedForRow: View {
                 withAnimation(.snappy(duration: 0.28)) { expanded.toggle() }
             } label: {
                 HStack(spacing: 6) {
-                    // [bots] A bot's thread shows no time: "Working" then "Worked".
-                    Text(context.isBotThread ? (running ? "Working" : "Worked")
+                    let stats = TimelineWorkStats(items); let simple = mode == .simple && !running && !stats.sentence.isEmpty
+                    Text(simple ? stats.sentence : context.isBotThread ? (running ? "Working" : "Worked")
                          : TimelineWorkLabels.worked(running: running, duration: T3.duration(durationMs)))
-                        .font(T3.theme == .codex ? TimelineWorkLabels.statusFont(13) : T3.body)
-                        .foregroundStyle(T3.textMuted(scheme))
-                        .layoutPriority(1)
-                    // Résumé compact du pli en icônes (Claude Code, Codex), comme sur iPhone.
-                    TimelineWorkSummary(stats: .init(items))
+                        .font(simple ? .system(size: 13) : T3.theme == .codex ? TimelineWorkLabels.statusFont(13) : T3.body)
+                        .foregroundStyle(T3.textMuted(scheme)).layoutPriority(1) // [bots] no time on a bot's thread
+                    if !simple { TimelineWorkSummary(stats: stats) } // icon summary (Claude Code, Codex), as on iPhone
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(T3.textDim(scheme))

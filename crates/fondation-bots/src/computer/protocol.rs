@@ -361,4 +361,19 @@ mod tests {
         let old: HelperStatus = serde_json::from_value(json!({})).unwrap();
         assert_eq!(old.boot_id, None);
     }
+
+    /// Codex waits longer for the computer server than the daemon waits for a VM tool call,
+    /// so a silent guest reaches the bot as `guest_unavailable`.
+    #[test]
+    fn codex_outwaits_the_vm_tool_timeout() {
+        use fondation_providers::session_mcp::{
+            COMPUTER_SERVER_NAME, COMPUTER_TOOL_TIMEOUT_SECS, http_tool_timeout_secs,
+        };
+        assert_eq!(COMPUTER_SERVER_NAME, crate::computer::mcp::SERVER_NAME);
+        assert_eq!(
+            http_tool_timeout_secs(crate::computer::mcp::SERVER_NAME),
+            COMPUTER_TOOL_TIMEOUT_SECS
+        );
+        const { assert!(COMPUTER_TOOL_TIMEOUT_SECS > VM_TOOL_TIMEOUT_SECS) };
+    }
 }

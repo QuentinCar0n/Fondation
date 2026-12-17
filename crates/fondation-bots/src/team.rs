@@ -88,6 +88,10 @@ pub struct CurrentTurn {
     pub bot_id: String,
     pub inbox_id: String,
     pub source: InboxSource,
+    /// Origin of the running entry. Every `bot_send` of the turn writes it on the entry it
+    /// creates, so text from a webhook keeps the Supervised clamp in every bot it reaches,
+    /// hop after hop (the stricter origin wins).
+    pub origin: InboxOrigin,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -263,10 +267,16 @@ impl TeamService {
             .ok_or(TeamError::NoTurn)?;
         let source: InboxSource = serde_json::from_value(json!(source))
             .map_err(|_| TeamError::Store("unknown inbox source".into()))?;
+        // Fails closed: an entry that cannot be read counts as a webhook entry.
+        let origin = self
+            .bots
+            .get_inbox(&inbox_id)?
+            .map_or(InboxOrigin::Webhook, |e| e.origin);
         Ok(CurrentTurn {
             bot_id: bot_id.to_string(),
             inbox_id,
             source,
+            origin,
         })
     }
 
@@ -333,7 +343,7 @@ impl TeamService {
                     source_ref: Some(current.bot_id.clone()),
                     coalesce_key: None,
                     body: message.to_string(),
-                    origin: InboxOrigin::Local,
+                    origin: current.origin,
                 },
                 &chain_id,
                 exchange,
@@ -1192,6 +1202,7 @@ mod tests {
             bot_id: bot_id.into(),
             inbox_id: inbox_id.into(),
             source,
+            origin: InboxOrigin::Local,
         }
     }
 
@@ -1489,6 +1500,112 @@ mod tests {
             r.team.current_turn(B).unwrap(),
             turn(B, &rec.inbox_id, InboxSource::Bot)
         );
+    }
+
+    /// Pushes a schedule entry of `origin` for `bot_id` and marks it running; returns the
+    /// turn as the daemon reads it.
+    fn running_root(r: &Rig, bot_id: &str, origin: InboxOrigin) -> CurrentTurn {
+        let pushed = r
+            .bots
+            .push_inbox(
+                NewInboxEntry {
+                    bot_id: bot_id.into(),
+                    source: InboxSource::Schedule,
+                    source_ref: Some("task_1".into()),
+                    coalesce_key: None,
+                    body: "hook".into(),
+                    origin,
+                },
+                NOW,
+            )
+            .unwrap();
+        r.bots.mark_running(&pushed.entry().id, NOW).unwrap();
+        let cur = r.team.current_turn(bot_id).unwrap();
+        assert_eq!(cur.origin, origin);
+        cur
+    }
+
+    /// Sends `message` from `cur` to `to`, then runs the recipient's entry and returns its
+    /// turn as the daemon reads it.
+    async fn hop(r: &Rig, cur: &CurrentTurn, to: &str) -> (InboxEntry, CurrentTurn) {
+        let rec = r.team.send(cur, to, "pass it on", NOW).await.unwrap();
+        r.bots
+            .finish_inbox(&cur.inbox_id, InboxState::Done, NOW)
+            .unwrap();
+        let entry = r.bots.mark_running(&rec.inbox_id, NOW + 1).unwrap();
+        (entry, r.team.current_turn(to).unwrap())
+    }
+
+    fn full_access(r: &Rig, id: &str) {
+        let mut b = r.bots.get_bot(id).unwrap().unwrap();
+        b.mode = BotMode::FullAccess;
+        r.bots.update_bot(&b).unwrap();
+    }
+
+    /// A webhook turn of A sends to B, who is in Full Access: B's entry carries the webhook
+    /// origin, so B's turn runs Supervised (SPEC 6: the stricter wins).
+    #[tokio::test]
+    async fn webhook_turn_caps_the_bot_it_sends_to() {
+        let r = rig();
+        full_access(&r, B);
+        let a = running_root(&r, A, InboxOrigin::Webhook);
+        let (entry, b) = hop(&r, &a, B).await;
+        assert_eq!(entry.origin, InboxOrigin::Webhook);
+        assert_eq!(b.origin, InboxOrigin::Webhook);
+        let bot_b = r.bots.get_bot(B).unwrap().unwrap();
+        assert_eq!(bot_b.mode, BotMode::FullAccess);
+        assert_eq!(
+            crate::policy::effective_mode(bot_b.mode, entry.origin),
+            BotMode::Supervised
+        );
+    }
+
+    /// A chain from a local entry is unchanged: B keeps its own mode.
+    #[tokio::test]
+    async fn local_turn_leaves_the_recipient_mode() {
+        let r = rig();
+        full_access(&r, B);
+        let a = running_root(&r, A, InboxOrigin::Local);
+        let (entry, b) = hop(&r, &a, B).await;
+        assert_eq!(entry.origin, InboxOrigin::Local);
+        assert_eq!(b.origin, InboxOrigin::Local);
+        assert_eq!(
+            crate::policy::effective_mode(BotMode::FullAccess, entry.origin),
+            BotMode::FullAccess
+        );
+    }
+
+    /// A to B to C: the webhook origin stays on every hop, so C runs Supervised too.
+    #[tokio::test]
+    async fn webhook_cap_holds_over_two_hops() {
+        let r = rig();
+        r.team
+            .set_settings(
+                B,
+                TeamSettings {
+                    reachable: vec![A.into(), C.into()],
+                },
+            )
+            .unwrap();
+        full_access(&r, B);
+        full_access(&r, C);
+        let a = running_root(&r, A, InboxOrigin::Webhook);
+        let (_, b) = hop(&r, &a, B).await;
+        let (entry_c, c) = hop(&r, &b, C).await;
+        assert_eq!(entry_c.origin, InboxOrigin::Webhook);
+        assert_eq!(c.origin, InboxOrigin::Webhook);
+        assert_eq!(
+            crate::policy::effective_mode(BotMode::FullAccess, entry_c.origin),
+            BotMode::Supervised
+        );
+        r.bots
+            .finish_inbox(&c.inbox_id, InboxState::Done, NOW)
+            .unwrap();
+        // The same two hops from a local root stay local.
+        let a = running_root(&r, A, InboxOrigin::Local);
+        let (_, b) = hop(&r, &a, B).await;
+        let (entry_c, _) = hop(&r, &b, C).await;
+        assert_eq!(entry_c.origin, InboxOrigin::Local);
     }
 
     /// A restart relaunches a running bot entry under a new id: its sends stay in the

@@ -7,6 +7,24 @@
 
 use serde_json::{Map, Value, json};
 
+/// Codex tool timeout of an HTTP MCP server.
+pub const HTTP_TOOL_TIMEOUT_SECS: u64 = 120;
+/// The bots computer server (`fondation_bots::computer::mcp::SERVER_NAME`).
+pub const COMPUTER_SERVER_NAME: &str = "fondation-computer";
+/// Codex tool timeout of [`COMPUTER_SERVER_NAME`]: longer than the daemon's wait for a tool
+/// call in a VM workspace (130 s), so a silent guest reaches the bot as `guest_unavailable`
+/// rather than as a Codex timeout.
+pub const COMPUTER_TOOL_TIMEOUT_SECS: u64 = 150;
+
+/// Codex tool timeout of the HTTP MCP server `name`.
+pub fn http_tool_timeout_secs(name: &str) -> u64 {
+    if name == COMPUTER_SERVER_NAME {
+        COMPUTER_TOOL_TIMEOUT_SECS
+    } else {
+        HTTP_TOOL_TIMEOUT_SECS
+    }
+}
+
 /// What the daemon adds to one agent session: MCP servers and short session notes.
 ///
 /// `notes` reach the agent as extra system instructions (Claude `--append-system-prompt`,
@@ -109,7 +127,8 @@ pub fn codex_config(session: &SessionMcp) -> Option<Value> {
             );
             continue;
         }
-        let mut entry = json!({ "url": s.url, "tool_timeout_sec": 120 });
+        let mut entry =
+            json!({ "url": s.url, "tool_timeout_sec": http_tool_timeout_secs(&s.name) });
         if !s.headers.is_empty() {
             entry["http_headers"] = Value::Object(
                 s.headers
@@ -255,5 +274,23 @@ mod tests {
         let a = acp_servers(&[browser()]);
         assert_eq!(a[0]["type"], "http");
         assert_eq!(a[0]["headers"][0]["name"], "Authorization");
+    }
+
+    /// VM tool calls take up to 130 s in the daemon: Codex waits longer for the computer
+    /// server, and keeps 120 s for the other HTTP servers.
+    #[test]
+    fn codex_waits_longer_for_the_computer_server() {
+        let computer = SessionMcpServer {
+            name: COMPUTER_SERVER_NAME.into(),
+            url: "http://127.0.0.1:50338/mcp/computer/b1".into(),
+            ..Default::default()
+        };
+        let c = codex_config(&SessionMcp {
+            servers: vec![browser(), computer],
+            notes: vec![],
+        })
+        .unwrap();
+        assert_eq!(c["mcp_servers.fondation-computer"]["tool_timeout_sec"], 150);
+        assert_eq!(c["mcp_servers.fondation-browser"]["tool_timeout_sec"], 120);
     }
 }

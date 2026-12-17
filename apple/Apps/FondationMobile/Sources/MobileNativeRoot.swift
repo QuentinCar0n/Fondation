@@ -125,7 +125,8 @@ struct MobileNativeRoot: View {
         if path.isEmpty { return chatsOpen }
         guard case .screen(let r)? = path.last else { return false }
         switch r {
-        case .bots, .bot, .automations, .automation, .health, .usage, .environments, .repositories: return true
+        // [bots] Not a bot's page: on iPhone it is a chat, with its composer where the bar would be.
+        case .bots, .automations, .automation, .health, .usage, .environments, .repositories: return true
         default: return false
         }
     }

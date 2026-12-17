@@ -14,6 +14,7 @@ let package = Package(
     products: [
         .library(name: "ComputerHelperCore", targets: ["ComputerHelperCore"]),
         .library(name: "FondationComputerMessages", targets: ["FondationComputerMessages"]),
+        .library(name: "FondationComputerLocalData", targets: ["FondationComputerLocalData"]),
         .executable(name: "FondationComputerHelper", targets: ["FondationComputerHelper"]),
         .executable(name: "ComputerHelperFixture", targets: ["ComputerHelperFixture"]),
     ],
@@ -23,14 +24,23 @@ let package = Package(
             name: "FondationComputerMessages",
             dependencies: ["ComputerHelperCore"],
             linkerSettings: [.linkedLibrary("sqlite3")]),
+        // The user's Apple Mail (its index and message files, Full Disk Access), calendars and
+        // reminders (EventKit), read-only, for the bots' Mail & Calendar access.
+        .target(
+            name: "FondationComputerLocalData",
+            dependencies: ["ComputerHelperCore"],
+            linkerSettings: [.linkedLibrary("sqlite3"), .linkedFramework("EventKit")]),
         .executableTarget(
             name: "FondationComputerHelper",
-            dependencies: ["ComputerHelperCore", "FondationComputerMessages"]),
+            dependencies: ["ComputerHelperCore", "FondationComputerMessages", "FondationComputerLocalData"]),
         .executableTarget(name: "ComputerHelperFixture", path: "TestFixture"),
         .testTarget(name: "ComputerHelperCoreTests", dependencies: ["ComputerHelperCore"]),
         .testTarget(
             name: "FondationComputerMessagesTests",
             dependencies: ["FondationComputerMessages", "ComputerHelperCore"]),
+        .testTarget(
+            name: "FondationComputerLocalDataTests",
+            dependencies: ["FondationComputerLocalData", "ComputerHelperCore"]),
         // The fixture is a dependency so `swift test --filter` always builds it.
         .testTarget(
             name: "ComputerHelperSystemTests",

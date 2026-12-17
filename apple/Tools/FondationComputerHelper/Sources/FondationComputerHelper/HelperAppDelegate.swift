@@ -1,5 +1,6 @@
 import AppKit
 import ComputerHelperCore
+import FondationComputerLocalData
 import FondationComputerMessages
 import os
 
@@ -57,7 +58,8 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
                 daemonDataDir: HelperLaunch.computerDir(applicationSupport: support).path)
             : DaemonPeerCheck.refuseAll
         let router = RequestRouter(
-            backend: backend, state: state, auth: auth, extra: MessagesRequests().routerHandler,
+            backend: backend, state: state, auth: auth,
+            extra: LocalDataRequests.chain(MessagesRequests().routerHandler, LocalDataRequests().routerHandler),
             peerCheck: peerCheck)
 
         let tapRunning = backend.startMonitoring(state: state)

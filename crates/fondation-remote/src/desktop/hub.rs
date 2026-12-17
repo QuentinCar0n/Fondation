@@ -38,8 +38,10 @@ use super::settings::{self, Settings, SettingsPatch};
 use crate::sim_stream::{Packet, Want, split_packets};
 
 mod sessions;
+#[cfg(test)]
+pub(crate) use sessions::DECLINED;
 use sessions::viewer_hello;
-pub use sessions::{DECLINED, NO_ANSWER, NOT_ALLOWED, Source};
+pub use sessions::{NO_ANSWER, NOT_ALLOWED, Source};
 
 /// Bundle id of `FondationComputerHelper.app`, opened when its socket is missing.
 pub const HELPER_BUNDLE_ID: &str = "com.ultra.fondation.computer-helper";

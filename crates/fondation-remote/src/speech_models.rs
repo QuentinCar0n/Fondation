@@ -54,9 +54,6 @@ pub fn model_info(id: &str) -> ModelInfo {
     }
 }
 
-/// Default model: best quality and speed tradeoff on Apple Silicon.
-pub const DEFAULT_MODEL: &str = "whisper-large-v3-turbo";
-
 /// Whisper models (ggml files of the whisper.cpp repository).
 pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {

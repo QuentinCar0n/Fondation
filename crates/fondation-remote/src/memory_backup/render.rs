@@ -318,7 +318,6 @@ pub struct ThreadMeta {
 
 pub struct Rendered {
     pub markdown: String,
-    pub messages: u32,
 }
 
 /// Renders one thread. `items` in timeline order.
@@ -376,7 +375,6 @@ pub fn render_thread(
     md.push_str("---\n\n");
     md.push_str(&format!("# {title}\n"));
 
-    let mut messages = 0u32;
     let mut tools: Vec<String> = Vec::new();
     let flush = |md: &mut String, tools: &mut Vec<String>| {
         if tools.is_empty() {
@@ -396,7 +394,6 @@ pub fn render_thread(
                 ..
             } => {
                 flush(&mut md, &mut tools);
-                messages += 1;
                 let who = match sender {
                     Some(s) if s.attribution == "agent" => "User (sent by an agent)",
                     Some(s) if s.attribution == "automation" => "User (scheduled task)",
@@ -422,7 +419,6 @@ pub fn render_thread(
                 if text.trim().is_empty() {
                     continue;
                 }
-                messages += 1;
                 md.push_str(&format!(
                     "\n### Assistant · {}\n\n",
                     stamp(item.created_at_ms)
@@ -469,10 +465,7 @@ pub fn render_thread(
         }
     }
     flush(&mut md, &mut tools);
-    Rendered {
-        markdown: md,
-        messages,
-    }
+    Rendered { markdown: md }
 }
 
 /// Complete JSON export of a thread (for a future re-import), every string masked.
@@ -791,7 +784,6 @@ mod tests {
         assert!(md.contains("result not backed up (health or finance connector)"));
         assert!(md.contains("`fondation-device/secret_get`: secret used, value never stored"));
         assert!(md.contains("_1 attachment(s) not backed up: shot.png_"));
-        assert_eq!(r.messages, 2);
         for leak in [
             "sk-ant-api03",
             "ghp_1234",

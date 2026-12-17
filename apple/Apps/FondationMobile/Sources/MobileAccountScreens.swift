@@ -741,6 +741,8 @@ struct MobileAccountRootModifier: ViewModifier {
     @State private var newDevices: [AccountDeviceRecord] = []
     private static let seenKey = "fondation.mobile.connectDevicesSeen"
     @Environment(\.scenePhase) private var scenePhase
+    /// Live copy of `scenePhase` for the polling loop below (its closure keeps the value it saw).
+    @State private var active = true
 
     func body(content: Content) -> some View {
         content
@@ -748,6 +750,7 @@ struct MobileAccountRootModifier: ViewModifier {
             .onOpenURL { url in Task { await account.handle(url: url) } }
             .onChange(of: scenePhase) { _, phase in
                 AccountRelayTunnel.appendDiagnostic("[app] scenePhase=\(phase)")
+                active = phase == .active
                 // Back from the background: the relay socket (and maybe the loopback listener)
                 // died while iOS suspended the app. Re-check at once instead of waiting for a ping.
                 guard phase == .active, account.isSignedIn else { return }
@@ -761,7 +764,8 @@ struct MobileAccountRootModifier: ViewModifier {
                 await MobileAccountConnect.autoConnect(store: store)
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(account.isApproved ? 10 : 3))
-                    guard account.isSignedIn else { continue }
+                    // In the background nothing shows the result: no account calls, no battery.
+                    guard active, account.isSignedIn else { continue }
                     await account.reload()
                     guard account.isApproved else { continue }
                     await MobileAccountConnect.autoConnect(store: store)

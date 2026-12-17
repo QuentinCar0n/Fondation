@@ -252,6 +252,7 @@ pub fn archived_threads(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
+#[cfg(test)]
 pub fn archived_ids(rt: &FondationRuntime) -> Result<Vec<String>, ApiError> {
     Ok(archived_threads(rt, &ArchivedQuery::default())?
         .into_iter()

@@ -1,64 +1,65 @@
-pub mod activity;
-pub mod agent_browser;
-pub mod agent_devices;
-pub mod auto_settle;
-pub mod automations_glue;
+pub(crate) mod activity;
+pub(crate) mod agent_browser;
+pub(crate) mod agent_devices;
+pub(crate) mod auto_settle;
+pub(crate) mod automations_glue;
 pub mod boot_recovery;
-pub mod bot_channels;
+pub(crate) mod bot_channels;
 pub mod bots_glue;
 pub mod bots_native;
 pub mod bots_team_host;
-pub mod checkpoint_revert;
-pub mod child_approvals;
-pub mod clone_to_machine;
-pub mod cloud_certs;
-pub mod cloud_direct;
-pub mod cloud_mux;
-pub mod cloud_relay;
-pub mod cloud_webhooks;
+pub(crate) mod checkpoint_revert;
+pub(crate) mod child_approvals;
+pub(crate) mod clone_to_machine;
+pub(crate) mod cloud_certs;
+pub(crate) mod cloud_direct;
+pub(crate) mod cloud_mux;
+pub(crate) mod cloud_relay;
+pub(crate) mod cloud_webhooks;
 mod command_ring;
-pub mod composer;
-pub mod connection_scopes;
-pub mod desktop;
-pub mod device_approval;
+pub(crate) mod composer;
+pub(crate) mod connection_scopes;
+pub(crate) mod desktop;
+pub(crate) mod device_approval;
 pub mod device_connectors;
-pub mod devices;
+pub(crate) mod devices;
 pub mod extension_status;
-pub mod faults;
-pub mod force_stop;
-pub mod forge_cache;
-pub mod git_actions;
-pub mod git_scope;
+pub(crate) mod faults;
+pub(crate) mod force_stop;
+pub(crate) mod forge_cache;
+pub(crate) mod git_actions;
+pub(crate) mod git_scope;
 pub mod github_app;
-pub mod guest_share;
+pub(crate) mod guest_share;
 pub mod host_app;
-pub mod host_pressure;
+pub(crate) mod host_pressure;
 mod item_ordinal;
-pub mod linked_threads;
+pub(crate) mod linked_threads;
 pub mod local_guard;
-pub mod long_poll;
-pub mod managed_policy;
-pub mod mcp_bridge;
-pub mod mcp_oauth;
+pub(crate) mod long_poll;
+pub(crate) mod managed_policy;
+pub(crate) mod mcp_bridge;
+pub(crate) mod mcp_oauth;
 mod mcp_tools_attachments;
 mod mcp_tools_issues;
 mod mcp_tools_prs;
 mod mcp_tools_threads;
-pub mod media;
-pub mod memory_backup;
-pub mod merge_conflicts;
-pub mod mobile_pr;
-pub mod mobile_push;
-pub mod models_refresh;
-pub mod native_child_work;
+pub(crate) mod media;
+pub(crate) mod memory_backup;
+pub(crate) mod merge_conflicts;
+pub(crate) mod mobile_pr;
+pub(crate) mod mobile_push;
+pub(crate) mod models_refresh;
+pub(crate) mod native_child_work;
 pub mod no_project;
 pub mod notice_presence;
 pub mod observability;
 pub mod panic_guard;
-pub mod peer_link_map;
-pub mod peer_threads;
-pub mod pr_code;
-pub mod pr_poll;
+pub(crate) mod peer_link_map;
+pub(crate) mod peer_threads;
+pub(crate) mod pr_code;
+pub(crate) mod pr_poll;
+pub mod presence;
 pub mod preview_browser;
 pub mod preview_control;
 pub mod preview_host;
@@ -67,46 +68,46 @@ pub mod project_clone;
 pub mod project_icon;
 pub mod project_repositories;
 pub mod provider_accounts;
-pub mod provider_order;
-pub mod provider_sign_out;
-pub mod repository_status;
-pub mod requests;
-pub mod resource_telemetry;
+pub(crate) mod provider_order;
+pub(crate) mod provider_sign_out;
+pub(crate) mod repository_status;
+pub(crate) mod requests;
+pub(crate) mod resource_telemetry;
 pub mod restart_resume;
-pub mod review_guide;
+pub(crate) mod review_guide;
 pub mod schedule_options;
-pub mod scm_discovery;
-pub mod screens_extras;
-pub mod secret_providers;
-pub mod secret_requests;
+pub(crate) mod scm_discovery;
+pub(crate) mod screens_extras;
+pub(crate) mod secret_providers;
+pub(crate) mod secret_requests;
 pub mod self_update;
-pub mod settings_extras;
-pub mod shell;
-pub mod sim_stream;
-pub mod speech_models;
+pub(crate) mod settings_extras;
+pub(crate) mod shell;
+pub(crate) mod sim_stream;
+pub(crate) mod speech_models;
 pub mod store_unavailable;
-pub mod stream_deltas;
+pub(crate) mod stream_deltas;
 pub mod t3_import;
-pub mod thread_branch;
-pub mod thread_bulk;
-pub mod thread_goals;
-pub mod thread_handoff;
-pub mod thread_links;
-pub mod thread_merge_back;
-pub mod thread_remote_agents;
-pub mod thread_task_folder;
-pub mod thread_titles;
-pub mod timeline;
+pub(crate) mod thread_branch;
+pub(crate) mod thread_bulk;
+pub(crate) mod thread_goals;
+pub(crate) mod thread_handoff;
+pub(crate) mod thread_links;
+pub(crate) mod thread_merge_back;
+pub(crate) mod thread_remote_agents;
+pub(crate) mod thread_task_folder;
+pub(crate) mod thread_titles;
+pub(crate) mod timeline;
 pub mod triage;
-pub mod turn_effects;
+pub(crate) mod turn_effects;
 mod turn_options;
-pub mod turn_queue;
-pub mod turn_retry;
-pub mod turn_watchdog;
+pub(crate) mod turn_queue;
+pub(crate) mod turn_retry;
+pub(crate) mod turn_watchdog;
 pub mod usage_limit;
-pub mod usage_limit_sources;
-pub mod usage_limits;
-pub mod usage_prices;
+pub(crate) mod usage_limit_sources;
+pub(crate) mod usage_limits;
+pub(crate) mod usage_prices;
 pub mod usage_summary;
 pub mod voice;
 pub mod voice_openrouter;
@@ -115,13 +116,13 @@ pub mod webhook_deliveries;
 pub mod widgets;
 mod wire_frames;
 // Health: daily Apple Health summaries synced from the phone, `fondation-health` MCP tools.
-pub mod health;
-pub mod workflows_labs;
-pub mod workspace_folder;
-pub mod worktree_layout;
+pub(crate) mod health;
+pub(crate) mod workflows_labs;
+pub(crate) mod workspace_folder;
+pub(crate) mod worktree_layout;
 pub mod worktree_migration;
-pub mod worktree_repositories;
-pub mod worktree_setup;
+pub(crate) mod worktree_repositories;
+pub(crate) mod worktree_setup;
 mod ws_outbound;
 
 use std::collections::HashMap;
@@ -743,6 +744,12 @@ impl FondationRuntime {
             OrchestrationCommand::CheckpointCaptured { .. }
                 | OrchestrationCommand::ProviderTurnFailed { .. }
         );
+        // A run ended by Stop or a failure: its open rows close (boot_recovery.rs).
+        let closes_run = match &envelope.command {
+            OrchestrationCommand::CancelRun { thread_id, .. }
+            | OrchestrationCommand::ProviderTurnFailed { thread_id, .. } => Some(thread_id.clone()),
+            _ => None,
+        };
 
         let title_hook;
         let (receipt, effects) = {
@@ -866,6 +873,9 @@ impl FondationRuntime {
 
         if turn_ended {
             auto_settle::settle_merged_due(self, now_ms());
+        }
+        if let Some(thread_id) = closes_run {
+            boot_recovery::close_rows_of_ended_run(self, &thread_id);
         }
 
         match title_hook {
@@ -1392,6 +1402,8 @@ impl FondationRuntime {
                         "the agent returned without reporting the end of the turn",
                     )
                     .await;
+                    // Late rows of a stopped process close once it is gone (boot_recovery.rs).
+                    boot_recovery::close_rows_after_process_end(&self, &thread_id, &run_id);
                 }
                 drop(awake_guard);
             }

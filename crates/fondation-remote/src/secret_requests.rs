@@ -526,10 +526,6 @@ pub fn answer(
     Ok(Delivered::Waiter)
 }
 
-pub fn is_waiting(request_id: &str) -> bool {
-    waiters().lock().contains_key(request_id)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

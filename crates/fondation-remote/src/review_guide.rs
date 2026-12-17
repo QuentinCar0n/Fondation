@@ -10,7 +10,7 @@
 //!   written for an older head is "stale" on the client;
 //! - cache: one JSON file per pull request under `<data>/review-guides/`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, OnceLock};
@@ -834,17 +834,6 @@ pub fn review_guide_router(rt: Arc<FondationRuntime>) -> Router {
         .with_state(rt)
 }
 
-/// Paths a stop covers (T3 `stopFilePaths`), excerpts first.
-pub fn stop_file_paths(stop: &GuideStop) -> Vec<String> {
-    let mut seen = HashSet::new();
-    stop.excerpts
-        .iter()
-        .map(|e| e.path.clone())
-        .chain(stop.files.iter().map(|f| f.path.clone()))
-        .filter(|p| seen.insert(p.clone()))
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -998,7 +987,6 @@ mod tests {
             (stops[1].excerpts[0].start, stops[1].excerpts[0].end),
             (2, 3)
         );
-        assert_eq!(stop_file_paths(&stops[1]), vec!["src/lib.rs".to_string()]);
     }
 
     fn runtime(dir: &Path) -> Arc<FondationRuntime> {

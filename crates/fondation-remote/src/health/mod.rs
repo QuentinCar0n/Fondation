@@ -285,6 +285,7 @@ impl HealthStore {
         self.inner.lock().enabled
     }
 
+    #[cfg(test)]
     pub fn allowed(&self, category: &str) -> bool {
         let s = self.inner.lock();
         s.enabled && s.access.get(category).copied().unwrap_or(false)
@@ -439,6 +440,7 @@ impl HealthStore {
         self.persist(&s);
     }
 
+    #[cfg(test)]
     pub fn reads(&self) -> Vec<Read> {
         self.inner.lock().reads.clone()
     }

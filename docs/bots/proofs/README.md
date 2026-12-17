@@ -5,7 +5,8 @@
   `BotAvatar` et `BotStatusDot` sont extraits tels quels de `BotPage.swift` et `BotsSidebarSection.swift`.
   Aucun démon : le store pointe vers un port fermé.
 - `today-iphone-dark.png`, `today-iphone-swipe.png` (balayage Snooze / Done sur une relance),
-  `today-iphone-coming-up.png` : page d'un bot sur iPhone (simulateur iOS 27.2, build Debug),
+  `today-iphone-undo.png` (rond de la relance touché : barre « Marked done · Undo », l'action part
+  au Mac 5 s plus tard), `today-iphone-coming-up.png` : page d'un bot sur iPhone (simulateur iOS 27.2, build Debug),
   segment Today. L'app iOS n'a qu'une apparence sombre : pas de variante claire.
   Données d'exemple servies par `harness/sample_daemon.py` (127.0.0.1:50999, pas un démon : seules
   les routes lues par la page répondent). Lancement :

@@ -341,3 +341,77 @@ fn hex_to_vec(s: &str) -> Vec<u8> {
 }
 
 const NOISE_VECTOR: &str = "ce8d3ad1ccb633ec7b70c17814a5c76ecd029685050d344745ba05870e587d59d5ea48b87c259312e4124f5b8ab09dbabfeeac5b1a722c5a59f272aaf50460067c658a409f5c68769b961a1939cb18a543baa574e386f258f0b34bc3ce9f1439ac5353c1b8|ac01b2209e86354fb853237b5de0f4fab13c7fcbf433a61c019369617fecf10bac34d919c3d6d9886fc17bf82f5c4aa230cdba6620839df791e9ed080152f9|c4ce95c3f9e087bfa9f3440e45c59a8c64548896";
+
+/// Only connections the daemon opened (registered port) or that carry the process secret pass
+/// as tunnel requests; a local process that connects to the listener directly does not (M1).
+#[tokio::test]
+async fn tunnel_listener_marks_only_its_own_connections() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let dir = tempfile::tempdir().unwrap();
+    let st = CloudState::load(dir.path());
+    let dev = TestDevice::new(11);
+    st.devices.lock().insert(dev.id(), dev.account_device(true));
+    let guard = Arc::new(crate::local_guard::Guard::new(Some("x".repeat(32)), vec![]));
+    let app = axum::Router::new()
+        .route(
+            "/probe",
+            get(
+                |d: Option<axum::Extension<crate::local_guard::TunnelDevice>>| async move {
+                    format!(
+                        "{:?}|{}",
+                        crate::local_guard::current_request_auth(),
+                        d.map(|axum::Extension(d)| d.id).unwrap_or_default()
+                    )
+                },
+            ),
+        )
+        .layer(axum::middleware::from_fn_with_state(
+            guard,
+            crate::local_guard::enforce,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            Arc::clone(&st),
+            mark_tunnel_peer,
+        ));
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(l, app.into_make_service_with_connect_info::<SocketAddr>()).await;
+    });
+    let probe = |register: bool, extra: String| {
+        let st = Arc::clone(&st);
+        let id = dev.id();
+        async move {
+            let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
+            let port = s.local_addr().unwrap().port();
+            if register {
+                st.tunnel_peers.lock().insert(port, id);
+            }
+            let req = format!(
+                "GET /probe HTTP/1.1\r\nHost: 127.0.0.1\r\n{extra}Connection: close\r\n\r\n"
+            );
+            s.write_all(req.as_bytes()).await.unwrap();
+            let mut raw = String::new();
+            s.read_to_string(&mut raw).await.unwrap();
+            st.tunnel_peers.lock().remove(&port);
+            raw.split_once("\r\n\r\n").unwrap().1.to_string()
+        }
+    };
+    assert_eq!(probe(false, String::new()).await, "Some(NoToken)|");
+    assert_eq!(
+        probe(true, String::new()).await,
+        format!("Some(Tunnel)|{}", dev.id())
+    );
+    let secret = format!(
+        "{}: {}\r\n",
+        crate::local_guard::TUNNEL_SECRET_HEADER,
+        crate::local_guard::tunnel_secret()
+    );
+    assert_eq!(probe(false, secret).await, "Some(Tunnel)|");
+    let wrong = format!(
+        "{}: {}\r\n",
+        crate::local_guard::TUNNEL_SECRET_HEADER,
+        "0".repeat(64)
+    );
+    assert_eq!(probe(false, wrong).await, "Some(NoToken)|");
+}

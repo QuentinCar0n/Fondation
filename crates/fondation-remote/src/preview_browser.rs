@@ -98,6 +98,23 @@ fn thread_of(rt: &FondationRuntime, args: &Value) -> Result<String, String> {
         .ok_or_else(|| "missing thread_id".to_string())
 }
 
+/// Where an agent's `upload` may take files from: the tab's thread workspace (worktree, else
+/// project root) and the daemon's asset store. Never the home folder (`~/.ssh`, ...).
+pub(crate) fn upload_roots(rt: &FondationRuntime, thread_id: &str) -> Vec<std::path::PathBuf> {
+    let mut roots = vec![rt.store.data_dir().join("assets")];
+    if let Some(ws) = crate::worktree_setup::thread_workspace(rt, thread_id)
+        && ws.exists
+    {
+        let path = std::path::PathBuf::from(ws.path);
+        // A project rooted at `/` or the home folder would open everything again.
+        let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+        if path.parent().is_some() && Some(&path) != home.as_ref() {
+            roots.push(path);
+        }
+    }
+    roots
+}
+
 /// `tabId`, else the thread's latest tab.
 fn resolve_tab(rt: &FondationRuntime, args: &Value) -> Result<Arc<Session>, String> {
     if let Some(id) = args.get("tabId").and_then(Value::as_str) {
@@ -578,6 +595,9 @@ pub async fn call_tool(
                 Some(_) => return Err("secretRef only works with action \"type\".".into()),
                 None => None,
             };
+            if action == "upload" {
+                s.page.set_upload_roots(upload_roots(rt, &s.thread_id));
+            }
             let mut r = s.page.act(action, args, secret.as_deref()).await?;
             r["tabId"] = json!(s.tab_id);
             Ok(r)
@@ -731,4 +751,74 @@ pub fn handles(tool: &str) -> bool {
             | "t3_preview_close"
             | "preview_close"
     )
+}
+
+#[cfg(test)]
+mod upload_root_tests {
+    use super::*;
+    use fondation_auth::{AssetStore, HostIdentity};
+    use fondation_protocol::{CommandEnvelope, InteractionMode, OrchestrationCommand, RuntimeMode};
+    use fondation_providers::ProviderRegistry;
+    use fondation_store::FondationStore;
+
+    /// An agent's `upload` may read the thread's workspace and the asset store, nothing else.
+    #[test]
+    fn upload_roots_are_the_workspace_and_assets() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let id = HostIdentity::load_or_create(&dir.path().join("id.json")).unwrap();
+        let store = Arc::new(FondationStore::open(dir.path()).unwrap());
+        let assets = Arc::new(AssetStore::new(dir.path().join("assets")).unwrap());
+        let rt = FondationRuntime::new(id, store, assets, Arc::new(ProviderRegistry::default()), 0);
+        rt.dispatch(CommandEnvelope {
+            idempotency_key: "p".into(),
+            command: OrchestrationCommand::CreateProject {
+                project_id: "prj_a".into(),
+                name: "A".into(),
+                root_path: project.path().display().to_string(),
+            },
+        })
+        .unwrap();
+        rt.dispatch(CommandEnvelope {
+            idempotency_key: "t".into(),
+            command: OrchestrationCommand::CreateThread {
+                thread_id: "thr_a".into(),
+                project_id: "prj_a".into(),
+                title: "A".into(),
+                provider_instance_id: "replay".into(),
+                model_id: None,
+                runtime_mode: RuntimeMode::Supervised,
+                interaction_mode: InteractionMode::Default,
+                use_worktree: false,
+                base_branch: None,
+                parent_thread_id: None,
+                link_origin: None,
+                is_side_chat: false,
+            },
+        })
+        .unwrap();
+        let assets_dir = rt.store.data_dir().join("assets");
+        assert_eq!(
+            upload_roots(&rt, "thr_a"),
+            vec![assets_dir.clone(), project.path().to_path_buf()]
+        );
+        // Unknown thread: the asset store only.
+        assert_eq!(upload_roots(&rt, "thr_nope"), vec![assets_dir.clone()]);
+
+        let inside = project.path().join("form.pdf");
+        std::fs::write(&inside, b"%PDF").unwrap();
+        let home_secret = dir.path().join("id.json");
+        let roots = upload_roots(&rt, "thr_a");
+        assert!(
+            fondation_browser::page::confine_upload_paths(&[inside.display().to_string()], &roots)
+                .is_ok()
+        );
+        assert!(
+            fondation_browser::page::confine_upload_paths(
+                &[home_secret.display().to_string()],
+                &roots
+            )
+            .is_err()
+        );
+    }
 }

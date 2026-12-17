@@ -402,3 +402,132 @@ fn every_category_has_a_unit() {
             .all(|c| !c.unit.is_empty() && !c.label.is_empty())
     );
 }
+
+async fn http_summary(s: &HealthStore, q: super::RangeQuery) -> (u16, Value) {
+    let resp = super::summary_response(s, &q);
+    let status = resp.status().as_u16();
+    let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap())
+}
+
+fn sync_steps_and_weight(s: &HealthStore) {
+    let today_s = super::today().format("%Y-%m-%d").to_string();
+    s.sync(
+        SyncBody {
+            device: None,
+            days: BTreeMap::from([
+                ("steps".into(), vec![day(&today_s, 7000.0)]),
+                ("weight".into(), vec![day(&today_s, 80.0)]),
+            ]),
+        },
+        1,
+        super::today(),
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn summary_route_is_refused_while_health_is_off() {
+    let (_d, s) = store();
+    enable(&s, &["steps", "weight"]);
+    sync_steps_and_weight(&s);
+    s.set_settings(SettingsPatch {
+        enabled: Some(false),
+        access: None,
+    })
+    .unwrap();
+
+    let (status, body) = http_summary(&s, super::RangeQuery::default()).await;
+    assert_eq!(status, 403);
+    assert!(body["error"].as_str().unwrap().contains("off"));
+    assert!(body.get("summaries").is_none());
+    let reads = s.reads();
+    assert_eq!(reads.len(), 1);
+    assert!(!reads[0].allowed);
+    assert_eq!(reads[0].tool, "app_summary");
+    assert_eq!(reads[0].thread_id, None);
+}
+
+#[tokio::test]
+async fn summary_route_reads_allowed_categories_only() {
+    let (_d, s) = store();
+    enable(&s, &["steps"]);
+    sync_steps_and_weight(&s);
+
+    // A category the user did not allow: 403, nothing returned, the denial logged.
+    let (status, body) = http_summary(
+        &s,
+        super::RangeQuery {
+            category: Some("weight".into()),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(status, 403);
+    assert!(!body.to_string().contains("80"));
+    assert_eq!(s.reads().last().unwrap().categories, vec!["weight"]);
+    assert!(!s.reads().last().unwrap().allowed);
+
+    // No category: the allowed ones only, never the others.
+    let (status, body) = http_summary(&s, super::RangeQuery::default()).await;
+    assert_eq!(status, 200);
+    let cats: Vec<&str> = body["summaries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["category"].as_str().unwrap())
+        .collect();
+    assert_eq!(cats, vec!["steps"]);
+    let last = s.reads().last().unwrap().clone();
+    assert!(last.allowed);
+    assert_eq!(last.tool, "app_summary");
+    assert_eq!(last.categories, vec!["steps"]);
+
+    // An allowed category by name.
+    let (status, body) = http_summary(
+        &s,
+        super::RangeQuery {
+            category: Some("steps".into()),
+            range: Some("30d".into()),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(body["summaries"][0]["category"], json!("steps"));
+
+    // Bad input stays a 400.
+    let (status, _) = http_summary(
+        &s,
+        super::RangeQuery {
+            category: Some("nope".into()),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(status, 400);
+}
+
+#[test]
+fn tool_and_route_share_one_gate() {
+    let (_d, s) = store();
+    enable(&s, &["steps"]);
+    sync_steps_and_weight(&s);
+    let req = super::SummaryRequest {
+        category: Some("weight"),
+        ..Default::default()
+    };
+    assert_eq!(
+        super::read_summary(&s, None, "app_summary", req),
+        Err(super::SummaryRefusal::NotAllowed("weight".into()))
+    );
+    let tool = mcp::call(
+        &s,
+        "thr_1",
+        "health_summary",
+        &json!({ "category": "weight" }),
+    );
+    assert_eq!(tool["isError"], json!(true));
+}

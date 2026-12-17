@@ -245,13 +245,13 @@ impl CloudState {
     /// The paired device behind the tunnel connection from local port `port`.
     pub(crate) fn tunnel_device(&self, port: u16) -> Option<crate::local_guard::TunnelDevice> {
         let id = self.tunnel_peers.lock().get(&port).cloned()?;
-        let name = self
+        let (name, platform) = self
             .devices
             .lock()
             .get(&id)
-            .map(|d| d.name.clone())
+            .map(|d| (d.name.clone(), d.platform.clone()))
             .unwrap_or_default();
-        Some(crate::local_guard::TunnelDevice { id, name })
+        Some(crate::local_guard::TunnelDevice { id, name, platform })
     }
 
     pub(crate) fn tunnel_addr(&self) -> Option<SocketAddr> {
@@ -895,10 +895,9 @@ pub fn spawn(rt: Arc<FondationRuntime>) {
                     ))
                     // Noise_IK and device certificates already authenticate the peer: the
                     // local guard skips the API token (Host and Origin rules still apply).
-                    .layer(axum::middleware::from_fn(crate::local_guard::mark_tunnel))
                     .layer(axum::middleware::from_fn_with_state(
                         Arc::clone(&st2),
-                        mark_tunnel_device,
+                        mark_tunnel_peer,
                     ));
                 let _ = axum::serve(
                     listener,
@@ -913,18 +912,28 @@ pub fn spawn(rt: Arc<FondationRuntime>) {
     tokio::spawn(async move { supervise(rt, st).await });
 }
 
-/// Tags a tunnel request with the paired device whose stream carries it (`TunnelDevice`).
-async fn mark_tunnel_device(
+/// Marks a request of the tunnel listener as a tunnel request (`TunnelPeer`, no API token
+/// needed) only when it really is one: its connection is a tunnel stream this daemon opened
+/// (`tunnel_peers`, which also gives the paired device as `TunnelDevice`), or it carries this
+/// process's tunnel secret (held webhooks, `cloud_webhooks::deliver`). Any other local process
+/// that connects to this loopback port is an ordinary local client for the guard.
+async fn mark_tunnel_peer(
     State(st): State<Arc<CloudState>>,
     mut req: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
+    let own = crate::local_guard::take_tunnel_secret(&mut req);
     let port = req
         .extensions()
         .get::<axum::extract::ConnectInfo<SocketAddr>>()
         .map(|c| c.0.port());
     if let Some(device) = port.and_then(|p| st.tunnel_device(p)) {
+        req.extensions_mut().insert(crate::local_guard::TunnelPeer);
         req.extensions_mut().insert(device);
+    } else if own {
+        req.extensions_mut().insert(crate::local_guard::TunnelPeer);
+    } else {
+        tracing::debug!("tunnel_listener_unknown_peer");
     }
     next.run(req).await
 }
@@ -1284,6 +1293,15 @@ impl FrameRouter {
         if let Some(old) = self.channels.lock().insert(ch, channel) {
             old.detach();
         }
+    }
+
+    /// True once channel `ch` finished its Noise handshake and carries a session (the LAN
+    /// direct path counts a connection as established only from then on).
+    pub(crate) fn is_established(&self, ch: &[u8; 16]) -> bool {
+        self.channels
+            .lock()
+            .get(ch)
+            .is_some_and(|c| c.session.lock().is_some())
     }
 
     /// The relay socket is gone: every channel detaches, resumable sessions wait.

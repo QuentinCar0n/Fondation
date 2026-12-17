@@ -311,6 +311,7 @@ public final class AccountStore {
     private func finishSignIn(_ s: AccountSession) async {
         store(s)
         emailPendingAddress = nil
+        AccountPendingSignIn.clear()
         await reload()
     }
 
@@ -320,6 +321,8 @@ public final class AccountStore {
         await run {
             try await api.emailStart(email)
             emailPendingAddress = email.trimmingCharacters(in: .whitespaces)
+            // The magic link (`fondation://auth/email?token=`) is only accepted while this is pending.
+            AccountPendingSignIn.begin(.email)
         }
     }
 
@@ -348,21 +351,77 @@ public final class AccountStore {
         }
     }
 
+    /// GitHub sign-in start page, recorded as a pending sign-in first: the
+    /// `fondation://auth/github?code=` that comes back is only exchanged while it is pending.
+    public func beginGitHubSignIn() -> URL {
+        AccountPendingSignIn.begin(.github)
+        return api.githubStartURL
+    }
+
     /// Handles `fondation://auth/email?token=` and `fondation://auth/github?code=`.
+    /// Such a URL can come from anywhere (a link in Mail, Safari, a Markdown link in a thread):
+    /// it only signs in when this app started that sign-in (`AccountPendingSignIn`, not expired)
+    /// and no session is active, so a link cannot swap the session for another account.
     @discardableResult
     public func handle(url: URL) async -> Bool {
-        guard url.scheme == "fondation", url.host == "auth",
-              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return false }
-        let q = Dictionary(items.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
-        switch url.path {
-        case "/email": if let t = q["token"] { await verifyEmail(token: t) }
-        case "/github":
-            if let c = q["code"] { await exchangeLoginCode(c) }
-            else if q["linked"] != nil { await reload() }
-            else if let e = q["error"] { errorMessage = e == "already_linked" ? "This GitHub account belongs to another Fondation account." : "GitHub sign-in did not finish." }
-        default: return false
+        switch Self.authLinkAction(url: url, pending: AccountPendingSignIn.current(), signedIn: isSignedIn) {
+        case .notAuth: return false
+        case .ignore: return true
+        case .verifyEmail(let t):
+            AccountPendingSignIn.clear()
+            await verifyEmail(token: t)
+        case .exchangeGitHub(let c):
+            AccountPendingSignIn.clear()
+            await exchangeLoginCode(c)
+        case .linked:
+            AccountPendingSignIn.clear()
+            await reload()
+        case .gitHubError(let e):
+            AccountPendingSignIn.clear()
+            errorMessage = e == "already_linked" ? "This GitHub account belongs to another Fondation account." : "GitHub sign-in did not finish."
         }
         return true
+    }
+
+    public enum AuthLinkAction: Equatable, Sendable {
+        /// Not a `fondation://auth/...` URL.
+        case notAuth
+        /// An auth URL this app did not ask for (or a session is active): nothing happens.
+        case ignore
+        case verifyEmail(String)
+        case exchangeGitHub(String)
+        case linked
+        case gitHubError(String)
+    }
+
+    /// Pure decision for `handle(url:)`, tested on its own.
+    public nonisolated static func authLinkAction(url: URL, pending: AccountPendingSignIn?, signedIn: Bool,
+                                                  now: Date = Date()) -> AuthLinkAction {
+        guard url.scheme?.lowercased() == "fondation", url.host?.lowercased() == "auth" else { return .notAuth }
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let q = Dictionary(items.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
+        let live = pending.flatMap { $0.isExpired(now: now) ? nil : $0 }
+        switch url.path {
+        case "/email":
+            guard let t = q["token"], !t.isEmpty, !signedIn, live?.kind == .email else { return .ignore }
+            return .verifyEmail(t)
+        case "/github":
+            if let c = q["code"] {
+                guard !c.isEmpty, !signedIn, live?.kind == .github else { return .ignore }
+                return .exchangeGitHub(c)
+            }
+            if q["linked"] != nil {
+                guard signedIn, live?.kind == .githubLink else { return .ignore }
+                return .linked
+            }
+            if let e = q["error"] {
+                guard live?.kind == .github || live?.kind == .githubLink else { return .ignore }
+                return .gitHubError(e)
+            }
+            return .ignore
+        default:
+            return .ignore
+        }
     }
 
     public func signOut() async {
@@ -849,8 +908,9 @@ public final class AccountStore {
     public func linkGitHubURL() async -> URL? {
         guard let d = try? await authed("POST", "v1/account/link/github", body: [String: Any]()),
               let obj = try? JSONSerialization.jsonObject(with: d) as? [String: String],
-              let s = obj["authorize_url"] else { return nil }
-        return URL(string: s)
+              let s = obj["authorize_url"], let u = URL(string: s) else { return nil }
+        AccountPendingSignIn.begin(.githubLink)
+        return u
     }
 
     /// Sign in with Apple on this device: `authorize` shows Apple's sheet. Lands in the account

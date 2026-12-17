@@ -1128,103 +1128,60 @@ struct MobileShellView: View {
         }
     }
 
+    /// Compositeur : chaque partie est une struct non générique (MobileComposerHeader, …PromptField,
+    /// …AttachControl, …VoiceControl, …SendControl). Le type de vue reste peu profond : un seul
+    /// `some View` imbriqué ici faisait déborder la pile pendant la résolution des métadonnées de
+    /// type au lancement sur iPhone (8 SIGSEGV, ~290 frames sous composerBox).
     private func composerBox(newThread: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            // T3 ReadAloudBar pendant la lecture à voix haute.
-            if voice.currentText != nil, !newThread {
-                MobileReadAloudBar(voice: voice).padding(.bottom, 6)
-            }
-            if let tid = store.selectedThreadId, freshSessionThreads.contains(tid) {
-                MobileFreshSessionBanner { freshSessionThreads.remove(tid) }
-                    .padding(.horizontal, 12)
-                    .padding(.top, 12)
-            }
-            if let q = replyQuote {
-                HStack(spacing: 6) {
-                    Image(systemName: "arrowshape.turn.up.left").font(.system(size: 11))
-                    Button { showQuoteSheet = true } label: { // [ios-screens] ouvre la feuille Quote
-                        Text(q.replacingOccurrences(of: "\n", with: " ")).lineLimit(1)
-                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Open quote")
-                    Spacer(minLength: 4)
-                    Button { replyQuote = nil; replyComment = "" } label: { T3Icon(name: .x, size: 12, color: T3.fgMuted(scheme)) }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Cancel reply")
-                }
-                .font(.system(size: 12))
-                .foregroundStyle(T3.fgMuted(scheme))
-                .padding(.horizontal, 10)
-                .frame(height: 28)
-                .background(T3.pill(scheme))
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .padding(.horizontal, 12)
-                .padding(.top, 12)
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("Replying to response")
-            }
+            MobileComposerHeader(
+                voice: voice,
+                showsReadAloud: voice.currentText != nil && !newThread, // T3 ReadAloudBar pendant la lecture à voix haute.
+                freshSessionThreadId: store.selectedThreadId.flatMap { freshSessionThreads.contains($0) ? $0 : nil },
+                onDismissFreshSession: { freshSessionThreads.remove($0) },
+                quote: replyQuote,
+                onOpenQuote: { showQuoteSheet = true }, // [ios-screens] ouvre la feuille Quote
+                onCancelQuote: { replyQuote = nil; replyComment = "" })
             attachmentChips
-            TextField(b1Suggestion ?? composerPlaceholder, text: $promptText, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(.system(size: isPad ? 14 : 17))
-                .foregroundStyle(T3.fg(scheme))
-                // Le champ grandit jusqu'à 6 lignes sur iPhone, puis défile (8 sur iPad).
-                .lineLimit(1...(isPad ? 8 : 6))
-                .focused($composerFocused)
-                .frame(minHeight: isPad ? 46 : 26, alignment: .topLeading)
-                .padding(.horizontal, isPad ? 16 : 14)
-                .padding(.top, isPad ? 14 : 13)
-                .padding(.bottom, isPad ? 8 : 2)
-                .accessibilityLabel("Message \(store.selectedThread?.title ?? "New thread")")
-                .accessibilityHint(promptText.isEmpty && b1Suggestion != nil ? "Space to use" : "") // [threads-B1] T3 placeholderHint
-                .onChange(of: promptText) { old, new in b1HandleTextChange(old: old, new: new) }
-                .alert("Pasted text is too large for this message", isPresented: Binding(get: { MobileThreadB1ComposerState.shared.tooLargePaste },
-                                                                                      set: { MobileThreadB1ComposerState.shared.tooLargePaste = $0 })) {
-                    Button("OK", role: .cancel) {}
-                } message: { Text("Remove some text or an attachment, then paste again.") } // [threads-B1]
+            MobileComposerPromptField(
+                placeholder: b1Suggestion ?? composerPlaceholder, text: $promptText, focused: $composerFocused, isPad: isPad,
+                label: "Message \(store.selectedThread?.title ?? "New thread")",
+                hint: promptText.isEmpty && b1Suggestion != nil ? "Space to use" : "", // [threads-B1] T3 placeholderHint
+                onTextChange: { old, new in b1HandleTextChange(old: old, new: new) })
             // Rangée d'accessoires : contrôles de 44 pt à 4 pt du bord (rayon 22 dans un coin de 26 : concentrique).
             // iPhone pendant la dictée (style app Claude) : [X] [forme d'onde] [stop] [envoyer].
-            if !isPad && dictation.recording {
-                dictationRow
-                    .padding(.horizontal, 4)
-                    .padding(.bottom, 4)
-                    .transition(.opacity)
-            } else {
+            composerAccessoryRow
+        }
+        .animation(.snappy(duration: 0.22), value: dictation.recording)
+        .mobileComposerGlass(RoundedRectangle(cornerRadius: isPad ? 20 : 26, style: .continuous),
+                             fallback: T3.newComposerBg(scheme), border: T3.newComposerBorder(scheme))
+        .mobileAttachmentDrop(cornerRadius: isPad ? 20 : 26) { ingest(providers: $0) } // dépôt de fichiers et d'images
+    }
+
+    @ViewBuilder
+    private var composerAccessoryRow: some View {
+        if !isPad && dictation.recording {
+            dictationRow
+                .padding(.horizontal, 4)
+                .padding(.bottom, 4)
+                .transition(.opacity)
+        } else {
             HStack(spacing: isPad ? 8 : 0) {
-                MobileAttachButton(actions: trayActions, open: $showAttachTray) { // plateau "Add to message" (MobileAttachmentTray.swift)
-                    if isPad {
-                        T3Icon(name: .attach, size: 16, color: T3.fgMuted(scheme)).frame(width: 32, height: 32).contentShape(Rectangle())
-                    } else {
-                        Image(systemName: "plus").font(.system(size: 19, weight: .medium)).foregroundStyle(T3M.fg)
-                            .frame(width: 44, height: 44).contentShape(Circle())
-                    }
-                }
+                // plateau "Add to message" (MobileAttachmentTray.swift)
+                MobileComposerAttachControl(actions: trayActions, open: $showAttachTray, isPad: isPad)
                 // iPhone : logo du fournisseur et pastille du compte à portée du pouce, juste après le +.
                 if !isPad && botChrome == nil { compactModelChip } // [bots] the bot's engine is set in its Settings
                 Spacer(minLength: 4)
                 if let tid = store.selectedThreadId { MobileThreadB1CompactControl(store: store, threadId: tid) } // [threads-B1]
                 if isPad { modelChip }
-                // Dictée T3 : Speech (micro), pilule d'erreur à la place du bouton en cas d'échec.
-                // Sans dictée disponible (Settings > Voice), après une erreur : engrenage « Voice » (ComposerDictationButton).
-                if !MSGlobalVoice.isAvailable {
-                    if let e = dictation.error, e != .noSpeech { MSVoiceSettingsButton(store: store) }
-                } else if let err = dictation.error {
-                    MobileVoiceErrorPill(error: err, onAction: {
-                        if err.action.text == "Settings" {
-                            dictation.dismissError()
-                            showSettings = true
-                        } else {
-                            dictation.retry()
-                        }
-                    }, onDismiss: { dictation.dismissError() })
-                } else if W4RawAudio.handlesMic(model: shownModelRaw) || W4RawAudio.shared.recording {
-                    // [w4] Voice > Raw audio : le micro joint un enregistrement (T3 attachVoiceRecording).
-                    W4RawAudioMicButton(existingCount: pendingAttachments.count + uploads.items.count) { f in
-                        Task { await ingest([f]) }
-                    }
-                } else {
-                    Button {
+                MobileComposerVoiceControl(
+                    store: store, dictation: dictation, isPad: isPad,
+                    rawAudioMic: W4RawAudio.handlesMic(model: shownModelRaw) || W4RawAudio.shared.recording,
+                    rawAudioCount: pendingAttachments.count + uploads.items.count,
+                    rawAudioHint: $rawAudioHint, showVoiceSettings: $showVoiceSettings,
+                    onRawAudioFile: { f in Task { await ingest([f]) } },
+                    onOpenSettings: { showSettings = true },
+                    onMicTap: {
                         composerExpanded = true
                         if W4RawAudio.needsHint(model: shownModelRaw) && !dictation.recording {
                             // [w4] T3 startVoiceInput : un modèle qui accepte l'audio propose le réglage une fois.
@@ -1233,50 +1190,17 @@ struct MobileShellView: View {
                         } else {
                             MSGlobalVoice.shared.toggle(key: voiceKey, label: voiceLabel)
                         }
-                    } label: {
-                        Group {
-                            if dictation.recording { MobileDictationWaveform(levels: dictation.levels, color: T3.stop).frame(width: 22, height: 16) }
-                            else if dictation.preparing { ProgressView().controlSize(.small) }
-                            else if isPad { T3Icon(name: .mic, size: 16, color: T3.fgMuted(scheme)) }
-                            else { Image(systemName: "mic").font(.system(size: 18)).foregroundStyle(T3M.muted) }
-                        }
-                        .frame(width: isPad ? 32 : 44, height: isPad ? 32 : 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(dictation.recording ? "Stop voice input" : "Start voice input")
-                    .alert("Raw audio", isPresented: $rawAudioHint) {
-                        Button("Cancel", role: .cancel) {}
-                        Button("Voice settings") { showVoiceSettings = true }
-                        Button("Start dictation") { MSGlobalVoice.shared.toggle(key: voiceKey, label: voiceLabel) }
-                    } message: { Text("This model accepts audio. You can turn on raw audio in Voice settings.") }
-                    .sheet(isPresented: $showVoiceSettings) { NavigationStack { MobileSettingsVoice(store: store) } }
-                }
-                if store.selectedThread?.runState.isWorking == true, let tid = store.selectedThreadId {
-                    // T3 iOS : "Stop agent" brouillon vide, sinon Queue / Steer now (appui long : le choix).
-                    MobileComposerActionButton(
-                        working: true, canSend: canSend,
-                        followUp: MobileFollowUp(rawValue: followUpSetting) ?? .queue,
-                        onSend: { submit($0) },
-                        onStop: { MobileStopState.shared.request(tid); Task { await store.cancelRun(threadId: tid) } },
-                        blockedReason: sendBlockedReason // [threads-B1]
-                    )
-                } else if let t = store.selectedThread, (t.queuedTurns ?? 0) > 0, promptText.isEmpty, pendingAttachments.isEmpty,
-                          uploads.items.isEmpty, !dictation.recording {
-                    // [w4] T3 ThreadComposer : file en pause sans tour actif, le bouton reprend le fil (« Resume thread »).
-                    W4ResumeThreadButton(store: store, threadId: t.id)
-                } else {
-                    sendButton(size: 36)
-                }
+                    },
+                    onStartDictation: { MSGlobalVoice.shared.toggle(key: voiceKey, label: voiceLabel) })
+                MobileComposerSendControl(
+                    store: store, canSend: canSend, followUp: MobileFollowUp(rawValue: followUpSetting) ?? .queue,
+                    blockedReason: sendBlockedReason, // [threads-B1]
+                    draftEmpty: promptText.isEmpty && pendingAttachments.isEmpty && uploads.items.isEmpty && !dictation.recording,
+                    onSend: { submit($0) }, sendButton: AnyView(sendButton(size: 36)))
             }
             .padding(.horizontal, isPad ? 8 : 4)
             .padding(.bottom, isPad ? 8 : 4)
-            }
         }
-        .animation(.snappy(duration: 0.22), value: dictation.recording)
-        .mobileComposerGlass(RoundedRectangle(cornerRadius: isPad ? 20 : 26, style: .continuous),
-                             fallback: T3.newComposerBg(scheme), border: T3.newComposerBorder(scheme))
-        .mobileAttachmentDrop(cornerRadius: isPad ? 20 : 26) { ingest(providers: $0) } // dépôt de fichiers et d'images
     }
 
     /// Dictée en cours sur iPhone (référence app Claude) : annuler, forme d'onde des derniers niveaux,
@@ -2553,5 +2477,220 @@ struct MobileConnectionFailedPill: View {
             .accessibilityLabel(Self.label(machine: machine, error: error))
             .accessibilityHint("Retries the connection")
             .transition(.statusCapsule)
+    }
+}
+
+// MARK: - Parties du compositeur
+
+// Structs non génériques à entrées explicites : chacune coupe la profondeur du type de vue du
+// compositeur (débordement de pile au lancement sur iPhone quand tout vivait dans un seul `some View`).
+
+/// Haut du compositeur : lecture à voix haute, nouvelle session, citation en réponse.
+struct MobileComposerHeader: View {
+    let voice: VoiceController
+    let showsReadAloud: Bool
+    let freshSessionThreadId: String?
+    let onDismissFreshSession: (String) -> Void
+    let quote: String?
+    let onOpenQuote: () -> Void
+    let onCancelQuote: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if showsReadAloud {
+                MobileReadAloudBar(voice: voice).padding(.bottom, 6)
+            }
+            if let tid = freshSessionThreadId {
+                MobileFreshSessionBanner { onDismissFreshSession(tid) }
+                    .padding(.horizontal, 12)
+                    .padding(.top, 12)
+            }
+            if let q = quote { quoteBar(q) }
+        }
+    }
+
+    private func quoteBar(_ q: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "arrowshape.turn.up.left").font(.system(size: 11))
+            Button(action: onOpenQuote) {
+                Text(q.replacingOccurrences(of: "\n", with: " ")).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open quote")
+            Spacer(minLength: 4)
+            Button(action: onCancelQuote) { T3Icon(name: .x, size: 12, color: T3.fgMuted(scheme)) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Cancel reply")
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(T3.fgMuted(scheme))
+        .padding(.horizontal, 10)
+        .frame(height: 28)
+        .background(T3.pill(scheme))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .padding(.horizontal, 12)
+        .padding(.top, 12)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Replying to response")
+    }
+}
+
+/// Champ du message : grandit jusqu'à 6 lignes sur iPhone, puis défile (8 sur iPad).
+struct MobileComposerPromptField: View {
+    let placeholder: String
+    @Binding var text: String
+    var focused: FocusState<Bool>.Binding
+    let isPad: Bool
+    let label: String
+    let hint: String
+    let onTextChange: (String, String) -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        TextField(placeholder, text: $text, axis: .vertical)
+            .textFieldStyle(.plain)
+            .font(.system(size: isPad ? 14 : 17))
+            .foregroundStyle(T3.fg(scheme))
+            .lineLimit(1...(isPad ? 8 : 6))
+            .focused(focused)
+            .frame(minHeight: isPad ? 46 : 26, alignment: .topLeading)
+            .padding(.horizontal, isPad ? 16 : 14)
+            .padding(.top, isPad ? 14 : 13)
+            .padding(.bottom, isPad ? 8 : 2)
+            .accessibilityLabel(label)
+            .onAppear { MobileComposerAutocomplete.install() } // suggestions et prédictions du clavier
+            .accessibilityHint(hint)
+            .onChange(of: text) { old, new in onTextChange(old, new) }
+            .alert("Pasted text is too large for this message", isPresented: Binding(get: { MobileThreadB1ComposerState.shared.tooLargePaste },
+                                                                                  set: { MobileThreadB1ComposerState.shared.tooLargePaste = $0 })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text("Remove some text or an attachment, then paste again.") } // [threads-B1]
+    }
+}
+
+/// Bouton + du plateau "Add to message" (MobileAttachmentTray.swift).
+struct MobileComposerAttachControl: View {
+    let actions: MobileAttachmentTrayActions
+    @Binding var open: Bool
+    let isPad: Bool
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        MobileAttachButton(actions: actions, open: $open) {
+            if isPad {
+                T3Icon(name: .attach, size: 16, color: T3.fgMuted(scheme)).frame(width: 32, height: 32).contentShape(Rectangle())
+            } else {
+                Image(systemName: "plus").font(.system(size: 19, weight: .medium)).foregroundStyle(T3M.fg)
+                    .frame(width: 44, height: 44).contentShape(Circle())
+            }
+        }
+    }
+}
+
+/// Dictée T3 : Speech (micro), pilule d'erreur à la place du bouton en cas d'échec.
+/// Sans dictée disponible (Settings > Voice), après une erreur : engrenage « Voice » (ComposerDictationButton).
+struct MobileComposerVoiceControl: View {
+    let store: FondationStoreViewModel
+    let dictation: MobileDictation
+    let isPad: Bool
+    /// [w4] Voice > Raw audio : le micro joint un enregistrement (T3 attachVoiceRecording).
+    let rawAudioMic: Bool
+    let rawAudioCount: Int
+    @Binding var rawAudioHint: Bool
+    @Binding var showVoiceSettings: Bool
+    let onRawAudioFile: (MobileIncomingFile) -> Void
+    let onOpenSettings: () -> Void
+    let onMicTap: () -> Void
+    let onStartDictation: () -> Void
+
+    var body: some View {
+        if !MSGlobalVoice.isAvailable {
+            if let e = dictation.error, e != .noSpeech { MSVoiceSettingsButton(store: store) }
+        } else if let err = dictation.error {
+            MobileVoiceErrorPill(error: err, onAction: {
+                if err.action.text == "Settings" {
+                    dictation.dismissError()
+                    onOpenSettings()
+                } else {
+                    dictation.retry()
+                }
+            }, onDismiss: { dictation.dismissError() })
+        } else if rawAudioMic {
+            W4RawAudioMicButton(existingCount: rawAudioCount, onFile: onRawAudioFile)
+        } else {
+            Button(action: onMicTap) {
+                MobileComposerMicGlyph(dictation: dictation, isPad: isPad)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(dictation.recording ? "Stop voice input" : "Start voice input")
+            .accessibilityValue(dictation.voiceState.accessibilityValue)
+            .alert("Raw audio", isPresented: $rawAudioHint) {
+                Button("Cancel", role: .cancel) {}
+                Button("Voice settings") { showVoiceSettings = true }
+                Button("Start dictation", action: onStartDictation)
+            } message: { Text("This model accepts audio. You can turn on raw audio in Voice settings.") }
+            .sheet(isPresented: $showVoiceSettings) { NavigationStack { MobileSettingsVoice(store: store) } }
+        }
+    }
+}
+
+/// Pastille animée du micro, partagée avec le Mac (DictationVoiceVisuals) : onde, préparation, transcription.
+struct MobileComposerMicGlyph: View {
+    let dictation: MobileDictation
+    let isPad: Bool
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        glyph
+            .frame(width: isPad ? 32 : 44, height: isPad ? 32 : 44)
+            .background {
+                if dictation.voiceState != .idle {
+                    DictationPillBackground(state: dictation.voiceState, levels: { dictation.levels }, tint: T3.accent(scheme))
+                        .padding(isPad ? 0 : 4)
+                }
+            }
+            .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private var glyph: some View {
+        if dictation.voiceState != .idle {
+            DictationVoiceGlyph(state: dictation.voiceState, levels: { dictation.levels }, tint: T3.accent(scheme),
+                                bars: isPad ? 5 : 7, barWidth: isPad ? 2.5 : 3, spacing: 2.5, maxHeight: isPad ? 16 : 18)
+        }
+        else if isPad { Image(systemName: "mic").font(.system(size: 14, weight: .medium)).foregroundStyle(T3.fgMuted(scheme)) }
+        else { Image(systemName: "mic").font(.system(size: 18)).foregroundStyle(T3M.muted) }
+    }
+}
+
+/// Bouton de fin de rangée : Stop / Queue / Steer pendant un tour, Resume d'une file en pause, sinon Send.
+struct MobileComposerSendControl: View {
+    let store: FondationStoreViewModel
+    let canSend: Bool
+    let followUp: MobileFollowUp
+    let blockedReason: String?
+    /// Brouillon vide (texte, pièces jointes, envois, dictée).
+    let draftEmpty: Bool
+    let onSend: (MobileFollowUp?) -> Void
+    let sendButton: AnyView
+
+    var body: some View {
+        if store.selectedThread?.runState.isWorking == true, let tid = store.selectedThreadId {
+            // T3 iOS : "Stop agent" brouillon vide, sinon Queue / Steer now (appui long : le choix).
+            MobileComposerActionButton(
+                working: true, canSend: canSend,
+                followUp: followUp,
+                onSend: onSend,
+                onStop: { MobileStopState.shared.request(tid); Task { await store.cancelRun(threadId: tid) } },
+                blockedReason: blockedReason // [threads-B1]
+            )
+        } else if let t = store.selectedThread, (t.queuedTurns ?? 0) > 0, draftEmpty {
+            // [w4] T3 ThreadComposer : file en pause sans tour actif, le bouton reprend le fil (« Resume thread »).
+            W4ResumeThreadButton(store: store, threadId: t.id)
+        } else {
+            sendButton
+        }
     }
 }

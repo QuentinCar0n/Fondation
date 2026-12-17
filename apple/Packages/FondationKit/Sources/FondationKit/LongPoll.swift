@@ -71,11 +71,15 @@ public struct LongPoll: Sendable {
     private func request() -> URLRequest {
         guard let etag, longPolling,
               var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
-            return URLRequest(url: url)
+            var req = URLRequest(url: url)
+            LocalDaemonAuth.shared.authorize(&req)
+            return req
         }
         comps.queryItems = (comps.queryItems ?? []) + [URLQueryItem(name: "wait", value: "\(Self.waitSeconds)")]
         var req = URLRequest(url: comps.url ?? url)
         req.setValue(etag, forHTTPHeaderField: "If-None-Match")
+        // The local daemon's token (only to the registered daemon, see `LocalDaemonAuth`).
+        LocalDaemonAuth.shared.authorize(&req)
         return req
     }
 }

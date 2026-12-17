@@ -350,6 +350,8 @@ struct SelectableMarkdownTextIOS: UIViewRepresentable {
                 if let o = MarkdownThreadLinks.open { return UIAction { _ in o(tid) } }
                 if let openURL { return UIAction { _ in openURL(url) } }
             }
+            // Schéma non autorisé (fondation://auth, autre app) : l'appui n'ouvre rien.
+            if case .link(let url) = textItem.content, !MarkdownView.isAllowedLink(url) { return nil }
             guard case .link(let url) = textItem.content, MarkdownView.filePath(for: url) != nil, let openURL else {
                 return defaultAction
             }
@@ -375,7 +377,9 @@ struct SelectableMarkdownTextIOS: UIViewRepresentable {
             guard let path = MarkdownView.filePath(for: url) else {
                 // T3 EnrichedMarkdownText.tsx 352-362 : lien web, menu titré par l'adresse.
                 let openURL = self.openURL
-                let open = UIAction(title: "Open link", image: UIImage(systemName: "safari")) { _ in
+                let open = UIAction(title: "Open link", image: UIImage(systemName: "safari"),
+                                    attributes: MarkdownView.isAllowedLink(url) ? [] : .disabled) { _ in
+                    guard MarkdownView.isAllowedLink(url) else { return }
                     if let openURL { openURL(url) } else { UIApplication.shared.open(url) }
                 }
                 let copy = UIAction(title: "Copy link", image: UIImage(systemName: "link")) { _ in

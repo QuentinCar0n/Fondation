@@ -10,7 +10,8 @@
 //! - `PUT    /api/health-data/settings`: `{ enabled?, access?: { category: bool } }`;
 //! - `POST   /api/health-data/sync`: `{ device, days: { category: [day] } }` (refused while off);
 //! - `DELETE /api/health-data/data`: forgets every synced day and the read log;
-//! - `GET    /api/health-data/summary?category=&range=`: the summary agents get;
+//! - `GET    /api/health-data/summary?category=&range=`: the summary agents get, under the same
+//!   consent and read log as the `health_summary` tool (403 while off or not allowed);
 //! - `GET    /api/health-data/context?range=&category=`: the text attached to "Ask about my health".
 //!
 //! Agents read through the `fondation-health` MCP server (`mcp.rs`), given to a session only
@@ -772,6 +773,80 @@ pub fn context_text(store: &HealthStore, categories: &[&str], p: Period) -> Stri
     lines.join("\n")
 }
 
+/// What a summary read asks for (the `health_summary` tool arguments, or the route's query).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct SummaryRequest<'a> {
+    pub range: Option<&'a str>,
+    pub from: Option<&'a str>,
+    pub to: Option<&'a str>,
+    pub category: Option<&'a str>,
+    pub granularity: Option<&'a str>,
+}
+
+/// Why a summary read returned nothing.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SummaryRefusal {
+    Off,
+    NotAllowed(String),
+    UnknownCategory(String),
+    BadRange(String),
+}
+
+/// The one gated summary read, shared by the `health_summary` tool and
+/// `GET /api/health-data/summary`: refused while Health is off, a named category must be
+/// allowed, no category means every allowed one. Logged as `tool` (never values).
+pub fn read_summary(
+    store: &HealthStore,
+    thread_id: Option<&str>,
+    tool: &str,
+    req: SummaryRequest<'_>,
+) -> Result<Value, SummaryRefusal> {
+    let log = |categories: Vec<String>, range: String, allowed: bool| {
+        store.log_read(Read {
+            at_ms: now_ms(),
+            thread_id: thread_id.map(str::to_string),
+            tool: tool.to_string(),
+            categories,
+            range,
+            allowed,
+        });
+    };
+    if !store.enabled() {
+        log(Vec::new(), String::new(), false);
+        return Err(SummaryRefusal::Off);
+    }
+    let range = req.range.unwrap_or("7d").to_string();
+    let p = period(&range, req.from, req.to, today()).map_err(SummaryRefusal::BadRange)?;
+    let granularity = req
+        .granularity
+        .filter(|g| ["day", "week", "month"].contains(g));
+    let allowed = store.allowed_categories();
+    let requested: Vec<&str> = match req.category {
+        Some(id) => {
+            if category(id).is_none() {
+                return Err(SummaryRefusal::UnknownCategory(id.to_string()));
+            }
+            if !allowed.contains(&id) {
+                log(vec![id.to_string()], range, false);
+                return Err(SummaryRefusal::NotAllowed(id.to_string()));
+            }
+            vec![id]
+        }
+        None => allowed,
+    };
+    log(
+        requested.iter().map(|c| c.to_string()).collect(),
+        range,
+        true,
+    );
+    let list: Vec<Value> = requested
+        .iter()
+        .filter_map(|id| category(id))
+        .map(|c| summarize(c, &store.days(c.id), p, granularity))
+        .collect();
+    Ok(json!({ "summaries": list }))
+}
+
 // ── HTTP ──
 
 fn bad(status: StatusCode, msg: impl Into<String>) -> Response {
@@ -830,33 +905,41 @@ pub struct RangeQuery {
     pub granularity: Option<String>,
 }
 
-/// Same answer as the `health_summary` tool, for the apps (not logged: the user's own view).
+/// Same answer and same consent as the `health_summary` tool (any local process can call this
+/// route, an agent's shell included): allowed categories only, logged as `app_summary`.
 async fn api_summary(
     State(rt): State<Arc<FondationRuntime>>,
     Query(q): Query<RangeQuery>,
 ) -> Response {
-    let store = store_of(&rt);
-    let p = match period(
-        q.range.as_deref().unwrap_or(""),
-        q.from.as_deref(),
-        q.to.as_deref(),
-        today(),
-    ) {
-        Ok(p) => p,
-        Err(e) => return bad(StatusCode::BAD_REQUEST, e),
+    summary_response(&store_of(&rt), &q)
+}
+
+fn summary_response(store: &HealthStore, q: &RangeQuery) -> Response {
+    let req = SummaryRequest {
+        range: q.range.as_deref().filter(|s| !s.is_empty()),
+        from: q.from.as_deref(),
+        to: q.to.as_deref(),
+        category: q.category.as_deref(),
+        granularity: q.granularity.as_deref(),
     };
-    let cats: Vec<&Category> = match q.category.as_deref() {
-        Some(id) => match category(id) {
-            Some(c) => vec![c],
-            None => return bad(StatusCode::BAD_REQUEST, format!("unknown category {id}")),
-        },
-        None => CATEGORIES.iter().collect(),
-    };
-    let list: Vec<Value> = cats
-        .into_iter()
-        .map(|c| summarize(c, &store.days(c.id), p, q.granularity.as_deref()))
-        .collect();
-    Json(json!({ "summaries": list })).into_response()
+    match read_summary(store, None, "app_summary", req) {
+        Ok(v) => Json(v).into_response(),
+        Err(SummaryRefusal::Off) => {
+            tracing::warn!(reason = "off", "health_summary_refused");
+            bad(StatusCode::FORBIDDEN, "Health is off on this Mac")
+        }
+        Err(SummaryRefusal::NotAllowed(id)) => {
+            tracing::warn!(reason = "not_allowed", category = %id, "health_summary_refused");
+            bad(
+                StatusCode::FORBIDDEN,
+                format!("Reading {id} is not allowed: turn it on in Health, Accounts"),
+            )
+        }
+        Err(SummaryRefusal::UnknownCategory(id)) => {
+            bad(StatusCode::BAD_REQUEST, format!("unknown category {id}"))
+        }
+        Err(SummaryRefusal::BadRange(e)) => bad(StatusCode::BAD_REQUEST, e),
+    }
 }
 
 /// The context of "Ask about my health" / "Ask about this": allowed categories only, logged.

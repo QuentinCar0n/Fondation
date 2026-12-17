@@ -282,12 +282,20 @@ async fn deliver(st: &CloudState, env: &Envelope, id: i64) -> Result<String, Str
         url.push('?');
         url.push_str(&env.query);
     }
+    // The tunnel secret tells the listener this request is the daemon's own (not a local
+    // process that found the port).
     let mut req = st
         .http()
         .post(url)
-        .header("x-fondation-connect-webhook", id.to_string());
+        .header("x-fondation-connect-webhook", id.to_string())
+        .header(
+            crate::local_guard::TUNNEL_SECRET_HEADER,
+            crate::local_guard::tunnel_secret(),
+        );
     for (k, v) in &env.headers {
-        if matches!(k.as_str(), "host" | "content-length" | "connection") {
+        if matches!(k.as_str(), "host" | "content-length" | "connection")
+            || k.eq_ignore_ascii_case(crate::local_guard::TUNNEL_SECRET_HEADER)
+        {
             continue;
         }
         req = req.header(k.as_str(), v.as_str());

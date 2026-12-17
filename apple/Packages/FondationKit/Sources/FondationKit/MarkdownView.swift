@@ -131,7 +131,22 @@ public struct MarkdownView: View {
     }
 
     /// Chemin de fichier si l'URL désigne un fichier local (lien relatif, absolu ou `file://`).
-    static func filePath(for url: URL) -> String? {
+    /// Liens qu'un message peut ouvrir : web (http, https), mailto, fichiers (chemin ou `file://`)
+    /// et routes internes sans effet de bord (`fondation://thread/<id>`, skills, modèles).
+    /// Jamais `fondation://auth`, `fondation://pair`, `fondation://share`, ni un autre schéma :
+    /// le texte vient d'un agent, un lien ne doit pas pouvoir connecter un compte ni lancer une app.
+    public nonisolated static func isAllowedLink(_ url: URL) -> Bool {
+        if filePath(for: url) != nil { return true }
+        switch url.scheme?.lowercased() {
+        case "http", "https": return url.host?.isEmpty == false
+        case "mailto": return true
+        case "fondation": return MarkdownThreadLinks.threadId(of: url) != nil
+        case MarkdownSkillReferences.scheme, MarkdownModelReferences.scheme: return true
+        default: return false
+        }
+    }
+
+    nonisolated static func filePath(for url: URL) -> String? {
         if url.isFileURL { return url.path(percentEncoded: false) }
         guard url.scheme == nil else { return nil }
         let s = url.absoluteString.removingPercentEncoding ?? url.absoluteString
@@ -209,7 +224,7 @@ public struct MarkdownView: View {
                 open(path)
                 return .handled
             }
-            return .systemAction
+            return MarkdownView.isAllowedLink(url) ? .systemAction : .discarded
         }
     }
 

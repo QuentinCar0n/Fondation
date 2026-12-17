@@ -665,7 +665,8 @@ final class MicTester: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     func start() {
         guard Self.hasUsageDescription else { state = "unavailable"; return }
-        AVCaptureDevice.requestAccess(for: .audio) { granted in
+        // Bloc appelé sur une file quelconque : `@Sendable` pour qu'il n'hérite pas du main actor (sinon plantage Swift 6).
+        AVCaptureDevice.requestAccess(for: .audio) { @Sendable granted in
             Task { @MainActor in
                 if granted { self.record() } else { self.state = "denied" }
             }

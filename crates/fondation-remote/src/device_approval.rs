@@ -20,11 +20,15 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::local_guard::{RequestAuth, current_request_auth};
 use crate::long_poll::WaitQuery;
 use crate::{FondationRuntime, now_ms};
 
 /// How long a pending request stays valid (T3 shows the remaining time as the toast timeout).
 pub const REQUEST_TTL_MS: i64 = 5 * 60 * 1000;
+
+/// Longest device label kept, in characters (the label comes from the device, unchecked).
+pub const MAX_DEVICE_LABEL: usize = 80;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct DeviceRequest {
@@ -48,6 +52,12 @@ impl DeviceRequests {
     pub fn file(&self, device: &str, require_approval: bool, now: i64) -> DeviceRequest {
         let id = format!("pair_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
         let digits = uuid::Uuid::new_v4().as_u128() % 1_000_000;
+        let device: String = device
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(MAX_DEVICE_LABEL)
+            .collect();
         let device = if device.trim().is_empty() {
             "Unknown device".to_string()
         } else {
@@ -197,7 +207,34 @@ async fn api_get(Path(id): Path<String>) -> Result<Json<DeviceRequest>, (StatusC
         .ok_or((StatusCode::NOT_FOUND, "Unknown device request.".into()))
 }
 
+/// Approving or denying a device is for the Mac app only: refused through the Connect tunnel
+/// (403, a connected phone does not approve a new device) and without the API token (401, a
+/// local process that cannot read the token does not approve one either).
+fn decision_refused() -> Option<(StatusCode, String)> {
+    match current_request_auth() {
+        Some(RequestAuth::Token) => None,
+        Some(RequestAuth::Tunnel) => {
+            tracing::warn!(via = "tunnel", "device_request_decision_refused");
+            Some((
+                StatusCode::FORBIDDEN,
+                "Device requests can only be answered on this machine.".into(),
+            ))
+        }
+        Some(RequestAuth::NoToken) | None => {
+            tracing::warn!(via = "local", "device_request_decision_refused");
+            Some((
+                StatusCode::UNAUTHORIZED,
+                "Answering a device request needs the Fondation API token (Authorization: Bearer)."
+                    .into(),
+            ))
+        }
+    }
+}
+
 async fn api_approve(Path(id): Path<String>) -> Result<Json<DeviceRequest>, (StatusCode, String)> {
+    if let Some(refused) = decision_refused() {
+        return Err(refused);
+    }
     requests()
         .decide(&id, true, now_ms())
         .map(Json)
@@ -205,6 +242,9 @@ async fn api_approve(Path(id): Path<String>) -> Result<Json<DeviceRequest>, (Sta
 }
 
 async fn api_deny(Path(id): Path<String>) -> Result<Json<DeviceRequest>, (StatusCode, String)> {
+    if let Some(refused) = decision_refused() {
+        return Err(refused);
+    }
     requests()
         .decide(&id, false, now_ms())
         .map(Json)
@@ -243,6 +283,72 @@ mod tests {
         assert!(r.decide(&a.id, false, 3_000).is_err());
         assert_eq!(r.decide(&b.id, false, 3_000).unwrap().status, "denied");
         assert!(r.pending(3_000).is_empty());
+    }
+
+    #[test]
+    fn device_label_is_bounded() {
+        let r = DeviceRequests::default();
+        let long = "x".repeat(10_000);
+        assert_eq!(
+            r.file(&long, true, 0).device.chars().count(),
+            MAX_DEVICE_LABEL
+        );
+        assert_eq!(r.file("iPad\n\u{7}Pro", true, 0).device, "iPadPro");
+    }
+
+    /// Approve and deny need the API token: refused without it and through the tunnel.
+    #[tokio::test]
+    async fn decisions_need_the_api_token() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt;
+        let app = || {
+            Router::new()
+                .route("/api/pair/requests/{id}/approve", post(api_approve))
+                .route("/api/pair/requests/{id}/deny", post(api_deny))
+        };
+        let req = |id: &str, verb: &str| {
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/pair/requests/{id}/{verb}"))
+                .header("host", "127.0.0.1")
+                .body(Body::empty())
+                .unwrap()
+        };
+        let a = requests().file("Test phone", true, now_ms());
+        // No guard verdict: refused (fails closed).
+        let resp = app().oneshot(req(&a.id, "approve")).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+        let guard = std::sync::Arc::new(crate::local_guard::Guard::new(
+            Some("0123456789abcdef0123456789abcdef".into()),
+            vec![],
+        ));
+        let guarded = |r: Router| {
+            r.layer(axum::middleware::from_fn_with_state(
+                std::sync::Arc::clone(&guard),
+                crate::local_guard::enforce,
+            ))
+        };
+        // Through the tunnel: refused.
+        let resp = guarded(app())
+            .layer(axum::middleware::from_fn(crate::local_guard::mark_tunnel))
+            .oneshot(req(&a.id, "approve"))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+        // Local without the token: refused.
+        let resp = guarded(app()).oneshot(req(&a.id, "deny")).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(requests().get(&a.id, now_ms()).unwrap().status, "pending");
+        // The Mac app, with the token.
+        let mut with_token = req(&a.id, "approve");
+        with_token.headers_mut().insert(
+            "authorization",
+            "Bearer 0123456789abcdef0123456789abcdef".parse().unwrap(),
+        );
+        let resp = guarded(app()).oneshot(with_token).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(requests().get(&a.id, now_ms()).unwrap().status, "approved");
     }
 
     #[test]

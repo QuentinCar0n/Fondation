@@ -47,7 +47,8 @@ final class VoiceMicTest {
         let discovery = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified)
         guard !discovery.devices.isEmpty else { error = "No microphone found."; return }
         phase = .starting
-        AVCaptureDevice.requestAccess(for: .audio) { granted in
+        // Bloc appelé sur une file quelconque : `@Sendable` pour qu'il n'hérite pas du main actor (sinon plantage Swift 6).
+        AVCaptureDevice.requestAccess(for: .audio) { @Sendable granted in
             Task { @MainActor in
                 guard self.phase == .starting else { return }
                 guard granted else { self.phase = .idle; self.error = "Could not record microphone audio. Try again."; return }

@@ -287,9 +287,9 @@ struct NewBotSheet: View {
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
-            .fill(proactiveOn ? BotProactiveStyle.pink.opacity(scheme == .dark ? 0.08 : 0.05) : SettingsColors.strong(scheme).opacity(0.02)))
+            .fill(SettingsColors.strong(scheme).opacity(proactiveOn ? 0.05 : 0.02)))
         .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
-            .stroke(proactiveOn ? BotProactiveStyle.pink.opacity(0.3) : SettingsColors.cardBorder(scheme), lineWidth: 1))
+            .stroke(proactiveOn ? SettingsColors.strong(scheme).opacity(0.25) : SettingsColors.cardBorder(scheme), lineWidth: 1))
     }
 
 
@@ -315,10 +315,10 @@ struct NewBotSheet: View {
                 Spacer(minLength: 0)
                 if BotProactiveSettings.template(t) != nil {
                     Image(systemName: BotProactiveStyle.sparkle).font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(BotProactiveStyle.pink)
+                        .foregroundStyle(SettingsColors.muted(scheme))
                         .help("Proactive")
                 }
-                if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(T3.accent(scheme)) }
+                if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(SettingsColors.strong(scheme)) }
             }
             .foregroundStyle(SettingsColors.strong(scheme))
             Text(Self.templateSummary(t)).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
@@ -328,7 +328,7 @@ struct NewBotSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(SettingsColors.strong(scheme).opacity(selected ? 0.06 : 0.02)))
         .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
-            .stroke(selected ? T3.accent(scheme) : SettingsColors.cardBorder(scheme), lineWidth: selected ? 1.5 : 1))
+            .stroke(selected ? SettingsColors.strong(scheme) : SettingsColors.cardBorder(scheme), lineWidth: selected ? 1.5 : 1))
         .contentShape(Rectangle())
     }
 

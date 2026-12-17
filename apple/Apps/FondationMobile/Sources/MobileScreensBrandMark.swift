@@ -151,14 +151,23 @@ enum MobileGreeting {
         return (w?.isEmpty ?? true) ? nil : w
     }
 
+    /// Short form without a name, Claude style: "Evening, how are things?".
+    static func casual(hour: Int) -> String {
+        switch hour {
+        case 5..<12: "Morning, how are things?"
+        case 12..<18: "Afternoon, how are things?"
+        default: "Evening, how are things?"
+        }
+    }
+
     @MainActor static func text(now: Date = .now) -> String {
-        let p = phrase(hour: Calendar.current.component(.hour, from: now))
-        return firstName.map { "\(p), \($0)" } ?? p
+        let hour = Calendar.current.component(.hour, from: now)
+        return firstName.map { "\(phrase(hour: hour)), \($0)" } ?? casual(hour: hour)
     }
 }
 
-/// Hero of the phone new chat screen: free floating mark that breathes, a light sweep when the
-/// screen appears, and a serif greeting. It shrinks while the keyboard is up.
+/// Hero of the home (new chat) screen, Claude style: small floating mark that breathes, a light sweep
+/// when the screen appears, and the greeting as one calm serif line. It shrinks while the keyboard is up.
 struct MobileNewChatHero: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var breathe = false
@@ -169,31 +178,33 @@ struct MobileNewChatHero: View {
     @State private var account = AccountStore.shared
 
     var body: some View {
-        VStack(spacing: keyboardUp ? 12 : 22) {
+        VStack(spacing: keyboardUp ? 8 : 14) {
             ZStack {
                 // Soft halo, no tile.
                 Circle()
-                    .fill(RadialGradient(colors: [T3.hex(0x7D82F5, 0.28), .clear], center: .center, startRadius: 2, endRadius: 46))
-                    .frame(width: 110, height: 110)
+                    .fill(RadialGradient(colors: [T3.hex(0x7D82F5, 0.26), .clear], center: .center, startRadius: 2, endRadius: 40))
+                    .frame(width: 88, height: 88)
                     .scaleEffect(breathe ? 1.08 : 0.94)
                     .opacity(keyboardUp ? 0 : 1)
-                MobileFondationMark(size: 64, shimmer: reduceMotion ? nil : shimmer)
+                MobileFondationMark(size: 46, shimmer: reduceMotion ? nil : shimmer)
                     .scaleEffect(breathe ? 1.035 : 0.985)
                     .rotationEffect(.degrees(breathe ? 2.5 : -2.5))
             }
-            .frame(width: 110, height: keyboardUp ? 64 : 110)
-            .scaleEffect(keyboardUp ? 0.62 : 1)
+            .frame(width: 88, height: keyboardUp ? 46 : 64)
+            .scaleEffect(keyboardUp ? 0.7 : 1)
             Text(greeting)
-                .font(.system(size: keyboardUp ? 24 : 32, weight: .regular, design: .serif))
-                .kerning(-0.3)
-                .foregroundStyle(T3M.fg)
+                .font(.system(size: keyboardUp ? 22 : 27, weight: .regular, design: .serif))
+                .kerning(-0.4)
+                .foregroundStyle(T3M.fg.opacity(0.92))
                 .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .minimumScaleFactor(0.7)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
                 .contentTransition(.opacity)
-                .padding(.horizontal, 32)
+                .padding(.horizontal, 28)
                 .accessibilityAddTraits(.isHeader)
         }
+        // Optical centre: a touch above the geometric middle of the free space.
+        .padding(.bottom, keyboardUp ? 0 : 28)
         .opacity(appeared ? 1 : 0)
         .offset(y: appeared ? 0 : 8)
         .onAppear {

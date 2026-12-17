@@ -45,8 +45,14 @@ struct MobileNativeRoot: View {
     @Bindable var store: FondationStoreViewModel
     let voice: VoiceController
     @State private var tab: MobileTab = .chats
-    // Écran d'ouverture fixé avant la première image (MobileLaunchRoute.swift) : New chat par défaut.
+    // Écran d'ouverture fixé avant la première image (MobileLaunchRoute.swift) : l'accueil par défaut.
     @State private var path: [MobileRoute] = MobileLaunchRoute.initialPath()
+    /// Liste des chats plein écran par-dessus l'accueil (iPhone, MobileHome.swift).
+    @State private var chatsOpen = MobileLaunchRoute.initialChatsOpen(path: MobileLaunchRoute.initialPath())
+    /// Projet du brouillon de l'accueil, et génération : l'accueil repart neuf à chaque retour sur lui.
+    @State private var homeProjectId: String? = MobileLaunchRoute.homeProjectId
+    @State private var homeGeneration = 0
+    @State private var keyboard = MobileKeyboard.shared
     @State private var showWelcome = false // [ios-misc] MobileMiscWelcome.swift
     @State private var showPalette = false // [ios-misc] MobileMiscCommandPalette.swift
     @State private var paletteSheet: MobilePaletteSheet?
@@ -57,6 +63,65 @@ struct MobileNativeRoot: View {
     @State private var composeFrame: CGRect = .zero // [motion] cadre du bouton New chat (source du zoom)
 
     var body: some View {
+        MobileHomeChatsPage(isOpen: phone ? $chatsOpen : .constant(false), edgeSwipeEnabled: phone && tab == .chats && path.isEmpty) {
+            tabs
+        } page: {
+            if phone {
+                NavigationStack {
+                    MobileChatsListScreen(store: store, onOpen: { openFromChats(.thread($0)) }, onCompose: compose)
+                        .modifier(MobileChatsPageCloseItem { withAnimation(MobileHomeChatsPage<EmptyView, EmptyView>.spring) { chatsOpen = false } })
+                }
+            }
+        }
+        .onChange(of: path) { old, new in
+            if !new.isEmpty, chatsOpen { chatsOpen = false }
+            // Retour sur l'accueil : brouillon neuf (fil sélectionné remis à zéro, dernier projet).
+            if new.isEmpty, !old.isEmpty { homeProjectId = MobileLaunchRoute.homeProjectId; homeGeneration += 1 }
+        }
+        .onChange(of: tab) { if chatsOpen { chatsOpen = false } }
+        .tint(T3M.primary)
+        // [motion] Zoom natif partout ; iPad en vue partagée : la source est dans une autre pile, pas de zoom.
+        .environment(\.mobileZoomNamespace, MobileScreensIPad.split(sizeClass) ? nil : zoomNamespace)
+        .preferredColorScheme(.dark)
+        .task(id: store.isConnected) {
+            guard store.isConnected else { return }
+            await store.pullTheme() // thème partagé avec le Mac
+            await T3ClientPrefs.sync(store, platform: "ios") // préférences importées de T3
+        }
+        .modifier(MobileLaunchRouteTracker(store: store, path: $path, tab: $tab, chatsOpen: $chatsOpen,
+                                           homeProjectId: homeProjectId)) // écran d'ouverture
+        .onAppear {
+            applyDebugEnvironment()
+            MobileFrameProbe.shared.startIfRequested()
+        }
+        .task { // [ios-misc] Welcome au premier lancement (T3 App.tsx)
+            if !MobileWelcomeGate.forced { try? await Task.sleep(for: .seconds(2)) }
+            showWelcome = MobileWelcomeGate.shouldShow(store: store)
+        }
+        .fullScreenCover(isPresented: $showWelcome) { MobileWelcomeScreen(store: store) { showWelcome = false } }
+        .sheet(item: Binding(get: { screenSheet.map(MobileScreensSheetItem.init) }, set: { screenSheet = $0?.route })) { item in
+            MobileScreensDestination(store: store, route: item.route) { screenSheet = nil; path = [] }
+        }
+        .modifier(MobilePaletteHost(store: store, show: $showPalette, sheet: $paletteSheet, activeThreadId: activeThreadId) { runPalette($0) })
+        .modifier(MobileLinkedThreadHost(store: store)) // [ios-threads] T3 LinkedThreadSheet
+        .task(id: store.baseURL) { MobileScreensFavicons.shared.base = store.baseURL } // [ios-screens] favicons de projet
+        .onReceive(NotificationCenter.default.publisher(for: .mobileOpenThreadFromIssue)) { n in // [ios-misc] Linked threads
+            if let id = n.object as? String { tab = .chats; path = [.thread(id)] }
+        }
+        // [ios-thread] "Open automation" d'un message envoyé par une tâche planifiée (ThreadFeed.tsx :
+        // openSettings(navigation, "SettingsScheduledTasks")) : commande `scheduledSettings` de FondationKit.
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("fondation.command"))) { n in
+            if (n.object as? String) == "scheduledSettings" { paletteSheet = .settings("Scheduled tasks") }
+            if (n.object as? String) == "compose" { compose() } // [ios-parity2] raccourci « New task »
+            if (n.object as? String) == "usage" { tab = .usage } // [ios-parity2] widget Usage
+        }
+    }
+
+    /// iPhone (et fenêtre étroite) : accueil Claude avec liste des chats plein écran et barre d'onglets ; iPad : barre latérale.
+    private var phone: Bool { !MobileScreensIPad.split(sizeClass) }
+
+    /// Onglets (barre système masquée) et barre d'onglets maison par-dessus.
+    private var tabs: some View {
         TabView(selection: tabBinding) {
             Tab(value: MobileTab.chats) {
                 chatsColumn // [ios-screens] vue partagée iPad (MobileScreensIPad.swift)
@@ -126,10 +191,19 @@ struct MobileNativeRoot: View {
                 MobileTabGlyph.symbol("gearshape").accessibilityLabel("Settings")
             }
         }
-        // Barre système masquée (sur chaque onglet) : MobileTabDock la remplace (onglets + pastille "New chat").
+        // Barre système masquée (sur chaque onglet) : iPhone, barre d'onglets de l'accueil (MobileHomeTabBar) ;
+        // iPad, MobileTabDock (onglets + pastille "New chat").
         .overlay { MSGlobalVoicePill() } // [ios-settings] dictée globale (T3 GlobalVoiceInputControl)
         .overlay(alignment: .bottom) {
-            if dockVisible {
+            if phone {
+                Group {
+                    if dockVisible && !keyboard.visible {
+                        MobileHomeTabBar(selection: tabBinding, onReselectChats: { compose() })
+                            .transition(.opacity.combined(with: .offset(y: 12)))
+                    }
+                }
+                .animation(.easeOut(duration: 0.2), value: keyboard.visible)
+            } else if dockVisible {
                 MobileTabDock(selection: tabBinding, onCompose: compose, onComposeFrame: { composeFrame = $0 })
                     .overlay(alignment: .topLeading) { // [motion] source invisible du zoom "New chat"
                         Color.clear.frame(width: composeFrame.width, height: composeFrame.height)
@@ -142,41 +216,12 @@ struct MobileNativeRoot: View {
                     .transition(.opacity)
             }
         }
-        .tint(T3M.primary)
-        // [motion] Zoom natif partout ; iPad en vue partagée : la source est dans une autre pile, pas de zoom.
-        .environment(\.mobileZoomNamespace, MobileScreensIPad.split(sizeClass) ? nil : zoomNamespace)
-        .preferredColorScheme(.dark)
-        .task(id: store.isConnected) {
-            guard store.isConnected else { return }
-            await store.pullTheme() // thème partagé avec le Mac
-            await T3ClientPrefs.sync(store, platform: "ios") // préférences importées de T3
-        }
-        .modifier(MobileLaunchRouteTracker(store: store, path: $path, tab: $tab)) // écran d'ouverture
-        .onAppear {
-            applyDebugEnvironment()
-            MobileFrameProbe.shared.startIfRequested()
-        }
-        .task { // [ios-misc] Welcome au premier lancement (T3 App.tsx)
-            if !MobileWelcomeGate.forced { try? await Task.sleep(for: .seconds(2)) }
-            showWelcome = MobileWelcomeGate.shouldShow(store: store)
-        }
-        .fullScreenCover(isPresented: $showWelcome) { MobileWelcomeScreen(store: store) { showWelcome = false } }
-        .sheet(item: Binding(get: { screenSheet.map(MobileScreensSheetItem.init) }, set: { screenSheet = $0?.route })) { item in
-            MobileScreensDestination(store: store, route: item.route) { screenSheet = nil; path = [] }
-        }
-        .modifier(MobilePaletteHost(store: store, show: $showPalette, sheet: $paletteSheet, activeThreadId: activeThreadId) { runPalette($0) })
-        .modifier(MobileLinkedThreadHost(store: store)) // [ios-threads] T3 LinkedThreadSheet
-        .task(id: store.baseURL) { MobileScreensFavicons.shared.base = store.baseURL } // [ios-screens] favicons de projet
-        .onReceive(NotificationCenter.default.publisher(for: .mobileOpenThreadFromIssue)) { n in // [ios-misc] Linked threads
-            if let id = n.object as? String { tab = .chats; path = [.thread(id)] }
-        }
-        // [ios-thread] "Open automation" d'un message envoyé par une tâche planifiée (ThreadFeed.tsx :
-        // openSettings(navigation, "SettingsScheduledTasks")) : commande `scheduledSettings` de FondationKit.
-        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("fondation.command"))) { n in
-            if (n.object as? String) == "scheduledSettings" { paletteSheet = .settings("Scheduled tasks") }
-            if (n.object as? String) == "compose" { compose() } // [ios-parity2] raccourci « New task »
-            if (n.object as? String) == "usage" { tab = .usage } // [ios-parity2] widget Usage
-        }
+    }
+
+    /// Chat choisi dans la liste plein écran : il s'ouvre par-dessus l'accueil, la liste se ferme.
+    private func openFromChats(_ route: MobileRoute) {
+        tab = .chats
+        path = [route]
     }
 
     /// [ios-screens] Pile Chats ; sur iPad, liste en barre latérale et détail à droite.
@@ -195,18 +240,19 @@ struct MobileNativeRoot: View {
                             MobileScreensWorkspaceNoTabs { paletteSheet = .settings("Navigation tabs") }
                                 .navigationTitle("Navigation")
                                 .navigationBarTitleDisplayMode(.inline)
-                        } else if MobileScreensIPad.split(sizeClass) {
-                            MobileScreensWorkspaceEmptyDetail(tab: .chats, onNewThread: compose,
-                                                              onAddConnection: MobileEnvironmentStore.shared.saved.isEmpty && !store.isConnected
-                                                                  ? { tab = .settings } : nil)
+                        } else if MobileScreensIPad.split(sizeClass) && MobileEnvironmentStore.shared.saved.isEmpty && !store.isConnected {
+                            MobileScreensWorkspaceEmptyDetail(tab: .chats, onNewThread: compose, onAddConnection: { tab = .settings })
                                 .navigationTitle("")
-                                .toolbar {
-                                    ToolbarItem(placement: .topBarTrailing) {
-                                        Button(action: compose) { Image(systemName: "square.and.pencil") }.accessibilityLabel("New task")
-                                    }
-                                }
+                        } else if MobileScreensIPad.split(sizeClass) {
+                            // iPad : même accueil que l'iPhone dans le détail, la barre latérale garde la liste.
+                            MobileHomeScreen(store: store, voice: voice, projectId: homeProjectId)
+                                .id(homeGeneration)
                         } else {
-                            MobileChatsListScreen(store: store, onOpen: { path.append(.thread($0)) }, onCompose: compose)
+                            // Accueil (style app Claude) : nouveau chat, liste des chats en page plein écran (bouton menu).
+                            MobileHomeScreen(store: store, voice: voice, projectId: homeProjectId,
+                                             onMenu: { chatsOpen = true },
+                                             bottomInset: keyboard.visible ? 0 : MobileHomeTabBar.height)
+                                .id(homeGeneration)
                         }
                     }
                         .navigationDestination(for: MobileRoute.self) { route in
@@ -306,6 +352,12 @@ struct MobileNativeRoot: View {
     private func replaceTopThread(_ n: Notification) {
         guard let id = n.object as? String else { return }
         let instant = n.userInfo?["instant"] as? Bool == true
+        // Premier message envoyé depuis l'accueil : le fil s'ouvre par-dessus (l'accueil reste dessous).
+        if instant, path.isEmpty {
+            guard tab == .chats else { return }
+            path = [.thread(id)]
+            return
+        }
         if instant { guard case .draft? = path.last else { return } }
         var t = Transaction()
         t.disablesAnimations = instant
@@ -318,9 +370,13 @@ struct MobileNativeRoot: View {
         MobileLaunchRoute.push(route, onto: &path)
     }
 
+    /// Nouveau chat : l'accueil lui-même (il porte la pastille du projet). Un partage entrant garde
+    /// « Choose project », qui réserve le partage au projet choisi.
     private func compose() {
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.88)) { chatsOpen = false }
         tab = .chats
-        path = [.chooseProject]
+        if MobileThreadB1ShareInbox.shared.current != nil { path = [.chooseProject]; return }
+        if !path.isEmpty { path = [] }
     }
 
     /// FONDATION_THREAD ouvre directement le thread ; FONDATION_TAB=prs|usage|settings|new choisit l'écran.
@@ -783,6 +839,7 @@ struct MobileEmbeddedChrome: ViewModifier {
     var minimal = false
     /// [ios-threads] DraftThreadHeader.tsx : sur un brouillon, terminal et Git demandent un fil enregistré.
     @State private var draftNeedsThread = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     func body(content: Content) -> some View {
         if enabled {
@@ -829,6 +886,16 @@ struct MobileEmbeddedChrome: ViewModifier {
                                 .accessibilityLabel("Git controls")
                             Button(action: onFiles) { Image(systemName: filesActive ? "folder.fill" : "folder").font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.fg).mobileZoomSource(.preview("panel"), cornerRadius: 18) } // [motion]
                                 .accessibilityLabel(filesActive ? "Close files" : "Open files")
+                        }
+                        // iPhone : nouveau chat depuis un fil (retour sur l'accueil, style app Claude).
+                        if !isDraft && !MobileScreensIPad.split(sizeClass) {
+                            MobileToolbarGap()
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button { NotificationCenter.default.post(name: Notification.Name("fondation.command"), object: "compose") } label: {
+                                    Image(systemName: "square.and.pencil").font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.fg)
+                                }
+                                .accessibilityLabel("New chat")
+                            }
                         }
                     }
                 }

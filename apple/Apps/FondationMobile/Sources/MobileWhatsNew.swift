@@ -7,21 +7,25 @@ import SwiftUI
 
 /// One edition of the release notes. Bump `id` when the items change, so the sheet shows again.
 enum MobileWhatsNew {
-    static let id = "2026-12-bots"
+    static let id = "2026-12-bots-visual"
 
     struct Item: Identifiable {
         let id = UUID()
-        let icon: String
+        /// Thumbnail in Assets.xcassets (WhatsNew/<name>), 192 px JPEG.
+        let image: String
         let title: String
         let detail: String
     }
 
+    /// Hero image at the top of the sheet (WhatsNew/hero, 1200 x 800 JPEG).
+    static let hero = "WhatsNew/hero"
+
     static let items: [Item] = [
-        Item(icon: "person.2.badge.gearshape", title: "Bots",
+        Item(image: "WhatsNew/bots", title: "Bots",
              detail: "A bot works on your Mac on its own. Create one from Chats, then Bots."),
-        Item(icon: "hand.raised", title: "Approvals from your iPhone",
+        Item(image: "WhatsNew/approvals", title: "Approvals from your iPhone",
              detail: "A bot asks before sensitive steps. Approve them right in its conversation."),
-        Item(icon: "stop.circle", title: "Stop all",
+        Item(image: "WhatsNew/stop-all", title: "Stop all",
              detail: "One tap stops every bot, wherever it is in its turn."),
     ]
 
@@ -36,37 +40,42 @@ enum MobileWhatsNew {
     static func markSeen() { UserDefaults.standard.set(id, forKey: seenKey) }
 }
 
+/// Release notes sheet: hero image edge to edge that fades into the sheet, serif title, then one row
+/// per item with its thumbnail. Rows come in one after the other (all at once with Reduce Motion).
 struct MobileWhatsNewSheet: View {
     let onContinue: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = 0
+
+    private static let heroHeight: CGFloat = 220
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Image(systemName: "sparkles")
-                .font(.system(size: 34, weight: .light))
-                .foregroundStyle(T3M.primary)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 34)
-                .accessibilityHidden(true)
-            Text("What's new")
-                .font(.system(size: 34, weight: .semibold, design: .serif))
-                .foregroundStyle(T3M.fg)
-                .padding(.top, 22)
-                .accessibilityAddTraits(.isHeader)
+        VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    ForEach(MobileWhatsNew.items) { item in
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(item.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.fg)
-                            Text(item.detail).font(.system(size: 16)).foregroundStyle(T3M.muted)
-                                .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 0) {
+                    hero
+                    Text("What's new")
+                        .font(.system(size: 34, weight: .semibold, design: .serif))
+                        .foregroundStyle(T3M.fg)
+                        .padding(.top, -36)
+                        .opacity(shown > 0 ? 1 : 0)
+                        .offset(y: shown > 0 ? 0 : 10)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.horizontal, 26)
+                    VStack(alignment: .leading, spacing: 20) {
+                        ForEach(Array(MobileWhatsNew.items.enumerated()), id: \.element.id) { i, item in
+                            row(item)
+                                .opacity(shown > i + 1 ? 1 : 0)
+                                .offset(y: shown > i + 1 ? 0 : 14)
                         }
-                        .accessibilityElement(children: .combine)
                     }
+                    .padding(.top, 24)
+                    .padding(.horizontal, 26)
+                    .padding(.bottom, 12)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 18)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .ignoresSafeArea(edges: .top)
             Button(action: onContinue) {
                 Text("Continue")
                     .font(.system(size: 17, weight: .semibold))
@@ -76,14 +85,65 @@ struct MobileWhatsNewSheet: View {
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .padding(.top, 16)
+            .padding(.horizontal, 26)
+            .padding(.top, 12)
             .padding(.bottom, 8)
+            .opacity(shown > MobileWhatsNew.items.count ? 1 : 0)
         }
-        .padding(.horizontal, 26)
-        .presentationDetents([.fraction(0.66), .large])
+        .presentationDetents([.fraction(0.82), .large])
         .presentationCornerRadius(36)
         .presentationBackground(T3M.groupedCard)
         .interactiveDismissDisabled(false)
+        .task { await reveal() }
+    }
+
+    /// Edge to edge, cropped to a band, faded into the sheet background at the bottom.
+    private var hero: some View {
+        Image(MobileWhatsNew.hero)
+            .resizable()
+            .scaledToFill()
+            .frame(height: Self.heroHeight)
+            .frame(maxWidth: .infinity)
+            .clipped()
+            .mask {
+                LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.55),
+                                       .init(color: .clear, location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+            .scaleEffect(shown > 0 || reduceMotion ? 1 : 1.06)
+            .opacity(shown > 0 || reduceMotion ? 1 : 0)
+            .accessibilityHidden(true)
+    }
+
+    private func row(_ item: MobileWhatsNew.Item) -> some View {
+        HStack(alignment: .center, spacing: 16) {
+            Image(item.image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 60, height: 60)
+                .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(T3M.fg.opacity(0.08), lineWidth: 0.5))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.fg)
+                Text(item.detail).font(.system(size: 15)).foregroundStyle(T3M.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Hero and title first, then each row 90 ms apart, then the button.
+    private func reveal() async {
+        let steps = MobileWhatsNew.items.count + 2
+        if reduceMotion { shown = steps; return }
+        try? await Task.sleep(for: .milliseconds(120))
+        withAnimation(.easeOut(duration: 0.6)) { shown = 1 }
+        for step in 2...steps {
+            try? await Task.sleep(for: .milliseconds(step == 2 ? 220 : 90))
+            withAnimation(.spring(response: 0.5, dampingFraction: 0.86)) { shown = step }
+        }
     }
 }
 

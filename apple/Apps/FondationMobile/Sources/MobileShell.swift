@@ -19,6 +19,9 @@ struct MobileShellView: View {
     var embeddedThreadId: String? = nil
     var embeddedProjectId: String? = nil
     var embedded = false
+    /// Accueil (racine de la pile Chats, MobileHome.swift) : reste l'écran « New chat » même quand un fil
+    /// poussé par-dessus devient le fil sélectionné du store (retour par balayage sans flash du fil).
+    var homeDraft = false
 
     @State private var showSidebar = false
     @State private var showRightPanel = false
@@ -296,7 +299,7 @@ struct MobileShellView: View {
                                                                                   draftProjectId: embeddedThreadId == nil ? (draftProjectId ?? embeddedProjectId) : nil)),
                                        projectName: currentProject?.name, machine: store.shell?.environment.name,
                                        working: store.selectedThread?.runState.isWorking == true, connected: store.isConnected,
-                                       minimal: !isPad && embeddedThreadId == nil && store.selectedThreadId == nil))
+                                       minimal: !isPad && embeddedThreadId == nil && (homeDraft || store.selectedThreadId == nil)))
         .modifier(MobileThreadGitSheets(store: store, onReview: openReview))
         // [ios-screens] Lien localhost d'un message : aperçu WKWebView (useOpenLocalPreview.ts).
         .environment(\.openURL, OpenURLAction { url in
@@ -489,7 +492,7 @@ struct MobileShellView: View {
         VStack(spacing: 0) {
             if !embedded { header(width: width) }
             ZStack(alignment: .bottom) {
-                if let tid = store.selectedThreadId, store.currentPage?.thread.id == tid || store.selectedThread != nil {
+                if !homeDraft, let tid = store.selectedThreadId, store.currentPage?.thread.id == tid || store.selectedThread != nil {
                     threadView(threadId: tid, width: width)
                 } else {
                     newThreadView(width: width)
@@ -723,14 +726,9 @@ struct MobileShellView: View {
         let colWidth = min(width - 24, 736)
         return VStack(spacing: 0) {
             Spacer()
-            Text("What should we work on?")
-                .font(.system(size: isPad ? 30 : 24))
-                .kerning(isPad ? -0.75 : -0.4)
-                .foregroundStyle(T3.fg(scheme))
-                .multilineTextAlignment(.center)
-                .frame(height: 32)
+            // Same home hero as the iPhone (mark and serif greeting).
+            MobileNewChatHero()
                 .padding(.bottom, 8)
-                .accessibilityAddTraits(.isHeader)
             Menu {
                 Button("No project") { draftProjectId = nil }
                 ForEach(store.userProjects) { p in

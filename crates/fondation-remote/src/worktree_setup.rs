@@ -176,10 +176,9 @@ pub fn fetch_base(repo: &Path, base: Option<&str>) -> Option<Result<(), String>>
     if !has_origin {
         return None;
     }
-    let out = Command::new("git")
+    let out = fondation_git::bound_network(&mut Command::new("git"))
         .arg("-C")
         .arg(repo)
-        .env("GIT_TERMINAL_PROMPT", "0")
         .args(["fetch", "--quiet", "origin", base])
         .output();
     Some(match out {

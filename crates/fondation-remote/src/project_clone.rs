@@ -134,8 +134,7 @@ fn run_clone(pid: &str, run: u64, url: &str, target: &Path) {
             return;
         }
     }
-    let child = Command::new("git")
-        .env("GIT_TERMINAL_PROMPT", "0")
+    let child = fondation_git::bound_network(&mut Command::new("git"))
         .args(["clone", "--quiet", "--", url])
         .arg(target)
         .stdin(Stdio::null())

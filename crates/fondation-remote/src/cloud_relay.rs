@@ -907,7 +907,21 @@ pub fn spawn(rt: Arc<FondationRuntime>) {
         }
     });
     crate::cloud_direct::spawn(Arc::clone(&rt), Arc::clone(&st));
-    tokio::spawn(async move { supervise(rt, st).await });
+    tokio::spawn(async move {
+        // A panic inside the relay session (a malformed relay frame, say) used to end this task
+        // for good: the Mac stayed unreachable from the phone until the daemon restarted.
+        loop {
+            let task = tokio::spawn(supervise(Arc::clone(&rt), Arc::clone(&st)));
+            match task.await {
+                Err(e) if e.is_panic() => {
+                    warn!(error = %e, "cloud_relay_supervisor_panicked_restarting");
+                    st.set_relay("connecting");
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+                _ => break,
+            }
+        }
+    });
 }
 
 /// Marks a request of the tunnel listener as a tunnel request (`TunnelPeer`, no API token
@@ -1193,7 +1207,8 @@ fn hex16(b: &[u8; 16]) -> String {
 }
 
 fn parse_ch(s: &str) -> Option<[u8; 16]> {
-    if s.len() != 32 {
+    // Byte slicing below: a non-ASCII string would split a char and panic the relay task.
+    if s.len() != 32 || !s.is_ascii() {
         return None;
     }
     let mut out = [0u8; 16];
@@ -1204,7 +1219,7 @@ fn parse_ch(s: &str) -> Option<[u8; 16]> {
 }
 
 fn unhex(s: &str) -> Option<Vec<u8>> {
-    if !s.len().is_multiple_of(2) {
+    if !s.len().is_multiple_of(2) || !s.is_ascii() {
         return None;
     }
     (0..s.len() / 2)

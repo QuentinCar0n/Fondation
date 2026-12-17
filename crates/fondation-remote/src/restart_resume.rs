@@ -206,6 +206,12 @@ pub struct ShutdownReport {
     pub elapsed_ms: u64,
 }
 
+/// Called once by `fondationd up`, which runs [`graceful_shutdown`] on SIGTERM and SIGINT: the
+/// agent browser's own signal handler then stops Chromium without ending the process first.
+pub fn claim_exit_signals() {
+    fondation_browser::host_handles_exit_signals();
+}
+
 /// Drain window of a graceful shutdown: `FONDATION_SHUTDOWN_DRAIN_MS`, else 3 s. Well under
 /// launchd's 20 s `ExitTimeOut`.
 pub fn drain_window() -> Duration {
@@ -262,6 +268,7 @@ pub async fn graceful_shutdown(rt: &Arc<FondationRuntime>, drain: Duration) -> S
             let _ = adapter.force_stop(&run.thread_id).await;
         }
     }
+    fondation_browser::stop_all_browsers();
     let report = ShutdownReport {
         in_flight_at_start,
         drained: in_flight_at_start.saturating_sub(interrupted.len()),

@@ -60,6 +60,14 @@ pub fn reexec_requested() -> bool {
     REEXEC_REQUESTED.load(Ordering::SeqCst)
 }
 
+/// Restarts this daemon on its binary after a self-update: the SIGTERM path of `fondationd up`
+/// drains the running turns and keeps them for resume, stops the providers, then re-executes the
+/// (new) binary in place. Replacing the process at once lost the turn in progress.
+pub(crate) fn restart_cleanly_in_place() {
+    REEXEC_REQUESTED.store(true, Ordering::SeqCst);
+    signal_pid(std::process::id() as i32, SIGTERM);
+}
+
 /// Replaces this process with a fresh start of the same binary and arguments. Only returns on
 /// failure. Open files are close-on-exec (Rust default), so the data directory lock and the
 /// listening socket are released for the new image.

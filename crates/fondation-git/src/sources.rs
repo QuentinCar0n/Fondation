@@ -150,8 +150,7 @@ pub fn clone_repo(url: &str, parent: &Path, name: Option<&str>) -> Result<PathBu
     };
     let target = parent.join(&folder);
     ensure_free_target(&target)?;
-    let out = Command::new("git")
-        .env("GIT_TERMINAL_PROMPT", "0")
+    let out = crate::bound_network(&mut Command::new("git"))
         .args(["clone", "--quiet", "--", &url])
         .arg(&target)
         .output()?;

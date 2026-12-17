@@ -62,7 +62,10 @@ public enum DesktopCommand: Sendable, Equatable {
     case rate(fps: Int?, bitrate: Int?, scale: Double?)
     case keyframe
     case stop
-    case consent(session: String, device: String, timeoutMs: Int)
+    /// Ask the person at the Mac. `canAlways`: the device can be remembered ("Always allow").
+    case consent(session: String, device: String, timeoutMs: Int, canAlways: Bool)
+    /// The request was answered elsewhere (the Mac app) or the device gave up: close its panel.
+    case consentCancel(session: String)
     case sessions([DesktopSessionInfo])
     /// `x`, `y` in 0...1 of the captured display. `clicks` nil: counted by the helper from
     /// the time and place of the previous press.
@@ -76,8 +79,8 @@ public enum DesktopCommand: Sendable, Equatable {
     /// A well formed line whose `type` is not known: dropped by the server.
     case unknown(type: String)
 
-    public static let defaultConsentTimeoutMs = 30_000
-    public static let consentTimeoutRange = 1_000...120_000
+    public static let defaultConsentTimeoutMs = 120_000
+    public static let consentTimeoutRange = 1_000...300_000
     /// Most points one `pointer_delta` moves and pixels one `scroll` scrolls, each way.
     public static let maxDelta = 10_000.0
     /// Longest `text` typed and `clipboard` text set, in characters.
@@ -122,7 +125,12 @@ public enum DesktopCommand: Sendable, Equatable {
             }
             let timeout = (f.int("timeout_ms") ?? defaultConsentTimeoutMs)
                 .clamped(to: consentTimeoutRange)
-            return .consent(session: session, device: device, timeoutMs: timeout)
+            return .consent(
+                session: session, device: device, timeoutMs: timeout,
+                canAlways: f.bool("can_always") ?? false)
+        case "consent_cancel":
+            guard let session = f.string("session") else { return nil }
+            return .consentCancel(session: session)
         case "sessions":
             let active = (o["active"]?.arrayValue ?? []).compactMap { item -> DesktopSessionInfo? in
                 guard let session = item["session"]?.stringValue else { return nil }

@@ -10,8 +10,12 @@
 //!   channel of 8 (each viewer's queue). The last format and cursor packets are kept for late viewers.
 //! - Keyframe requests (a viewer joined, lagged or asked) go through Jumpspace's
 //!   `KeyframePolicy`: at most one forced keyframe per 150 ms, an owed one served by the keeper.
-//! - Sessions: consent asked on the Mac when `ask_each_time`, the `sessions` command sent on
-//!   every change of the live set, `stop_requested` and errors fanned out to the viewers.
+//! - Sessions: one approval on the Mac for a viewer that needs it (a Connect device not allowed
+//!   yet or set to ask, or any other viewer when `ask_each_time`). The request shows in the
+//!   helper's panel, in `GET /api/desktop/status` (`requests`, for the Mac app's notification and
+//!   banner) and is answered once, by whichever comes first: Allow once, Always allow, Deny, or
+//!   no answer before `consent_timeout`. The `sessions` command is sent on every change of the
+//!   live set, `stop_requested` and errors are fanned out to the viewers.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -34,8 +38,8 @@ use super::settings::{self, Settings, SettingsPatch};
 use crate::sim_stream::{Packet, Want, split_packets};
 
 mod sessions;
-pub use sessions::NOT_ALLOWED;
 use sessions::viewer_hello;
+pub use sessions::{DECLINED, NO_ANSWER, NOT_ALLOWED, Source};
 
 /// Bundle id of `FondationComputerHelper.app`, opened when its socket is missing.
 pub const HELPER_BUNDLE_ID: &str = "com.ultra.fondation.computer-helper";
@@ -89,8 +93,10 @@ pub struct DesktopConfig {
     pub connect_wait: Duration,
     /// The helper connection is closed this long after the last viewer left.
     pub idle: Duration,
-    /// Consent alert timeout on the Mac (`timeout_ms`).
+    /// How long an approval request waits for an answer on the Mac (`timeout_ms`).
     pub consent_timeout: Duration,
+    /// This Mac's name, shown on the device that waits for an answer.
+    pub mac_name: String,
 }
 
 impl DesktopConfig {
@@ -102,7 +108,8 @@ impl DesktopConfig {
             launcher: Arc::new(OpenHelperApp),
             connect_wait: Duration::from_secs(5),
             idle: Duration::from_secs(30),
-            consent_timeout: Duration::from_secs(30),
+            consent_timeout: Duration::from_secs(120),
+            mac_name: crate::cloud_relay::machine_name(),
         }
     }
 }
@@ -132,6 +139,12 @@ pub struct ViewerRequest {
     pub device: String,
     /// Connect device id of a tunnel viewer (ended when the device is revoked).
     pub device_id: Option<String>,
+    /// Connect platform of a tunnel viewer (`ios`, `ipados`...), empty otherwise.
+    pub platform: String,
+    /// The viewer waits for an answer on the Mac before going live.
+    pub ask: bool,
+    /// The Connect device is in the allowed list already (it only asks because of its `ask`).
+    pub known: bool,
     pub via: Via,
     pub want: Want,
     pub codec: &'static str,
@@ -141,16 +154,56 @@ pub struct ViewerRequest {
 /// Answer of [`Desktop::add_viewer`].
 pub struct Joined {
     pub id: u64,
+    /// Session id (the approval request's id on the Mac).
+    pub session: String,
     /// The `hello` text for the viewer.
     pub hello: String,
-    /// Consent was asked on the Mac: the viewer waits for it.
+    /// Approval was asked on the Mac: the viewer waits for it.
     pub ask: bool,
+}
+
+/// An answer to an approval request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Decision {
+    /// This session only.
+    Once,
+    /// This session, and the device joins the allowed list without asking again.
+    Always,
+    Deny,
+    /// Nobody answered on the Mac in time.
+    Timeout,
+}
+
+impl Decision {
+    pub fn parse(s: &str) -> Option<Decision> {
+        match s {
+            "allow_once" | "once" | "allow" => Some(Decision::Once),
+            "always" | "always_allow" => Some(Decision::Always),
+            "deny" => Some(Decision::Deny),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Decision::Once => "allow_once",
+            Decision::Always => "always",
+            Decision::Deny => "deny",
+            Decision::Timeout => "timeout",
+        }
+    }
 }
 
 struct Viewer {
     session: String,
     device: String,
     device_id: Option<String>,
+    platform: String,
+    /// Waits for an answer on the Mac (cleared once answered, live or not).
+    asking: bool,
+    known: bool,
+    /// When the approval was asked (unix ms).
+    asked_ms: u64,
     via: Via,
     want: Want,
     codec: &'static str,
@@ -230,9 +283,6 @@ pub struct Desktop {
     packets: broadcast::Sender<Packet>,
     connect_lock: tokio::sync::Mutex<()>,
     next_id: AtomicU64,
-    /// Paired devices refused through the tunnel because they are not allowed yet, newest
-    /// last (at most 8, memory only): the Mac settings offer to allow them.
-    requests: Mutex<Vec<(super::settings::AllowedDevice, u64)>>,
 }
 
 impl Desktop {
@@ -246,7 +296,6 @@ impl Desktop {
             packets,
             connect_lock: tokio::sync::Mutex::new(()),
             next_id: AtomicU64::new(1),
-            requests: Mutex::new(Vec::new()),
         })
     }
 
@@ -254,13 +303,29 @@ impl Desktop {
         self.settings.lock().clone()
     }
 
-    /// A paired device asked through the tunnel without being allowed: kept for the settings.
-    pub fn note_request(&self, device: super::settings::AllowedDevice) {
-        let mut r = self.requests.lock();
-        r.retain(|(d, _)| d.id != device.id);
-        r.push((device, unix_ms()));
-        if r.len() > 8 {
-            r.remove(0);
+    pub fn mac_name(&self) -> &str {
+        &self.cfg.mac_name
+    }
+
+    /// How long a request waits for an answer on the Mac.
+    pub fn consent_timeout(&self) -> Duration {
+        self.cfg.consent_timeout
+    }
+
+    /// Records the start of a session of an allowed Connect device (`last_ms`, its name).
+    pub fn touch_device(&self, device_id: &str, name: &str) {
+        let mut s = self.settings.lock();
+        let Some(i) = s.devices.iter().position(|d| d.id == device_id) else {
+            return;
+        };
+        let mut next = s.clone();
+        next.devices[i].last_ms = unix_ms();
+        if !name.is_empty() {
+            next.devices[i].name = name.to_string();
+        }
+        match settings::save(&self.cfg.data_dir, &next) {
+            Ok(()) => *s = next,
+            Err(e) => tracing::warn!(error = %e, "desktop_settings_save_failed"),
         }
     }
 
@@ -274,7 +339,6 @@ impl Desktop {
             *s = new.clone();
             (old, new)
         };
-        self.requests.lock().retain(|(d, _)| !new.allows(&d.id));
         tracing::info!(
             enabled = new.enabled,
             ask_each_time = new.ask_each_time,
@@ -301,7 +365,7 @@ impl Desktop {
         self.state.lock().cursor.clone()
     }
 
-    /// How long a viewer waits for the Mac's answer: the alert timeout plus a little slack for
+    /// How long a viewer waits for the Mac's answer: the request timeout plus a little slack for
     /// the helper's own timeout answer.
     pub fn consent_wait(&self) -> Duration {
         let t = self.cfg.consent_timeout;
@@ -338,18 +402,37 @@ impl Desktop {
                 })
             })
             .collect();
-        let requests: Vec<Value> = self
-            .requests
-            .lock()
+        let timeout_ms = self.cfg.consent_timeout.as_millis() as u64;
+        let mut asking: Vec<&Viewer> = st.viewers.values().filter(|v| v.asking).collect();
+        asking.sort_by_key(|v| std::cmp::Reverse(v.asked_ms));
+        let requests: Vec<Value> = asking
             .iter()
-            .rev()
-            .map(|(d, at)| json!({ "id": d.id, "name": d.name, "at_ms": at }))
+            .map(|v| {
+                // An allowed device with the same name and another id: most likely this one
+                // before a reinstall (a new Connect identity). The Mac offers to replace it.
+                let stale = v.device_id.as_ref().and_then(|id| {
+                    s.devices
+                        .iter()
+                        .find(|d| &d.id != id && d.name.eq_ignore_ascii_case(&v.device))
+                });
+                json!({
+                    "id": v.session, "session": v.session, "name": v.device,
+                    "device_id": v.device_id, "platform": v.platform, "via": v.via.as_str(),
+                    "known": v.known, "can_always": v.device_id.is_some(),
+                    "at_ms": v.asked_ms, "deadline_ms": v.asked_ms + timeout_ms,
+                    "stale": stale.map(|d| json!({
+                        "id": d.id, "name": d.name, "added_ms": d.added_ms, "last_ms": d.last_ms,
+                    })),
+                })
+            })
             .collect();
         json!({
             "enabled": s.enabled,
             "ask_each_time": s.ask_each_time,
             "devices": s.devices,
             "requests": requests,
+            "mac_name": self.cfg.mac_name,
+            "consent_timeout_ms": timeout_ms,
             "helper": helper,
             "permissions": st.permissions.clone().unwrap_or(Value::Null),
             "displays": st.displays,
@@ -578,6 +661,25 @@ impl Desktop {
     }
 
     fn on_event(&self, id: u64, v: &Value) {
+        if v["type"] == "consent" {
+            if self.state.lock().conn.as_ref().is_none_or(|c| c.id != id) {
+                return;
+            }
+            let session = v["session"].as_str().unwrap_or("");
+            let decision = if v["granted"].as_bool().unwrap_or(false) {
+                if v["always"].as_bool().unwrap_or(false) {
+                    Decision::Always
+                } else {
+                    Decision::Once
+                }
+            } else if v["timeout"].as_bool().unwrap_or(false) {
+                Decision::Timeout
+            } else {
+                Decision::Deny
+            };
+            self.answer(session, decision, None, Source::Helper);
+            return;
+        }
         let mut st = self.state.lock();
         if st.conn.as_ref().is_none_or(|c| c.id != id) {
             return;
@@ -595,24 +697,6 @@ impl Desktop {
                     for v in st.viewers.values() {
                         let _ = v.ctl.send(Ctl::Text(viewer_hello(&st, v.display)));
                     }
-                }
-            }
-            "consent" => {
-                let session = v["session"].as_str().unwrap_or("");
-                let granted = v["granted"].as_bool().unwrap_or(false);
-                let Some(vid) = st
-                    .viewers
-                    .iter()
-                    .find(|(_, x)| x.session == session && !x.live)
-                    .map(|(k, _)| *k)
-                else {
-                    return;
-                };
-                if granted {
-                    self.go_live(&mut st, vid);
-                } else if let Some(x) = st.viewers.get(&vid) {
-                    tracing::info!(device = %x.device, via = x.via.as_str(), "desktop_consent_denied");
-                    let _ = x.ctl.send(Ctl::Close("denied", None));
                 }
             }
             "state" => {

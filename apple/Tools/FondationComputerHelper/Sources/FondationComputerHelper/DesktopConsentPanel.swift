@@ -2,38 +2,44 @@ import AppKit
 import ComputerHelperCore
 import os
 
-/// The remote desktop consent request (spec 2026-12-16 section 4): "<device> wants to control
-/// this Mac" with Allow and Deny, auto deny at the timeout. A floating panel that never
-/// activates the helper nor takes the focus from the app in front, at the top centre of the
-/// main screen below the bot banner.
+/// The remote desktop request (spec 2026-12-16 section 4): "<device> wants to control this Mac"
+/// with Allow once, Always allow (a Fondation Connect device, remembered on the Mac) and Deny,
+/// and a countdown to the timeout. The same request also shows as a notification and a banner
+/// in the Mac app: the first answer wins and the daemon closes the others (`consent_cancel`).
+/// A floating panel that never activates the helper nor takes the focus from the app in front,
+/// at the top centre of the main screen below the bot banner, on every Space and above full
+/// screen apps, with a short sound so it is not missed.
 ///
 /// Kept out of the video (`sharingType = .none`, listed in `OwnWindows`), and a press that
 /// carries a posted event marker (remote desktop input or a bot's click) is ignored: only a
 /// person at the Mac can allow a new viewer.
 @MainActor
 final class DesktopConsentPanel: NSObject {
-    static let width: CGFloat = 360
+    static let width: CGFloat = 400
     static let topMargin: CGFloat = 60
 
     let session: String
     private let panel: NSPanel
-    private let answer: @MainActor (Bool) -> Void
+    private let answer: @MainActor (DesktopConsentAnswer) -> Void
     private var answered = false
     private var timer: Task<Void, Never>?
+    private let deadline: ContinuousClock.Instant
+    private let countdown = NSTextField(labelWithString: "")
     private var windowId: CGWindowID?
     private let log = Logger(subsystem: "com.ultra.fondation.computer-helper", category: "desktop")
 
     init(
-        session: String, device: String, timeout: Duration, slot: Int,
-        answer: @escaping @MainActor (Bool) -> Void
+        session: String, device: String, timeout: Duration, canAlways: Bool, slot: Int,
+        answer: @escaping @MainActor (DesktopConsentAnswer) -> Void
     ) {
         self.session = session
         self.answer = answer
+        deadline = .now + timeout
         panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 96),
+            contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 112),
             styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
         super.init()
-        configure(device: device)
+        configure(device: device, canAlways: canAlways)
         place(slot: slot)
         if panel.windowNumber > 0 {
             let id = CGWindowID(panel.windowNumber)
@@ -41,11 +47,27 @@ final class DesktopConsentPanel: NSObject {
             windowId = id
         }
         panel.orderFrontRegardless()
+        NSSound(named: "Glass")?.play()
+        tick()
         timer = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: timeout)
-            guard !Task.isCancelled else { return }
-            self?.finish(false)
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let self else { return }
+                if ContinuousClock.now >= self.deadline {
+                    self.finish(.timeout)
+                    return
+                }
+                self.tick()
+            }
         }
+    }
+
+    /// "Expires in 1:42".
+    private func tick() {
+        let left: Duration = max(.zero, deadline - ContinuousClock.now)
+        let seconds = Double(left.components.seconds) + Double(left.components.attoseconds) / 1e18
+        let s = Int(seconds.rounded(.up))
+        countdown.stringValue = "Expires in \(s / 60):" + String(format: "%02d", s % 60)
     }
 
     /// Closes without answering (the controller answered already).
@@ -54,9 +76,10 @@ final class DesktopConsentPanel: NSObject {
         close()
     }
 
-    private func configure(device: String) {
-        panel.level = .statusBar
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary]
+    private func configure(device: String, canAlways: Bool) {
+        // Above full screen apps and on every Space: a request nobody sees is a request denied.
+        panel.level = .popUpMenu
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         panel.sharingType = .none
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = false
@@ -75,22 +98,43 @@ final class DesktopConsentPanel: NSObject {
         background.layer?.cornerRadius = 12
         background.layer?.masksToBounds = true
 
+        let icon = NSImageView(
+            image: NSImage(
+                systemSymbolName: "rectangle.inset.filled.and.person.filled",
+                accessibilityDescription: nil) ?? NSImage())
+        icon.symbolConfiguration = .init(pointSize: 15, weight: .medium)
+        icon.contentTintColor = .controlAccentColor
         let title = NSTextField(labelWithString: DesktopIndicatorModel.consentMessage(device: device))
         title.font = .systemFont(ofSize: 13, weight: .semibold)
         title.lineBreakMode = .byTruncatingTail
-        let detail = NSTextField(labelWithString: "Fondation remote desktop: screen, pointer and keyboard.")
+        let header = NSStackView(views: [icon, title])
+        header.orientation = .horizontal
+        header.spacing = 7
+        let detail = NSTextField(
+            labelWithString: "Screen, pointer and keyboard, through Fondation remote desktop.")
         detail.font = .systemFont(ofSize: 11)
         detail.textColor = .secondaryLabelColor
+        countdown.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        countdown.textColor = .tertiaryLabelColor
 
         let deny = ConsentButton(title: "Deny", target: self, action: #selector(denyPressed))
         deny.bezelStyle = .rounded
-        let allow = ConsentButton(title: "Allow", target: self, action: #selector(allowPressed))
-        allow.bezelStyle = .rounded
-        let buttons = NSStackView(views: [NSView(), deny, allow])
+        let once = ConsentButton(title: "Allow once", target: self, action: #selector(oncePressed))
+        once.bezelStyle = .rounded
+        var row: [NSView] = [countdown, NSView(), deny, once]
+        if canAlways {
+            let always = ConsentButton(title: "Always allow", target: self, action: #selector(alwaysPressed))
+            always.bezelStyle = .rounded
+            always.keyEquivalent = "\r"
+            row.append(always)
+        } else {
+            once.keyEquivalent = "\r"
+        }
+        let buttons = NSStackView(views: row)
         buttons.orientation = .horizontal
         buttons.spacing = 8
 
-        let stack = NSStackView(views: [title, detail, buttons])
+        let stack = NSStackView(views: [header, detail, buttons])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 6
@@ -117,24 +161,25 @@ final class DesktopConsentPanel: NSObject {
             display: true)
     }
 
-    @objc private func allowPressed() { pressed(true) }
-    @objc private func denyPressed() { pressed(false) }
+    @objc private func oncePressed() { pressed(.allowOnce) }
+    @objc private func alwaysPressed() { pressed(.always) }
+    @objc private func denyPressed() { pressed(.deny) }
 
-    private func pressed(_ granted: Bool) {
+    private func pressed(_ result: DesktopConsentAnswer) {
         if let userData = NSApp.currentEvent?.cgEvent?.getIntegerValueField(.eventSourceUserData),
             DesktopInputMarker.isRemote(userData) || EventMarker.isOwn(userData)
         {
             log.info("desktop_consent_press_ignored")
             return
         }
-        finish(granted)
+        finish(result)
     }
 
-    private func finish(_ granted: Bool) {
+    private func finish(_ result: DesktopConsentAnswer) {
         guard !answered else { return }
         answered = true
         close()
-        answer(granted)
+        answer(result)
     }
 
     private func close() {

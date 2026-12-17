@@ -7,9 +7,21 @@
 //! WebSocket, so the stream works on the LAN, over Tailscale and through the Connect relay.
 //!
 //! - `GET /api/desktop/status`: settings, helper state, permissions, displays, live sessions.
-//! - `PUT /api/desktop/settings` `{"enabled"?, "ask_each_time"?}` ([`settings`], off and ask
-//!   each time by default). Refused through the Connect tunnel (403): remote control is only
-//!   turned on at the Mac. Turning it off ends every session.
+//! - `PUT /api/desktop/settings` `{"enabled"?, "ask_each_time"?, "allow_device"?,
+//!   "revoke_device"?, "device_ask"?}` ([`settings`], off by default). Refused through the
+//!   Connect tunnel (403) and without the API token (401), even on loopback: remote control is
+//!   only turned on by the Mac app, and a local process that cannot read the token must not
+//!   grant itself the screen. Turning it off ends every session.
+//! - `POST /api/desktop/requests/answer` `{"session", "decision": "allow_once" | "always" |
+//!   "deny", "replace"?}`: answers a pending approval request (`requests` in the status). Same
+//!   rule: only the Mac app (API token) approves.
+//! - A local stream without the API token always waits for an answer on the Mac, whatever
+//!   `ask_each_time` says.
+//! - Approval: a paired Connect device that is not allowed yet no longer gets `not_allowed`.
+//!   Its stream waits (`waiting_consent` with `remaining_ms`, `timeout_ms`, `mac`, `known`) for
+//!   one answer on the Mac (helper panel, Mac app notification or banner); "Always allow" adds
+//!   it to the allowed list without asking again. Nobody answering in `consent_timeout`
+//!   (120 s) closes with `denied` and `reason: "timeout"`.
 //! - `POST /api/desktop/stop`: ends every session.
 //! - `GET /api/desktop/stream?display=&fps=&bitrate=&scale=&codec=&device=` (WebSocket).
 //!   Binary messages are `[u8 kind]` plus the helper payload: `1` format, `2` frame, `4`
@@ -41,10 +53,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
 
-use self::hub::NOT_ALLOWED;
-use self::hub::{Ctl, Desktop, DesktopConfig, ViewerRequest, state_text};
+use self::hub::{Ctl, Decision, Desktop, DesktopConfig, NOT_ALLOWED, Source, ViewerRequest};
+use self::hub::{NO_ANSWER, state_text};
 use self::protocol::{Admit, Gate, Via};
-use self::settings::{AllowedDevice, SettingsPatch};
+use self::settings::SettingsPatch;
 use crate::FondationRuntime;
 use crate::local_guard::{RequestAuth, TunnelDevice, current_request_auth};
 use crate::sim_stream::{Packet, Want};
@@ -82,6 +94,7 @@ pub fn desktop_routes(desk: Arc<Desktop>) -> Router {
         .route("/api/desktop/status", get(api_status))
         .route("/api/desktop/settings", put(api_settings))
         .route("/api/desktop/stop", post(api_stop))
+        .route("/api/desktop/requests/answer", post(api_answer))
         .route("/api/desktop/stream", get(ws_stream))
         .with_state(desk)
 }
@@ -90,19 +103,43 @@ async fn api_status(State(desk): State<Arc<Desktop>>) -> Response {
     axum::Json(desk.status()).into_response()
 }
 
+/// Refusal of a change that grants or widens remote control (settings, answers) unless it comes
+/// from the Mac app with the API token: 403 through the Connect tunnel, 401 without the token
+/// (a local process that cannot read `<data>/api-token`, or no guard verdict at all).
+fn refuse_unless_mac_app(route: &'static str, tunnel_message: &'static str) -> Option<Response> {
+    let auth = current_request_auth();
+    let (status, message) = match auth {
+        Some(RequestAuth::Token) => return None,
+        Some(RequestAuth::Tunnel) => (StatusCode::FORBIDDEN, tunnel_message),
+        Some(RequestAuth::NoToken) | None => (
+            StatusCode::UNAUTHORIZED,
+            "Remote desktop changes need the Fondation API token (Authorization: Bearer), even on this Mac.",
+        ),
+    };
+    tracing::warn!(
+        route,
+        via = Via::from_auth(auth).as_str(),
+        "desktop_change_refused"
+    );
+    let mut resp = (status, axum::Json(json!({ "error": message }))).into_response();
+    if status == StatusCode::UNAUTHORIZED {
+        resp.headers_mut().insert(
+            axum::http::header::WWW_AUTHENTICATE,
+            axum::http::HeaderValue::from_static("Bearer"),
+        );
+    }
+    Some(resp)
+}
+
 async fn api_settings(
     State(desk): State<Arc<Desktop>>,
     axum::Json(patch): axum::Json<SettingsPatch>,
 ) -> Response {
-    if current_request_auth() == Some(RequestAuth::Tunnel) {
-        tracing::warn!("desktop_settings_refused_tunnel");
-        return (
-            StatusCode::FORBIDDEN,
-            axum::Json(
-                json!({ "error": "Remote desktop settings can only be changed on the Mac." }),
-            ),
-        )
-            .into_response();
+    if let Some(refused) = refuse_unless_mac_app(
+        "settings",
+        "Remote desktop settings can only be changed on the Mac.",
+    ) {
+        return refused;
     }
     match desk.update_settings(patch) {
         Ok(s) => axum::Json(s).into_response(),
@@ -114,6 +151,46 @@ async fn api_settings(
             )
                 .into_response()
         }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct AnswerBody {
+    session: String,
+    decision: String,
+    replace: Option<String>,
+}
+
+async fn api_answer(
+    State(desk): State<Arc<Desktop>>,
+    axum::Json(body): axum::Json<AnswerBody>,
+) -> Response {
+    if let Some(refused) = refuse_unless_mac_app(
+        "answer",
+        "Remote desktop requests can only be answered on the Mac.",
+    ) {
+        return refused;
+    }
+    let Some(decision) = Decision::parse(&body.decision) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            axum::Json(json!({ "error": "decision must be allow_once, always or deny." })),
+        )
+            .into_response();
+    };
+    if desk.answer(
+        &body.session,
+        decision,
+        body.replace.as_deref(),
+        Source::Mac,
+    ) {
+        axum::Json(json!({ "ok": true })).into_response()
+    } else {
+        (
+            StatusCode::NOT_FOUND,
+            axum::Json(json!({ "error": "This request was already answered or has expired." })),
+        )
+            .into_response()
     }
 }
 
@@ -156,10 +233,30 @@ async fn send_packet(socket: &mut WebSocket, p: &Packet) -> bool {
     socket.send(Message::Binary(b.into())).await.is_ok()
 }
 
-/// Sends a final state and closes the WebSocket.
+/// Sends a final state and closes the WebSocket. A `denied` for want of an answer carries
+/// `reason: "timeout"`, so the device can say nobody answered rather than declined.
 async fn close_with(socket: &mut WebSocket, state: &str, message: Option<&str>) {
-    let _ = send_text(socket, state_text(state, message)).await;
+    let mut text = state_text(state, message);
+    if state == "denied"
+        && message == Some(NO_ANSWER)
+        && let Ok(mut v) = serde_json::from_str::<Value>(&text)
+    {
+        v["reason"] = json!("timeout");
+        text = v.to_string();
+    }
+    let _ = send_text(socket, text).await;
     let _ = socket.send(Message::Close(None)).await;
+}
+
+/// `waiting_consent`, with what the device shows while it waits: the Mac's name, how long the
+/// request stays open and whether the device is allowed already.
+fn waiting_text(desk: &Desktop, known: bool) -> String {
+    let timeout = desk.consent_timeout().as_millis() as u64;
+    json!({
+        "type": "state", "state": "waiting_consent", "mac": desk.mac_name(),
+        "timeout_ms": timeout, "remaining_ms": timeout, "known": known,
+    })
+    .to_string()
 }
 
 async fn serve(
@@ -174,10 +271,17 @@ async fn serve(
         close_with(&mut socket, "disabled", None).await;
         return;
     }
-    // Through the Connect tunnel, only a paired device allowed on the Mac gets in (a stream
-    // without a known device fails closed). Its verified name is the one shown on the Mac.
+    // Through the Connect tunnel, only a paired device gets in (a stream without a known device
+    // fails closed). Its verified name is the one shown on the Mac. A device not allowed yet,
+    // or allowed but set to ask, waits for an answer on the Mac; others ask when
+    // `ask_each_time`.
     let mut device = protocol::device_name(q.device.as_deref());
     let mut device_id = None;
+    let mut platform = String::new();
+    // A local viewer without the API token (any process on the Mac) always waits for an
+    // answer: `ask_each_time` off is meant for the owner's devices, not for that process.
+    let mut ask = settings.ask_each_time || via == Via::Local;
+    let mut known = true;
     if via == Via::Tunnel {
         let Some(d) = tunnel_device.filter(|d| !d.id.is_empty()) else {
             tracing::warn!("desktop_tunnel_without_device");
@@ -187,15 +291,13 @@ async fn serve(
         if !d.name.trim().is_empty() {
             device = protocol::device_name(Some(&d.name));
         }
-        if !settings.allows(&d.id) {
-            tracing::info!(device = %device, "desktop_device_not_allowed");
-            desk.note_request(AllowedDevice {
-                id: d.id,
-                name: device,
-            });
-            close_with(&mut socket, "not_allowed", Some(NOT_ALLOWED)).await;
-            return;
+        let allowed = settings.device(&d.id);
+        known = allowed.is_some();
+        ask = allowed.is_none_or(|a| a.ask);
+        if !known {
+            tracing::info!(device = %device, "desktop_device_not_allowed_asking");
         }
+        platform = d.platform.trim().chars().take(32).collect();
         device_id = Some(d.id);
     }
     if let Err(message) = desk.ensure_helper().await {
@@ -216,8 +318,11 @@ async fn serve(
     let mut rx = desk.subscribe();
     let mut want = protocol::initial_want(via, q.fps, q.bitrate, q.scale);
     let req = ViewerRequest {
-        device,
-        device_id,
+        device: device.clone(),
+        device_id: device_id.clone(),
+        platform,
+        ask,
+        known,
         via,
         want,
         codec: protocol::codec_of(q.codec.as_deref()),
@@ -230,9 +335,10 @@ async fn serve(
     let id = joined.id;
     let mut ok = send_text(&mut socket, joined.hello).await;
     if joined.ask {
-        ok = ok && send_text(&mut socket, state_text("waiting_consent", None)).await;
+        ok = ok && send_text(&mut socket, waiting_text(&desk, known)).await;
     }
     let consent_deadline = tokio::time::Instant::now() + desk.consent_wait();
+    let mut expired = false;
     let mut live = false;
     let mut gate = Gate::default();
     let mut close: Option<(&'static str, Option<String>)> = None;
@@ -241,6 +347,9 @@ async fn serve(
             c = ctl_rx.recv() => match c {
                 Some(Ctl::Text(t)) => ok = send_text(&mut socket, t).await,
                 Some(Ctl::Live) => {
+                    if !live && let Some(id) = &device_id {
+                        desk.touch_device(id, &device);
+                    }
                     live = true;
                     gate = Gate::default();
                     ok = send_text(&mut socket, state_text("live", None)).await;
@@ -280,10 +389,11 @@ async fn serve(
                 Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
                 _ => {}
             },
-            _ = tokio::time::sleep_until(consent_deadline), if joined.ask && !live => {
+            _ = tokio::time::sleep_until(consent_deadline), if joined.ask && !live && !expired => {
+                // The `denied` close comes back through `ctl` (unless an answer won the race).
+                expired = true;
                 tracing::info!(via = via.as_str(), "desktop_consent_timeout");
-                close = Some(("denied", None));
-                break;
+                desk.answer(&joined.session, Decision::Timeout, None, Source::Timer);
             }
         }
     }

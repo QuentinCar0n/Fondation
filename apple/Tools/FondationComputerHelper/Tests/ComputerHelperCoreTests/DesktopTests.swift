@@ -158,10 +158,15 @@ struct DesktopCommandTests {
         #expect(DesktopCommand.decode(#"{"type":"stop"}"#) == .stop)
         #expect(
             DesktopCommand.decode(#"{"type":"consent","session":"s1","device":"iPad","timeout_ms":30000}"#)
-                == .consent(session: "s1", device: "iPad", timeoutMs: 30_000))
+                == .consent(session: "s1", device: "iPad", timeoutMs: 30_000, canAlways: false))
         #expect(
-            DesktopCommand.decode(#"{"type":"consent","session":"s1","device":"iPad"}"#)
-                == .consent(session: "s1", device: "iPad", timeoutMs: 30_000))
+            DesktopCommand.decode(#"{"type":"consent","session":"s1","device":"iPad","can_always":true}"#)
+                == .consent(session: "s1", device: "iPad", timeoutMs: 120_000, canAlways: true))
+        #expect(
+            DesktopCommand.decode(#"{"type":"consent","session":"s1","device":"iPad","timeout_ms":999999}"#)
+                == .consent(session: "s1", device: "iPad", timeoutMs: 300_000, canAlways: false))
+        #expect(DesktopCommand.decode(#"{"type":"consent_cancel","session":"s1"}"#) == .consentCancel(session: "s1"))
+        #expect(DesktopCommand.decode(#"{"type":"consent_cancel"}"#) == nil)
         #expect(
             DesktopCommand.decode(#"{"type":"sessions","active":[{"session":"a","device":"iPhone"},{"session":"b"}]}"#)
                 == .sessions([
@@ -493,9 +498,16 @@ struct DesktopEventTests {
     }
 
     @Test func otherEvents() throws {
-        let consent = try object(.consent(session: "s", granted: true))
+        let consent = try object(.consent(session: "s", answer: .allowOnce))
         #expect(consent["type"] as? String == "consent" && consent["session"] as? String == "s")
         #expect(consent["granted"] as? Bool == true)
+        #expect(consent["always"] as? Bool == false)
+        let always = try object(.consent(session: "s", answer: .always))
+        #expect(always["granted"] as? Bool == true && always["always"] as? Bool == true)
+        let timeout = try object(.consent(session: "s", answer: .timeout))
+        #expect(timeout["granted"] as? Bool == false && timeout["timeout"] as? Bool == true)
+        let deny = try object(.consent(session: "s", answer: .deny))
+        #expect(deny["granted"] as? Bool == false && deny["timeout"] as? Bool == false)
         let state = try object(.state(capturing: true, locked: false, display: 42))
         #expect(state["type"] as? String == "state" && state["display"] as? Int == 42)
         #expect(state["capturing"] as? Bool == true && state["locked"] as? Bool == false)

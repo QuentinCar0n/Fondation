@@ -7,10 +7,12 @@ import os
 /// panel and the menu bar indicator (spec 2026-12-16 section 7).
 @MainActor
 public protocol DesktopUI: AnyObject {
-    /// Shows "<device> wants to control this Mac" with Allow and Deny, without activating the
-    /// helper. `answer` runs once: Allow true, Deny or `timeout` false.
+    /// Shows "<device> wants to control this Mac" with Allow once, Always allow (when
+    /// `canAlways`) and Deny, without activating the helper. `answer` runs once, `.timeout` when
+    /// nobody answered in `timeout`.
     func askConsent(
-        session: String, device: String, timeout: Duration, answer: @escaping @MainActor (Bool) -> Void)
+        session: String, device: String, timeout: Duration, canAlways: Bool,
+        answer: @escaping @MainActor (DesktopConsentAnswer) -> Void)
     /// Closes the panel of `session` if it is still shown (the daemon left or timed out).
     func cancelConsent(session: String)
     /// Shows or hides the menu bar indicator. "Stop all" calls `DesktopController.stopAll()`.
@@ -232,8 +234,15 @@ public final class DesktopController: @unchecked Sendable {
             wanted = nil
             stopPipeline()
             sendState()
-        case .consent(let session, let device, let timeoutMs):
-            askConsent(session: session, device: device, timeoutMs: timeoutMs, conn: conn)
+        case .consent(let session, let device, let timeoutMs, let canAlways):
+            askConsent(
+                session: session, device: device, timeoutMs: timeoutMs, canAlways: canAlways, conn: conn)
+        case .consentCancel(let session):
+            // Answered in the Mac app, or the device gave up: no answer to send back.
+            if consents.resolve(session) {
+                log.info("desktop_consent_cancelled")
+                onMain { main in main.ui?.cancelConsent(session: session) }
+            }
         case .sessions(let active):
             let model = DesktopIndicatorModel(sessions: active)
             onMain { [self] main in
@@ -471,31 +480,35 @@ public final class DesktopController: @unchecked Sendable {
 
     // MARK: Consent
 
-    private func askConsent(session: String, device: String, timeoutMs: Int, conn: DesktopConnection) {
+    private func askConsent(
+        session: String, device: String, timeoutMs: Int, canAlways: Bool, conn: DesktopConnection
+    ) {
         guard consents.begin(session) else { return }
         let consents = self.consents
         // Resolves `session` once; true when this call did.
-        let finish: @Sendable (Bool) -> Bool = { [self] granted in
+        let finish: @Sendable (DesktopConsentAnswer) -> Bool = { [self] answer in
             guard consents.resolve(session) else { return false }
             self.queue.async {
                 guard self.connection === conn else { return }
-                self.log.info("desktop_consent granted=\(granted, privacy: .public)")
-                conn.send(DesktopEvent.consent(session: session, granted: granted).packet())
+                self.log.info("desktop_consent answer=\(answer.rawValue, privacy: .public)")
+                conn.send(DesktopEvent.consent(session: session, answer: answer).packet())
             }
             return true
         }
         onMain { main in
             if let ui = main.ui {
-                ui.askConsent(session: session, device: device, timeout: .milliseconds(timeoutMs)) {
+                ui.askConsent(
+                    session: session, device: device, timeout: .milliseconds(timeoutMs), canAlways: canAlways
+                ) {
                     _ = finish($0)
                 }
             } else {
-                _ = finish(false)
+                _ = finish(.deny)
             }
         }
         // Backstop: an answer always comes, even if the panel never answered.
         queue.asyncAfter(deadline: .now() + .milliseconds(timeoutMs + 1_000)) { [self] in
-            guard finish(false) else { return }
+            guard finish(.timeout) else { return }
             onMain { main in main.ui?.cancelConsent(session: session) }
         }
     }

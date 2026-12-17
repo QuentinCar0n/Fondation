@@ -38,10 +38,20 @@ public enum DesktopErrorCode: String, Codable, Sendable, Equatable {
     case encoderFailed = "encoder_failed"
 }
 
+/// The person's answer to a remote desktop request (or its absence).
+public enum DesktopConsentAnswer: String, Sendable, Equatable {
+    case allowOnce = "allow_once"
+    case always
+    case deny
+    case timeout
+
+    public var granted: Bool { self == .allowOnce || self == .always }
+}
+
 /// A kind 6 event.
 public enum DesktopEvent: Sendable, Equatable {
     case hello(permissions: DesktopPermissions, displays: [DesktopDisplay])
-    case consent(session: String, granted: Bool)
+    case consent(session: String, answer: DesktopConsentAnswer)
     case state(capturing: Bool, locked: Bool, display: UInt32)
     case error(code: DesktopErrorCode, message: String)
     case stopRequested
@@ -57,8 +67,11 @@ public enum DesktopEvent: Sendable, Equatable {
         case .hello(let permissions, let displays):
             data = try? encoder.encode(
                 Hello(version: Self.version, permissions: permissions, displays: displays))
-        case .consent(let session, let granted):
-            data = try? encoder.encode(Consent(session: session, granted: granted))
+        case .consent(let session, let answer):
+            data = try? encoder.encode(
+                Consent(
+                    session: session, granted: answer.granted, always: answer == .always,
+                    timeout: answer == .timeout))
         case .state(let capturing, let locked, let display):
             data = try? encoder.encode(State(capturing: capturing, locked: locked, display: display))
         case .error(let code, let message):
@@ -83,6 +96,8 @@ public enum DesktopEvent: Sendable, Equatable {
         var type = "consent"
         var session: String
         var granted: Bool
+        var always: Bool
+        var timeout: Bool
     }
 
     private struct State: Encodable {

@@ -219,25 +219,30 @@ public struct RemoteDesktopView: View {
         case .connecting:
             statusCard(icon: nil, text: "Connecting to the Mac…")
         case .waitingConsent:
-            statusCard(icon: "hand.raised", text: "Waiting for approval on the Mac…")
+            DesktopApprovalWaitCard(wait: s.wait, deadline: s.waitDeadline) { close() }
         case .live:
             if !s.hasVideo { statusCard(icon: nil, text: "Starting the screen…") }
         case .locked:
             statusCard(icon: "lock", text: "The Mac is locked.")
         case .ended(let r):
-            VStack(spacing: 14) {
-                Image(systemName: icon(r)).font(.system(size: 28)).foregroundStyle(.white.opacity(0.8))
-                Text(r.message).font(.system(size: 15)).foregroundStyle(.white)
-                    .multilineTextAlignment(.center).frame(maxWidth: 320)
-                HStack(spacing: 12) {
-                    if r.canRetry {
-                        Button("Try again") { s.retry() }.buttonStyle(.borderedProminent)
-                    }
+            VStack(spacing: 12) {
+                Image(systemName: icon(r)).font(.system(size: 28)).foregroundStyle(.white.opacity(0.85))
+                    .padding(.bottom, 2)
+                Text(r.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                Text(r.message).font(.system(size: 14)).foregroundStyle(.white.opacity(0.75))
+                    .multilineTextAlignment(.center).frame(maxWidth: 300)
+                HStack(spacing: 10) {
                     Button("Close") { close() }.buttonStyle(.bordered)
+                    if r.canRetry {
+                        Button(r.asksAgain ? "Ask again" : "Try again") { s.retry() }.buttonStyle(.borderedProminent)
+                    }
                 }
+                .padding(.top, 6)
             }
             .padding(24)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .frame(maxWidth: 360)
+            .fondationGlass(RoundedRectangle(cornerRadius: 26, style: .continuous),
+                            fallback: Color.black.opacity(0.55), border: .white.opacity(0.12))
             .accessibilityElement(children: .contain)
         }
     }
@@ -248,6 +253,7 @@ public struct RemoteDesktopView: View {
         case .unavailable: "exclamationmark.triangle"
         case .permissionMissing: "lock.shield"
         case .denied: "hand.raised.slash"
+        case .noAnswer: "clock.badge.exclamationmark"
         case .notAllowed: "person.badge.key"
         case .stopped: "stop.circle"
         case .connectionLost: "wifi.exclamationmark"
@@ -751,3 +757,77 @@ final class DesktopInputView: UIView, UIKeyInput {
     }
 }
 #endif
+
+/// Attente de la réponse du Mac : nom du Mac, anneau qui se vide jusqu'à l'expiration, rappel
+/// de regarder la notification sur le Mac, et « Cancel » (la demande se retire du Mac aussi).
+struct DesktopApprovalWaitCard: View {
+    let wait: DesktopWaitInfo?
+    let deadline: Date?
+    let onCancel: () -> Void
+
+    private var mac: String {
+        let m = wait?.mac.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return m.isEmpty ? "your Mac" : m
+    }
+
+    private var total: TimeInterval { TimeInterval(max(wait?.timeoutMs ?? 0, 1)) / 1000 }
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            let left = deadline.map { max(0, $0.timeIntervalSince(ctx.date)) }
+            VStack(spacing: 14) {
+                ring(left)
+                VStack(spacing: 6) {
+                    Text("Waiting for \(mac)")
+                        .font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                    Text(wait?.known == false
+                         ? "Allow this device on the Mac. Choose Always allow to skip this step next time."
+                         : "Allow this session on the Mac to start.")
+                        .font(.system(size: 14)).foregroundStyle(.white.opacity(0.75))
+                        .multilineTextAlignment(.center).frame(maxWidth: 290)
+                }
+                Label("Check the notification on your Mac", systemImage: "bell.badge")
+                    .font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.9))
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .background(.white.opacity(0.1), in: Capsule())
+                Button("Cancel", role: .cancel) { onCancel() }
+                    .buttonStyle(.bordered)
+                    .padding(.top, 4)
+            }
+            .padding(24)
+            .frame(maxWidth: 360)
+            .fondationGlass(RoundedRectangle(cornerRadius: 26, style: .continuous),
+                            fallback: Color.black.opacity(0.55), border: .white.opacity(0.12))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Waiting for \(mac) to allow this device\(left.map { ", \(Self.clock($0)) left" } ?? "")")
+        }
+    }
+
+    @ViewBuilder
+    private func ring(_ left: TimeInterval?) -> some View {
+        ZStack {
+            Circle().stroke(.white.opacity(0.14), lineWidth: 4)
+            if let left {
+                Circle()
+                    .trim(from: 0, to: CGFloat(min(1, left / total)))
+                    .stroke(.white.opacity(0.9), style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(.linear(duration: 1), value: left)
+                Text(Self.clock(left))
+                    .font(.system(size: 15, weight: .semibold, design: .rounded)).monospacedDigit()
+                    .foregroundStyle(.white)
+            } else {
+                ProgressView().tint(.white)
+            }
+        }
+        .frame(width: 68, height: 68)
+        .accessibilityHidden(true)
+    }
+
+    /// « 1:42 ».
+    static func clock(_ t: TimeInterval) -> String {
+        let s = Int(t.rounded(.up))
+        return "\(s / 60):" + String(format: "%02d", s % 60)
+    }
+}

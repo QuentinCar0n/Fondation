@@ -23,8 +23,11 @@ public final class DesktopStream {
         case disabled
         case unavailable
         case permissionMissing
+        /// Refusé sur le Mac.
         case denied
-        /// Appareil pas encore autorisé sur le Mac (Fondation Connect).
+        /// Personne n'a répondu sur le Mac à temps.
+        case noAnswer
+        /// Appareil retiré de la liste sur le Mac (ou tunnel sans appareil connu).
         case notAllowed
         case stopped
         /// Socket perdu, démon trop ancien ou injoignable.
@@ -35,17 +38,40 @@ public final class DesktopStream {
             case .disabled: "Remote desktop is off on this Mac. Turn it on in Fondation Settings on the Mac."
             case .unavailable: "The Mac helper is not running."
             case .permissionMissing: "The Mac needs Screen Recording and Accessibility for Fondation's helper."
-            case .denied: "Request declined on the Mac."
-            case .notAllowed: "This device is not allowed to control the Mac yet. On the Mac, open Fondation Settings, Devices, Remote desktop, and allow it."
+            case .denied: "Your Mac declined the request."
+            case .noAnswer: "No one answered on your Mac. Make sure someone is at the Mac, then ask again."
+            case .notAllowed: "This device is no longer allowed to control your Mac. Ask again to send a new request."
             case .stopped: "Session ended on the Mac."
             case .connectionLost(let m): m ?? "Lost the connection to the Mac."
             }
         }
 
         /// Fin qui vaut la peine de réessayer depuis le téléphone.
+        /// Titre court de la carte de fin.
+        public var title: String {
+            switch self {
+            case .disabled: "Remote desktop is off"
+            case .unavailable: "Mac helper unavailable"
+            case .permissionMissing: "Permissions needed on the Mac"
+            case .denied: "Request declined"
+            case .noAnswer: "No answer"
+            case .notAllowed: "Not allowed anymore"
+            case .stopped: "Session ended"
+            case .connectionLost: "Connection lost"
+            }
+        }
+
+        /// Le bouton relance une demande d'accord (« Ask again ») plutôt qu'une connexion.
+        public var asksAgain: Bool {
+            switch self {
+            case .denied, .noAnswer, .notAllowed: true
+            default: false
+            }
+        }
+
         public var canRetry: Bool {
             switch self {
-            case .unavailable, .connectionLost, .denied, .notAllowed, .stopped: true
+            case .unavailable, .connectionLost, .denied, .noAnswer, .notAllowed, .stopped: true
             case .disabled, .permissionMissing: false
             }
         }
@@ -78,6 +104,10 @@ public final class DesktopStream {
     public var clipboardOffer: String?
     /// Message du démon joint au dernier état (diagnostic).
     public private(set) var serverMessage: String?
+    /// Attente de la réponse du Mac : nom du Mac, durée, appareil déjà connu.
+    public private(set) var wait: DesktopWaitInfo?
+    /// Fin de la demande, horloge de cet appareil (`remaining_ms` à la réception).
+    public private(set) var waitDeadline: Date?
 
     /// Position du pointeur du Mac (kind 4), jusqu'à 20 fois par seconde. Hors observation :
     /// seule la surface d'entrée s'en sert, la vue SwiftUI n'a pas à se redessiner.
@@ -262,6 +292,14 @@ public final class DesktopStream {
             if let current { display = current } else if display == nil { display = list.first { $0.main }?.id }
         case let .state(st, message):
             serverMessage = message
+            if st == .waitingConsent, let w = DesktopPackets.waitInfo(s) {
+                wait = w
+                waitDeadline = w.remainingMs > 0 ? Date().addingTimeInterval(TimeInterval(w.remainingMs) / 1000) : nil
+            }
+            if st == .denied, DesktopPackets.stateReason(s) == "timeout" {
+                end(.noAnswer)
+                return
+            }
             apply(st)
         case .pong(let sent):
             rttMs = max(0, Int((CACurrentMediaTime() - sent) * 1000))

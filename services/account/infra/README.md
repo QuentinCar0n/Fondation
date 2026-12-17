@@ -10,7 +10,7 @@ URL publique : `https://fondation-account.bluesky-d9367e29.westus3.azurecontaine
 |---|---|---|
 | Identité managée | `fondacct-id` | Lecture Key Vault, pull ACR |
 | Key Vault | `fondacct-kv-6sjx2f` | `database-url`, `token-signing-key`, `acs-connection-string`, `github-client-secret` (vaut `not-configured`), `mail-test-key` |
-| Container Registry Basic | `fondacctacr6sjx2fyb` | Image `fondation-account:<version>` (en ligne : `0.1.6`) |
+| Container Registry Basic | `fondacctacr6sjx2fyb` | Image `fondation-account:<version>` (en ligne : `0.1.7`) |
 | Stockage | `fondacctst6sjx2fyb`, conteneur `updates` | Manifeste signé de mise à jour de fondationd et artefacts (lecture publique, clé partagée désactivée) |
 | Communication Services Email | `fondacct-email`, `fondacct-acs-6sjx2f` | Liens magiques (`DoNotReply@<id>.azurecomm.net`) |
 | Log Analytics | `fondacct-logs` | Logs JSON, plafond 0,1 Gio par jour |
@@ -42,6 +42,8 @@ Photo de profil (0.1.4) : table `account_avatars` dans la même base (migration 
 Lier Sign in with Apple et plan (0.1.5) : migration `0004_plan.sql` (colonne `accounts.plan`, `Ultra` pour tous les comptes, renvoyée par `GET /v1/account`). Lier Apple à un compte garde l'adresse de la première autorisation ; une connexion ou un nouveau lien qui prouve une adresse remplit seulement une identité qui n'en a pas. Déployé sans repasser par le Bicep (pas de rotation du mot de passe Postgres) : `az acr build ... -t fondation-account:0.1.5` puis `az containerapp update -g fondation-account -n fondation-account --image fondacctacr6sjx2fyb.azurecr.io/fondation-account:0.1.5 --set-env-vars APP_VERSION=0.1.5`. Au prochain déploiement Bicep, passer `imageTag=0.1.5` ou plus.
 
 Push vers le mobile (0.1.6) : migration `0005_push.sql` (additive : colonne `devices.push_updated_at`, index sur `push_token`, table `live_activity_tokens`). Déployé sans repasser par le Bicep, comme 0.1.5. Le push reste éteint tant que la clé APNs manque. Pour l'allumer : créer la clé (developer.apple.com > Certificates, IDs & Profiles > Keys > +, cocher Apple Push Notifications service, télécharger `AuthKey_<KEY_ID>.p8`), puis `services/account/infra/set-apns-key.sh <KEY_ID> ~/Downloads/AuthKey_<KEY_ID>.p8` (Key Vault `apns-key-p8`, secret de l'app par identité managée, variables `APNS_*`, nouvelle révision). Au prochain déploiement Bicep, passer `apnsKeyId=<KEY_ID>`.
+
+Nom de l'appareil (0.1.7) : route `POST /v1/devices/name` (l'appareil appelant corrige son propre nom, sans migration). Déployé sans repasser par le Bicep, comme 0.1.5.
 
 Les migrations s'appliquent au démarrage de l'app (`migrations_applied` dans le log `service_starting`). Sonde de vie et de disponibilité : `GET /healthz` (ping de la base).
 

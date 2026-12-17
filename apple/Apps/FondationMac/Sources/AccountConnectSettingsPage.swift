@@ -345,10 +345,9 @@ struct AccountConnectSettingsPage: View {
             if daemonStatus == "linked" {
                 SRow("Webhooks while offline", webhooksDetail)
             }
-            SRow("Require approval for new Fondation Connect devices", "Devices that sign in to your Fondation account wait until someone already connected here approves them."
-                 + (store.serverBinding(\.requireDeviceApproval, fallback: false).wrappedValue ? "" : " Approval for new devices is off, so a revoked device can connect again by signing in.")) {
-                SSwitch(isOn: store.serverBinding(\.requireDeviceApproval, fallback: false).ignoringHelperInput(), label: "Require approval for new Fondation Connect devices")
-            }
+            // « Require approval for new Fondation Connect devices » n'est plus montré : un appareil
+            // vérifié et approuvé sur le compte se connecte sans clic ici (spec
+            // 2026-12-17-trusted-device-biometric-design.md, 3.3). Le réglage reste stocké.
         }
     }
 

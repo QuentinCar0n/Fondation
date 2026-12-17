@@ -13,7 +13,13 @@ import VideoToolbox
 // est mis en CMSampleBuffer dans le rappel de réception (file de URLSession) puis donné au
 // renderer. Le thread principal ne voit que les changements d'état. Le socket passe par la
 // session du store : jeton du démon local en en-tête, et tunnel Fondation Connect quand l'URL de
-// base est celle du tunnel (127.0.0.1:<port>), sans rien de plus ici.
+// base est celle du tunnel (127.0.0.1:<port>).
+//
+// À travers Fondation Connect, le flux prouve d'abord la présence du propriétaire (spec
+// 2026-12-17-trusted-device-biometric-design.md) : Face ID ou Touch ID ici, `presence=` dans
+// l'URL, et le Mac passe en direct sans clic. Face ID annulé : rien ne part vers le Mac, l'écran
+// montre « Not connected » et « Try again ». Une reconnexion dans les 5 minutes ne redemande pas
+// (le démon garde la preuve). En local ou sur le réseau avec le jeton : inchangé.
 
 @MainActor
 @Observable
@@ -32,6 +38,8 @@ public final class DesktopStream {
         case stopped
         /// Socket perdu, démon trop ancien ou injoignable.
         case connectionLost(String?)
+        /// Face ID ou Touch ID annulé, ou indisponible : le flux n'a pas été ouvert.
+        case notConnected(String)
 
         public var message: String {
             switch self {
@@ -43,6 +51,7 @@ public final class DesktopStream {
             case .notAllowed: "This device is no longer allowed to control your Mac. Ask again to send a new request."
             case .stopped: "Session ended on the Mac."
             case .connectionLost(let m): m ?? "Lost the connection to the Mac."
+            case .notConnected(let m): m
             }
         }
 
@@ -58,6 +67,7 @@ public final class DesktopStream {
             case .notAllowed: "Not allowed anymore"
             case .stopped: "Session ended"
             case .connectionLost: "Connection lost"
+            case .notConnected: "Not connected"
             }
         }
 
@@ -71,7 +81,7 @@ public final class DesktopStream {
 
         public var canRetry: Bool {
             switch self {
-            case .unavailable, .connectionLost, .denied, .noAnswer, .notAllowed, .stopped: true
+            case .unavailable, .connectionLost, .denied, .noAnswer, .notAllowed, .stopped, .notConnected: true
             case .disabled, .permissionMissing: false
             }
         }
@@ -122,12 +132,23 @@ public final class DesktopStream {
     @ObservationIgnored private var watchdog: Task<Void, Never>?
     @ObservationIgnored private var stopped = false
     @ObservationIgnored private var reconnects = 0
+    @ObservationIgnored private let prover: Prover?
+    @ObservationIgnored private var proving: Task<Void, Never>?
+    /// Dernière preuve acceptée par le flux : une reprise après une coupure, peu après, n'en
+    /// redemande pas (le démon la garde 5 minutes ; 4 ici, pour l'écart d'horloge).
+    @ObservationIgnored private var provenAt: Date?
+    nonisolated static let proofReuse: TimeInterval = 240
 
-    /// `device` : nom affiché sur le Mac (alerte de consentement, indicateur).
-    public init(session: URLSession, base: URL, device: String) {
+    /// Preuve de présence : jeton `<challenge_id>.<signature>` (`PresenceClient.prove`).
+    public typealias Prover = @Sendable () async throws -> String
+
+    /// `device` : nom affiché sur le Mac (alerte de consentement, indicateur). `prover` : à
+    /// travers Fondation Connect seulement, la preuve demandée avant d'ouvrir le flux.
+    public init(session: URLSession, base: URL, device: String, prover: Prover? = nil) {
         self.session = session
         self.base = base
         self.device = device
+        self.prover = prover
         let layer = AVSampleBufferDisplayLayer()
         layer.videoGravity = .resizeAspect
         layer.preventsDisplaySleepDuringVideoPlayback = true
@@ -137,13 +158,15 @@ public final class DesktopStream {
 
     /// URL du socket (pure, testée). Sans fps, débit ni échelle : le démon choisit selon le chemin
     /// (pleine qualité en local, réduite à travers le tunnel, spec 5.2).
-    public nonisolated static func streamURL(base: URL, device: String, display: UInt32?, codec: DesktopCodec?) -> URL? {
+    public nonisolated static func streamURL(base: URL, device: String, display: UInt32?, codec: DesktopCodec?,
+                                             presence: String? = nil) -> URL? {
         guard var c = URLComponents(url: base.appendingPathComponent("api/desktop/stream"), resolvingAgainstBaseURL: false)
         else { return nil }
         c.scheme = base.scheme == "https" ? "wss" : "ws"
         var q = [URLQueryItem(name: "device", value: device)]
         if let display { q.append(.init(name: "display", value: String(display))) }
         if let codec { q.append(.init(name: "codec", value: codec == .hevc ? "hevc" : "h264")) }
+        if let presence { q.append(.init(name: "presence", value: presence)) }
         c.queryItems = q
         return c.url
     }
@@ -153,24 +176,76 @@ public final class DesktopStream {
         VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC) ? .hevc : .h264
     }
 
+    /// Le Mac du compte derrière `base`, quand c'est le port local d'un tunnel Fondation Connect
+    /// (pur, testé). Une adresse du réseau ou le démon local : `nil`.
+    public nonisolated static func connectHost<Host>(base: URL, lookup: (Int) -> Host?) -> Host? {
+        guard LocalDaemonAuth.isLoopback(base), let port = base.port else { return nil }
+        return lookup(port)
+    }
+
+    /// URL de la première connexion : avec la preuve de présence quand le flux en demande une.
+    func connectURL() async throws -> URL? {
+        let token = try await prover?()
+        return Self.streamURL(base: base, device: device, display: display, codec: Self.preferredCodec, presence: token)
+    }
+
     public func start() {
+        start(reuseProof: false)
+    }
+
+    private func start(reuseProof: Bool) {
         stopped = false
         reconnects = 0
-        connect()
+        proving?.cancel()
+        let recent = provenAt.map { Date().timeIntervalSince($0) < Self.proofReuse } ?? false
+        guard prover != nil, !(reuseProof && recent) else {
+            connect(url: Self.streamURL(base: base, device: device, display: display, codec: Self.preferredCodec))
+            return
+        }
+        state = .connecting
+        proving = Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let url = try await self.connectURL()
+                guard !self.stopped, !Task.isCancelled else { return }
+                self.provenAt = Date()
+                self.connect(url: url)
+            } catch let e as PresenceError {
+                guard !self.stopped, !Task.isCancelled else { return }
+                switch e {
+                case .canceled:
+                    // Rien n'est envoyé au Mac : pas de flux, donc pas de demande là-bas.
+                    self.end(.notConnected("\(PresenceClient.biometryName) was canceled. Nothing was sent to the Mac."))
+                case .unavailable:
+                    self.end(.notConnected("Set up Face ID, Touch ID or a passcode on this device to connect to the Mac."))
+                case .server:
+                    // Démon sans preuve de présence, ou preuve refusée : l'accord sur le Mac, comme avant.
+                    self.connect(url: Self.streamURL(base: self.base, device: self.device, display: self.display,
+                                                     codec: Self.preferredCodec))
+                }
+            } catch {
+                guard !self.stopped, !Task.isCancelled else { return }
+                self.end(.connectionLost("Could not reach the Mac."))
+            }
+        }
     }
 
     public func stop() {
         stopped = true
+        proving?.cancel()
         pingTask?.cancel()
         watchdog?.cancel()
         task?.cancel(with: .normalClosure, reason: nil)
         task = nil
     }
 
-    /// Nouvelle tentative après une fin de session (bouton « Try again »).
+    /// Nouvelle tentative après une fin de session (bouton « Try again »). Après une coupure,
+    /// peu après la dernière preuve : pas de nouveau Face ID (même session, spec 3.2).
     public func retry() {
+        var lost = false
+        if case .ended(.connectionLost) = state { lost = true }
         stop()
-        start()
+        start(reuseProof: lost)
     }
 
     /// Envoie une commande. Les commandes d'entrée ne partent qu'en session `live`.
@@ -196,9 +271,13 @@ public final class DesktopStream {
         displays.first { $0.id == display } ?? displays.first { $0.main } ?? displays.first
     }
 
+    /// Reconnexion : sans nouvelle preuve, le démon garde la précédente 5 minutes.
     private func connect() {
-        guard !stopped, let url = Self.streamURL(base: base, device: device, display: display, codec: Self.preferredCodec)
-        else { return }
+        connect(url: Self.streamURL(base: base, device: device, display: display, codec: Self.preferredCodec))
+    }
+
+    private func connect(url: URL?) {
+        guard !stopped, let url else { return }
         let t = session.webSocketTask(with: url)
         t.maximumMessageSize = 16 << 20
         task = t
@@ -226,6 +305,7 @@ public final class DesktopStream {
     private func end(_ r: EndReason) {
         state = .ended(r)
         stopped = true
+        proving?.cancel()
         pingTask?.cancel()
         watchdog?.cancel()
         task?.cancel(with: .normalClosure, reason: nil)

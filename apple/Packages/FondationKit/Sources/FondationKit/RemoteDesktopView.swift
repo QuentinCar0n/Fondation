@@ -257,6 +257,11 @@ public struct RemoteDesktopView: View {
         case .notAllowed: "person.badge.key"
         case .stopped: "stop.circle"
         case .connectionLost: "wifi.exclamationmark"
+        #if os(iOS)
+        case .notConnected: "faceid"
+        #else
+        case .notConnected: "touchid"
+        #endif
         }
     }
 

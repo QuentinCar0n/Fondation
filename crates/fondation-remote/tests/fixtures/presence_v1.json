@@ -1,0 +1,8 @@
+{
+  "device_id" : "dev_fixture",
+  "host_id" : "host_fixture",
+  "message" : "fondation-presence\/1\nhost_fixture\ndev_fixture\ndesktop\nAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "public_key" : "BFLUvOh9PpjKIfx3i5xxa-27qJDIB64xlpDHybFaT0hMQ3d7PofmJHU9pIuJcBz9trI_Bj5PmsPMhNOa9xpMApg",
+  "purpose" : "desktop",
+  "signature" : "MEYCIQCURKV0DvEDJz64N0-8TXB-3qCxfbgHyGWbE_loUSwGyAIhAMUF9e36of5zbyVc3Q0p3n3jv4ZVbddm0oeBlhbLd82P"
+}

@@ -55,7 +55,7 @@ struct BotModelsTests {
         #expect(BotStatus.idle.label == "Idle")
         #expect(BotStatus.waitingApproval.label == "Needs your OK")
         #expect(BotStatus.paused.label == "Paused")
-        #expect(BotStatus.blocked.label == "Blocked")
+        #expect(BotStatus.blocked.label == "Needs attention")
         #expect(BotStatus.working.label == "Working")
         #expect(BotStatus.stopped.label == "Stopped")
     }

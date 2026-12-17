@@ -13,6 +13,18 @@ import Foundation
 /// lock, takeover and never captured checks, and can never shadow one of the twelve. They
 /// get an `ExtraContext`: whether the connection comes from the daemon (`peerCheck`) and
 /// whether the global stop is on; the handler decides what each one allows.
+///
+/// VM workspace (P4): after the token, a request with `workspace.kind == "vm"` whose name is
+/// in `HelperTools.vmRelayed` (the twelve tools, `inspect`, `status`, `set_banner`,
+/// `reset_banners`) goes to `vmForward` once the global stop is checked (actions refused, as
+/// on the local path). The lock, takeover and never captured checks then run in the guest's
+/// own helper, armed by the relayed banner; the guest's `status` reports its takeover, with
+/// the host's global stop laid over it. Every other request (`set_stopped`, `never_capture`,
+/// `ack_user_events`, `imessage_*`, `app_register_child`) is always handled here.
+///
+/// VM control (P4): `vm_*` requests (`HelperTools.vmControl`) go to `vmControl` after the token,
+/// whatever their workspace; without it (stdio, guest) they are unknown tools. Each accepted
+/// `never_capture` also calls `neverCaptureChanged`, so the host pushes the list to the guests.
 public final class RequestRouter: Sendable {
     /// Reply of an extra request.
     public enum ExtraReply: Sendable, Equatable {
@@ -49,12 +61,30 @@ public final class RequestRouter: Sendable {
     public typealias ExtraHandler =
         @Sendable (_ tool: String, _ args: JSONValue, _ context: ExtraContext) async -> ExtraReply?
 
+    /// Sends a request line to the guest helper of VM `vmId` and returns its reply line
+    /// (`VMRouter.forward`, which strips the token and rewrites the workspace).
+    public typealias VMForward = @Sendable (_ requestLine: Data, _ vmId: String) async -> Data
+
+    /// Answers a `vm_*` control request (`VMControl.handle`), under the request's `id`.
+    public typealias VMControlHandler =
+        @Sendable (_ id: String, _ tool: String, _ args: JSONValue) async -> HelperResponse
+
+    /// Code and text of a VM request on a helper without VMs (stdio, guest, no backend yet).
+    public static let noVMCode = "vm_not_found"
+    public static let noVMMessage = "No such virtual machine."
+    /// The guest's reply is not a protocol reply line.
+    public static let badGuestReplyCode = "guest_unavailable"
+    public static let badGuestReplyMessage = "The guest helper sent a bad reply."
+
     private let backend: any ToolBackend
     private let state: HelperState
     private let auth: HelperAuth
     private let extra: ExtraHandler?
     private let peerCheck: DaemonPeerCheck
     private let registrar: AppChildRegistrar
+    private let vmForward: VMForward?
+    private let vmControl: VMControlHandler?
+    private let neverCaptureChanged: (@Sendable () async -> Void)?
 
     /// Socket mode: `token` gives the expected token at each request (the file may be
     /// rewritten by a restarted daemon). `nil` or `""` refuses every request.
@@ -66,7 +96,9 @@ public final class RequestRouter: Sendable {
 
     public init(
         backend: any ToolBackend, state: HelperState, auth: HelperAuth, extra: ExtraHandler? = nil,
-        peerCheck: DaemonPeerCheck = .refuseAll, registrar: AppChildRegistrar = .refuseAll
+        peerCheck: DaemonPeerCheck = .refuseAll, registrar: AppChildRegistrar = .refuseAll,
+        vmForward: VMForward? = nil, vmControl: VMControlHandler? = nil,
+        neverCaptureChanged: (@Sendable () async -> Void)? = nil
     ) {
         self.backend = backend
         self.state = state
@@ -74,6 +106,9 @@ public final class RequestRouter: Sendable {
         self.extra = extra
         self.peerCheck = peerCheck
         self.registrar = registrar
+        self.vmForward = vmForward
+        self.vmControl = vmControl
+        self.neverCaptureChanged = neverCaptureChanged
     }
 
     /// `peer`: the socket connection's peer; `nil` on stdio (never the daemon for `extra`).
@@ -93,6 +128,14 @@ public final class RequestRouter: Sendable {
         }
         guard auth.accepts(req.token) else {
             return fail(req.id, .badToken)
+        }
+        if case .vm(let vmId) = req.workspace, HelperTools.vmRelayed.contains(req.tool) {
+            return await relayToVM(req, line: data, vmId: vmId)
+        }
+        if let vmControl, HelperTools.vmControl.contains(req.tool) {
+            var reply = await vmControl(req.id, req.tool, req.args)
+            reply.id = req.id
+            return reply
         }
         do {
             switch req.tool {
@@ -129,6 +172,7 @@ public final class RequestRouter: Sendable {
                     list = items.compactMap(\.stringValue)
                 }
                 await state.setNeverCapture(list)
+                await neverCaptureChanged?()
                 return .success(id: req.id)
             default:
                 return await runTool(req, peer: peer)
@@ -222,6 +266,41 @@ public final class RequestRouter: Sendable {
         }
     }
 
+    /// A tool or `inspect` for a VM bot: the global stop refuses actions here (reads and
+    /// `inspect` pass, as on the local path); then the guest answers. Its reply is decoded and
+    /// encoded again, so only protocol fields reach the daemon, under the request's id.
+    private func relayToVM(_ req: HelperRequest, line: Data, vmId: String) async -> HelperResponse {
+        if HelperTools.all.contains(req.tool), HelperTools.isAction(req.tool) {
+            let snap = await state.snapshot()
+            if snap.stopped || snap.stopRequested { return fail(req.id, .stopped) }
+        }
+        guard let vmForward else {
+            return .failure(id: req.id, rawCode: Self.noVMCode, Self.noVMMessage)
+        }
+        let reply = await vmForward(line, vmId)
+        guard var response = try? JSONDecoder().decode(HelperResponse.self, from: reply) else {
+            return .failure(id: req.id, rawCode: Self.badGuestReplyCode, Self.badGuestReplyMessage)
+        }
+        response.id = req.id
+        if req.tool == HelperTools.status, response.ok {
+            guard let result = response.result, let data = try? JSONEncoder().encode(result),
+                var guest = try? JSONDecoder().decode(HelperStatusDTO.self, from: data)
+            else {
+                return .failure(id: req.id, rawCode: Self.badGuestReplyCode, Self.badGuestReplyMessage)
+            }
+            // The global stop and the Stop button live on the host.
+            let snap = await state.snapshot()
+            guest.running = true
+            guest.stopped = snap.stopped
+            guest.stopRequested = snap.stopRequested
+            // The guest has no banner, so no Resume button: a `true` would resume every
+            // takeover-paused bot in the daemon, host-session ones included.
+            guest.resumeRequested = false
+            response.result = try? toJSON(guest)
+        }
+        return response
+    }
+
     /// `app_register_child {"pid": N}` from the signed Fondation app (`AppChildRegistrar`).
     /// Refusals are fixed words: `app_only` (the caller is not the app), `app_child` (the pid
     /// is not its own `fondationd` child). No peer (stdio): `app_only`.
@@ -282,7 +361,8 @@ public enum HelperAuth: Sendable {
     case token(@Sendable () -> String?)
     /// Stdio transport (`ProcessHelperClient`, which sends `""`): the parent process owns the
     /// pipes, so only an empty or absent token is accepted. Chosen explicitly by the stdio
-    /// entry point, never reached from the socket path.
+    /// entry point and by the guest mode (P4: the host helper relays without the token, over
+    /// the vsock connection the guest opened), never reached from the socket path.
     case stdioNoToken
 
     public func accepts(_ given: String?) -> Bool {

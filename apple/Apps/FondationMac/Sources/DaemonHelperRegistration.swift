@@ -36,25 +36,37 @@ enum DaemonHelperRegistration {
     private static let log = Logger(subsystem: "com.ultra.fondation.mac", category: "bots")
     @MainActor private static var task: Task<Void, Never>?
 
-    /// Starts registering `childPid`, replacing the registration loop of a previous child.
-    @MainActor static func start(childPid: pid_t, dataDir: URL) {
+    /// The spawned child. `Process.isRunning` turns false when Foundation reaps the child, and a
+    /// pid cannot be reused before its parent reaps it, so while `isRunning` is true the pid still
+    /// names this child (a pid number alone could name a later process after the child exited).
+    private final class Child: @unchecked Sendable {
+        let process: Process
+        init(_ process: Process) { self.process = process }
+        var isRunning: Bool { process.isRunning }
+    }
+
+    /// Starts registering the spawned `process`, replacing the registration loop of a previous child.
+    @MainActor static func start(process: Process, dataDir: URL) {
         task?.cancel()
+        let child = Child(process)
+        let childPid = process.processIdentifier
         let socketPath = dataDir.appendingPathComponent("computer.sock").path
         task = Task.detached(priority: .utility) {
-            await keepRegistered(childPid: childPid, socketPath: socketPath)
+            await keepRegistered(child: child, childPid: childPid, socketPath: socketPath)
         }
     }
 
-    private static func keepRegistered(childPid: pid_t, socketPath: String) async {
+    private static func keepRegistered(child: Child, childPid: pid_t, socketPath: String) async {
         var delay = retryDelay
         var last: Outcome?
-        while !Task.isCancelled, isAlive(childPid) {
-            let outcome = await attempt(childPid: childPid, socketPath: socketPath)
+        while !Task.isCancelled, child.isRunning {
+            let outcome = await attempt(childPid: childPid, socketPath: socketPath, stillOurs: { child.isRunning })
             if outcome != last {
                 switch outcome {
-                case .registered: log.info("daemon_helper_registered")
+                // Notice, not info: `log show` keeps notice messages by default (p3.md step 13).
+                case .registered: log.notice("daemon_helper_registered")
                 case .refused(let reason): log.error("daemon_helper_registration_refused reason=\(reason, privacy: .public)")
-                case .unreachable: log.info("daemon_helper_unreachable")
+                case .unreachable: log.notice("daemon_helper_unreachable")
                 }
                 last = outcome
             }
@@ -69,16 +81,14 @@ enum DaemonHelperRegistration {
         }
     }
 
-    /// The child still exists (a pid reused by another process after it exited is refused by
-    /// the helper: not this app's child, or not its `fondationd`).
-    private static func isAlive(_ pid: pid_t) -> Bool {
-        kill(pid, 0) == 0 || errno == EPERM
-    }
-
-    /// One attempt, off the Swift concurrency pool (blocking socket calls).
-    static func attempt(childPid: pid_t, socketPath: String) async -> Outcome {
+    /// One attempt, off the Swift concurrency pool (blocking socket calls). `stillOurs` is checked
+    /// again right before sending, so a child that exited meanwhile is never registered.
+    static func attempt(
+        childPid: pid_t, socketPath: String, stillOurs: @escaping @Sendable () -> Bool = { true }
+    ) async -> Outcome {
         await withCheckedContinuation { (cont: CheckedContinuation<Outcome, Never>) in
             DispatchQueue.global(qos: .utility).async {
+                guard stillOurs() else { return cont.resume(returning: .unreachable) }
                 cont.resume(returning: exchange(childPid: childPid, socketPath: socketPath))
             }
         }

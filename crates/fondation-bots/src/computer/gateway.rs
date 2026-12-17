@@ -303,6 +303,27 @@ impl ToolGate for SupervisorToolGate {
         stored_turn_bot(self.rt()?, turn).ok()
     }
 
+    async fn team(&self, turn: &NativeTurnRef, tool: &str, args: Value) -> (String, bool) {
+        let Some(rt) = self.rt() else {
+            return (HELPER_UNAVAILABLE_TEXT.to_string(), true);
+        };
+        // Same checks as a computer call of a native turn: the bot as stored now, in the
+        // turn's home thread, and the live turn of this very inbox entry.
+        let bot = match stored_turn_bot(rt, turn) {
+            Ok(b) => b,
+            Err(text) => return (text.to_string(), true),
+        };
+        let live = native_turn(rt, turn);
+        let now = chrono::Utc::now().timestamp_millis();
+        let v =
+            crate::team::call_team_tool(&rt.team, &bot, live.as_deref(), tool, &args, now).await;
+        let text = v["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        (text, v["isError"].as_bool().unwrap_or(true))
+    }
+
     fn journal(&self, turn: &NativeTurnRef, entry: NativeJournal) {
         let Some(rt) = self.rt() else {
             tracing::warn!(bot_id = %turn.bot.id, "bot_journal_write_failed");
@@ -2433,5 +2454,55 @@ mod tests {
         assert_eq!(t.helper.calls_for("key").len(), 2);
         assert_eq!(turn.actions.load(Ordering::SeqCst), 2);
         assert_eq!(journal(&t).len(), 3);
+    }
+
+    /// Review I1, native path: `bot_send` through the gate needs the bot as stored in this
+    /// home thread and the live turn of this inbox entry, not paused and not ended.
+    #[tokio::test]
+    async fn native_team_call_needs_the_live_turn() {
+        let (_d, t) = rig(|_| {});
+        let mut b = test_bot("bot_b", "thread_b");
+        b.name = "B".into();
+        t.rt.store.create_bot(&b).unwrap();
+        t.rt.team
+            .set_settings(
+                BOT,
+                crate::team::TeamSettings {
+                    reachable: vec!["bot_b".into()],
+                },
+            )
+            .unwrap();
+        let gate = SupervisorToolGate::with_runtime(t.rt.clone());
+        let args = || json!({"botId": "bot_b", "message": "hi"});
+        let (text, err) = gate.team(&native(&t), "bot_send", args()).await;
+        assert!(err && text.starts_with("no_turn:"), "{text}");
+
+        let (_turn, _hold) = running_turn(&t).await;
+        let mut elsewhere = native(&t);
+        elsewhere.thread_id = "thread_other".into();
+        let (text, err) = gate.team(&elsewhere, "bot_send", args()).await;
+        assert!(err && text == NOT_HOME_THREAD, "{text}");
+        let mut stale = native(&t);
+        stale.inbox_id = "inb_old".into();
+        let (text, err) = gate.team(&stale, "bot_send", args()).await;
+        assert!(err && text.starts_with("no_turn:"), "{text}");
+
+        let (text, err) = gate.team(&native(&t), "bot_send", args()).await;
+        assert!(
+            !err && text.starts_with("Sent to B (message 1/10"),
+            "{text}"
+        );
+
+        t.rt.supervisor.pause(BOT, PauseReason::User).await;
+        let (text, err) = gate.team(&native(&t), "bot_send", args()).await;
+        assert!(err && text.starts_with("paused:"), "{text}");
+        t.rt.supervisor.resume(BOT).await;
+
+        let nt = native(&t);
+        t.rt.supervisor
+            .end_turn(BOT, TurnOutcome::LimitReached("x".into()));
+        let (text, err) = gate.team(&nt, "bot_send", args()).await;
+        assert!(err && text.starts_with("no_turn:"), "{text}");
+        assert!(journal(&t).is_empty());
     }
 }

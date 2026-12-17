@@ -8,7 +8,7 @@ import Testing
         #expect(FondationBotText.headline("waiting_approval") == "Needs your OK")
         #expect(FondationBotText.headline("paused") == "Paused")
         #expect(FondationBotText.headline("idle") == "Idle")
-        #expect(FondationBotText.headline("blocked") == "Blocked")
+        #expect(FondationBotText.headline("blocked") == "Needs attention")
         #expect(FondationBotText.headline("stopped") == "Stopped")
     }
 

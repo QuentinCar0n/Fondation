@@ -226,7 +226,10 @@ struct MobileBotRow: View {
                     MobileBotStatusDot(status: bot.status)
                     Text(bot.status.label).font(.system(size: 13, weight: .medium)).foregroundStyle(bot.status.color)
                     if let reason = bot.statusReason, !reason.isEmpty {
-                        Text(reason).font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(1)
+                        // A missing permission reads "Screen Recording is off", not the daemon's words.
+                        let permission = bot.status == .blocked ? BotPermission(reason: reason) : nil
+                        Text(permission.map { "· \($0.title) is off" } ?? reason)
+                            .font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(1)
                     } else {
                         Text("· \(bot.mode.title)").font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(1)
                     }
@@ -445,24 +448,6 @@ enum MobileBotsData {
         case .userTookControl: FondationPalette.terracotta
         case .unknown: T3M.muted
         }
-    }
-
-    /// "Fondation Computer Helper needs Accessibility permission on your Mac." for a known missing
-    /// permission; nil for any other reason (shown as the helper wrote it).
-    static func permissionMessage(forReason reason: String) -> String? {
-        let r = reason.lowercased()
-        guard r.contains("permission") || r.contains("not allowed") else { return nil }
-        let name: String
-        if r.contains("screen recording") || r.contains("screen capture") {
-            name = "Screen Recording"
-        } else if r.contains("input monitoring") {
-            name = "Input Monitoring"
-        } else if r.contains("accessibility") {
-            name = "Accessibility"
-        } else {
-            return nil
-        }
-        return "Fondation Computer Helper needs \(name) permission. On your Mac, open System Settings, Privacy & Security, \(name), and turn it on."
     }
 }
 

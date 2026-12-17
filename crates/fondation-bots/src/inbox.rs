@@ -250,6 +250,42 @@ impl BotStore {
         Ok(out)
     }
 
+    /// A `bot` entry (P4 `bot_send`) and its chain link written in one transaction: the
+    /// recipient never sees the entry without its link, and a failed link write leaves no
+    /// entry.
+    pub fn push_bot_entry(
+        &self,
+        new: NewInboxEntry,
+        chain_id: &str,
+        hop: u32,
+        now: i64,
+    ) -> BotsResult<InboxEntry> {
+        if new.source != InboxSource::Bot {
+            return Err(BotsError::Invalid(
+                "push_bot_entry: source must be bot".into(),
+            ));
+        }
+        let origin = to_snake(&new.origin)?;
+        let raw = self.fondation().with_bot_tables(|tx| {
+            let id = new_id();
+            tx.execute(
+                &format!(
+                    "INSERT INTO bot_inbox({COLS}) \
+                     VALUES(?1,?2,'bot',?3,NULL,?4,'pending',?5,NULL,NULL,NULL,?6)"
+                ),
+                params![id, new.bot_id, new.source_ref, new.body, now, origin],
+            )?;
+            tx.execute(
+                "INSERT INTO bot_chain_entries(inbox_id, chain_id, hop) VALUES(?1, ?2, ?3)",
+                params![id, chain_id, hop],
+            )?;
+            must_select(tx, &id)
+        })?;
+        let entry = raw.into_entry()?;
+        tracing::debug!(bot_id = %entry.bot_id, outcome = "created", "bot_inbox_pushed");
+        Ok(entry)
+    }
+
     pub fn pending(&self, bot_id: &str) -> BotsResult<Vec<InboxEntry>> {
         let rows = self.fondation().with_bot_tables(|tx| {
             let mut st = tx.prepare(&format!(

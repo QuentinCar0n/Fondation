@@ -128,7 +128,7 @@ struct BotPageHeader: View {
                 .disabled(busy)
                 .help("Stop the bot after its current action, until you resume it")
         case .blocked:
-            // Once the permission is granted, the bot works again ("Open Settings" is in the notice).
+            // Once the permission is granted, the bot works again ("Open System Settings" is in the notice).
             SSmallButton("Try again", icon: "arrow.clockwise") { run { await store.resumeBot(bot.id) } }
                 .disabled(busy || store.botsStopped)
                 .help(store.botsStopped ? "All bots are stopped: resume them first" : "Check again and let the bot work")
@@ -137,35 +137,18 @@ struct BotPageHeader: View {
         }
     }
 
-    private func blockedNotice(_ bot: Bot) -> some View {
-        let reason = (bot.statusReason ?? "").isEmpty ? "The bot cannot use this Mac right now." : (bot.statusReason ?? "")
-        return HStack(alignment: .center, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(FondationPalette.diffRed)
-            Text(BotPermissionLink.message(forReason: reason) ?? reason).font(.system(size: 12.5)).foregroundStyle(T3.fg(scheme))
-                .fixedSize(horizontal: false, vertical: true)
-                .help(reason)
-            Spacer(minLength: 8)
-            if let url = BotPermissionLink.settingsURL(forReason: reason) {
-                SSmallButton("Open Settings", icon: "gearshape") { NSWorkspace.shared.open(url) }
-                    .help("Open Privacy & Security in System Settings")
-            }
+    @ViewBuilder private func blockedNotice(_ bot: Bot) -> some View {
+        if let issue = BotIssue.of(status: .blocked, reason: bot.statusReason, allStopped: false) {
+            BotIssueCard(issue: issue, busy: busy)
         }
-        .padding(.horizontal, 12).padding(.vertical, 9)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(FondationPalette.diffRed.opacity(0.1)))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(FondationPalette.diffRed.opacity(0.3), lineWidth: 1))
     }
 
-    private var stoppedNotice: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "stop.circle.fill").foregroundStyle(FondationPalette.diffRed)
-            Text("All bots are stopped. None of them acts until you resume them.")
-                .font(.system(size: 12.5)).foregroundStyle(T3.fg(scheme))
-            Spacer(minLength: 8)
-            SSmallButton("Resume all", icon: "play.fill") { Task { busy = true; await store.resumeAllBots(); busy = false } }
-                .disabled(busy)
+    @ViewBuilder private var stoppedNotice: some View {
+        if let issue = BotIssue.of(status: .idle, reason: nil, allStopped: true) {
+            BotIssueCard(issue: issue, busy: busy) {
+                Task { busy = true; await store.resumeAllBots(); busy = false }
+            }
         }
-        .padding(.horizontal, 12).padding(.vertical, 9)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(T3.fg(scheme).opacity(0.05)))
     }
 
     private func run(_ action: @escaping () async -> String?) {
@@ -202,42 +185,6 @@ struct BotTabBar: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Bot tabs")
-    }
-}
-
-/// System Settings pane for a missing permission, from the block reason the helper wrote
-/// ("Accessibility permission is missing", "Screen Recording permission is missing"...).
-enum BotPermissionLink {
-    /// "Fondation Computer Helper needs Accessibility permission." for a known missing
-    /// permission; nil for any other reason (shown as the helper wrote it).
-    static func message(forReason reason: String) -> String? {
-        let r = reason.lowercased()
-        guard r.contains("permission") || r.contains("not allowed") else { return nil }
-        let name: String
-        if r.contains("screen recording") || r.contains("screen capture") {
-            name = "Screen Recording"
-        } else if r.contains("input monitoring") {
-            name = "Input Monitoring"
-        } else if r.contains("accessibility") {
-            name = "Accessibility"
-        } else {
-            return nil
-        }
-        return "Fondation Computer Helper needs \(name) permission."
-    }
-
-    static func settingsURL(forReason reason: String) -> URL? {
-        let r = reason.lowercased()
-        guard r.contains("permission") || r.contains("not allowed") else { return nil }
-        let pane: String
-        if r.contains("screen recording") || r.contains("screen capture") {
-            pane = "Privacy_ScreenCapture"
-        } else if r.contains("input monitoring") {
-            pane = "Privacy_ListenEvent"
-        } else {
-            pane = "Privacy_Accessibility"
-        }
-        return URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)")
     }
 }
 

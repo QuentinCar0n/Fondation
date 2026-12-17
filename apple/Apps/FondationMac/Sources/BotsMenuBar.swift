@@ -63,7 +63,7 @@ struct BotsMenuBarContent: View {
         let prefix = !avatar.isEmpty && avatar.count <= 2 ? avatar + " " : ""
         var s = "\(prefix)\(bot.name): \(bot.status.label)"
         if bot.status == .blocked, let reason = bot.statusReason, !reason.isEmpty {
-            s += " (\(BotPermissionLink.message(forReason: reason) ?? reason))"
+            s += " (\(BotPermission(reason: reason).map { "\($0.title) is off" } ?? reason))"
         }
         return s
     }

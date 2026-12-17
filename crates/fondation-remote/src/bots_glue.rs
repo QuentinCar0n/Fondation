@@ -175,7 +175,7 @@ fn any_run_id(state: &RunState) -> Option<&str> {
 
 /// Run a report belongs to: the current or last run of the thread, else the last item's run,
 /// else a new one (never an empty id).
-fn report_run_id(rt: &FondationRuntime, thread_id: &str) -> String {
+pub(crate) fn report_run_id(rt: &FondationRuntime, thread_id: &str) -> String {
     let page = rt.store.get_thread_page(thread_id, None, 1).ok();
     page.as_ref()
         .and_then(|p| {
@@ -1072,6 +1072,14 @@ pub fn install_full(
         Arc::clone(&helper),
     );
     supervisor.set_reply_hook(channels.clone());
+    // Bot team (P4): the room thread and the notices go through the daemon's team host. The
+    // supervisor hands each finished turn to the team (room report) and the global stop.
+    let team = Arc::new(fondation_bots::team::TeamService::new(
+        Arc::clone(&rt.store),
+        Arc::clone(&store),
+        Arc::new(crate::bots_team_host::RuntimeTeamHost::new(rt)),
+    ));
+    supervisor.set_team(Arc::clone(&team));
     let bots = BotsRuntime {
         store,
         helper,
@@ -1084,6 +1092,7 @@ pub fn install_full(
         screens: Arc::new(ScreenSlots::new()),
         ledger,
         channels,
+        team,
     };
     gate.install(bots.clone());
     if rt.bots.set(bots.clone()).is_err() {
@@ -1240,7 +1249,8 @@ fn cleanup_orphans(rt: &Arc<FondationRuntime>, store: &BotStore) {
     }
 }
 
-/// `bots_router` and the native key routes (`bots_native::router`) behind `bots_gate`.
+/// `bots_router`, the team routes (`team_router`) and the native key routes
+/// (`bots_native::router`) behind `bots_gate`.
 fn guarded_router(rt: &Arc<FondationRuntime>, bots: BotsRuntime) -> Router {
     let gate = Arc::new(GateState {
         guard: local_guard::Guard::for_data_dir(rt.store.data_dir()),
@@ -1253,7 +1263,9 @@ fn guarded_router(rt: &Arc<FondationRuntime>, bots: BotsRuntime) -> Router {
             axum::routing::post(bot_mcp),
         )
         .with_state(Arc::clone(rt));
+    let team = fondation_bots::team::team_router(Arc::clone(&bots.team));
     bots_router(bots)
+        .merge(team)
         .merge(crate::bots_native::router().with_state(Arc::clone(rt)))
         .route_layer(axum::middleware::from_fn_with_state(gate, bots_gate))
         .merge(bot_mcp_routes)
@@ -1268,12 +1280,15 @@ struct GateState {
 
 /// `/api/bots` routes that widen what a bot may do (Ruling I11): create a bot, change one
 /// (mode, policy, limits, engine), resume one or all, write its inbox or its `MEMORY.md`, set
-/// or remove a native vendor's API key, and every channel route, reads included (P3).
+/// or remove a native vendor's API key, every channel route, reads included (P3), and the
+/// team writes: who a bot may message and the team room (P4).
 pub fn needs_local_token(method: &Method, path: &str) -> bool {
     let seg: Vec<&str> = path.trim_end_matches('/').split('/').collect();
     match seg.as_slice() {
         ["", "api", "bots"] => method == Method::POST,
         ["", "api", "bots", "resume-all"] => method == Method::POST,
+        // Team (P4): the room settings and who a bot may message. Before the `{id}` arm.
+        ["", "api", "bots", "room"] | ["", "api", "bots", _, "team"] => method == Method::PUT,
         // DELETE also deletes the bot's Telegram token from the vault.
         ["", "api", "bots", _] => method == Method::PATCH || method == Method::DELETE,
         ["", "api", "bots", _, "inbox" | "resume"] => method == Method::POST,

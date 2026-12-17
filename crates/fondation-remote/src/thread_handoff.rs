@@ -446,8 +446,8 @@ async fn send_to_peer(
             .get(&thread.project_id)
             .map(|p| p.root_path.clone())
             .unwrap_or_default();
-        let url = std::process::Command::new("git")
-            .args(["-C", &root, "remote", "get-url", "origin"])
+        let url = fondation_git::git_command(std::path::Path::new(&root))
+            .args(["remote", "get-url", "origin"])
             .output()
             .ok()
             .filter(|o| o.status.success())
@@ -624,7 +624,7 @@ fn clone_project(rt: &Arc<FondationRuntime>, url: &str, name: &str) -> Result<()
         .join(if dir_name.is_empty() { name } else { &dir_name });
     if !dest.exists() {
         std::fs::create_dir_all(dest.parent().unwrap_or(&home)).map_err(|e| e.to_string())?;
-        let out = std::process::Command::new("git")
+        let out = fondation_git::git_command(std::path::Path::new("."))
             .args(["clone", "--quiet", url])
             .arg(&dest)
             .output()

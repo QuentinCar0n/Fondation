@@ -163,9 +163,7 @@ impl SetupTracker {
 /// `git fetch origin <base>` when the repository has an `origin` remote. Never prompts.
 /// Returns `None` when there is nothing to fetch (stage skipped).
 pub fn fetch_base(repo: &Path, base: Option<&str>) -> Option<Result<(), String>> {
-    let has_origin = Command::new("git")
-        .arg("-C")
-        .arg(repo)
+    let has_origin = fondation_git::git_command(repo)
         .args(["remote", "get-url", "origin"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -176,9 +174,7 @@ pub fn fetch_base(repo: &Path, base: Option<&str>) -> Option<Result<(), String>>
     if !has_origin {
         return None;
     }
-    let out = fondation_git::bound_network(&mut Command::new("git"))
-        .arg("-C")
-        .arg(repo)
+    let out = fondation_git::bound_network(&mut fondation_git::git_command(repo))
         .args(["fetch", "--quiet", "origin", base])
         .output();
     Some(match out {

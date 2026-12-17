@@ -13,7 +13,6 @@
 //! La branche de départ ne sert que dans les dépôts qui l'ont ; les autres partent de leur HEAD.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Arc;
 
 use axum::extract::{Path as AxumPath, State};
@@ -150,9 +149,7 @@ pub fn plan(
 
 /// Vrai si `rev` désigne un commit du dépôt.
 fn has_rev(repo: &Path, rev: &str) -> bool {
-    Command::new("git")
-        .arg("-C")
-        .arg(repo)
+    fondation_git::git_command(repo)
         .args(["rev-parse", "--verify", "--quiet"])
         .arg(format!("{rev}^{{commit}}"))
         .output()
@@ -304,6 +301,7 @@ fn chrono_now_ms() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     /// Dépôt git réel dans un dossier temporaire, avec un commit et, au besoin, une branche.
     fn init_repo(dir: &Path, extra_branch: Option<&str>) {

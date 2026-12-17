@@ -121,9 +121,7 @@ struct RuntimeIssues {
 
 /// `owner/repo` of the `origin` remote.
 pub fn repo_slug(root: &Path) -> Option<String> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(root)
+    let out = fondation_git::git_command(root)
         .args(["config", "--get", "remote.origin.url"])
         .output()
         .ok()?;
@@ -447,26 +445,13 @@ pub fn usage_from_ledger(rows: &[fondation_store::usage_ledger::LedgerRow]) -> T
 struct GitWorkspace;
 
 fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| e.to_string())?;
-    if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-    } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
-    }
+    fondation_git::git_stdout(dir, args).map_err(fondation_git::GitError::message)
 }
 
 impl Workspace for GitWorkspace {
     fn finalize(&self, wt: &Path, base: Option<&str>, message: &str) -> Result<DiffInfo, String> {
         git(wt, &["add", "-A"])?;
-        let staged = !Command::new("git")
-            .arg("-C")
-            .arg(wt)
+        let staged = !fondation_git::git_command(wt)
             .args(["diff", "--cached", "--quiet"])
             .status()
             .map_err(|e| e.to_string())?

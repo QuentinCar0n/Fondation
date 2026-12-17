@@ -630,8 +630,7 @@ async fn ci_rerun(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, Str
     } else {
         let c = cwd.clone();
         let out = tokio::task::spawn_blocking(move || {
-            std::process::Command::new("git")
-                .current_dir(&c)
+            fondation_git::git_command(&c)
                 .args(["rev-parse", "--abbrev-ref", "HEAD"])
                 .output()
         })

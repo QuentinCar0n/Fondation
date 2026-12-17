@@ -83,8 +83,7 @@ pub fn strip_credentials(url: &str) -> String {
 }
 
 fn base_command(dir: &Path, auth: &Auth) -> Command {
-    let mut c = Command::new("git");
-    c.arg("-C").arg(dir);
+    let mut c = fondation_git::git_command(dir);
     c.args([
         "-c",
         "core.hooksPath=/dev/null",
@@ -97,8 +96,7 @@ fn base_command(dir: &Path, auth: &Auth) -> Command {
         "-c",
         &format!("user.email={AUTHOR_EMAIL}"),
     ]);
-    c.env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_ASKPASS", "true")
+    c.env("GIT_ASKPASS", "true")
         .env("SSH_ASKPASS", "true")
         .env(
             "GIT_SSH_COMMAND",

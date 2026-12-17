@@ -7,7 +7,6 @@
 //!   du worktree du thread devient un projet, puis le thread y est rattaché).
 
 use std::path::Path;
-use std::process::Command;
 use std::sync::Arc;
 
 use axum::extract::{Path as AxumPath, Query, State};
@@ -67,8 +66,8 @@ pub fn content_search(
     if q.trim().is_empty() {
         return Ok(vec![]);
     }
-    let mut cmd = Command::new("git");
-    cmd.arg("-C").arg(root).args([
+    let mut cmd = fondation_git::git_command(root);
+    cmd.args([
         "grep",
         "-n",
         "-I",
@@ -286,6 +285,7 @@ mod tests {
     use fondation_providers::ProviderRegistry;
     use fondation_store::FondationStore;
     use serde_json::{Value, json};
+    use std::process::Command;
     use tower::ServiceExt;
 
     fn git(dir: &Path, args: &[&str]) {

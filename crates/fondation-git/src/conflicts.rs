@@ -141,21 +141,19 @@ pub struct ConflictActionResult {
 }
 
 fn git(cwd: &Path, args: &[&str]) -> Command {
-    let mut c = Command::new("git");
-    c.current_dir(cwd)
-        .args([
-            "-c",
-            "rerere.enabled=true",
-            "-c",
-            "rerere.autoUpdate=true",
-            "-c",
-            "core.quotepath=false",
-        ])
-        .args(args)
-        .env("GIT_EDITOR", "true")
-        .env("GIT_SEQUENCE_EDITOR", "true")
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("LC_ALL", "C");
+    let mut c = crate::git_command(cwd);
+    c.args([
+        "-c",
+        "rerere.enabled=true",
+        "-c",
+        "rerere.autoUpdate=true",
+        "-c",
+        "core.quotepath=false",
+    ])
+    .args(args)
+    .env("GIT_EDITOR", "true")
+    .env("GIT_SEQUENCE_EDITOR", "true")
+    .env("LC_ALL", "C");
     c
 }
 
@@ -426,7 +424,7 @@ fn three_way(base: &[u8], ours: &[u8], theirs: &[u8]) -> Result<String, GitError
     fs::write(&o, ours)?;
     fs::write(&t, theirs)?;
     let marker = format!("--marker-size={MARKER}");
-    let out = Command::new("git")
+    let out = crate::git_command(Path::new("."))
         .args([
             "merge-file",
             "-p",

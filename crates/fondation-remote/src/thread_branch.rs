@@ -10,7 +10,6 @@
 //! `None`) when the folder is not a repository or HEAD is detached.
 
 use std::path::Path;
-use std::process::Command;
 
 use fondation_orchestrator::OrchestratorState;
 use fondation_protocol::OrchestrationCommand;
@@ -20,9 +19,7 @@ pub fn current_branch(dir: &Path) -> Option<String> {
     if !dir.is_dir() {
         return None;
     }
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
+    let out = fondation_git::git_command(dir)
         .args(["symbolic-ref", "--short", "-q", "HEAD"])
         .output()
         .ok()?;
@@ -56,6 +53,7 @@ pub fn fill_initial_branch(state: &OrchestratorState, command: &mut Orchestratio
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     fn git(dir: &Path, args: &[&str]) {
         let ok = Command::new("git")

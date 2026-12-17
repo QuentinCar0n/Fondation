@@ -121,17 +121,7 @@ fn default_remote() -> String {
 }
 
 fn git(root: &Path, args: &[&str]) -> Result<String, String> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .output()
-        .map_err(|e| e.to_string())?;
-    if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).to_string())
-    } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
-    }
+    fondation_git::git_stdout(root, args).map_err(fondation_git::GitError::message)
 }
 
 pub fn changed_files(root: &Path) -> Result<Vec<ChangedFile>, String> {

@@ -129,7 +129,7 @@ struct MobileThreadAComposerNotices: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(.easeOut(duration: 0.2), value: state.usage[threadId])
+        .animation(MobileMotion.snappy, value: state.usage[threadId])
         .task(id: threadId) { await MobileThreadAManagedLimits.shared.load(store) }
         .onChange(of: store.selectedThread?.runState) { _, _ in state.usage[threadId] = nil }
         .alert("Usage limits unavailable", isPresented: $state.usageUnavailable) {
@@ -150,12 +150,12 @@ struct MobileThreadAComposerFeedbackNotice: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
                 Text(submission.title)
-                    .font(.system(size: 14)).foregroundStyle(T3.fg(scheme))
+                    .font(.scaled(14)).foregroundStyle(T3.fg(scheme))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.updatesFrequently)
                 if submission.status != .uploading {
                     Button(action: onDismiss) {
-                        Image(systemName: "xmark").font(.system(size: 14)).foregroundStyle(T3.fgMuted(scheme))
+                        Image(systemName: "xmark").font(.scaled(14)).foregroundStyle(T3.fgMuted(scheme))
                             .padding(4).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -163,14 +163,13 @@ struct MobileThreadAComposerFeedbackNotice: View {
                 }
             }
             if let d = submission.description {
-                Text(d).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme)).textSelection(.enabled)
+                Text(d).font(.scaled(12)).foregroundStyle(T3.fgMuted(scheme)).textSelection(.enabled)
             }
             if case let .sent(fid) = submission.status {
                 Button {
-                    UIPasteboard.general.string = fid
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    MobileCopy.copy(fid)
                 } label: {
-                    Text("Copy ID").font(.system(size: 16, weight: .medium))
+                    Text("Copy ID").font(.scaled(16, weight: .medium))
                         .foregroundStyle(scheme == .dark ? T3.hex(0x4B7CF3) : T3.hex(0x1B4ED8))
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
@@ -193,7 +192,7 @@ struct MobileThreadAComposerUsageLimits: View {
 
     private var close: some View {
         Button(action: onClose) {
-            Image(systemName: "xmark").font(.system(size: 14)).foregroundStyle(T3.fgMuted(scheme))
+            Image(systemName: "xmark").font(.scaled(14)).foregroundStyle(T3.fgMuted(scheme))
                 .padding(4).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -209,14 +208,14 @@ struct MobileThreadAComposerUsageLimits: View {
                     }
                 } else {
                     HStack(spacing: 12) {
-                        Text("Usage limits").font(.system(size: 16)).foregroundStyle(T3.fg(scheme))
+                        Text("Usage limits").font(.scaled(16)).foregroundStyle(T3.fg(scheme))
                             .frame(maxWidth: .infinity, alignment: .leading)
                         close
                     }
                     .padding(.horizontal, 16).padding(.top, 12)
                 }
                 ForEach(report.notices, id: \.self) { n in
-                    Text(n).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
+                    Text(n).font(.scaled(12)).foregroundStyle(T3.fgMuted(scheme))
                         .padding(.horizontal, 16).padding(.vertical, 12)
                 }
             }
@@ -231,10 +230,10 @@ struct MobileThreadAComposerUsageLimits: View {
     private func account(_ acc: MobileScreensLimitAccount, pool: MobileScreensLimitPool, first: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: "sparkle").font(.system(size: 14)).foregroundStyle(T3.fg(scheme))
-                Text(pool.label).font(.system(size: 15, weight: .medium)).foregroundStyle(T3.fg(scheme))
+                Image(systemName: "sparkle").font(.scaled(14)).foregroundStyle(T3.fg(scheme))
+                Text(pool.label).font(.scaled(15, weight: .medium)).foregroundStyle(T3.fg(scheme))
                 if acc.label != pool.label {
-                    Text("· \(acc.label)").font(.system(size: 13)).foregroundStyle(T3.fgMuted(scheme)).lineLimit(1)
+                    Text("· \(acc.label)").font(.scaled(13)).foregroundStyle(T3.fgMuted(scheme)).lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 if first { close }
@@ -243,9 +242,9 @@ struct MobileThreadAComposerUsageLimits: View {
                 TimelineView(.periodic(from: .now, by: 30)) { ctx in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text(w.label).font(.system(size: 14)).foregroundStyle(T3.fg(scheme))
+                            Text(w.label).font(.scaled(14)).foregroundStyle(T3.fg(scheme))
                             Spacer()
-                            Text("\(w.remaining)% left").font(.system(size: 14)).monospacedDigit().foregroundStyle(T3.fg(scheme))
+                            Text("\(w.remaining)% left").font(.scaled(14)).monospacedDigit().foregroundStyle(T3.fg(scheme))
                         }
                         GeometryReader { geo in
                             ZStack(alignment: .leading) {
@@ -255,7 +254,7 @@ struct MobileThreadAComposerUsageLimits: View {
                         }
                         .frame(height: 6)
                         if let reset = w.resetLabel(now: ctx.date) {
-                            Text(reset).font(.system(size: 12)).monospacedDigit().foregroundStyle(T3.fgMuted(scheme))
+                            Text(reset).font(.scaled(12)).monospacedDigit().foregroundStyle(T3.fgMuted(scheme))
                         }
                     }
                     .accessibilityElement(children: .combine)
@@ -331,7 +330,7 @@ struct MobileThreadAManagedModeNotice: View {
                         .foregroundStyle(T3M.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button { permission = target } label: {
-                        Text("Switch to \(label)").font(.system(size: 15, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 44)
+                        Text("Switch to \(label)").font(.scaled(15, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 44)
                     }
                     .buttonStyle(.borderedProminent)
                 }

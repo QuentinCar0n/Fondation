@@ -25,7 +25,7 @@ struct MobileWave19ContextImportNotice: View {
     var body: some View {
         if state.importing > 0 {
             Text("Copying context…")
-                .font(.system(size: 12))
+                .font(.scaled(12))
                 .foregroundStyle(T3M.muted)
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)

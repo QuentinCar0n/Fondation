@@ -55,7 +55,7 @@ struct MobileWhatsNewSheet: View {
                 VStack(alignment: .leading, spacing: 0) {
                     hero
                     Text("What's new")
-                        .font(.system(size: 34, weight: .semibold, design: .serif))
+                        .font(.scaled(34, weight: .semibold, design: .serif))
                         .foregroundStyle(T3M.fg)
                         .padding(.top, -36)
                         .opacity(shown > 0 ? 1 : 0)
@@ -78,7 +78,7 @@ struct MobileWhatsNewSheet: View {
             .ignoresSafeArea(edges: .top)
             Button(action: onContinue) {
                 Text("Continue")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.scaled(17, weight: .semibold))
                     .foregroundStyle(Color.black)
                     .frame(maxWidth: .infinity, minHeight: 54)
                     .background(Color.white, in: Capsule())
@@ -125,8 +125,8 @@ struct MobileWhatsNewSheet: View {
                 .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(T3M.fg.opacity(0.08), lineWidth: 0.5))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(item.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.fg)
-                Text(item.detail).font(.system(size: 15)).foregroundStyle(T3M.muted)
+                Text(item.title).font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
+                Text(item.detail).font(.scaled(15)).foregroundStyle(T3M.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

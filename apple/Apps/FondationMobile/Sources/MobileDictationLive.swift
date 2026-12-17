@@ -68,7 +68,7 @@ final class MSDictationLive {
         lastPhase = s.phase
         // Alerte micro : tout de suite, avec un retour haptique (aussi en arrière-plan : vibration).
         if let w = s.micWarning, w != lastWarning {
-            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            Haptics.error()
             AudioServicesPlayAlertSound(SystemSoundID(kSystemSoundID_Vibrate))
         }
         lastWarning = s.micWarning
@@ -193,12 +193,12 @@ struct MSDictationLiveBanners: ViewModifier {
                             .accessibilityAddTraits(.isStaticText)
                     } else if dictation.session.isPaused {
                         banner(icon: "pause.circle.fill", text: dictation.session.notice ?? "Recording paused", tint: .orange) {
-                            Button("Resume") { dictation.resume() }.font(.system(size: 13, weight: .semibold))
+                            Button("Resume") { dictation.resume() }.font(.scaled(13, weight: .semibold))
                         }
                     }
                     if !live.saved.isEmpty && dictation.session.phase == .idle {
                         banner(icon: "waveform.badge.exclamationmark", text: savedTitle, tint: .accentColor) {
-                            Button("Review") { showSaved = true }.font(.system(size: 13, weight: .semibold))
+                            Button("Review") { showSaved = true }.font(.scaled(13, weight: .semibold))
                         }
                     }
                     if let m = live.lastMessage {
@@ -210,8 +210,8 @@ struct MSDictationLiveBanners: ViewModifier {
                     }
                 }
                 .padding(.horizontal, 12)
-                .animation(.snappy(duration: 0.2), value: dictation.session.micWarning)
-                .animation(.snappy(duration: 0.2), value: live.saved.count)
+                .animation(MobileMotion.snappy, value: dictation.session.micWarning)
+                .animation(MobileMotion.snappy, value: live.saved.count)
             }
             .sheet(isPresented: $showSaved) { MSSavedDictationsSheet() }
             .task { live.start(store) }
@@ -225,7 +225,7 @@ struct MSDictationLiveBanners: ViewModifier {
     private func banner<A: View>(icon: String, text: String, tint: Color, @ViewBuilder action: () -> A) -> some View {
         HStack(spacing: 8) {
             Image(systemName: icon).foregroundStyle(tint)
-            Text(text).font(.system(size: 13, weight: .medium)).lineLimit(2)
+            Text(text).font(.scaled(13, weight: .medium)).lineLimit(2)
             Spacer(minLength: 4)
             action()
         }
@@ -247,8 +247,8 @@ struct MSSavedDictationsSheet: View {
                 ForEach(live.saved) { r in
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(r.originLabel ?? "Dictation").font(.system(size: 15, weight: .medium)).lineLimit(1)
-                            Text(detail(r)).font(.system(size: 12)).foregroundStyle(.secondary)
+                            Text(r.originLabel ?? "Dictation").font(.scaled(15, weight: .medium)).lineLimit(1)
+                            Text(detail(r)).font(.scaled(12)).foregroundStyle(.secondary)
                         }
                         Spacer()
                         if live.transcribing.contains(r.id) {

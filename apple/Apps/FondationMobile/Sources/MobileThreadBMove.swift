@@ -139,16 +139,16 @@ struct MobileThreadBHandoffCard: View {
         let s = model.states[threadId]
         if let s, s.handoff == nil, s.awaitsAdoption, let a = s.arrival {
             card {
-                Text("This thread was moved here over a limited link").font(.system(size: 14, weight: .bold)).foregroundStyle(T3M.fg)
+                Text("This thread was moved here over a limited link").font(.scaled(14, weight: .bold)).foregroundStyle(T3M.fg)
                 Text("Its agent can change only what \(a.fromLabel) started here and cannot use this machine's links, until you make it a normal thread.")
-                    .font(.system(size: 14)).foregroundStyle(T3M.muted)
+                    .font(.scaled(14)).foregroundStyle(T3M.muted)
                 button("Make it a normal thread", loading: busy) { adopt() }
             }
         } else if let h = s?.handoff, !(h.state == "failed" && model.dismissed.contains(h.handoffId)) {
             card {
-                Text(title(h)).font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(h.state == "failed" ? T3.hex(0xF87171) : T3M.fg)
-                if let d = detail(h) { Text(d).font(.system(size: 14)).foregroundStyle(T3M.muted) }
+                Text(title(h)).font(.scaled(14, weight: .bold))
+                    .foregroundStyle(h.state == "failed" ? T3M.danger : T3M.fg)
+                if let d = detail(h) { Text(d).font(.scaled(14)).foregroundStyle(T3M.muted) }
                 switch h.state {
                 case "pending":
                     button("Keep it here", loading: busy) { keepHere() }
@@ -158,7 +158,7 @@ struct MobileThreadBHandoffCard: View {
                     HStack(spacing: 8) {
                         button("Try again") { retrySheet = store.shell?.activeThreads.first { $0.id == threadId } }
                         Button("Dismiss") { dismiss(h) }
-                            .font(.system(size: 14, weight: .semibold)).foregroundStyle(T3M.fg)
+                            .font(.scaled(14, weight: .semibold)).foregroundStyle(T3M.fg)
                             .frame(height: 34).padding(.horizontal, 12).buttonStyle(.plain)
                     }
                 default: EmptyView()
@@ -200,8 +200,8 @@ struct MobileThreadBHandoffCard: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 if loading { ProgressView().controlSize(.small) }
-                if let icon { Image(systemName: icon).font(.system(size: 12, weight: .semibold)) }
-                Text(label).font(.system(size: 14, weight: .semibold))
+                if let icon { Image(systemName: icon).font(.scaled(12, weight: .semibold)) }
+                Text(label).font(.scaled(14, weight: .semibold))
             }
             .foregroundStyle(.black).frame(height: 34).padding(.horizontal, 14)
             .background(T3M.fg, in: Capsule())
@@ -262,17 +262,17 @@ struct MobileThreadBMovedDivider: View {
         VStack(spacing: 6) {
             HStack(spacing: 8) {
                 Rectangle().fill(T3M.border).frame(height: 1)
-                Image(systemName: "arrow.up.right").font(.system(size: 11)).foregroundStyle(T3M.muted)
-                Text(known && !arrives ? "Thread moved from" : "Thread moved").font(.system(size: 12, weight: .medium))
+                Image(systemName: "arrow.up.right").font(.scaled(11)).foregroundStyle(T3M.muted)
+                Text(known && !arrives ? "Thread moved from" : "Thread moved").font(.scaled(12, weight: .medium))
                     .foregroundStyle(T3M.muted).fixedSize()
                 Rectangle().fill(T3M.border).frame(height: 1)
             }
             HStack(spacing: 6) {
                 if known { endpoint(arrival.fromLabel) } else {
-                    Text("from another machine").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                    Text("from another machine").font(.scaled(12)).foregroundStyle(T3M.muted)
                 }
                 if arrives {
-                    Image(systemName: "arrow.right").font(.system(size: 11)).foregroundStyle(T3M.muted).accessibilityHidden(true)
+                    Image(systemName: "arrow.right").font(.scaled(11)).foregroundStyle(T3M.muted).accessibilityHidden(true)
                     endpoint(to)
                 }
             }
@@ -283,8 +283,8 @@ struct MobileThreadBMovedDivider: View {
 
     private func endpoint(_ label: String) -> some View {
         HStack(spacing: 5) {
-            Image(systemName: "desktopcomputer").font(.system(size: 11)).foregroundStyle(T3M.muted)
-            Text(label).font(.system(size: 12, weight: .medium)).foregroundStyle(T3M.muted).lineLimit(1)
+            Image(systemName: "desktopcomputer").font(.scaled(11)).foregroundStyle(T3M.muted)
+            Text(label).font(.scaled(12, weight: .medium)).foregroundStyle(T3M.muted).lineLimit(1)
         }
     }
 }

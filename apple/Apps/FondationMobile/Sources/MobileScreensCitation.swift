@@ -55,7 +55,7 @@ struct MobileScreensQuoteSheet: View {
                         (Text(context.before).foregroundColor(T3M.muted)
                          + Text(citation.text).fontWeight(.medium).foregroundColor(T3M.fg)
                          + Text(context.after).foregroundColor(T3M.muted))
-                            .font(.system(size: 16))
+                            .font(.scaled(16))
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -64,13 +64,13 @@ struct MobileScreensQuoteSheet: View {
 
                     if onRemove != nil {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("COMMENT").font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.muted).padding(.leading, 16)
+                        Text("COMMENT").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.muted).padding(.leading, 16)
                         VStack(alignment: .leading, spacing: 0) {
                             // Titre = libellé d'accessibilité (un TextField vertical ignore .accessibilityLabel).
                             TextField("Comment on quote", text: $comment, prompt: Text("Add an optional comment…"), axis: .vertical)
                                 .lineLimit(4...12)
                                 .accessibilityLabel("Comment on quote")
-                                .font(.system(size: 16))
+                                .font(.scaled(16))
                                 .foregroundStyle(T3M.fg)
                                 .padding(.horizontal, 16).padding(.vertical, 12)
                                 .frame(minHeight: 96, alignment: .topLeading)
@@ -80,7 +80,7 @@ struct MobileScreensQuoteSheet: View {
                                 }
                             if tooLong {
                                 Text("This comment makes the message too long to send. Shorten it to save and close.")
-                                    .font(.system(size: 15)).foregroundStyle(T3M.muted)
+                                    .font(.scaled(15)).foregroundStyle(T3M.muted)
                                     .padding(.horizontal, 16).padding(.bottom, 12)
                             }
                         }
@@ -89,8 +89,8 @@ struct MobileScreensQuoteSheet: View {
 
                     } else if !citation.comment.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("COMMENT").font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.muted).padding(.leading, 16)
-                            Text(citation.comment).font(.system(size: 16)).foregroundStyle(T3M.fg).textSelection(.enabled)
+                            Text("COMMENT").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.muted).padding(.leading, 16)
+                            Text(citation.comment).font(.scaled(16)).foregroundStyle(T3M.fg).textSelection(.enabled)
                                 .padding(16).frame(maxWidth: .infinity, alignment: .leading)
                                 .background(T3M.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         }
@@ -104,7 +104,7 @@ struct MobileScreensQuoteSheet: View {
                         Divider().padding(.leading, 52)
                         action("doc.on.doc", copied ? "Copied" : "Copy quote") {
                             UIPasteboard.general.string = citation.text
-                            UINotificationFeedbackGenerator().notificationOccurred(.success)
+                            Haptics.success()
                             copied = true
                         }
                         .accessibilityLabel("Copy quote")
@@ -142,8 +142,8 @@ struct MobileScreensQuoteSheet: View {
     private func action(_ icon: String, _ label: String, danger: Bool = false, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
             HStack(spacing: 14) {
-                Image(systemName: icon).font(.system(size: 16)).frame(width: 22)
-                Text(label).font(.system(size: 16))
+                Image(systemName: icon).font(.scaled(16)).frame(width: 22)
+                Text(label).font(.scaled(16))
                 Spacer()
             }
             .foregroundStyle(danger ? T3M.danger : T3M.fg)

@@ -256,9 +256,9 @@ struct MobilePRListContent: View {
     private func chip<M: View>(_ title: String, icon: String? = nil, active: Bool, a11y: String, chevron: Bool = true, @ViewBuilder items: () -> M) -> some View {
         Menu { items() } label: {
             HStack(spacing: 5) {
-                if let icon { Image(systemName: icon).font(.system(size: 12)) }
-                Text(title).font(.system(size: 14))
-                if chevron { Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)) }
+                if let icon { Image(systemName: icon).font(.scaled(12)) }
+                Text(title).font(.scaled(14))
+                if chevron { Image(systemName: "chevron.down").font(.scaled(10, weight: .semibold)) }
             }
             .foregroundStyle(active ? T3M.fg : T3M.muted)
             .padding(.horizontal, 11).frame(height: 30)
@@ -327,7 +327,8 @@ struct MobilePRListContent: View {
                 if let error { return ("Couldn't load pull requests", error) }
                 if store.shell == nil && !store.isConnected { return ("Connect an environment", "Add an environment in Settings to browse its pull requests.") }
                 if !store.isConnected { return ("Environment offline", "Reconnect to load pull requests that aren't saved on this device.") }
-                return (query.isEmpty ? "No matching pull requests" : "No results", "Pull requests from the selected environments' projects appear here.")
+                if !query.isEmpty { return ("Nothing matches \u{201C}\(query)\u{201D}", "Try another word.") }
+                return ("You're all caught up", "No pull requests in these projects right now. New ones show up here.")
             }()
             // [ui-mode] Shared empty state (FondationUI).
             FEmptyState(title, systemImage: error != nil ? "exclamationmark.triangle" : "arrow.triangle.pull", message: detail,
@@ -362,7 +363,7 @@ struct MobilePRListContent: View {
         if let url = URL(string: pr.url) {
             ShareLink(item: url) { Label("Share…", systemImage: "square.and.arrow.up") }
         }
-        Button { UIPasteboard.general.string = pr.url } label: { Label("Copy link", systemImage: "link") }
+        Button { MobileCopy.copy(pr.url) } label: { Label("Copy link", systemImage: "link") }
         if let url = URL(string: pr.url) { Link(destination: url) { Label("Open on GitHub", systemImage: "safari") } }
     }
 
@@ -488,7 +489,7 @@ struct MobilePRListRow: View, Equatable {
             MobilePRGlyph(status: status)
                 .overlay(alignment: .bottomTrailing) {
                     if conflict {
-                        Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 9)).foregroundStyle(T3M.danger)
+                        Image(systemName: "exclamationmark.triangle.fill").font(.scaled(9)).foregroundStyle(T3M.danger)
                             .background(Circle().fill(T3M.screen).frame(width: 13, height: 13)).offset(x: 4, y: 4)
                     }
                 }
@@ -497,26 +498,26 @@ struct MobilePRListRow: View, Equatable {
                 HStack(spacing: 6) {
                     MobilePRAvatar(login: item.author)
                     (Text(item.repository).foregroundStyle(T3M.muted) + Text(" #\(item.number)").foregroundStyle(T3M.tertiary))
-                        .font(.system(size: 12)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                    if item.visibility == "private" { Image(systemName: "lock.fill").font(.system(size: 10)).foregroundStyle(T3M.muted) }
+                        .font(.scaled(12)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                    if item.visibility == "private" { Image(systemName: "lock.fill").font(.scaled(10)).foregroundStyle(T3M.muted) }
                     if let s = item.stack {
                         HStack(spacing: 3) {
-                            Image(systemName: "square.3.layers.3d").font(.system(size: 11))
-                            Text("\(s.position)/\(s.size)").font(.system(size: 11).monospacedDigit())
+                            Image(systemName: "square.3.layers.3d").font(.scaled(11))
+                            Text("\(s.position)/\(s.size)").font(.scaled(11).monospacedDigit())
                         }
                         .foregroundStyle(T3M.muted)
                     }
-                    Text(MobilePR.relative(item.updatedAt)).font(.system(size: 11).monospacedDigit()).foregroundStyle(T3M.tertiary)
+                    Text(MobilePR.relative(item.updatedAt)).font(.scaled(11).monospacedDigit()).foregroundStyle(T3M.tertiary)
                 }
-                Text(item.title).font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(2)
+                Text(item.title).font(.scaled(16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(2)
                 HStack(spacing: 6) {
                     HStack(spacing: 4) {
                         ForEach(item.labels.prefix(2), id: \.name) { MobilePRLabelPill(label: $0) }
-                        if item.labels.count > 2 { Text("+\(item.labels.count - 2)").font(.system(size: 11)).foregroundStyle(T3M.tertiary) }
+                        if item.labels.count > 2 { Text("+\(item.labels.count - 2)").font(.scaled(11)).foregroundStyle(T3M.tertiary) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    if let checks { Image(systemName: checks.icon).font(.system(size: 12)).foregroundStyle(checks.tint).accessibilityLabel(checks.label) }
-                    if let review { Image(systemName: review.icon).font(.system(size: 12)).foregroundStyle(review.tint).accessibilityLabel(review.label) }
+                    if let checks { Image(systemName: checks.icon).font(.scaled(12)).foregroundStyle(checks.tint).accessibilityLabel(checks.label) }
+                    if let review { Image(systemName: review.icon).font(.scaled(12)).foregroundStyle(review.tint).accessibilityLabel(review.label) }
                     if item.additions > 0 || item.deletions > 0 { MobilePRDiffStats(additions: item.additions, deletions: item.deletions) }
                 }
                 .frame(minHeight: 20)
@@ -570,9 +571,9 @@ struct MobilePRFilterSearchScreen: View {
                     ProgressView().frame(maxWidth: .infinity).padding(.vertical, 32).listRowBackground(T3M.screen)
                 } else if matches.isEmpty {
                     VStack(spacing: 6) {
-                        Text(hostFailed ? "Couldn't search the host" : isAuthors ? "No matching authors" : "No matching labels").font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.fg)
+                        Text(hostFailed ? "Couldn't search the host" : isAuthors ? "No matching authors" : "No matching labels").font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
                         Text(hostFailed ? "The host didn't answer. Try again in a moment." : isAuthors ? "Search people by name or handle on the repositories' hosts." : "Search the labels of the repositories this list covers.")
-                            .font(.system(size: 14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                            .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 40).listRowBackground(T3M.screen)
                 }
@@ -642,14 +643,14 @@ struct MobileListFooter: View {
             case .loading:
                 ProgressView().controlSize(.small).accessibilityLabel("Loading more \(noun)")
             case .end:
-                Text("End of list").font(.system(size: 12)).foregroundStyle(T3M.muted.opacity(0.8))
+                Text("End of list").font(.scaled(12)).foregroundStyle(T3M.muted.opacity(0.8))
             case .failed:
                 Button(action: onRetry) {
                     HStack(spacing: 4) {
                         Text("Couldn't load more.").foregroundStyle(T3M.muted)
                         Text("Retry").foregroundStyle(T3M.fg).underline()
                     }
-                    .font(.system(size: 13))
+                    .font(.scaled(13))
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(Rectangle())
                 }

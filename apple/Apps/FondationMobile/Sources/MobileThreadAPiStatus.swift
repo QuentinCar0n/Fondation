@@ -44,7 +44,7 @@ struct MobileThreadAPiStatusButton: View {
         HStack(spacing: 0) {
             Rectangle().fill(T3M.muted.opacity(0.3)).frame(width: 1, height: 16)
             Button { MobileThreadAPiStatusStore.shared.showAlert(threadId) } label: {
-                Text(label).font(.system(size: 12, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
+                Text(label).font(.scaled(12, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
                     .padding(.horizontal, 12).frame(height: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -62,8 +62,8 @@ struct MobileThreadAPiStatusPill: View {
     var body: some View {
         Button { MobileThreadAPiStatusStore.shared.showAlert(threadId) } label: {
             HStack(spacing: 6) {
-                Text(label).font(.system(size: 12, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 10)).foregroundStyle(T3M.fg)
+                Text(label).font(.scaled(12, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
+                Image(systemName: "chevron.down").font(.scaled(10)).foregroundStyle(T3M.fg)
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, 14).frame(height: 44)
@@ -98,7 +98,7 @@ struct MobileThreadAChatGptSharing: View {
             Button { showInfo = true } label: {
                 HStack(spacing: 8) {
                     MobileProviderLogo(provider: "codex", size: 14)
-                    Text("Using ChatGPT plan").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                    Text("Using ChatGPT plan").font(.scaled(12)).foregroundStyle(T3M.muted)
                 }
                 .frame(minHeight: 44)
             }
@@ -106,7 +106,7 @@ struct MobileThreadAChatGptSharing: View {
             .accessibilityLabel(Text("ChatGPT token sharing is active"))
             Spacer(minLength: 0)
             Button { openURL(Self.usageURL) } label: {
-                Text("Manage usage").font(.system(size: 12, weight: .medium)).foregroundStyle(T3M.primary)
+                Text("Manage usage").font(.scaled(12, weight: .medium)).foregroundStyle(T3M.primary)
                     .frame(minHeight: 44)
             }
             .buttonStyle(.plain)

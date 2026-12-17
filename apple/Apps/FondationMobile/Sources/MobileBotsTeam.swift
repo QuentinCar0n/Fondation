@@ -197,12 +197,12 @@ struct MobileBotsRoomBar: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "lock")
-                .font(.system(size: 14, weight: .medium))
+                .font(.scaled(14, weight: .medium))
                 .foregroundStyle(T3M.muted)
                 .padding(.top, 1)
                 .accessibilityHidden(true)
             Text(BotRoom.readOnlyBarText)
-                .font(.system(size: 14))
+                .font(.scaled(14))
                 .foregroundStyle(T3M.muted)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)

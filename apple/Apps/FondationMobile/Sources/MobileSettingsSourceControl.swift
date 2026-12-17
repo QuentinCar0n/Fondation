@@ -111,7 +111,7 @@ struct MSManagedProviderRow<Destination: View>: View {
             HStack(spacing: 12) {
                 NavigationLink { destination.modifier(MobileHidesDock()) } label: {
                     HStack(spacing: MSMetrics.rowIconGap) {
-                        Image(systemName: icon).font(.system(size: 17)).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
+                        Image(systemName: icon).font(.scaled(17)).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
                         Text(label).font(MSType.body).lineLimit(1)
                         Spacer(minLength: 8)
                         Text(ready ? (detail ?? "") : "Not installed").font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(1)
@@ -199,7 +199,7 @@ struct MSSourceControlTokenForm: View {
             HStack(spacing: 8) {
                 Spacer()
                 if let url = URL(string: "https://\(target.isEmpty ? credentials.publicHost : target)\(credentials.newTokenPath)") {
-                    Link("Create a token", destination: url).font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.primary)
+                    Link("Create a token", destination: url).font(.scaled(15, weight: .medium)).foregroundStyle(T3M.primary)
                         .padding(.horizontal, 8).frame(minHeight: 36)
                 }
                 if saved {
@@ -321,7 +321,7 @@ struct MSIssueTrackerCredentialForm: View {
             HStack(spacing: 8) {
                 Spacer()
                 if let url = MSTrackerCredential.helpURL(kind) {
-                    Link("Create one", destination: url).font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.primary)
+                    Link("Create one", destination: url).font(.scaled(15, weight: .medium)).foregroundStyle(T3M.primary)
                         .padding(.horizontal, 8).frame(minHeight: 36)
                 }
                 if replacing {

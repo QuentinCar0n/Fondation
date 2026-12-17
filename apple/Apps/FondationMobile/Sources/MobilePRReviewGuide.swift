@@ -59,10 +59,10 @@ struct MobileGuideNotice: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 12) {
                     Image(systemName: failed ? "exclamationmark.circle" : (busy ? "clock" : "list.number"))
-                        .font(.system(size: 17)).foregroundStyle(failed ? T3M.danger : T3M.muted)
-                    Text(compact ? n.title : "Review guide").font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg)
+                        .font(.scaled(17)).foregroundStyle(failed ? T3M.danger : T3M.muted)
+                    Text(compact ? n.title : "Review guide").font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.fg)
                 }
-                Text(n.description).font(.system(size: 14)).foregroundStyle(T3M.muted).lineSpacing(4)
+                Text(n.description).font(.scaled(14)).foregroundStyle(T3M.muted).lineSpacing(4)
                     .frame(maxWidth: .infinity, minHeight: compact ? nil : 100, alignment: .topLeading)
                     .padding(.top, 12).padding(.bottom, 16)
                 HStack(spacing: 12) {
@@ -72,7 +72,7 @@ struct MobileGuideNotice: View {
                         } label: {
                             HStack(spacing: 8) {
                                 if busy { ProgressView().controlSize(.small).tint(compact ? T3M.fg : T3M.screen) }
-                                Text(n.action).font(.system(size: 15, weight: .semibold))
+                                Text(n.action).font(.scaled(15, weight: .semibold))
                             }
                             .foregroundStyle(compact ? T3M.fg : T3M.screen)
                             .padding(.horizontal, 18).frame(minHeight: 44)
@@ -83,10 +83,10 @@ struct MobileGuideNotice: View {
                         .accessibilityLabel(n.action)
                     } else {
                         Text(n.kind == .failed ? "Reconnect or ask someone with write access to retry." : "Writing a guide requires a connection and write access.")
-                            .font(.system(size: 12)).foregroundStyle(T3M.muted)
+                            .font(.scaled(12)).foregroundStyle(T3M.muted)
                     }
                     if n.kind == .writing, guide.data?.run?.tag == "Running", let s = guide.data?.run?.startedAt {
-                        Text("Started \(Self.time(s))").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                        Text("Started \(Self.time(s))").font(.scaled(12)).foregroundStyle(T3M.muted)
                     }
                     Spacer(minLength: 0)
                 }
@@ -119,7 +119,7 @@ struct MobilePRGuideContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !guide.enabled {
-                Text("Review guides are disabled for this server.").font(.system(size: 15)).foregroundStyle(T3M.fg)
+                Text("Review guides are disabled for this server.").font(.scaled(15)).foregroundStyle(T3M.fg)
             } else {
                 MobileGuideNotice(guide: guide)
                 if let g = guide.guide { outline(g) }
@@ -140,7 +140,7 @@ struct MobilePRGuideContent: View {
         return VStack(alignment: .leading, spacing: 0) {
             outlineHeader(g)
             if let s = g.stops.first?.summary, !s.isEmpty {
-                Text(guideMarkdown(s)).font(.system(size: 15)).foregroundStyle(T3M.fg).lineSpacing(4).padding(.bottom, 24)
+                Text(guideMarkdown(s)).font(.scaled(15)).foregroundStyle(T3M.fg).lineSpacing(4).padding(.bottom, 24)
             }
             ForEach(stops, id: \.offset) { i, stop in
                 outlineStop(g, i, stop)
@@ -150,7 +150,7 @@ struct MobilePRGuideContent: View {
                     Spacer()
                     Button { route = MobileGuideStopRoute(position: 0, guideHeadSha: g.headSha, guideGeneratedAt: g.generatedAt) } label: {
                         Label("Start tour", systemImage: "arrow.right").labelStyle(.titleAndIcon)
-                            .font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg).frame(minHeight: 44)
+                            .font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg).frame(minHeight: 44)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Start tour")
@@ -166,8 +166,8 @@ struct MobilePRGuideContent: View {
         let filesText: String = files.count == 1 ? "through 1 file" : "through \(files.count) files"
         return HStack {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(stopsText).font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg)
-                Text(filesText).font(.system(size: 14)).foregroundStyle(T3M.muted)
+                Text(stopsText).font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.fg)
+                Text(filesText).font(.scaled(14)).foregroundStyle(T3M.muted)
             }
             Spacer()
             Menu {
@@ -176,7 +176,7 @@ struct MobilePRGuideContent: View {
                     Button { Task { await guide.write() } } label: { Label("Rewrite guide", systemImage: "arrow.clockwise") }
                 }
             } label: {
-                Image(systemName: "ellipsis").font(.system(size: 18)).foregroundStyle(T3M.muted).frame(width: 44, height: 44)
+                Image(systemName: "ellipsis").font(.scaled(18)).foregroundStyle(T3M.muted).frame(width: 44, height: 44)
             }
             .accessibilityLabel("Guide options")
         }
@@ -193,7 +193,7 @@ struct MobilePRGuideContent: View {
         Button { route = MobileGuideStopRoute(position: i, guideHeadSha: g.headSha, guideGeneratedAt: g.generatedAt) } label: {
             HStack(alignment: .top, spacing: 16) {
                 VStack(spacing: 0) {
-                    Text("\(i + 1)").font(.system(size: 14, weight: .medium)).monospacedDigit().foregroundStyle(T3M.fg)
+                    Text("\(i + 1)").font(.scaled(14, weight: .medium)).monospacedDigit().foregroundStyle(T3M.fg)
                         .frame(width: 32, height: 32)
                         .background(Circle().fill(T3M.groupedCard))
                         .overlay(Circle().strokeBorder(T3M.border, lineWidth: 1))
@@ -201,16 +201,16 @@ struct MobilePRGuideContent: View {
                 }
                 .frame(width: 32)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(stop.title).font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.fg).multilineTextAlignment(.leading)
+                    Text(stop.title).font(.scaled(16, weight: .medium)).foregroundStyle(T3M.fg).multilineTextAlignment(.leading)
                     HStack(spacing: 6) {
-                        if stop.attention != nil { Image(systemName: "eye").font(.system(size: 13)).foregroundStyle(T3M.warning) }
+                        if stop.attention != nil { Image(systemName: "eye").font(.scaled(13)).foregroundStyle(T3M.warning) }
                         Text(stopPathsLabel(stop.filePaths))
-                            .font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
+                            .font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(1)
                     }
                 }
                 .padding(.top, 2).padding(.bottom, 28)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.chevron).padding(.top, 8)
+                Image(systemName: "chevron.right").font(.scaled(12, weight: .semibold)).foregroundStyle(T3M.chevron).padding(.top, 8)
             }
             .contentShape(Rectangle())
         }
@@ -247,39 +247,39 @@ struct MobilePRGuideStopScreen: View {
                     Text("This guide was rewritten. Go back to start the new tour.").foregroundStyle(T3M.fg)
                 } else if let stop, let g {
                     MobileGuideNotice(guide: guide)
-                    Text(stop.title).font(.system(size: 24, weight: .semibold)).foregroundStyle(T3M.fg).accessibilityAddTraits(.isHeader)
-                    Text(guideMarkdown(stop.summary)).font(.system(size: 15)).foregroundStyle(T3M.fg).lineSpacing(4)
+                    Text(stop.title).font(.scaled(24, weight: .semibold)).foregroundStyle(T3M.fg).accessibilityAddTraits(.isHeader)
+                    Text(guideMarkdown(stop.summary)).font(.scaled(15)).foregroundStyle(T3M.fg).lineSpacing(4)
                     if let a = stop.attention {
                         VStack(alignment: .leading, spacing: 12) {
                             HStack(spacing: 8) {
-                                Image(systemName: "eye").font(.system(size: 15)).foregroundStyle(T3M.muted)
-                                Text(a.label).font(.system(size: 14, weight: .semibold)).foregroundStyle(T3M.fg)
+                                Image(systemName: "eye").font(.scaled(15)).foregroundStyle(T3M.muted)
+                                Text(a.label).font(.scaled(14, weight: .semibold)).foregroundStyle(T3M.fg)
                             }
-                            Text(guideMarkdown(a.note)).font(.system(size: 15)).foregroundStyle(T3M.fg)
+                            Text(guideMarkdown(a.note)).font(.scaled(15)).foregroundStyle(T3M.fg)
                         }
                         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
                         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(T3M.groupedCard))
                         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(T3M.border, lineWidth: 1))
                     }
                     if guide.data?.stale == true {
-                        Text("Excerpts are hidden until the guide is rewritten for the current head.").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                        Text("Excerpts are hidden until the guide is rewritten for the current head.").font(.scaled(14)).foregroundStyle(T3M.muted)
                     } else {
                         ForEach(Array(stop.excerpts.enumerated()), id: \.offset) { _, e in
                             MobileGuideExcerpt(excerpt: e, file: diff?.first { $0.path == e.path }, loading: diff == nil && diffError == nil, wordWrap: wordWrap, onOpen: onOpenFiles)
                         }
                     }
-                    if let diffError { Text(diffError).font(.system(size: 14)).foregroundStyle(T3M.danger) }
+                    if let diffError { Text(diffError).font(.scaled(14)).foregroundStyle(T3M.danger) }
                     if !stop.notes.isEmpty {
                         VStack(alignment: .leading, spacing: 16) {
-                            Text("Notes on this stop").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg)
+                            Text("Notes on this stop").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
                             ForEach(stop.letteredNotes, id: \.marker) { m in
                                 HStack(alignment: .top, spacing: 12) {
-                                    Text(m.marker).font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.fg)
+                                    Text(m.marker).font(.scaled(12, weight: .semibold)).foregroundStyle(T3M.fg)
                                         .frame(width: 28, height: 28).background(RoundedRectangle(cornerRadius: 8).fill(T3M.groupedCard))
                                     VStack(alignment: .leading, spacing: 8) {
-                                        Text(m.note.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg)
-                                        Text("\(m.note.path.split(separator: "/").last.map(String.init) ?? m.note.path):\(m.note.line)").font(.system(size: 12)).foregroundStyle(T3M.muted)
-                                        Text(guideMarkdown(m.note.body)).font(.system(size: 15)).foregroundStyle(T3M.fg)
+                                        Text(m.note.title).font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
+                                        Text("\(m.note.path.split(separator: "/").last.map(String.init) ?? m.note.path):\(m.note.line)").font(.scaled(12)).foregroundStyle(T3M.muted)
+                                        Text(guideMarkdown(m.note.body)).font(.scaled(15)).foregroundStyle(T3M.fg)
                                     }
                                 }
                             }
@@ -292,11 +292,11 @@ struct MobilePRGuideStopScreen: View {
                                     HStack(spacing: 12) {
                                         Image(systemName: "doc").foregroundStyle(T3M.muted)
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text(f.path).font(.system(size: 15)).foregroundStyle(T3M.fg).lineLimit(1).truncationMode(.middle)
-                                            if let n = f.note, !n.isEmpty { Text(n).font(.system(size: 13)).foregroundStyle(T3M.muted) }
+                                            Text(f.path).font(.scaled(15)).foregroundStyle(T3M.fg).lineLimit(1).truncationMode(.middle)
+                                            if let n = f.note, !n.isEmpty { Text(n).font(.scaled(13)).foregroundStyle(T3M.muted) }
                                         }
                                         Spacer()
-                                        Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.chevron)
+                                        Image(systemName: "chevron.right").font(.scaled(12, weight: .semibold)).foregroundStyle(T3M.chevron)
                                     }
                                     .padding(.horizontal, 16).frame(minHeight: 52).contentShape(Rectangle())
                                 }
@@ -308,8 +308,8 @@ struct MobilePRGuideStopScreen: View {
                     }
                     if !stop.questions.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
-                            Text("Questions to consider").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg)
-                            ForEach(stop.questions, id: \.self) { q in Text(guideMarkdown(q)).font(.system(size: 15)).foregroundStyle(T3M.fg) }
+                            Text("Questions to consider").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
+                            ForEach(stop.questions, id: \.self) { q in Text(guideMarkdown(q)).font(.scaled(15)).foregroundStyle(T3M.fg) }
                         }
                     }
                     footer(g, position: position)
@@ -337,7 +337,7 @@ struct MobilePRGuideStopScreen: View {
         .task {
             if diff == nil {
                 do { diff = try await store.fetchPullRequestDiff(projectId: guide.projectId, number: guide.number) }
-                catch { diffError = (error as? ActivityAPIError)?.message ?? error.localizedDescription }
+                catch { diffError = (error as? ActivityAPIError)?.message ?? FondationErrorText.describe(error) }
             }
         }
     }
@@ -353,11 +353,11 @@ struct MobilePRGuideStopScreen: View {
         } label: {
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(hasNext ? "Next · \(position + 2) of \(g.stops.count)" : "End of guide").font(.system(size: 12)).foregroundStyle(T3M.muted)
-                    Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg).multilineTextAlignment(.leading)
+                    Text(hasNext ? "Next · \(position + 2) of \(g.stops.count)" : "End of guide").font(.scaled(12)).foregroundStyle(T3M.muted)
+                    Text(title).font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.fg).multilineTextAlignment(.leading)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: hasNext ? "arrow.right" : "checkmark").font(.system(size: 18, weight: .semibold)).foregroundStyle(T3M.screen)
+                Image(systemName: hasNext ? "arrow.right" : "checkmark").font(.scaled(18, weight: .semibold)).foregroundStyle(T3M.screen)
                     .frame(width: 44, height: 44).background(Circle().fill(T3M.fg))
             }
             .padding(.top, 20).padding(.bottom, 8)
@@ -382,15 +382,15 @@ struct MobileGuideExcerpt: View {
         let rows = excerpt.rows(in: file)
         VStack(alignment: .leading, spacing: 12) {
             if !excerpt.caption.trimmingCharacters(in: .whitespaces).isEmpty {
-                Text(guideMarkdown(excerpt.caption)).font(.system(size: 15)).foregroundStyle(T3M.fg)
+                Text(guideMarkdown(excerpt.caption)).font(.scaled(15)).foregroundStyle(T3M.fg)
             }
             VStack(spacing: 0) {
                 Button(action: onOpen) {
                     HStack(spacing: 12) {
-                        Text(excerpt.path).font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1).truncationMode(.middle)
+                        Text(excerpt.path).font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(1).truncationMode(.middle)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Text("\(excerpt.start)–\(excerpt.end)").font(.system(size: 11)).foregroundStyle(T3M.muted)
-                        Image(systemName: "arrow.up.right").font(.system(size: 13)).foregroundStyle(T3M.muted)
+                        Text("\(excerpt.start)–\(excerpt.end)").font(.scaled(11)).foregroundStyle(T3M.muted)
+                        Image(systemName: "arrow.up.right").font(.scaled(13)).foregroundStyle(T3M.muted)
                     }
                     .padding(.horizontal, 12).padding(.vertical, 8).frame(minHeight: 44).contentShape(Rectangle())
                 }
@@ -399,7 +399,7 @@ struct MobileGuideExcerpt: View {
                 Rectangle().fill(T3M.borderSubtle).frame(height: 1)
                 if rows.isEmpty {
                     Text(loading ? "Loading \(excerpt.path)…" : "\(excerpt.path):\(excerpt.start)–\(excerpt.end) is not in the loaded diff.")
-                        .font(.system(size: 12)).foregroundStyle(T3M.muted).padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                        .font(.scaled(12)).foregroundStyle(T3M.muted).padding(12).frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     ScrollView(.horizontal, showsIndicators: false) {
                         VStack(alignment: .leading, spacing: 0) {
@@ -408,7 +408,7 @@ struct MobileGuideExcerpt: View {
                                     Text((excerpt.side == "new" ? r.newLine : r.oldLine).map(String.init) ?? "").frame(width: 28, alignment: .trailing).foregroundStyle(T3M.muted)
                                     Text(r.content).foregroundStyle(T3M.fg).lineLimit(wordWrap ? nil : 1).fixedSize(horizontal: !wordWrap, vertical: false)
                                 }
-                                .font(.system(size: 12, design: .monospaced))
+                                .font(.scaled(12, design: .monospaced))
                                 .padding(.horizontal, 8).frame(minHeight: 20, alignment: .leading)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(r.kind == "add" ? T3.added.opacity(0.14) : (r.kind == "del" ? T3.removed.opacity(0.14) : .clear))

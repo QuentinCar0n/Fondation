@@ -86,7 +86,7 @@ final class MSTurnActivity {
                 threadID = t.id
                 lastPhase = t.runState.kind
             } catch {
-                AccountRelayTunnel.appendDiagnostic("[live-activity] request failed: \(error.localizedDescription)")
+                AccountRelayTunnel.appendDiagnostic("[live-activity] request failed: \(FondationErrorText.describe(error))")
             }
         } else if let tid = threadID {
             let kind = threads.first { $0.id == tid }?.runState.kind ?? "completed"

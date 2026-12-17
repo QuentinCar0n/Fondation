@@ -75,30 +75,30 @@ struct MobileScreensGuestShareSheet: View {
     private var intro: some View {
         VStack(alignment: .leading, spacing: 20) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "person.badge.plus").font(.system(size: 18)).foregroundStyle(T3M.fg)
+                Image(systemName: "person.badge.plus").font(.scaled(18)).foregroundStyle(T3M.fg)
                     .frame(width: 40, height: 40)
                     .background(T3M.card, in: Circle())
                     .overlay(Circle().stroke(T3M.borderSubtle))
                     .accessibilityHidden(true)
                 Text("The guest sees the thread as you do, including command output and the agent's reasoning. Each message they send waits for you.")
-                    .font(.system(size: 14)).foregroundStyle(T3M.muted)
+                    .font(.scaled(14)).foregroundStyle(T3M.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             VStack(alignment: .leading, spacing: 6) {
                 if !loaded {
-                    Text(deleted ? "This thread was deleted." : "Checking for an active link…").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                    Text(deleted ? "This thread was deleted." : "Checking for an active link…").font(.scaled(14)).foregroundStyle(T3M.muted)
                 } else if let active {
                     Text(active.guestName.map { "\($0) is a guest. A new link ends their access." } ?? "A guest link is active. A new link ends the current one.")
-                        .font(.system(size: 14)).foregroundStyle(T3M.fg)
+                        .font(.scaled(14)).foregroundStyle(T3M.fg)
                 } else {
-                    Text("The link works once and expires in 24 hours.").font(.system(size: 14)).foregroundStyle(T3M.fg)
+                    Text("The link works once and expires in 24 hours.").font(.scaled(14)).foregroundStyle(T3M.fg)
                 }
                 if pending {
                     Text("Send or dismiss pending guest messages in the thread before creating a new link.")
-                        .font(.system(size: 14)).foregroundStyle(T3M.muted)
+                        .font(.scaled(14)).foregroundStyle(T3M.muted)
                 }
                 if let failed {
-                    Text(failed).font(.system(size: 14)).foregroundStyle(T3M.danger)
+                    Text(failed).font(.scaled(14)).foregroundStyle(T3M.danger)
                         .accessibilityAddTraits(.isStaticText)
                 }
             }
@@ -106,7 +106,7 @@ struct MobileScreensGuestShareSheet: View {
                 HStack(spacing: 8) {
                     if creating { ProgressView().tint(.white) }
                     Text(creating ? "Creating link…" : failed != nil ? "Try again" : active != nil ? "Create new link" : "Create link")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.scaled(16, weight: .semibold))
                 }
                 .foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 48)
                 .background(T3M.primary, in: Capsule())
@@ -120,25 +120,25 @@ struct MobileScreensGuestShareSheet: View {
     private func linkView(_ c: MobileScreensGuestShare.Created) -> some View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(c.url).font(.system(size: 14)).foregroundStyle(T3M.fg).lineLimit(3).textSelection(.enabled)
+                Text(c.url).font(.scaled(14)).foregroundStyle(T3M.fg).lineLimit(3).textSelection(.enabled)
                     .padding(.horizontal, 14).padding(.vertical, 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(T3M.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(T3M.borderSubtle))
                 Text("Send it to one person. It works once and expires in 24 hours.")
-                    .font(.system(size: 12)).foregroundStyle(T3M.muted).padding(.horizontal, 4)
+                    .font(.scaled(12)).foregroundStyle(T3M.muted).padding(.horizontal, 4)
             }
             HStack(spacing: 12) {
                 Button { copy(c.url) } label: {
                     Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
-                        .font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg)
+                        .font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.fg)
                         .frame(maxWidth: .infinity).frame(height: 48)
                         .background(T3M.fg.opacity(0.1), in: Capsule())
                 }
                 .buttonStyle(.plain)
                 Button { share(c.url) } label: {
                     Label("Share", systemImage: "square.and.arrow.up")
-                        .font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                        .font(.scaled(16, weight: .semibold)).foregroundStyle(.white)
                         .frame(maxWidth: .infinity).frame(height: 48)
                         .background(T3M.primary, in: Capsule())
                 }
@@ -183,7 +183,7 @@ struct MobileScreensGuestShareSheet: View {
 
     private func copy(_ s: String) {
         UIPasteboard.general.string = s
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.tap()
         copied = true
         Task { try? await Task.sleep(for: .seconds(1.2)); copied = false }
     }

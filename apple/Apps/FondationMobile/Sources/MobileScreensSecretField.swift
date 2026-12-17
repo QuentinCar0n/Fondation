@@ -27,7 +27,7 @@ struct MobileScreensSecretField: View {
             .onSubmit(onSubmit)
             Button { revealed.toggle() } label: {
                 Image(systemName: revealed ? "eye.slash" : "eye")
-                    .font(.system(size: 17)).foregroundStyle(T3M.muted)
+                    .font(.scaled(17)).foregroundStyle(T3M.muted)
                     .frame(width: 40, height: 40)
                     .contentShape(Rectangle())
             }

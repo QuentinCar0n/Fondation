@@ -169,6 +169,7 @@ struct MobileApprovalCard: View {
                     .foregroundStyle(MT3.secondaryFg(scheme))
             }
         }
+        .modifier(MT3RespondingUnlock(responding: $responding, requestId: item.kind.requestId, store: store))
         .mt3Card()
     }
 
@@ -316,6 +317,7 @@ struct MobileUserInputCard: View {
                     .foregroundStyle(MT3.tertiaryFg(scheme))
             }
         }
+        .modifier(MT3RespondingUnlock(responding: $responding, requestId: item.kind.requestId, store: store))
         .mt3Card()
     }
 
@@ -667,6 +669,47 @@ enum MobileThreadCards {
         case "user_input_request": MobileUserInputCard(item: item, callbacks: callbacks)
         case "proposed_plan": MobileProposedPlanCard(item: item, callbacks: callbacks)
         default: MobileCommandRow(item: item, output: output, callbacks: callbacks)
+        }
+    }
+}
+
+/// Gives a card its buttons back when its answer did not land: at once when the store reports the
+/// failure for this request (with the reason under the buttons), else after a while without news,
+/// so a lost reply never leaves the card greyed out and the agent stuck.
+struct MT3RespondingUnlock: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    @Binding var responding: Bool
+    let requestId: String?
+    let store: FondationStoreViewModel?
+    @State private var failure: String?
+
+    func body(content: Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            content
+            if let failure {
+                Label(failure, systemImage: "exclamationmark.triangle")
+                    .font(.system(size: 12))
+                    .foregroundStyle(MT3.dangerFg(scheme))
+                    .transition(.opacity)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
+        }
+        .onChange(of: store?.actionFailure?.id) { _, _ in
+            guard let f = store?.actionFailure, let requestId, f.requestId == requestId else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                responding = false
+                failure = "\(f.title). \(f.message)"
+            }
+        }
+        .task(id: responding) {
+            guard responding else { return }
+            withAnimation(.easeOut(duration: 0.2)) { failure = nil }
+            try? await Task.sleep(for: .seconds(15))
+            guard !Task.isCancelled, responding else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                responding = false
+                failure = "No answer from your Mac yet. Try again."
+            }
         }
     }
 }

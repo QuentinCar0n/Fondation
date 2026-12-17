@@ -97,7 +97,7 @@ struct MobileThreadRowsSettings: View {
                     MSHeader("Preview")
                     Spacer()
                     Button { seed &+= 1 } label: {
-                        Label("Randomize", systemImage: "arrow.clockwise").font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.primary)
+                        Label("Randomize", systemImage: "arrow.clockwise").font(.scaled(14, weight: .medium)).foregroundStyle(T3M.primary)
                     }
                     .accessibilityLabel("Randomize")
                 }
@@ -105,7 +105,7 @@ struct MobileThreadRowsSettings: View {
                     ForEach([false, true], id: \.self) { v in
                         Button { several = v } label: {
                             Text(v ? "Multiple environments" : "One environment")
-                                .font(.system(size: 13, weight: several == v ? .bold : .medium))
+                                .font(.scaled(13, weight: several == v ? .bold : .medium))
                                 .foregroundStyle(several == v ? T3M.fg : T3M.muted)
                                 .lineLimit(1)
                                 .frame(maxWidth: .infinity).padding(.vertical, 6)
@@ -171,7 +171,7 @@ struct MobileThreadRowsSettings: View {
 
     private var trailingSpacer: some View {
         Button { edit { $0.addSpacer() } } label: {
-            Label("Spacer", systemImage: "plus").font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.primary)
+            Label("Spacer", systemImage: "plus").font(.scaled(16, weight: .medium)).foregroundStyle(T3M.primary)
         }
         .accessibilityLabel("Add spacer")
     }
@@ -214,13 +214,13 @@ private struct MSLaneView: View {
 
     @ViewBuilder private func chipContent(_ id: String) -> some View {
         if id.hasPrefix("spacer") {
-            Image(systemName: "arrow.left.arrow.right").font(.system(size: 12)).foregroundStyle(T3M.muted)
+            Image(systemName: "arrow.left.arrow.right").font(.scaled(12)).foregroundStyle(T3M.muted)
             Text("Spacer").font(MSType.footnote).foregroundStyle(T3M.muted)
         } else {
             let width: CGFloat = id == "title" ? 170 : 150
             Self.sample(id).frame(maxWidth: width, alignment: .leading).fixedSize(horizontal: true, vertical: false)
         }
-        if Self.formIds.contains(id) { Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(T3M.muted) }
+        if Self.formIds.contains(id) { Image(systemName: "chevron.down").font(.scaled(9, weight: .semibold)).foregroundStyle(T3M.muted) }
     }
 
     @ViewBuilder private func chipMenu(_ id: String, label: String, others: [String]) -> some View {
@@ -275,13 +275,13 @@ private struct MSLaneView: View {
     @ViewBuilder static func sample(_ id: String) -> some View {
         switch id {
         case "projectIcon":
-            Text("FD").font(.system(size: 9, weight: .bold)).foregroundStyle(Color(red: 0.45, green: 0.62, blue: 1))
+            Text("FD").font(.scaled(9, weight: .bold)).foregroundStyle(Color(red: 0.45, green: 0.62, blue: 1))
                 .frame(width: 20, height: 20).background(Color(red: 0.45, green: 0.62, blue: 1).opacity(0.18), in: RoundedRectangle(cornerRadius: 5))
-        case "title": Text("Add dynamic workflows to mobile").font(.system(size: 16, weight: .medium)).lineLimit(1).truncationMode(.tail)
+        case "title": Text("Add dynamic workflows to mobile").font(.scaled(16, weight: .medium)).lineLimit(1).truncationMode(.tail)
         case "time": Text("3h").font(MSType.footnote).foregroundStyle(T3M.muted)
         case "environment": Label("Studio Mac", systemImage: "laptopcomputer").font(MSType.footnote).foregroundStyle(T3M.muted).labelStyle(MSTightLabel())
-        case "pullRequest": Label("18642", systemImage: "arrow.triangle.pull").font(.system(size: 14, design: .monospaced)).foregroundStyle(Color(red: 0.66, green: 0.55, blue: 1)).labelStyle(MSTightLabel())
-        case "provider": Image(systemName: "sparkle").font(.system(size: 14)).foregroundStyle(T3M.muted)
+        case "pullRequest": Label("18642", systemImage: "arrow.triangle.pull").font(.scaled(14, design: .monospaced)).foregroundStyle(Color(red: 0.66, green: 0.55, blue: 1)).labelStyle(MSTightLabel())
+        case "provider": Image(systemName: "sparkle").font(.scaled(14)).foregroundStyle(T3M.muted)
         case "projectName": Text("fondation").font(MSType.footnote).foregroundStyle(T3M.muted)
         case "branch": Label("fondation/mobile-workflows", systemImage: "folder").font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(1).labelStyle(MSTightLabel())
         case "subagents": Label("2", systemImage: "person.2").font(MSType.footnote).foregroundStyle(T3M.muted).labelStyle(MSTightLabel())
@@ -390,30 +390,30 @@ private struct MSPreviewRow: View {
     @ViewBuilder private func item(_ id: String) -> some View {
         switch id {
         case "projectIcon":
-            Text(thread.project).font(.system(size: 9, weight: .bold)).foregroundStyle(T3M.sky)
+            Text(thread.project).font(.scaled(9, weight: .bold)).foregroundStyle(T3M.sky)
                 .frame(width: 20, height: 18).background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 5))
-        case "title": Text(thread.title).font(.system(size: 16)).lineLimit(titleLines)
+        case "title": Text(thread.title).font(.scaled(16)).lineLimit(titleLines)
         case "time": Spacer(minLength: 4); status
         case "environment":
-            if several { Label(thread.remote ? "Studio Mac" : "This Mac", systemImage: "laptopcomputer").font(.system(size: 13)).foregroundStyle(T3M.muted) }
+            if several { Label(thread.remote ? "Studio Mac" : "This Mac", systemImage: "laptopcomputer").font(.scaled(13)).foregroundStyle(T3M.muted) }
         case "pullRequest":
             if let pr = thread.pr {
                 HStack(spacing: 3) {
-                    Image(systemName: thread.status == "Done" ? "arrow.triangle.merge" : "arrow.triangle.pull").font(.system(size: 11))
-                    Text(pr).font(.system(size: 13, design: .monospaced))
+                    Image(systemName: thread.status == "Done" ? "arrow.triangle.merge" : "arrow.triangle.pull").font(.scaled(11))
+                    Text(pr).font(.scaled(13, design: .monospaced))
                 }
                 .foregroundStyle(thread.status == "Done" ? T3M.indigo : thread.status.hasPrefix("Working") ? T3M.emerald : T3M.muted)
             }
         case "provider":
             HStack(spacing: 3) {
-                Image(systemName: "sparkle").font(.system(size: 11))
-                if providerName { Text("Claude").font(.system(size: 13)) }
+                Image(systemName: "sparkle").font(.scaled(11))
+                if providerName { Text("Claude").font(.scaled(13)) }
             }
             .foregroundStyle(T3M.muted)
-        case "projectName": Text("fondation").font(.system(size: 13)).foregroundStyle(T3M.muted)
-        case "branch": Label(thread.branch, systemImage: "arrow.triangle.branch").font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(1)
-        case "subagents": Label("2", systemImage: "person.2").font(.system(size: 13)).foregroundStyle(T3M.muted)
-        case "issues": Label("+2", systemImage: "smallcircle.filled.circle").font(.system(size: 13)).foregroundStyle(T3M.muted)
+        case "projectName": Text("fondation").font(.scaled(13)).foregroundStyle(T3M.muted)
+        case "branch": Label(thread.branch, systemImage: "arrow.triangle.branch").font(.scaled(13)).foregroundStyle(T3M.muted).lineLimit(1)
+        case "subagents": Label("2", systemImage: "person.2").font(.scaled(13)).foregroundStyle(T3M.muted)
+        case "issues": Label("+2", systemImage: "smallcircle.filled.circle").font(.scaled(13)).foregroundStyle(T3M.muted)
         default: Spacer(minLength: 4)
         }
     }
@@ -432,8 +432,8 @@ private struct MSPreviewRow: View {
 
     private var status: some View {
         HStack(spacing: 4) {
-            Image(systemName: Self.statusIcon(thread.status)).font(.system(size: 12, weight: .semibold))
-            Text(thread.status).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+            Image(systemName: Self.statusIcon(thread.status)).font(.scaled(12, weight: .semibold))
+            Text(thread.status).font(.scaled(13, weight: .semibold)).lineLimit(1)
         }
         .foregroundStyle(thread.tint).fixedSize()
     }
@@ -463,13 +463,13 @@ private struct MSPictureChoice: View {
                     ZStack {
                         if selected {
                             Circle().fill(T3M.primary)
-                            Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                            Image(systemName: "checkmark").font(.scaled(10, weight: .bold)).foregroundStyle(.white)
                         } else {
                             Circle().stroke(T3M.tertiary, lineWidth: 1.5)
                         }
                     }
                     .frame(width: 20, height: 20)
-                    Text(label).font(.system(size: 16, weight: selected ? .bold : .medium)).foregroundStyle(selected ? T3M.fg : T3M.muted)
+                    Text(label).font(.scaled(16, weight: selected ? .bold : .medium)).foregroundStyle(selected ? T3M.fg : T3M.muted)
                 }
             }
             .padding(12)
@@ -535,10 +535,10 @@ struct MobileProjectOverview: View {
     private func projectHeader(_ checkouts: Int) -> some View {
         let checkoutsText: String = checkouts == 1 ? "1 checkout" : "\(checkouts) checkouts"
         return HStack(spacing: 12) {
-            Text(project.monogram).font(.system(size: 15, weight: .bold)).foregroundStyle(T3M.sky)
+            Text(project.monogram).font(.scaled(15, weight: .bold)).foregroundStyle(T3M.sky)
                 .frame(width: 44, height: 44).background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
-                Text(project.name).font(.system(size: 21, weight: .semibold))
+                Text(project.name).font(.scaled(21, weight: .semibold))
                 Text(checkoutsText).font(MSType.footnote).foregroundStyle(T3M.muted)
             }
         }

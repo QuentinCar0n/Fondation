@@ -143,14 +143,14 @@ struct MobileHostPressureAgentRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Button { if let id = agent.thread_id { onOpenThread(id) } } label: {
-                Text(name).font(.system(size: 13)).foregroundStyle(T3M.fg).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                Text(name).font(.scaled(13)).foregroundStyle(T3M.fg).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.plain)
             .disabled(agent.thread_id == nil)
-            Text(agent.usage(rankedBy: MobileHostPressure.shared.sample?.ranked_by)).font(.system(size: 13)).monospacedDigit().foregroundStyle(T3M.muted)
+            Text(agent.usage(rankedBy: MobileHostPressure.shared.sample?.ranked_by)).font(.scaled(13)).monospacedDigit().foregroundStyle(T3M.muted)
             if agent.thread_id != nil {
                 Button { confirm = true } label: {
-                    Text(stopping ? "Stopping..." : "Force stop").font(.system(size: 13, weight: .medium)).foregroundStyle(T3M.danger)
+                    Text(stopping ? "Stopping..." : "Force stop").font(.scaled(13, weight: .medium)).foregroundStyle(T3M.danger)
                 }
                 .buttonStyle(.plain)
                 .disabled(stopping)
@@ -192,7 +192,7 @@ struct MobileThreadHostPressureIcon: View {
             let title = memory ? "Low on memory" : "Machine overloaded"
             let detail = "Using \(usage) while this machine is \(memory ? "low on memory" : "overloaded"). Stopping it helps the rest."
             Button { showNote = true } label: {
-                Image(systemName: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(T3M.warning)
+                Image(systemName: "exclamationmark.triangle").font(.scaled(11)).foregroundStyle(T3M.warning)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(detail)

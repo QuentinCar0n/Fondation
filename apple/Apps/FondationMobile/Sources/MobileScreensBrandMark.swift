@@ -26,7 +26,7 @@ struct MobileScreensBrandMark: View {
             HStack(spacing: 8) {
                 FondationWordmark(size: compact ? 18 : 22)
                 if let stageLabel {
-                    Text(stageLabel.uppercased()).font(.system(size: 9, weight: .bold)).tracking(1.1)
+                    Text(stageLabel.uppercased()).font(.scaled(9, weight: .bold)).tracking(1.1)
                         .foregroundStyle(T3M.muted)
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .background(T3M.fg.opacity(0.08), in: Capsule())
@@ -34,7 +34,7 @@ struct MobileScreensBrandMark: View {
             }
             if !compact {
                 Text("Mobile control surface for your live coding environments")
-                    .font(.system(size: 12, weight: .medium)).foregroundStyle(T3M.muted)
+                    .font(.scaled(12, weight: .medium)).foregroundStyle(T3M.muted)
             }
         }
         .accessibilityElement(children: .combine)
@@ -121,7 +121,7 @@ struct MobileNewChatHero: View {
                 .scaleEffect(keyboardUp ? 0.8 : (breathe ? 1.02 : 0.99))
                 .frame(height: keyboardUp ? 22 : 30)
             Text(greeting)
-                .font(.system(size: keyboardUp ? 22 : 27, weight: .regular, design: .serif))
+                .font(.scaled(keyboardUp ? 22 : 27, weight: .regular, design: .serif))
                 .kerning(-0.4)
                 .foregroundStyle(T3M.fg.opacity(0.92))
                 .multilineTextAlignment(.center)
@@ -200,16 +200,16 @@ struct MobileNewChatProjectChip: View {
                     ProjectIconView(projectId: p.id, name: p.name, size: 18)
                 } else {
                     Image(systemName: "sparkle")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.scaled(12, weight: .semibold))
                         .foregroundStyle(T3M.indigo)
                         .frame(width: 18, height: 18)
                 }
                 Text(project?.name ?? "Just chat")
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.scaled(14, weight: .medium))
                     .foregroundStyle(T3M.fg.opacity(0.9))
                     .lineLimit(1)
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.scaled(9, weight: .bold))
                     .foregroundStyle(T3M.muted)
             }
             .padding(.leading, 9).padding(.trailing, 12)

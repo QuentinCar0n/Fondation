@@ -40,7 +40,7 @@ enum MobileScreensTriage {
             let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
             return .failure(MessageError(message: text?.isEmpty == false ? text : nil))
         } catch {
-            return .failure(MessageError(message: error.localizedDescription))
+            return .failure(MessageError(message: FondationErrorText.describe(error)))
         }
     }
 

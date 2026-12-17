@@ -37,7 +37,7 @@ struct MobileThemePicker: View {
     }
 
     private func select(_ t: FondationThemeID) {
-        withAnimation(.easeOut(duration: 0.2)) { themes.theme = t }
+        withAnimation(MobileMotion.snappy) { themes.theme = t }
         push()
     }
 
@@ -61,7 +61,7 @@ struct MobileThemePreview: View {
         VStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 5) {
                 Text(theme == .claude ? "Aa" : theme == .codex ? "~/" : "Aa")
-                    .font(.system(size: 13, weight: .semibold, design: theme == .claude ? .serif : theme == .codex ? .monospaced : .default))
+                    .font(.scaled(13, weight: .semibold, design: theme == .claude ? .serif : theme == .codex ? .monospaced : .default))
                     .foregroundStyle(T3.hex(p.fg))
                 Capsule().fill(T3.hex(p.fgMuted, 0.5)).frame(width: 46, height: 4)
                 Capsule().fill(T3.hex(p.fgMuted, 0.35)).frame(width: 34, height: 4)
@@ -72,7 +72,7 @@ struct MobileThemePreview: View {
                     Capsule().fill(T3.hex(p.fgMuted, 0.3)).frame(height: 4)
                     Circle().fill(T3.hex(theme == .codex && !FondationThemeStore.shared.codexGreen ? p.fg : p.accent))
                         .frame(width: 12, height: 12)
-                        .overlay(Image(systemName: "arrow.up").font(.system(size: 6, weight: .bold))
+                        .overlay(Image(systemName: "arrow.up").font(.scaled(6, weight: .bold))
                             .foregroundStyle(T3.hex(theme == .codex && !FondationThemeStore.shared.codexGreen ? p.canvas : p.onAccent)))
                 }
                 .padding(.horizontal, 6).frame(height: 18)
@@ -85,7 +85,7 @@ struct MobileThemePreview: View {
             .background(T3.hex(p.canvas), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .stroke(selected ? T3M.primary : T3M.fg.opacity(0.08), lineWidth: selected ? 2 : 1))
-            Text(theme.title).font(.system(size: 14, weight: selected ? .semibold : .regular))
+            Text(theme.title).font(.scaled(14, weight: selected ? .semibold : .regular))
                 .foregroundStyle(selected ? T3M.fg : T3M.muted)
         }
         .frame(maxWidth: .infinity)

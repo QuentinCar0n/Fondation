@@ -46,7 +46,7 @@ struct MSDatabaseStorageNotice: View {
                         MSActionRow(icon: "doc.on.doc", label: row.label, hint: row.status.compactCommand,
                                     value: Self.gib(row.status.reclaimableBytes), separated: i > 0, chevron: false) {
                             UIPasteboard.general.string = row.status.compactCommand
-                            UINotificationFeedbackGenerator().notificationOccurred(.success)
+                            Haptics.success()
                             copied = row.id
                         }
                     }

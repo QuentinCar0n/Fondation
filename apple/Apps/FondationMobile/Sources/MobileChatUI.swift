@@ -166,7 +166,7 @@ struct MobileEmptyThreadState: View {
     private var genericBody: some View {
         VStack(spacing: 10) {
             Image(systemName: working ? "sparkles" : "bubble.left.and.text.bubble.right")
-                .font(.system(size: 28, weight: .light))
+                .font(.scaled(28, weight: .light))
                 .foregroundStyle(.tertiary)
                 .symbolEffect(.pulse, isActive: working)
             Text(working ? "Starting…" : "No messages yet")

@@ -8,13 +8,13 @@ import FondationKit
 // d'auto-dimensionnement de cellules UICollectionView au défilement (coût vu au profil, ios/perf.md).
 
 enum MSType {
-    static let body = Font.system(size: 16)
+    static let body = Font.scaled(16)
     static let bodyLineSpacing: CGFloat = 23 - 19.1
-    static let footnote = Font.system(size: 14)
-    static let footnoteMedium = Font.system(size: 14, weight: .medium)
-    static let label = Font.system(size: 13)
-    static let caption = Font.system(size: 12)
-    static let headline = Font.system(size: 18)
+    static let footnote = Font.scaled(14)
+    static let footnoteMedium = Font.scaled(14, weight: .medium)
+    static let label = Font.scaled(13)
+    static let caption = Font.scaled(12)
+    static let headline = Font.scaled(18)
 }
 
 /// Mesures des groupes de lignes, sur le modèle des listes groupées d'iOS : marges 16 pt, lignes de
@@ -145,7 +145,7 @@ struct MSSection<Content: View, Trailing: View>: View {
             if let title {
                 HStack(spacing: 12) {
                     HStack(spacing: 6) {
-                        if let titleIcon { Image(systemName: titleIcon).font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary) }
+                        if let titleIcon { Image(systemName: titleIcon).font(.scaled(13, weight: .semibold)).foregroundStyle(.secondary) }
                         Text(title).font(FSectionHeader.titleFont).foregroundStyle(.secondary).lineLimit(1)
                     }
                     .padding(.leading, m.textInset)
@@ -180,7 +180,7 @@ struct MSInfoButton: View {
     @State private var shown = false
     var body: some View {
         Button { shown = true } label: {
-            Image(systemName: "info.circle").font(.system(size: 13)).foregroundStyle(T3M.muted)
+            Image(systemName: "info.circle").font(.scaled(13)).foregroundStyle(T3M.muted)
                 .frame(width: 28, height: 28).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -234,7 +234,7 @@ struct MSRowLayout<Accessory: View>: View {
                         Image(String(icon.dropFirst(6))).renderingMode(.template).resizable().scaledToFit()
                             .frame(width: 18, height: 18)
                     } else {
-                        Image(systemName: icon).font(.system(size: 17, weight: .regular))
+                        Image(systemName: icon).font(.scaled(17, weight: .regular))
                     }
                 }
                 .foregroundStyle(danger ? T3M.danger : T3M.fg)
@@ -274,7 +274,7 @@ extension MSRowLayout where Accessory == EmptyView {
 
 struct MSChevron: View {
     var body: some View {
-        Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(T3M.chevron)
+        Image(systemName: "chevron.right").font(.scaled(14, weight: .semibold)).foregroundStyle(T3M.chevron)
     }
 }
 
@@ -297,7 +297,7 @@ struct MSChoice: View {
                 MSRowLayout(label: label, description: description, disabled: disabled) {
                     ZStack {
                         if selected {
-                            Image(systemName: "checkmark").font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.primary)
+                            Image(systemName: "checkmark").font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.primary)
                         }
                     }
                     .frame(width: 24, height: 24)
@@ -436,7 +436,7 @@ struct MSTextButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Text(label).font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.primary)
+            Text(label).font(.scaled(16, weight: .medium)).foregroundStyle(T3M.primary)
                 .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 48)
                 .padding(.horizontal, 20)
                 .contentShape(Rectangle())
@@ -685,7 +685,7 @@ struct MSIndexList: View {
             VStack(alignment: .leading, spacing: 14) {
                 if shown.isEmpty {
                     VStack(spacing: 6) {
-                        Text("No results").font(.system(size: 18, weight: .semibold))
+                        Text("No results").font(.scaled(18, weight: .semibold))
                         Text("No settings match “\(q)”.").font(MSType.footnote).foregroundStyle(T3M.muted)
                     }
                     .frame(maxWidth: .infinity).padding(.top, 48)
@@ -709,12 +709,12 @@ struct MSIndexRow: View, Equatable {
     var body: some View {
         MobileScreensDetailLink(value: item.title) { // [ios-screens] iPad : page ouverte dans le détail
             HStack(spacing: 10.5) {
-                Image(systemName: item.icon).font(.system(size: 17)).frame(width: 21, height: 21)
+                Image(systemName: item.icon).font(.scaled(17)).frame(width: 21, height: 21)
                 Text(item.title).font(MSType.body)
                 Spacer(minLength: 8)
                 // Page qui demande un environnement connecté : reste ouvrable (elle dit pourquoi elle est vide).
                 if let v = item.value ?? (item.enabled ? nil : MSOffline.label) { Text(v).font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(1) }
-                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(T3M.chevron)
+                Image(systemName: "chevron.right").font(.scaled(14, weight: .semibold)).foregroundStyle(T3M.chevron)
             }
             .foregroundStyle(T3M.fg)
             .padding(.horizontal, MSMetrics.hig.hPad)

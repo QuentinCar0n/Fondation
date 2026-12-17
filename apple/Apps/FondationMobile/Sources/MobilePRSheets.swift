@@ -39,14 +39,14 @@ struct MobilePRLabelsScreen: View {
                     let items = all.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
                     List {
                         if let blocked = labelsBlockedReason {
-                            Text(blocked).font(.system(size: 13)).foregroundStyle(T3M.muted).listRowBackground(T3M.screen)
+                            Text(blocked).font(.scaled(13)).foregroundStyle(T3M.muted).listRowBackground(T3M.screen)
                         }
                         if all.isEmpty {
                             empty("This repository has no labels", "Create labels on the provider to use them here.")
                         } else if items.isEmpty {
                             empty("No matching labels", "Try another name.")
                         }
-                        if let saveError { Text(saveError).font(.system(size: 13)).foregroundStyle(T3M.danger).listRowBackground(T3M.screen) }
+                        if let saveError { Text(saveError).font(.scaled(13)).foregroundStyle(T3M.danger).listRowBackground(T3M.screen) }
                         ForEach(items) { l in
                             Button {
                                 if selected.contains(l.name) { selected.remove(l.name) } else { selected.insert(l.name) }
@@ -63,7 +63,7 @@ struct MobilePRLabelsScreen: View {
                         }
                         if all.count >= 100 {
                             Text("This repository has more labels than are listed here. Apply the rest on the provider.")
-                                .font(.system(size: 12)).foregroundStyle(T3M.muted).listRowBackground(T3M.screen)
+                                .font(.scaled(12)).foregroundStyle(T3M.muted).listRowBackground(T3M.screen)
                         }
                     }
                     .listStyle(.plain)
@@ -90,8 +90,8 @@ struct MobilePRLabelsScreen: View {
 
     private func empty(_ t: String, _ d: String) -> some View {
         VStack(spacing: 6) {
-            Text(t).font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.fg)
-            Text(d).font(.system(size: 14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+            Text(t).font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
+            Text(d).font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity).padding(.vertical, 36).listRowBackground(T3M.screen).listRowSeparator(.hidden)
     }
@@ -172,13 +172,13 @@ struct MobilePRReviewersScreen: View {
         return List {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Tap someone to request a review. Tap a requested reviewer to remove the request. Changes are sent when you close this sheet.")
-                    .font(.system(size: 12)).foregroundStyle(T3M.muted)
+                    .font(.scaled(12)).foregroundStyle(T3M.muted)
                 if !allowed {
-                    Text("Requesting reviews requires write access and an open pull request.").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                    Text("Requesting reviews requires write access and an open pull request.").font(.scaled(12)).foregroundStyle(T3M.muted)
                 }
                 if let searchFailure {
                     Text("Only listed reviewers are matched: the provider search failed. \(searchFailure)")
-                        .font(.system(size: 12)).foregroundStyle(T3M.muted)
+                        .font(.scaled(12)).foregroundStyle(T3M.muted)
                 }
             }
             .listRowBackground(T3M.screen)
@@ -188,8 +188,8 @@ struct MobilePRReviewersScreen: View {
                 } else {
                     VStack(spacing: 10) {
                         Text(loadError != nil ? "Couldn't load reviewers" : q.isEmpty ? "No reviewers available" : "No matching reviewers")
-                            .font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.fg)
-                        Text(loadError ?? "Search people and teams with access to this repository.").font(.system(size: 14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                            .font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
+                        Text(loadError ?? "Search people and teams with access to this repository.").font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
                         if loadError != nil { Button("Retry") { Task { await load() } }.buttonStyle(.bordered) }
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 24).listRowBackground(T3M.screen)
@@ -201,17 +201,17 @@ struct MobilePRReviewersScreen: View {
                     HStack(spacing: 12) {
                         MobilePRAvatar(login: c.login, size: 32)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(c.name ?? c.login).font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
-                            Text(c.login + (c.kind == "team" ? " · Team" : "")).font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
+                            Text(c.name ?? c.login).font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
+                            Text(c.login + (c.kind == "team" ? " · Team" : "")).font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(1)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         if on {
                             HStack(spacing: 6) {
-                                Text("Requested").font(.system(size: 12)).foregroundStyle(T3M.muted)
-                                Image(systemName: "checkmark").font(.system(size: 14)).foregroundStyle(T3M.fg)
+                                Text("Requested").font(.scaled(12)).foregroundStyle(T3M.muted)
+                                Image(systemName: "checkmark").font(.scaled(14)).foregroundStyle(T3M.fg)
                             }
                         } else {
-                            Image(systemName: "plus").font(.system(size: 16)).foregroundStyle(T3M.muted)
+                            Image(systemName: "plus").font(.scaled(16)).foregroundStyle(T3M.muted)
                         }
                     }
                     .frame(minHeight: 48)
@@ -246,18 +246,18 @@ struct MobilePRReviewersScreen: View {
     private var idEntry: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("This provider accepts a reviewer ID but cannot list candidates.").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                Text("This provider accepts a reviewer ID but cannot list candidates.").font(.scaled(14)).foregroundStyle(T3M.muted)
                 TextField("Reviewer login or ID", text: $query)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .padding(.horizontal, 12).frame(minHeight: 48).background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 12))
                     .accessibilityLabel("Reviewer ID")
                 let id = query.trimmingCharacters(in: .whitespaces)
                 Button { Task { await update(id, request: true) } } label: {
-                    Text("Request review").font(.system(size: 15, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 44)
+                    Text("Request review").font(.scaled(15, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 44)
                 }
                 .buttonStyle(.borderedProminent).disabled(!allowed || id.isEmpty || pending)
                 Button { Task { await update(id, request: false) } } label: {
-                    Text("Remove review request").font(.system(size: 15, weight: .medium)).frame(maxWidth: .infinity).frame(height: 44)
+                    Text("Remove review request").font(.scaled(15, weight: .medium)).frame(maxWidth: .infinity).frame(height: 44)
                 }
                 .disabled(!allowed || id.isEmpty || pending)
                 if let error { Text(error).foregroundStyle(T3M.danger).textSelection(.enabled) }
@@ -347,7 +347,7 @@ struct MobilePRReviewSheet: View {
                         Text("Request changes").tag("request_changes")
                     }
                     .pickerStyle(.segmented)
-                    Text(postOnly ? "Comment" : "Summary").font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.muted)
+                    Text(postOnly ? "Comment" : "Summary").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.muted)
                 }
                 MobilePRCompletionSuggestions(store: store, projectId: projectId, text: $body_)
                 TextField(postOnly ? "Write a comment…" : event == "request_changes" ? "Summary required to request changes…" : "Summarize your review…",
@@ -357,13 +357,13 @@ struct MobilePRReviewSheet: View {
                 if !pendingDrafts.isEmpty { pendingList }
                 if stale {
                     Text("The branch changed since you wrote a comment. Choose its current line before submitting.")
-                        .font(.system(size: 14)).foregroundStyle(T3M.danger)
+                        .font(.scaled(14)).foregroundStyle(T3M.danger)
                 }
                 if keptDrafts {
                     Text("You can no longer submit line comments on this \(W4PullRequests.term). Your drafts are kept here.")
-                        .font(.system(size: 14)).foregroundStyle(T3M.danger)
+                        .font(.scaled(14)).foregroundStyle(T3M.danger)
                 }
-                if let error { Text(error).font(.system(size: 13)).foregroundStyle(T3M.danger) }
+                if let error { Text(error).font(.scaled(13)).foregroundStyle(T3M.danger) }
             }
             .padding(16)
             }
@@ -373,8 +373,8 @@ struct MobilePRReviewSheet: View {
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
-                        Text(postOnly ? "Add comment" : "Submit review").font(.system(size: 16, weight: .semibold))
-                        if !postOnly, let s = headSha { Text("reviewing \(String(s.prefix(7)))").font(.system(size: 11)).foregroundStyle(T3M.muted) }
+                        Text(postOnly ? "Add comment" : "Submit review").font(.scaled(16, weight: .semibold))
+                        if !postOnly, let s = headSha { Text("reviewing \(String(s.prefix(7)))").font(.scaled(11)).foregroundStyle(T3M.muted) }
                     }
                 }
                 ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
@@ -412,16 +412,16 @@ extension MobilePRReviewSheet {
     var pendingList: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(pendingDrafts.count == 1 ? "1 pending line comment" : "\(pendingDrafts.count) pending line comments")
-                .font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
+                .font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg)
             ForEach(pendingDrafts) { d in
                 Button { dismiss(); onEditDraft?(d) } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("\(d.path) · \(d.positionLabel)").font(.system(size: 12, design: .monospaced)).foregroundStyle(T3M.muted)
-                        Text(d.body).font(.system(size: 14)).foregroundStyle(T3M.fg).lineLimit(3).multilineTextAlignment(.leading)
-                        Text(isOutdated(d) ? "Branch changed · Tap to choose a new line" : "Tap to edit").font(.system(size: 11)).foregroundStyle(T3M.muted)
+                        Text("\(d.path) · \(d.positionLabel)").font(.scaled(12, design: .monospaced)).foregroundStyle(T3M.muted)
+                        Text(d.body).font(.scaled(14)).foregroundStyle(T3M.fg).lineLimit(3).multilineTextAlignment(.leading)
+                        Text(isOutdated(d) ? "Branch changed · Tap to choose a new line" : "Tap to edit").font(.scaled(11)).foregroundStyle(T3M.muted)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16).background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 20))
+                    .padding(16).background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
                 }
                 .buttonStyle(.plain).disabled(submitting)
             }
@@ -461,7 +461,7 @@ struct MobilePREditScreen: View {
         let reason = readOnlyReason
         NavigationStack {
             VStack(alignment: .leading, spacing: 12) {
-                if let reason { Text(reason).font(.system(size: 13)).foregroundStyle(T3M.muted) }
+                if let reason { Text(reason).font(.scaled(13)).foregroundStyle(T3M.muted) }
                 if singleLine {
                     TextField("Title", text: $text).padding(12).background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 12))
                         .disabled(reason != nil || saving)
@@ -475,7 +475,7 @@ struct MobilePREditScreen: View {
                         .disabled(reason != nil || saving)
                         .accessibilityLabel(field == "comment" ? "Comment" : "Pull request description")
                 }
-                if let error { Text(error).font(.system(size: 13)).foregroundStyle(T3M.danger) }
+                if let error { Text(error).font(.scaled(13)).foregroundStyle(T3M.danger) }
                 if singleLine { Spacer() }
             }
             .padding(16).background(T3M.screen)
@@ -483,8 +483,8 @@ struct MobilePREditScreen: View {
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
-                        Text(title).font(.system(size: 16, weight: .semibold))
-                        if let subtitle { Text(subtitle).font(.system(size: 11)).foregroundStyle(T3M.muted) }
+                        Text(title).font(.scaled(16, weight: .semibold))
+                        if let subtitle { Text(subtitle).font(.scaled(11)).foregroundStyle(T3M.muted) }
                     }
                 }
                 ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
@@ -525,31 +525,31 @@ struct MobilePRDiscussionScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
-                        Text(thread.path + (thread.line.map { ":\($0)" } ?? "")).font(.system(size: 12, design: .monospaced)).foregroundStyle(T3M.muted)
+                        Text(thread.path + (thread.line.map { ":\($0)" } ?? "")).font(.scaled(12, design: .monospaced)).foregroundStyle(T3M.muted)
                         Spacer()
-                        Text(thread.outdated ? "Outdated" : thread.resolved ? "Resolved" : "Unresolved").font(.system(size: 12, weight: .medium))
+                        Text(thread.outdated ? "Outdated" : thread.resolved ? "Resolved" : "Unresolved").font(.scaled(12, weight: .medium))
                             .foregroundStyle(thread.resolved || thread.outdated ? T3M.muted : T3M.warning)
                     }
-                    Button("View file diff") { dismiss(); onViewDiff() }.font(.system(size: 14, weight: .medium))
+                    Button("View file diff") { dismiss(); onViewDiff() }.font(.scaled(14, weight: .medium))
                     ForEach(thread.comments) { c in
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: 8) {
                                 MobilePRAvatar(login: c.author, size: 22)
-                                Text(c.author.isEmpty ? "Unknown author" : c.author).font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.fg)
+                                Text(c.author.isEmpty ? "Unknown author" : c.author).font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.fg)
                                 Spacer()
-                                Text(MobilePR.relative(c.createdAt)).font(.system(size: 11)).foregroundStyle(T3M.tertiary)
+                                Text(MobilePR.relative(c.createdAt)).font(.scaled(11)).foregroundStyle(T3M.tertiary)
                             }
                             MarkdownView(c.body, fontSize: 14).foregroundStyle(T3M.fg)
                         }
                         .padding(12).background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 14))
                     }
                     if loadingMore {
-                        Text("Loading…").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                        Text("Loading…").font(.scaled(14)).foregroundStyle(T3M.muted)
                     } else if thread.totalComments > UInt64(thread.comments.count) {
-                        Button("Load more replies") { Task { await loadMore() } }.font(.system(size: 14, weight: .medium))
+                        Button("Load more replies") { Task { await loadMore() } }.font(.scaled(14, weight: .medium))
                     }
-                    if let notice { Text(notice).font(.system(size: 13)).foregroundStyle(MobilePR.emerald) }
-                    if let error { Text(error).font(.system(size: 13)).foregroundStyle(T3M.danger) }
+                    if let notice { Text(notice).font(.scaled(13)).foregroundStyle(MobilePR.emerald) }
+                    if let error { Text(error).font(.scaled(13)).foregroundStyle(T3M.danger) }
                 }
                 .padding(16)
             }

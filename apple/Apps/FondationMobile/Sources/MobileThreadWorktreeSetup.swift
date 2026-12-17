@@ -18,22 +18,22 @@ struct MobileThreadWorktreeSetupCard: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Text(snapshot.headline)
-                    .font(.system(size: 15))
+                    .font(.scaled(15))
                     .foregroundStyle(failed ? T3M.danger : T3M.muted)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
                     if let e = MobileWorktreeSetupClock.elapsed(snapshot, now: ctx.date) {
-                        Text(e).font(.system(size: 11).monospacedDigit()).foregroundStyle(T3M.muted)
+                        Text(e).font(.scaled(11).monospacedDigit()).foregroundStyle(T3M.muted)
                     }
                 }
                 Button { detailsOpen = true } label: {
                     HStack(spacing: 4) {
                         if failed {
-                            Image(systemName: "exclamationmark.circle").font(.system(size: 12)).foregroundStyle(T3M.danger)
+                            Image(systemName: "exclamationmark.circle").font(.scaled(12)).foregroundStyle(T3M.danger)
                         }
-                        Text("Details").font(.system(size: 11)).foregroundStyle(T3M.muted).lineLimit(1)
-                        Image(systemName: "chevron.right").font(.system(size: 10)).foregroundStyle(T3M.chevron)
+                        Text("Details").font(.scaled(11)).foregroundStyle(T3M.muted).lineLimit(1)
+                        Image(systemName: "chevron.right").font(.scaled(10)).foregroundStyle(T3M.chevron)
                     }
                     .padding(.horizontal, 8)
                     .frame(minHeight: 44)
@@ -81,7 +81,7 @@ struct MobileWorktreeSetupSheet: View {
                         }
                     }
                     if snapshot.phase == "failed", let e = snapshot.error {
-                        Text(e).font(.system(size: 12)).foregroundStyle(T3M.danger)
+                        Text(e).font(.scaled(12)).foregroundStyle(T3M.danger)
                             .textSelection(.enabled)
                             .padding(.leading, 32).padding(.top, 8)
                     }
@@ -116,7 +116,7 @@ struct MobileWorktreeSetupSheet: View {
     /// T3 `Button` : pilule pleine, hauteur 44, libellé jamais tronqué en largeur naturelle.
     private func pill(_ title: String, fg: Color, bg: Color, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.system(size: 16, weight: .medium)).foregroundStyle(fg)
+            Text(title).font(.scaled(16, weight: .medium)).foregroundStyle(fg)
                 .fixedSize()
                 .padding(.horizontal, 24).frame(minHeight: 44)
                 .background(bg, in: Capsule())
@@ -160,15 +160,15 @@ struct MobileWorktreeStageRow: View {
                 if stage.status == "running" {
                     ProgressView().controlSize(.small).scaleEffect(0.75)
                 } else {
-                    Image(systemName: Self.icon(stage.status)).font(.system(size: 13))
+                    Image(systemName: Self.icon(stage.status)).font(.scaled(13))
                         .foregroundStyle(stage.status == "failed" ? T3M.danger : stage.status == "warning" ? T3M.warning : T3M.muted)
                 }
             }
             .frame(width: 24)
-            Text(label).font(.system(size: 15)).lineLimit(1)
+            Text(label).font(.scaled(15)).lineLimit(1)
                 .foregroundStyle(stage.status == "failed" ? T3M.danger : T3M.muted)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(T3M.muted).lineLimit(1) }
+            if let detail { Text(detail).font(.scaled(11)).foregroundStyle(T3M.muted).lineLimit(1) }
         }
         .frame(minHeight: compact ? 32 : 44)
         .opacity(stage.status == "pending" ? 0.4 : 1)

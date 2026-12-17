@@ -266,17 +266,17 @@ struct MobileThreadB1NoProjectsCard: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Text("No projects found").font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg)
+            Text("No projects found").font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg)
             Text("The connected environment did not report any projects.")
-                .font(.system(size: 14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
             Button(action: onAdd) {
-                Text("Add new project").font(.system(size: 16, weight: .semibold)).foregroundStyle(.black)
+                Text("Add new project").font(.scaled(16, weight: .semibold)).foregroundStyle(.black)
                     .padding(.horizontal, 20).frame(height: 44).background(T3M.fg, in: Capsule())
             }
             .buttonStyle(.plain).padding(.top, 4)
             if canStartScratch {
                 Button(action: onScratch) {
-                    Text("Start without a project").font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg)
+                    Text("Start without a project").font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.fg)
                         .padding(.horizontal, 20).frame(height: 44).background(T3.hex(0x2A2A2A), in: Capsule())
                 }
                 .buttonStyle(.plain)
@@ -284,16 +284,16 @@ struct MobileThreadB1NoProjectsCard: View {
         }
         .padding(.vertical, 32).padding(.horizontal, 24)
         .frame(maxWidth: .infinity)
-        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
     }
 }
 
 struct MobileThreadB1NoMatchingProjects: View {
     var body: some View {
         VStack(spacing: 8) {
-            Text("No matching projects").font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg)
+            Text("No matching projects").font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg)
             Text("Try a different project name or workspace path.")
-                .font(.system(size: 14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
         }
         .padding(.vertical, 32).padding(.horizontal, 24).frame(maxWidth: .infinity)
     }
@@ -428,8 +428,8 @@ struct MobileThreadB1CloneBanner: View {
                     HStack(spacing: 12) {
                         ProgressView()
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Cloning \(project.name)").font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
-                            Text("Receiving objects").font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
+                            Text("Cloning \(project.name)").font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
+                            Text("Receiving objects").font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(1)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         action("Cancel") { await run("Failed to cancel clone", "api/projects/\(project.id)/clone/cancel") }
@@ -441,9 +441,9 @@ struct MobileThreadB1CloneBanner: View {
                     let cancelled = s.phase == "cancelled"
                     VStack(alignment: .leading, spacing: 2) {
                         Text(cancelled ? "Cancelled cloning \(project.name)" : "Failed to clone \(project.name)")
-                            .font(.system(size: 14, weight: .medium)).foregroundStyle(cancelled ? T3M.warning : T3M.danger).lineLimit(1)
+                            .font(.scaled(14, weight: .medium)).foregroundStyle(cancelled ? T3M.warning : T3M.danger).lineLimit(1)
                         if let m = s.message, !cancelled {
-                            Text(m).font(.system(size: 12)).foregroundStyle(T3M.danger).lineLimit(3)
+                            Text(m).font(.scaled(12)).foregroundStyle(T3M.danger).lineLimit(3)
                         }
                         HStack(spacing: 8) {
                             Spacer()
@@ -471,7 +471,7 @@ struct MobileThreadB1CloneBanner: View {
 
     private func action(_ label: String, _ run: @escaping () async -> Void) -> some View {
         Button { Task { await run() } } label: {
-            Text(label).font(.system(size: 14, weight: .semibold)).foregroundStyle(T3M.fg)
+            Text(label).font(.scaled(14, weight: .semibold)).foregroundStyle(T3M.fg)
                 .padding(.horizontal, 12).frame(height: 32).background(T3.hex(0x2A2A2A), in: Capsule())
         }
         .buttonStyle(.plain)
@@ -504,7 +504,7 @@ struct MobileThreadB1SwitchingBranch: View {
     var body: some View {
         VStack {
             Spacer()
-            Text("Switching branch...").font(.system(size: 16)).foregroundStyle(T3M.fg)
+            Text("Switching branch...").font(.scaled(16)).foregroundStyle(T3M.fg)
             Spacer()
         }
         .frame(maxWidth: .infinity)
@@ -533,9 +533,9 @@ struct MobileThreadB1NoModelDraft: View {
                     Text("Your draft is saved on this device. Connect to an environment to choose its first model.")
                 }
             }
-            .font(.system(size: 15)).foregroundStyle(T3M.muted)
+            .font(.scaled(15)).foregroundStyle(T3M.muted)
             TextField("Ask anything", text: $text, axis: .vertical)
-                .font(.system(size: 16)).foregroundStyle(T3M.fg)
+                .font(.scaled(16)).foregroundStyle(T3M.fg)
                 .lineLimit(3...8)
                 .padding(12)
                 .background(T3.hex(0x1A1B1B), in: RoundedRectangle(cornerRadius: 18))
@@ -572,7 +572,7 @@ final class MobileThreadB1BranchCheckout {
             keepBranchFor = projectId
             await store.refreshGit(projectId: projectId)
         } catch {
-            let msg = error.localizedDescription
+            let msg = FondationErrorText.describe(error)
             failure = msg.isEmpty || msg == "The host did not answer." ? "The branch could not be checked out." : msg
         }
         pending = nil

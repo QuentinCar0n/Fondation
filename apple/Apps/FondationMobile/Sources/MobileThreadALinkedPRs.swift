@@ -24,15 +24,15 @@ struct MobileThreadALinkedPRSection: View {
         Section("Linked pull requests") {
             ForEach(model.lines) { line in
                 MobileThreadALinkedPRRow(line: line, open: { open(line) }, copy: {
-                    UIPasteboard.general.string = line.pr?.url ?? line.url
+                    MobileCopy.copy(line.pr?.url ?? line.url)
                 })
             }
             Button { linkInput = ""; linkError = nil; linking = true } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: "link").font(.system(size: 17)).foregroundStyle(T3M.fg).frame(width: 24)
+                    Image(systemName: "link").font(.scaled(17)).foregroundStyle(T3M.fg).frame(width: 24)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Link pull request").foregroundStyle(T3M.fg)
-                        Text("Attach a pull request by URL or number").font(.system(size: 13)).foregroundStyle(T3M.muted)
+                        Text("Attach a pull request by URL or number").font(.scaled(13)).foregroundStyle(T3M.muted)
                     }
                 }
             }
@@ -107,26 +107,26 @@ struct MobileThreadALinkedPRRow: View {
     var body: some View {
         Button(action: open) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: icon).font(.system(size: 18)).foregroundStyle(tint).frame(width: 24).padding(.top, 2)
+                Image(systemName: icon).font(.scaled(18)).foregroundStyle(tint).frame(width: 24).padding(.top, 2)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         if !repository.isEmpty {
-                            Text(repository).font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
+                            Text(repository).font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(1)
                         }
-                        Text("#\(line.number)").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                        Text("#\(line.number)").font(.scaled(12)).foregroundStyle(T3M.muted)
                         Spacer(minLength: 4)
                         if isOpen, let c = pr?.checksState {
                             Image(systemName: c == "passing" ? "checkmark.circle" : c == "failing" ? "xmark.circle" : "clock")
-                                .font(.system(size: 12))
-                                .foregroundStyle(c == "passing" ? T3M.emerald : c == "failing" ? Color.red : T3M.muted)
+                                .font(.scaled(12))
+                                .foregroundStyle(c == "passing" ? T3M.emerald : c == "failing" ? T3M.danger : T3M.muted)
                         }
                         if let pr, pr.additions + pr.deletions > 0 {
-                            Text("+\(pr.additions)").font(.system(size: 11)).monospacedDigit().foregroundStyle(T3M.emerald)
-                            Text("−\(pr.deletions)").font(.system(size: 11)).monospacedDigit().foregroundStyle(.red)
+                            Text("+\(pr.additions)").font(.scaled(11)).monospacedDigit().foregroundStyle(T3M.emerald)
+                            Text("−\(pr.deletions)").font(.scaled(11)).monospacedDigit().foregroundStyle(T3M.danger)
                         }
                     }
                     Text(pr?.title ?? "Waiting for host state")
-                        .font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(2)
+                        .font(.scaled(16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(2)
                 }
             }
             .contentShape(Rectangle())

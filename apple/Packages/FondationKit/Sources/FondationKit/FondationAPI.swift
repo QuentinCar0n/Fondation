@@ -18,6 +18,10 @@ public final class FondationStoreViewModel {
     public var createThreadFailure: String?
     /// [threads-A] Reason of the last send_turn the daemon refused (managed policy maxRuntimeMode), nil after a success.
     public var sendTurnFailure: String?
+    /// The last thread action the daemon refused or never got (stop, delete, answer, approval...), nil once
+    /// shown and dismissed. The app shows it with Try again when `canRetry`.
+    public var actionFailure: ActionFailure?
+    @ObservationIgnored var actionFailureEnvelope: [String: Any]?
     /// A message this app sent (turn or steer), per send: the Mac timeline sticks to its end again then,
     /// like T3, even when the reader had scrolled up.
     public struct LocalSend: Equatable, Sendable {
@@ -806,7 +810,7 @@ public final class FondationStoreViewModel {
             }
             self.didAutoSelect = true
         } catch {
-            shellRefreshFailed(error.localizedDescription)
+            shellRefreshFailed(FondationErrorText.describe(error))
         }
     }
 
@@ -887,7 +891,7 @@ public final class FondationStoreViewModel {
                 await refreshDiff(threadId: threadId)
             }
         } catch {
-            lastError = error.localizedDescription
+            lastError = FondationErrorText.describe(error)
         }
     }
 
@@ -994,7 +998,7 @@ public final class FondationStoreViewModel {
 
     public func createProject(name: String, rootPath: String) async {
         let pid = "prj_\(UUID().uuidString.prefix(8).lowercased())"
-        await postDispatch([
+        await postDispatch(failure: "Couldn't add the project", [
             "type": "create_project",
             "project_id": pid,
             "name": name,
@@ -1111,7 +1115,7 @@ public final class FondationStoreViewModel {
 
     public func queueTurn(threadId: String, text: String) async {
         let rid = "run_\(UUID().uuidString.prefix(8).lowercased())"
-        await postDispatch([
+        let ok = await postDispatch(failure: "Couldn't queue the message", [
             "type": "queue_turn",
             "thread_id": threadId,
             "run_id": rid,
@@ -1122,7 +1126,7 @@ public final class FondationStoreViewModel {
     }
 
     public func steerRun(threadId: String, text: String, declinePending: Bool) async {
-        await postDispatch([
+        await postDispatch(failure: "Couldn't send the message", [
             "type": "steer_run",
             "thread_id": threadId,
             "steer_id": "str_\(UUID().uuidString.prefix(8).lowercased())",
@@ -1133,7 +1137,7 @@ public final class FondationStoreViewModel {
     }
 
     public func cancelRun(threadId: String) async {
-        await postDispatch([
+        await postDispatch(failure: "Couldn't stop the run", [
             "type": "cancel_run",
             "thread_id": threadId,
             "reason": "user_stop"
@@ -1142,7 +1146,7 @@ public final class FondationStoreViewModel {
     }
 
     public func updateThread(threadId: String, title: String? = nil, pinned: Bool? = nil, runtimeMode: String? = nil, interactionMode: String? = nil) async {
-        await postDispatch([
+        await postDispatch(failure: "Couldn't update the chat", [
             "type": "update_thread",
             "thread_id": threadId,
             "title": title as Any,
@@ -1157,7 +1161,7 @@ public final class FondationStoreViewModel {
     }
 
     public func settleThread(_ threadId: String, settled: Bool = true) async {
-        await postDispatch([
+        await postDispatch(failure: "Couldn't update the chat", [
             "type": "settle_thread",
             "thread_id": threadId,
             "settled": settled
@@ -1183,13 +1187,13 @@ public final class FondationStoreViewModel {
 
     /// [threads-A] T3 « Auto-settle behavior » : `disabled` = Never, false = Follow settings.
     public func setThreadAutoSettle(_ threadId: String, disabled: Bool) async {
-        await postDispatch(["type": "set_thread_auto_settle", "thread_id": threadId, "disabled": disabled])
+        await postDispatch(failure: "Couldn't update the chat", ["type": "set_thread_auto_settle", "thread_id": threadId, "disabled": disabled])
         await refreshShell()
         await refreshSettledThreads()
     }
 
     public func deleteThread(_ threadId: String) async {
-        await postDispatch(["type": "delete_thread", "thread_id": threadId])
+        await postDispatch(failure: "Couldn't delete the chat", ["type": "delete_thread", "thread_id": threadId])
         if selectedThreadId == threadId {
             selectedThreadId = nil
             currentPage = nil
@@ -1199,7 +1203,7 @@ public final class FondationStoreViewModel {
 
     public func forkThread(_ sourceId: String, upToOrdinal: UInt64? = nil) async {
         let newId = "thr_\(UUID().uuidString.prefix(8).lowercased())"
-        await postDispatch([
+        await postDispatch(failure: "Couldn't fork the chat", [
             "type": "fork_thread",
             "new_thread_id": newId,
             "source_thread_id": sourceId,
@@ -1212,7 +1216,7 @@ public final class FondationStoreViewModel {
     }
 
     public func compactThread(_ threadId: String) async {
-        await postDispatch([
+        await postDispatch(failure: "Couldn't compact the chat", [
             "type": "trigger_compaction",
             "thread_id": threadId,
             "fork_session_id": "cmp_\(UUID().uuidString.prefix(8).lowercased())"
@@ -1226,14 +1230,16 @@ public final class FondationStoreViewModel {
         let (status, data) = await postJSONWithStatus("api/threads/\(threadId)/checkpoints/\(checkpointId)/revert", body: [:])
         if status == 404 && data.isEmpty {
             // Older daemon without the route: the dispatch command restores in the background.
-            await postDispatch([
+            await postDispatch(failure: "Couldn't restore the checkpoint", [
                 "type": "rollback_checkpoint",
                 "thread_id": threadId,
                 "checkpoint_id": checkpointId,
                 "provider_can_rollback": true
             ])
-        } else if (200..<300).contains(status),
-                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        } else if !(200..<300).contains(status) {
+            // A refused or lost revert must not look done: the files were not restored.
+            reportActionFailure("Couldn't restore the checkpoint", status: status, body: data, envelope: nil)
+        } else if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let from = (obj["truncated_from"] as? NSNumber)?.uint64Value,
                   let page = currentPage, page.thread.id == threadId {
             // Drop the reverted turns at once, before the reload from the daemon.
@@ -1269,6 +1275,10 @@ public final class FondationStoreViewModel {
         // A bot card answer refused for want of the local API token (I11, after one re-read and
         // retry): the daemon's text, as it is, where the thread shows refusals.
         if status == 401 { sendTurnFailure = Self.dispatchFailureMessage(status: status, body: body) }
+        if !(200..<300).contains(status) {
+            reportActionFailure(mode == "session" || mode == "once" ? "Couldn't approve the request" : "Couldn't decline the request",
+                                status: status, body: body, envelope: nil, requestId: requestId)
+        }
         await loadThread(tid, includeDiff: false)
     }
 
@@ -1287,7 +1297,7 @@ public final class FondationStoreViewModel {
                 ["hash_blake3": $0.hashBlake3, "filename": $0.filename, "mime": $0.mime, "size_bytes": $0.sizeBytes] as [String: Any]
             }
         }
-        await postDispatch(cmd)
+        await postDispatch(failure: answer.isEmpty ? "Couldn't dismiss the question" : "Couldn't send your answer", cmd, requestId: requestId)
         await loadThread(tid, includeDiff: false)
     }
 
@@ -1303,7 +1313,7 @@ public final class FondationStoreViewModel {
 
     public func approvePlan(threadId: String? = nil, itemId: String, approved: Bool, feedback: String? = nil) async {
         guard let tid = threadId ?? selectedThreadId else { return }
-        await postDispatch([
+        await postDispatch(failure: approved ? "Couldn't approve the plan" : "Couldn't send your feedback", [
             "type": "approve_plan",
             "thread_id": tid,
             "item_id": itemId,
@@ -1872,38 +1882,11 @@ public final class FondationStoreViewModel {
         }
     }
 
-    /// What the composer shows when `api/dispatch` did not accept a message, or nil when it did.
-    /// Every non-2xx answer is a failure: a 401, 403, 404, 409 or 422 used to look sent.
-    nonisolated static func dispatchFailureMessage(status: Int, body: Data) -> String? {
-        if (200..<300).contains(status) { return nil }
-        if status == 0 || status >= 500 {
-            return "Message not sent. The connection to the host was lost."
-        }
-        // A JSON body is never shown as it is. The bots error JSON {"error", "code"} is decided
-        // on its code, else its `error` string shows; any other JSON gets the generic text.
-        if let json = try? JSONSerialization.jsonObject(with: body) {
-            let object = json as? [String: Any]
-            if object?["code"] as? String == BotRoom.readOnlyCode { return BotRoom.readOnlyMessage }
-            let error = (object?["error"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return error.isEmpty ? "An error occurred." : error
-        }
-        let text = String(data: body, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return text.isEmpty ? "An error occurred." : text
-    }
-
-    private func postDispatch(_ command: [String: Any]) async {
-        let envelope: [String: Any] = [
-            "idempotency_key": "k_\(UUID().uuidString)",
-            "command": command
-        ]
-        _ = await postJSON("api/dispatch", body: envelope)
-    }
-
     private func postJSON(_ path: String, body: [String: Any]) async -> Data {
         await postJSONWithStatus(path, body: body).1
     }
 
-    private func postJSONWithStatus(_ path: String, body: [String: Any]) async -> (Int, Data) {
+    func postJSONWithStatus(_ path: String, body: [String: Any]) async -> (Int, Data) {
         var req = URLRequest(url: baseURL.appendingPathComponent(path))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")

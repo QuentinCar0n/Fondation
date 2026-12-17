@@ -66,12 +66,12 @@ struct MobilePRFilesScreen: View {
                     // T3 pullRequestDiffPages : le fournisseur n'a pas renvoyé le contenu de certains fichiers (patch tronqué).
                     if all.contains(where: { $0.hunks.isEmpty && $0.added + $0.removed > 0 }) {
                         Text("Some file contents are unavailable. Open the pull request on its provider to see the full changes.")
-                            .font(.system(size: 12)).foregroundStyle(T3M.muted).padding(.horizontal, 4)
+                            .font(.scaled(12)).foregroundStyle(T3M.muted).padding(.horizontal, 4)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     if replacing != nil {
                         HStack(spacing: 8) {
-                            Text("Select a current line, then choose “Move draft to this line” from its menu.").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                            Text("Select a current line, then choose “Move draft to this line” from its menu.").font(.scaled(12)).foregroundStyle(T3M.muted)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             Button("Cancel") { replacing = nil }.buttonStyle(.bordered)
                         }
@@ -79,7 +79,7 @@ struct MobilePRFilesScreen: View {
                     }
                     if staleDiff {
                         HStack(spacing: 8) {
-                            Text("The branch changed. Reload before adding line comments.").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                            Text("The branch changed. Reload before adding line comments.").font(.scaled(12)).foregroundStyle(T3M.muted)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             Button("Reload changes") { Task { await load() } }.buttonStyle(.bordered)
                         }
@@ -90,6 +90,8 @@ struct MobilePRFilesScreen: View {
                         Button("Retry") { Task { await load() } }.buttonStyle(.bordered).frame(maxWidth: .infinity)
                     } else if files == nil {
                         ProgressView().frame(maxWidth: .infinity).padding(.vertical, 40).accessibilityLabel("Loading changes")
+                    } else if all.isEmpty && nextPage == nil {
+                        empty("No file changes", "This pull request doesn't change any files yet.")
                     } else if visible.isEmpty && !all.isEmpty {
                         if hideViewed && all.allSatisfy({ viewed.contains($0.path) || (hideTests && Self.isTest($0.path)) }) && !all.allSatisfy({ Self.isTest($0.path) }) {
                             empty(nextPage != nil ? "No unviewed files loaded yet" : "All files are hidden", "Viewed files are hidden from this review.")
@@ -102,7 +104,7 @@ struct MobilePRFilesScreen: View {
                     // [ios-parity2] T3 ChangeBreakdownLine : Code / Tests / Mocks / Generated / Docs, toutes pages chargées.
                     if error == nil, nextPage == nil,
                        let line = ChangedFileKind.breakdownLine(all.map { ($0.path, Int($0.added), Int($0.removed)) }) {
-                        Text(line).font(.system(size: 12)).monospacedDigit().foregroundStyle(T3M.muted).lineLimit(2)
+                        Text(line).font(.scaled(12)).monospacedDigit().foregroundStyle(T3M.muted).lineLimit(2)
                             .padding(.horizontal, 4)
                     }
                     ForEach(visible) { f in fileCard(f).id(f.path) }
@@ -129,8 +131,8 @@ struct MobilePRFilesScreen: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
-                    Text("Changes").font(.system(size: 16, weight: .semibold))
-                    Text(subtitle(all)).font(.system(size: 11)).foregroundStyle(T3M.muted)
+                    Text("Changes").font(.scaled(16, weight: .semibold))
+                    Text(subtitle(all)).font(.scaled(11)).foregroundStyle(T3M.muted)
                 }
             }
             ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close") }
@@ -142,7 +144,7 @@ struct MobilePRFilesScreen: View {
         .safeAreaInset(edge: .bottom) {
             if !drafts.isEmpty {
                 Button { showReview = true } label: {
-                    Text("Submit review · \(drafts.count)").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                    Text("Submit review · \(drafts.count)").font(.scaled(15, weight: .semibold)).foregroundStyle(.white)
                         .frame(maxWidth: .infinity).frame(height: 44).background(T3M.primary, in: Capsule())
                 }
                 .padding(.horizontal, 16).padding(.vertical, 8).background(.ultraThinMaterial)
@@ -204,8 +206,8 @@ struct MobilePRFilesScreen: View {
 
     private func empty(_ t: String, _ d: String) -> some View {
         VStack(spacing: 6) {
-            Text(t).font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.fg)
-            Text(d).font(.system(size: 14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+            Text(t).font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
+            Text(d).font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity).padding(.vertical, 30)
     }
@@ -215,12 +217,12 @@ struct MobilePRFilesScreen: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Button { if collapsed.contains(f.path) { collapsed.remove(f.path) } else { collapsed.insert(f.path) } } label: {
-                    Image(systemName: isCollapsed ? "chevron.right" : "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(T3M.muted)
+                    Image(systemName: isCollapsed ? "chevron.right" : "chevron.down").font(.scaled(11, weight: .semibold)).foregroundStyle(T3M.muted)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(f.path).font(.system(size: 12, design: .monospaced)).foregroundStyle(T3M.fg).lineLimit(1).truncationMode(.head)
+                    Text(f.path).font(.scaled(12, design: .monospaced)).foregroundStyle(T3M.fg).lineLimit(1).truncationMode(.head)
                     if let old = f.previousPath { // [ios-parity2] T3 PullRequestFiles « Renamed from … »
-                        Text("Renamed from \(old)").font(.system(size: 11)).foregroundStyle(T3M.muted).lineLimit(1).truncationMode(.head)
+                        Text("Renamed from \(old)").font(.scaled(11)).foregroundStyle(T3M.muted).lineLimit(1).truncationMode(.head)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -234,13 +236,13 @@ struct MobilePRFilesScreen: View {
             if !isCollapsed {
                 Divider().overlay(T3M.borderSubtle)
                 if f.hunks.isEmpty { // [ios-parity2] T3 « No text changes available. » (binaire, renommage pur)
-                    Text("No text changes available.").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                    Text("No text changes available.").font(.scaled(12)).foregroundStyle(T3M.muted)
                         .padding(.horizontal, 12).padding(.vertical, 12)
                 }
                 ScrollView(wordWrap ? [] : .horizontal) {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(f.hunks.enumerated()), id: \.offset) { _, h in
-                            Text(h.header).font(.system(size: 11, design: .monospaced)).foregroundStyle(T3M.muted)
+                            Text(h.header).font(.scaled(11, design: .monospaced)).foregroundStyle(T3M.muted)
                                 .padding(.horizontal, 8).padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading).background(MobilePR.subtle)
                             ForEach(Array(h.lines.enumerated()), id: \.offset) { _, l in lineRow(f, l) }
                         }
@@ -258,8 +260,8 @@ struct MobilePRFilesScreen: View {
         let draft = drafts.first { $0.path == f.path && ($0.side == "LEFT" ? (del && l.oldLine == $0.line) : (!del && l.newLine == $0.line)) }
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 6) {
-                Text(l.newLine.map(String.init) ?? l.oldLine.map(String.init) ?? "").font(.system(size: 10, design: .monospaced)).foregroundStyle(T3M.tertiary).frame(width: 30, alignment: .trailing)
-                Text((add ? "+" : del ? "-" : " ") + l.content).font(.system(size: 12, design: .monospaced))
+                Text(l.newLine.map(String.init) ?? l.oldLine.map(String.init) ?? "").font(.scaled(10, design: .monospaced)).foregroundStyle(T3M.tertiary).frame(width: 30, alignment: .trailing)
+                Text((add ? "+" : del ? "-" : " ") + l.content).font(.scaled(12, design: .monospaced))
                     .foregroundStyle(add ? MobilePR.emerald : del ? T3M.danger : T3M.fg)
                     .lineLimit(wordWrap ? nil : 1)
                     .frame(maxWidth: wordWrap ? .infinity : nil, alignment: .leading)
@@ -286,14 +288,14 @@ struct MobilePRFilesScreen: View {
                         }
                     }
                 }
-                Button { UIPasteboard.general.string = l.content } label: { Label("Copy line", systemImage: "doc.on.doc") }
+                Button { MobileCopy.copy(l.content) } label: { Label("Copy line", systemImage: "doc.on.doc") }
             }
             if let draft {
                 Button { editing = draft } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Review comment").font(.system(size: 11, weight: .semibold)).foregroundStyle(T3M.muted)
-                        Text(draft.body).font(.system(size: 13)).foregroundStyle(T3M.fg)
-                        Text("Tap to edit").font(.system(size: 11)).foregroundStyle(T3M.tertiary)
+                        Text("Review comment").font(.scaled(11, weight: .semibold)).foregroundStyle(T3M.muted)
+                        Text(draft.body).font(.scaled(13)).foregroundStyle(T3M.fg)
+                        Text("Tap to edit").font(.scaled(11)).foregroundStyle(T3M.tertiary)
                     }
                     .padding(10).frame(maxWidth: 320, alignment: .leading).background(T3M.card, in: RoundedRectangle(cornerRadius: 10))
                 }
@@ -387,14 +389,14 @@ struct MobilePRInlineCommentScreen: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 12) {
-                Text("\(draft.path) · \(draft.positionLabel)").font(.system(size: 12, design: .monospaced)).foregroundStyle(T3M.muted)
+                Text("\(draft.path) · \(draft.positionLabel)").font(.scaled(12, design: .monospaced)).foregroundStyle(T3M.muted)
                 TextField("Write feedback on this line…", text: $draft.body, axis: .vertical)
                     .lineLimit(4...10).padding(12).background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 12))
                     .accessibilityLabel("Inline review comment")
-                Text("Saved comments are private until you submit your review.").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                Text("Saved comments are private until you submit your review.").font(.scaled(12)).foregroundStyle(T3M.muted)
                 if stale {
                     Text("The branch changed. Return to the current diff and select the line again.")
-                        .font(.system(size: 14)).foregroundStyle(T3M.danger)
+                        .font(.scaled(14)).foregroundStyle(T3M.danger)
                 }
                 if !isNew {
                     Button("Delete draft", role: .destructive) { confirmDelete = true }

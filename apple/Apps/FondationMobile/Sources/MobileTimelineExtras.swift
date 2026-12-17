@@ -45,9 +45,9 @@ struct MobileTimelineHeader: View {
                     // T3 WorktreeSetupSummaryRow : ligne repliée, l'appui ouvre le détail.
                     Button { summaryOpen.toggle() } label: {
                         HStack(spacing: 8) {
-                            Image(systemName: "xmark").font(.system(size: 12, weight: .semibold))
+                            Image(systemName: "xmark").font(.scaled(12, weight: .semibold))
                                 .foregroundStyle(FondationPalette.diffRed).frame(width: 24)
-                            Text(summary).font(.system(size: 13)).foregroundStyle(.secondary)
+                            Text(summary).font(.scaled(13)).foregroundStyle(.secondary)
                             Spacer()
                         }
                         .frame(minHeight: 32).contentShape(Rectangle())

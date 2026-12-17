@@ -461,7 +461,7 @@ enum MSNotificationActions {
             }
             return true
         } catch {
-            AccountRelayTunnel.appendDiagnostic("[notify-action] dispatch failed: \(error.localizedDescription)")
+            AccountRelayTunnel.appendDiagnostic("[notify-action] dispatch failed: \(FondationErrorText.describe(error))")
             return false
         }
     }
@@ -511,7 +511,7 @@ struct MobileSettingsNotifications: View {
                     Text(statusLabel).font(MSType.footnote).foregroundStyle(statusTint)
                 }
                 .accessibilityElement(children: .combine)
-                MSActionRow(icon: "gear", label: "Open Settings", hint: "Opens Fondation's notification settings in the Settings app.",
+                MSActionRow(icon: "gearshape", label: "Open Settings", hint: "Opens Fondation's notification settings in the Settings app.",
                             separated: true, chevron: false) { openSettings() }
             }
             MSSection("Agent activity", footer: "While you use Fondation on another device, this device stays quiet. Reading a thread anywhere clears its notifications here. Repeats of the same event are grouped into one notification.") {
@@ -577,7 +577,7 @@ struct MobileSettingsNotifications: View {
             }
         }
         .msPageChrome("Notifications")
-        .animation(.snappy, value: quiet)
+        .animation(MobileMotion.snappy, value: quiet)
         .alert(error?.0 ?? "", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("OK", role: .cancel) {} } message: { Text(error?.1 ?? "") }
         // T3 handleDeviceNotificationsChange(false) : les notifications se coupent dans les réglages système.
         .alert("Disable notifications", isPresented: $askDisable) {

@@ -36,7 +36,7 @@ final class MSSettingsTargets {
     }
 
     private func failure(_ t: MSRemoteTarget, _ response: URLResponse?, _ error: Error?) -> String {
-        if let error { return "\(t.label): \(error.localizedDescription)" }
+        if let error { return "\(t.label): \(FondationErrorText.describe(error))" }
         return "\(t.label): HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)"
     }
 
@@ -175,7 +175,7 @@ struct MSAutoSettleAcrossEnvironments: View {
                         }
                     } label: {
                         Text("Apply auto-settle defaults")
-                            .font(.system(size: 15, weight: .medium))
+                            .font(.scaled(15, weight: .medium))
                             .frame(maxWidth: .infinity, minHeight: 40)
                             .background(T3.pill(.dark))
                             .clipShape(RoundedRectangle(cornerRadius: MSMetrics.innerRadius, style: .continuous))

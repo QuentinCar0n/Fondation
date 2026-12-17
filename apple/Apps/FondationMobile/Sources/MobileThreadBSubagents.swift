@@ -128,7 +128,7 @@ struct MobileThreadBStopButton: View {
 
     var body: some View {
         Button { if phase == 0 { phase = 1 } } label: {
-            Image(systemName: "stop.circle").font(.system(size: 18)).foregroundStyle(T3M.muted)
+            Image(systemName: "stop.circle").font(.scaled(18)).foregroundStyle(T3M.muted)
                 .frame(width: 44, height: 44)
         }
         .buttonStyle(.plain)
@@ -181,7 +181,7 @@ struct MobileThreadBSubagentGroup: View {
                 if routine.count > 2 {
                     Button { showAll.toggle() } label: {
                         Text(showAll ? "Show less" : "Show \(routine.count - 2) more")
-                            .font(.system(size: 14)).foregroundStyle(T3M.muted)
+                            .font(.scaled(14)).foregroundStyle(T3M.muted)
                             .frame(minHeight: 44).padding(.leading, 32)
                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }
@@ -211,18 +211,18 @@ struct MobileThreadBSubagentGroup: View {
             HStack(spacing: 8) {
                 Group {
                     if let p = a.provider { MobileProviderLogo(provider: p, size: 16) }
-                    else { Image(systemName: "person.2").font(.system(size: 13)).foregroundStyle(T3M.muted) }
+                    else { Image(systemName: "person.2").font(.scaled(13)).foregroundStyle(T3M.muted) }
                 }
                 .frame(width: 24)
-                Text(a.title).font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
+                Text(a.title).font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
                 Spacer(minLength: 4)
                 if let e = a.elapsed(now: now) {
-                    Text(e).font(.system(size: 12)).monospacedDigit().foregroundStyle(T3M.muted)
+                    Text(e).font(.scaled(12)).monospacedDigit().foregroundStyle(T3M.muted)
                 }
-                Text(a.statusLabel).font(.system(size: 12)).foregroundStyle(T3M.muted)
+                Text(a.statusLabel).font(.scaled(12)).foregroundStyle(T3M.muted)
                 // [w4] T3 SubagentRow runsOn : machine liée qui exécute l'agent.
                 if let machine = a.linkedLabel {
-                    Text("on \(machine)").font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
+                    Text("on \(machine)").font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(1)
                 }
                 MobileThreadBDot(color: a.tone)
             }
@@ -254,8 +254,8 @@ struct MobileThreadBAgentsChip: View {
                                                      active: agents.filter(\.live).count + members.filter { $0.status == "running" }.count) {
             Button { open = true } label: {
                 HStack(spacing: 4) {
-                    Text(label).font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.muted).lineLimit(1)
-                    Image(systemName: "chevron.right").font(.system(size: 12)).foregroundStyle(T3M.chevron)
+                    Text(label).font(.scaled(14, weight: .medium)).foregroundStyle(T3M.muted).lineLimit(1)
+                    Image(systemName: "chevron.right").font(.scaled(12)).foregroundStyle(T3M.chevron)
                 }
                 .frame(minHeight: 44).padding(.leading, 8).contentShape(Rectangle())
             }
@@ -302,7 +302,7 @@ struct MobileThreadBAgentsSheet: View {
                     MobileThreadBWorkflowCard(store: store, item: w, onOpen: onOpen).padding(.horizontal, 20).padding(.top, 8)
                 }
                 if agents.isEmpty && workflows.isEmpty {
-                    Text("No agents yet").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                    Text("No agents yet").font(.scaled(14)).foregroundStyle(T3M.muted)
                         .frame(maxWidth: .infinity).padding(.top, 24)
                 } else {
                     TimelineView(.periodic(from: .now, by: running > 0 ? 1 : 3600)) { ctx in
@@ -323,8 +323,8 @@ struct MobileThreadBAgentsSheet: View {
                 if running > 0 {
                     ToolbarItem(placement: .principal) {
                         VStack(spacing: 0) {
-                            Text("Agents").font(.system(size: 17, weight: .semibold))
-                            Text(running == 1 ? "1 running" : "\(running) running").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                            Text("Agents").font(.scaled(17, weight: .semibold))
+                            Text(running == 1 ? "1 running" : "\(running) running").font(.scaled(12)).foregroundStyle(T3M.muted)
                         }
                         .accessibilityElement(children: .combine)
                     }
@@ -350,21 +350,21 @@ struct MobileThreadBAgentsSheet: View {
                 HStack(spacing: 10) {
                     MobileThreadBDot(color: a.tone)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(a.title).font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
+                        Text(a.title).font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
                         HStack(spacing: 4) {
                             Text(a.statusLabel)
                             if let e = a.elapsed(now: now) { Text("·").accessibilityHidden(true); Text(e).monospacedDigit() }
                             // [w4] T3 ThreadAgentsSheet runsOn.
                             if let machine = a.linkedLabel { Text("·").accessibilityHidden(true); Text("on \(machine)").lineLimit(1) }
                         }
-                        .font(.system(size: 12)).foregroundStyle(T3M.muted)
+                        .font(.scaled(12)).foregroundStyle(T3M.muted)
                         // [w4] T3 SubagentRow : branche du fil de l'agent (champ « Branch »).
                         if let branch = childBranch(a) {
                             HStack(spacing: 4) {
                                 Text("Branch").foregroundStyle(T3M.muted)
-                                Text(branch).font(.system(size: 12, design: .monospaced)).foregroundStyle(T3M.fg).lineLimit(1).truncationMode(.middle)
+                                Text(branch).font(.scaled(12, design: .monospaced)).foregroundStyle(T3M.fg).lineLimit(1).truncationMode(.middle)
                             }
-                            .font(.system(size: 12))
+                            .font(.scaled(12))
                         }
                     }
                     Spacer(minLength: 4)
@@ -422,22 +422,22 @@ struct MobileThreadBNativeChildWorkSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Read only. These subagents cannot take messages.").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                    Text("Read only. These subagents cannot take messages.").font(.scaled(12)).foregroundStyle(T3M.muted)
                     if let error {
-                        Text(error).font(.system(size: 14)).foregroundStyle(T3M.danger).textSelection(.enabled)
+                        Text(error).font(.scaled(14)).foregroundStyle(T3M.danger).textSelection(.enabled)
                     } else if let children {
                         if children.isEmpty {
                             Text("The provider has no record of which subagents this call started.")
-                                .font(.system(size: 14)).foregroundStyle(T3M.muted)
+                                .font(.scaled(14)).foregroundStyle(T3M.muted)
                         }
                         ForEach(children) { child($0) }
                     } else {
-                        Text("Loading…").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                        Text("Loading…").font(.scaled(14)).foregroundStyle(T3M.muted)
                     }
                     HStack {
                         Spacer()
                         Button { Task { await load() } } label: {
-                            Text("Refresh").font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
+                            Text("Refresh").font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg)
                                 .padding(.horizontal, 16).frame(height: 40)
                                 .background(Capsule().fill(Color.white.opacity(0.08)))
                         }
@@ -461,21 +461,21 @@ struct MobileThreadBNativeChildWorkSheet: View {
 
     private func child(_ c: MobileThreadBNativeChildWork.Child) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(c.role.isEmpty ? "Subagent" : c.role).font(.system(size: 14, weight: .bold)).foregroundStyle(T3M.fg)
-            Text(c.prompt).font(.system(size: 14)).foregroundStyle(T3M.muted).textSelection(.enabled)
-            if c.truncated { Text("Earlier steps are not shown.").font(.system(size: 12)).foregroundStyle(T3M.muted) }
+            Text(c.role.isEmpty ? "Subagent" : c.role).font(.scaled(14, weight: .bold)).foregroundStyle(T3M.fg)
+            Text(c.prompt).font(.scaled(14)).foregroundStyle(T3M.muted).textSelection(.enabled)
+            if c.truncated { Text("Earlier steps are not shown.").font(.scaled(12)).foregroundStyle(T3M.muted) }
             if let steps = c.steps {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(steps, id: \.index) { s in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(Self.stepLabel(s.type) + (s.status.map { $0 != "DONE" ? " · " + Self.stepLabel($0) : "" } ?? ""))
-                                .font(.system(size: 12, weight: .bold)).foregroundStyle(T3M.muted)
+                                .font(.scaled(12, weight: .bold)).foregroundStyle(T3M.muted)
                             if !s.toolCalls.isEmpty {
                                 Text(s.toolCalls.map { "\($0.name) \($0.input)" }.joined(separator: "\n"))
-                                    .font(.system(size: 12, design: .monospaced)).foregroundStyle(T3M.fg).textSelection(.enabled)
+                                    .font(.scaled(12, design: .monospaced)).foregroundStyle(T3M.fg).textSelection(.enabled)
                             }
                             if let t = s.text {
-                                Text(t).font(.system(size: 12, design: .monospaced)).foregroundStyle(T3M.fg).textSelection(.enabled)
+                                Text(t).font(.scaled(12, design: .monospaced)).foregroundStyle(T3M.fg).textSelection(.enabled)
                             }
                         }
                     }
@@ -483,7 +483,7 @@ struct MobileThreadBNativeChildWorkSheet: View {
                 .padding(.leading, 12)
                 .overlay(alignment: .leading) { Rectangle().fill(T3M.border).frame(width: 1) }
             } else {
-                Text("No transcript yet.").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                Text("No transcript yet.").font(.scaled(12)).foregroundStyle(T3M.muted)
             }
         }
     }
@@ -501,7 +501,7 @@ struct MobileThreadBNativeChildWorkSheet: View {
             children = try JSONDecoder().decode(MobileThreadBNativeChildWork.self, from: data).children
             error = nil
         } catch {
-            self.error = error.localizedDescription
+            self.error = FondationErrorText.describe(error)
         }
     }
 }

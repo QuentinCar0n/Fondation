@@ -380,7 +380,7 @@ struct MobileBotEngineSection: View {
             }
         } label: {
             MSRowLayout(label: label, detail: value) {
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.chevron)
+                Image(systemName: "chevron.up.chevron.down").font(.scaled(12, weight: .semibold)).foregroundStyle(T3M.chevron)
             }
             .contentShape(Rectangle())
         }

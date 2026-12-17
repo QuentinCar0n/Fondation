@@ -28,8 +28,8 @@ struct MobileThreadB2CloneBanner: View {
                     HStack(spacing: 12) {
                         ProgressView().controlSize(.small)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Cloning \(name)").font(.system(size: 14, weight: .medium)).lineLimit(1)
-                            Text(status.message ?? "Cloning repository").font(.system(size: 12))
+                            Text("Cloning \(name)").font(.scaled(14, weight: .medium)).lineLimit(1)
+                            Text(status.message ?? "Cloning repository").font(.scaled(12))
                                 .foregroundStyle(T3M.muted).lineLimit(1)
                         }
                         Spacer(minLength: 8)
@@ -43,9 +43,9 @@ struct MobileThreadB2CloneBanner: View {
                     let fg: Color = cancelled ? T3M.warning : T3M.danger
                     VStack(alignment: .leading, spacing: 2) {
                         Text(cancelled ? "Cancelled cloning \(name)" : "Failed to clone \(name)")
-                            .font(.system(size: 14, weight: .medium)).foregroundStyle(fg).lineLimit(1)
+                            .font(.scaled(14, weight: .medium)).foregroundStyle(fg).lineLimit(1)
                         if let m = status.message, !m.isEmpty {
-                            Text(m).font(.system(size: 12)).foregroundStyle(T3M.danger).lineLimit(3)
+                            Text(m).font(.scaled(12)).foregroundStyle(T3M.danger).lineLimit(3)
                         }
                         HStack(spacing: 8) {
                             Spacer()
@@ -69,7 +69,7 @@ struct MobileThreadB2CloneBanner: View {
 
     private func action(_ label: String, _ run: @escaping () async -> Void) -> some View {
         Button { Task { await run() } } label: {
-            Text(label).font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
+            Text(label).font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg)
                 .padding(.horizontal, 12).frame(minHeight: 32)
                 .background(Capsule().fill(T3M.fg.opacity(0.08)))
         }

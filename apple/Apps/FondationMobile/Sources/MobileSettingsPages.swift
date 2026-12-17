@@ -186,7 +186,7 @@ struct MobileAppearanceSettings: View {
             }
             }
             MSSection("Text") {
-                Text("The quick brown fox jumps over the lazy dog.").font(.system(size: baseFontSize)).foregroundStyle(T3M.fg)
+                Text("The quick brown fox jumps over the lazy dog.").font(.scaled(baseFontSize)).foregroundStyle(T3M.fg)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16).padding(.vertical, 14)
                 .accessibilityElement(children: .combine)
@@ -245,7 +245,7 @@ struct MSSchemeTile: View {
         Button(action: action) {
             VStack(spacing: 7) {
                 phone
-                Text(label).font(.system(size: 17, weight: selected ? .semibold : .regular))
+                Text(label).font(.scaled(17, weight: selected ? .semibold : .regular))
                     .foregroundStyle(selected ? T3M.fg : T3M.muted)
             }
             .frame(maxWidth: .infinity)
@@ -316,13 +316,13 @@ struct MSThemeCard: View {
                 HStack(spacing: 6) {
                     Circle().fill(T3.hex(palette.light)).frame(width: 10, height: 10)
                     Circle().fill(T3.hex(palette.dark)).frame(width: 10, height: 10)
-                    Text(palette.name).font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
+                    Text(palette.name).font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
                     if selected || lightSelected || darkSelected, lightSelected != darkSelected {
-                        Text(lightSelected ? "Light" : "Dark").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                        Text(lightSelected ? "Light" : "Dark").font(.scaled(12)).foregroundStyle(T3M.muted)
                     }
                     Spacer(minLength: 0)
                     if selected || lightSelected || darkSelected {
-                        Image(systemName: "checkmark.circle.fill").font(.system(size: 16, weight: .semibold))
+                        Image(systemName: "checkmark.circle.fill").font(.scaled(16, weight: .semibold))
                             .symbolRenderingMode(.palette)
                             .foregroundStyle(T3.hex(AccentMath.bestOn(palette.dark)), T3.hex(palette.dark))
                     }
@@ -355,15 +355,15 @@ struct MSSliderRow: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: MSMetrics.rowIconGap) {
-                Image(systemName: icon).font(.system(size: 17)).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
+                Image(systemName: icon).font(.scaled(17)).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
                 Text(label).font(MSType.body)
                 Spacer()
                 Text(valueLabel).font(MSType.footnote).foregroundStyle(T3M.muted).monospacedDigit()
             }
             HStack(spacing: 10) {
-                Image(systemName: "textformat.size.smaller").font(.system(size: 13)).foregroundStyle(T3M.muted)
+                Image(systemName: "textformat.size.smaller").font(.scaled(13)).foregroundStyle(T3M.muted)
                 Slider(value: $value, in: range, step: step).accessibilityLabel(label).accessibilityValue(valueLabel)
-                Image(systemName: "textformat.size.larger").font(.system(size: 17)).foregroundStyle(T3M.muted)
+                Image(systemName: "textformat.size.larger").font(.scaled(17)).foregroundStyle(T3M.muted)
             }
         }
         .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, MSMetrics.hig.vPad)
@@ -407,7 +407,7 @@ struct MSCodePreview: View {
                 }
             }
         }
-        .font(.system(size: size, design: .monospaced))
+        .font(.scaled(size, design: .monospaced))
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityHidden(true)
@@ -419,7 +419,7 @@ struct MSCodePreview: View {
 struct MobileChatSettings: View {
     @AppStorage("fondation.mobile.followUp") private var followUp = "queue"
     @AppStorage("fondation.mobile.resizeImages") private var resize = true
-    @AppStorage("fondation.mobile.streamingHaptics") private var streamingHaptics = false
+    @AppStorage(Haptics.settingKey) private var haptics = true // read by `Haptics` before every vibration
     @AppStorage(W4OpenThreads.key) private var openAtLastMessage = false
     @AppStorage(MobileModelPickerPrefs.style) private var modelPicker = "full"
     @AppStorage(MobileModelPickerPrefs.chipLabel) private var chipLabel = ""
@@ -452,7 +452,7 @@ struct MobileChatSettings: View {
                 MSSwitch(label: "Resize image attachments", hint: "Scale attached images to at most 2000px on the longest edge. Turn off to keep original dimensions up to 10 MB; some providers reject oversized images in long threads.", isOn: $resize)
             }
             MSSection("Feedback") {
-                MSSwitch(label: "Streaming haptics", hint: "Vibrate while replies stream in.", isOn: $streamingHaptics)
+                MSSwitch(label: "Haptics", hint: "Feel taps, sends, successes and errors.", isOn: $haptics)
             }
         }
     }
@@ -474,7 +474,7 @@ struct MobileNavigationTabsSettings: View {
                     if i > 0 { MSSeparator(icon: true) }
                     HStack(spacing: MSMetrics.rowIconGap) {
                         Group {
-                            if e.id == "PRs" { T3Icon(name: .pullRequests, size: 22, color: T3M.fg, strokeScale: 0.9) } else { Image(systemName: e.icon).font(.system(size: 19)) }
+                            if e.id == "PRs" { T3Icon(name: .pullRequests, size: 22, color: T3M.fg, strokeScale: 0.9) } else { Image(systemName: e.icon).font(.scaled(19)) }
                         }
                         .frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
                         .accessibilityHidden(true)
@@ -482,7 +482,7 @@ struct MobileNavigationTabsSettings: View {
                         Spacer()
                         if isHidden { Text("Hidden").font(MSType.footnote).foregroundStyle(T3M.muted) }
                         Button { toggle(e.id) } label: {
-                            Image(systemName: isHidden ? "eye.slash" : "eye").font(.system(size: 18)).frame(width: 44, height: 44)
+                            Image(systemName: isHidden ? "eye.slash" : "eye").font(.scaled(18)).frame(width: 44, height: 44)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(isHidden ? "Show \(e.id)" : "Hide \(e.id)")
@@ -548,7 +548,7 @@ struct MobileVoiceSettings: View {
                     case .granted:
                         MSRowLayout(icon: "mic", label: "Microphone access", detail: "Allowed")
                     case .denied:
-                        MSActionRow(icon: "gear", label: "Open Settings", chevron: false) {
+                        MSActionRow(icon: "gearshape", label: "Open Settings", chevron: false) {
                             if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
                         }
                     default:
@@ -672,7 +672,7 @@ struct MobileProvidersSettings: View {
                                         Section("Models") { ForEach(p.models, id: \.id) { m in Text(m.id == p.defaultModel ? "\(m.label) · Default" : m.label) } }
                                     }
                                 } label: {
-                                    Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold))
+                                    Image(systemName: "ellipsis").font(.scaled(15, weight: .semibold))
                                         .frame(width: 36, height: 36).background(Color.white.opacity(0.08), in: Circle())
                                 }
                                 .accessibilityLabel("\(p.label) account options")
@@ -954,7 +954,7 @@ struct MobileScheduledTasksSettings: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Edit \(t.title)")
                 Menu { taskMenu(t) } label: {
-                    Image(systemName: "ellipsis").font(.system(size: 17)).frame(width: 44, height: 44)
+                    Image(systemName: "ellipsis").font(.scaled(17)).frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Actions for \(t.title)")
             }
@@ -1206,7 +1206,7 @@ struct MSProviderRow: View {
             if separated { MSSeparator(icon: true) }
             HStack(spacing: 12) {
                 HStack(spacing: MSMetrics.rowIconGap) {
-                    Image(systemName: icon).font(.system(size: 17)).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
+                    Image(systemName: icon).font(.scaled(17)).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
                     Text(label).font(MSType.body).lineLimit(1)
                     Spacer(minLength: 8)
                     Text(ready ? (detail ?? "") : "Not installed").font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(1)
@@ -1461,7 +1461,7 @@ struct MobileClientStorage: View {
             MSSection("Environment caches") {
                 if unavailable {
                     VStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle").font(.system(size: 28)).foregroundStyle(T3M.muted)
+                        Image(systemName: "exclamationmark.triangle").font(.scaled(28)).foregroundStyle(T3M.muted)
                         Text("Storage unavailable").font(MSType.body)
                         Text("Client storage is temporarily unavailable. Try again after restarting the app.").font(MSType.footnote).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
                     }.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 32)
@@ -1475,7 +1475,7 @@ struct MobileClientStorage: View {
                     MSActionRow(icon: "laptopcomputer", label: host, value: size, disabled: clearing, danger: true, chevron: false) { confirmEnv = true }
                 } else {
                     VStack(spacing: 8) {
-                        Image(systemName: "checkmark.circle").font(.system(size: 28)).foregroundStyle(T3M.muted)
+                        Image(systemName: "checkmark.circle").font(.scaled(28)).foregroundStyle(T3M.muted)
                         Text("No cached data").font(MSType.body)
                     }.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 32)
                 }
@@ -1540,7 +1540,7 @@ struct MobileDiagnosticsPage: View {
                         VStack(alignment: .leading, spacing: 0) {
                             if i > 0 { MSSeparator() }
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(p.command).font(.system(size: 14, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                                Text(p.command).font(.scaled(14, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                                 Text(verbatim: "PID \(p.pid) · \(String(format: "%.1f", p.cpu))% CPU · \(p.rssKb / 1024) MB").font(MSType.caption).foregroundStyle(T3M.muted)
                             }
                             .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, MSMetrics.hig.vPad)
@@ -1589,7 +1589,7 @@ struct MobileLicensesPage: View {
                 ForEach(filtered) { e in
                     NavigationLink { MobileLicenseNotice(entry: e) } label: {
                         MSRowLayout(label: e.name, description: [e.version, e.license].compactMap { $0 }.joined(separator: " · ")) {
-                            Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(T3M.muted)
+                            Image(systemName: "chevron.right").font(.scaled(14, weight: .semibold)).foregroundStyle(T3M.muted)
                         }
                     }.buttonStyle(.plain)
                     Divider()
@@ -1618,18 +1618,18 @@ struct MobileLicenseNotice: View {
     var body: some View {
         MSPage(spacing: 17.5) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(entry.name).font(.system(size: 24, weight: .bold))
+                Text(entry.name).font(.scaled(24, weight: .bold))
                 Text([entry.version, entry.license].compactMap { $0 }.joined(separator: " · ")).font(MSType.body).foregroundStyle(T3M.muted)
                 if let url = entry.sourceURL {
                     Link(destination: url) {
                         HStack(spacing: 8) {
-                            Text("Project source").font(.system(size: 16, weight: .medium))
-                            Image(systemName: "arrow.up.right").font(.system(size: 16, weight: .semibold))
+                            Text("Project source").font(.scaled(16, weight: .medium))
+                            Image(systemName: "arrow.up.right").font(.scaled(16, weight: .semibold))
                         }.frame(minHeight: 48)
                     }.accessibilityHint("Opens the project website")
                 }
             }.padding(.horizontal, 4).frame(maxWidth: .infinity, alignment: .leading)
-            Text(entry.notice).font(.system(size: 16, design: .monospaced)).textSelection(.enabled)
+            Text(entry.notice).font(.scaled(16, design: .monospaced)).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(16)
                 .msCard()
         }

@@ -25,7 +25,7 @@ struct MobileConnectOnboardingSheet: View {
                             UserDefaults.standard.set(true, forKey: Self.optOutKey(id))
                             dismiss()
                         }
-                        .font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.muted)
+                        .font(.scaled(15, weight: .medium)).foregroundStyle(T3M.muted)
                         .frame(maxWidth: .infinity)
                     }
                 }
@@ -93,17 +93,17 @@ struct MobilePRAppAccessNotice: View {
                 let owner = repository.split(separator: "/").first.map(String.init) ?? repository
                 VStack(alignment: .leading, spacing: 4) {
                     Text("\(s.appName) isn't installed on \(owner), so requests here use your own GitHub login and its lower rate limit.")
-                        .font(.system(size: 14)).foregroundStyle(T3M.muted)
+                        .font(.scaled(14)).foregroundStyle(T3M.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     Button { openURL(install) } label: {
-                        Text("Install on \(owner)").font(.system(size: 14, weight: .bold)).foregroundStyle(T3M.fg)
+                        Text("Install on \(owner)").font(.scaled(14, weight: .bold)).foregroundStyle(T3M.fg)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(.isLink)
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
             }
         }
         .task(id: repository) { await load() }

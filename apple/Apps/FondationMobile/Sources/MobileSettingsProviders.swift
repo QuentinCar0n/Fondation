@@ -50,7 +50,7 @@ struct MobileSettingsProviders: View {
         MSPage(spacing: 21) {
             if limited || MSTest.on("providers-limited") {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Limited permissions").font(.system(size: 16, weight: .semibold))
+                    Text("Limited permissions").font(.scaled(16, weight: .semibold))
                     Text("View only. Settings can't be changed from this session.").font(MSType.footnote).foregroundStyle(T3M.muted)
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
@@ -137,7 +137,7 @@ struct MobileSettingsProviders: View {
     }
 
     private var optionsLabel: some View {
-        Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold))
+        Image(systemName: "ellipsis").font(.scaled(15, weight: .semibold))
             .frame(width: 36, height: 36).background(Color.white.opacity(0.08), in: Circle())
     }
 
@@ -201,7 +201,7 @@ struct MobileSettingsProviders: View {
                 // T3 : pastille Connect seulement pour un fournisseur à identifiants (usesCredentials).
                 if p.available && p.models.isEmpty && p.authRequired == "credentials" && cfg?.enabled != false {
                     Button("Connect") { connecting = p }
-                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                        .font(.scaled(15, weight: .semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 14).frame(height: 36).background(T3M.primary, in: Capsule())
                         .buttonStyle(.plain)
                         .accessibilityLabel("Connect to \(p.label)")
@@ -295,7 +295,7 @@ struct MobileSettingsClaudeAccountForm: View {
                         Text("Claude config folder").font(MSType.footnoteMedium).foregroundStyle(T3M.muted)
                         TextField("Config folder, e.g. ~/.claude-work", text: $folder)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .font(.system(size: 15, design: .monospaced))
+                            .font(.scaled(15, design: .monospaced))
                             .accessibilityLabel("Claude config folder")
                     }.padding(.horizontal, 16).padding(.vertical, 11)
                 }

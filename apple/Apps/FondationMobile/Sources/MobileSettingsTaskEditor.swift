@@ -296,7 +296,7 @@ struct MobileSettingsTaskEditor: View {
         let inactive: Bool = saving || !store.isConnected || taskMissing || (o.mode == "webhook" && enabled && webhookDenial != nil)
         return Button(action: save) {
             Text(label)
-                .font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                .font(.scaled(16, weight: .semibold)).foregroundStyle(.white)
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .background(T3M.primary, in: Capsule())
         }
@@ -469,7 +469,7 @@ struct MobileSettingsTaskEditor: View {
                 let url = copyable ? store.baseURL.appendingPathComponent("api/hooks/\(t.webhookToken)").absoluteString : "/api/hooks/\(t.webhookToken)"
                 Button {
                     UIPasteboard.general.string = url
-                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    Haptics.success()
                     copied = true
                     Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
                 } label: {
@@ -485,7 +485,7 @@ struct MobileSettingsTaskEditor: View {
                 .accessibilityHint("Copies the URL to the clipboard")
                 Button(rotating ? "Rotating…" : "Rotate URL", role: .destructive) { confirmRotate = true }
                     .disabled(rotating || saving)
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.scaled(16, weight: .medium))
                     .frame(minHeight: 40)
             } else {
                 Text("Save the task to get its webhook URL.").font(MSType.footnote).foregroundStyle(T3M.muted)
@@ -571,7 +571,7 @@ struct MobileSettingsTaskEditor: View {
             Text(label).font(MSType.body).foregroundStyle(T3M.fg)
             Spacer(minLength: 8)
             Text(value).font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(1)
-            Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.chevron)
+            Image(systemName: "chevron.down").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.chevron)
         }
         .padding(.horizontal, MSMetrics.hig.hPad).frame(minHeight: MSMetrics.hig.minRow).contentShape(Rectangle())
     }
@@ -586,7 +586,7 @@ struct MobileSettingsTaskEditor: View {
                 Text(label).font(MSType.body).foregroundStyle(T3M.fg)
                 Spacer()
                 Text(value).font(MSType.footnote).foregroundStyle(T3M.muted)
-                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.chevron)
+                Image(systemName: "chevron.right").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.chevron)
             }
             .padding(.horizontal, MSMetrics.hig.hPad).frame(minHeight: MSMetrics.hig.minRow).contentShape(Rectangle())
         }

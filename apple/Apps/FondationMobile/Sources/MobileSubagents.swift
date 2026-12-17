@@ -96,16 +96,16 @@ struct MobileBackgroundWorkLine: View {
             HStack(spacing: 6) {
                 Button { sheet = true } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "terminal").font(.system(size: 12))
-                        Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                        Image(systemName: "terminal").font(.scaled(12))
+                        Text(title).font(.scaled(12, weight: .medium)).lineLimit(1)
                     }
                     .foregroundStyle(T3M.muted)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(title): \(items.map(\.title).joined(separator: ", "))")
-                Text("·").font(.system(size: 12)).foregroundStyle(T3M.muted).accessibilityHidden(true)
+                Text("·").font(.scaled(12)).foregroundStyle(T3M.muted).accessibilityHidden(true)
                 Button { stop(items) } label: {
-                    Text(stopping ? "Stopping..." : "Stop").font(.system(size: 12, weight: .medium)).foregroundStyle(T3M.fg)
+                    Text(stopping ? "Stopping..." : "Stop").font(.scaled(12, weight: .medium)).foregroundStyle(T3M.fg)
                 }
                 .buttonStyle(.plain)
                 .disabled(stopping)
@@ -146,12 +146,12 @@ struct MobileBackgroundWorkSheet: View {
                 VStack(spacing: 0) {
                     if items.isEmpty {
                         Text("Nothing running in the background.")
-                            .font(.system(size: 14)).foregroundStyle(T3M.muted)
+                            .font(.scaled(14)).foregroundStyle(T3M.muted)
                             .frame(maxWidth: .infinity).padding(.top, 24)
                     }
                     if !items.isEmpty {
                         // [w4] T3 ThreadBackgroundWorkSheet : section « Subagents ».
-                        Text("Subagents").font(.system(size: 14, weight: .bold)).foregroundStyle(T3M.fg)
+                        Text("Subagents").font(.scaled(14, weight: .bold)).foregroundStyle(T3M.fg)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
                             .accessibilityAddTraits(.isHeader)
                     }
@@ -162,14 +162,14 @@ struct MobileBackgroundWorkSheet: View {
                         Button { onOpen(t.id) } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: request != nil ? "person.crop.circle.badge.exclamationmark" : "person.2")
-                                    .font(.system(size: 15)).foregroundStyle(request != nil ? T3M.warning : T3M.muted)
+                                    .font(.scaled(15)).foregroundStyle(request != nil ? T3M.warning : T3M.muted)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(request.map { "Waiting on you · \($0)" } ?? t.title)
-                                        .font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(2)
-                                    Text(request ?? "Subagent").font(.system(size: 12)).foregroundStyle(request != nil ? T3M.warning : T3M.muted)
+                                        .font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(2)
+                                    Text(request ?? "Subagent").font(.scaled(12)).foregroundStyle(request != nil ? T3M.warning : T3M.muted)
                                 }
                                 Spacer(minLength: 8)
-                                Image(systemName: "chevron.right").font(.system(size: 12)).foregroundStyle(T3M.chevron)
+                                Image(systemName: "chevron.right").font(.scaled(12)).foregroundStyle(T3M.chevron)
                             }
                             .padding(.vertical, 14)
                             .contentShape(Rectangle())
@@ -226,16 +226,16 @@ struct MobileSubagentBar: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         MobileProviderLogo(provider: thread.providerInstanceId, size: 16)
-                        Text(modelLabel).font(.system(size: 14, weight: .bold)).foregroundStyle(T3M.fg).lineLimit(1)
+                        Text(modelLabel).font(.scaled(14, weight: .bold)).foregroundStyle(T3M.fg).lineLimit(1)
                     }
-                    Text(statusText).font(.system(size: 12)).monospacedDigit().foregroundStyle(T3M.muted).lineLimit(1)
+                    Text(statusText).font(.scaled(12)).monospacedDigit().foregroundStyle(T3M.muted).lineLimit(1)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(modelLabel) subagent, \(statusLabel). It runs on its own and cannot take messages.")
                 Spacer(minLength: 8)
                 // [threads-B] ProviderSubagentBar "Work": NativeChildWorkSheet (read-only work of this agent's subagents).
                 Button { inspecting = true } label: {
-                    Text("Work").font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
+                    Text("Work").font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg)
                         .padding(.horizontal, 16).frame(height: 44)
                         .background(Capsule().fill(Color.white.opacity(0.08)))
                 }
@@ -245,7 +245,7 @@ struct MobileSubagentBar: View {
                 }
                 if let pid = thread.parentThreadId {
                     Button { MobileSubagents.open(pid, store: store, embedded: embedded) } label: {
-                        Text("Open parent").font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
+                        Text("Open parent").font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg)
                             .padding(.horizontal, 16).frame(height: 44)
                             .background(Capsule().fill(Color.white.opacity(0.08)))
                     }

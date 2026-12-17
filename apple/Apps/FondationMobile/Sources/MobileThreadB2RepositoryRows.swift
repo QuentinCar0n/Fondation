@@ -83,7 +83,7 @@ struct MobileThreadB2RepositoryRows: View {
                     if explainsEmpty {
                         Text(taskFolder == nil ? "Repositories appear here once this thread changes them."
                              : "This thread has no repository worktrees yet.")
-                            .font(.system(size: 13)).foregroundStyle(T3M.muted)
+                            .font(.scaled(13)).foregroundStyle(T3M.muted)
                     }
                     let all = rows
                     let shown = showAll || all.count <= Self.visibleCount ? all : Array(all.prefix(Self.visibleCount))
@@ -100,7 +100,7 @@ struct MobileThreadB2RepositoryRows: View {
                     if hidden > 0 || (showAll && all.count > Self.visibleCount) {
                         Button { showAll.toggle() } label: {
                             Label {
-                                Text(showAll ? "Show fewer" : "Show \(hidden) more").font(.system(size: 15)).foregroundStyle(T3M.fg)
+                                Text(showAll ? "Show fewer" : "Show \(hidden) more").font(.scaled(15)).foregroundStyle(T3M.fg)
                             } icon: { Image(systemName: showAll ? "chevron.up" : "chevron.down").foregroundStyle(T3M.fg) }
                         }
                     }
@@ -109,11 +109,11 @@ struct MobileThreadB2RepositoryRows: View {
                             Label {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(addingName.map { "Adding a worktree of \($0)…" } ?? "Other repositories…")
-                                        .font(.system(size: 15)).foregroundStyle(T3M.fg)
+                                        .font(.scaled(15)).foregroundStyle(T3M.fg)
                                     if !pickerOpen && addingName == nil {
                                         Text(taskFolder == nil ? "Add a tracked repository to this thread"
                                              : "Add a worktree of a tracked repository")
-                                            .font(.system(size: 12)).foregroundStyle(T3M.muted)
+                                            .font(.scaled(12)).foregroundStyle(T3M.muted)
                                     }
                                 }
                             } icon: { Image(systemName: "folder.badge.plus").foregroundStyle(T3M.fg) }
@@ -121,12 +121,12 @@ struct MobileThreadB2RepositoryRows: View {
                         .disabled(addingName != nil)
                         if pickerOpen {
                             if others.isEmpty {
-                                Text("No other repositories").font(.system(size: 13)).foregroundStyle(T3M.muted)
+                                Text("No other repositories").font(.scaled(13)).foregroundStyle(T3M.muted)
                             } else {
                                 ForEach(others) { repo in
                                     Button { pick(repo) } label: {
                                         Label {
-                                            Text(repo.name).font(.system(size: 15)).foregroundStyle(T3M.fg)
+                                            Text(repo.name).font(.scaled(15)).foregroundStyle(T3M.fg)
                                         } icon: { Image(systemName: "plus").foregroundStyle(T3M.fg) }
                                     }
                                 }
@@ -148,8 +148,8 @@ struct MobileThreadB2RepositoryRows: View {
     private func rowLabel(_ row: Row) -> some View {
         let description = statuses[row.path]?.description ?? RepositoryRowStatus.description(nil)
         return VStack(alignment: .leading, spacing: 2) {
-            Text(row.name).font(.system(size: 15)).foregroundStyle(T3M.fg)
-            Text(description).font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
+            Text(row.name).font(.scaled(15)).foregroundStyle(T3M.fg)
+            Text(description).font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(1)
         }
         .task(id: row.path) {
             if statuses[row.path] == nil { statuses[row.path] = await store.repositoryStatus(threadId: threadId, path: row.path) }

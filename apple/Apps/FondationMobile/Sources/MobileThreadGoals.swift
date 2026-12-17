@@ -107,11 +107,11 @@ struct MobileThreadGoalPill: View {
         return HStack(spacing: 8) {
             Button { sheetOpen = true } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "target").font(.system(size: 13)).foregroundStyle(T3M.fg)
+                    Image(systemName: "target").font(.scaled(13)).foregroundStyle(T3M.fg)
                     (Text(title).foregroundStyle(T3M.fg)
                         + Text(v.usage.map { " · \($0)" } ?? "").foregroundStyle(T3M.muted)
-                        + Text(objective.isEmpty ? "" : " · \(objective)").font(.system(size: 12)).foregroundStyle(T3M.muted))
-                        .font(.system(size: 12, weight: .medium)).monospacedDigit().lineLimit(1)
+                        + Text(objective.isEmpty ? "" : " · \(objective)").font(.scaled(12)).foregroundStyle(T3M.muted))
+                        .font(.scaled(12, weight: .medium)).monospacedDigit().lineLimit(1)
                 }
                 .contentShape(Rectangle())
             }
@@ -131,7 +131,7 @@ struct MobileThreadGoalPill: View {
         Button {
             Task { await goals.run(store, threadId: thread.id, command: command) }
         } label: {
-            Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(T3M.fg)
+            Text(title).font(.scaled(12, weight: .medium)).foregroundStyle(T3M.fg)
                 .padding(.horizontal, 10).frame(height: 28)
                 .background(T3M.groupedCard, in: Capsule())
         }
@@ -155,20 +155,19 @@ struct MobileThreadGoalSheet: View {
             List {
                 if let v, let goal = v.goal {
                     Section("Goal objective") {
-                        Text(goal.objective).font(.system(size: 16)).foregroundStyle(T3M.fg).textSelection(.enabled)
+                        Text(goal.objective).font(.scaled(16)).foregroundStyle(T3M.fg).textSelection(.enabled)
                     }
                     if let usage = v.usage {
                         Section("Usage") {
                             HStack(spacing: 10) {
-                                Image(systemName: "chart.bar.xaxis").font(.system(size: 15)).foregroundStyle(T3M.muted)
-                                Text(usage).font(.system(size: 16)).monospacedDigit().foregroundStyle(T3M.fg).textSelection(.enabled)
+                                Image(systemName: "chart.bar.xaxis").font(.scaled(15)).foregroundStyle(T3M.muted)
+                                Text(usage).font(.scaled(16)).monospacedDigit().foregroundStyle(T3M.fg).textSelection(.enabled)
                             }
                         }
                     }
                     Section {
                         Button {
-                            UIPasteboard.general.string = goal.objective
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            MobileCopy.copy(goal.objective)
                         } label: { Label("Copy goal", systemImage: "doc.on.doc").foregroundStyle(T3M.fg) }
                         if v.canResume {
                             Button {

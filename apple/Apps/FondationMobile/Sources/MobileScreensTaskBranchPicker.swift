@@ -60,7 +60,7 @@ struct MobileScreensTaskBranchPicker: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(b.name).foregroundStyle(T3M.fg)
                                     if let badge = badge(b) {
-                                        Text(badge).font(.system(size: 11, weight: .medium)).foregroundStyle(T3M.muted)
+                                        Text(badge).font(.scaled(11, weight: .medium)).foregroundStyle(T3M.muted)
                                     }
                                 }
                                 Spacer()

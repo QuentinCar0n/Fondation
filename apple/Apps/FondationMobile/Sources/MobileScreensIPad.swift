@@ -79,11 +79,11 @@ struct MobileScreensWorkspaceEmptyDetail: View {
         VStack {
             if let onAddConnection {
                 VStack(spacing: 12) {
-                    Text("No environments connected").font(.system(size: 20, weight: .bold)).foregroundStyle(T3M.fg)
+                    Text("No environments connected").font(.scaled(20, weight: .bold)).foregroundStyle(T3M.fg)
                     Text("Add an environment to load projects and start coding sessions.")
-                        .font(.system(size: 16)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                        .font(.scaled(16)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
                     Button(action: onAddConnection) {
-                        Label("Add environment", systemImage: "plus").font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
+                        Label("Add environment", systemImage: "plus").font(.scaled(16, weight: .bold)).foregroundStyle(.white)
                             .padding(.horizontal, 20).padding(.vertical, 14)
                             .background(T3M.primary, in: Capsule())
                     }
@@ -92,14 +92,14 @@ struct MobileScreensWorkspaceEmptyDetail: View {
                 .frame(maxWidth: 430)
             } else {
                 VStack(spacing: 12) {
-                    Image(systemName: "sidebar.left").font(.system(size: 34)).foregroundStyle(T3.hex(0x5A5A5A))
+                    Image(systemName: "sidebar.left").font(.scaled(34)).foregroundStyle(T3.hex(0x5A5A5A))
                         .accessibilityHidden(true)
-                    Text(title).font(.system(size: 20, weight: .bold)).foregroundStyle(T3M.fg).multilineTextAlignment(.center)
+                    Text(title).font(.scaled(20, weight: .bold)).foregroundStyle(T3M.fg).multilineTextAlignment(.center)
                         .accessibilityAddTraits(.isHeader)
-                    Text(detail).font(.system(size: 16)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                    Text(detail).font(.scaled(16)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
                     if let onNewThread, tab == .chats {
                         Button(action: onNewThread) {
-                            Text("New chat").font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
+                            Text("New chat").font(.scaled(16, weight: .bold)).foregroundStyle(.white)
                                 .padding(.horizontal, 20).padding(.vertical, 12)
                                 .background(T3M.primary, in: Capsule())
                         }
@@ -114,7 +114,7 @@ struct MobileScreensWorkspaceEmptyDetail: View {
         // [w4] T3 WorkspaceListEmptyDetail : barre de titre « Threads » au-dessus du détail vide des fils.
         .overlay(alignment: .topLeading) {
             if tab == .chats {
-                Text(uiMode == .simple ? "Chats" : "Threads").font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.fg)
+                Text(uiMode == .simple ? "Chats" : "Threads").font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.leading, 64).padding(.top, 14)
             }
@@ -231,9 +231,9 @@ struct MobileScreensSidebarToggleButton: View {
     @AppStorage("fondation.ipad.sidebarVisible") private var sidebarVisible = true
 
     var body: some View {
-        Button { withAnimation(.easeOut(duration: 0.25)) { sidebarVisible.toggle() } } label: {
+        Button { withAnimation(MobileMotion.snappy) { sidebarVisible.toggle() } } label: {
             Image(systemName: sidebarVisible && wide ? "arrow.up.left.and.arrow.down.right" : "sidebar.left")
-                .font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.fg)
+                .font(.scaled(16, weight: .medium)).foregroundStyle(T3M.fg)
                 .frame(width: 44, height: 44)
                 .mobileScreensGlass(Circle(), interactive: true)
         }
@@ -252,7 +252,7 @@ struct MobileScreensSidebarToggleItem: ViewModifier {
             content.toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     // Bouton de barre natif (style de la barre, pas de .plain : la barre gère l'appui).
-                    Button { withAnimation(.easeOut(duration: 0.25)) { sidebarVisible.toggle() } } label: {
+                    Button { withAnimation(MobileMotion.snappy) { sidebarVisible.toggle() } } label: {
                         Image(systemName: sidebarVisible && split.wide ? "arrow.up.left.and.arrow.down.right" : "sidebar.left")
                             .foregroundStyle(T3M.fg)
                     }
@@ -283,13 +283,13 @@ struct MobileScreensWorkspaceNoTabs: View {
     let onEdit: () -> Void
     var body: some View {
         VStack(spacing: 12) {
-            Text("All sections are hidden").font(.system(size: 20, weight: .bold)).foregroundStyle(T3M.fg)
+            Text("All sections are hidden").font(.scaled(20, weight: .bold)).foregroundStyle(T3M.fg)
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
             Text("Show a section to add it back to navigation.")
-                .font(.system(size: 16)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                .font(.scaled(16)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
             Button(action: onEdit) {
-                Text("Edit navigation tabs").font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
+                Text("Edit navigation tabs").font(.scaled(16, weight: .bold)).foregroundStyle(.white)
                     .padding(.horizontal, 20).padding(.vertical, 12)
                     .background(T3M.primary, in: Capsule())
             }
@@ -326,11 +326,11 @@ struct MobileScreensSidebarListEmpty: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(text).font(.system(size: 14)).foregroundStyle(T3M.muted)
+            Text(text).font(.scaled(14)).foregroundStyle(T3M.muted)
                 .padding(.horizontal, 8).padding(.vertical, 16)
             if state == .noEnvironment, let onAddEnvironment {
                 Button(action: onAddEnvironment) {
-                    Label("Add environment", systemImage: "plus").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                    Label("Add environment", systemImage: "plus").font(.scaled(14, weight: .semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 14).padding(.vertical, 8)
                         .background(T3M.primary, in: Capsule())
                 }
@@ -425,15 +425,15 @@ struct MobileScreensRenderFailureView: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: "exclamationmark.triangle").font(.system(size: 30)).foregroundStyle(T3M.warning)
+            Image(systemName: "exclamationmark.triangle").font(.scaled(30)).foregroundStyle(T3M.warning)
                 .accessibilityHidden(true)
-            Text(title).font(.system(size: 20, weight: .bold)).foregroundStyle(T3M.fg).multilineTextAlignment(.center)
+            Text(title).font(.scaled(20, weight: .bold)).foregroundStyle(T3M.fg).multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
             Text("Try again. If it keeps happening, copy the details for a bug report.")
-                .font(.system(size: 15)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                .font(.scaled(15)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
             HStack(spacing: 10) {
                 Button(action: onRetry) {
-                    Text("Try again").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+                    Text("Try again").font(.scaled(15, weight: .bold)).foregroundStyle(.white)
                         .padding(.horizontal, 18).padding(.vertical, 11)
                         .background(T3M.primary, in: Capsule())
                 }
@@ -442,7 +442,7 @@ struct MobileScreensRenderFailureView: View {
                     UIPasteboard.general.string = details
                     copied = true
                 } label: {
-                    Text(copied ? "Copied" : "Copy details").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg)
+                    Text(copied ? "Copied" : "Copy details").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
                         .padding(.horizontal, 18).padding(.vertical, 11)
                         .background(T3.hex(0x1F1F1F), in: Capsule())
                 }
@@ -450,7 +450,7 @@ struct MobileScreensRenderFailureView: View {
                 .accessibilityLabel("Copy details")
             }
             if let exit {
-                Button(exit.label, action: exit.run).font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.primary)
+                Button(exit.label, action: exit.run).font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.primary)
             }
         }
         .padding(28)

@@ -26,7 +26,7 @@ struct MobileBotScreenTab: View {
                 capture
                 if let updatedAt {
                     Text("Captured \(updatedAt.formatted(date: .omitted, time: .standard))")
-                        .font(.system(size: 12)).foregroundStyle(T3M.muted)
+                        .font(.scaled(12)).foregroundStyle(T3M.muted)
                 }
             }
             .padding(16)
@@ -92,11 +92,11 @@ struct MobileBotScreenTab: View {
                 .accessibilityLabel("Latest screenshot taken by \(bot.name)\(cardTarget != nil ? ", target ringed" : "")")
         } else {
             VStack(spacing: 8) {
-                Image(systemName: "rectangle.dashed").font(.system(size: 30, weight: .light)).foregroundStyle(T3M.tertiary)
+                Image(systemName: "rectangle.dashed").font(.scaled(30, weight: .light)).foregroundStyle(T3M.tertiary)
                     .accessibilityHidden(true)
-                Text("No screenshot yet").font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg)
+                Text("No screenshot yet").font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.fg)
                 Text("When \(bot.name) looks at the screen, its latest capture shows here and updates as it works.")
-                    .font(.system(size: 14)).foregroundStyle(T3M.muted)
+                    .font(.scaled(14)).foregroundStyle(T3M.muted)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 320)
             }

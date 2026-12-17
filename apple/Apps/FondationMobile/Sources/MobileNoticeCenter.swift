@@ -263,7 +263,7 @@ struct MobileNotificationInbox: View {
                         .disabled(center.unreadCount == 0)
                     Button("Clear all", systemImage: "trash", role: .destructive) { askClear = true }
                         .disabled(center.inbox.isEmpty)
-                } label: { Image(systemName: "ellipsis.circle") }
+                } label: { Image(systemName: "ellipsis") }
                 .accessibilityLabel("More")
             }
         }
@@ -281,7 +281,7 @@ struct MobileNotificationInbox: View {
         } label: {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: e.event.icon)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.scaled(15, weight: .semibold))
                     .foregroundStyle(e.event.tint)
                     .frame(width: 30, height: 30)
                     .background(e.event.tint.opacity(0.15), in: Circle())

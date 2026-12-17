@@ -1537,7 +1537,7 @@ struct MobileShellView: View {
             }
             .mobileHostActionsHook(store: store) // Relaunch Mac app / Restart service (MobileHostRelaunch.swift)
         } else if store.isConnected, let err = store.lastError, err != dismissedError {
-            MobileErrorBanner(message: err) { dismissedError = err }
+            MobileErrorBanner(message: err, onRetry: { dismissedError = err; Task { await store.retryAfterError() } }) { dismissedError = err }
         }
     }
 
@@ -2065,7 +2065,7 @@ struct MobileShellView: View {
             MobileThreadConnectionStatus(store: store).mobileHostActionsHook(store: store) // MobileHostRelaunch.swift
                 .frame(width: colWidth).padding(.bottom, 8)
             if store.isConnected, MobileConnectionPhase.of(store) == .connected, let err = store.lastError, err != dismissedError {
-                MobileErrorBanner(message: err) { dismissedError = err }.frame(width: colWidth).padding(.bottom, 8)
+                MobileErrorBanner(message: err, onRetry: { dismissedError = err; Task { await store.retryAfterError() } }) { dismissedError = err }.frame(width: colWidth).padding(.bottom, 8)
             }
             // T3 ReadAloudBar au-dessus du composer replié aussi (le composer déplié l'affiche lui-même).
             if voice.currentText != nil, !(isPad || composerExpanded) {

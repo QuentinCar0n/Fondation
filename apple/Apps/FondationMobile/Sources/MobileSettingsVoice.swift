@@ -73,7 +73,7 @@ struct MobileSettingsVoice: View {
                     switch permission {
                     case .granted: MSRowLayout(icon: "mic", label: "Microphone access", detail: "Allowed")
                     case .denied:
-                        MSActionRow(icon: "gear", label: "Open Settings", chevron: false) {
+                        MSActionRow(icon: "gearshape", label: "Open Settings", chevron: false) {
                             if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
                         }
                     default:
@@ -254,7 +254,7 @@ struct MobileSettingsVoiceModels: View {
 
     private func empty(_ title: String, _ detail: String, action: String? = nil) -> some View {
         VStack(spacing: 8) {
-            Text(title).font(.system(size: 17, weight: .semibold))
+            Text(title).font(.scaled(17, weight: .semibold))
             Text(detail).font(MSType.footnote).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
             if let action { MSTextButton(label: action) { Task { await voice.load(store) } } }
         }
@@ -393,7 +393,7 @@ struct MobileSettingsCloudVoiceProvider: View {
                         ForEach(showAll ? shown : Array(shown.prefix(6)), id: \.self) { m in
                             Button { model = m } label: {
                                 HStack {
-                                    Text(m).font(.system(size: 16)).foregroundStyle(T3M.fg)
+                                    Text(m).font(.scaled(16)).foregroundStyle(T3M.fg)
                                     Spacer()
                                     if model == m { Image(systemName: "checkmark").foregroundStyle(T3M.primary) }
                                 }

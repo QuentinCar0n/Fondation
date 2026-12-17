@@ -46,16 +46,16 @@ struct MobileAutomationsEntry: View {
                                 tint: automations.automations.first?.tint ?? ["#1e3a8a", "#7c3aed"], size: 30)
                     .frame(width: 44, alignment: .leading)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Automations").font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg)
-                    Text(summary).font(.system(size: 13))
+                    Text("Automations").font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.fg)
+                    Text(summary).font(.scaled(13))
                         .foregroundStyle(automations.stopped ? FondationPalette.diffRed : T3M.muted).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if automations.needsReviewTotal > 0 { AutomationReviewBadge(automations.needsReviewTotal) }
-                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(T3M.chevron)
+                Image(systemName: "chevron.right").font(.scaled(14, weight: .semibold)).foregroundStyle(T3M.chevron)
             }
             .padding(.horizontal, 16).padding(.vertical, 11)
-            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(MobileRowPressStyle())
@@ -69,12 +69,12 @@ struct MobileAutomationsEntry: View {
         VStack(spacing: 0) {
             Button { MobileScreens.replaceRoot(.automations) } label: {
                 HStack(spacing: 6) {
-                    Text("Automations").font(.system(size: 13, weight: .medium))
+                    Text("Automations").font(.scaled(13, weight: .medium))
                     Spacer()
                     if automations.stopped {
-                        Text("All stopped").font(.system(size: 12, weight: .medium)).foregroundStyle(FondationPalette.diffRed)
+                        Text("All stopped").font(.scaled(12, weight: .medium)).foregroundStyle(FondationPalette.diffRed)
                     }
-                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(T3M.chevron)
+                    Image(systemName: "chevron.right").font(.scaled(11, weight: .semibold)).foregroundStyle(T3M.chevron)
                 }
                 .foregroundStyle(T3M.muted)
                 .padding(.horizontal, 20).frame(height: 32)
@@ -87,7 +87,7 @@ struct MobileAutomationsEntry: View {
                 Button { MobileScreens.replaceRoot(.automation(id: a.id)) } label: {
                     HStack(spacing: 10) {
                         AutomationGlyph(glyph: a.glyph, tint: a.tint, size: 22, dimmed: !a.enabled)
-                        Text(a.name).font(.system(size: 15, weight: active ? .semibold : .regular))
+                        Text(a.name).font(.scaled(15, weight: active ? .semibold : .regular))
                             .foregroundStyle(a.enabled ? T3M.fg : T3M.muted).lineLimit(1)
                         Spacer(minLength: 4)
                         if a.needsReview > 0 { AutomationReviewBadge(a.needsReview) }
@@ -133,8 +133,17 @@ struct MobileAutomationsList: View {
                     .listRowBackground(T3M.groupedCard)
             }
             Section {
-                if automations.automations.isEmpty {
-                    Text("No automation yet. Start from a template.").foregroundStyle(T3M.muted)
+                if !automations.available && automations.lastError == nil {
+                    ProgressView().frame(maxWidth: .infinity)
+                } else if let error = automations.lastError, automations.automations.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Couldn't load automations").foregroundStyle(T3M.fg)
+                        Text(error).font(.footnote).foregroundStyle(T3M.muted)
+                        Button("Try again") { Task { _ = await automations.load() } }
+                    }
+                } else if automations.automations.isEmpty {
+                    Text("Let the night shift fix bugs: an automation picks labeled issues and fixes them while you sleep. Start from a template below.")
+                        .foregroundStyle(T3M.muted)
                 }
                 ForEach(automations.automations) { a in
                     Button { MobileScreens.push(.automation(id: a.id)) } label: { MobileAutomationRow(automation: a) }
@@ -189,12 +198,12 @@ struct MobileAutomationRow: View {
         HStack(spacing: 12) {
             AutomationGlyph(glyph: automation.glyph, tint: automation.tint, size: 34, dimmed: !automation.enabled)
             VStack(alignment: .leading, spacing: 2) {
-                Text(automation.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg).lineLimit(1)
-                Text(automation.nightPill()).font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(1)
+                Text(automation.name).font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.fg).lineLimit(1)
+                Text(automation.nightPill()).font(.scaled(13)).foregroundStyle(T3M.muted).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if automation.needsReview > 0 { AutomationReviewBadge(automation.needsReview) }
-            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.chevron)
+            Image(systemName: "chevron.right").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.chevron)
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
@@ -228,8 +237,8 @@ struct MobileAutomationPage: View {
                         HStack(spacing: 12) {
                             AutomationGlyph(glyph: d.automation.glyph, tint: d.automation.tint, size: 40, dimmed: !d.automation.enabled)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(d.automation.scopeLine).font(.system(size: 13)).foregroundStyle(T3M.muted)
-                                Text("label \(d.automation.settings.label)").font(.system(size: 13, design: .monospaced)).foregroundStyle(T3M.muted)
+                                Text(d.automation.scopeLine).font(.scaled(13)).foregroundStyle(T3M.muted)
+                                Text("label \(d.automation.settings.label)").font(.scaled(13, design: .monospaced)).foregroundStyle(T3M.muted)
                             }
                         }
                         AutomationNightPill(text: d.automation.nightPill(), running: d.automation.running)
@@ -286,8 +295,8 @@ struct MobileAutomationPage: View {
                 Button { open(item) } label: {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("#\(item.number) \(item.title)").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg).lineLimit(2)
-                            Text(item.reviewLine).font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(1)
+                            Text("#\(item.number) \(item.title)").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg).lineLimit(2)
+                            Text(item.reviewLine).font(.scaled(13)).foregroundStyle(T3M.muted).lineLimit(1)
                         }
                         Spacer(minLength: 6)
                         if opening == item.id { ProgressView().controlSize(.small) } else { AutomationStatusTag(item.itemStatus) }
@@ -326,10 +335,10 @@ struct MobileAutomationPage: View {
             }
             ForEach(Array(d.queue.enumerated()), id: \.element.key) { i, q in
                 HStack(spacing: 10) {
-                    Text("#\(q.number)").font(.system(size: 13, design: .monospaced)).foregroundStyle(T3M.muted)
+                    Text("#\(q.number)").font(.scaled(13, design: .monospaced)).foregroundStyle(T3M.muted)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(q.title).font(.system(size: 15)).foregroundStyle(T3M.fg).lineLimit(2)
-                        Text(q.projectName + (q.attempts > 0 ? " · \(q.attempts) tried" : "")).font(.system(size: 12)).foregroundStyle(T3M.muted)
+                        Text(q.title).font(.scaled(15)).foregroundStyle(T3M.fg).lineLimit(2)
+                        Text(q.projectName + (q.attempts > 0 ? " · \(q.attempts) tried" : "")).font(.scaled(12)).foregroundStyle(T3M.muted)
                     }
                 }
                 .swipeActions(edge: .trailing) {
@@ -354,7 +363,7 @@ struct MobileAutomationPage: View {
             stat("Fixed this week", "\(d.stats.fixedThisWeek)")
             stat("Success rate", AutomationFormat.percent(d.stats.successRate))
             stat("Avg time / issue", AutomationFormat.minutes(d.stats.avgMinutes))
-            stat("Cost last night", d.stats.costLastNight.map(AutomationFormat.cost) ?? "—")
+            stat("Cost last night", d.stats.costLastNight.map(AutomationFormat.cost) ?? "None")
         }
         .listRowBackground(T3M.groupedCard)
     }
@@ -389,7 +398,7 @@ struct MobileAutomationRunsSections: View {
                             Text(AutomationFormat.cost(row.run.spentUsd)).font(.body.monospacedDigit()).foregroundStyle(T3M.muted)
                         }
                         Text("\(row.digest.fixed) fixed · \(row.digest.failed) failed · \(row.digest.blocked) blocked · \(row.run.stopReasonLabel)")
-                            .font(.system(size: 13)).foregroundStyle(T3M.muted)
+                            .font(.scaled(13)).foregroundStyle(T3M.muted)
                     }
                 }
             }
@@ -404,7 +413,7 @@ struct MobileAutomationRunsSections: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("#\(item.number) \(item.title)").foregroundStyle(T3M.fg).lineLimit(1)
                                 Text("\(item.projectName) · \(AutomationFormat.duration(ms: item.durationMs)) · \(AutomationFormat.cost(item.costUsd))")
-                                    .font(.system(size: 12)).foregroundStyle(T3M.muted)
+                                    .font(.scaled(12)).foregroundStyle(T3M.muted)
                             }
                             Spacer()
                             AutomationStatusTag(item.itemStatus)
@@ -473,7 +482,7 @@ struct MobileAutomationSettingsSections: View {
                             HStack {
                                 VStack(alignment: .leading) {
                                     Text(p.name).foregroundStyle(T3M.fg)
-                                    if let r = p.repo { Text(r).font(.system(size: 12)).foregroundStyle(T3M.muted) }
+                                    if let r = p.repo { Text(r).font(.scaled(12)).foregroundStyle(T3M.muted) }
                                 }
                                 Spacer()
                                 if chosen.contains(p.id) { Image(systemName: "checkmark").foregroundStyle(AutomationColors.pink) }
@@ -563,14 +572,14 @@ struct MobileAutomationGallery: View {
                                 AutomationGlyph(glyph: t.glyph, tint: t.tint, size: 34, dimmed: !t.available)
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack {
-                                        Text(t.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(t.available ? T3M.fg : T3M.muted)
+                                        Text(t.name).font(.scaled(16, weight: .semibold)).foregroundStyle(t.available ? T3M.fg : T3M.muted)
                                         if !t.available {
-                                            Text("Coming soon").font(.system(size: 11, weight: .medium)).foregroundStyle(T3M.muted)
+                                            Text("Coming soon").font(.scaled(11, weight: .medium)).foregroundStyle(T3M.muted)
                                                 .padding(.horizontal, 6).padding(.vertical, 2).background(Capsule().fill(T3M.fg.opacity(0.08)))
                                         }
                                     }
-                                    Text(t.summary).font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(3)
-                                    Text(t.meta).font(.system(size: 12)).foregroundStyle(T3M.muted.opacity(0.8))
+                                    Text(t.summary).font(.scaled(13)).foregroundStyle(T3M.muted).lineLimit(3)
+                                    Text(t.meta).font(.scaled(12)).foregroundStyle(T3M.muted.opacity(0.8))
                                 }
                                 Spacer(minLength: 0)
                                 if creating && t.available { ProgressView() }

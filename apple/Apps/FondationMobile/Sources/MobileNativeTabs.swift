@@ -52,9 +52,9 @@ struct MobileChooseProjectScreen: View {
                 if store.shell == nil || (listed.isEmpty && (store.shellIsStale || !store.isConnected)) {
                     VStack(spacing: 8) {
                         ProgressView().padding(.bottom, 4)
-                        Text("Loading environments").font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg)
+                        Text("Loading environments").font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg)
                         Text("Checking saved environments on this device.")
-                            .font(.system(size: 14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                            .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
                     }
                     .padding(.vertical, 28).padding(.horizontal, 24)
                     .frame(maxWidth: .infinity)
@@ -66,7 +66,7 @@ struct MobileChooseProjectScreen: View {
                     if share.current == nil {
                         group {
                             projectRow(title: "No project", subtitle: "Start a task without a project", icon: AnyView(
-                                Image(systemName: "text.bubble").font(.system(size: 18)).foregroundStyle(T3M.muted))) { startScratch() }
+                                Image(systemName: "text.bubble").font(.scaled(18)).foregroundStyle(T3M.muted))) { startScratch() }
                                 .mobileZoomSource(.project(MobileThreadB1Projects.noProjectId), background: T3M.groupedCard) // [motion]
                         }
                     }
@@ -98,10 +98,10 @@ struct MobileChooseProjectScreen: View {
             ToolbarItem(placement: .topBarLeading) {
                 // [threads-B1] T3 : « Start a task » + sous-titre pour un partage entrant.
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(share.current == nil ? "Choose project" : "Start a task").font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg)
+                    Text(share.current == nil ? "Choose project" : "Start a task").font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg)
                         .accessibilityAddTraits(.isHeader)
                     if let sub = share.current?.subtitle {
-                        Text(sub).font(.system(size: 12)).foregroundStyle(T3M.muted)
+                        Text(sub).font(.scaled(12)).foregroundStyle(T3M.muted)
                     }
                 }
                 .fixedSize()
@@ -127,7 +127,7 @@ struct MobileChooseProjectScreen: View {
                     .foregroundStyle(T3M.fg)
                     .accessibilityLabel("Search projects")
             }
-            .font(.system(size: 17))
+            .font(.scaled(17))
             .padding(.horizontal, 16)
             .frame(height: 48)
             .mobileGlassCapsule()
@@ -147,11 +147,11 @@ struct MobileChooseProjectScreen: View {
             HStack(spacing: 12) {
                 icon.frame(width: 28, height: 28)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.system(size: 16, weight: .bold)).foregroundStyle(T3M.fg).lineLimit(1)
-                    Text(subtitle).font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(1).truncationMode(.middle)
+                    Text(title).font(.scaled(16, weight: .bold)).foregroundStyle(T3M.fg).lineLimit(1)
+                    Text(subtitle).font(.scaled(13)).foregroundStyle(T3M.muted).lineLimit(1).truncationMode(.middle)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(T3M.chevron)
+                Image(systemName: "chevron.right").font(.scaled(14, weight: .semibold)).foregroundStyle(T3M.chevron)
             }
             .padding(.horizontal, 16).padding(.vertical, 14)
             .contentShape(Rectangle())
@@ -246,7 +246,7 @@ struct MobilePullRequestsTab: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     if uiMode == .simple {
-                        Text("Pull requests").font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg).fixedSize()
+                        Text("Pull requests").font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg).fixedSize()
                             .accessibilityAddTraits(.isHeader)
                     } else {
                     Menu {
@@ -306,9 +306,9 @@ struct MobilePullRequestsTab: View {
     private func chip<M: View>(_ title: String, icon: String? = nil, menu: Bool = false, @ViewBuilder items: () -> M) -> some View {
         Menu { items() } label: {
             HStack(spacing: 5) {
-                if let icon { Image(systemName: icon).font(.system(size: 12)) }
-                Text(title).font(.system(size: 14))
-                if menu { Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)) }
+                if let icon { Image(systemName: icon).font(.scaled(12)) }
+                Text(title).font(.scaled(14))
+                if menu { Image(systemName: "chevron.down").font(.scaled(10, weight: .semibold)) }
             }
             .foregroundStyle(T3M.muted)
             .padding(.horizontal, 11).frame(height: 30)
@@ -356,9 +356,9 @@ struct MobilePullRequestsTab: View {
 
     private func row(glyph: String, tint: Color, title: String, meta: String, diff: (UInt32, UInt32)?) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: glyph).font(.system(size: 14, weight: .semibold)).foregroundStyle(tint).frame(width: 20, height: 22)
+            Image(systemName: glyph).font(.scaled(14, weight: .semibold)).foregroundStyle(tint).frame(width: 20, height: 22)
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(2)
+                Text(title).font(.scaled(16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(2)
                 HStack(spacing: 6) {
                     Text(meta).lineLimit(1)
                     if let d = diff {
@@ -366,7 +366,7 @@ struct MobilePullRequestsTab: View {
                         Text("-\(d.1)").foregroundStyle(T3M.danger)
                     }
                 }
-                .font(.system(size: 13)).foregroundStyle(T3M.tertiary)
+                .font(.scaled(13)).foregroundStyle(T3M.tertiary)
             }
         }
         .padding(.vertical, 6)
@@ -377,8 +377,8 @@ struct MobilePullRequestsTab: View {
 
     private func emptyState(_ title: String, _ detail: String) -> some View {
         VStack(spacing: 8) {
-            Text(title).font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg)
-            Text(detail).font(.system(size: 14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+            Text(title).font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg)
+            Text(detail).font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
         }
         .padding(.horizontal, 40).padding(.top, 70)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -409,14 +409,14 @@ struct MobileUsageTab: View {
             .toolbarBackground(T3M.screen, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Text("Usage").font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg).fixedSize()
+                    Text("Usage").font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg).fixedSize()
                         .accessibilityAddTraits(.isHeader)
                 }
                 .withoutGlass()
             }
             .task(id: store.isConnected) {
                 guard store.isConnected else { return }
-                do { usage = try await store.fetchUsage() } catch { self.error = error.localizedDescription }
+                do { usage = try await store.fetchUsage() } catch { self.error = FondationErrorText.describe(error) }
             }
         }
     }
@@ -445,7 +445,7 @@ struct MobileUsageTab: View {
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).font(.system(size: 15)).foregroundStyle(T3M.muted)
+        Text(text).font(.scaled(15)).foregroundStyle(T3M.muted)
             .frame(maxWidth: .infinity).multilineTextAlignment(.center).padding(.top, 40)
     }
 
@@ -455,9 +455,9 @@ struct MobileUsageTab: View {
             Spacer()
             Text(value).monospacedDigit().foregroundStyle(T3M.fg)
         }
-        .font(.system(size: 15))
+        .font(.scaled(15))
         .padding(.horizontal, 16).padding(.vertical, 13)
-        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
     }
 }
 
@@ -539,12 +539,12 @@ struct MobileSettingsTab: View {
                         .accessibilityAddTraits(.isHeader)
                 }
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(action: onClose) { Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg) }
+                    Button(action: onClose) { Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg) }
                         .accessibilityLabel("Close")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     MobileScreensDetailLink(value: "About") {
-                        Image(systemName: "info").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg)
+                        Image(systemName: "info").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
                     }
                     .accessibilityLabel("About")
                 }
@@ -599,7 +599,7 @@ struct MobileSettingsPage: View {
                 ForEach(store.shell?.projects ?? []) { p in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(p.name)
-                        Text(p.rootPath).font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(1).truncationMode(.middle)
+                        Text(p.rootPath).font(.scaled(13)).foregroundStyle(T3M.muted).lineLimit(1).truncationMode(.middle)
                     }
                 }
             case "Archive":
@@ -662,10 +662,10 @@ struct MobileGlassSegments: View {
             ForEach(options, id: \.self) { o in
                 let on = o == selection
                 Button {
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { selection = o }
+                    withAnimation(MobileMotion.spring) { selection = o }
                 } label: {
                     Text(o)
-                        .font(.system(size: 15, weight: on ? .semibold : .medium))
+                        .font(.scaled(15, weight: on ? .semibold : .medium))
                         .foregroundStyle(on ? T3M.fg : T3M.muted)
                         .frame(maxWidth: .infinity).frame(height: 40)
                         .contentShape(Capsule())

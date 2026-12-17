@@ -70,7 +70,7 @@ enum MobileThreadGroups {
                     failures.append(String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmptyB ?? "HTTP \(http.statusCode)")
                 }
             } catch {
-                failures.append(error.localizedDescription)
+                failures.append(FondationErrorText.describe(error))
             }
         }
         await store.refreshShell()
@@ -118,16 +118,16 @@ struct MobileThreadGroupHeader: View {
             Button(action: onToggle) {
                 HStack(spacing: 8) {
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.scaled(12, weight: .semibold))
                         .foregroundStyle(T3M.muted)
                         .rotationEffect(.degrees(collapsed ? -90 : 0))
                         .frame(width: 20, alignment: .leading)
                     Text(name)
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.scaled(14, weight: .medium))
                         .foregroundStyle(active ? T3M.fg : T3M.fg.opacity(0.45))
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text("\(count)").font(.system(size: 12).monospacedDigit()).foregroundStyle(T3M.muted)
+                    Text("\(count)").font(.scaled(12).monospacedDigit()).foregroundStyle(T3M.muted)
                         .frame(minWidth: 12)
                 }
                 .padding(.trailing, 4)
@@ -140,7 +140,7 @@ struct MobileThreadGroupHeader: View {
             .accessibilityValue(collapsed ? "collapsed" : "expanded")
             .contextMenu { menu }
             Menu { menu } label: {
-                Image(systemName: "ellipsis").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                Image(systemName: "ellipsis").font(.scaled(14)).foregroundStyle(T3M.muted)
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .accessibilityLabel("Group actions for \(name)")

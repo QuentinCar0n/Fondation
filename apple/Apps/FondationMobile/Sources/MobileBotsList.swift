@@ -14,6 +14,8 @@ struct MobileBotsList: View {
     @State private var showNewBot = false
     @State private var busy = false
     @State private var loaded = false
+    /// The Mac did not answer the last load: the list is unknown, not empty.
+    @State private var loadFailed = false
     @State private var notices = MobileBotNotices.shared
 
     var body: some View {
@@ -63,7 +65,7 @@ struct MobileBotsList: View {
             }
         }
         .task {
-            await store.refreshBots()
+            loadFailed = !(await store.refreshBotsReporting())
             loaded = true
             BotProactiveStore.shared.startPolling(store: store)
             if opensNewBot && !showNewBot {
@@ -71,7 +73,7 @@ struct MobileBotsList: View {
                 showNewBot = true
             }
         }
-        .refreshable { await store.refreshBots() }
+        .refreshable { loadFailed = !(await store.refreshBotsReporting()) }
         .sheet(isPresented: $showNewBot) {
             MobileNewBotSheet(store: store) { bot in
                 showNewBot = false
@@ -89,10 +91,10 @@ struct MobileBotsList: View {
         VStack(alignment: .leading, spacing: 10) {
             if store.botsStopped {
                 HStack(spacing: 10) {
-                    Image(systemName: "stop.circle.fill").font(.system(size: 20)).foregroundStyle(FondationPalette.diffRed)
+                    Image(systemName: "stop.circle.fill").font(.scaled(20)).foregroundStyle(FondationPalette.diffRed)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("All bots are stopped").font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg)
-                        Text("None of them acts until you resume them.").font(.system(size: 13)).foregroundStyle(T3M.muted)
+                        Text("All bots are stopped").font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.fg)
+                        Text("None of them acts until you resume them.").font(.scaled(13)).foregroundStyle(T3M.muted)
                     }
                     Spacer(minLength: 0)
                 }
@@ -110,17 +112,17 @@ struct MobileBotsList: View {
                 // The emergency control, compact: one tap, no dialog ("Resume all" undoes it).
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(countLine).font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg)
+                        Text(countLine).font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.fg)
                         Text("Stop all halts every bot mid-turn.")
-                            .font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(2)
+                            .font(.scaled(13)).foregroundStyle(T3M.muted).lineLimit(2)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Button { stopAll() } label: {
                         HStack(spacing: 6) {
                             if busy { ProgressView().tint(FondationPalette.diffRed) } else {
-                                Image(systemName: "stop.fill").font(.system(size: 11, weight: .bold))
+                                Image(systemName: "stop.fill").font(.scaled(11, weight: .bold))
                             }
-                            Text("Stop all").font(.system(size: 14, weight: .semibold))
+                            Text("Stop all").font(.scaled(14, weight: .semibold))
                         }
                         .foregroundStyle(FondationPalette.diffRed)
                         .padding(.horizontal, 14)
@@ -136,7 +138,7 @@ struct MobileBotsList: View {
             }
         }
         .padding(store.botsStopped ? 14 : 16)
-        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
     }
 
     /// "2 bots · 1 working" above the stop control.
@@ -170,18 +172,29 @@ struct MobileBotsList: View {
     private var emptyState: some View {
         if !loaded {
             ProgressView().frame(maxWidth: .infinity).padding(.vertical, 48)
+        } else if loadFailed {
+            VStack(spacing: 10) {
+                Image(systemName: "exclamationmark.triangle").font(.scaled(28)).foregroundStyle(T3M.muted)
+                    .accessibilityHidden(true)
+                Text("Can't reach your Mac").font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
+                Text("Your bots live on your Mac. Check that it's awake and Fondation is open.")
+                    .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                Button("Try again") { Task { loadFailed = !(await store.refreshBotsReporting()) } }
+                    .buttonStyle(.bordered).padding(.top, 4)
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 48).padding(.horizontal, 24)
         } else {
             VStack(alignment: .leading, spacing: 22) {
                 VStack(alignment: .leading, spacing: 12) {
                     Image(systemName: "person.2.badge.gearshape.fill")
-                        .font(.system(size: 26, weight: .medium))
+                        .font(.scaled(26, weight: .medium))
                         .foregroundStyle(T3M.primary)
                         .frame(width: 56, height: 56)
                         .background(T3M.primary.opacity(0.14), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .accessibilityHidden(true)
-                    Text("Put a bot to work").font(.system(size: 24, weight: .bold)).foregroundStyle(T3M.fg)
+                    Text("Put a bot to work").font(.scaled(24, weight: .bold)).foregroundStyle(T3M.fg)
                     Text("A bot runs on your Mac on its own, and you stay in control from here.")
-                        .font(.system(size: 15)).foregroundStyle(T3M.muted)
+                        .font(.scaled(15)).foregroundStyle(T3M.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 VStack(alignment: .leading, spacing: 16) {
@@ -192,20 +205,20 @@ struct MobileBotsList: View {
                 MobileBotWideButton(title: "Create a bot", icon: "plus", tint: T3M.primary) { showNewBot = true }
             }
             .padding(20)
-            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
         }
     }
 
     private func feature(_ icon: String, _ title: String, _ detail: String) -> some View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: icon)
-                .font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.fg)
+                .font(.scaled(16, weight: .medium)).foregroundStyle(T3M.fg)
                 .frame(width: 36, height: 36)
                 .background(T3M.fg.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg)
-                Text(detail).font(.system(size: 13)).foregroundStyle(T3M.muted)
+                Text(title).font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
+                Text(detail).font(.scaled(13)).foregroundStyle(T3M.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -224,19 +237,19 @@ struct MobileBotRow: View {
         HStack(spacing: 14) {
             BotAvatar(bot: bot, size: 36, needsYou: word.isNeedsYou, ringGap: T3M.groupedCard)
             VStack(alignment: .leading, spacing: 3) {
-                Text(bot.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg).lineLimit(1)
+                Text(bot.name).font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.fg).lineLimit(1)
                 HStack(spacing: 6) {
                     MobileBotStatusText(word: word, size: 13)
                     if bot.status == .blocked, let reason = bot.statusReason, !reason.isEmpty {
                         // A missing permission reads "Screen Recording is off", not the daemon's words.
                         let permission = BotPermission(reason: reason)
                         Text(permission.map { "· \($0.title) is off" } ?? "· \(reason)")
-                            .font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(1)
+                            .font(.scaled(13)).foregroundStyle(T3M.muted).lineLimit(1)
                     }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(T3M.chevron)
+            Image(systemName: "chevron.right").font(.scaled(14, weight: .semibold)).foregroundStyle(T3M.chevron)
         }
         .padding(.horizontal, 16).padding(.vertical, 13)
         .contentShape(Rectangle())
@@ -268,12 +281,12 @@ struct MobileBotsEntry: View {
         VStack(spacing: 0) {
             Button { MobileScreens.replaceRoot(.bots()) } label: {
                 HStack(spacing: 6) {
-                    Text("Bots").font(.system(size: 13, weight: .medium))
+                    Text("Bots").font(.scaled(13, weight: .medium))
                     Spacer()
                     if store.botsStopped {
-                        Text("All stopped").font(.system(size: 12, weight: .medium)).foregroundStyle(FondationPalette.diffRed)
+                        Text("All stopped").font(.scaled(12, weight: .medium)).foregroundStyle(FondationPalette.diffRed)
                     }
-                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(T3M.chevron)
+                    Image(systemName: "chevron.right").font(.scaled(11, weight: .semibold)).foregroundStyle(T3M.chevron)
                 }
                 .foregroundStyle(T3M.muted)
                 .padding(.horizontal, 20)
@@ -286,8 +299,8 @@ struct MobileBotsEntry: View {
             if store.bots.isEmpty {
                 Button { MobileScreens.replaceRoot(.bots(newBot: true)) } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: "plus").font(.system(size: 14, weight: .medium)).frame(width: 22)
-                        Text("New bot").font(.system(size: 15))
+                        Image(systemName: "plus").font(.scaled(14, weight: .medium)).frame(width: 22)
+                        Text("New bot").font(.scaled(15))
                         Spacer()
                     }
                     .foregroundStyle(T3M.muted)
@@ -303,7 +316,7 @@ struct MobileBotsEntry: View {
                 Button { MobileScreens.replaceRoot(.bot(id: bot.id)) } label: {
                     HStack(spacing: 10) {
                         BotAvatar(bot: bot, size: 24, needsYou: word.isNeedsYou, ringGap: T3M.screen)
-                        Text(bot.name).font(.system(size: 15, weight: active ? .semibold : .regular))
+                        Text(bot.name).font(.scaled(15, weight: active ? .semibold : .regular))
                             .foregroundStyle(T3M.fg).lineLimit(1)
                         Spacer(minLength: 4)
                         MobileBotStatusText(word: word, size: 12)
@@ -419,13 +432,13 @@ struct MobileBotHolderLine: View {
         let color: Color = holder == nil ? T3M.muted : (forBotId == nil || holder == forBotId ? FondationPalette.workingBlue : FondationPalette.amber)
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 7) {
-                Image(systemName: "display").font(.system(size: 13)).foregroundStyle(color)
+                Image(systemName: "display").font(.scaled(13)).foregroundStyle(color)
                 Text(name.map { "\($0) is using the screen" } ?? "No bot is using the screen")
-                    .font(.system(size: 14, weight: .medium)).foregroundStyle(holder == nil ? T3M.muted : T3M.fg)
+                    .font(.scaled(14, weight: .medium)).foregroundStyle(holder == nil ? T3M.muted : T3M.fg)
             }
             if let holder, let forBotId, holder != forBotId {
                 Text("This bot waits for the screen before it acts on it.")
-                    .font(.system(size: 13)).foregroundStyle(T3M.muted)
+                    .font(.scaled(13)).foregroundStyle(T3M.muted)
             }
         }
         .accessibilityElement(children: .combine)
@@ -443,8 +456,8 @@ struct MobileBotWideButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                if busy { ProgressView().tint(.white) } else { Image(systemName: icon).font(.system(size: 14, weight: .bold)) }
-                Text(title).font(.system(size: 16, weight: .bold))
+                if busy { ProgressView().tint(.white) } else { Image(systemName: icon).font(.scaled(14, weight: .bold)) }
+                Text(title).font(.scaled(16, weight: .bold))
             }
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, minHeight: 48)
@@ -467,7 +480,7 @@ struct MobileBotStatusDot: View {
         Group {
             if let glyph = Self.glyph(status) {
                 Image(systemName: glyph)
-                    .font(.system(size: size + 5, weight: .semibold))
+                    .font(.scaled(size + 5, weight: .semibold))
                     .foregroundStyle(status.color)
                     .frame(width: size + 5, height: size + 5)
             } else {
@@ -494,7 +507,7 @@ struct MobileBotTag: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 12, weight: .medium))
+            .font(.scaled(12, weight: .medium))
             .foregroundStyle(color)
             .padding(.horizontal, 7)
             .frame(height: 20)
@@ -526,12 +539,12 @@ final class MobileBotNotices {
     func error(_ title: String, _ detail: String) { show(Notice(success: false, title: title, detail: detail)) }
 
     private func show(_ notice: Notice) {
-        withAnimation(.snappy(duration: 0.25)) { current = notice }
+        withAnimation(MobileMotion.snappy) { current = notice }
         AccessibilityNotification.Announcement(notice.detail.map { "\(notice.title). \($0)" } ?? notice.title).post()
         let id = notice.id
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(notice.success ? 2.2 : 4.5))
-            if current?.id == id { withAnimation(.snappy(duration: 0.25)) { current = nil } }
+            if current?.id == id { withAnimation(MobileMotion.snappy) { current = nil } }
         }
     }
 }
@@ -545,8 +558,8 @@ struct MobileBotNoticeView: View {
                 Image(systemName: n.success ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                     .foregroundStyle(n.success ? FondationPalette.doneGreen : FondationPalette.diffRed)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(n.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(T3M.fg)
-                    if let d = n.detail { Text(d).font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(3) }
+                    Text(n.title).font(.scaled(14, weight: .semibold)).foregroundStyle(T3M.fg)
+                    if let d = n.detail { Text(d).font(.scaled(13)).foregroundStyle(T3M.muted).lineLimit(3) }
                 }
                 Spacer(minLength: 0)
             }

@@ -166,16 +166,16 @@ struct MobileSettingsEnvironmentDetail: View {
                     if i > 0 { MSSeparator() }
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(r.0).font(.system(size: 14, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                            Text(r.0).font(.scaled(14, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                             HStack(spacing: 6) {
                                 Text(r.1 ? "Found automatically" : relayRoute(r.0) ? "Fondation Connect" : "Paired directly").font(MSType.footnote).foregroundStyle(T3M.muted)
                                 if i == 0 && store.isConnected {
-                                    Text("In use").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.primary)
+                                    Text("In use").font(.scaled(12, weight: .semibold)).foregroundStyle(T3M.primary)
                                         .padding(.horizontal, 6).padding(.vertical, 2).background(T3M.primary.opacity(0.15), in: Capsule())
                                 }
                                 // [w4] T3 EnvironmentRoutesSection : route dont l'hôte refuse la connexion de l'appareil.
                                 if i == 0 && refused {
-                                    Text("Sign-in refused").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.danger)
+                                    Text("Sign-in refused").font(.scaled(12, weight: .semibold)).foregroundStyle(T3M.danger)
                                         .padding(.horizontal, 6).padding(.vertical, 2).background(T3M.danger.opacity(0.15), in: Capsule())
                                 }
                             }

@@ -163,9 +163,9 @@ struct MobileCommandPalette: View {
             GeometryReader { geo in
                 VStack(spacing: 0) {
                     HStack(spacing: 6) {
-                        Image(systemName: "magnifyingglass").font(.system(size: 15)).foregroundStyle(T3M.muted)
+                        Image(systemName: "magnifyingglass").font(.scaled(15)).foregroundStyle(T3M.muted)
                         TextField("Search commands, projects, and threads…", text: $query)
-                            .font(.system(size: 16)).foregroundStyle(T3M.fg)
+                            .font(.scaled(16)).foregroundStyle(T3M.fg)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .submitLabel(.go)
                             .focused($focused)
@@ -182,18 +182,18 @@ struct MobileCommandPalette: View {
                             LazyVStack(alignment: .leading, spacing: 0) {
                                 if results.isEmpty {
                                     Text(searching ? "Searching…" : searchFailed ? "Couldn't search messages" : "No results")
-                                        .font(.system(size: 16)).foregroundStyle(T3M.muted)
+                                        .font(.scaled(16)).foregroundStyle(T3M.muted)
                                         .frame(maxWidth: .infinity).padding(20)
                                 }
                                 ForEach(Array(results.enumerated()), id: \.element.id) { i, item in
                                     if item.fromMessages && !(i > 0 && results[i - 1].fromMessages) {
-                                        Text("In messages").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                                        Text("In messages").font(.scaled(12)).foregroundStyle(T3M.muted)
                                             .frame(minHeight: 26, alignment: .bottomLeading).padding(.horizontal, 20).padding(.top, 8)
                                     }
                                     row(item, index: i, selected: i == sel).id(item.id)
                                 }
                                 if !results.isEmpty && searching && !query.hasPrefix(">") {
-                                    Text("Searching messages…").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                                    Text("Searching messages…").font(.scaled(12)).foregroundStyle(T3M.muted)
                                         .padding(.horizontal, 20).padding(.top, 8)
                                 }
                             }
@@ -229,29 +229,29 @@ struct MobileCommandPalette: View {
                     HStack(spacing: 0) {
                         Group {
                             if let m = item.monogram {
-                                Text(m).font(.system(size: 10, weight: .bold)).foregroundStyle(T3M.fg)
+                                Text(m).font(.scaled(10, weight: .bold)).foregroundStyle(T3M.fg)
                                     .frame(width: 20, height: 20).background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                             } else {
-                                Image(systemName: item.icon).font(.system(size: 17)).foregroundStyle(selected ? T3M.fg : T3M.muted)
+                                Image(systemName: item.icon).font(.scaled(17)).foregroundStyle(selected ? T3M.fg : T3M.muted)
                             }
                         }
                         .frame(width: 40, alignment: .center).padding(.trailing, 0)
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(item.title).font(.system(size: 16)).foregroundStyle(T3M.fg).lineLimit(1)
+                            Text(item.title).font(.scaled(16)).foregroundStyle(T3M.fg).lineLimit(1)
                             if item.kind != .action, let d = item.detail {
-                                Text(d).font(.system(size: 14)).foregroundStyle(T3M.muted).lineLimit(1)
+                                Text(d).font(.scaled(14)).foregroundStyle(T3M.muted).lineLimit(1)
                             }
                         }
                     }
                     if let s = item.snippet {
                         SearchMatchExcerpt(snippet: s, source: item.snippetSource, query: query, size: 13).padding(.leading, 40)
                     } else if item.kind == .action, let d = item.detail {
-                        Text(d).font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(1).padding(.leading, 40)
+                        Text(d).font(.scaled(13)).foregroundStyle(T3M.muted).lineLimit(1).padding(.leading, 40)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if index < 9 {
-                    Text("⌘\(index + 1)").font(.system(size: 14)).monospacedDigit().foregroundStyle(T3M.muted)
+                    Text("⌘\(index + 1)").font(.scaled(14)).monospacedDigit().foregroundStyle(T3M.muted)
                         .frame(minWidth: 32, alignment: .trailing)
                 }
             }
@@ -328,7 +328,7 @@ extension View {
 enum MobileThreadReference {
     static func copy(store: FondationStoreViewModel, threadId: String) {
         let t = store.shell?.activeThreads.first { $0.id == threadId }
-        UIPasteboard.general.string = "\(t?.title ?? "Untitled thread") (\(threadId))"
+        MobileCopy.copy("\(t?.title ?? "Untitled thread") (\(threadId))")
     }
 }
 
@@ -364,7 +364,7 @@ struct MobilePaletteHost: ViewModifier {
             .overlay {
                 if show {
                     MobileCommandPalette(store: store, activeThreadId: activeThreadId, onAction: onAction) {
-                        withAnimation(.easeOut(duration: 0.15)) { show = false }
+                        withAnimation(MobileMotion.snappy) { show = false }
                     }
                     .transition(.opacity)
                 }

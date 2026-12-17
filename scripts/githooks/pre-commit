@@ -14,12 +14,36 @@ staged=$(git diff --cached --name-only --diff-filter=ACMR)
 [ -n "$staged" ] || exit 0
 
 # Build the staged content. With no unstaged edits the working tree is that content, so build
-# in place (warm caches); otherwise build a temporary copy of the index.
+# in place (warm caches). Otherwise build a mirror of the index kept at a fixed path: rsync
+# leaves unchanged files with their old mtime, so cargo only recompiles the crates whose staged
+# content changed. A fresh temporary copy recompiled the whole workspace on every commit.
 src=$root
 if ! git diff --quiet; then
-  src=$(mktemp -d "${TMPDIR:-/tmp}/precommit.XXXXXX")
-  trap 'rm -rf "$src"' EXIT
-  git checkout-index --all --prefix="$src/"
+  src="$root/target/precommit-src"
+  mkdir -p "$src"
+  unstaged=$(git diff --name-only)
+  # Files the index no longer holds leave the mirror (a stale tests/*.rs would still build).
+  (cd "$src" && find . -type f ! -name '*.precommit-tmp' | sed 's|^\./||' | sort) \
+    | comm -23 - <(git ls-files | sort) \
+    | while IFS= read -r f; do rm -f "$src/$f"; done
+  # Tracked files without unstaged edits: copy from the working tree, mtimes kept.
+  git ls-files | grep -vxF -f <(printf '%s\n' "$unstaged") \
+    | rsync -a --files-from=- "$root/" "$src/"
+  # Files with unstaged edits: the staged version, rewritten only when it changed.
+  printf '%s\n' "$unstaged" | while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    if git cat-file -e ":$f" 2>/dev/null; then
+      mkdir -p "$src/$(dirname "$f")"
+      git show ":$f" > "$src/$f.precommit-tmp"
+      if cmp -s "$src/$f.precommit-tmp" "$src/$f"; then
+        rm "$src/$f.precommit-tmp"
+      else
+        mv "$src/$f.precommit-tmp" "$src/$f"
+      fi
+    else
+      rm -f "$src/$f"
+    fi
+  done
 fi
 
 # Merge leftovers and large binaries never enter the repository.
@@ -56,5 +80,9 @@ if printf '%s\n' "$staged" | grep -q '^apple/Packages/FondationKit/'; then
   (cd "$src/apple/Packages/FondationKit" && swift build -q --scratch-path "$root/apple/Packages/FondationKit/.build")
 fi
 if printf '%s\n' "$staged" | grep -qE '\.(rs|swift)$'; then
-  "$root/scripts/check-file-size.sh"
+  if [ "$src" = "$root" ]; then
+    "$root/scripts/check-file-size.sh"
+  else
+    "$root/scripts/check-file-size.sh" --tree "$src"
+  fi
 fi

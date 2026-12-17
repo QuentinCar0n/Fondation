@@ -261,13 +261,13 @@ pub fn retry(project_id: &str) -> Result<CloneStatus, String> {
 }
 
 #[derive(Deserialize)]
-struct BackgroundCloneReq {
+pub(crate) struct BackgroundCloneReq {
     url: String,
     parent: String,
     name: String,
 }
 
-async fn api_clone_background(
+pub(crate) async fn api_clone_background(
     State(rt): State<Arc<FondationRuntime>>,
     Json(req): Json<BackgroundCloneReq>,
 ) -> Result<Json<crate::activity::AddedProject>, ApiError> {

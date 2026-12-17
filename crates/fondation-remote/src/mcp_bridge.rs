@@ -630,6 +630,18 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
             t if crate::preview_browser::handles(t) => {
                 crate::preview_browser::call_tool(rt, t, &args).await
             }
+            t if crate::mcp_tools_prs::handles(t) => {
+                crate::mcp_tools_prs::call_tool(rt, t, &args).await
+            }
+            t if crate::mcp_tools_issues::handles(t) => {
+                crate::mcp_tools_issues::call_tool(rt, t, &args).await
+            }
+            t if crate::mcp_tools_threads::handles(t) => {
+                crate::mcp_tools_threads::call_tool(rt, t, &args).await
+            }
+            t if crate::mcp_tools_attachments::handles(t) => {
+                crate::mcp_tools_attachments::call_tool(rt, t, &args).await
+            }
             "html_preview" => {
                 let html = args.get("html").and_then(Value::as_str).unwrap_or("");
                 Ok(json!({ "ok": true, "bytes": html.len(), "contentHeight": 320 }))
@@ -859,7 +871,10 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                 let wfs = rt.store.list_workflows().map_err(|e| e.to_string())?;
                 Ok(serde_json::to_value(wfs).unwrap_or_default())
             }
-            _ => Ok(json!({ "tool": tool, "status": "ok", "args": args })),
+            // Never answer "ok" for a tool nothing runs: the agent would believe it acted.
+            _ => Err(format!(
+                "not_implemented: {tool} is not available on this daemon"
+            )),
         }
     }
 }
@@ -868,7 +883,11 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
 /// bot's mode; any other call inherits the calling thread's mode, as `delegate_task` gives
 /// its child the parent's. A caller that names no known thread gets Supervised, never Auto.
 /// The managed policy ceiling applies on top.
-fn caller_runtime_mode(rt: &FondationRuntime, bot: Option<&str>, args: &Value) -> RuntimeMode {
+pub(crate) fn caller_runtime_mode(
+    rt: &FondationRuntime,
+    bot: Option<&str>,
+    args: &Value,
+) -> RuntimeMode {
     let mode = match bot {
         Some(bot_id) => rt
             .bots
@@ -1211,5 +1230,41 @@ mod bot_project_tests {
         assert_eq!(kept.prompt, "mine");
         assert_eq!(kept.runtime_mode, RuntimeMode::Auto);
         assert_eq!(tasks.len(), 2);
+    }
+}
+
+#[cfg(test)]
+mod catalog_coverage_tests {
+    /// Every tool the MCP catalog lists has a dispatch arm here (or in the `handles` of
+    /// `preview_browser` or of an `mcp_tools_*` module, or is routed by the MCP server itself). A listed tool without one would reach the
+    /// `not_implemented` fallback: an agent sees it, calls it, and nothing happens.
+    #[test]
+    fn catalog_tools_have_a_handler() {
+        let source = include_str!("mcp_bridge.rs");
+        let dispatch = source.split("#[cfg(test)]").next().unwrap_or_default();
+        let missing: Vec<&str> = fondation_mcp::TOOL_CATALOG
+            .iter()
+            .map(|t| t.name)
+            .filter(|name| !matches!(*name, "tool_search" | "tool_call"))
+            .filter(|name| !crate::preview_browser::handles(name))
+            .filter(|name| !crate::mcp_tools_prs::handles(name))
+            .filter(|name| !crate::mcp_tools_issues::handles(name))
+            .filter(|name| !crate::mcp_tools_threads::handles(name))
+            .filter(|name| !crate::mcp_tools_attachments::handles(name))
+            .filter(|name| {
+                let quoted = format!("\"{name}\"");
+                ![
+                    format!("{quoted} =>"),
+                    format!("{quoted} |"),
+                    format!("| {quoted}"),
+                ]
+                .iter()
+                .any(|arm| dispatch.contains(arm.as_str()))
+            })
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "listed MCP tools with no handler: {missing:?}"
+        );
     }
 }

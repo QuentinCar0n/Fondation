@@ -433,7 +433,7 @@ pub struct WorkLocallyResult {
     pub changed: bool,
 }
 
-async fn api_work_locally(
+pub(crate) async fn api_work_locally(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(thread_id): AxumPath<String>,
 ) -> Result<Json<WorkLocallyResult>, ApiError> {

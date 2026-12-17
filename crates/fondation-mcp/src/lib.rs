@@ -7,7 +7,7 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-/// Bridge implemented by `FondationRuntime` so all 86 MCP tools execute real daemon operations.
+/// Bridge implemented by `FondationRuntime` so every catalog tool executes a real daemon operation.
 #[async_trait]
 pub trait McpRuntimeBridge: Send + Sync {
     async fn call_tool(&self, tool: &str, args: Value) -> Result<Value, String>;
@@ -43,7 +43,8 @@ pub struct ToolSpec {
     pub eager: bool,
 }
 
-/// All 86 MCP tools across 16 toolkits (1-to-1 with T3 Code's MCP surface).
+/// The 101 MCP tools across 16 toolkits. Each one has a handler in
+/// `fondation-remote/src/mcp_bridge.rs` (checked by `catalog_tools_have_a_handler` there).
 pub const TOOL_CATALOG: &[ToolSpec] = &[
     // 1. orchestrator (22)
     ToolSpec {

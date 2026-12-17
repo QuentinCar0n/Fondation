@@ -3,8 +3,8 @@
 //! T3 hides or disables actions a paired connection may not take: "This connection cannot respond to
 //! approvals." (orchestration:operate), "This connection cannot submit answers.", "This connection
 //! cannot change source control." (source-control:write), "This connection cannot read host files."
-//! (filesystem:read). A scoped pairing (`/api/pair/scoped`) mints such a connection for the QUIC
-//! transport; the local HTTP listener has no per-client token, so its grant is set for the whole
+//! (filesystem:read). A scoped pairing (`/api/pair/scoped`) mints a ticket with those scopes, but no transport redeems
+//! it yet (the QUIC listener that was meant to is gone); the local HTTP listener has no per-client token, so its grant is set for the whole
 //! listener by `FONDATION_CONNECTION_SCOPES` (groups of the "Create link" checklist, as
 //! `settings_extras::scopes_for`, or exact scope names such as `orchestration:read`). Unset means all.
 //!

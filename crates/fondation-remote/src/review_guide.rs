@@ -310,9 +310,9 @@ pub fn resolve_model(
 // ── State and cache ──
 
 #[derive(Default, Serialize, Deserialize)]
-struct Cached {
-    guide: Option<ReviewGuide>,
-    failed: Option<GuideRun>,
+pub(crate) struct Cached {
+    pub(crate) guide: Option<ReviewGuide>,
+    pub(crate) failed: Option<GuideRun>,
 }
 
 fn running() -> &'static Mutex<HashMap<String, GuideRun>> {
@@ -336,7 +336,7 @@ fn safe(s: &str) -> String {
         .collect()
 }
 
-fn key(pid: &str, number: u64) -> String {
+pub(crate) fn key(pid: &str, number: u64) -> String {
     format!("{}-{number}", safe(pid))
 }
 
@@ -356,14 +356,14 @@ fn save_settings(data: &Path, s: &ReviewGuideSettings) -> std::io::Result<()> {
     )
 }
 
-fn load_cached(rt: &FondationRuntime, k: &str) -> Cached {
+pub(crate) fn load_cached(rt: &FondationRuntime, k: &str) -> Cached {
     std::fs::read(dir(rt).join(format!("{k}.json")))
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default()
 }
 
-fn save_cached(rt: &FondationRuntime, k: &str, c: &Cached) {
+pub(crate) fn save_cached(rt: &FondationRuntime, k: &str, c: &Cached) {
     let d = dir(rt);
     let _ = std::fs::create_dir_all(&d);
     let _ = std::fs::write(
@@ -713,7 +713,7 @@ async fn generate(
     running().lock().remove(&k);
 }
 
-fn result_for(
+pub(crate) fn result_for(
     rt: &FondationRuntime,
     k: &str,
     current_head: Option<String>,

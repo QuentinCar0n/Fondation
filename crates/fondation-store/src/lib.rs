@@ -1280,26 +1280,6 @@ impl FondationStore {
         Ok(n)
     }
 
-    pub fn events_since(
-        &self,
-        after_seq: u64,
-        limit: usize,
-    ) -> Result<Vec<(u64, DomainEvent)>, StoreError> {
-        let conn = self.conn.lock();
-        let mut stmt = conn
-            .prepare("SELECT seq, payload FROM events WHERE seq > ?1 ORDER BY seq ASC LIMIT ?2")?;
-        let mut out = Vec::new();
-        for r in stmt.query_map(params![after_seq as i64, limit as i64], |r| {
-            Ok((r.get::<_, i64>(0)? as u64, r.get::<_, Vec<u8>>(1)?))
-        })? {
-            let (seq, blob) = r?;
-            if let Ok(ev) = rmp_serde::from_slice::<DomainEvent>(&blob) {
-                out.push((seq, ev));
-            }
-        }
-        Ok(out)
-    }
-
     pub fn get_shell_snapshot(
         &self,
         environment: EnvironmentDescriptor,

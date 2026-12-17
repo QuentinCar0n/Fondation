@@ -47,7 +47,7 @@ async fn api_dismissed(
 }
 
 /// [threads-B] T3 "Watch for changes" / "Stop watching" on a linked pull request (useLinkedPullRequestActions).
-fn watch_key(thread_id: &str, url: &str) -> String {
+pub(crate) fn watch_key(thread_id: &str, url: &str) -> String {
     format!("pr_watch:{thread_id}:{url}")
 }
 
@@ -104,11 +104,11 @@ async fn api_watch(
 }
 
 /// [wave19] Watched pull requests of the thread's branch (not linked by hand).
-fn branch_watch_key(thread_id: &str) -> String {
+pub(crate) fn branch_watch_key(thread_id: &str) -> String {
     format!("pr_watch_branch:{thread_id}")
 }
 
-fn branch_watched(rt: &FondationRuntime, thread_id: &str) -> Vec<String> {
+pub(crate) fn branch_watched(rt: &FondationRuntime, thread_id: &str) -> Vec<String> {
     rt.store
         .get_kv(&branch_watch_key(thread_id))
         .ok()

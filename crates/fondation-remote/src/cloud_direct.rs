@@ -117,7 +117,7 @@ fn slots() -> &'static Arc<Slots> {
     SLOTS.get_or_init(|| Slots::new(MAX_CONNECTIONS, MAX_PER_IP))
 }
 
-/// Port preferred for the direct path: the daemon's HTTP port + 2 (QUIC uses + 1).
+/// Port preferred for the direct path: the daemon's HTTP port + 2 (+ 1 was the retired QUIC port).
 fn preferred_port(rt: &FondationRuntime) -> u16 {
     std::env::var("FONDATION_DIRECT_PORT")
         .ok()

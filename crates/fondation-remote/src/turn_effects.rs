@@ -439,7 +439,9 @@ fn report_thread(cmd: &OrchestrationCommand) -> Option<&str> {
 }
 
 /// `caffeinate -i` for the length of a turn, stopped when dropped (turn end, early return or
-/// panic: the assertion used to leak when the effect panicked).
+/// panic: the assertion used to leak when the effect panicked). `-w <daemon pid>` also ends it
+/// if the daemon dies. The one keep-awake guard of the daemon: provider turns, bot turns
+/// (`bots_glue::supervisor_config`) and automation runs (`automations_glue`) all use it.
 pub struct KeepAwake(Option<std::process::Child>);
 
 impl KeepAwake {
@@ -450,6 +452,8 @@ impl KeepAwake {
         Self(
             std::process::Command::new("/usr/bin/caffeinate")
                 .arg("-i")
+                .arg("-w")
+                .arg(std::process::id().to_string())
                 .stdin(std::process::Stdio::null())
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null())

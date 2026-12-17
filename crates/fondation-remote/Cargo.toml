@@ -28,11 +28,8 @@ parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
-thiserror.workspace = true
 uuid.workspace = true
-quinn.workspace = true
 rustls.workspace = true
-rcgen.workspace = true
 async-trait.workspace = true
 # Native bot turns (bots_native.rs): the engine's cancel tokens.
 tokio-util.workspace = true

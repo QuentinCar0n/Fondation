@@ -500,6 +500,17 @@ impl FondationStore {
         ledger_rows_since(&conn, since_ms)
     }
 
+    /// Ledger rows of every turn of one thread, oldest first.
+    pub fn ledger_rows_for_thread(&self, thread_id: &str) -> Result<Vec<LedgerRow>, StoreError> {
+        let conn = self.conn.lock();
+        let sql = format!(
+            "SELECT {ROW_COLUMNS} FROM usage_ledger WHERE thread_id = ?1 ORDER BY started_at, turn_id"
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(params![thread_id], row_from)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     /// Ledger row of one turn.
     pub fn ledger_row(&self, turn_id: &str) -> Result<Option<LedgerRow>, StoreError> {
         let conn = self.conn.lock();
@@ -882,11 +893,12 @@ mod tests {
             completed_turn(&store, "t1", "r1", 1_000);
             completed_turn(&store, "t1", "r2", 2_000);
         }
-        // A database from before the ledger: no table, no marker.
+        // A database from before the ledger: no table, no marker, no schema version.
         {
             let conn = Connection::open(dir.path().join("state.sqlite")).unwrap();
             conn.execute_batch(
-                "DROP TABLE usage_ledger; DELETE FROM kv_settings WHERE key = 'usage_ledger:backfill_v1';",
+                "DROP TABLE usage_ledger; DELETE FROM kv_settings WHERE key = 'usage_ledger:backfill_v1'; \
+                 PRAGMA user_version = 0;",
             )
             .unwrap();
         }

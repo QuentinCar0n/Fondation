@@ -248,13 +248,12 @@ struct MobilePullRequestsTab: View {
                             Text("Issues").tag(true)
                         }
                     } label: {
-                        HStack(spacing: 4) {
-                            Text(showIssues ? "Issues" : "Pull requests").font(.system(size: 18, weight: .bold))
-                            Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(T3M.muted)
-                        }
-                        .foregroundStyle(T3M.fg)
-                        .fixedSize()
+                        MobilePageTitle(text: showIssues ? "Issues" : "Pull requests", menu: true)
                     }
+                    // Plain style: no system button inset, so the title starts on the same edge as Chats and Usage.
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .fixedSize()
                     // [ios-screens] SharedSlotTitle.tsx:57 : « <liste>, switch list ».
                     .accessibilityLabel(showIssues ? "Issues, switch list" : "Pull requests, switch list")
                 }
